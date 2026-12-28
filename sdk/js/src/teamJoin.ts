@@ -107,10 +107,13 @@ export function takeApart(from: RecordValue, made: RecordValue, theirs: RecordVa
   const same = (v: RecordValue) => ({ ...v, ...Object.fromEntries(fields.map((f) => [f, theirs[f]])) });
   const part = whole.ok ? whole : mergeFields(same(base), same(mine), theirs);
   const send = part.ok ? tidy(part.value) : undefined;
-  // What the app set by itself is nobody's wish: beside what the other has there it is not worth a question.
-  const itself = new Set(bySelf(mine));
+  // What the app set by itself is nobody's wish: beside what the other has there it is not worth a question. Nor is where a record
+  // stands in the order they gave by hand, or that it is pinned: the first one stays.
+  const itself = new Set([...bySelf(mine), ...PLACED]);
   return { ...(send && !sameData(send, tidy(theirs)) ? { send } : {}), fields: fields.filter((f) => !own(f) && !itself.has(f)) };
 }
+/** What a record says of its place in a list (Builder, hand.ts). */
+export const PLACED: readonly string[] = ["~:at", "~:pin"];
 
 /** The most records that wait for an answer. Older ones go first. */
 const MOST = 100;

@@ -1,6 +1,6 @@
 // The times of shared records for people in different time zones (sdk/types/recordTimes.ts, sdk/js/src/teamTimes.ts).
 import { afterEach, describe, expect, it } from "vitest";
-import { recordTimes, timesHere } from "@mini/types/recordTimes";
+import { recordTimes, timesHere, writtenElsewhere } from "@mini/types/recordTimes";
 import type { CollabEntry } from "@mini/types";
 import type { CollabRoom } from "../src/collab";
 import { CollabConflictError } from "../src/errors";
@@ -20,6 +20,16 @@ describe("a time in a shared record", () => {
     expect(timesHere(kept)).toEqual({ title: "Sign in fails", start: "2026-12-28T21:00", due: "2026-12-31" });
     at("America/St_Johns");
     expect(timesHere(kept).start).toBe("2026-12-28T17:30");
+  });
+  it("says which times were written on another clock, as they stood there", () => {
+    at(INDIA);
+    const kept = recordTimes().sent("a", { title: "Sign in fails", start: "2026-12-29T02:30", end: "2026-12-29T03:00", due: "2026-12-31" });
+    expect(writtenElsewhere(kept)).toBeNull();
+    expect(writtenElsewhere({ title: "One", start: "2026-12-29T02:30" })).toBeNull();
+    at(LONDON);
+    expect(writtenElsewhere(kept)).toEqual({ start: "2026-12-29T02:30+05:30", end: "2026-12-29T03:00+05:30" });
+    // Changed since by a Mini from before: nobody knows whose time that is.
+    expect(writtenElsewhere({ ...kept, start: "2026-12-29T04:00" })).toEqual({ end: "2026-12-29T03:00+05:30" });
   });
   it("goes by the zone as it is on that day", () => {
     at(LONDON);
@@ -90,6 +100,10 @@ describe("the room of a table", () => {
     const f = fake(), told: unknown[] = [];
     expect([f.room.status, f.room.get("a")?.value, f.room.entries()[0]?.value, f.room.view().entries[0]?.value]).toEqual(["live", here, here, here]);
     expect(f.room.waiting()[0]).toMatchObject({ value: here, was: here });
+    expect([f.room.written("a"), f.room.abroad()]).toEqual([{ start: "2026-12-29T02:30+05:30" }, true]);
+    at(INDIA);
+    expect(fake().room.abroad()).toBe(false);
+    at(LONDON);
     expect(f.room.unsent().map((w) => w.value)).toEqual([here, raw]);
     f.room.subscribe("change", (e) => told.push(e.entries[0]?.value));
     f.room.subscribe("conflict", (e) => told.push(e.mine, e.theirs.value));

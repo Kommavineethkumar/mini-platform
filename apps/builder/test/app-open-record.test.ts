@@ -498,3 +498,24 @@ describe("what happened by itself", () => {
     expect(p.shown()).not.toContain("so Follow up");
   });
 });
+
+describe("a time that a teammate wrote in another time zone", () => {
+  const html = `<!doctype html><html><head><title>Calls</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify({ calls: { one: "call", title: "what", fields: { what: "text!", at: "datetime", back: "datetime", day: "date" } } })}</script><script>mini.table("calls");</script></body></html>`;
+  const seed = { "tb:calls:c1": rec("c1", { what: "Kick-off", at: "2026-12-29T02:30", back: "2026-12-29T09:15", day: "2026-12-31" }) };
+  const team = (written: unknown) => ({ share: async (own: object) => Object.assign(own, { written: (_t: string, id?: string) => (id === undefined ? written && {} : written) }) });
+  it("is on this person's clock, and says what the other one showed", async () => {
+    const p = await open('mini.table("calls");', seed, { table: "calls", record: "c1" }, html, team({ at: "2026-12-28T21:00+00:00", back: "2026-12-29T03:45+00:00" }), "en-GB");
+    await settle();
+    const said = [...p.dialog().querySelectorAll("dd")].map((d: any) => [...d.childNodes].map((n: any) => n.textContent));
+    expect(said).toEqual([["29 December 2026 at 2:30", "28 December 2026 at 21:00 where it was written"], ["29 December 2026 at 9:15", "3:45 where it was written"], ["31 December 2026"]]);
+    p.press("Edit");
+    expect([...p.dialog().querySelectorAll(".box")].map((b: any) => b.textContent)).toEqual(["What", "AtIn your own time", "BackIn your own time", "Day"]);
+  });
+  it("is said nowhere while everybody is in one time zone", async () => {
+    const p = await open('mini.table("calls");', seed, { table: "calls", record: "c1" }, html, team(null), "en-GB");
+    await settle();
+    expect(p.shown()).not.toContain("where it was written");
+    p.press("Edit");
+    expect(p.shown()).not.toContain("your own time");
+  });
+});

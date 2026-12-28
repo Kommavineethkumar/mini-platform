@@ -27,6 +27,7 @@ import { DRAFT_LIMITS, DRAFT_PREFIX, draftKeeper } from "./drafts";
 import { type FieldRules, fieldSays, mustGive, readRules, startsItself } from "./fieldRules";
 import { askedInput, askedOutput, type recordSums, type recordUndo, recordUndoId, sumFields, UNDO_PREFIX, undoManifestAction, undoOutput } from "./asked";
 import { BROUGHT_IN } from "./broughtIn";
+import { type Hand, type HandIo, handKeeper } from "./hand";
 import { JOINED_FROM } from "./joined";
 import { MADE_LINKS_BUILD_TEXT } from "./madeLinks";
 import { kindOf } from "./recordKinds";
@@ -1029,7 +1030,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         continue;
       }
       if (!has || blank(given[f.name])) {
-        if (f.required && f.type !== "choice" && f.type !== "yesno") no(f, new Error(say(f) === t.one ? `Write what the ${t.one} is.` : say(f).endsWith("?") ? `Answer “${say(f).charAt(0).toUpperCase()}${say(f).slice(1)}”` : `Give the ${say(f)} of the ${t.one}.`));
+        if (f.required && f.type !== "choice" && f.type !== "yesno") no(f, new Error(say(f) === t.one ? `Write what the ${t.one} is.` : say(f).endsWith("?") ? `Answer “${say(f).charAt(0).toUpperCase()}${say(f).slice(1)}”` : /^(who|what|when|where|which|why|how)\b/i.test(say(f)) ? `Say ${say(f)}.` : `Give the ${say(f)} of the ${t.one}.`));
         out[f.name] = empty(f);
         continue;
       }
@@ -1278,6 +1279,8 @@ export interface RecordStore {
   comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null;
   /** What Mini's own apps have on one shared record: its task on the Board, and whether it was approved. Null while the records are private. */
   links?(table: string, id: string): RecordLinksHere | null;
+  /** The times of a shared record that a teammate wrote on another clock, as they had them ("2026-03-31T10:00+05:30"). Without `id`: not null when any record has one. */
+  written?(table: string, id?: string): Record<string, string> | null;
   /** This person handed a shared record on, by the teammate's name, or took it back (null). */
   handed?(fn: (table: string, id: string, to: string | null) => void): void;
   /** When one shared record is due, and a way to choose when to hear. Null for a private one, and where nothing is due. */
@@ -1587,7 +1590,7 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER, quick: quickPlans(tables) };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource()});${more}})(${recordToolsSource(tables, words)});`;
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource()},(${handKeeper.toString()}));${more}})(${recordToolsSource(tables, words)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */
@@ -1596,7 +1599,7 @@ function inScript(value: unknown): string {
 }
 
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
-function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, makeActed: ActedMaker | null, panel: ((io: RecordsIo) => (table: string) => Several | null) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void, makeDrafts: (host: CapHost, queue: SaveQueue) => ReturnType<typeof draftKeeper>, yours: (io: YoursIo) => YoursPage, quickOf: (io: QuickPageIo) => (t: TableSpec, r: AppRecord, o?: QuickAsk) => HTMLElement) {
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, makeActed: ActedMaker | null, panel: ((io: RecordsIo) => (table: string) => Several | null) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void, makeDrafts: (host: CapHost, queue: SaveQueue) => ReturnType<typeof draftKeeper>, yours: (io: YoursIo) => YoursPage, quickOf: (io: QuickPageIo) => (t: TableSpec, r: AppRecord, o?: QuickAsk) => HTMLElement, makeHand: (io: HandIo) => (table: string) => Hand) {
   const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>) => void; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const { queue, read, no, say } = mb.saving;
@@ -2378,6 +2381,20 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         });
       }
 
+      const hand = makeHand({
+        rows: (name) => [...Array.from(live(name).values()), ...(real ? Array.from(samples.of(name).values()) : [])],
+        one,
+        may: (name, id) => may("edit", byName(name), id),
+        who: () => store?.sharing?.()?.workspace ?? "",
+        put: asked((name: string, next: AppRecord, from: AppRecord) => {
+          if (isSample(name, next.id)) samples.put(name, next);
+          else if (real) save(byName(name) as TableSpec, next, from);
+          else {
+            examples.get(name)?.set(next.id, next);
+            tell(name);
+          }
+        }),
+      });
       const underNames = (word: "view" | "template") => makeViews(win, local, cfg.views, () => (word === "view" ? store?.views?.() : store?.starts?.()) ?? null, () => store?.sharing?.()?.workspace ?? null, (table) => byName(table)?.fields ?? [], word);
       const views = underNames("view"), templates = underNames("template");
       return {
@@ -2445,6 +2462,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
           return templates(t.name);
         },
+        // The order a team gives its records by hand, and what it pinned (hand.ts): Mini's own blocks show and change them.
+        hand: (name: unknown) => {
+          const t = byName(String(name));
+          return t ? hand(t.name) : null;
+        },
         can: (what: unknown, name?: unknown, record?: unknown) => {
           const t = name === undefined || name === null ? undefined : byName(String(name));
           if (t === undefined && name !== undefined && name !== null) throw new Error(`This app has no table called "${String(name)}".`);
@@ -2460,6 +2482,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
           return store?.links?.(t.name, nowId(t.name, id)) ?? null;
         },
+        // For Mini's own parts that show a record or a form (openRecord.ts, blocks.ts): whose time is whose.
+        written: (name: unknown, id: unknown) => { const t = byName(String(name)); return (t && store?.written?.(t.name, id === undefined ? undefined : nowId(t.name, id))) || null; },
         // For Mini's own part that opens records (openRecord.ts).
         missing: (name: unknown, id: unknown) => {
           const t = byName(String(name));
@@ -2504,7 +2528,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       store = own;
       // Without a way to share, or when it fails, the app keeps its records here as it always did.
       // A shared record is stored without its id, which stands beside it: `read` takes none without one.
-      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type, ...(f.table ? { table: f.table } : {}), also: tools.beside(f), ...(f.moved?.length ? { was: f.moved.map((x) => x.name) } : {}) })), read: (saved: unknown) => tools.read(t, saved && typeof saved === "object" ? { id: "-", ...saved } : saved) }]))).catch(() => own);
+      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type, ...(f.table ? { table: f.table } : {}), also: tools.beside(f), ...(f.moved?.length ? { was: f.moved.map((x) => x.name) } : {}), ...(f.was ? { renamed: f.was } : {}) })), read: (saved: unknown) => tools.read(t, saved && typeof saved === "object" ? { id: "-", ...saved } : saved) }]))).catch(() => own);
       store.handed?.((table, id, to) => { for (const fn of hands) fn(table, id, to); });
       // Not waited for: the app starts without it.
       if (await read(load)) {
@@ -2723,6 +2747,10 @@ const UNDOABLE = { card: { undo: { state: "undoable", note: "For a day", windowM
 /** For shared ones the answer has the old values, so that they can be set again. It costs nothing, which Mini can't see by itself. */
 const SETS_BACK = { card: { undo: { state: "partly", note: "The old values can be set again" }, cost: { free: true } } };
 
+const asTold = recordTools(RECORD_LIMITS);
+/** Whether its amounts can be in several currencies, each record saying which. */
+const manyMoneys = (t: TableSpec): boolean => !!asTold.moneyIn(t) && t.fields.some((f) => f.type === "number" && asTold.isMoney(t, f));
+
 /** The actions the tables of an app add to its manifest: `ActionDef` in crates/mini-contract/src/lib.rs. */
 export function recordManifestActions(ns: string, app: string, tables: readonly TableSpec[], team?: string): Record<string, unknown>[] {
   return [...tables.flatMap((t) => {
@@ -2739,7 +2767,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         title: `List ${t.many} in ${app}`,
         description: `The ${t.many} kept in ${app}, with ${t.fields.map(named).join(", ")}. Narrow them with the filters; "total" says how many match. For how many, how much or which most, ask with groupBy${sumFields(t).length ? " or totalOf" : ""}: it adds up all of them.${team ? ` When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.` : ""}`,
         input: listInput(tables, t, !!team),
-        output: { type: "object", "x-record": recordWords(t, team), properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace: whether they may be older ones, and what this person may not change. Or that some are archived" }, ...askedOutput(t) } },
+        output: { type: "object", "x-record": recordWords(t, team), properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace: whether they may be older ones, and what this person may not change. Or that some are archived" }, ...askedOutput(t, manyMoneys(t)) } },
         sideEffect: "none",
         handler: "worker",
       },
@@ -3103,7 +3131,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const group = ask("groupBy");
       if (total || group !== undefined) {
         const says = {
-          ...(total ? { numbers: asked.sums.numbersOf(out, total) } : {}),
+          ...(total ? { numbers: asked.sums.amounts(t, out, total) } : {}),
           ...(group === undefined ? {} : asked.sums.groupsOf(t, out, String(group), ask("per"), total, (f, id) => { const to = cfg.tables.find((o) => o.name === f.table), r = linked.get(String(f.table))?.get(id); return to && r ? tools.title(to, r) : ""; })),
         };
         // The sums are the answer: the records themselves only when they are asked for too.

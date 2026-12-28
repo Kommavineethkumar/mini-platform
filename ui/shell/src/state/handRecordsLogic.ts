@@ -2,10 +2,11 @@
 // which of them are with somebody, and what one says once somebody else has it. An app keeps a person in a field by name, as text, so
 // this is about names: whose they are, and where they say that work waits for that person. A record that only says who did something
 // is what happened, and stays as it is. Pure. What is read and written is handRecords.ts.
+import { dueFieldsOf } from "@mini/sdk/recordDue";
 import { isArchived } from "@mini/types/archivedRecords";
 import { atLeast, isOwn, levelOf, type TeamLevel, type TeamRoles } from "@mini/sdk/team-roles";
 import type { AppField, AppRecordKind } from "@mini/types/appRecords";
-import { saysDone, statusFieldOf } from "@mini/types/recordLinks";
+import { doneIn, statusFieldOf } from "@mini/types/recordLinks";
 import { settled, type Declared } from "./appRecordsModel";
 import type { CoreEntry } from "./coreRooms";
 
@@ -32,7 +33,7 @@ const PAST = /\b(?:previous|former|last|old|past|not)\b/;
 
 /** The fields of a table that say who has the work. */
 export function holderFields(kind: AppRecordKind): AppField[] {
-  const open = (statusFieldOf(kind.fields) !== null || kind.fields.some((f) => f.type === "datetime" || (f.type === "date" && DUE.test(wordsOf(f))))) && !kind.fields.some((f) => ASKS.test(wordsOf(f)));
+  const open = (statusFieldOf(kind.fields) !== null || kind.fields.some((f) => f.type === "datetime" || (f.type === "date" && (DUE.test(wordsOf(f)) || dueFieldsOf({ fields: [f] })[0]?.words === "due")))) && !kind.fields.some((f) => ASKS.test(wordsOf(f)));
   return kind.fields.filter((f) => {
     const w = wordsOf(f);
     // "other" is a list of names, or something that is no name: its value tells.
@@ -44,7 +45,7 @@ export function holderFields(kind: AppRecordKind): AppField[] {
 export function isOver(kind: AppRecordKind, value: Readonly<Record<string, unknown>>, now = Date.now()): boolean {
   const f = statusFieldOf(kind.fields), v = f && value[f.name];
   if (!f) return kind.fields.some((x) => x.type === "datetime" && typeof value[x.name] === "string" && Date.parse(value[x.name] as string) < now);
-  return f.kind === "yesno" ? v === true : typeof v === "string" && saysDone(v);
+  return f.kind === "yesno" ? v === true : doneIn(f, v);
 }
 
 // ------------------------------------------------------------------ which names

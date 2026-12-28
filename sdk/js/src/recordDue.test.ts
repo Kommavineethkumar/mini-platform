@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type DueTable, dueFieldsOf, duesOf, dueTitle, dueWords, isFinished, markOf, tellTimes, usualLead, whoHears } from "./recordDue";
+import { type DueTable, dueFieldsOf, duesOf, dueTitle, dueWords, isFinished, markOf, tellTimes, usualLead, whoHears, whoNamed } from "./recordDue";
 
 const fields = (o: Record<string, string>): DueTable["fields"] => Object.entries(o).map(([name, t]) => { const [type = "", options] = t.split(": "); return { name, type, ...(options ? { options: options.split(" | ") } : {}) }; });
 const table = (o: Record<string, string>, one = "task", title = "name"): DueTable => ({ one, title, fields: fields(o) });
@@ -98,4 +98,28 @@ it("marks tell things apart, whatever they are made of", () => {
   expect(markOf("a", "bc")).not.toBe(markOf("ab", "c"));
   expect(markOf("app", "record:leads:r1", "due", "2027-01-08", 0)).toMatch(/^[0-9a-z]{5,12}$/);
   expect(new Set(Array.from({ length: 5000 }, (_, i) => markOf("app", i))).size).toBe(5000);
+});
+
+describe("an app in another language, and one whose words a person changed", () => {
+  it("knows what is due, what runs out and what to come back to, with or without its accents, and says it in the words Mini has", () => {
+    const say = (...names: string[]) => dueFieldsOf({ fields: names.map((name) => ({ name, type: "date" })) }).map((f) => (f.sure ? f.words : "?"));
+    expect(say("vencimiento", "fechaLimite", "faellig", "Fällig am", "échéance", "dateLimite", "vencimento", "scadenza", "vervaldatum", "forfallodatum", "son_tarih", "срок", "hạn chót", "jatuhTempo", "नियत तारीख", "கடைசி தேதி", "الموعد النهائي", "締切", "마감일", "截止日期")).toEqual(Array(20).fill("due"));
+    expect(say("gueltigBis", "läuft ab am", "caducidad", "validade", "geldigTot")).toEqual(Array(5).fill("expires"));
+    expect(say("wiedervorlage", "relance", "seguimiento", "提醒")).toEqual(Array(4).fill("follow up"));
+    // Its label says it where the name can't.
+    expect(dueFieldsOf({ fields: [{ name: "d1", type: "date", words: "Fällig am" }] })).toEqual([{ name: "d1", words: "due", sure: true }]);
+    // What was, and a day of a visit, stay what they are.
+    expect(say("nacimiento", "erstelltAm", "besuch", "compra").filter((w) => w !== "?")).toEqual([]);
+  });
+  it("tells nothing of work that is over: called off in any language, or finished in the words a person gave that option", () => {
+    const t = table({ nombre: "text", estado: "choice: Nuevo | En curso | Listo | Cancelado", vencimiento: "date", responsable: "text" }, "tarea", "nombre");
+    const on = (estado: string) => duesOf(t, { nombre: "A", estado, vencimiento: "2027-01-08" }).length;
+    expect(["Nuevo", "En curso", "Listo", "Cancelado"].map(on)).toEqual([1, 1, 0, 0]);
+    expect(whoNamed(t, { responsable: "Priya Shah" }, PEOPLE).map((p) => p.id)).toEqual(["u3"]);
+    const renamed: DueTable = { ...table({ name: "text", due: "date" }), fields: [...fields({ name: "text", due: "date" }), { name: "status", type: "choice", options: ["Open", "Wrapped up"], was: { Done: "Wrapped up" } }] };
+    expect(["Open", "Wrapped up"].map((status) => duesOf(renamed, { name: "A", status, due: "2027-01-08" }).length)).toEqual([1, 0]);
+    // As the app's own page has it: no options, only what they were called.
+    const page = { ...renamed, fields: renamed.fields.map(({ options: _, ...f }) => f) };
+    expect(["Open", "Wrapped up"].map((status) => duesOf(page, { name: "A", status, due: "2027-01-08" }).length)).toEqual([1, 0]);
+  });
 });

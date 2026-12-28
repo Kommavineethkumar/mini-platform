@@ -9,7 +9,7 @@ import { dueFieldsOf } from "@mini/sdk/recordDue";
 import { sha256Hex } from "@mini/sdk/sha256";
 import type { AppField, AppRecordKind } from "@mini/types/appRecords";
 import { appWords } from "@mini/types/appRecords";
-import { saysDone, statusFieldOf } from "@mini/types/recordLinks";
+import { doneIn, saysDone, saysDropped, statusFieldOf } from "@mini/types/recordLinks";
 import { settled, toRecord, type Declared } from "./appRecordsModel";
 import type { CoreEntry } from "./coreRooms";
 import { dayFromKey, dayKey } from "./starterSets";
@@ -25,7 +25,7 @@ export const isQuiet = (w: MadeWeek): boolean => !w.added.length && !w.finished.
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const split = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
 /** Nothing is left to do, though nobody finished it. */
-const DROPPED = /^(?:cancell?ed|called off|archived|lost|rejected|declined|skipped|dropped|not needed|no longer needed|won ?t (?:do|fix)|duplicate)$/;
+const DROPPED = /^(?:won ?t (?:do|fix)|duplicate)$/;
 const DUE = /\b(?:due|deadline|follow ?up|by|target|next)\b/;
 const isDate = (f: AppField): boolean => f.type === "date" || f.type === "datetime";
 
@@ -33,7 +33,7 @@ type End = "done" | "dropped" | null;
 /** How a kind of record says that its work is over. Null when it never does: then nothing of it is finished, or late. */
 export function endOf(kind: AppRecordKind): ((fields: Readonly<Record<string, unknown>>) => End) | null {
   const status = statusFieldOf(kind.fields);
-  if (status) return (v) => { const at = v[status.name]; return at === true || (typeof at === "string" && saysDone(at)) ? "done" : typeof at === "string" && DROPPED.test(split(at)) ? "dropped" : null; };
+  if (status) return (v) => { const at = v[status.name]; return at === true || doneIn(status.kind === "choice" ? status : null, at) ? "done" : typeof at === "string" && (DROPPED.test(split(at)) || saysDropped(at)) ? "dropped" : null; };
   // "Returned on": the day that it was.
   const day = kind.fields.find((f) => isDate(f) && saysDone(split(f.name).replace(/ (?:date|day|on|at)$/, "")));
   return day ? (v) => (typeof v[day.name] === "string" && v[day.name] !== "" ? "done" : null) : null;
@@ -43,8 +43,8 @@ export function endOf(kind: AppRecordKind): ((fields: Readonly<Record<string, un
  * that nobody was reminded of. A date on which something only ends or runs out makes no work late. None where the names do not say so.
  */
 export const dueFieldOf = (kind: AppRecordKind): string | null => {
-  const dates = dueFieldsOf(kind).filter((f) => f.sure && DUE.test(split(f.name)));
-  return (dates.find((f) => /\b(?:due|deadline)\b/.test(split(f.name))) ?? dates[0])?.name ?? null;
+  const dates = dueFieldsOf(kind).filter((f) => f.sure && (DUE.test(split(f.name)) || DUE.test(f.words)));
+  return (dates.find((f) => /\b(?:due|deadline)\b/.test(`${split(f.name)} ${f.words}`)) ?? dates[0])?.name ?? null;
 };
 
 /** A change to a record as the Portal keeps it (crates/mini-portal/src/service/collab_past.rs). */

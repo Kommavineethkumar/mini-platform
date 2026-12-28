@@ -3,7 +3,7 @@
 import { isLine, type LineWhen } from "@mini/types/ruleAmounts";
 import { FIELDS_MAX, fieldWords, RECORD_TEXT_MAX, tableHere, type FieldSet, type RecordStep, type RecordWhen, type RuleValue, type TableHere } from "@mini/types/ruleRecords";
 import { recordParts, type Actor, type RuleWords } from "@mini/types/teamRules";
-import { saysDone, statusFieldOf } from "@mini/types/recordLinks";
+import { doneOptions, statusFieldOf } from "@mini/types/recordLinks";
 import { an, saysWho, upper } from "@mini/sdk/madeRecords";
 
 type Option = { value: string; label: string };
@@ -45,7 +45,7 @@ export const valueChoices = (t: TableHere | undefined, field: string): Option[] 
 /** Most rules wait for a status, and for the one that says it is finished where the table has one. */
 export function firstWhat(t: TableHere | undefined): { what: string; value: string } {
   const s = t && statusFieldOf(t.fields);
-  return !s ? { what: "", value: "" } : { what: s.name, value: s.kind === "yesno" ? "y" : `t ${s.options.find(saysDone) ?? ""}` };
+  return !s ? { what: "", value: "" } : { what: s.name, value: s.kind === "yesno" ? "y" : `t ${doneOptions(s)[0] ?? ""}` };
 }
 export const whenOf = (tables: readonly TableHere[] | undefined, d: { records: string; what: string; value: string }): object => {
   const t = tableAt(tables, d.records), line = lineIn(d.what), f = t?.fields.find((x) => x.name === (line?.field ?? d.what));

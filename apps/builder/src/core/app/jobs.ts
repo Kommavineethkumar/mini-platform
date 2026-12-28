@@ -18,6 +18,7 @@
 //
 // `jobKit`, `jobWorkerTable` and `bootJobs` are serialised with `toString()`: none may reference anything outside its body.
 // Pure: no DOM at module level, no Preact.
+import { ownDate, ownDays } from "./days";
 import { attrsOf } from "./look";
 import type { PageSaving } from "./runtime";
 import { type AppRecord, type kvRecordStore, recordStoreSource, RECORD_LIMITS, RECORD_PREFIX, type recordTools, recordToolsSource, TABLE_USE, type TableSpec, tablesOf } from "./records";
@@ -557,8 +558,12 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
 
 export const KIT_LIMITS = { runs: JOB_LIMITS.runs, text: JOB_LIMITS.text, notes: JOB_LIMITS.notes };
 
-/** A job's script as a function expression. Strict in both places, and without the names only a page has. */
-export const jobFunction = (body: string, first = ""): string => `async function(${first}localStorage,mini,document,window,self,parent,top,sessionStorage){"use strict";${body}\n}`;
+/** A job's script as a function expression, in two parts around the script. Strict in both places, without the names only a page has. */
+export function jobFunctionAround(body: string, first = ""): readonly [string, string] {
+  const [open, close] = ownDate(body);
+  return [`${open}async function(${first}localStorage,mini,document,window,self,parent,top,sessionStorage){"use strict";`, `\n}${close}`];
+}
+export const jobFunction = (body: string, first = ""): string => jobFunctionAround(body, first).join(ownDays(body));
 
 // ---- the worker -----------------------------------------------------------------------------------------------------
 
@@ -784,9 +789,9 @@ export function jobPageScripts(html: string, before: string): string {
   let out = "";
   const lines = (text: string) => text.split("\n").length;
   for (const j of jobsOf(html)) {
-    const open = `<script>__mbJob(${JSON.stringify(j.id)},${jobFunction("\u0000")}`.split("\u0000")[0] ?? "";
+    const [start, end] = jobFunctionAround(j.body), open = `<script>__mbJob(${JSON.stringify(j.id)},${start}`;
     const map = `{at:${lines(before + out + open)},from:${lines(html.slice(0, j.bodyAt))}}`;
-    out += `${open}${j.body}\n},${map})</script>`;
+    out += `${open}${ownDays(j.body)}${end},${map})</script>`;
   }
   return out;
 }

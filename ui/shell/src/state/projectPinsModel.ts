@@ -1,9 +1,10 @@
 // What a list or a number from an app the team made shows on a project's page (state/projectPins.ts keeps and reads them;
 // docs/design/made-app-pins.md). A pin says what to show, in the app's own names for its table, field and choice, and is worked out from
 // the records when somebody looks. The app's words and values were written by somebody else. Pure.
+import { dueFieldsOf } from "@mini/sdk/recordDue";
 import { APP_PINS, parsePinWhat, type AppPin, type PinOffer, type PinRow, type PinWhat } from "@mini/types/appPins";
 import type { AppField, AppFieldValue, AppRecord, AppRecordKind } from "@mini/types/appRecords";
-import { saysDone, statusFieldOf } from "@mini/types/recordLinks";
+import { doneIn, statusFieldOf } from "@mini/types/recordLinks";
 import type { Declared } from "./appRecordsModel";
 import type { CoreEntry } from "./coreRooms";
 
@@ -21,7 +22,7 @@ function readKind(kind: AppRecordKind): Read {
   const counted = (f: AppField) => f.type === "choice" && (f.options?.length ?? 0) >= 2 && (f.options?.length ?? 0) <= APP_PINS.stages;
   return {
     status,
-    dates: own.filter((f) => (f.type === "date" || f.type === "datetime") && !personal(f)).map((f) => ({ name: f.name, late: DEADLINE.test(`${spaced(f.name)} ${f.words}`) })),
+    dates: own.filter((f) => (f.type === "date" || f.type === "datetime") && !personal(f)).map((f) => ({ name: f.name, late: DEADLINE.test(`${spaced(f.name)} ${f.words}`) || dueFieldsOf({ fields: [f] }).some((d) => d.sure) })),
     by: own.find((f) => f.name === status?.name && counted(f)) ?? own.find((f) => counted(f) && !personal(f)) ?? null,
     sums: own.filter((f) => f.type === "number" && !personal(f)),
   };
@@ -87,7 +88,7 @@ const MOMENT = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?/;
 
 export function pinSays(what: PinWhat, kind: AppRecordKind, records: readonly PinRecord[], now: Date): Said {
   const { status, dates } = readKind(kind), clock = clockOf(now), text = (v: AppFieldValue | undefined) => (v === undefined ? "" : String(v));
-  const finished = (r: AppRecord) => !!status && (status.kind === "yesno" ? r.fields[status.name] === true : saysDone(text(r.fields[status.name])));
+  const finished = (r: AppRecord) => !!status && (status.kind === "yesno" ? r.fields[status.name] === true : doneIn(status, r.fields[status.name]));
   /** The date that counts now: a deadline that went by, else the first one that is still to come. */
   const when = (r: AppRecord): { at: string; late: boolean } | null => {
     let next = "", past = "";

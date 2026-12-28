@@ -49,11 +49,13 @@ export function askedInput(t: TableSpec, shares: boolean): Record<string, unknow
 }
 
 const NUMBERS = { count: { type: "integer" }, sum: { type: "number" }, average: { type: "number" }, smallest: { type: "number" }, largest: { type: "number" } };
+/** Beside those, where a table keeps amounts in more than one currency. */
+const IN = { currency: { type: "string" }, currencies: { type: "array", description: "Instead of a sum, when the amounts are in several currencies: each by itself. Never add them together", items: { type: "object", properties: { currency: { type: "string" }, ...NUMBERS } } } };
 /** What a list action answers when it was asked to add up. */
-export const askedOutput = (t: TableSpec): Record<string, unknown> => ({
-  groups: { type: "array", items: { type: "object", properties: { value: { type: "string" }, records: { type: "integer" }, ...(sumFields(t).length ? NUMBERS : {}) } } },
+export const askedOutput = (t: TableSpec, moneys: boolean): Record<string, unknown> => ({
+  groups: { type: "array", items: { type: "object", properties: { value: { type: "string" }, records: { type: "integer" }, ...(sumFields(t).length ? { ...NUMBERS, ...(moneys ? IN : {}) } : {}) } } },
   moreGroups: { type: "integer", description: "Groups left out of a long answer" },
-  ...(sumFields(t).length ? { numbers: { type: "object", description: "Of totalOf, over all that match. \"count\" is how many have the number", properties: NUMBERS } } : {}),
+  ...(sumFields(t).length ? { numbers: { type: "object", description: "Of totalOf, over all that match. \"count\" is how many have the number", properties: { ...NUMBERS, ...(moneys ? IN : {}) } } } : {}),
 });
 
 export const undoOutput = { type: "object", properties: { action: { type: "string" }, input: { type: "object" }, title: { type: "string" } } } as const;
@@ -107,6 +109,24 @@ export function recordSums(tools: Tools, groups: number) {
     const exact = places < 13 ? Number(sum.toFixed(Math.max(0, places))) : sum;
     return { count: all.length, sum: exact, average: Number((exact / all.length).toPrecision(12)), smallest, largest };
   };
+  /** `numbersOf`, and each currency by itself where the amounts are in several: euros and rupees are no number together. */
+  const amounts = (t: TableSpec, rows: Row[], field: string): Row => {
+    const f = t.fields.find((x) => x.name === field);
+    const by = f && tools.isMoney(t, f) ? tools.moneyIn(t) : undefined;
+    const got = numbersOf(rows, field);
+    if (!by || got.count === 0) return got;
+    const kinds = new Map<string, { currency: string; rows: Row[] }>();
+    for (const r of rows) {
+      if (typeof r[field] !== "number") continue;
+      const currency = tools.text(r[by.name] ?? "", 40, false);
+      const at = kinds.get(currency.toLowerCase());
+      if (at) at.rows.push(r);
+      else kinds.set(currency.toLowerCase(), { currency, rows: [r] });
+    }
+    const all = Array.from(kinds.values());
+    if (all.length < 2) return { ...got, ...(all[0]?.currency ? { currency: all[0].currency } : {}) };
+    return { count: got.count, currencies: all.sort((a, b) => b.rows.length - a.rows.length || (a.currency < b.currency ? -1 : 1)).slice(0, 20).map((k) => ({ currency: k.currency, ...numbersOf(k.rows, field) })) };
+  };
   /** How a value reads as the name of its group; "" for nothing. */
   const nameOf = (f: TableField | undefined, v: unknown, linked: (f: TableField, id: string) => string): string[] => {
     if (f?.type === "yesno") return [v === true ? "Yes" : "No"];
@@ -118,6 +138,7 @@ export function recordSums(tools: Tools, groups: number) {
   return {
     dayOf,
     numbersOf,
+    amounts,
     /** `by`: a field of `t`, or "createdAt", "updatedAt", "addedBy". Records with nothing there are the group "". */
     groupsOf(t: TableSpec, rows: Row[], by: string, per: unknown, total: string, linked: (f: TableField, id: string) => string): Row {
       const f = t.fields.find((x) => x.name === by);
@@ -131,7 +152,9 @@ export function recordSums(tools: Tools, groups: number) {
           if (at) at.rows.push(r);
           else found.set(key, { value, rows: [r] });
         }
-      const all = Array.from(found.values()).map((g) => ({ value: g.value, records: g.rows.length, ...(total ? numbersOf(g.rows, total) : {}) }) as Row);
+      const all = Array.from(found.values()).map((g) => ({ value: g.value, records: g.rows.length, ...(total ? amounts(t, g.rows, total) : {}) }) as Row);
+      // Groups in different currencies are not more or less than each other.
+      const mixed = !!total && (all.some((g) => g.currencies) || new Set(all.filter((g) => g.sum !== undefined).map((g) => String(g.currency ?? "").toLowerCase())).size > 1);
       const place = new Map((f?.type === "choice" ? (f.options ?? []) : []).map((o, i) => [o.toLowerCase(), i] as const));
       all.sort((a, b) => {
         const [x, y] = [String(a.value), String(b.value)];
@@ -139,7 +162,7 @@ export function recordSums(tools: Tools, groups: number) {
         if (!x || !y) return Number(!x) - Number(!y);
         if (dated) return x < y ? -1 : x > y ? 1 : 0;
         if (place.size) return (place.get(x.toLowerCase()) ?? 99) - (place.get(y.toLowerCase()) ?? 99);
-        const size = (g: Row) => Number(total ? (g.sum ?? Number.NEGATIVE_INFINITY) : g.records);
+        const size = (g: Row) => Number(total && !mixed ? (g.sum ?? Number.NEGATIVE_INFINITY) : g.records);
         return size(b) - size(a) || (x < y ? -1 : 1);
       });
       // Of many days the latest ones say most.

@@ -22,8 +22,9 @@
 //
 // `toolWorkerTable`, `toolKit` and `bootTools` are serialised with `toString()`: none may reference anything outside its body.
 // Pure: no DOM at module level, no Preact.
+import { ownDays } from "./days";
 import {
-  codeOnly, jobFunction, jobKit, KIT_LIMITS, NOT_THERE, pagelessMini, type TableKit, tableKitSource, TOOL_TYPE, type WorkerCtx,
+  codeOnly, jobFunction, jobFunctionAround, jobKit, KIT_LIMITS, NOT_THERE, pagelessMini, type TableKit, tableKitSource, TOOL_TYPE, type WorkerCtx,
 } from "./jobs";
 import { attrsOf } from "./look";
 import { type AppRecord, PLAIN_TYPES, fieldSchema, type kvRecordStore, readField, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec, tablesOf } from "./records";
@@ -332,8 +333,8 @@ export function toolPageScripts(html: string, before: string): string {
   let out = "";
   const lines = (text: string) => text.split("\n").length;
   for (const t of toolsOf(html)) {
-    const open = `<script>__mbTool(${JSON.stringify(t.id)},${jobFunction("\u0000", "input,")}`.split("\u0000")[0] ?? "";
-    out += `${open}${t.body}\n},{at:${lines(before + out + open)},from:${lines(html.slice(0, t.bodyAt))}})</script>`;
+    const [start, end] = jobFunctionAround(t.body, "input,"), open = `<script>__mbTool(${JSON.stringify(t.id)},${start}`;
+    out += `${open}${ownDays(t.body)}${end},{at:${lines(before + out + open)},from:${lines(html.slice(0, t.bodyAt))}})</script>`;
   }
   return out;
 }

@@ -138,6 +138,20 @@ describe("a team's records", () => {
     expect((await live({ team }).read()).items?.map((i) => i.title)).toEqual(["Team lead"]);
     expect((await live({ team, mine: { leads: { m: { company: "My lead", stage: "New" } } } }).read()).items?.map((i) => i.title)).toEqual(["My lead"]);
   });
+  it("in another language, and after an option got another word, it still knows what is finished, called off and late", async () => {
+    const tables = {
+      aufgaben: { one: "Aufgabe", many: "Aufgaben", title: "titel", fields: { titel: "text!", faelligAm: "date", status: "choice: Offen | Erledigt | Storniert" } },
+      visits: { one: "visit", many: "visits", title: "what", was: { status: { Done: "Wrapped up" } }, fields: { what: "text!", status: "choice: Planned | Wrapped up" } },
+    };
+    const w = live({ tables, mine: {
+      aufgaben: { a: { titel: "Dach", faelligAm: "2027-03-08", status: "Offen" }, b: { titel: "Boiler", faelligAm: "2027-03-09", status: "Erledigt" }, c: { titel: "Zaun", faelligAm: "2027-03-12", status: "Storniert" } },
+      visits: { a: { what: "Roof", status: "Planned" }, b: { what: "Boiler", status: "Wrapped up" } },
+    } });
+    const d = await w.read();
+    expect([d.value, d.items?.map((i) => [i.title, i.tint])]).toEqual([1, [["Dach", "warn"]]]);
+    expect((await w.read("aufgaben:next")).items ?? []).toEqual([]);
+    expect((await w.read("visits:open")).items?.map((i) => i.title)).toEqual(["Roof"]);
+  });
   it("offline: the copy on this device, said to be one", async () => {
     const copy = { leads: { a: { company: "Acme", stage: "New" } } };
     const d = await live({ joined: true, copy }).read();

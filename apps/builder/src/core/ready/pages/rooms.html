@@ -96,9 +96,9 @@
 </script>
 <script>
 // ---- What this app keeps ----
-// What somebody says about a room is a record of its own, so people who may only add can say it, and two at once are both kept.
+// What somebody says about a room is a record of its own, so whoever may only add can say it, and two at once are kept.
 const TABLES = { rooms: mini.table("rooms"), uses: mini.table("uses"), marks: mini.table("marks") };
-/** What goes with a record, its fields with a name of a person, the ones the app sets itself, what a box takes in, and who a record is handed to. */
+/** What goes with a record, fields with a person's name, those the app sets, what a box takes in, and who has a record. */
 const PARTS = { rooms: [["uses", "room"], ["marks", "room"]] };
 const WHO = { uses: ["who"], marks: ["whoSaid"] };
 const QUIET = { marks: ["line", "room", "says"] };
@@ -112,6 +112,7 @@ const CHECK = {
 };
 
 //together
+TABLES.uses = mini.ends?.("uses", "until", "starts") ?? TABLES.uses;
 
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 const rooms = () => once("rooms in order", () => rows("rooms").sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
@@ -129,7 +130,7 @@ const usesOf = (room) => partsOf("uses", "room", room);
 const inRoom = (room, a, z, but) => usesOf(room).filter((u) => u.id !== but && from(u) < z && a < to(u)).sort(byStart);
 
 // ---- How a room is now ----
-/** The last word on a room, and what follows from it. A room to get ready after each use needs it once a booking is over. */
+/** The last word on a room. One to get ready after each use needs it once a booking is over. */
 function stateOf(r) {
   return once(`state ${r.id}`, () => {
     const now = Date.now(), last = partsOf("marks", "room", r.id).sort((a, b) => a.createdAt - b.createdAt).at(-1);
@@ -139,7 +140,7 @@ function stateOf(r) {
     return on ? { is: "In use", on, last } : over ? { is: DIRTY, over } : { is: READY, last };
   });
 }
-/** Whether a room is out of use at a time: until the day it is expected back, or for good. */
+/** Whether a room is out of use at a time. */
 const isOut = (r, at) => { const s = r && stateOf(r); return !!s && s.is === OUT && (!s.last.back || at < +new Date(`${s.last.back}T00:00`)); };
 const isFree = (r, a, z, but) => !isOut(r, a) && !inRoom(r.id, a, z, but).length;
 /** Why a booking cannot be, with the rooms that are free then. */
@@ -149,7 +150,7 @@ function taken(u, but) {
   const free = rooms().filter((x) => x.id !== r.id && isFree(x, from(u), to(u), but)).map((x) => x.name);
   return `${other ? `${line(other.what, other.who)} has ${r.name} then, ${times(other)}` : `${r.name} is out of use then`}. ${free.length ? `Free then: ${free.join(", ")}.` : "No room is free then."}`;
 }
-/** Bookings that cannot take place: the later one of two at once, and those in a room out of use. */
+/** Bookings that cannot be: the later of two at once, and those in a room out of use. */
 const wrongs = () => once("wrongs", () => rows("uses").filter((u) => to(u) > Date.now() && whyWrong(u)).sort(byStart));
 const whyWrong = (u) => { const first = inRoom(u.room, from(u), to(u), u.id).find((x) => x.createdAt < u.createdAt || (x.createdAt === u.createdAt && x.id < u.id)); return first ? `${line(first.what, first.who)} had ${roomName(u.room)} first` : isOut(get("rooms", u.room), from(u)) ? `${roomName(u.room)} is out of use` : ""; };
 
@@ -184,7 +185,7 @@ function book(room, starts, minutes = span()) {
   const next = room && usesOf(room).filter((u) => u.starts > starts).sort(byStart)[0], most = plus(starts, minutes), until = next && next.starts < most ? next.starts : most;
   edit("uses", { given: { room, starts, until: until.slice(11), who: me() }, title: "Book a room", why: "Write what it is for, not a visitor's name.", then: (u) => { day = dayIs(u); redraw(); } });
 }
-/** The same booking in the weeks to come. Where the room has another one, that week is left out. */
+/** The same booking in the weeks to come, but where the room has another one. */
 function repeat(u, weeks) {
   const made = [], not = [];
   for (let n = 1; n <= weeks; n++) {
@@ -268,7 +269,7 @@ function drawCare() {
   $("care-none").hidden = list.length > 0;
   $("wrong-box").hidden = !bad.length;
   $("wrong").replaceChildren(...upTo("wrong", bad, (u) => make("li", "item row", make("div", "grow", make("strong", "", inWords(u)), make("p", "bad", whyWrong(u)), u.who && make("p", "sub", u.who)), elsewhere(u, "wrong"), changer("Change", "quiet", "uses", u.id, () => edit("uses", { id: u.id }), `change wrong ${u.id}`))));
-  // Two people booked in the same moment, or one was offline: whoever was second hears it, wherever they are in the app.
+  // Two people booked in the same moment, or one was offline: whoever was second hears it.
   const lost = bad.find((u) => isMe(u.who) && !heard.has(u.id));
   for (const u of bad) heard.add(u.id);
   if (lost) undoToast(`${short(lost.what)}: ${whyWrong(lost)}`);
@@ -340,7 +341,7 @@ let minute = timeOf(new Date());
 setInterval(() => {
   const now = timeOf(new Date());
   if (document.hidden || minute === now) return;
-  // A page that stays open goes on to the new day.
+  // Left open overnight: the new day.
   if (day === minute.slice(0, 10)) day = now.slice(0, 10);
   minute = now;
   redraw();

@@ -114,7 +114,7 @@ export function repeatRules() {
   const DAY = "_repeatDay";
   /** What an import wrote on the record it brought in: the next one was made here (apps/builder/src/core/app/broughtIn.ts). */
   const IMPORT = "broughtIn";
-  const META = ["id", "createdAt", "updatedAt", "addedBy", "addedById", "mine", IMPORT, DAY, "~:old", "_auto"];
+  const META = ["id", "createdAt", "updatedAt", "addedBy", "addedById", "mine", IMPORT, DAY, "~:old", "_auto", "~:joined"];
   const two = (n: number) => String(n).padStart(2, "0");
   const parts = (v: unknown) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})(T\d{2}:\d{2})?/.exec(typeof v === "string" ? v : "");

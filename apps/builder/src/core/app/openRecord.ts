@@ -77,6 +77,12 @@ export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWo
   return {
     cap,
     day,
+    /** A time as it stood on the clock of whoever wrote it ("2026-03-31T10:00+05:30"), with its day where that is another one than `shown`. */
+    wrote: (at: string, shown: string): string => {
+      const text = day(at.slice(0, 16));
+      if (at.slice(0, 10) !== shown.slice(0, 10)) return text;
+      return here ? new Date(at.slice(0, 16)).toLocaleString(here, { hour: "numeric", minute: "2-digit" }) : at.slice(11, 16);
+    },
     an: (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`),
     label: (f: TableField) => cap(tools.say(f)),
     title: tools.title,
@@ -128,7 +134,7 @@ interface TableApi {
   archivedAt?(id: string): { at: number; by: string } | null;
   why?(id: string): { text: string; undo(): unknown } | null;
 }
-type Api = { table(name: string): TableApi; quick?(table: string, record: AppRecord, o: QuickAsk): HTMLElement; beside?: Beside; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; quick?(table: string, record: AppRecord, o: QuickAsk): HTMLElement; beside?: Beside; written?(table: string, id?: string): Record<string, string> | null; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -418,7 +424,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       body.append(s);
     }
     const list = el("dl");
-    const long: HTMLElement[] = [];
+    const long: HTMLElement[] = [], wrote = mini().written?.(t.name, r.id);
     for (const f of t.fields) {
       if (f.name === t.title) continue;
       const v = words.said(f, r, nameOf);
@@ -441,6 +447,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       }
       else if ((r[f.name] as Other)?.ref && others(f)?.show) dd.append(button(v, () => void others(f)?.show?.(r[f.name] as Other), "link"));
       else dd.textContent = v;
+      // A teammate wrote it in another time zone: it is on this person's clock, and says what that one showed.
+      const there = f.type === "datetime" && wrote?.[f.name];
+      if (there) dd.append(el("div", say("{0} where it was written", words.wrote(there, String(r[f.name]))), "more"));
       list.append(el("dt", words.label(f)), dd);
     }
     if (list.childElementCount) body.append(list);
@@ -726,6 +735,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
           top.append(name, bar);
           box.append(top, field);
         } else box.append(name, field);
+        if (f.type === "datetime" && mini().written?.(t.name)) box.append(el("span", say("In your own time"), "more"));
         if (f.type === "url") field.addEventListener("change", () => { if (/^[^\s:/@]+\.[^\s:/@]{2,}(\/\S*)?$/.test(field.value.trim())) field.value = `https://${field.value.trim()}`; });
         take(f, box, field, field.value, () => field.value, (x) => { field.value = String(x ?? ""); });
       }

@@ -130,6 +130,17 @@ describe("fields", () => {
     expect($$("[aria-invalid]")).toEqual([]);
   });
 
+  it("says beside a time whose it is, once somebody in the team writes times in another zone", () => {
+    b.fields(host, "leads", {});
+    expect(host.textContent).not.toContain("your own time");
+    host.replaceChildren();
+    mini = { ...mini, written: () => ({}) } as typeof mini;
+    b = load();
+    b.fields(host, "leads", {});
+    const at = $<HTMLInputElement>('[name="at"]');
+    expect((at.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent)).toEqual(["", "In your own time"]);
+    expect(host.textContent?.match(/In your own time/g)).toHaveLength(1);
+  });
   it("leaves out what the app fills in itself, but never the title a person has to give", () => {
     const names = () => $$("#form [name]").map((el) => el.getAttribute("name"));
     b.fields(host, "leads", {}, ["company", "value"]);

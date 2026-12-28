@@ -6,7 +6,7 @@ import { isArchived } from "@mini/types/archivedRecords";
 import type { CollabScope, Context, MiniEvent } from "@mini/types";
 import { parseCoreDoc, type CoreEntry } from "@mini/types/coreRoom";
 import { type Looked, RECORD_LIMITS, type RecordCard, type RecordChoice, type RecordDate, type RecordRef } from "@mini/types/recordCard";
-import { recordKeyOf, recordOfKey, recordsRoom, saysDone, statusFieldOf, type StatusValue } from "@mini/types/recordLinks";
+import { recordKeyOf, recordOfKey, recordsRoom, doneIn, statusFieldOf, type StatusValue } from "@mini/types/recordLinks";
 import { homeIn } from "@mini/sdk/joinedRecords";
 import { appLine, recordName, tableOf, upper } from "@mini/sdk/madeRecords";
 import { allFrames, post, type FrameCtx } from "../frame/bridge";
@@ -22,7 +22,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 function choicesOf(field: NonNullable<ReturnType<typeof statusFieldOf>>): RecordChoice[] {
   return field.kind === "yesno" ? [{ label: "Not done", value: false, done: false }, { label: "Done", value: true, done: true }]
-    : field.options.flatMap((o) => { const label = appLine(o, 60); return label ? [{ label, value: o, done: saysDone(o) }] : []; });
+    : field.options.flatMap((o) => { const label = appLine(o, 60); return label ? [{ label, value: o, done: doneIn(field, o) }] : []; });
 }
 export function cardOf(t: SharedTable, id: string, value: Record<string, unknown>, mayChange: boolean, all = true): RecordCard {
   const field = statusFieldOf(t.fields), choices = field ? choicesOf(field) : [], said = field && value[field.name];

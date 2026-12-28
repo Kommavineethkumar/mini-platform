@@ -185,6 +185,10 @@ export interface TeamRecords {
   links(table: string, id: string): RecordLinks;
   /** Every shared record that somebody was asked to approve, the last one asked or answered first. */
   approvals(): { table: string; id: string; value: RecordValue; approval: RecordApproval; at: number }[];
+  /** The times of a shared record that were written on another clock than this one, as their writer had them ("2026-03-31T10:00+05:30"). Null when none were. */
+  written(table: string, id: string): Record<string, string> | null;
+  /** Some shared record has such a time. */
+  abroad(): boolean;
   /** Say something about a shared record, or answer in a talk: `re` is a comment in it. Refused while the Portal is known to be away; when it goes at that moment, it waits like any change. */
   comment(table: string, id: string, text: string, re?: string): Promise<void>;
   /** Other words for something this person said. */
@@ -1469,6 +1473,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       why: (code) => (code === "forbidden" ? READ_ONLY : code === "not_yours" ? notYours() : "The change was not saved. Try again."),
     }),
     comments,
+    written: (table, id) => (using === "team" ? (roomOf(table)?.written(id) ?? null) : null),
+    abroad: () => using === "team" && [...(rooms?.values() ?? [])].some((r) => r.abroad()),
     links: linked,
     approvals() {
       // What was asked of a record that was joined into another stands once, with that one.

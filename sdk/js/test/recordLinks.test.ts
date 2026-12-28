@@ -1,6 +1,6 @@
 // Which column of the Board and which status of a made app's record say the same, and what is read out of the room of links.
 import { describe, expect, it } from "vitest";
-import { MOVED_ON, agree, approvalValue, asOne, changedSince, columnFor, keptLink, linkEntryOf, linksOf, markOf, readRecordApproval, readRecordTask, recordKeyOf, recordOfKey, saysDone, statusFieldOf, statusFor, taskEntry, type BoardColumns, type RecordApproval } from "@mini/types/recordLinks";
+import { MOVED_ON, agree, approvalValue, asOne, changedSince, columnFor, keptLink, linkEntryOf, linksOf, markOf, readRecordApproval, readRecordTask, recordKeyOf, recordOfKey, saysDone, saysDropped, statusFieldOf, statusFor, taskEntry, type BoardColumns, type RecordApproval } from "@mini/types/recordLinks";
 import { approvalInShort, approvalLines, askWords, askedBy, pageApproval, waitsFor } from "../src/approvalView";
 
 const board: BoardColumns = { columns: [{ id: "a", name: "To do" }, { id: "b", name: "In progress" }, { id: "c", name: "In review" }, { id: "d", name: "Done" }], done: "d" };
@@ -91,6 +91,20 @@ it("an approval goes to a choice that has the words for it", () => {
   expect(approvalValue([status], "approved")).toBeNull();
 });
 
+describe("a status whose finished option has a person's own word", () => {
+  const f = statusFieldOf([{ name: "status", type: "choice", options: ["New", "Doing", "Wrapped up"], was: { Done: "Wrapped up" } }]);
+  it("still ends with it, and the Board's Done column and it stay one", () => {
+    if (!f) throw new Error("no field");
+    expect(["a", "b", "d"].map((c) => statusFor(f, board, c))).toEqual(["New", "Doing", "Wrapped up"]);
+    expect(columnFor(f, board, "Wrapped up")).toBe("d");
+    expect(agree(f, board, "Wrapped up", "b")).toBe(false);
+  });
+  it("knows what was called off in other languages, and never takes it for open or for something it is not", () => {
+    for (const w of ["Cancelled", "Storniert", "Annulée", "Cancelada", "Geannuleerd", "İptal", "Отменено", "रद्द", "キャンセル", "已取消", "Not needed"]) expect([w, saysDropped(w)]).toEqual([w, true]);
+    for (const w of ["Open", "Offen", "En cours", "Lost property", "Pendiente", "进行中"]) expect([w, saysDropped(w)]).toEqual([w, false]);
+  });
+});
+
 it("asked again, a field that says how it was answered waits again", () => {
   const f = [{ name: "decision", type: "choice", options: ["Draft", "Waiting for approval", "Approved", "Needs changes"] }], none = [{ name: "stage", type: "choice", options: ["New", "Approved"] }];
   expect(approvalValue(f, "asked", "Draft")).toEqual({ field: "decision", value: "Waiting for approval" });
@@ -98,6 +112,17 @@ it("asked again, a field that says how it was answered waits again", () => {
   // Without such an option only an old answer is taken away.
   expect(approvalValue(none, "asked", "New")).toBeNull();
   expect(approvalValue(none, "asked", "Approved")).toEqual({ field: "stage", value: "New" });
+});
+
+it("an approval finds its option in the app's own language, and under the word a person gave it", () => {
+  for (const options of [["Entwurf", "Zur Freigabe", "Genehmigt", "Änderungen nötig"], ["Borrador", "Pendiente", "Aprobado", "Requiere cambios"], ["Черновик", "На согласовании", "Согласовано", "На доработку"], ["ड्राफ़्ट", "लंबित", "स्वीकृत", "बदलाव चाहिए"], ["下書き", "承認待ち", "承認済み", "差し戻し"], ["草稿", "待审批", "已批准", "需修改"]]) {
+    const f = [{ name: "status", type: "choice", options }];
+    expect([approvalValue(f, "asked", options[0]), approvalValue(f, "approved"), approvalValue(f, "changes")].map((v) => v?.value)).toEqual(options.slice(1));
+  }
+  const named = [{ name: "stage", type: "choice", options: ["Draft", "With Sara", "Good to go", "Once more"], was: { Pending: "With Sara", Approved: "Good to go", "Needs changes": "Once more" } }];
+  expect((["asked", "approved", "changes"] as const).map((s) => approvalValue(named, s, "Draft")?.value)).toEqual(["With Sara", "Good to go", "Once more"]);
+  // Turned down is no yes, and a word that only holds one is neither.
+  for (const no of ["Abgelehnt", "Nicht genehmigt", "Rechazado", "Отклонено", "却下", "不批准"]) expect(approvalValue([{ name: "status", type: "choice", options: ["Neu", no] }], "approved")).toBeNull();
 });
 
 describe("an approval, person by person", () => {

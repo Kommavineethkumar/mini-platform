@@ -95,7 +95,7 @@ function recordLinks(win: Window, handle: RecordsHandle, tools: RecordTools, mak
     const app = from?.appName ?? "";
     if (info.state === "looking" || from?.state === "waiting") return says("looking", "Looking…", app);
     if (from?.state === "ready") return says("gone", info.more ? `It is not among the latest ones in ${app}, which are the ones shown here.` : `It is not in ${app} here. It was removed, or a teammate keeps it and has not shared it.`, app);
-    if (from?.state === "asks") return says("asks", `You have not let this app look in ${app}.`, app);
+    if (from?.state === "asks") return says("asks", `Mini asks you before this app looks in ${app}.`, app);
     if (from?.state === "free") return says("asks", `This app does not look in ${app} here.`, app);
     if (from) return says(from.state === "gone" ? "away" : "asks", from.says, app);
     // Not among the apps that keep this kind: turned off, taken away, or never on this device.
@@ -241,10 +241,12 @@ function linkWindows(doc: Document, io: {
   const cap = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
   const said = (kind: string, v: unknown): string => {
     if (v === null || v === undefined || v === "") return "";
+    // Where an app keeps which record of another app one came from, as `ref` has it: a name for programs, nothing to read.
+    if (kind === "text" && /^[a-z][\w-]*(\.[\w-]+)+\/[\w-]+\/[\w-]+$/i.test(String(v))) return "";
     if (kind === "flag") return v === true ? "Yes" : "No";
     if (kind === "number" && typeof v === "number") return v.toLocaleString(undefined, { maximumFractionDigits: 10 });
     if (kind === "time" && typeof v === "number") return new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-    const day = kind === "date" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v)) : null;
+    const day = kind === "date" || kind === "text" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v)) : null;
     return day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).toLocaleDateString(undefined, { dateStyle: "medium" }) : String(v);
   };
 
@@ -353,7 +355,7 @@ function linkWindows(doc: Document, io: {
       const exact = rows.some((r) => r.name.trim().toLowerCase() === typed.toLowerCase());
       if (typed && !exact) option(`Use “${typed}”`, "Only the name, with no details", Boolean(now && !now.ref && now.name === typed), () => close({ ref: "", name: typed.slice(0, 200) }));
       if (info.state !== "looking") asked = false;
-      note.textContent = (asked ? "Mini asks you first. Once you allow it, they show here." : info.state === "asks" ? `You have not let this app look in ${info.sources.filter((s) => s.state === "asks").map((s) => s.appName).join(" or ") || "it"}.` : info.says)
+      note.textContent = (asked ? "Mini asks you first. Once you allow it, they show here." : info.state === "asks" ? `Mini asks you before this app looks in ${info.sources.filter((s) => s.state === "asks").map((s) => s.appName).join(" or ") || "it"}.` : info.says)
         || (rows.length === 0 ? `There are no ${many} there yet.`
           : fits.length === 0 ? `No ${one} with these words.`
           : fits.length > SHOWN ? `${fits.length - SHOWN} more. Type more of the name to find the right one.` : "");
@@ -413,7 +415,7 @@ function linkWindows(doc: Document, io: {
         const facts = el("dl");
         for (const f of is.row.fields) {
           const v = said(f.kind, f.value);
-          if (v && v !== is.name) facts.append(el("dt", f.name), el("dd", v));
+          if (v && v !== is.name) facts.append(el("dt", cap(f.name)), el("dd", v));
         }
         body.append(facts.childElementCount ? facts : el("p", "Nothing else is filled in there yet.", "quiet"));
       } else {

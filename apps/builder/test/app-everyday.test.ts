@@ -288,10 +288,10 @@ describe("finder", () => {
       document.body.insertAdjacentHTML("beforeend", '<div id="find"></div>');
       return [names(make({ sort })), orders().at(-1)];
     };
-    expect(starts("stage")).toEqual([["Nørrebro Café", "Zed 10", "Atlas"], "Stage, New to Won"]);
-    expect(starts("-stage")).toEqual([["Atlas", "Nørrebro Café", "Zed 10"], "Stage, Won to New"]);
+    expect(starts("stage")).toEqual([["Nørrebro Café", "Zed 10", "Atlas"], "Stage: New → Won"]);
+    expect(starts("-stage")).toEqual([["Atlas", "Nørrebro Café", "Zed 10"], "Stage: Won → New"]);
     expect(starts("client")).toEqual([["Nørrebro Café", "Atlas", "Zed 10"], "Client, A to Z"]);
-    expect(starts("-company")).toEqual([["Zed 10", "Nørrebro Café", "Atlas"], "Company, Z to A"]);
+    expect(starts("-company")).toEqual([["Zed 10", "Nørrebro Café", "Atlas"], "Company: Z → A"]);
     expect(starts("createdAt")).toEqual([["Nørrebro Café", "Atlas", "Zed 10"], "Oldest first"]);
     expect(starts("nothing here")[0]).toEqual(["Zed 10", "Atlas", "Nørrebro Café"]);
   });
