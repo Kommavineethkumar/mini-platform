@@ -28,7 +28,7 @@ import type { FanOutStart } from "./FanOut";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
 import type { HandHeld } from "./HandPanel";
-import { pinNext, pointOn, pointedPaths, splitPointed, withPointed, type Pointed } from "../core/point";
+import { foldPointed, listFull, notePin, pinNext, pinOfComment, pointOn, pointedPaths, relocate, splitPointed, withPointed, type Pointed } from "../core/point";
 import { beforeOf, compareOn } from "../core/compare";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
 import { ideasFor, ideasOn } from "../core/ideas";
@@ -133,7 +133,7 @@ import { useTalkHere } from "./talkHome";
 import { useSketchBeside } from "./SketchBeside";
 import { wherePlaces, type NotesFrom } from "../core/whereItIs";
 import { sketchFor } from "../core/arrivedSketch";
-import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFront, together } from "../core/lineUp";
+import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, MAX_LINED_UP, toFront, together } from "../core/lineUp";
 import { claimsAfter, forFrame, leftSearches, toggleLeft, type Tracked, type WatchPhase, watchOn } from "../core/watchWork";
 import { type Toured, whereOn, whereWords } from "../core/whereChanged";
 import { NO_STEPS, planStepsOn } from "../core/planSteps";
@@ -707,6 +707,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
+  /** A part in the list that is picked again on the stage. */
+  const [openPin, setOpenPin] = useState<{ key: number; path: string } | undefined>(undefined);
   // With two or more ways to change the app by hand, Edit is a mode the person leaves (PreviewPane.tsx), so a change does not end it.
   const editMode = [pointLab, wordsLab, lookLab].filter(Boolean).length >= 2;
   const [glow, setGlow] = useState<{ key: number; paths: string[] } | undefined>(undefined);
@@ -775,7 +777,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setFanSaid(""); setTalking(false); setSentencing(false); setRapiding(false); setFanning(true);
   }); }, []);
   // What was pointed at belongs to one app; opening another, or going to Start, starts from trying it.
-  useEffect(() => { setPins([]); }, [draft.projectId]);
+  // What a teammate asked for may go into the list as their app's copy opens: that list is for the app that is there then.
+  const pinsFor = useRef(draft.projectId);
+  useEffect(() => { setOpenPin(undefined); if (pinsFor.current !== draft.projectId) setPins([]); pinsFor.current = draft.projectId; }, [draft.projectId]);
   useEffect(() => { setPointing(false); setEditingWords(false); }, [draft.projectId, atStart]);
   // Esc stops pointing or editing text from anywhere in Builder (inside the app the frame says so itself).
   useEffect(() => {
@@ -1260,7 +1264,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         if (lit.length > 0) {
           // With Show where it changed on, Builder's own walk lights the places, so they are not lit twice.
           if (!whereLab) setGlow((g) => ({ key: (g?.key ?? 0) + 1, paths: lit }));
-          setPins((now) => now.filter((p) => !lit.includes(p.path)));
+          setPins((now) => now.filter((p) => p.said || !lit.includes(p.path)));
           if (!editMode) setPointing(false);
         }
         const next = afterTurn(base, result.draft, currentDraft.current);
@@ -1458,7 +1462,26 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   };
   // The chat's own sends carry what is pinned on the stage (Point at your app); a fix or a retry is sent as it was.
   // What was changed by hand and not kept yet is kept first, so the change is made on the app as it looks.
-  const sendPointed = (ask: string) => { const now = withPointed(ask, pointLab ? pinsRef.current : []); if (heldByHand.current) void heldByHand.current.keep().then(() => sendWithModel(now)); else void sendWithModel(now); };
+  const sendPointed = (ask: string) => {
+    const now = withPointed(ask, pointLab ? pinsRef.current : []);
+    // What was said about each part is in the change now: only their places stay, as when the words were in the box.
+    if (pinsRef.current.some((p) => p.said)) { pinsRef.current = foldPointed(ask, pinsRef.current).pins; setPins(pinsRef.current); }
+    if (heldByHand.current) void heldByHand.current.keep().then(() => sendWithModel(now)); else void sendWithModel(now);
+  };
+  /** What the team asks for, ready to send: comments on a part go in the list with their part, the others in the box. */
+  const askComments = (list: readonly TeamComment[]) => {
+    setSide("chat");
+    if (list.length === 0) return;
+    let next: readonly Pointed[] = pinsFor.current === currentDraft.current?.projectId ? pinsRef.current : [];
+    const rest = list.filter((c) => {
+      const part = c.part;
+      if (!pointLab || !part || (listFull(next) && !next.some((p) => p.said && p.path === part.path))) return true;
+      next = notePin(next, pinOfComment({ text: c.text, by: c.by, part }), c.text.replace(/\s+/g, " "), true);
+      return false;
+    });
+    if (rest.length < list.length) { pinsFor.current = currentDraft.current?.projectId; pinsRef.current = [...next]; setPins(pinsRef.current); }
+    if (rest.length > 0) fillBox(changeAsk(rest));
+  };
   // What a vibe check found, put right: the look by code, as a step of its own, and the rest as one change. Once that is kept the
   // app is checked again, one time: what is still found then is the person's to press for.
   putRight.current = async (house, found) => {
@@ -1497,6 +1520,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // changes were typed for that app while its first version was being made (a turn is in flight then).
   useEffect(() => { if (runCtl.current) return; setLined([]); setLineHold(undefined); }, [draft.projectId]);
   const lineUpChange = (said: string) => {
+    if (lined.length >= MAX_LINED_UP) return;
     const pins = pointLab ? pinsRef.current : [];
     setLined((l) => lineUp(l, said, pins, `line-${++lineSeq.current}`));
     // What was pointed at goes with the change in line; the box is free for the next thing.
@@ -1908,7 +1932,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const carryTeamApp = async (from: TeamApp, page: TeamPage) => {
     const records = team?.hand(from.key)?.records, open = openComments(team?.comments(from.key) ?? []);
     await copyTeamApp(from, page, records ? { records } : {});
-    if (open.length) { setSide("chat"); fillBox(changeAsk(open)); }
+    if (open.length) askComments(open);
   };
   /** What a comment on a teammate's app asks for, in the person's own copy: the one that is open, the newest that they have, or a new one. */
   const doComment = async (from: TeamApp, page: TeamPage, c: TeamComment) => {
@@ -1929,10 +1953,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const asked = currentDraft.current?.app;
     // Gone on with: what was asked for already is not asked for twice.
     if (first && c.words && await putWords(c.words)) { setSide("chat"); return; }
-    if (first || !askedSince(asked, { number: 1, version: "" }, [c]).size) { setSide("chat"); fillBox(changeAsk([c])); }
+    if (first || !askedSince(asked, { number: 1, version: "" }, [c]).size) askComments([c]);
   };
   /** A comment on the person's own app goes into the box, as a change to ask for. */
-  const changeTeam = (c: TeamComment) => { setTeamKey(null); setTeamDialog(null); setSide("chat"); fillBox(changeAsk([c])); };
+  const changeTeam = (c: TeamComment) => { setTeamKey(null); setTeamDialog(null); askComments([c]); };
   /** What it suggests to say goes straight in. Where that isn't in the page as it was, it is a change like any other. */
   const wordsIn = async (c: TeamComment) => {
     if (runCtl.current) throw new Error("Builder is still making a change to this app. Do this when that is done.");
@@ -2899,7 +2923,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               : {})}
             {...(unsent && !running ? { unsent: { ask: unsent.ask, message: unsent.message, ...(draft.app ? { onRetry: () => void sendWithModel(unsent.ask) } : {}) } } : {})}
             {...(stoppedAt !== undefined && stoppedAt === versionOf(draft) ? { stopped: true } : {})}
-            onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)}
+            onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)), onPin: (path: string) => { setSide("app"); setOpenPin((o) => ({ key: (o?.key ?? 0) + 1, path })); } } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             published={liveVersion(draft)?.turn} canGoTo={(i) => Boolean(draft.app && (canGoTo(draft.app, i) || canGoForwardTo(draft.app, i)))} onGoTo={versionTo}
             onAllow={() => answer.current?.(true)} onNotNow={() => { declined.current = true; answer.current?.(false); }}
@@ -2948,7 +2972,16 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     test={{ smoke: smokeOnce, onKeep: keepTested, onAsk: askTested, onUndo: undoTurn, onStop: stop, onShow: setTesting, model: Boolean(host.model) && modelStatus?.access !== "none", busy: Boolean(running) }}
                     {...(pointLab ? { hand: {
                       onKeep: keepHand, busy: Boolean(running), held: heldByHand,
-                      onAsk: (ask: string, about: Pointed) => { const words = withPointed(ask, [about]); setSide("chat"); if (running && lineLab) setLined((l) => lineUp(l, ask, [about], `line-${++lineSeq.current}`)); else void sendWithModel(words); },
+                      onList: (ask: string, about: Pointed) => { markActed(); setPins((now) => notePin(now, about, ask)); },
+                      onAsk: (ask: string, about: Pointed) => {
+                        // With changes in the list, this is the last of them: all go as one.
+                        if (pinsRef.current.some((p) => p.said) && !(listFull(pinsRef.current) && !pinsRef.current.some((p) => p.said && p.path === about.path))) {
+                          pinsRef.current = notePin(pinsRef.current, about, ask); setPins(pinsRef.current); setSide("chat");
+                          if (!running) sendPointed(""); else if (lineLab) lineUpChange("");
+                          return;
+                        }
+                        const words = withPointed(ask, [about]); setSide("chat"); if (running && lineLab) setLined((l) => lineUp(l, ask, [about], `line-${++lineSeq.current}`)); else void sendWithModel(words);
+                      },
                     } } : {})}
                     // Select a part changes words too, so typing over them has no button of its own beside it.
                     {...(wordsLab && !pointLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
@@ -2983,7 +3016,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     ) } } : {})}
                     {...(trailLab ? { pointAt: { words: running ? null : pointedPart } } : {})}
                     {...(sketchBeside ? { beside: sketchBeside } : {})}
-                    {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => { markActed(); setPins((now) => pinNext(now, p, add)); } } } : {})}
+                    {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => { markActed(); setPins((now) => pinNext(now, p, add)); }, onLocated: (asked, found) => setPins((now) => relocate(now, asked, found) as Pointed[]), ...(openPin ? { open: openPin } : {}) } } : {})}
                     // The docked box says how far a change is, so the app under it need not move down for a second line.
                     busy={running && !running.approval && !running.uses && (!docked || watchLab || stepsLab) ? <StageBusy step={running.step} quiet={narrow && running.quiet === true} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
@@ -3031,7 +3064,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} {...(teamUi.card ? { since: newSince(draft.app, teamUi.card) } : {})} {...(draft.app ? { app: draft.app } : {})} comments={teamUi.comments} answers={teamUi.answers} picks={teamUi.picks} onGoTo={(i) => { setTeamDialog(null); versionTo(i); }} suggested={teamUi.suggested} {...(teamUi.hand ? { hand: teamUi.hand } : {})} {...(teamUi.carries ? { carries: teamUi.carries } : {})}
             onHand={handOver} onKeep={() => (teamUi.card ? team.keepHand(teamUi.card.key) : Promise.resolve())} {...(origin ? { origin: { app: origin, note: whatChanged(draft.app), ...(originNewer && originBase ? { behind: originBase.number } : {}) }, doing } : {})} onTry={(a) => { setTeamDialog(null); if (a.key !== teamUi.card?.key) setTeamKey(a.key); }} canWrite={team.canWrite()} busy={Boolean(running)}
             onShow={showToTeam} {...(teamUi.tell ? { onTell: () => { setTeamDialog(null); teamUi.tell?.(); } } : {})} onSee={(together) => { const key = teamUi.card?.key ?? null; setTeamDialog(null); setTeamLook(key); setTeamWith(Boolean(together)); setTeamKey(key); }} onStop={() => (teamUi.card ? team.takeBack(teamUi.card.key) : Promise.resolve())}
-            onChange={(list: TeamComment[]) => { setTeamDialog(null); askInBox(changeAsk(list)); }} onWords={wordsIn} worded={worded}
+            onChange={(list: TeamComment[]) => { setTeamDialog(null); askComments(list); }} onWords={wordsIn} worded={worded}
             onDone={(c, done) => team.setDone(c.id, done)} onReply={(c, text) => (teamUi.card ? team.reply(teamUi.card, c, text) : Promise.resolve())} onClose={() => setTeamDialog(null)} />
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}

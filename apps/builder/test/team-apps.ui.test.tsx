@@ -348,6 +348,34 @@ describe("showing an app to the team", () => {
     expect(asha.root.querySelector(".bd-team")).toBeNull();
     ben.close();
   });
+  it("puts comments on parts in the list by the chat box, where parts can be selected, and the others in the box", async () => {
+    const team = fakeTeam(), asha = await builder(team, "ua", "Asha", { settings: () => ({ labsPointAt: true }) }), draft = await ashasApp(asha.store);
+    await asha.start(draft);
+    await press(asha.button("More"));
+    await press([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.trim() === "Show to the team…"));
+    await until("the dialog", dialog);
+    await press(asha.button("Show it", document));
+    await until("the app to be shown", () => dialog()?.textContent?.includes("The team has version 2"));
+    const ben = await openTeamApps(team.person("ub", "Ben")) as TeamApps, app = ben.list()[0];
+    await act(async () => { await ben.say(app, "Bigger title", { label: "Heading: Two", path: "body > h1" }); await ben.say(app, "Add a due date"); });
+    await until("all of them", () => asha.button("Change all 2", document));
+    await press(asha.button("Change all 2", document));
+    const box = () => asha.root.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea");
+    await until("the words", () => box()?.value === "Add a due date");
+    expect(asha.root.querySelector(".bd-pin-go")?.textContent).toBe("Heading: Two, from BenBigger title");
+    // The version on screen says where the part is: from then on it can be selected again.
+    expect(asha.root.querySelector<HTMLButtonElement>(".bd-pin-go")?.disabled).toBe(true);
+    await until("the app", () => asha.root.querySelector('iframe[title="Your app"]'));
+    const frame = asha.root.querySelector('iframe[title="Your app"]') as HTMLIFrameElement, channel = /"channel":"([^"]+)"/.exec(frame.getAttribute("srcdoc") ?? "")?.[1];
+    await act(async () => { window.dispatchEvent(new MessageEvent("message", { data: { miniPreview: 1, channel, payload: JSON.stringify({ type: "located", found: [{ i: 0, kind: "heading", text: "Two", path: "h1", html: "<h1>Two</h1>" }] }) }, source: frame.contentWindow, origin: "null" })); });
+    expect(asha.root.querySelector<HTMLButtonElement>(".bd-pin-go")?.disabled).toBe(false);
+    await press(asha.button("Send"));
+    await until("the ask", () => asha.root.textContent?.includes("Make these changes:"));
+    const said = asha.root.querySelector(".bd-thread")?.textContent ?? "";
+    expect(said).toContain("- On the heading “Two”: Bigger title\n- Add a due date");
+    expect(asha.root.querySelector(".bd-pin-row")).toBeNull();
+    ben.close();
+  });
   it("lets the maker and a teammate try it on the same records, and see which part the other selects", async () => {
     const table = '<script type="application/json" data-mini-tables>{"tasks":{"one":"task","title":"title","fields":{"title":"text!"}}}</script>';
     const team = fakeTeam(), asha = await builder(team, "ua", "Asha"), fresh = await asha.store.create("Habits");
