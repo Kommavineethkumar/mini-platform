@@ -60,6 +60,12 @@ describe("what the comments say", () => {
     expect(good).toEqual({ words: "You said that it looks good" });
     expect(saidOf(only({ done: true }), back.slice(0, 1), "me", now)).toEqual({ words: "Ben: Two images", look: true });
   });
+  it("asks nothing of whoever gave it out once the person who asked for it with a form has answered", () => {
+    const row = only({ done: true, notes: "Asked with the form “Design request”.", createdBy: { id: "dana", name: "Dana" } } as never), note = says("ben", finishedBody(["me", "dana"], "Two images"), 2);
+    expect(saidOf(row, [note], "me", now)).toMatchObject({ look: true });
+    expect(saidOf(row, [note, says("dana", looksGoodBody("ben"), 1)], "me", now)).toEqual({ words: "dana asked for this and says this is it" });
+    expect(saidOf(only({ done: true }), [note, says("dana", looksGoodBody("ben"), 1)], "me", now)).toMatchObject({ look: true });
+  });
   it("shows the words of a finished note with the people in it named", () => {
     const row = only({ done: true });
     expect(words(row, says("ben", finishedBody(["me"], "Shipped, thanks to @{me} and @{zed}"), 1))).toBe("Ben: Shipped, thanks to you and someone");

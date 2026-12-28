@@ -5,6 +5,7 @@ import { assigneeKind, assigneeName, slimTask } from "./core";
 import type { BoardData, Comment, SlimTask, Task } from "./core";
 import { addDays } from "./plan";
 import { openSteps, stepsOf } from "./steps";
+import { withoutAsked } from "@mini/briefs/handover";
 
 export const NO_TASK = "This task is not on the board that is open here any more. Choose another one.";
 
@@ -78,7 +79,7 @@ export function oneTask(id: string, d: BoardData | null, today: string, doneColu
   const person = assigneeKind(t) === "user" ? assigneeName(t) : "";
   const stands = [`In ${slim.column}`, ...(t.due ? [`due ${t.due}`] : []), ...(person ? [`given to ${person}`] : [])].join(", ");
   return {
-    ...slim, notes, done: t.column === doneColumn, about: aboutOf(notes), checklist: checklistOf(t), notesAgain: openSteps(notes), nextWeek: weekLater(t.due, today), person,
+    ...slim, notes, done: t.column === doneColumn, about: aboutOf(notes), checklist: checklistOf(t), notesAgain: openSteps(withoutAsked(notes)), nextWeek: weekLater(t.due, today), person,
     text: [`${stands}.`, ...(notes.trim() ? [notes.trim()] : [])].join("\n\n"), count: 1,
   };
 }

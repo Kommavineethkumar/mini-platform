@@ -99,6 +99,7 @@ import { MoltMount } from "./Molt"; // An open app's new version changes in plac
 // Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
 import { closeWidgetGlance, widgetGlanceOpen } from "../state/widgetGlance";
 import { comingSheet } from "../state/comingStore";
+import { wireAwayDays } from "../state/awayDays";
 import { awaySheet, wireCover } from "../state/coverStore";
 import { kickSheet } from "../state/kickOffStore";
 import { weekSheet } from "../state/weekRecapStore";
@@ -187,6 +188,7 @@ function ItemPickMount() {
 function ShelfMount() {
   useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAbout(); wireAlone(); wireZone(); wireAsked(); wirePolls(); wireLooks(); }), []);
   useEffect(() => wireCover(), []);
+  useEffect(() => wireAwayDays(), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
 

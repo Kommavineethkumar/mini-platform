@@ -20,11 +20,14 @@ import { HandedToMe } from "./HandedToMe";
 import { HandMany } from "./HandMany";
 import { BackLine, BackToWork, HandMenu, mayLookBack, toHandMenu } from "./BackToWork";
 import { keepBack, useKept } from "./backStore";
-import { withShut } from "./cameBack";
+import { backParam, withShut, type Given } from "./cameBack";
 import { walkRows } from "./walkRows";
 
 const POLL_PLAIN_MS = 15_000;
 const POLL_LIVE_MS = 30_000;
+
+/** The view's first params, unless an earlier document of this view already had them. */
+const firstBack = (): Given[] | null => { const view = mini.view as { params?: unknown; resume?: boolean } | undefined; return view?.resume === true ? null : backParam(view?.params); };
 
 /** The sidebar panel: what is assigned to me, across every board in the organisation that I can read. */
 export function MyTasks({ ctx }: { ctx: Ctx }) {
@@ -38,6 +41,10 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   /** Every task of the organisation, as "Handed to others" reads it. */
   const [everyones, setEveryones] = useState<MyTask[] | null>(null);
   const kept = useKept(ctx, meId);
+  /** What was due while somebody covered, when Home sent them here to read what came of it. */
+  const [due, setDue] = useState<Given[] | null>(firstBack);
+  useEffect(() => { if (due) setHanding("back"); }, [due]);
+  useEffect(() => mini.on("command", (c) => { const sent = c.name === "view.params" && backParam((c.args as { params?: unknown } | undefined)?.params); if (sent) setDue(sent); }), []);
   /** The line about the tasks handed over until now was seen or dismissed. */
   const putAway = () => void keepBack(ctx, meId, (was) => withShut(was, Date.now()));
   const [text, setText] = useState("");
@@ -248,7 +255,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
         ))}
         {tasks !== null && <HandedOver api={api} ctx={ctx} today={today} asked={asked} onOpen={openTask} onBack={refresh} onList={setEveryones} />}
       </KeepsFocus>}
-      {handing === "back" && <BackToWork api={api} ctx={ctx} meId={meId} today={today} onOpen={openTask} onChanged={refresh} onSeen={putAway} onClose={() => { setHanding(""); toHandMenu(); }} />}
+      {handing === "back" && meId && <BackToWork api={api} ctx={ctx} meId={meId} today={today} due={due} onOpen={openTask} onChanged={refresh} onSeen={putAway} onClose={() => { setHanding(""); setDue(null); toHandMenu(); }} />}
       {handing === "over" && <HandMany api={api} ctx={ctx} meId={meId} tasks={open} today={today} onChanged={refresh} onClose={() => setHanding("")} />}
     </div>
   );

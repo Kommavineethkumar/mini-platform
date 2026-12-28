@@ -57,7 +57,8 @@ function didSaid(e: TeamEvent, me: string | undefined, now: number, dated = true
     case "kept": return `${who} put it on the team shelf${when}`;
     case "handed": return `${who} ${e.to?.id === e.by.id ? "took it" : `handed it to ${e.to ? name(e.to, "you") : "someone"}`}${when}`;
     case "said": return `${who} wrote about it${when}`;
-    case "decided": return `decided in ${e.item.title}, marked by ${name(e.by, "you")}${when}`;
+    case "decided": if (e.decision?.in) return `decided in ${e.item.title}, ${e.decision.in === "poll" ? "a poll of" : "written down by"} ${name(e.by, e.decision.in === "poll" ? "yours" : "you")}${when}`;
+      return `decided in ${e.item.title}, marked by ${name(e.by, "you")}${when}`;
     case "changed": return `${who} ${e.words?.join(" and ") || "changed it"}${when}`;
   }
 }
@@ -67,7 +68,7 @@ function personRow(e: TeamEvent, me: string | undefined, now: number): PaletteIt
   return {
     id: `${TEAM_ROW}${i.id} ${e.by.id}`, kind: "shared", title: e.did === "decided" ? `${e.by.id === me ? "You" : namesOf([e.by])} marked a decision` : didSaid(e, me, now, false), icon: "user",
     sub: [i.title, agoWords(ago(e.at, now)), i.blocked?.replace(/\.$/, "") ?? i.app].filter(Boolean).join(" · "),
-    data: { appId: i.appId, ref: i.key, title: i.title, team: i } satisfies TeamRowData,
+    data: { appId: i.appId, ref: i.key, title: i.title, team: i, ...(e.decision?.in ? { decided: e.decision.id } : {}) } satisfies TeamRowData,
   };
 }
 function itemRow(e: TeamEvent, listed: boolean, me: string | undefined, now: number): PaletteItem {
@@ -76,7 +77,7 @@ function itemRow(e: TeamEvent, listed: boolean, me: string | undefined, now: num
   const sub = i.blocked ? `${capital(said)}. ${i.blocked.replace(/\.$/, "")}` : [capital(said), i.app].filter(Boolean).join(" · ");
   return {
     id: d ? `${TEAM_DECISION}${i.id}:${d.id}` : `${TEAM_ROW}${i.id}`, kind: "shared", title: d ? d.text : i.title, sub, ...(d ? { icon: "check" } : {}),
-    data: { appId: i.appId, ref: i.key, title: i.title, team: i, ...(d ? { decision: true as const } : {}) } satisfies TeamRowData,
+    data: { appId: i.appId, ref: i.key, title: i.title, team: i, ...(d ? { decision: true as const } : {}), ...(e.decision?.in ? { decided: e.decision.id } : {}) } satisfies TeamRowData,
   };
 }
 

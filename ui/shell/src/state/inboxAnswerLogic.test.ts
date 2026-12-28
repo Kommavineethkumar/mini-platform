@@ -4,7 +4,7 @@ import type { MailItem, Message, OrgNotification } from "@mini/types";
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { handoverBody as itemHandover } from "./itemThreadLogic";
 import { itemLine } from "@mini/sdk/conversations";
-import { answerBody, answersFor, arrived, commentTarget, givenTarget, handedOver, haveBody, isQuestion, linesOfTalk, linesOfTask, linkedIn, messageTarget, pickable, plainWords, requestIn, saidIn } from "./inboxAnswerLogic";
+import { answerBody, answersFor, arrived, commentTarget, givenTarget, handedOver, haveBody, isQuestion, linesOfTalk, linesOfTask, linkedIn, messageTarget, pickable, plainWords, requestIn, saidIn, askedOf, followedTarget, taskIn } from "./inboxAnswerLogic";
 
 const base = { id: "n1", sender: "Ana", title: "Plan", workspaceId: "ws_1", projectId: null, createdAt: 100, readAt: null };
 type Msg = Extract<OrgNotification, { kind: "message" }>;
@@ -15,6 +15,27 @@ const given = { ...base, kind: "task_assigned", taskId: "t_1", assignee: "user:m
 const conv = (o: Partial<MailItem> = {}): MailItem => ({ id: "cv_1", org: "o", kind: "channel", scope: { kind: "org", id: "o" }, members: ["user:me", "user:ana"], createdBy: "user:ana", createdAt: 0, head: 1, lastAt: 0, mine: [], unread: 0, title: "general", names: { "user:ana": "Ana Diaz" }, ...o });
 const wrote = (from: string): Message => ({ id: "ms_1", conversation: "cv_1", seq: 1, from, body: "", mentions: [], hops: 0, at: 1 }) as Message;
 const comment = (id: string, by: string, body: string, o: { createdAt?: number; from?: string | null; thread?: { parentId: string | null } | null } = {}) => ({ id, author: { id: by, name: by === "ana" ? "Ana Diaz" : "Me" }, from: null, body, createdAt: 50, thread: null, ...o });
+
+const FOLLOW = "mini://open?app=dev.mini.teamboard&item=task%3At_9&ws=ws_1&prj=prj_1";
+const followed = (words: string, title = "the task “Logo”", link = FOLLOW): Msg => msg(`${words}\n${link}`, title);
+
+it("knows the task that a message of the Board is about, and answers it there", () => {
+  expect(taskIn(followed("@{user:me}: Moved from To do to Doing."))).toBe("t_9");
+  // Any other channel or link, a task of nobody's team and a key that is no task's are answered as any message.
+  for (const n of [followed("Hi", "general"), followed("Hi", "the task “Logo”", FOLLOW.replace("teamboard", "notes")), followed("Hi", "the task “Logo”", FOLLOW.replace("&ws=ws_1&prj=prj_1", "")), followed("Hi", "the task “Logo”", FOLLOW.replace("task%3At_9", "all")), followed("Hi", "the task “Logo”", FOLLOW.replace("t_9", "t%2F9")), msg("Hi", "the task “Logo”")]) expect(taskIn(n)).toBeNull();
+  const to = followedTarget(followed("Hi"), "ana", "me");
+  expect(to).toEqual({ to: { id: "ana", name: "Ana" }, reads: "Ana is told. Everyone on the board can read it." });
+  expect(answerBody(followed("Hi"), to, "Thanks")).toBe("@{ana} Thanks");
+  expect(followedTarget(followed("Hi"), "me", "me").to).toBeUndefined();
+});
+
+it("asks whether finished work is what the reader asked for only when the Board asked them", () => {
+  const ask = "Finished: moved from Doing to Done. Is this what you needed?";
+  expect(askedOf(followed(`@{user:me}: ${ask}`), "me")).toEqual({ asks: "fit", note: "Is this what you needed?" });
+  expect(answersFor(followed(`@{user:me}: ${ask}`), "me")).toMatchObject({ fit: true, reply: true, take: false });
+  expect(saidIn(followed(`@{user:me}: ${ask}`), "me")).toBe("Is this what you needed?");
+  for (const n of [followed(`@{user:zed}: ${ask}`), followed("@{user:me}: Finished: moved from Doing to Done."), msg(`@{user:me}: ${ask}`), followed(`@{user:me}: ${ask}`, "general")]) expect([askedOf(n, "me"), answersFor(n, "me").fit]).toEqual([null, undefined]);
+});
 
 it("shows names, never ids", () => {
   expect(plainWords("@{user:me} ask @{bot:x} or\n@{zed}", "me")).toBe("@you ask @bot or @teammate");

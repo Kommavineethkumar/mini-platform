@@ -100,7 +100,7 @@ import { useTableEdits } from "./useTableEdits";
 import { patchFor, withSet, type CellSet } from "./tableCells";
 import { tidy, type GroupGives, type TableSetup } from "./tableSetup";
 import { dateOrder } from "@mini/kit/src/quickAdd";
-import { askedWith, formOfKey, type RequestForm } from "./forms";
+import { askedWith, formOfKey, requestFor, type RequestForm } from "./forms";
 import type { RequestFormsProps } from "./RequestForms";
 import { CameInButton, RequestBy, RequestChip, RequestMark, useRequestMarks } from "./requestMarks";
 import { useForms } from "./useForms";
@@ -1203,8 +1203,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     (e?.code === "not_found" || e?.status === 404) && !(can.restore && (await api.goneTasks?.())?.some((t) => t.id === id)));
   const follows = useFollows({ on: !personal && !!data, ctx, meId, tasks, people, board: data?.board, isGone, canWrite: can.write });
   const covers = useCoverUi({ on: !!data, ctx, personal, canWrite: can.write, tasks, isGone, look });
-  hear.current = follows.hear;
   const forms = useForms({ on: !personal && !!data, ctx, meId, canWrite: can.write, tasks, isGone }), asked = useRequestMarks(tasks, forms.requests, columns, doneColumn);
+  hear.current = (h) => follows.hear(h, requestFor(forms.requests, h.task)?.person);
   const later = useAskedLater({ store: prefs, key: `teamboard.asked.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, sentAs: (id) => kept?.sentAs(id) ?? sentAway.current[id], ready: forms.mayAsk && follows.open,
     mark: async (task, form) => { const done = await forms.asked(task, form); if (done) follows.follow(task, true); return done; } });
   wentOut.current = later.look;
@@ -1629,10 +1629,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const afterStepComment = (id: string) => setData((d) => (d ? { ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, commentCount: t.commentCount + 1 } : t)) } : d));
   // Time still to come on the person's Schedule for what they mark done
   const doneTime = useDoneTime({ active: activeUndo, show: setUndo, today, say, done: (ids) => ids.every((id) => { const now = latestBoard.current; return !!now && now.tasks.some((t) => t.id === id && t.column === boardDoneColumn(now.board)); }) });
-  const finished = useFinishedOffer({ on: !personal && can.write, api, tasks, people, meId, doneColumn, reviewColumn: reviewColumnOf(data?.board, doneColumn), reviewer: (t) => whoReviews(t, data?.board, people, meId), say, onTold: () => void load(true) });
+  const sharedLinks = useRef(NO_LINKS);
+  const finished = useFinishedOffer({ on: !personal && can.write, api, tasks, people, meId, doneColumn, reviewColumn: reviewColumnOf(data?.board, doneColumn), reviewer: (t) => whoReviews(t, data?.board, people, meId), say, onTold: () => void load(true), links: (id) => sharedLinks.current.get(id) ?? [] });
   // One surface (labs; BoardSurface.tsx): a card on the personal board can be the same object as a note and a sticky
   // Linked work: what was added to these tasks from other apps, shared with the board (linkedWork.ts) or only here (privateWork.ts)
   const linked = useBoardWork({ enabled: !!data, personal, ctx, tasks, canWrite: can.write, isGone });
+  sharedLinks.current = linked.links;
   const mine = usePrivateWork({ enabled: !!data, store: prefs, storeKey: privateKey(ctx), workspace: ctx.workspace, tasks, isGone });
   const links = useMemo(() => allLinks(linked.links, mine.links), [linked.links, mine.links]);
   const privateLinks = useMemo(() => allLinks(NO_LINKS, mine.links), [mine.links]);
@@ -1641,7 +1643,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [linking, setLinking] = useState<string | null>(null);
   const linkingTo = linking !== null && linking === openId ? linking : null;
   useEffect(() => setLinking(null), [openId]);
-  const names = useAppNames(!!arrival || !!linkingTo || (!!openId && links.has(openId)));
+  const names = useAppNames(!!arrival || !!linkingTo || !!formsOpen || (!!openId && links.has(openId)));
   const canLink = can.write && linked.writable;
   /** Opens the task on this board that has it, unless an open task would lose what is typed in it. Answers its title, or null when there is none. */
   openTaskOf.current = async (work) => {
@@ -1651,7 +1653,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return t?.title ?? null;
   };
   /** An event the board shares on that task already needs no link of the person's own beside it. */
-  const addLink = async (task: string, w: AnyWork) => onlyHere(task) ? Promise.reject(new Error("This task is not sent yet. Link it once you are online.")) : (!isPrivate(w) ? linked.add(task, w) : sharedToo(w, linked.links.get(task)) ? "already" as const : mine.add(task, w));
+  const addLink = async (task: string, w: AnyWork) => {
+    if (onlyHere(task)) throw new Error("This task is not sent yet. Link it once you are online.");
+    if (isPrivate(w)) return sharedToo(w, linked.links.get(task)) ? "already" as const : mine.add(task, w);
+    const how = await linked.add(task, w), t = latestBoard.current?.tasks.find((x) => x.id === task);
+    if (how === "added" && t && !personal) follows.hear({ task: t, link: w });
+    return how;
+  };
   const meetings = useMeetings(open?.id, (open && links.get(open.id)) || []);
   const records = useRecords(open ?? undefined, (open && links.get(open.id)) || []);
   const [freshWork, setFreshWork] = useState<string>();
@@ -2132,7 +2140,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [data]);
   /** A request that was turned down is on the board again: nobody reads any more that it is not, and whoever asked hears of it. */
   const tookOn = (t: Task) => {
-    const asker = forms.refusals.has(t.id) ? forms.requests.get(t.id)?.person : undefined;
+    const asker = forms.refusals.has(t.id) ? requestFor(forms.requests, t)?.person : undefined;
     forms.takenBack(t.id);
     if (asker) follows.hear({ task: t, asker, back: true });
   };
@@ -2159,7 +2167,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const { id } = task, from = origins.of(id);
     focusBeside(id); origins.forget(id); since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d));
     // The bar says it was deleted and takes it back; a linked card's other places are more than the bar can say.
-    const asker = no === undefined ? undefined : forms.requests.get(id)?.person, deleted = surface.deleted(id);
+    const asker = no === undefined ? undefined : requestFor(forms.requests, task)?.person, deleted = surface.deleted(id);
     const linkedElsewhere = !!surface.linkOf(id), told = !!asker && follows.reaches(asker), words = asker ? `Turned down ${task.title}.${told ? ` ${task.createdBy.name} is told.` : ""}` : deleted;
     if (asker) {
       follows.hear({ task, asker, no: no ?? "" });
@@ -3002,7 +3010,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
           onAdded={(n, column) => { listAdded(n, column); if (sentList.made[0]) showCard(sentList.made[0]); }} onClose={() => arrivals.finish(arrived)} />
       )}
       {data && !personal && formsOpen && (
-        <RequestForms ctx={ctx} store={forms} place={place} addTo={addColumns} columns={columns} doneColumn={doneColumn} people={people} meId={meId} agents={allAgents} today={today} required={requiredDefs}
+        <RequestForms ctx={ctx} store={forms} data={data} api={api} links={linked.links} names={names} onTask={afterSave} place={place}
+          onOpenWork={(l) => void openAny(l, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) }).then((no) => { if (no) mini.ui.toastError(no); })} addTo={addColumns} columns={columns} doneColumn={doneColumn} people={people} meId={meId} agents={allAgents} today={today} required={requiredDefs}
           canWrite={can.write} tasks={tasks} came={asked.came} onHand={handTask} find={(id) => latestBoard.current?.tasks.find((t) => t.id === id)} waits={(id) => !!kept?.now().waiting.has(id)} start={formsOpen} sentAs={(id) => kept?.sentAs(id)} onSend={sendRequest} onOpen={(id) => { setFormsOpen(null); setOpenId(id); }} onClose={() => { setFormsOpen(null); focusMore(); }} />
       )}
       {data && can.write && catching && (
@@ -3028,7 +3037,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <TaskSheet presenceRoom={presenceRoom} reads={reads} cover={covers.band(open)} following={onlyHere(open.id) ? null : <><FollowTask follows={follows} taskId={open.id} people={people} meId={meId} />{covers.button(open)}<PeriodPick plan={plan} task={open} today={today} mayWrite={planning.mayWrite} onPick={(to) => void toPeriod(open, to)} onManage={() => setPeriodsOpen(true)} /></>} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} typed={typedHere} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
-            open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} asked={askedWith(forms.requests, open)} askerHears={follows.reaches(bare(open.createdBy.id))} origin={openFrom && <OriginLine from={openFrom} />} onLink={onlyHere(open.id) ? undefined : () => setLinking(open.id)}
+            open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} asked={askedWith(forms.requests, open)} asksKnown={forms.asksKnown && open.boardId === data.board.id} askerHears={follows.reaches(bare(open.createdBy.id))} origin={openFrom && <OriginLine from={openFrom} />} onLink={onlyHere(open.id) ? undefined : () => setLinking(open.id)}
           meetings={meetings} linkedWork={<><LinkedWork key={open.id} links={links.get(open.id) ?? []} times={meetings} records={records} today={today} canWrite={canLink} personal={personal} names={names} fresh={freshWork}
             onRemove={(l) => (isPrivate(l) ? mine.remove(l) : linked.remove(l))} onPutBack={(l) => (isPrivate(l) ? mine.putBack(l) : linked.putBack(l))}
             onOpen={(l) => openAny(linkNow(l, meetings), { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} /><TaskCode task={open} /></>} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} talk={talk} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}

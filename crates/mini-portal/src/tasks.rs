@@ -840,9 +840,8 @@ pub fn get_board(
     let can_manage = can_manage_workspace(tx, user, &sc)?;
     let can_columns = can_manage_board(tx, user, &sc)?;
     let can_org = perm::can(tx, user, Perm::ManageOrg, &Target::Org(sc.org_id.clone()))?;
-    Ok(json!({
+    let mut out = json!({
         "board": board_json(tx, &board, &cfg)?,
-        "tasks": tasks,
         "people": known_people(tx, user, &sc)?,
         // `columns` is "may change this board's setup" (columns and fields); `force` is "may move a card past its
         // unfinished blockers"; `levels` says where a template may be applied
@@ -851,7 +850,10 @@ pub fn get_board(
                 "restore": can_write,
                 "force": can_write && can_columns,
                 "levels": {"org": can_org, "workspace": can_manage, "project": sc.project_id.is_some() && can_columns}},
-    }))
+    });
+    // Moved in: `json!` copies what it is given, and this can be thousands of cards.
+    out["tasks"] = Value::Array(tasks);
+    Ok(out)
 }
 
 /// Replaces the board's columns (ids that already exist keep their tasks). Workspace admins for a workspace

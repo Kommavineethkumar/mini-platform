@@ -25,6 +25,7 @@ Options:
 - `--then "Add a due date | Make it teal | Remove the search box"` asks for these changes one after another once the app is there.
   `record.json` then has a `chain`: for each change what it lost that it was not asked to (`core/app/kept.ts`), since the change
   before and since the start, and what the person was told of. Each version is kept as `change-N.html`.
+  `tests` and `left` say what the app's own tests came to after it (`core/app/jobTests.ts`).
 - `--from app.html` starts from a finished app in place of building one, so a chain needs no first build.
 - `--samples N` runs each prompt N times.
 - `--concurrency K` sets how many run at once (default 1). Stellar is a shared box, so keep it low.

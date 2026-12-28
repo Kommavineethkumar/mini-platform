@@ -59,6 +59,8 @@ describe("scopeFor", () => {
   it("says who is a guest of the organisation, also where they were given a role in the place", () => {
     expect(scopeFor(tree(team, { org: "guest", ws: "viewer" }))!).toMatchObject({ role: "viewer", guest: true });
     expect(scopeFor(tree(team, { org: "guest" }))!).toMatchObject({ role: "guest", guest: true });
+    // An app reads the same: it hides what a guest cannot do from this.
+    expect(parseCollabScope(scopeFor(tree(team, { org: "guest", ws: "viewer" })))).toMatchObject({ ok: true, scope: { role: "viewer", guest: true } });
     for (const org of ["member", "viewer", "admin", "wizard"]) expect(scopeFor(tree(team, { org }))!).not.toHaveProperty("guest");
   });
 

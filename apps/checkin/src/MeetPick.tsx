@@ -50,7 +50,7 @@ export function MeetPick({ b, way, onPick, onClose }: { b: OpenBlocker; way: Way
       <LinkButton class="meet-one" label={`Talk about ${quotedShort(b)} in ${whereWords(m, now)}`} onClick={() => onPick(m)}>{m.title}</LinkButton>
       <span class="muted lab-small">{whenWords(m, now)}, <bdi>{withWords(m, way.me, way.nameOf)}</bdi></span>
     </li>)}</ul>}
-    {found !== undefined && <p class="muted lab-small">{list.length ? `Everyone in ${way.place} sees which meeting you pick, with its name and time. Only meetings they can all see in Schedule are listed.` : `Only meetings that everyone in ${way.place} can see in Schedule are listed.`}</p>}
+    {found !== undefined && <p class="muted lab-small">{list.length ? `Everyone in ${way.place} sees which meeting you pick, and it goes on what to talk about there. Only meetings they can all see in Schedule are listed.` : `Only meetings that everyone in ${way.place} can see in Schedule are listed.`}</p>}
     <span class="way-acts">
       {found === null && <Button size="sm" class="meet-one" onClick={() => setAttempt(n => n + 1)}>Try again</Button>}
       {found && !list.length && <Button size="sm" class="meet-one" onClick={() => mini.ui.openView({ app: SCHEDULE, view: "main" })}>Open Schedule</Button>}

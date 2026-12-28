@@ -79,6 +79,7 @@ export function AskLine({ asks, view, readOnly }: { asks: Asks; view: ThreadView
     <div class="fb-ask" data-state={state} data-mine={mine && state !== "answered" ? "" : undefined}>
       <Icon name={state === "answered" ? "check" : state === "on" ? "user" : "clock"} size={13} />
       <span role="status">{askWords(ask, state, me)}{told === "queued" ? `. ${name} is told when you are back online` : told === "not" ? `. ${name} has not been told yet` : ""}</span>
+      {state === "answered" && view.inbox && <span class="fb-ask-said" title={view.inbox.text}>“{view.inbox.text}”</span>}
       {mine && state === "waiting" && !readOnly && <Button size="sm" disabled={!asks.online || view.pending === true} onClick={() => void asks.onIt(view)}>I am on it</Button>}
       {told === "not" && !readOnly && <Button size="sm" disabled={!asks.canTell || !asks.online} onClick={() => void asks.tell(view)}>Tell {name}</Button>}
     </div>

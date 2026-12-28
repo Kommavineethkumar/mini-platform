@@ -1,8 +1,9 @@
 // Answering from the inbox, as pure functions (no signals, no fetch): what a row says, which answers it offers, who an answer
 // tells, and the words that are sent. `inboxAnswer.ts` does the reading and the sending; the Portal checks every rule again.
 import { canWrite, itemsWords, mentionToken, outsideHosts, splitItems, type Names } from "@mini/sdk/conversations";
-import { askedOf as howAsked, asksHow, giveBackBody, handoverOf, handoverState, helpOffer, isHandoverNote, looksGoodBody, outcomeNote, progressNote, readComment, readyNote, remindNote, requestNote, saidLooksGood, stuckBody, takeBody, trackBody, wantsBack, type HandoverComment, type ProgressKind, type WaitsFor } from "@mini/briefs/handover";
+import { ASKED_WORDS, askedOf as howAsked, asksHow, giveBackBody, handoverOf, handoverState, helpOffer, isHandoverNote, looksGoodBody, outcomeNote, progressNote, readComment, readyNote, remindNote, requestNote, saidLooksGood, stuckBody, takeBody, trackBody, wantsBack, type HandoverComment, type ProgressKind, type WaitsFor } from "@mini/briefs/handover";
 import { addressParts, isOwnNotice, isThanks, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
+import * as MINI from "@mini/types/appIds";
 import { conversationWords, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { parseItemLink, withoutItemLinks, type ItemLink } from "@mini/types/itemLink";
 import { QUESTION_SUBJECT, parseQuestion, type Question } from "@mini/types/itemQuestion";
@@ -16,6 +17,21 @@ export function plainWords(body: string, me?: string, nameOf: (id: string) => st
   const { text, items } = splitItems(body), only = items.length && !text.replace(MENTION, "").trim();
   return withoutItemLinks(only ? `${text} ${itemsWords(items)}` : text).replace(MENTION, (_, id: string) => (id === me ? "@you" : id.startsWith("bot:") ? "@bot" : `@${nameOf(id) ?? "teammate"}`)).replace(lines ? /[^\S\n]+/g : /\s+/g, " ").replace(/(?: ?\n){3,}/g, "\n\n").trim();
 }
+
+/** Board's channel about one task of a team's board, where it tells who follows it what happened (apps/teamboard/src/follows.ts `channelOf`). */
+const ABOUT_TASK = /^the task “.*”$/su, BOARD_APP = MINI.teamboard;
+/** The task such a message is about. An answer to it goes on the task, and the row stands with everything else about it. */
+export function taskIn(n: OrgNotification): string | null {
+  if (n.kind !== "message" || !ABOUT_TASK.test(n.title ?? "")) return null;
+  const link = linkedIn(n)?.link, id = link?.app === BOARD_APP && link.workspace && link.key.startsWith("task:") ? link.key.slice(5) : "";
+  return /^[^\s:/]{1,200}$/.test(id) ? id : null;
+}
+/** Whether it says that the task is finished and asks `me`, who asked for it with a request form, "Is this what you needed?". */
+const asksFit = (n: OrgNotification, me: string): boolean => {
+  if (taskIn(n) === null) return false;
+  const words = linkedIn(n)?.words ?? "";
+  return (words.startsWith(`@{user:${me}}:`) || words.startsWith(`@{${me}}:`)) && words.endsWith(` ${ASKED_WORDS}`);
+};
 
 /** The words that hand an item over in its discussion (`handoverBody` in itemThreadLogic.ts), and the note after them. */
 const OVER = /^@\{user:([^{}\s]+)\} over to you(?:\.$|: ?([\s\S]*)$)/;
@@ -49,9 +65,10 @@ export function outcomeOf(n: OrgNotification, me: string | undefined): Outcome |
   return n.kind === "task" ? (outcomeNote(n.body, me) ?? toldOf(n.body, me)) : null;
 }
 
-export interface Asked { /** `look`, `answer` and `decision`: a reminder of what was asked before. */ asks: "review" | "return" | "change" | WaitsFor; /** What they wrote with it, for the row. */ note: string }
-/** What a note on a task asks of `me`: to look at it, to give it back, or to change what came back; or that they still wait for the reader. Null for any other notification. */
+export interface Asked { /** `fit`: whether finished work is what they asked for. `look`, `answer` and `decision`: a reminder of what was asked before. */ asks: "review" | "return" | "change" | "fit" | WaitsFor; /** What they wrote with it, for the row. */ note: string }
+/** What a note on a task asks of `me`: to look at it, to give it back, or to change what came back; or that they still wait for the reader. Also whether a task `me` asked for is what they needed. Null for any other notification. */
 export function askedOf(n: OrgNotification, me: string | undefined): Asked | null {
+  if (me && asksFit(n, me)) return { asks: "fit", note: ASKED_WORDS };
   if (!me || n.kind !== "task") return null;
   const again = remindNote(n.body);
   return again?.to === me ? { asks: again.about, note: "" } : (requestNote(n.body, me) ?? null);
@@ -107,8 +124,8 @@ export const commentIn = readComment;
 /** Whether a thumbs up is seen where it was written: on a task and in Portal's Messages, and not yet beside an item, in a Canvas room's chat or at the place in an item that an app told of. */
 const showsMarks = (n: OrgNotification): boolean => n.kind === "task" || (n.kind === "message" && !parseDiscussionTitle(n.title) && !n.title?.startsWith("canvas:") && !linkedIn(n));
 
-/** Which answers a row offers. `take` is "I have this", for something that was given to the reader; `back` gives a task to whoever wants it back; `good` is "Looks good", for work the reader was asked to look at; `how` is "On track" and "Stuck", for "How is this going?"; `nod` is a thumbs up on what was written, in these words. */
-export interface Answers { reply: boolean; take: boolean; back: boolean; good?: true; how?: true; nod?: Nod }
+/** Which answers a row offers. `take` is "I have this", for something that was given to the reader; `back` gives a task to whoever wants it back; `good` is "Looks good", for work the reader was asked to look at; `fit` is "This is it" and "Not quite", for work they asked for with a request form; `how` is "On track" and "Stuck", for "How is this going?"; `nod` is a thumbs up on what was written, in these words. */
+export interface Answers { reply: boolean; take: boolean; back: boolean; good?: true; fit?: true; how?: true; nod?: Nod }
 export type Nod = "Thanks" | "Got it";
 /** What a nod leaves on the comment or the message. The writer sees it there, and nobody is notified. */
 export const NOD = "👍";
@@ -122,7 +139,7 @@ export function answersFor(n: OrgNotification, me: string | undefined): Answers 
     const asked = askedOf(n, me)?.asks, came = outcomeOf(n, me)?.came, take = asked === "return" || asked === "change" || asked === "answer" || handedOver(n, me) !== null;
     // Only for words that ask nothing: a question, or work to take, needs more than a thumbs up.
     const nod = asked || take || came === "taken" || came === "returned" || came === "stuck" || came === "help" || !showsMarks(n) ? undefined : came === "finished" || came === "looked" ? "Thanks" as const : isQuestion(n) ? undefined : "Got it" as const;
-    return { reply: true, take, back: asked === "return", ...(asked === "review" || asked === "look" ? { good: true as const } : {}), ...(asksHowOf(n, me) ? { how: true as const } : {}), ...(nod ? { nod } : {}) };
+    return { reply: true, take, back: asked === "return", ...(asked === "review" || asked === "look" ? { good: true as const } : {}), ...(asked === "fit" ? { fit: true as const } : {}), ...(asksHowOf(n, me) ? { how: true as const } : {}), ...(nod ? { nod } : {}) };
   }
   const holder = n.kind === "task_assigned" ? addressParts(n.assignee) : null;
   const mine = holder?.kind === "user" && holder.id === me;
@@ -155,7 +172,7 @@ export const movedOn = (holder: { id: string; name?: string | null } | null | un
 /** The person a task is with. A bot's task is with nobody here. */
 export const holderOf = (task: TaskNow): { id: string; name?: string | null } | null => { const id = personOf(task.assignee); return id ? { id, name: task.assigneeLabel ?? null } : null; };
 
-const personOf = (a: unknown): string | undefined => { const p = typeof a === "string" ? addressParts(a) : null; return p?.kind === "user" && p.host === null ? p.id : undefined; };
+export const personOf = (a: unknown): string | undefined => { const p = typeof a === "string" ? addressParts(a) : null; return p?.kind === "user" && p.host === null ? p.id : undefined; };
 
 /** One thing said, for a person who is about to answer. */
 export interface Line { id: string; who: string; words: string; /** What the row is about. */ here?: true }
@@ -250,6 +267,12 @@ export function givenTarget(n: OrgNotification, task: TaskNow, comments: readonl
   return { to, reads: tells(to), parentId: note?.id, taken: state.answer === "taken" && (state.answeredAt ?? 0) >= n.createdAt };
 }
 
+/** Answering what Board told of a task the reader follows: it goes on the task, and whoever did it is told. */
+export function followedTarget(n: Extract<OrgNotification, { kind: "message" }>, from: string | undefined, me: string): Target {
+  const to = from && from !== me ? { id: from, name: n.sender } : undefined;
+  return { to, reads: tells(to) };
+}
+
 /** Asking a teammate about a task the reader gave them. Closed once it is with somebody else. */
 export const heldTarget = (who: { id: string; name: string }, task: TaskNow): Target =>
   personOf(task.assignee) === who.id ? { to: who, reads: tells(who) } : { reads: "", closed: `${who.name} does not have this task any more.` };
@@ -261,7 +284,7 @@ export const lookTarget = (who: { id: string; name: string }, answered: boolean)
 
 /** What goes out for what was typed. */
 export const answerBody = (n: OrgNotification, t: Target, text: string): string =>
-  t.to ? `${n.kind === "message" ? mentionToken(`user:${t.to.id}` as Address) : `@{${t.to.id}}`} ${text.trim()}` : text.trim();
+  t.to ? `${n.kind === "message" && taskIn(n) === null ? mentionToken(`user:${t.to.id}` as Address) : `@{${t.to.id}}`} ${text.trim()}` : text.trim();
 /** "I have this", as the discussion or the task's comments keep it. */
 export const haveBody = (n: OrgNotification, t: Target): string => (n.kind === "message" ? answerBody(n, t, "I have this.") : takeBody(t.to?.id));
 

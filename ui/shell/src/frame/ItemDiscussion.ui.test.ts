@@ -6,7 +6,12 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { OFF_ID } from "@mini/types/discussionTidy";
+import { pollKey, pollPickId, pollPickValue, pollValue } from "@mini/types/teamPolls";
+import { outcomeId } from "../../../../apps/schedule/src/cameOfIt";
 import { api } from "../api/client";
+import { resetAskedForTests } from "../state/askedRoom";
+import { resetDecidedForTests } from "../state/decidedStore";
+import { pollsSheet } from "../state/pollsStore";
 import { politeText } from "../state/announce";
 import { parseWaiting, resetWaitingForTests, sendWaiting, waitingComments, wireWaitingComments } from "../state/waitingComments";
 import { resetThreadForTests } from "../state/itemThread";
@@ -35,9 +40,11 @@ const portal = vi.hoisted(() => ({
   convs: [] as Conv[], room: new Map<string, { value: unknown; seq: number }>(), head: 0, log: [] as string[],
   offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out",
   tasks: [] as Record<string, unknown>[], people: [] as unknown[], noTasks: "" as "" | "refused" | "lost", status: {} as Record<string, unknown>, words: {} as Record<string, unknown>,
+  onTask: [] as Record<string, unknown>[],
   picks: new Map<string, { value: unknown; seq: number; by: string; at: number }>(), picksHead: 0, noPicks: false, noIndex: false,
   /** The lists of who is in the place, by the end of their path. */ lists: {} as Record<string, { userId: string; name: string; role: string }[]>,
   /** The Portal takes a message, and its answer is lost on the way. */ noAnswer: false,
+  /** Schedule's rooms and the polls. */ meetings: {} as Record<string, Record<string, unknown>>, noMeetings: false,
 }));
 /** What must be there, or the test stops here. */
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
@@ -62,6 +69,13 @@ vi.mock("../api/client", async (orig) => {
       if (portal.noTasks === "lost") throw new m.HostError(502, { code: "upstream_error", message: "no answer" } as never);
       portal.tasks.push(json(body));
       return { task: { id: `tsk_${portal.tasks.length}` } };
+    }
+    const onTask = /^tasks\/([^/]+)(\/comments)?$/.exec(path);
+    if (onTask) {
+      if (portal.viewer) throw readOnly();
+      if (method === "GET") return json({ task: { id: onTask[1], assignee: "user:u_dev", assigneeLabel: "Dev" }, comments: portal.onTask });
+      portal.onTask.push({ id: `c${portal.onTask.length}`, author: { id: "u_me", name: "Sara" }, body: body.body, createdAt: Date.now() });
+      return json({ comment: portal.onTask.at(-1) });
     }
     if (path === "orgs/org/conversations" && method === "POST") {
       if (portal.viewer) throw readOnly();
@@ -88,6 +102,11 @@ vi.mock("../api/client", async (orig) => {
   const req = async (method: string, path: string, body = NO_BODY) => {
     if (portal.offline) throw new TypeError("Failed to fetch");
     if (path.includes("/status")) return json({ head: 1, entries: portal.status });
+    const met = /\/(schedule|schedule-talk|asked)\?/.exec(path);
+    if (met) {
+      if (portal.noMeetings) throw new TypeError("Failed to fetch");
+      return json({ head: 1, entries: portal.meetings[met[1]] ?? {} });
+    }
     if (path.includes("/words")) return json({ head: 1, entries: portal.words });
     if (path.includes("/picks")) {
       if (portal.noPicks) throw new TypeError("Failed to fetch");
@@ -168,7 +187,7 @@ const entry = (key = "launch") => portal.room.get(discussionEntryId(CANVAS, key)
 const count = () => document.querySelector<HTMLButtonElement>(".ph-talk");
 
 beforeEach(() => {
-  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, words: {}, picks: new Map(), picksHead: 0, noPicks: false, noIndex: false, noAnswer: false, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
+  Object.assign(portal, { meetings: {}, noMeetings: false, convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, words: {}, picks: new Map(), picksHead: 0, noPicks: false, noIndex: false, noAnswer: false, onTask: [], tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
   localStorage.clear();
   root = document.createElement("div"); document.body.appendChild(root);
   layout.value = { mode: 1, items: [{ id: "p", appId: CANVAS, viewId: "main", slot: "pane" }] } as never;
@@ -178,7 +197,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove(); sharedForgot("p"); sharedInfos.value = new Map(); sharedAsked.value = null; inboxItems.value = []; mutes.value = [];
-  await act(async () => { resetDiscussionsForTests(); resetThreadForTests(); resetStatusForTests(); resetWordsForTests(); resetQuestionsForTests(); resetWaitingForTests(); waitingComments.value = []; contexts.value = null; });
+  await act(async () => { resetDiscussionsForTests(); resetThreadForTests(); resetStatusForTests(); resetWordsForTests(); resetQuestionsForTests(); resetDecidedForTests(); resetAskedForTests(); resetWaitingForTests(); waitingComments.value = []; contexts.value = null; });
   // A test's index belongs to its Portal.
   await flush();
 });
@@ -1159,6 +1178,39 @@ describe("asking for a look", () => {
   const LOOK_BODY = "@{user:u_priya} @{user:u_dev} Does this look good? For Friday\n1. Looks good\n2. Needs changes";
   const asks = (c: Conv, from: string, body = LOOK_BODY) => say(c, from, body, { subject: "question" }) as { id: string; seq: number; conversation: string };
 
+  it("offers whoever covers in place of somebody away, for a look, a question and a comment, and never swaps by itself", async () => {
+    const until = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 3).getTime(), said = (id: string, cover: object) => ({ [`status:${id}`]: { value: { v: 1, text: "Away", at: 1, until, cover }, seq: 1, by: id, at: 1 } });
+    portal.status = { ...said("u_priya", { id: "u_dev", name: "Dev" }) };
+    talk("launch", ["Hi"]);
+    await show(); await act(async () => { wireStatus(); }); await open();
+    const DEV = "Ask Dev, who covers for Priya", asked = () => (portal.convs[0].messages.at(-1) as { body: string }).body;
+    await fromAsk("Ask for a look…"); await flush(200);
+    await tick("Priya");
+    expect(must(sheet().querySelector(".idisc-says")).textContent).toMatch(/^Priya says: Away, until .+\. Dev covers$/);
+    expect(must(button(DEV, sheet())).textContent).toBe("Choose Dev instead");
+    expect(names()).toContain("Priya");
+    await click(button(DEV, sheet()));
+    expect(button(DEV, sheet())).toBeUndefined();
+    expect(document.activeElement).toBe(sheet().querySelector('input[type="search"]'));
+    await click(button("Ask", sheet()));
+    expect(asked()).toMatch(/^@\{user:u_dev\} Does this look good\?/);
+
+    await fromAsk("Ask with answers…"); await flush(50);
+    const q = () => must(sheet().querySelector<HTMLTextAreaElement>('textarea[aria-label="Question"]'));
+    await type(q(), "Red or blue, @pri"); await flush(200); await press(q(), "Tab");
+    await click(button(DEV, sheet()));
+    expect([q().value.trim(), document.activeElement]).toEqual(["Red or blue, @Dev", q()]);
+    await click(button("Cancel", sheet()));
+
+    // The words are a comment again, and there somebody who covers is offered as well, unless both are named.
+    await type(box(), "Over to @pri"); await flush(200); await press(box(), "Tab");
+    await click(button("Write to Dev, who covers for Priya", sheet()));
+    expect(box().value.trim()).toBe("Over to @Dev");
+    await type(box(), "@Dev and @pri"); await flush(200); await press(box(), "Tab");
+    expect(button("Write to Dev, who covers for Priya", sheet())).toBeUndefined();
+    await type(box(), "");
+  });
+
   it("asks the people picked in one message, and says at the top who has looked and who has not", async () => {
     talk("launch", ["Hi"]);
     await show(); await open();
@@ -1235,6 +1287,26 @@ describe("asking for a look", () => {
     expect([button("Ask again…", sheet()), button("Remind Dev…", sheet())]).toEqual([undefined, undefined]);
     await click(button("Say what to change", sheet()));
     expect([box().value, document.activeElement === box()]).toEqual(["@Priya ", true]);
+  });
+
+  it("writes what somebody asks for on the task the item is on, with one press, and says nothing about a task otherwise", async () => {
+    const invoke = vi.spyOn(api, "invoke").mockImplementation((async () => ({ status: "ok", output: { tasks: [{ id: "t1", title: "Launch page", column: "Review", assignee: "Dev", done: false }], total: 1, done: 0 } })) as never);
+    const key = "canvas.copy.launch", c = talk(key, []), q = asks(c, "user:u_me");
+    note(key, { conversation: c.id });
+    portal.picks.set(askId(q.id), { value: askValue(q as never), seq: ++portal.picksHead, by: "u_me", at: Date.now() });
+    apps.value = [...apps.value, { id: "dev.mini.teamboard", name: "Board", enabled: true, manifest: { actions: [{ id: "teamboard.work.tasks.v1", sideEffect: "none" }] } }] as never;
+    await show();
+    await act(async () => { sharedSaid("p", { appId: CANVAS, viewId: "main", key, title: "Launch plan", bound: team as never }); });
+    await open(); await flush(50);
+    const tell = () => button("Tell the task “Launch page”", sheet());
+    expect([tell(), invoke.mock.calls.length]).toEqual([undefined, 0]);
+    await wrote("u_priya", pickId(q.id, "u_priya"), pickValue(q, [1])); await flush(50);
+    await act(async () => { must(tell()).focus(); });
+    await click(tell()); await flush(50);
+    expect(portal.onTask.map((x) => String(x.body).split("\n")[0])).toEqual([expect.stringMatching(/^@\{u_dev\} “.+” needs changes, says Priya\.$/)]);
+    expect(tell()).toBeUndefined();
+    expect([sheet().querySelector(".idisc-told")?.textContent, document.activeElement]).toEqual(["Written on the task “Launch page”. Dev is told.", sheet().querySelector(".idisc-told")]);
+    invoke.mockRestore();
   });
 
   it("opens from the command bar, and a viewer reads how it stands with nothing to press", async () => {
@@ -1671,6 +1743,55 @@ describe("the list", () => {
     await click(rows()[1]);
     expect(layout.value.items.some((i) => (i.params as { sharedItem?: string })?.sharedItem === "c")).toBe(true);
     expect(said()).toEqual(["Blue it is"]);
+  });
+
+  describe("what meetings and polls decided", () => {
+    const HOUR = 3_600_000, start = Date.now() - 26 * HOUR, e = (value: unknown, by = "u_priya", at = start + HOUR) => ({ value, seq: 1, by, at });
+    const choice = (words: string) => [...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === words);
+    const rows = () => [...sheet().querySelectorAll<HTMLButtonElement>(".team-list .mini-lr")];
+    /** One meeting that wrote down a decision, and one poll that closed with an answer in front. */
+    const came = () => {
+      const place = { event: "e1", start, of: start }, q = { id: "q1", by: "u_priya", asked: start, question: { text: "Which day for the demo?", answers: ["Monday", "Tuesday"], several: false } };
+      portal.meetings = {
+        schedule: { e1: e({ title: "Design review", kind: "meeting", start, end: start + HOUR, host: { id: "u_priya", name: "Priya" }, attendees: [] }) },
+        "schedule-talk": { [outcomeId("p~aaaaaaaa~u_priya", start)]: e({ ...place, text: "We open on a Tuesday", at: start + HOUR, name: "Priya" }) },
+        asked: { [pollPickId(q, "u_dev")]: e(pollPickValue(q, [1]), "u_dev", start + 1), [pollKey("q1", "u_priya")]: e(pollValue({ ...q, byName: "Priya", closed: { people: 1 } }), "u_priya", start + 2 * HOUR) },
+      };
+      apps.value = [...apps.value, { id: "dev.mini.schedule", enabled: true, scope: { kind: "local" }, manifest: { id: "dev.mini.schedule", name: "Schedule", entry: { ui: "ui/index.html" }, capabilities: [], views: [{ id: "main", title: "Schedule", slots: ["pane"] }] } }] as never;
+    };
+    it("are in the same list, newest first, and each opens where it was decided", async () => {
+      came(); const c = talk("c", ["Blue it is"], "Copy"); note("c", { conversation: c.id, decided: [decision("mcnv_11", 1, "Blue it is", 2000)] }, "Copy");
+      await show("viewer");
+      await act(async () => { openDiscussionList(); }); await flush(); await flush(20);
+      await click(choice("Decisions"));
+      expect(rows().map((r) => must(r.querySelector(".mini-lr-title")).textContent)).toEqual(["Which day for the demo?", "Design review", "Copy"]);
+      expect(rows()[0].textContent).toMatch(/Tuesday.*Priya, /);
+      expect(rows()[1].textContent).toMatch(/We open on a Tuesday.*Priya, /);
+      await click(rows()[1]);
+      expect(layout.value.items.find((i) => i.appId === "dev.mini.schedule")?.params).toMatchObject({ eventId: "e1" });
+      await click(rows()[0]);
+      expect(pollsSheet.value?.at).toBe("poll:q1:u_priya");
+      pollsSheet.value = null;
+    });
+    it("say when they could not be loaded, beside those of comments, and are there on another try", async () => {
+      came(); portal.noMeetings = true; const c = talk("c", ["Blue it is"], "Copy"); note("c", { conversation: c.id, decided: [decision("mcnv_11", 1, "Blue it is", 2000)] }, "Copy");
+      await show();
+      await act(async () => { openDiscussionList(); }); await flush(); await flush(20);
+      await click(choice("Decisions"));
+      expect(rows()).toHaveLength(1);
+      expect(sheet().textContent).toContain("What meetings and polls decided could not all be loaded.");
+      portal.noMeetings = false; await click(button("Try again", sheet())); await flush(20);
+      expect(rows()).toHaveLength(3);
+      expect(sheet().textContent).not.toContain("could not all be loaded");
+    });
+    it("cannot be opened without Schedule, and the person is told why", async () => {
+      came(); apps.value = apps.value.filter((a) => a.id !== "dev.mini.schedule");
+      await show();
+      await act(async () => { openDiscussionList(); }); await flush(); await flush(20);
+      await click(choice("Decisions"));
+      await click(rows()[1]);
+      expect(toasts.value.at(-1)?.text).toBe("Design review cannot be opened. Its app is not installed here.");
+    });
   });
 
   it("says where a question is open, and follows its answers", async () => {

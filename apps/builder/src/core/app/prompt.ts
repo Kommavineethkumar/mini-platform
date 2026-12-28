@@ -149,7 +149,7 @@ ${EVERYDAY_TEXT}
 
 THE PAGE
 - One primary button per view. Whatever is pressed is at least 28px high.
-- With two or more views, put a .view-tabs right under the header: one button role="tab" with aria-selected per view, and each view a <section data-tab="..."> with the others hidden. Keep the open view with save("view", name). A link between views ("3 open deals") is a button that opens the other view there.
+- With two or more views, put a .view-tabs right under the header: one button role="tab" with aria-selected per view, and each view a <section data-tab="..."> with the others hidden. Keep the open view with save("view", name). A link between views is a button that opens the other there.
 - Any other dialog is a <dialog class="dialog"> with a <form> whose submit handler calls preventDefault(), Save, Cancel and a .form-error. After removing anything, undoToast offers Undo.
 - Base classes ready to use: ${APP_KIT_CLASS_TEXT}.
 - Use the PAGE structure in the request and the supplied controls.

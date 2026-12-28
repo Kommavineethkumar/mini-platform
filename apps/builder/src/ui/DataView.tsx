@@ -320,7 +320,7 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
       for (const x of tables) {
         const list = await wholeRows(rowsRef.current.get(x.name) ?? [], x);
         all.set(x.name, list);
-        for (const f of x.fields) if (f.type === "file") files += list.filter((r) => r[f.name]).length;
+        for (const f of x.fields) if (f.type === "file") files += list.flatMap((r) => r[f.name] ?? []).length;
       }
       const n = [...all.values()].reduce((s, l) => s + l.length, 0);
       const file = `${fileName(name)} copy ${today()}.json`;

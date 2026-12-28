@@ -7,7 +7,7 @@ import { mini, type CollabRoom, type ConversationHandle, type MiniMessages } fro
 import { userAddress } from "@mini/types";
 import { bare } from "./core";
 import type { Board, Ctx, Person, Task } from "./core";
-import { FOLLOW_ROOM, NO_FOLLOWS, followKey, followNotice, followOf, followProblem, followWords, followsByTask, type FollowNotice, type FollowsByTask, type Heard } from "./follows";
+import { FOLLOW_ROOM, NO_FOLLOWS, followKey, followNotices, followOf, followProblem, followWords, followsByTask, type FollowNotice, type FollowsByTask, type Heard } from "./follows";
 import { listNames } from "./mentionPick";
 import { useTidyWork } from "./useTidyWork";
 import "./follows.css";
@@ -32,8 +32,8 @@ export interface Follows {
   toggleOnly: () => void;
   clear: () => void;
   follow: (task: string, on: boolean) => void;
-  /** Something this person changed is saved: its followers are told. */
-  hear: (h: Heard) => void;
+  /** Something this person changed is saved: its followers are told, and whoever asked for it with a request form (`asker`) once it is finished. */
+  hear: (h: Heard, asker?: string) => void;
   /** Somebody of this board who can be told of a task. One who has left it hears nothing. */
   reaches: (person: string) => boolean;
   /** A task is gone, and so is who followed it. */
@@ -80,16 +80,16 @@ export function useFollows({ on, ctx, meId, tasks, people, board, isGone, canWri
     gone.current = false;
     return () => { gone.current = true; void sending.current.then(() => { for (const h of handles.current.values()) h.close(); handles.current.clear(); }); };
   }, []);
-  const hear = useCallback((h: Heard) => {
+  const hear = useCallback((h: Heard, asker?: string) => {
     const room = here.current, now = live.current, messages = messagesApi(), from = userAddress(now.meId), follows = now.by.get(h.task.id) ?? [];
-    if (!room || !messages || !from || !(follows.length || "asker" in h) || !now.board || h.task.boardId !== now.board.id) return;
-    const { scope } = room, notice = followNotice(h, { board: now.board, follows, people: now.people, meId: now.meId, scope });
-    if (!notice || !scope.account) return;
+    if (!room || !messages || !from || !(follows.length || "asker" in h || asker) || !now.board || h.task.boardId !== now.board.id) return;
+    const { scope } = room, notices = followNotices(h, { board: now.board, follows, people: now.people, meId: now.meId, scope, asker });
+    if (!notices.length || !scope.account) return;
     const api = messages.at({ account: scope.account, org: scope.orgId });
     const where = scope.projectId ? { kind: "project" as const, id: bare(scope.projectId) } : { kind: "workspace" as const, id: bare(scope.workspaceId) };
-    const words = "asker" in h ? `${listNames(notice.people.map((p) => p.name))} could not be told about “${h.task.title}”.` : missedWords(notice);
     const missed = (text: string) => { if (!gone.current) mini.ui.toast(text); };
-    sending.current = sending.current.then(async () => {
+    const send = async (notice: FollowNotice) => {
+      const words = "asker" in h ? `${listNames(notice.people.map((p) => p.name))} could not be told about “${h.task.title}”.` : missedWords(notice);
       try {
         const { id } = await api.create({ kind: "channel", title: notice.channel, scope: where, members: [], open: true, from });
         let to = handles.current.get(id);
@@ -102,7 +102,8 @@ export function useFollows({ on, ctx, meId, tasks, people, board, isGone, canWri
         const sent = await to.send({ body: notice.body, from });
         if ("pending" in sent && sent.pending) waiting.current.set(sent.clientId, words);
       } catch { missed(words); }
-    });
+    };
+    for (const notice of notices) sending.current = sending.current.then(() => send(notice));
   }, []);
 
   const reaches = (person: string): boolean => writable && !!messagesApi() && !!userAddress(person) && person !== meId && people.some((p) => p.id === person);
@@ -131,7 +132,7 @@ export function useFollows({ on, ctx, meId, tasks, people, board, isGone, canWri
 }
 
 const missedWords = (n: FollowNotice): string =>
-  `Saved, but ${listNames(n.people.map((p) => p.name))}, who ${n.people.length > 1 ? "follow" : "follows"} this task, could not be told.`;
+  n.asker ? `Saved, but ${listNames(n.people.map((p) => p.name))}, who asked for this, could not be told.` : `Saved, but ${listNames(n.people.map((p) => p.name))}, who ${n.people.length > 1 ? "follow" : "follows"} this task, could not be told.`;
 
 /** In an open task's line of facts: Follow or Following, and who else does. Nothing for someone who cannot follow and sees nobody who does. */
 export function FollowTask({ follows, taskId, people, meId }: { follows: Follows; taskId: string; people: readonly Person[]; meId: string }) {

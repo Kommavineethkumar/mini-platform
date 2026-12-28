@@ -16,7 +16,7 @@ export const OPEN_RECORD_USE = /(?<![\w$.])mini\s*\.\s*onOpen(?![\w$])/;
 
 /** The builder's line (prompt.ts, beside the other lines about records). */
 export const OPEN_RECORD_BUILD_TEXT =
-  "- mini.onOpen((record, table) => { ... }): the person opened this record from Mini's search or a widget. Show it as a press on it does; return false where the app has no page for it, and Mini shows it.";
+  "- mini.onOpen((record, table) => { ... }): the person opened this record from Mini's search or a widget. Show it as a press does; return false where the app has no page for it: Mini shows it.";
 
 /** What Mini opened: names from outside the page, not checked yet. */
 export interface OpenedAt {
@@ -77,7 +77,7 @@ export function recordWords(tools: ReturnType<typeof recordTools>) {
       if (f.type === "yesno") return v === true ? "Yes" : "No";
       if (f.type === "link") return linked(String(f.table), String(v));
       if (f.type === "date" || f.type === "datetime") return day(String(v));
-      if (Array.isArray(v)) return v.join(", ");
+      if (Array.isArray(v)) return v.map((x) => (x && typeof x === "object" ? String((x as { name?: unknown }).name ?? "") : String(x))).join(", ");
       if (typeof v === "object") return String((v as { name?: unknown }).name ?? "");
       return String(v);
     },
@@ -176,6 +176,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     "button.link:hover{text-decoration:underline}",
     "button.file{display:flex;align-items:center;gap:var(--sp-2,8px)}",
     "button.file img{flex:none;width:3rem;height:3rem;object-fit:cover;border:1px solid var(--border,var(--hair));border-radius:var(--r-md,8px)}",
+    "dd.files{display:grid;gap:var(--sp-2,8px)}",
+    ".held{display:grid;gap:var(--sp-1,4px)}.held:empty{display:none}",
     ".pick{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2,8px)}",
     ".pick>span{flex:1;min-width:8rem;overflow-wrap:anywhere}",
     "[hidden]{display:none!important}",
@@ -301,7 +303,11 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       }
       const dd = el("dd");
       if (f.type === "link") dd.append(button(v, () => go(tables.find((o) => o.name === f.table) as TableSpec, String(r[f.name])), "link"));
-      else if (f.type === "file") dd.append(fileLine(r[f.name] as Kept, t.fields.filter((o) => o.type === "file").map((o) => r[o.name])));
+      else if (f.type === "file") {
+        const all = t.fields.filter((o) => o.type === "file").flatMap((o) => r[o.name]);
+        for (const k of [r[f.name]].flat() as Kept[]) dd.append(fileLine(k, all));
+        if (f.many) dd.className = "files";
+      }
       else if ((r[f.name] as Other)?.ref && others(f)?.show) dd.append(button(v, () => void others(f)?.show?.(r[f.name] as Other), "link"));
       else dd.textContent = v;
       list.append(el("dt", words.label(f)), dd);
@@ -362,36 +368,60 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       const name = el("label", words.label(f));
       name.setAttribute("for", `f${i}`);
       if (f.type === "file") {
-        let kept = v as Kept | null;
+        // One file is kept by itself, several as a list: `now` hands back what was there until something was changed.
+        let kept = ([] as Kept[]).concat((v as Kept | Kept[] | null) ?? []);
+        let now = v ?? null;
+        const most = f.many ? 12 : 1; // records.ts RECORD_LIMITS.files
+        const set = (next: Kept[]) => { kept = next; now = f.many ? next : (next[0] ?? null); };
         const pick = doc.createElement("input");
         pick.type = "file";
         pick.id = `f${i}`;
         pick.hidden = true;
+        pick.multiple = f.many === true;
+        const list = el("div", "", "held");
         const line = el("div", "", "pick");
         const said = el("span");
         said.setAttribute("role", "status");
-        const choose = button("Choose a file", () => pick.click());
-        const off = button("Remove", () => { kept = null; paint(); choose.focus(); });
-        off.setAttribute("aria-label", `Remove the ${words.label(f).toLowerCase()}`);
-        const paint = () => {
-          said.textContent = kept?.name ?? "";
-          said.hidden = off.hidden = !kept;
-          choose.textContent = kept ? "Replace" : "Choose a file";
+        const choose = button("", () => pick.click());
+        const paint = (busy = "") => {
+          list.replaceChildren(...kept.map((k) => {
+            const row = el("div", "", "pick");
+            const off = button("Remove", () => { set(kept.filter((o) => o !== k)); paint(); choose.focus(); });
+            off.setAttribute("aria-label", f.many ? `Remove the file ${k.name}` : `Remove the ${words.label(f).toLowerCase()}`);
+            row.append(el("span", k.name), off);
+            return row;
+          }));
+          said.textContent = busy;
+          said.hidden = !busy;
+          choose.hidden = f.many === true && kept.length >= most;
+          choose.textContent = f.many ? (kept.length ? "Add more" : "Choose files") : kept.length ? "Replace" : "Choose a file";
           choose.setAttribute("aria-label", `${choose.textContent}: ${words.label(f)}`);
         };
-        pick.addEventListener("change", () => {
-          const chosen = pick.files?.[0];
-          if (!chosen) return;
+        pick.addEventListener("change", async () => {
+          const room = f.many ? most - kept.length : 1;
+          const all = Array.from(pick.files ?? []);
+          const chosen = all.slice(0, room);
           pick.value = "";
-          said.hidden = false;
-          said.textContent = "Adding the file";
+          if (!chosen.length) return;
+          error.remove();
           adding++;
-          mini().keepFile?.(chosen).then((k) => { kept = k as Kept; error.remove(); paint(); }, (err) => { paint(); wrong(err); }).finally(() => { adding--; });
+          for (const [n, one] of chosen.entries()) {
+            paint(chosen.length > 1 ? `Adding file ${n + 1} of ${chosen.length}` : "Adding the file");
+            try {
+              const k = (await mini().keepFile?.(one)) as Kept;
+              set(f.many ? [...kept, k] : [k]);
+            } catch (err) {
+              wrong(err);
+            }
+          }
+          adding--;
+          paint();
+          if (all.length > room && !error.isConnected) wrong(new Error(`The ${words.label(f).toLowerCase()} can hold up to ${most} files, so not all of them were added.`));
         });
-        line.append(said, choose, off, pick);
-        box.append(name, line);
+        line.append(said, choose, pick);
+        box.append(name, list, line);
         paint();
-        given.set(f.name, { was: v ?? null, now: () => kept });
+        given.set(f.name, { was: now, now: () => now });
         body.append(box);
         return;
       }

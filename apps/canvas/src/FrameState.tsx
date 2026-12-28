@@ -11,15 +11,17 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { ago, Button, frameHidden, Icon, MenuItem, MenuSep, motionLevel, Popover, useCollabRoom } from "@mini/kit";
+import { ago, Avatar, Button, frameHidden, Icon, MenuItem, MenuSep, motionLevel, Popover, useCollabRoom } from "@mini/kit";
 import type { ContextRow } from "./BoardContextMenu";
 import type { CanvasRoom } from "./collab";
 import { commands, type CommandContext } from "./commands";
+import { COMMENT_GLIDE_MS } from "./commentMotion";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
 import {
-  changedSince, didWords, FRAME_STATES, framePrint, groupStates, markFits, markSpot, nameLimit, shownIcon, shownWords, STATE_ICON, STATE_WORDS, STATES_ROOM, stateProblem, stateSentence, STILL_WORDS,
+  changedSince, didWords, FRAME_STATES, framePrint, groupStates, markFits, markSpot, nameLimit, shownFaces, shownIcon, shownWords, STATE_ICON, STATE_WORDS, STATES_ROOM, stateProblem, stateSentence, STILL_WORDS,
   type FrameState, type FrameStateValue, type ShownState,
 } from "./frameStands";
+import { pillWords, SAYS, stillOpen, summaryWords, tallyOf, waitsForMe } from "./frameLooks";
 import { isBox, type Doc, type ShapeId } from "./model";
 import { nameWithin } from "./render";
 import type { Layout } from "./spatial";
@@ -27,11 +29,12 @@ import { around, meets, useSize } from "./TaskMark";
 import { besideBoard } from "./teamBoards";
 import { FRAME_LABEL } from "./textLayout";
 import type { Viewport } from "./tools";
+import { useFrameLooks, type LooksHost } from "./useFrameLooks";
 import "./madeMark.css";
 import "./frameState.css";
 
 /** The same words in the right-click menu, in More, in Comments and in the command menu. */
-export const STANDS_ROW = "Where this frame stands…", STANDS_LIST = "Where frames stand", REMOVE_MARK = "Remove this mark";
+export const STANDS_ROW = "Where this frame stands…", STANDS_LIST = "Where frames stand", REMOVE_MARK = "Remove this mark", ASK_ROW = "Ask for a look…";
 const NOT_SAVED = "This could not be saved. Try again in a moment.";
 const TOO_LATE = "Someone changed this frame’s mark at the same moment. Look at what it says now.";
 const NOT_UNDONE = "Someone changed this frame’s mark since, so it was left as it is.";
@@ -83,8 +86,12 @@ export interface FrameStatesHost {
   nameOf(id: ShapeId): string;
   /** Something did not work. */
   say(text: string): void;
-  /** The notice with Undo. */
-  landed(text: string, icon: string, undo: () => void): void;
+  /** The notice with Undo, and one more button when there is something to go on with. What it answers adds one later, while the notice is still up. */
+  landed(text: string, icon: string, undo: () => void, more?: LandedMore): (more: LandedMore) => void;
+  /** Asking teammates to look at a frame (useFrameLooks.tsx); left out where there is no team. */
+  looks?: LooksHost;
+  /** The step a frame's task can take on the Board now that the frame is agreed, for one press; null when there is none. */
+  taskStep?(frame: ShapeId): Promise<LandedMore | null>;
   /** Tells the team, after this person's name. */
   did(words: string): void;
   /** Brings a frame into view. */
@@ -94,6 +101,8 @@ export interface FrameStatesHost {
   /** Gives the keyboard back to the board. */
   focus(): void;
 }
+
+export interface LandedMore { sub?: string; open?: { label: string; act(): void } }
 
 export interface FrameStates {
   /** Every frame with a mark, for the list of what came of the board (useOutcomes.tsx). */
@@ -106,6 +115,8 @@ export interface FrameStates {
   /** The list for Comments, and what opens it from More; null while no frame has a mark. */
   list: ComponentChildren;
   open: (() => void) | null;
+  /** What a line of the board's chat opens, when it told someone about a look at a frame. */
+  opener(clientId: string | undefined): (() => void) | null;
 }
 
 export function useFrameStates(o: FrameStatesHost): FrameStates {
@@ -123,11 +134,25 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
     return new Set(here.flatMap((e) => (changedSince(e.value, framePrint(doc, children, e.id as ShapeId)) ? [e.id as ShapeId] : [])));
   }, [here, doc]);
   const changed = useSettled(differs, ready ? room : null);
-  const shown = here.map((e): ShownState => ({
-    frame: e.id as ShapeId, name: o.nameOf(e.id as ShapeId), state: e.value.state, changed: changed.has(e.id as ShapeId),
-    who: e.value.by.id === me ? "You" : e.value.by.name.trim() || "Someone", at: e.value.at,
-  }));
+  const printNow = (frame: ShapeId) => { const l = h.current.layout(); return framePrint(l.doc, l.tree.children, frame); };
+  const setter = useRef<(frame: ShapeId, to: FrameState | null, quiet?: boolean) => Promise<boolean>>(async () => false);
+  const [arriving, setArriving] = useState<{ frame: ShapeId; n: number } | null>(null);
+  // Teammates who were asked to look, and what they said.
+  const looks = useFrameLooks({
+    collab: o.collab, room: canvas, host: o.looks, canEdit, stateOf: (frame) => here.find((e) => e.id === frame)?.value.state, print: printNow, doc,
+    ready: (frame) => setter.current(frame, "ready", true), nameOf: o.nameOf, say: o.say, did: o.did, arrive: (frame) => { h.current.go(frame); setArriving((a) => ({ frame, n: (a?.n ?? 0) + 1 })); },
+  });
+  const shown = here.map((e): ShownState => {
+    const frame = e.id as ShapeId, r = looks?.rounds.get(frame), t = r && tallyOf(r), waits = !!r && canEdit && waitsForMe(r, me);
+    return {
+      frame, name: o.nameOf(frame), state: e.value.state, changed: changed.has(frame),
+      who: e.value.by.id === me ? "You" : e.value.by.name.trim() || "Someone", at: e.value.at,
+      ...(r && t ? { look: { words: pillWords(r, canEdit ? me : ""), says: summaryWords(r, me), icon: waits ? "eye" : t.changes ? "edit" : t.allGood ? "check" : t.looked ? "users" : "clock", faces: r.people.filter((p) => p.look && !p.look.earlier).map((p) => p.name), mine: waits } } : {}),
+    };
+  });
   const at = (id: ShapeId | undefined) => shown.find((s) => s.frame === id);
+  /** What is still open about a frame, for whoever is about to call it agreed. */
+  const openOn = (frame: ShapeId): string => (o.looks ? stillOpen(o.looks.comments(frame), looks?.rounds.get(frame)) : "");
 
   // ---- setting one
   /** What this person said that the team is told once the Portal has it: a mark set offline waits until then. */
@@ -145,10 +170,11 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
   useEffect(() => { owed.current.clear(); }, [room]);
   useEffect(tellTeam, [entries]);
 
-  const set = async (frame: ShapeId, to: FrameState | null): Promise<void> => {
-    if (!room || !canEdit || doc.get(frame)?.kind !== "frame") return;
-    const was = room.get(frame), name = h.current.nameOf(frame), still = () => now.current.room === room;
-    if (to === null ? !was : was?.value.state === to && !differs.has(frame)) return;
+  /** `quiet`: asking for a look says it, so there is no notice of its own. False when it could not be kept. */
+  const set = async (frame: ShapeId, to: FrameState | null, quiet = false): Promise<boolean> => {
+    if (!room || !canEdit || doc.get(frame)?.kind !== "frame") return false;
+    const was = room.get(frame), name = h.current.nameOf(frame), still = () => now.current.room === room, open = to === "agreed" ? openOn(frame) : "";
+    if (to === null ? !was : was?.value.state === to && !differs.has(frame)) return true;
     // Read as the board is on the press and not as it was last drawn.
     const l = h.current.layout(), print = to && to !== "working" ? framePrint(l.doc, l.tree.children, frame) : null;
     const value: FrameStateValue | null = to && { kind: "frame-state", state: to, by: { id: me, name: (canvas?.scope.self?.name ?? "").slice(0, 120) }, at: Date.now(), ...(print ? { print } : {}) };
@@ -156,12 +182,18 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
     const over = was?.pending ? {} : { ifSeq: was?.seq ?? 0 };
     try {
       if (value) await room.update(frame, value, over); else await room.remove(frame, over);
-    } catch (e) { if (still()) h.current.say(e instanceof CollabConflictError ? TOO_LATE : NOT_SAVED); return; }
-    if (!still()) return;
+    } catch (e) { if (still()) h.current.say(e instanceof CollabConflictError ? TOO_LATE : NOT_SAVED); return false; }
+    if (!still()) return false;
     if (value) { owed.current.set(frame, value); tellTeam(); }
     const text = to === null ? `Mark removed from “${name}”` : to === "agreed" ? `“${name}” is agreed` : to === "ready" ? `“${name}” is ready to look at` : `“${name}” is being worked on`;
-    h.current.landed(text, to ? STATE_ICON[to] : "x", () => { void undo(frame, value, was?.value); });
+    if (quiet) return true;
+    const more = to === "ready" && looks?.canAsk && !looks.rounds.has(frame) ? { open: { label: ASK_ROW, act: () => looks.ask(frame) } } : open ? { sub: `${open}.` } : undefined;
+    const add = h.current.landed(text, to ? STATE_ICON[to] : "x", () => { void undo(frame, value, was?.value); }, more);
+    // Its task on the Board may be ready to move on too. That is offered here once, and is this person's to press.
+    if (to === "agreed") void h.current.taskStep?.(frame).then((step) => { if (step && still() && now.current.room?.get(frame)?.value.at === value?.at) add({ ...step, sub: [more?.sub, step.sub].filter(Boolean).join(" ") }); }, () => { /* the Board did not say */ });
+    return true;
   };
+  setter.current = set;
   const undo = async (frame: ShapeId, mine: FrameStateValue | null, was: FrameStateValue | undefined) => {
     const e = now.current.room === room ? room?.get(frame) : undefined;
     if (!room || now.current.room !== room) return;
@@ -174,10 +206,11 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
 
   /** The rows of one frame's menu. A frame that changed since is confirmed as it is now by the first of them. */
   const choices = (frame: ShapeId): ContextRow[] => {
-    const s = at(frame);
+    const s = at(frame), open = s?.state === "agreed" ? "" : openOn(frame);
     return [
       ...(s?.changed ? [{ label: STILL_WORDS[s.state], icon: STATE_ICON[s.state], run: () => void set(frame, s.state) }] : []),
-      ...FRAME_STATES.filter((x) => !(s?.changed && x === s.state)).map((x) => ({ label: STATE_WORDS[x], icon: STATE_ICON[x], now: s?.state === x, run: () => void set(frame, x) })),
+      ...FRAME_STATES.filter((x) => !(s?.changed && x === s.state)).map((x) => ({ label: STATE_WORDS[x], icon: STATE_ICON[x], now: s?.state === x, ...(x === "agreed" && open ? { sub: open } : {}), run: () => void set(frame, x) })),
+      ...(looks?.canAsk ? [{ label: ASK_ROW, icon: "users", run: () => looks.ask(frame) }] : []),
       ...(s ? [{ label: REMOVE_MARK, icon: "x", run: () => void set(frame, null) }] : []),
     ];
   };
@@ -187,14 +220,15 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
   const [listed, setListed] = useState(false), wanted = useRef(false);
   const openList = () => { wanted.current = true; setListed(true); h.current.openList(); };
 
-  const act = useRef({ frame, set, any: shown.length > 0, has: !!at(frame), openList });
-  act.current = { frame, set, any: shown.length > 0, has: !!at(frame), openList };
+  const now_ = { frame, set, any: shown.length > 0, has: !!at(frame), openList, ask: looks?.canAsk ? looks.ask : null }, act = useRef(now_);
+  act.current = now_;
   useEffect(() => {
     const can = (c: CommandContext) => !c.presenting && !!act.current.frame, pick = (to: FrameState | null) => () => { const f = act.current.frame; if (f) void act.current.set(f, to); };
     const keywords = ["status", "state", "review", "approve", "done", "progress"];
     const undoAll = [
       ...FRAME_STATES.map((x) => commands.register({ id: `frame.state.${x}`, label: `Mark this frame: ${STATE_WORDS[x]}`, keywords, enabled: can, run: pick(x) })),
       commands.register({ id: "frame.state.none", label: "Remove this frame’s mark", keywords, enabled: (c) => can(c) && act.current.has, run: pick(null) }),
+      commands.register({ id: "frame.look.ask", label: "Ask for a look at this frame", keywords: [...keywords, "feedback", "sign off", "teammate"], enabled: (c) => can(c) && !!act.current.ask, run: () => { const f = act.current.frame; if (f) act.current.ask?.(f); } }),
       commands.register({ id: "frame.state.list", label: STANDS_LIST, keywords, enabled: (c) => !c.presenting && act.current.any, run: () => act.current.openList() }),
     ];
     return () => { for (const u of undoAll) u(); };
@@ -207,24 +241,42 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
   const [asking, setAsking] = useState<{ frame: ShapeId; x: number; y: number } | null>(null);
   const menuFor = asking && canEdit && !o.hidden && marks.some((m) => m.frame === asking.frame) ? asking : null;
   const pick = (run: () => void) => () => { setAsking(null); run(); };
+  /** While teammates were asked to look, a mark opens who said what, for everyone; the menu that changes it is one press further. */
+  const [card, setCard] = useState<{ frame: ShapeId; x: number; y: number } | null>(null);
+  const cardFor = card && !o.hidden && looks?.rounds.has(card.frame) ? card : null;
+  const under = (frame: ShapeId): { x: number; y: number } | null => {
+    const el = o.layer.current?.querySelector(`[data-shape="${CSS.escape(frame)}"] .state-mark`), r = el?.getBoundingClientRect();
+    return r ? { x: r.left, y: r.bottom + 4 } : null;
+  };
+  // Brought here by the notice: the card opens once the frame stands still. A frame too small for a mark has its card in the middle.
+  useEffect(() => {
+    if (!arriving) return;
+    const timer = setTimeout(() => {
+      const s = h.current.stage.current?.getBoundingClientRect(), spot = under(arriving.frame) ?? (s ? { x: s.left + s.width / 2 - 152, y: s.top + s.height / 4 } : { x: 0, y: 0 });
+      setArriving(null); setAsking(null); setCard({ frame: arriving.frame, ...spot });
+    }, COMMENT_GLIDE_MS + 60);
+    return () => clearTimeout(timer);
+  }, [arriving?.n, arriving?.frame]);
   return {
     shown,
     row: frame === undefined ? null : { label: STANDS_ROW, icon: "flag", run: () => {}, choices: choices(frame) },
-    marks: <StateMarks marks={ready ? marks : null} canEdit={canEdit} open={menuFor?.frame} naming={o.naming} layer={o.layer} stage={o.stage} vp={vp} place={o.place} layout={o.layout} width={o.width} after={o.after} focus={o.focus}
+    marks: <StateMarks marks={ready ? marks : null} canEdit={canEdit} open={menuFor?.frame ?? cardFor?.frame} naming={o.naming} layer={o.layer} stage={o.stage} vp={vp} place={o.place} layout={o.layout} width={o.width} after={o.after} focus={o.focus}
       press={(m, el) => {
-        if (!canEdit) { openList(); return; }
         const r = el.getBoundingClientRect();
+        if (looks?.rounds.has(m.frame)) { setAsking(null); setCard(card?.frame === m.frame ? null : { frame: m.frame, x: r.left, y: r.bottom + 4 }); return; }
+        if (!canEdit) { openList(); return; }
         setAsking(asking?.frame === m.frame ? null : { frame: m.frame, x: r.left, y: r.bottom + 4 });
       }} />,
-    menu: menuFor && (
+    menu: <>{menuFor && (
       <Popover x={menuFor.x} y={menuFor.y} width={230} label={`Where “${o.nameOf(menuFor.frame)}” stands`} onClose={() => setAsking(null)}>
-        {choices(menuFor.frame).map((c) => <MenuItem key={c.label} icon={c.icon} check={c.now} onClick={pick(c.run)}>{c.label}</MenuItem>)}
+        {choices(menuFor.frame).map((c) => <MenuItem key={c.label} icon={c.icon} sub={c.sub} check={c.now} onClick={pick(c.run)}>{c.label}</MenuItem>)}
         <MenuSep />
         <MenuItem icon="list" onClick={pick(openList)}>{STANDS_LIST}</MenuItem>
       </Popover>
-    ),
+    )}{cardFor && looks?.card({ ...cardFor, onClose: () => setCard(null), agree: () => { setCard(null); void set(cardFor.frame, "agreed"); }, change: () => { setCard(null); setAsking(cardFor); } })}{looks?.dialog}</>,
     list: shown.length > 0 && !o.hidden ? <StatesList shown={shown} open={listed} wanted={wanted} toggle={() => setListed(!listed)} go={o.go} /> : null,
     open: shown.length > 0 ? openList : null,
+    opener: (clientId) => { const f = looks?.frameOf(clientId); return f && doc.get(f)?.kind === "frame" ? () => { h.current.go(f); setArriving((a) => ({ frame: f, n: (a?.n ?? 0) + 1 })); } : null; },
   };
 }
 
@@ -232,6 +284,8 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
 export const when = (at: number): string => { const t = ago(at); return /^(Just|Yesterday)/.test(t) ? `${t.charAt(0).toLowerCase()}${t.slice(1)}` : t; };
 /** The icon, the gap after it and the pill's own sides, beside its words. */
 const PILL = 32;
+/** One of the small faces of those who looked, overlapping the one before it; three at the most. */
+const FACE = 12, FACES = 3;
 
 function StateMarks({ marks, canEdit, open, naming, layer, stage, vp, place, layout, width, after, focus, press }: {
   /** Null while they are being read. */
@@ -252,7 +306,7 @@ function StateMarks({ marks, canEdit, open, naming, layer, stage, vp, place, lay
     const wide = s.w * vp.zoom, extra = after(m.frame);
     if (!markFits(wide, extra)) return [];
     // A turned frame has its name turned with it, off the corner of the box round it: the mark stands on that corner.
-    const turned = s.rot % 360 !== 0, words = width(shownWords(m)) + PILL;
+    const turned = s.rot % 360 !== 0, words = width(shownWords(m)) + PILL + Math.min(FACES, shownFaces(m).length) * FACE;
     const used = turned ? -6 : width(nameWithin(s.text || FRAME_LABEL.fallback, nameLimit(wide, extra), width)) + extra;
     return [{ m, turned, ...markSpot(turned ? b.w * vp.zoom : wide, used, words) }];
   });
@@ -273,12 +327,12 @@ function StateMarks({ marks, canEdit, open, naming, layer, stage, vp, place, lay
         return (
           <div key={m.frame} class="pin-at" data-shape={m.frame}>
             <button type="button" class="made-mark state-mark" style={{ marginInlineStart: `${Math.round(left)}px` }} data-state={m.state} data-changed={m.changed ? "" : undefined} data-small={small ? "" : undefined} data-turned={turned ? "" : undefined}
-              data-arriving={arriving.has(m.frame) ? "" : undefined} title={says} aria-label={`${m.name}: ${says} ${canEdit ? "Change it" : `Open ${STANDS_LIST}`}`}
-              {...(canEdit ? { "aria-haspopup": "menu" as const, "aria-expanded": open === m.frame } : {})}
+              data-arriving={arriving.has(m.frame) ? "" : undefined} title={says} aria-label={`${m.name}: ${says} ${m.look ? "See who looked" : canEdit ? "Change it" : `Open ${STANDS_LIST}`}`}
+              {...(m.look || canEdit ? { "aria-haspopup": m.look ? "dialog" as const : "menu" as const, "aria-expanded": open === m.frame } : {})} data-look={m.look?.mine ? "mine" : m.look && !m.changed && m.look.words === SAYS.changes ? "changes" : undefined}
               onAnimationEnd={(e) => { if (e.target === e.currentTarget) e.currentTarget.removeAttribute("data-arriving"); }}
               onFocus={() => { focused.current = m.frame; }} onBlur={() => { focused.current = null; }}
               onClick={(e) => press(m, e.currentTarget)}>
-              <Icon name={shownIcon(m)} size={12} /><span>{shownWords(m)}</span>
+              <Icon name={shownIcon(m)} size={12} /><span>{shownWords(m)}</span>{!small && shownFaces(m).length > 0 && <i class="state-faces" aria-hidden="true">{shownFaces(m).slice(0, FACES).map((name) => <Avatar key={name} name={name} size={14} />)}</i>}
             </button>
           </div>
         );
@@ -304,8 +358,8 @@ function StatesList({ shown, open, wanted, toggle, go }: { shown: readonly Shown
           <ul aria-labelledby={`state-${state}`}>
             {frames.map((s) => (
               <li key={s.frame} data-state-frame={s.frame}>
-                <Button size="sm" kind="ghost" class="flush" label={`Go to ${s.name}. ${s.who}, ${when(s.at)}.${s.changed ? " Changed since then." : ""}`} onClick={() => go(s.frame)}><span class="state-name" title={s.name}>{s.name}</span></Button>
-                <span class="state-by" aria-hidden="true">{s.changed ? "Changed since" : `${s.who}, ${when(s.at)}`}</span>
+                <Button size="sm" kind="ghost" class="flush" label={`Go to ${s.name}. ${s.who}, ${when(s.at)}.${s.changed ? " Changed since then." : ""}${s.look ? ` ${s.look.says}.` : ""}`} onClick={() => go(s.frame)}><span class="state-name" title={s.name}>{s.name}</span></Button>
+                <span class="state-by" aria-hidden="true">{s.look && (!s.changed || s.look.mine) ? s.look.words : s.changed ? "Changed since" : `${s.who}, ${when(s.at)}`}</span>
               </li>
             ))}
           </ul>

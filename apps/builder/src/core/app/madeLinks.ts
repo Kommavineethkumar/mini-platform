@@ -9,8 +9,7 @@ import { type StatusField, saysDone, statusFieldOf, whoFieldOf } from "@mini/typ
 import type { kvRecordStore, recordTools, TableSpec } from "./records";
 
 /** The builder's lines (prompt.ts, below the other lines about records). Kept short: everything else here needs no code. */
-export const MADE_LINKS_BUILD_TEXT = `- Mini's Board, Schedule and notes use shared records: give tracked work a choice "status" with one for finished ("Done"), and what is on a day a date field ("start" and "end" for a span).
-- mini.links("leads", id) -> { task, approval, board?(), approve?() } or null: a record's page shows task.column and approval.state ("asked", "approved", "changes") where not null, "Add to the Board" for board() and "Ask for approval" for approve().`;
+export const MADE_LINKS_BUILD_TEXT = `- Give tracked work a choice "status" with one for finished ("Done"), and dated things a date field: the Board and Schedule use both.`;
 
 /** The segments an action of these two interfaces may have (sdk/js/src/dates.ts, linked.ts). */
 const NAMESPACE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;

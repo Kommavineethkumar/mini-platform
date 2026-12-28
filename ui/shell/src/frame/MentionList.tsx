@@ -105,6 +105,8 @@ export function useMentions({ t, item, field, words, change, only }: { t: Thread
   );
   return {
     caret, close, look, key, list,
+    /** Whom the words name now. */
+    named: words.picked.filter((p) => words.text.includes(`@${p.name}`)),
     field: {
       role: "combobox", "aria-autocomplete": "list", "aria-haspopup": "listbox", "aria-expanded": open, "aria-controls": open ? `${id}-people` : undefined, "aria-activedescendant": open ? `${id}-p${on}` : undefined,
       onClick: (e: { currentTarget: HTMLTextAreaElement }) => { if (at) look(e.currentTarget); }, onBlur: close,

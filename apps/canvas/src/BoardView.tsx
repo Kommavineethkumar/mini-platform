@@ -146,7 +146,7 @@ export interface BoardViewProps {
   /** Quick reactions (Labs, Cheer.tsx): the reactions rising on the board, and the row that sends one. Absent: none. */
   cheer?: import("preact").ComponentChild;
   /** Tasks made from the board (MakeTask.tsx): the shape menu's row, and the dialog while it is open. */
-  tasks?: Pick<import("./MakeTask").BoardTasks, "row" | "dialog">;
+  tasks?: Pick<import("./MakeTask").BoardTasks, "row" | "dialog" | "threads">;
   /** A frame or the board kept as a note or a table (useCopies.tsx, Labs): its sheet, notice and quiet line, and the Export rows. */
   copies?: import("./useCopies").Copies;
   /** "Lay out a note or table…" (useLayOut.tsx, Labs): its row in More and its dialog. */
@@ -1398,7 +1398,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {!unavailable && p.parts?.panel}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
-          closeRequest={chatCloseRequest} opens={p.asks?.opener} onClose={() => setChatOpen(false)} />}
+          closeRequest={chatCloseRequest} opens={(id) => { const comment = p.asks?.opener(id); if (comment) return { label: "Open the comment", act: comment }; const frame = p.stands?.opener(id); return frame ? { label: "Show the frame", act: frame } : null; }} onClose={() => setChatOpen(false)} />}
         {feedbackPane.mounted && room && feedbackMod && (
           <feedbackMod.FeedbackPanel key={feedbackOpenings.current} leaving={feedbackPane.leaving} room={feedback.room} state={fs} error={feedback.error} onRetryOpen={feedback.retry} views={views} focus={focus} frameName={commentFrameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
@@ -1406,7 +1406,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             {...(team && rs.status === "live" ? { reviewQueue: { board: room, current: reviewQueueCurrent,
               frameName: (id: ShapeId) => frameNo.has(id) ? commentFrameName(id) : undefined } } : {})}
             composeRequest={composeRequest} readRequest={readRequest} stands={p.stands?.list} focusFromRead={focusFromRead} focusFromComment={focusFromComment} onShow={(id) => { if (id) showComment(id); else setSelection([]); }} onClose={closeFeedback} closeRequest={feedbackCloseRequest}
-            {...(tagBots.on ? { tagBots } : {})} asks={p.asks ?? null}
+            {...(tagBots.on ? { tagBots } : {})} asks={p.asks ?? null} tasks={p.tasks?.threads ?? null}
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}
         {reviewOn && room && reviewMod && (
