@@ -41,6 +41,18 @@ describe("working a report out", () => {
     expect(jobs.result({ table: "jobs", look: "figure", only: { field: "customer", is: "harbor" } }, "all", () => list, NOW)).toMatchObject({ title: "Jobs, Harbor", total: 2 });
   });
 
+  it("goes by when something came in, also where that is kept as words, and not by when to look at it again", () => {
+    const own = tablesOf('<script type="application/json" data-mini-tables>{"asks":{"one":"ask","title":"what","fields":{"what":"text!","came":"text","again":"date"}}}</script><script>mini.table("asks")</script>');
+    const asks = reportTools(tools, REPORT_LIMITS, own);
+    const ask = (id: string, came: string) => ({ id, createdAt: NOW.getTime(), updatedAt: 1, what: id, came, again: "2020-01-01" }) as AppRecord;
+    const list = [ask("a", "2026-01-05T10:00"), ask("b", "2026-01-06 11:00"), ask("c", "2026-01-07")];
+    expect(asks.starting(() => list, false).parts).toContainEqual({ table: "asks", by: "came", look: "line" });
+    expect(asks.result({ table: "asks", by: "came", look: "line" }, "all", () => list, NOW).notes).toEqual([]);
+    // Words that are no day count by the day the record was added.
+    expect(asks.starting(() => [ask("a", "after lunch")], false).parts.some((p) => p.by === "came")).toBe(false);
+    expect(asks.result({ table: "asks", look: "figure" }, "week", () => [ask("a", "after lunch")], NOW).total).toBe(1);
+  });
+
   it("takes the same word in other letters as one, and counts a record with several in each", () => {
     const r = about.result(part({ by: "tags", look: "bars" }), "all", rows([visit("a", { tags: ["Urgent", "home"] }), visit("b", { tags: ["urgent"] })]), NOW);
     expect(said(r)).toEqual([["Urgent", 2], ["home", 1]]);

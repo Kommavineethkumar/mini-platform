@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, Field, Icon, IconButton, Popover, Segmented, Select, Spinner, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { api, explain } from "../api";
-import { fileIcon, fileTone, formatBytes, relativeTime } from "../core";
+import { fileIcon, formatBytes, relativeTime } from "../core";
 import type { Clock } from "../finder/dates";
 import { kindOf, kindWord, type FileFact } from "../finder/model";
 import { fold } from "../finder/words";

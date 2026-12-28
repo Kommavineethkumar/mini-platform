@@ -58,6 +58,7 @@ function draw() {
     li.append(text, win, note); return li;
   }));
 }
+window.edit = (name, to) => deals.update(deals.all().find((d) => d.name === name).id, to);
 window.people = () => mini.people().map((p) => p.name + (p.me ? "*" : "")).join(" ");
 deals.onChange(draw); draw();
 document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); const i = document.getElementById("name"); deals.add({ name: i.value }); i.value = ""; });
@@ -118,6 +119,7 @@ async function person(name, invite, org, ws, file, role) {
     bar: () => frame().locator("[data-mini-team-bar]").textContent().catch(() => ""),
     press: (label) => frame().locator("[data-mini-team-bar]").getByRole("button", { name: label, exact: true }).click({ timeout: 8000 }),
     add: async (what) => { await frame().locator("#name").fill(what); await frame().locator("#f button").click(); },
+    edit: (deal, change) => frame().locator("body").evaluate((_, [name, to]) => window.edit(name, to), [deal, change]),
     on: (deal, label) => frame().locator(`[data-name="${deal}"]`).getByRole("button", { name: label, exact: true }).click(),
     sees: (want, ms) => until(`${name} to see ${JSON.stringify(want)}`, async () => { self.last = await self.list(); return JSON.stringify(self.last) === JSON.stringify(want); }, ms).catch((e) => { throw new Error(`${e.message}; saw ${JSON.stringify(self.last)}`); }),
     says: (text, ms) => until(`${name}'s line to say "${text}"`, async () => { self.lastBar = await self.bar(); return self.lastBar.includes(text); }, ms).catch((e) => { throw new Error(`${e.message}; it says "${self.lastBar}"`); }),
@@ -158,6 +160,7 @@ try {
     await kim.sees([]); await sam.sees([]);
     await kim.press("Manage"); await kim.press("Stop sharing for everyone"); await kim.press("Stop sharing");
     await kim.sees(["Kim's own · New"]); await sam.sees(["Acme · New"]);
+    await sam.says("Kim stopped sharing these records"); await sam.press("Got it");
   });
   await check("Sam shares, Kim is asked, joins and sees the same records", async () => {
     await sam.press("Share"); await sam.says("Share this app's records with Sales?"); await sam.picture("2-share");
@@ -171,7 +174,7 @@ try {
     await sam.add("Beta"); await kim.sees(["Acme · Won", "Beta · New"], 8000);
     await kim.picture("4-together");
     await kim.view.setViewportSize({ width: 420, height: 760 }); await kim.view.emulateMedia({ colorScheme: "dark" }); await kim.press("Manage");
-    await kim.picture("4-narrow-dark"); await kim.press("Cancel");
+    await kim.picture("4-narrow-dark"); await kim.press("Close");
     await kim.view.setViewportSize({ width: 1180, height: 760 }); await kim.view.emulateMedia({ colorScheme: "light" });
   });
   await check("the app's actions look up the shared records, not Kim's own, and change neither", async () => {
@@ -179,7 +182,7 @@ try {
     must(JSON.stringify(found.items.map((d) => `${d.name} ${d.stage}`)) === JSON.stringify(["Acme Won", "Beta New"]), `it answered ${JSON.stringify(found)}`);
     must(/shared with the workspace/.test(found.note), "it does not say they are shared");
     const said = await action(kim, "add", { name: "From the Agent" }).then((r) => JSON.stringify(r), (e) => e.message);
-    must(/Change them in Deals, or with acme\.deals\.deals\.change-shared\.v1/.test(said), `adding answered ${said}`);
+    must(/Open Deals to add or change them\. The Agent does it with acme\.deals\.deals\.change-shared\.v1/.test(said), `adding answered ${said}`);
     await kim.sees(["Acme · Won", "Beta · New"]);
   });
   await check("Mini's Agent changes a shared deal: asked about it even in Full mode, sent as Kim, and seen by Sam", async () => {
@@ -248,6 +251,20 @@ try {
     await startPortal();
     await sam.sees(["Acme · Won", "Beta · Won · call back", "Written offline · New"], 90000);
   });
+  await check("both change the same deal while Kim is offline: what only one touched is joined, the rest is asked, and a change can be taken back", async () => {
+    const posts = /\/api\/v1\/collab\/workspace\/.*/;
+    await kim.view.route(posts, (r) => r.abort());
+    await kim.edit("Acme", { stage: "New", note: "Kim's words" }); await kim.edit("Beta", { note: "not this" }); await kim.edit("Written offline", { stage: "Won" });
+    await kim.says("3 changes wait", 60000); await kim.press("3 waiting"); await kim.says("You changed Acme"); await kim.picture("6-waiting");
+    await kim.press("Take back: You changed Beta"); await kim.says("You changed Written offline"); await kim.press("Close");
+    must((await kim.list()).includes("Beta · Won · call back"), "Beta did not go back to what it was");
+    await sam.edit("Acme", { note: "Sam's words" }); await sam.sees(["Acme · Won · Sam's words", "Beta · Won · call back", "Written offline · New"]);
+    await kim.view.unroute(posts);
+    await kim.says("You and Sam both changed Acme.", 90000);
+    await sam.sees(["Acme · New · Sam's words", "Beta · Won · call back", "Written offline · Won"], 8000);
+    await kim.press("Choose"); await kim.picture("6-choose"); await kim.press("Use mine: Note of Acme");
+    for (const p of [sam, kim]) await p.sees(["Acme · New · Kim's words", "Beta · Won · call back", "Written offline · Won"], 8000);
+  });
   await check("Kim is taken out of the workspace: Mini moves Kim to Personal, where the app and its actions show nothing of it", async () => {
     await pcall("DELETE", `/workspaces/${ws}/members/${await idOf(org, "kim@e2e.test")}`, operator);
     // Kim's own records in Sales are kept under Sales, as every app's are, so they are not shown in Personal either.
@@ -256,13 +273,13 @@ try {
     must((await kim.bar()) === "", `the line still says "${await kim.bar()}"`);
     const left = await action(kim, "list");
     must(left.total === 0 && !left.note, `its actions still answer ${JSON.stringify(left)}`);
-    await kim.picture("6-removed");
+    await kim.picture("7-removed");
   });
   await check("Sam stops sharing and keeps a copy; the Portal answers that it is off", async () => {
     await sam.press("Manage"); await sam.picture("7-manage"); await sam.press("Stop sharing for everyone"); await sam.says("Stop sharing for everyone?"); await sam.picture("8-stop");
     await sam.press("Stop and keep a copy for me"); await sam.says("Only you can see these records");
     // Acme was Sam's own and is there twice: the copy is what the team made of it, not what Sam started with.
-    await sam.sees(["Acme · Won", "Beta · Won · call back", "Written offline · New"]);
+    await sam.sees(["Acme · New · Kim's words", "Beta · Won · call back", "Written offline · Won"]);
   });
   await check("no page reported an error", async () => { must(!sam.errors.length && !kim.errors.length && !lee.errors.length, [...sam.errors, ...kim.errors, ...lee.errors].join(" | ")); });
 } catch (e) { failed++; console.log(`FAIL setup: ${e.stack}`); }

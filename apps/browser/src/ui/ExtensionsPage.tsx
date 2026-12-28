@@ -5,8 +5,6 @@ import { useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, PageHead, useListMotion } from "@mini/kit";
 import { insteadRows } from "../core/extHole";
 import { ListFilterField } from "./ListFilterField";
-import { quietToast } from "../live";
-import { mini } from "../mini";
 
 const VIA = { builtin: "Built in", lab: "Labs", recipe: "Recipe" } as const;
 

@@ -317,10 +317,10 @@ describe("the ready-made apps for a team", () => {
       for (const [who, since] of [["Tom Reed", day(-30)], ["Mina Park", day(-20)], ["Jonas Berg", day(-9)], ["Ana Costa", day(1)]] as const) { await by.press("Add what somebody has"); await by.fill({ who, since, system: system() }); }
       await by.press("Review");
       expect(by.text("#round-left")).toBe("3 of 3 still to look at");
-      expect(by.all("#lines button")).not.toContain("Keep: Payroll, Tom Reed");
+      expect(by.all("#lines button")).not.toContain("Keep: Payroll for Tom Reed");
       expect(by.text("#lines")).toContain("Somebody else says it for you");
-      await by.press("Keep: Payroll, Mina Park");
-      await by.press("Take away: Payroll, Jonas Berg");
+      await by.press("Keep: Payroll for Mina Park");
+      await by.press("Take away: Payroll for Jonas Berg");
       expect(by.text("#round-left")).toBe("1 of 3 still to look at");
       expect(by.win.document.querySelector<never>("#round-acts button")).toHaveProperty("disabled", true);
       await by.press("Copy as text");
@@ -329,9 +329,63 @@ describe("the ready-made apps for a team", () => {
       await by.press("Close");
       await by.press("Requests");
       expect(by.text("#todo")).toContain("Take Payroll away from Jonas Berg");
-      await by.press("It is taken away: Payroll, Jonas Berg");
+      await by.press("It is taken away: Payroll for Jonas Berg");
       expect(by.text("#todo")).toBe("");
     }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+  it("asks who says yes in their inbox, and takes the answer from there", { timeout: 60_000 }, async () => {
+    await use({ ...access, html: access.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      let approval: object | null = null, now = 0;
+      (by.win as unknown as { links: unknown }).links = () => ({ task: null, approval, approve: () => { now++; } });
+      await by.press("Who has what"); await by.press("Add a system");
+      await by.fill({ name: "Payroll", owner: "Tom Reed" });
+      await by.press("Ask for it");
+      await by.fill({ who: "Mina Park", askedBy: "Mina Park", why: "New starters" });
+      expect(by.text("#waiting")).toMatch(/Ask Tom/);
+      await by.press("Ask in the inbox: Payroll for Mina Park");
+      expect(now).toBe(1);
+      const again = async () => { await by.press("Review"); await by.press("Requests"); };
+      approval = { state: "asked", by: "Mina Park", to: ["Tom Reed"] };
+      await again();
+      expect(by.text("#waiting")).toContain("asked in the inbox");
+      expect(by.text("#waiting")).not.toContain("Ask Tom");
+      // Mini writes the answer in the choice that has it, and no name beside it.
+      const { asks } = (by.win as unknown as { kept: { asks: { all(): { id: string }[]; update(id: string, v: object): void } } }).kept;
+      const answer = (state: string) => asks.update(asks.all().at(-1)?.id ?? "", { state });
+      approval = { state: "changes", by: "Tom Reed", note: "For which month?" };
+      answer("Sent back"); await drawn(); await again();
+      expect(by.text("#over")).toMatch(/Tom Reed said not yet.*For which month\?/);
+      approval = { state: "approved", by: "Tom Reed" };
+      answer("Approved"); await drawn(); await again();
+      expect(by.text("#todo")).toMatch(/Give Mina Park Payroll.*Tom Reed said yes/);
+    }, { "app:me": JSON.stringify("Mina Park") });
+  });
+  it("says for whom and to what in the name of what somebody has, and keeps the day of a request off the calendar", { timeout: 60_000 }, async () => {
+    const { html } = composePage(access);
+    // Schedule, the inbox and the search show a record by its title, and every field that is a date.
+    const { asks } = JSON.parse(/data-mini-tables[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "{}") as Record<string, { fields: Record<string, string> }>;
+    expect(asks?.fields.until).toBe("text");
+    await use({ ...access, html: access.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      const names = () => (by.win as unknown as { kept: { access: { all(): { title: string; until: string }[] } } }).kept.access.all().map((a) => [a.title, a.until]);
+      await by.press("Who has what"); await by.press("Add a system");
+      await by.fill({ name: "Payroll", owner: "Tom Reed" });
+      await by.press("Ask for it");
+      const day = new Date(Date.now() + 20 * 86_400_000).toLocaleDateString("sv");
+      await by.fill({ who: "Mina Park", askedBy: "Mina Park", why: "New starters", until: day });
+      await by.press("Approve: Payroll for Mina Park");
+      await by.press("It is set up: Payroll for Mina Park");
+      expect(names()).toEqual([["Payroll for Mina Park", day]]);
+      await by.press("Who has what");
+      await by.press("Change Mina Park");
+      await by.fill({ who: "Mina Park-Lee" });
+      expect(names()).toEqual([["Payroll for Mina Park-Lee", day]]);
+    }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+  it("does not let the column of a task answer a request", () => {
+    // The Board pairs a task with the choice that has an option for finished, else with a yes or no called done.
+    const { asks } = JSON.parse(/data-mini-tables[^>]*>([\s\S]*?)<\/script>/.exec(composePage(access).html)?.[1] ?? "{}") as Record<string, { fields: Record<string, string> }>;
+    expect(asks?.fields.state).toBe("choice: Waiting | Approved | Sent back | Set up");
+    expect(asks?.fields.done).toBe("yesno");
   });
   const hiring = async (by: ReturnType<typeof hands>, second = "Mira Olsen") => {
     await by.press("Jobs"); await by.press("Add a job");
@@ -484,6 +538,45 @@ describe("the ready-made apps for a team", () => {
       requests.update(made.id, { state: "Done" });
       await drawn();
       expect(by.all("#stands button")).toEqual(["To answer", "Waiting", "Finished"]);
+    } finally { await close(); }
+  });
+  it("starts somebody who was hired in another app, once that app may be looked at", { timeout: 60_000 }, async () => {
+    const page = { ...starters, html: starters.html.replace('mini.records("candidate")', "({ watch(f) { window.found = f; }, choose() { window.looked = true; } })") };
+    await use(page, async (by) => {
+      const win = by.win as unknown as { found(rows: unknown[], info: unknown): void; looked?: boolean };
+      const found = async (rows: unknown[], state = "ready") => { win.found(rows, { state, sources: [{ appName: "Interviews" }] }); await drawn(); };
+      const candidate = (name: string, decision: string) => ({ ref: `local.interviews/candidates/${name}`, name, appName: "Interviews", values: { name, decision, job: "Shop assistant" } });
+      expect(by.text("#hired")).toBe("");
+      await found([], "choose");
+      expect(by.text("#hired")).toContain("Do you hire with Interviews?");
+      await by.press("Look there");
+      expect(win.looked).toBe(true);
+      await found([candidate("Sam Lee", "Hired"), candidate("Kim Vu", "Not now"), candidate("Ola Berg", "Hired")]);
+      expect(by.text("#hired")).toMatch(/Sam Lee is hiredShop assistant · Interviews.*Ola Berg is hired/);
+      expect(by.text("#hired")).not.toContain("Kim Vu");
+      await by.press("Leave out Ola Berg");
+      await by.press("Plan their first weeks");
+      await by.fill({});
+      expect([by.text("#one-name"), by.text("#one-role")]).toEqual(["Sam Lee", expect.stringContaining("Shop assistant")]);
+      expect(by.text("#hired")).toBe("");
+    });
+  });
+  it("does not go on saying that something is yours when somebody else was first", async () => {
+    const { win, close } = await openApp(composePage(support).html.replace("const WAITS =", "window.kept = TABLES;\nconst WAITS ="), { "app:me": JSON.stringify("Tom Reed") });
+    try {
+      type Kept = { add(v: object): { id: string }; update(id: string, v: object): void };
+      const { requests } = (win as unknown as { kept: Record<string, Kept> }).kept, by = hands(win);
+      const made = requests.add({ title: "The login loops", from: "Ana Costa", came: `${day(0)}T09:00` });
+      const line = () => win.document.querySelector("[data-mini-toast]")?.textContent ?? "";
+      await drawn();
+      (win.document.querySelector("#asks button") as unknown as HTMLElement).click(); await drawn();
+      await by.press("Take it: The login loops. Nobody has it yet"); await drawn(); await drawn();
+      expect(line()).toContain("Yours: The login loops");
+      requests.update(made.id, { urgent: true }); await drawn();
+      expect(line()).toContain("Yours: The login loops");
+      requests.update(made.id, { who: "Ben Hall" }); await drawn();
+      expect(line()).toBe("");
+      expect(by.text("#one-line")).toContain("Ben Hall");
     } finally { await close(); }
   });
 });

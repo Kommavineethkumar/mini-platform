@@ -127,6 +127,17 @@ fn is_for(c: &Value, app: &str, set: &str) -> bool {
 fn covers(c: &Value, app: &str, set: &SharedSet) -> bool {
     is_for(c, app, &set.id) && c["fields"].as_array().is_some_and(|had| set.fields.iter().all(|f| had.iter().any(|h| h == &json!(f.id))))
 }
+/// What a yes to this set says.
+fn yes_for(app: &InstalledApp, set: &SharedSet) -> Value {
+    json!({ "app": app.id, "set": set.id, "fields": field_ids(set), "appName": app.manifest.name, "title": set.title })
+}
+pub(crate) fn yes_to(app: &InstalledApp, set: &str) -> Option<Value> {
+    app.manifest.shared_data.iter().find(|s| s.id == set).map(|s| yes_for(app, s))
+}
+/// The person allowed it on their page: an earlier no is forgotten.
+pub(crate) fn forget_no(state: &HostState, reader: &str, app: &str, set: &str) {
+    lock(&state.shareddata).refused.remove(&(reader.into(), app.into(), set.into()));
+}
 fn yes_of(state: &S, reader: &InstalledApp, o: &Offered) -> MiniResult<Option<String>> {
     net_ask::said_yes(state, reader, SHARED, &|c| covers(c, &o.app.id, &o.set))
 }
@@ -139,6 +150,7 @@ async fn allowed(state: &S, call: &CapCall, reader: &InstalledApp, o: &Offered) 
     }
     let no_key = (reader.id.clone(), o.app.id.clone(), o.set.id.clone());
     let from = &o.app.manifest.name;
+    crate::made_access::set_closed(state, reader, &o.app, &o.set.id)?;
     if lock(&state.shareddata).refused.get(&no_key).is_some_and(|at| now_ms() - at < NO_MS) {
         return Err(MiniError::forbidden(format!("You did not let {} read “{}” from {from}.", reader.manifest.name, o.set.title)).with_detail(json!({ "reason": "said_no" })));
     }
@@ -146,13 +158,13 @@ async fn allowed(state: &S, call: &CapCall, reader: &InstalledApp, o: &Offered) 
     let question = Question {
         capability: SHARED,
         kind: RequestKind::Capability,
-        constraints: json!({ "app": o.app.id, "set": o.set.id, "fields": field_ids(&o.set), "appName": from, "title": o.set.title }),
+        constraints: yes_for(&o.app, &o.set),
         same: &["app", "set", "fields"],
         host: o.app.id.clone(),
         place: from.clone(),
         summary: format!("{} wants to read “{}” from {from}", reader.manifest.name, o.set.title),
         what: format!("Read “{}”", o.set.title),
-        where_sub: "On this computer".into(),
+        where_sub: crate::made_access::where_words(reader),
         // All of it: a manifest whose names do not fit here is not accepted (mini_contract::shared_data).
         what_sub: Some(names.join(", ")),
         sends: Vec::new(),
@@ -186,7 +198,8 @@ async fn may(state: &S, reader: &InstalledApp, call: &CapCall) -> MiniResult<Off
             return Err(MiniError::forbidden(format!("The person has not let {} read that data. They are asked when they open the app themselves.", reader.manifest.name)).with_detail(json!({ "reason": "not_allowed_yet" })));
         }
     }
-    let o = found?;
+    // Why it is not there is said only to an app that was let read it before.
+    let o = found.map_err(|e| crate::made_access::set_away(state, &call.context, reader, app, set).unwrap_or(e))?;
     allowed(state, call, reader, &o).await?;
     Ok(o)
 }
@@ -298,6 +311,7 @@ fn still_may(state: &HostState, reader: &str, ctx: &Context, key: &Key) -> bool 
     let check = || -> MiniResult<bool> {
         let Some(r) = apps::visible_app_arc(state, ctx, reader)?.filter(|a| a.enabled) else { return Ok(false) };
         let o = offered(state, ctx, &key.app, &key.set)?;
+        crate::made_access::set_closed(state, &r, &o.app, &o.set.id)?;
         dispatch::grant_constraints(state, &r, CAPABILITY)?;
         Ok(yeses(state)?.iter().any(|g| g.app_id == r.id && covers(&g.constraints, &o.app.id, &o.set)))
     };
@@ -318,7 +332,11 @@ fn sets_for(state: &S, reader: &InstalledApp, call: &CapCall, all: bool) -> Mini
             let o = Offered { app: app.clone(), set: set.clone() };
             let yes = yes_of(state, reader, &o)?.is_some();
             if yes || all {
-                let line = json!({ "app": app.id, "appName": app.manifest.name, "set": set.id, "title": set.title, "description": set.description, "fields": set.fields, "record": set.record, "allowed": yes });
+                let mut line = json!({ "app": app.id, "appName": app.manifest.name, "set": set.id, "title": set.title, "description": set.description, "fields": set.fields, "record": set.record, "allowed": yes });
+                // Turned off by the person: a question would change nothing, so the app can say where to turn it on.
+                if let Some(e) = (!yes).then(|| crate::made_access::set_closed(state, reader, &o.app, &o.set.id).err()).flatten() {
+                    line["says"] = json!(e.message);
+                }
                 sets.push((o.set, line));
             }
         }
@@ -339,7 +357,23 @@ pub(crate) async fn call(state: &S, reader: &InstalledApp, call: CapCall) -> Min
             let kinds: Vec<&str> = limits[KINDS].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             let of_kind = |set: &SharedSet| set.record.as_ref().is_some_and(|r| kinds.contains(&r.kind.as_str()));
             let sets = sets_for(state, reader, &call, !call.actor.is_agentic())?;
-            json!({ "sets": sets.into_iter().filter(|(set, _)| of_kind(set)).map(|(_, line)| line).collect::<Vec<_>>() })
+            let sets: Vec<Value> = sets.into_iter().filter(|(set, _)| of_kind(set)).map(|(_, line)| line).collect();
+            // `known`: what the app read before. Why one of those is not here now is said without a question.
+            let known: Vec<Value> = call.args["known"].as_array().into_iter().flatten().take(12).cloned().collect();
+            let away: Vec<Value> = known
+                .iter()
+                .filter(|k| !sets.iter().any(|s| s["app"] == k["app"] && s["set"] == k["set"]))
+                .filter_map(|k| {
+                    let (app, set) = (k["app"].as_str()?, k["set"].as_str()?);
+                    let e = crate::made_access::set_away(state, &call.context, reader, app, set)?;
+                    Some(json!({ "app": app, "set": set, "says": e.message }))
+                })
+                .collect();
+            let mut out = json!({ "sets": sets });
+            if !away.is_empty() {
+                out["away"] = json!(away);
+            }
+            out
         }
         "read" => {
             let o = may(state, reader, &call).await?;
@@ -371,7 +405,7 @@ fn used(state: &S, reader: &InstalledApp, o: &Offered) -> MiniResult<()> {
     if let Some(id) = yes_of(state, reader, o)? {
         crate::trust::note_use(state, &format!("grant:{id}"), &format!("cap:{SHARED}"));
     }
-    Ok(())
+    crate::made_access::set_used(state, reader, &o.app, &o.set.id)
 }
 
 // ---------------------------------------------------------------- watching

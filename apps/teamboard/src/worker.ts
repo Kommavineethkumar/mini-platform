@@ -446,7 +446,7 @@ async function widget(ctx: WorkerCtx, title: string, assignee: string | undefine
     }
   }
   const { project: _gone, ...here } = c;
-  let api;
+  let api: ReturnType<typeof need>;
   try { api = need(ctx); } catch (e) { if (e instanceof NoBoardError) return notInOrganisation(title); throw e; }
   try { const w = await draw(await api.board(query), here); return gone ? { ...w, chosen: { ...w.chosen, gone: "project" } } : w; }
   catch (e) {

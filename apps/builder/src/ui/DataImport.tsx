@@ -195,7 +195,7 @@ function Check({ job, plan, tables, set }: { job: Job; plan: ImportPlan; tables:
         const usual = f.options?.[0] ?? "";
         return (
           <section key={f.name} class="bd-dv-ask">
-            <h4>{num(words.length)} {are(words.length, "word is", "words are")} not a {tools.say(f)} here</h4>
+            <h4>{label(f)}: {num(words.length)} {are(words.length, "word is", "words are")} new here</h4>
             <ul class="bd-dv-map">
               {words.slice(0, 30).map((w) => {
                 const means: WordMeans | undefined = answers?.get(wordOf(w.word));

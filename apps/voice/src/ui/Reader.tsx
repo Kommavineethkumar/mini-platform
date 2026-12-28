@@ -324,7 +324,7 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
       )}
       {given && <p class="sub rd-given">{given}</p>}
       <div ref={pageEl} class="rd-page">
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the arrow keys and Space do the same from anywhere on the page */}
+      {/* The arrow keys and Space do the same from anywhere on the page */}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long text scrolls, so the keyboard has to reach it */}
       <section ref={body} class="rd-text" tabIndex={0} aria-label="Text" onClick={press} onWheel={touched} onTouchMove={touched} onScroll={scrolled}
         // The scroll bar is the box itself, and these keys scroll it when it has the keyboard.
