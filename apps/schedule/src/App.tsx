@@ -593,7 +593,7 @@ export function App() {
   const [, showUndoState] = useState(0);
   const rs = useCollabRoom<ScheduleEvent, never>(room);
   const ps = useCollabRoom<ScheduleEvent, never>(privateRoom);
-  useEffect(() => room?.subscribe?.("refused", ({ message, words }) => setRefused((was) => ({ message, words: [was?.words, words].filter(Boolean).join("\n\n") }))), [room]);
+  useEffect(() => room?.subscribe("refused", ({ message, words }) => setRefused((was) => ({ message, words: [was?.words, words].filter(Boolean).join("\n\n") }))), [room]);
   const timingWatch = useRef<{ room: Room; liveEpoch: number; review?: TimingReview | undefined; edit?: TimingReview | undefined }>();
   const [, invalidateTiming] = useState(0);
   useLayoutEffect(() => {
