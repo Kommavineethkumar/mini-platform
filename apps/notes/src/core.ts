@@ -135,6 +135,7 @@ export type NotesActions = {
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
   "notes.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: import("@mini/sdk/linked").LinkedItem[] } };
   "notes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
+  "notes.record.mentions.v1": { input: import("@mini/types/recordMentions").RecordMentionsAsk | undefined; output: import("@mini/types/recordMentions").RecordMentions };
   "notes.export.v1": { input: { id: string; format?: import("./portable").ExportFormat }; output: import("./portable").ExportedFile };
   "notes.backup.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
   "notes.export.all.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };

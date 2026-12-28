@@ -467,7 +467,7 @@ export function installedHost(): InstalledHost {
         post: (type, payload) => {
           if (type === "events.sub") return subscribe(Array.isArray(payload?.types) ? payload.types.map(String) : []);
           // The team script's own; its "toast" gives back words that were not sent, also when Mini has left this app's workspace.
-          if (["collab.local", "collab.status", "shared.did", "shared.show", "shared.ask", "shared.roles", "toast"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
+          if (["collab.local", "collab.status", "shared.did", "shared.show", "shared.ask", "shared.roles", "shared.gone", "toast"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
         },
         raw: async (method, path, body) => {
           if (!init || !/^\/api\/v1\/collab\/(?:workspace|person)\/[^/?#]+\/[^/?#]+(?:\/ops|\/presence|\/past)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");
