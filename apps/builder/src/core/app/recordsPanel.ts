@@ -962,16 +962,20 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     void during("Reading the copy", async () => {
       if (file.size > 150_000_000) throw new Error("This file is too large to be a copy of an app's records.");
       const copy = writer.read(await file.text(), io.tables, io.limit());
+      const with_ = io.sharing();
+      // A record keeps who added it, and somebody who may only add cannot add in another's name: said here, not refused after the press.
+      const theirs = (t: TableSpec, r: AppRecord) => !!with_ && typeof r.addedById === "string" && r.addedById !== with_.me?.id && !io.may("edit", t.name);
       const lines = copy.tables.map(({ table: t, records }) => {
         const now = io.rows(t.name);
         const ids = new Set(now.map((r) => r.id));
-        return { t, records, now, missing: records.filter((r) => !ids.has(r.id)) };
+        const gone = records.filter((r) => !ids.has(r.id));
+        return { t, records, now, gone: gone.length, missing: gone.filter((r) => !theirs(t, r)) };
       });
       const held = lines.reduce((n, l) => n + l.records.length, 0);
       if (held === 0) throw new Error(copy.strange > 0 ? "This copy belongs to another app." : "There are no records in this copy.");
       const missing = lines.reduce((n, l) => n + l.missing.length, 0);
       const here = lines.reduce((n, l) => n + l.now.length, 0);
-      const with_ = io.sharing();
+      const barred = lines.reduce((n, l) => n + l.gone, 0) - missing;
       let how: "add" | "replace" = missing > 0 || with_ ? "add" : "replace";
       const draw = () => {
         const gone = lines.flatMap((l) => (how === "add" ? [] : l.now.filter((r) => !l.records.some((o) => o.id === r.id)).map((from): Move => ({ table: l.t.name, from, to: null }))));
@@ -990,11 +994,12 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
         show("Put a copy back", [
           el("p", {}, `A copy of ${copy.app || "an app"}${copy.savedAt ? `, saved ${new Date(copy.savedAt).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })}` : ""}.`),
           copy.app && copy.app !== cfg.app && el("p", { class: "bad" }, `It was made in ${copy.app}, not in ${cfg.app}. Look at the numbers before you go on.`),
-          el("table", {}, el("thead", {}, el("tr", {}, ...["", "In the copy", "Here now", "Missing here"].map((h) => el("th", { scope: "col" }, h)))), el("tbody", {}, ...lines.map((l) => el("tr", {}, el("th", { scope: "row" }, capital(l.t.many)), ...[l.records, l.now, l.missing].map((v) => el("td", {}, num(v.length))))))),
+          el("table", {}, el("thead", {}, el("tr", {}, ...["", "In the copy", "Here now", "Missing here"].map((h) => el("th", { scope: "col" }, h)))), el("tbody", {}, ...lines.map((l) => el("tr", {}, el("th", { scope: "row" }, capital(l.t.many)), ...[l.records.length, l.now.length, l.gone].map((v) => el("td", {}, num(v))))))),
           (copy.odd > 0 || copy.strange > 0) && el("p", { class: "sub" }, [copy.odd > 0 && `${num(copy.odd)} ${are(copy.odd, "record", "records")} in the copy cannot be read and ${are(copy.odd, "is", "are")} left out.`, copy.strange > 0 && `The copy has ${num(copy.strange)} ${are(copy.strange, "list", "lists")} that this app does not keep.`].filter(Boolean).join(" ")),
           with_ ? el("p", {}, `These records are shared with ${with_.workspace}, so only what is missing is added. Replacing would take away what others wrote.`)
             : here > 0 && el("section", { role: "radiogroup", "aria-label": "How to put it back" }, pick("add", "Add what is missing", "What is here stays as it is."), pick("replace", "Replace everything with the copy", "What was added or changed since goes away.")),
-        ], [button("Back", () => home()), how === "add" || here === 0 ? button(moves.length > 0 ? `Add ${num(moves.length)} ${are(moves.length, "record", "records")}` : "Nothing is missing", run, "go", { disabled: moves.length === 0 }) : button(moves.length > 0 ? "Replace everything" : "It is the same already", run, "stop", { disabled: moves.length === 0 })]);
+          barred > 0 && el("p", { class: "sub" }, `You can add your own records here. ${num(barred)} of the missing ones ${are(barred, "was", "were")} added by others, so only someone who can change everyone's records can put ${are(barred, "it", "them")} back.`),
+        ], [button("Back", () => home()), how === "add" || here === 0 ? button(moves.length > 0 ? `Add ${num(moves.length)} ${are(moves.length, "record", "records")}` : barred > 0 ? "Nothing you can add" : "Nothing is missing", run, "go", { disabled: moves.length === 0 }) : button(moves.length > 0 ? "Replace everything" : "It is the same already", run, "stop", { disabled: moves.length === 0 })]);
       };
       return draw;
     }, (message) => home(message, true));
