@@ -420,7 +420,7 @@ export type TabAction =
   /** Tabs that waited for a change (`since` names the wait): back with a reason, or away until their latest day like any other. */
   | { type: "snoozeChanged"; items: readonly { id: string; since: number; back?: SnoozeBack }[]; now: number }
   /** The person has seen why a tab is back, or its page is at the place it was left at. */
-  | { type: "snoozeSeen"; id: string; what: "snoozeBack" | "backAt" | "snoozeSpot" }
+  | { type: "snoozeSeen"; id: string; what: "snoozeBack" | "backAt" | "snoozeSpot"; expected?: Pick<Tab, "url" | "profile" | "openedAt"> & { at: number; back?: SnoozeBack } }
   /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
   | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; autoNamed?: true; now?: number }
   | { type: "closePrivate" }
@@ -1098,8 +1098,24 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     }
     case "snoozeSeen": {
       const idx = findTabIndex(s.tabs, a.id);
-      if (idx < 0 || !nth(s.tabs, idx)[a.what]) return s;
-      return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...nth(s.tabs, idx), [a.what]: undefined }) });
+      if (idx < 0) return s;
+      const t = nth(s.tabs, idx);
+      if (!t[a.what]) return s;
+      if (a.expected) {
+        const e = a.expected, b = t.snoozeBack;
+        if (t.private || t.agent || t.snoozedUntil || t.lastActive > e.at || t.url !== e.url || t.profile !== e.profile || t.openedAt !== e.openedAt) return s;
+        if (a.what === "backAt") {
+          if (b || e.back || t.backAt !== e.at) return s;
+        } else if (a.what === "snoozeBack") {
+          const old = e.back;
+          if (!b || !old || b.at !== e.at || old.at !== e.at || b.why !== old.why || b.more !== old.more
+              || b.changes?.length !== old.changes?.length || b.changes?.some((c, i) => {
+                const p = old.changes?.[i];
+                return !p || c.kind !== p.kind || c.text !== p.text || c.was !== p.was;
+              })) return s;
+        } else return s;
+      }
+      return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...t, [a.what]: undefined }) });
     }
     case "saveSet": {
       const sets = s.sets ?? [], at = sets.findIndex((x) => x.id === a.set.id);

@@ -14,6 +14,7 @@ const at = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>, collab: undefined as unknown, reads: [] as string[], listFails: false,
   settingsCbs: new Set<(s: Record<string, unknown>) => void>(), storageCbs: new Set<(e: unknown) => void>(), commands: new Set<(c: unknown) => void>(),
   before: undefined as (() => void) | undefined,
+  held: new Map<string, { started: boolean; until: Promise<void> }>(),
   toast: vi.fn(), toastError: vi.fn(), updateSettings: vi.fn(),
 }));
 vi.mock("../src/api", () => {
@@ -38,7 +39,12 @@ vi.mock("@mini/sdk", async (actual) => ({
     kv: {
       get: async (key: string) => { at.reads.push(key); return at.fake.store.get(key) ?? null; }, set: async (key: string, value: unknown) => { at.fake.store.set(key, value); },
       list: async (prefix: string) => { at.reads.push(prefix); if (at.listFails) throw new Error("The disk is busy."); return [...at.fake.store.keys()].filter((k) => k.startsWith(prefix)).sort(); },
-      getMany: async (keys: string[]) => Object.fromEntries(keys.map((k) => [k, at.fake.store.get(k)])),
+      getMany: async (keys: string[]) => {
+        const values = Object.fromEntries(keys.map((k) => [k, at.fake.store.get(k)]));
+        const key = keys.find((k) => at.held.has(k)), waiting = key ? at.held.get(key) : undefined;
+        if (key && waiting) { at.held.delete(key); waiting.started = true; await waiting.until; }
+        return values;
+      },
     },
     on: (name: string, cb: (s: never) => void) => { const all = (name === "settings" ? at.settingsCbs : name === "storage.changed" ? at.storageCbs : name === "command" ? at.commands : new Set()) as Set<unknown>; all.add(cb); return () => all.delete(cb); },
     handle: () => () => {}, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: at.toast, toastError: at.toastError, openView: vi.fn() }, updateSettings: at.updateSettings,
@@ -75,7 +81,7 @@ const said = () => host.querySelector(".sr-only[role=status]")?.textContent;
 beforeAll(async () => { await import("../src/cards/CardGrid"); });
 beforeEach(() => {
   vi.clearAllMocks();
-  at.fake = fakeCtx(); at.collab = undefined; at.reads = []; at.before = undefined; at.listFails = false;
+  at.fake = fakeCtx(); at.collab = undefined; at.reads = []; at.before = undefined; at.listFails = false; at.held.clear();
   put("n_pin", "Studio\n- [x] Proofs\n- [ ] Frames\n- [ ] Van #studio", 9 * DAY, { pinned: true });
   put("n_a", "Kitchen budget\nUnder what we said. #home", 0);
   put("n_b", "Lisbon\n\n> Tram early\n\n#trip", 1000);
@@ -352,6 +358,73 @@ describe("a library past the listed 200", () => {
     await act(async () => { for (const cb of at.storageCbs) cb({ key: "note:n_x0400", workspace: "local:ws_1" }); await new Promise((r) => setTimeout(r, 340)); }); await tick();
     expect(titles()).not.toContain("Page 400");
   });
+  const holdRead = (id: string) => {
+    let release = () => {};
+    const waiting = { started: false, until: new Promise<void>((r) => { release = r; }) };
+    at.held.set(`note:${id}`, waiting);
+    return { waiting, release };
+  };
+  const changed = async (...ids: string[]) => {
+    await act(async () => {
+      for (const id of ids) for (const cb of at.storageCbs) cb({ key: `note:${id}`, workspace: "local:ws_1" });
+      await new Promise((r) => setTimeout(r, 340));
+    });
+    await tick();
+  };
+  const lab = async (on: boolean) => {
+    at.settings = on ? { labsCards: true } : {};
+    await act(async () => { for (const cb of at.settingsCbs) cb(at.settings); }); await tick();
+  };
+  const olderCard = "n_x0400", sibling = "n_x0350";
+  const retitle = (id: string, title: string) => at.fake.store.set(`note:${id}`, { ...stored(id), text: `${title}\n#rare` });
+  const rare = async () => { many(420); await start(); await press(button(/^#rare/)); await waitFor(() => titles().includes("Page 400")); };
+
+  it("a retired older-card refresh cannot rewrite the reopened cards", async () => {
+    await rare();
+    retitle(olderCard, "Old captured title");
+    const held = holdRead(olderCard);
+    try {
+      await changed(olderCard);
+      expect(held.waiting.started).toBe(true);
+      await lab(false);
+      expect(cards()).toEqual([]);
+      retitle(olderCard, "Current reopened title");
+      await lab(true);
+      await waitFor(() => titles().includes("Current reopened title"));
+      expect(titles()).toContain("Page 350");
+      await act(async () => held.release()); await tick();
+      expect(titles()).toContain("Current reopened title");
+      expect(titles()).not.toContain("Old captured title");
+      expect(titles()).toContain("Page 350");
+      retitle(olderCard, "Current refreshed title");
+      await changed(olderCard);
+      expect(titles()).toContain("Current refreshed title");
+      at.fake.store.set(`note:${olderCard}`, { ...stored(olderCard), trashedAt: Date.now() });
+      await changed(olderCard);
+      expect(titles()).not.toContain("Current refreshed title");
+      expect(titles()).toContain("Page 350");
+    } finally { held.release(); }
+  });
+
+  it("older-card refreshes are ordered per card, not by when a read finishes", async () => {
+    await rare();
+    retitle(olderCard, "Old in-flight title");
+    retitle(sibling, "Confirmed sibling title");
+    const held = holdRead(olderCard);
+    try {
+      await changed(olderCard, sibling);
+      expect(held.waiting.started).toBe(true);
+      retitle(olderCard, "New confirmed title");
+      await changed(olderCard);
+      expect(titles()).toContain("New confirmed title");
+      expect(titles()).toContain("Page 350");
+      await act(async () => held.release()); await tick();
+      expect(titles()).toContain("New confirmed title");
+      expect(titles()).not.toContain("Old in-flight title");
+      expect(titles()).toContain("Confirmed sibling title");
+    } finally { held.release(); }
+  });
+
   it("says so when they cannot be read, and tries again", async () => {
     many(420); at.listFails = true;
     await start();

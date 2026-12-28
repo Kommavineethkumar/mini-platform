@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 
 const h = vi.hoisted(() => ({
-  evals: [] as { id: string; what: string }[], kv: new Map<string, unknown>(), hear: [] as ((e: unknown) => void)[], mode: "colours" as unknown, colour: [] as [string, boolean][], said: [] as string[], undo: undefined as undefined | (() => void),
+  evals: [] as { id: string; what: string }[], kv: new Map<string, unknown>(), hear: [] as ((e: unknown) => void)[], mode: "colours" as unknown, defer: undefined as undefined | ((what: string) => Promise<unknown> | undefined), colour: [] as [string, boolean][], said: [] as string[], undo: undefined as undefined | (() => void),
 }));
 const plain = { private: false, agent: false };
 vi.mock("./state", () => ({ tabs: signal({ tabs: [], activeId: null }), settings: signal({ labsDarkPages: false }) }));
@@ -15,6 +15,8 @@ vi.mock("./webview", () => ({ wv: {
   eval: async (id: string, s: string) => {
     const what = /t\.(state|stop|pause|resume)\(/.exec(s)?.[1] ?? (s.includes("contentType") ? "install" : "letGo");
     h.evals.push({ id, what });
+    const delayed = h.defer?.(what);
+    if (delayed) return delayed;
     return what === "install" ? { mode: "wait" } : what === "state" ? { mode: h.mode } : true;
   },
 } }));
@@ -38,7 +40,7 @@ let stop: () => void = () => {};
 
 beforeEach(() => {
   stop(); dark.resetDarkPagesForTests();
-  h.evals = []; h.kv.clear(); h.mode = "colours"; h.colour = []; h.said = []; h.undo = undefined;
+  h.evals = []; h.kv.clear(); h.mode = "colours"; h.defer = undefined; h.colour = []; h.said = []; h.undo = undefined;
   turn(true); lab.miniIsDark.value = true; put([news]);
 });
 
@@ -87,6 +89,79 @@ describe("which pages", () => {
     // Moving within the page is the same document.
     tell("w-a", "navigated", "https://news.example/b#2"); await settle();
     expect(done("a").filter((w) => w === "install")).toHaveLength(1);
+  });
+  it("a missing old install receipt cannot remove a newer install on the same document", async () => {
+    let finish!: (v: unknown) => void;
+    h.defer = (what) => what === "install" ? new Promise((resolve) => { finish = resolve; }) : undefined;
+    stop = dark.startDarkPages(); await settle();
+    expect(done("a")).toEqual(["install"]);
+    h.defer = undefined;
+    turn(false); await settle();
+    turn(true); await settle();
+    expect(done("a").filter((w) => w === "install")).toHaveLength(2);
+    expect(lab.darkModes.value).toEqual({ a: "colours" });
+    finish(null); await settle();
+    tell("w-a", "loaded"); await settle();
+    expect(done("a").filter((w) => w === "install")).toHaveLength(2);
+    expect(lab.darkModes.value).toEqual({ a: "colours" });
+  });
+  it("an old poll cannot tint the bar while a newer install is waiting", async () => {
+    let old!: (v: unknown) => void, fresh!: (v: unknown) => void;
+    h.defer = (what) => what === "state" ? new Promise((resolve) => { old = resolve; }) : undefined;
+    stop = dark.startDarkPages(); await settle();
+    expect(done("a")).toEqual(["install", "state"]);
+    h.defer = undefined;
+    turn(false); await settle();
+    h.defer = (what) => what === "install" ? new Promise((resolve) => { fresh = resolve; }) : undefined;
+    turn(true); await settle();
+    expect(lab.darkModes.value).toEqual({ a: "wait" });
+    h.colour = [];
+    old({ mode: "filter" }); await settle();
+    expect(lab.darkModes.value).toEqual({ a: "wait" });
+    expect(h.colour).toEqual([]);
+    h.defer = undefined;
+    fresh({ mode: "wait" }); await settle();
+    expect(lab.darkModes.value).toEqual({ a: "colours" });
+    expect(h.colour).toEqual([["a", true]]);
+  });
+  it("an observed Off then On before reconciliation still retires the old poll", async () => {
+    let old!: (v: unknown) => void, fresh!: (v: unknown) => void;
+    h.defer = (what) => what === "state" ? new Promise((resolve) => { old = resolve; }) : undefined;
+    stop = dark.startDarkPages(); await settle();
+    h.defer = (what) => what === "install" ? new Promise((resolve) => { fresh = resolve; }) : undefined;
+    turn(false); turn(true); await settle();
+    expect(done("a").filter((w) => w === "install")).toHaveLength(2);
+    expect(lab.darkModes.value).toEqual({ a: "wait" });
+    old({ mode: "filter" }); await settle();
+    expect(lab.darkModes.value).toEqual({ a: "wait" });
+    expect(h.colour).toEqual([]);
+    h.defer = undefined; fresh({ mode: "wait" }); await settle();
+    expect(lab.darkModes.value).toEqual({ a: "colours" });
+  });
+  it("a delayed loaded probe cannot reinstall after the switch was reopened", async () => {
+    stop = dark.startDarkPages(); await settle();
+    let old!: (v: unknown) => void;
+    h.defer = (what) => what === "state" ? new Promise((resolve) => { old = resolve; }) : undefined;
+    tell("w-a", "loaded");
+    h.defer = undefined;
+    turn(false); await settle();
+    turn(true); await settle();
+    expect(done("a").filter((w) => w === "install")).toHaveLength(2);
+    old(null); await settle();
+    expect(done("a").filter((w) => w === "install")).toHaveLength(2);
+    expect(lab.darkModes.value).toEqual({ a: "colours" });
+  });
+  it("a delayed stop cannot recolour a newer still-wanted install", async () => {
+    stop = dark.startDarkPages(); await settle();
+    let old!: (v: unknown) => void;
+    h.defer = (what) => what === "stop" ? new Promise((resolve) => { old = resolve; }) : undefined;
+    turn(false); await settle();
+    h.defer = undefined;
+    turn(true); await settle();
+    h.colour = [];
+    old(true); await settle();
+    expect(h.colour).toEqual([]);
+    expect(lab.darkModes.value).toEqual({ a: "colours" });
   });
   it("under a filter the page can't say its colour, so Mini's bar keeps its own", async () => {
     h.mode = "filter";

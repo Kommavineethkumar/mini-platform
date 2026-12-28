@@ -3063,7 +3063,7 @@ export function App() {
     else (row ?? near(".welcome .btn.primary") ?? near('.phead button[aria-label="More"]'))?.focus();
   });
   const placeBack = moreMenu ? trail.next(-1) : null, placeAhead = moreMenu ? trail.next(1) : null;
-  const placeWords = (s: { path: string; line: number }) => `${tabs.find((t) => t.path === s.path)?.name ?? basename(s.path)}, line ${s.line}`;
+  const placeWords = (s: { path: string; line: number }) => `${tabs.find((t) => t.path === s.path)?.name ?? basename(s.path)}${s.line === 1 && isPicture(s.path) ? "" : `, line ${s.line}`}`;
   const lastClosed = moreMenu ? closed.current.last(tabs.map((t) => t.path)) : undefined;
   const pinnedNow = !!tab && pins.has(tab.path);
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned file this pane shows, so going back to it opens here.

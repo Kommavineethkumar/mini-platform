@@ -9,6 +9,7 @@ import { cleanQuery, countWords, findInName, findInText, resultLine, skippedLine
 import { openTabSearch, type TabAnswer } from "../findInTabs";
 import { displayHost, displayUrl } from "../core/url";
 import type { Tab } from "../core/types";
+import { quietToast } from "../live";
 import { tabs } from "../state";
 import { useOcclusion } from "../tabActions";
 import { SiteTile, titleOf } from "./common";
@@ -25,7 +26,7 @@ const TYPE_MS = 120;
 export function FindInTabs({ text, onGo, onClose }: { text: string; onGo: (hit: TabHit) => void; onClose: () => void }) {
   useOcclusion(true, "find in tabs");
   const [search] = useState(openTabSearch);
-  const answers = search.answers.value;
+  const answers = search.answers.value, currentIds = search.current.value;
   const [typed, setTyped] = useState(text);
   const [query, setQuery] = useState(() => cleanQuery(text));
   const [picked, setPicked] = useState<string | null>(null);
@@ -33,7 +34,7 @@ export function FindInTabs({ text, onGo, onClose }: { text: string; onGo: (hit: 
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const live = worthSearching(query);
 
-  useEffect(() => () => { clearTimeout(timer.current); search.stop(); }, [search]);
+  useEffect(() => { search.observe(); return () => { clearTimeout(timer.current); search.stop(); }; }, [search]);
   // Pages are read only once there is a word to look for.
   useEffect(() => { if (live) search.start(); }, [live, search]);
 
@@ -49,8 +50,11 @@ export function FindInTabs({ text, onGo, onClose }: { text: string; onGo: (hit: 
   const hits = useMemo(() => {
     if (worked.current.query !== query) worked.current = { query, by: new Map() };
     const by = worked.current.by, out: { tab: Tab; found: Found }[] = [];
+    const retained = new Set(answers.values());
+    for (const page of by.keys()) if (!retained.has(page)) by.delete(page);
     if (!live) return out;
     for (const tab of search.plan.read) {
+      if (!currentIds.has(tab.id)) continue;
       const page = answers.get(tab.id);
       if (!page || typeof page === "string") continue;
       const found = by.get(page) ?? findInText(page, query);
@@ -58,12 +62,13 @@ export function FindInTabs({ text, onGo, onClose }: { text: string; onGo: (hit: 
       if (found.count) out.push({ tab, found });
     }
     return out;
-  }, [answers, query, live, search]);
+  }, [answers, query, live, search, currentIds]);
 
   const names = useMemo(() => (live ? search.plan.asleep.flatMap((tab) => {
+    if (!currentIds.has(tab.id)) return [];
     const hit = findInName(titleOf(tab), displayUrl(tab.url), query);
     return hit ? [{ tab, hit }] : [];
-  }) : []), [query, live, search]);
+  }) : []), [query, live, search, currentIds]);
 
   const idOf = (tab: Tab, nth: number) => `fit-${tab.id}-${nth}`;
   const rows: Row[] = [
@@ -76,7 +81,11 @@ export function FindInTabs({ text, onGo, onClose }: { text: string; onGo: (hit: 
     if (picked) document.getElementById(picked)?.scrollIntoView?.({ block: "nearest" });
   }, [picked]);
 
-  const go = (r: Row | undefined) => { if (r) onGo({ tabId: r.tab.id, text: query, nth: r.nth }); };
+  const go = (r: Row | undefined) => {
+    if (!r) return;
+    if (search.canGo(r.tab.id)) onGo({ tabId: r.tab.id, text: query, nth: r.nth });
+    else if (!tabs.peek().tabs.some((t) => t.id === r.tab.id)) quietToast("That tab was closed.");
+  };
   const step = (to: number) => { const r = rows[(to + rows.length) % rows.length]; if (r) setPicked(r.id); };
   /** The first row of the next or previous tab. */
   const stepTab = (by: 1 | -1) => {
@@ -107,7 +116,7 @@ export function FindInTabs({ text, onGo, onClose }: { text: string; onGo: (hit: 
   const done = live && values.length >= asked;
   // Tabs that gave nothing were not searched: the line counts the ones that were.
   const line = resultLine({ query, asked: asked - none - preview, answered: values.length - none - preview, hits: hits.length, names: names.length });
-  const skipped = done || !asked ? skippedLines(search.plan, none, preview) : [];
+  const skipped = done || !asked ? skippedLines({ ...search.plan, asleep: search.plan.asleep.filter((tab) => currentIds.has(tab.id)) }, none, preview) : [];
   const activeId = tabs.peek().activeId;
 
   const option = (id: string, label: string, body: ComponentChildren) => (

@@ -1667,7 +1667,11 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
   useEffect(() => {
     if (answered.current === replying) return;
     answered.current = replying;
-    if (replying && replying !== takenUp) input.current?.focus();
+    if (replying && replying === takenUp) {
+      // Restoring a reply is a read, not an edit of the draft. Do not rewrite its stored form merely by opening it.
+      const remembered = book.of(conversation)?.to;
+      if (remembered && remembered.id === replying.id && remembered.seq === replying.seq) return;
+    } else if (replying) input.current?.focus();
     book.keep(conversation, currentDraft.current, replying ?? undefined);
   }, [replying]);
   // A reply keeps the thread's subject, so in a brief the field waits behind a button.

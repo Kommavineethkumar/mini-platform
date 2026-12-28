@@ -36,8 +36,8 @@ export const KEEP_WALK = "Keep for the team…";
 let notice: ReturnType<typeof createLinkNotice> | undefined;
 /** The walkthrough in `room` is over: say what is left of it, with the way to keep it. */
 export function walkOver(room: string): void {
-  const keep = walkToKeep.peek();
-  if (!keep || shown.peek()?.room !== room) return;
+  const was = shown.peek(), keep = walkToKeep.peek();
+  if (!keep || was?.room !== room) return;
   notice ??= createLinkNotice({ toast: (text, action) => mini.ui.toast(text, action), on: (fn) => mini.on("command", fn) });
-  notice.say(`The walkthrough is over. You showed ${keep.pages === 1 ? "1 page" : `${keep.pages} pages`}.`, { label: KEEP_WALK, run: askKeepWalk });
+  notice.say(`The walkthrough is over. You showed ${keep.pages === 1 ? "1 page" : `${keep.pages} pages`}.`, { label: KEEP_WALK, run: () => { if (shown.peek() === was) askKeepWalk(); } });
 }

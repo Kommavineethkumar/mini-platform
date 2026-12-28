@@ -1,72 +1,42 @@
 {
   "dev": [
-    {
-      "id": "d1",
-      "ask": "habit tracker"
-    },
-    {
-      "id": "d2",
-      "ask": "a pomodoro timer"
-    },
-    {
-      "id": "d3",
-      "ask": "expense splitter for a trip"
-    },
-    {
-      "id": "d4",
-      "ask": "recipe box"
-    },
-    {
-      "id": "d5",
-      "ask": "kanban board for my tasks"
-    },
-    {
-      "id": "d6",
-      "ask": "a quiz game about world capitals"
-    },
-    {
-      "id": "d7",
-      "ask": "markdown notes"
-    },
-    {
-      "id": "d8",
-      "ask": "workout log with progress chart"
-    }
+    {"id": "d1", "ask": "habit tracker", "kind": "list", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "d2", "ask": "a pomodoro timer", "kind": "timer", "wants": []},
+    {"id": "d3", "ask": "expense splitter for a trip", "kind": "list", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "d4", "ask": "recipe box", "kind": "list", "wants": ["add", "keep", "edit", "search", "remove", "undo"]},
+    {"id": "d5", "ask": "kanban board for my tasks", "kind": "board", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "d6", "ask": "a quiz game about world capitals", "kind": "game", "wants": []},
+    {"id": "d7", "ask": "markdown notes", "kind": "notes", "wants": ["add", "keep", "edit", "search", "remove", "undo"]},
+    {"id": "d8", "ask": "workout log with progress chart", "kind": "list", "wants": ["add", "keep", "edit", "remove", "undo"]}
   ],
   "holdout": [
-    {
-      "id": "h1",
-      "ask": "plant watering reminders"
-    },
-    {
-      "id": "h2",
-      "ask": "invoice maker"
-    },
-    {
-      "id": "h3",
-      "ask": "a memory card game"
-    },
-    {
-      "id": "h4",
-      "ask": "reading list with ratings"
-    }
+    {"id": "h1", "ask": "plant watering reminders", "kind": "list", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "h2", "ask": "invoice maker", "kind": "document", "wants": ["add", "keep", "edit"]},
+    {"id": "h3", "ask": "a memory card game", "kind": "game", "wants": []},
+    {"id": "h4", "ask": "reading list with ratings", "kind": "list", "wants": ["add", "keep", "edit", "search", "remove", "undo"]}
   ],
   "advanced": [
-    {
-      "id": "a1",
-      "ask": "personal finance dashboard with budgets, categories and monthly charts"
-    },
-    {
-      "id": "a2",
-      "ask": "project planner with a timeline, tasks and team workload"
-    },
-    {
-      "id": "a3",
-      "ask": "a drawing app with layers and undo"
-    },
-    {
-      "id": "a4",
-      "ask": "CRM for a small shop: customers, orders and follow-ups"
-    }
+    {"id": "a1", "ask": "personal finance dashboard with budgets, categories and monthly charts", "kind": "list", "wants": ["add", "keep", "edit", "search", "remove", "undo"]},
+    {"id": "a2", "ask": "project planner with a timeline, tasks and team workload", "kind": "board", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "a3", "ask": "a drawing app with layers and undo", "kind": "canvas", "wants": []},
+    {"id": "a4", "ask": "CRM for a small shop: customers, orders and follow-ups", "kind": "list", "wants": ["add", "keep", "edit", "search", "remove", "undo"]}
+  ],
+  "varied": [
+    {"id": "v1", "ask": "track who borrowed my tools", "kind": "list", "wants": ["add", "keep", "edit", "search", "remove", "undo"]},
+    {"id": "v2", "ask": "shopping list", "kind": "list", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "v3", "ask": "meal planner for the week", "kind": "calendar", "wants": ["add", "keep"]},
+    {"id": "v4", "ask": "A register of our clinic's equipment: name, serial number, room, who looks after it, last service and next service. I need to see what is due for service this month, search by serial number and sort by next service.", "kind": "list", "wants": ["add", "keep", "edit", "search", "remove", "undo"]},
+    {"id": "v5", "ask": "unit converter for cooking", "kind": "tool", "wants": []},
+    {"id": "v6", "ask": "interval timer for boxing", "kind": "timer", "wants": []},
+    {"id": "v7", "ask": "gastos de la casa por mes", "kind": "other language", "wants": []},
+    {"id": "v8", "ask": "inventory", "kind": "list", "wants": ["add", "keep", "edit", "search", "remove", "undo"]},
+    {"id": "v9", "ask": "flashcards for my spanish class", "kind": "list", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "v10", "ask": "seating chart for a wedding", "kind": "board", "wants": ["add", "keep"]},
+    {"id": "v11", "ask": "bug tracker for a small team", "kind": "list", "wants": ["add", "keep", "edit", "search", "remove", "undo"]},
+    {"id": "v12", "ask": "loan calculator with a payment schedule", "kind": "tool", "wants": []},
+    {"id": "v13", "ask": "client notes and follow ups, I'm a freelancer", "kind": "list", "wants": ["add", "keep", "edit", "search", "remove", "undo"]},
+    {"id": "v14", "ask": "one line a day journal", "kind": "notes", "wants": ["add", "keep", "edit"]},
+    {"id": "v15", "ask": "type in my sales each month and see a chart", "kind": "chart", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "v16", "ask": "tic tac toe against the computer", "kind": "game", "wants": []}
   ]
 }

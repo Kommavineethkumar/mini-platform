@@ -2,7 +2,7 @@
 // dark look are shown dark. This keeps each open page in step with the switch, Mini's theme and the site's own rule, and knows
 // what each page turned out to be. What happens inside a page is core/darkPage.page.js. The one thing kept is a list of sites
 // that always show as they made themselves; nothing is sent anywhere.
-import { effect } from "@preact/signals";
+import { effect, untracked } from "@preact/signals";
 import { callScript, type DarkMode, groundOf, installScript, letGoScript, readDark, SLICE_MS } from "./core/darkPage";
 import { KV } from "./core/types";
 import { hostOf } from "./core/url";
@@ -15,8 +15,9 @@ import { parseSiteMutes, siteMutedFor, withSiteMute } from "./siteMute";
 import { tabs } from "./state";
 import { wv, type WebviewEvent } from "./webview";
 
-/** Each page that was given the script: which document of it, by counting its loads. */
-const given = new Map<string, number>();
+/** Each install has its own receipt owner, even when the native document number has not changed. */
+interface Giving { doc: number; retired: boolean }
+const given = new Map<string, Giving>();
 const docs = new Map<string, number>();
 const urls = new Map<string, string>();
 /** The document of each page that was told it stays as its site made it. */
@@ -55,42 +56,47 @@ function wants(tabId: string, wvId: string): boolean {
   return !!siteKey(url) && !siteMutedFor(plainSites.peek(), url);
 }
 
+/** A reply belongs to the same still-wanted install, native document and tab. */
+const owns = (tabId: string, wvId: string, grant: Giving): boolean =>
+  !grant.retired && given.get(wvId) === grant && docOf(wvId) === grant.doc && viewOf(tabId) === wvId && wants(tabId, wvId);
+
 /** Bring one page in step: give it the script, or take it out again. */
 async function keep(tabId: string): Promise<void> {
   const wvId = viewOf(tabId);
   if (!wvId) return;
-  const doc = docOf(wvId);
+  const doc = docOf(wvId), before = given.get(wvId);
   if (!wants(tabId, wvId)) {
     setMode(tabId, undefined);
-    if (given.get(wvId) !== doc) {
+    if (before?.doc !== doc) {
       // This document may be waiting behind Mini's ground for a word that it stays as it is.
       if (doc && letGo.get(wvId) !== doc && miniIsDark.peek() && mayDarken(tabs.peek().tabs.find((t) => t.id === tabId))) { letGo.set(wvId, doc); await wv.eval(wvId, letGoScript()).catch(() => null); }
       return;
     }
     given.delete(wvId);
     await wv.eval(wvId, callScript("stop")).catch(() => null);
-    if (docOf(wvId) === doc && viewOf(tabId) === wvId) pageColorAgain(tabId, true);
+    if (docOf(wvId) === doc && viewOf(tabId) === wvId && !given.has(wvId) && !wants(tabId, wvId)) pageColorAgain(tabId, true);
     return;
   }
-  if (given.get(wvId) === doc) return;
-  given.set(wvId, doc);
+  if (before?.doc === doc && !before.retired) return;
+  const grant = { doc, retired: false };
+  given.set(wvId, grant);
   setMode(tabId, "wait");
   const state = readDark(await wv.eval(wvId, installScript({ ground: ground(), slice: SLICE_MS })).catch(() => null));
-  if (docOf(wvId) !== doc || viewOf(tabId) !== wvId || given.get(wvId) !== doc) return;
+  if (!owns(tabId, wvId, grant)) return;
   // A page that is still arriving may turn a script away: its next event tries again.
   if (!state) { given.delete(wvId); return; }
-  follow(tabId, wvId, doc);
+  follow(tabId, wvId, grant);
 }
 
 /** Learn what the page turned out to be: soon after it opens, then once more when it has settled. */
 const LOOKS = [60, 120, 250, 500, 1000, 2000, 4000];
-function follow(tabId: string, wvId: string, doc: number) {
+function follow(tabId: string, wvId: string, grant: Giving) {
   const turn = (asking.get(wvId) ?? 0) + 1;
   asking.set(wvId, turn);
   void (async () => {
     for (const wait of LOOKS) {
       await new Promise((r) => setTimeout(r, wait));
-      const mine = () => asking.get(wvId) === turn && docOf(wvId) === doc && given.get(wvId) === doc && viewOf(tabId) === wvId;
+      const mine = () => asking.get(wvId) === turn && owns(tabId, wvId, grant);
       if (!mine()) return;
       const state = readDark(await wv.eval(wvId, callScript("state")).catch(() => null));
       if (!mine()) return;
@@ -111,12 +117,12 @@ function onEvent(e: WebviewEvent) {
   if (starts) docs.set(e.id, docOf(e.id) + 1);
   const tab = tabOfView(e.id);
   if (!tab) return;
-  if (e.event === "loaded" && given.get(e.id) === docOf(e.id)) {
+  const grant = given.get(e.id);
+  if (e.event === "loaded" && grant && owns(tab.id, e.id, grant)) {
     // An engine that says nothing as a page arrives has a new document here: ask, and give it the script if it is not there.
-    const doc = docOf(e.id);
     void wv.eval(e.id, callScript("state")).catch(() => null).then((v) => {
-      if (docOf(e.id) !== doc || viewOf(tab.id) !== e.id) return;
-      if (readDark(v)) follow(tab.id, e.id, doc);
+      if (!owns(tab.id, e.id, grant)) return;
+      if (readDark(v)) follow(tab.id, e.id, grant);
       else { given.delete(e.id); void keep(tab.id); }
     });
     return;
@@ -181,9 +187,16 @@ export function startDarkPages(): () => void {
   const stopContext = mini.on("context", () => { if (workspace() !== rulesFor) void loadPlainSites().then(() => { if (live) all(); }); });
   const stopEffect = effect(() => {
     void [darkPagesOn.value, miniIsDark.value, plainSites.value, tabs.value.tabs, Object.values(pages.value).map((p) => p.wvId).join()];
+    // Retire an observed Off/light/site/owner change before any queued reconciliation can run.
+    untracked(() => {
+      for (const [wvId, grant] of given) {
+        const tab = tabOfView(wvId);
+        if (!tab || !wants(tab.id, wvId)) grant.retired = true;
+      }
+    });
     queueMicrotask(() => { if (live) all(); });
   });
-  return () => { live = false; unhear(); stopContext(); stopEffect(); };
+  return () => { live = false; unhear(); stopContext(); stopEffect(); for (const grant of given.values()) grant.retired = true; };
 }
 
 /** Tests: start over. */

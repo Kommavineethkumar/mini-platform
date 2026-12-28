@@ -51,6 +51,63 @@ describe("reading the tabs", () => {
     s.stop();
   });
 
+  it("does not read a planned page after the URL, view, sleeping or snoozed state changed", async () => {
+    open(tab("a"), tab("b"), tab("c"), tab("d"), tab("e"));
+    load("a", "b", "c", "d", "e");
+    const s = openTabSearch();
+    open(tab("a"), tab("b", { url: "https://replacement.example/" }), tab("c", { sleeping: true }), tab("d", { snoozedUntil: Date.now() + 1e6 }), tab("e"));
+    owners.value = { e: { instance: "some-other-view", at: Date.now() } };
+    s.start(); await tick();
+    expect(evalIn.mock.calls.map(([id]) => id)).toEqual(["a"]);
+    expect(s.answers.value.get("a")).toMatchObject({ text: "the word is here" });
+    for (const id of ["b", "c", "d", "e"]) expect(s.answers.value.get(id)).toBe("none");
+    s.stop();
+  });
+
+  it("retires old loaded replies and already-found rows without reading a replacement document", async () => {
+    open(tab("a"), tab("b"), tab("nap", { sleeping: true }));
+    load("a", "b");
+    let late!: (v: unknown) => void;
+    evalIn.mockImplementation((id) => id === "a" ? new Promise((resolve) => { late = resolve; }) : Promise.resolve({ text: "ready" }));
+    const s = openTabSearch(); s.start(); await tick();
+    expect(s.answers.value.get("b")).toMatchObject({ text: "ready" });
+    pages.value = { ...pages.peek(), a: { wvId: "wv-a", loading: true, loadStart: 2 } };
+    open(tab("a"), tab("b", { agent: true }), tab("nap", { sleeping: true, private: true }));
+    pages.value = { ...pages.peek(), a: { wvId: "wv-a", loading: false, loadStart: 2, loadCompletion: 2 } };
+    late({ text: "old content" }); await tick();
+    expect(s.answers.value.get("a")).toBe("none");
+    expect(s.answers.value.get("b")).toBe("none");
+    expect(evalIn.mock.calls.map(([id]) => id).sort()).toEqual(["a", "b"]);
+    s.stop();
+  });
+
+  it("an observed transfer away and back does not revive a pending old answer", async () => {
+    open(tab("a")); load("a");
+    let late!: (v: unknown) => void;
+    evalIn.mockImplementation(() => new Promise((resolve) => { late = resolve; }));
+    const s = openTabSearch(); s.start(); await tick();
+    open(tab("a", { agent: true }));
+    open(tab("a"));
+    late({ text: "old content" }); await tick();
+    expect(s.answers.value.get("a")).toBe("none");
+    expect(evalIn.mock.calls.map(([id]) => id)).toEqual(["a"]);
+    s.stop();
+    evalIn.mockResolvedValue({ text: "fresh content" });
+    const fresh = openTabSearch(); fresh.start(); await tick();
+    expect(fresh.answers.value.get("a")).toMatchObject({ text: "fresh content" });
+    fresh.stop();
+  });
+
+  it("keeps a current loaded result and sleeping title eligible without a second read", async () => {
+    open(tab("a"), tab("nap", { sleeping: true })); load("a");
+    const s = openTabSearch(); s.start(); await tick();
+    expect(s.plan.asleep.map((t) => t.id)).toEqual(["nap"]);
+    expect(s.answers.value.get("a")).toMatchObject({ text: "the word is here" });
+    expect(evalIn.mock.calls.map(([id]) => id)).toEqual(["a"]);
+    s.stop();
+    expect(s.answers.value.size).toBe(0);
+  });
+
   it("shows answers as they come, goes on without a tab that is slow or fails, and keeps nothing that arrives after it closed", async () => {
     vi.useFakeTimers();
     open(tab("slow"), tab("bad"), tab("good")); load("slow", "bad", "good");

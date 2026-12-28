@@ -18,7 +18,7 @@ const S = await import("../state");
 const P = await import("./Pages");
 const { closedList } = await import("../tabActions");
 const { readLater } = await import("../readLater");
-const { putStartUpdates, resetStartUpdates } = await import("../startUpdates");
+const { putStartUpdates, resetStartUpdates, startUpdates } = await import("../startUpdates");
 const { START_UPDATES_MAX, START_UPDATES_SETTLE_MS } = await import("./StartUpdates");
 
 let root: HTMLElement;
@@ -186,6 +186,30 @@ describe("what is new", () => {
     expect(root.querySelector(".start-new")?.textContent).toContain("This page now says “Buy tickets”");
     await act(() => { S.tabs.value = { ...S.tabs.value, tabs: [{ ...S.tabs.value.tabs[0], lastActive: at + 1 }] as never, rev: 2 }; });
     expect(root.querySelector(".start-new")).toBeNull();
+  });
+
+  it.each(["clock", "change", "same-time reason"] as const)("does not clear a newer Snooze return from an earlier row (%s)", async (kind) => {
+    const at = Date.now() - 1000;
+    const base = { id: "back", url: "https://fixture.invalid/", title: "Tab back", pinned: false, private: false, agent: false, openedAt: 1, sleeping: true };
+    const returned = (time: number, text: string) => ({
+      ...base, lastActive: time, ...(kind === "clock" ? { backAt: time } :
+        { snoozeBack: { why: "changed" as const, at: time, changes: [{ kind: "now" as const, text }] } }),
+    });
+    const old = { tabs: [returned(at, "First")], groups: [], activeId: null, rev: 1 };
+    S.tabs.value = old as never;
+    store.set("browser.tabs", structuredClone(old));
+    await draw();
+    const stale = must(startUpdates.peek().find((r) => r.id === base.id), "earlier return row");
+    expect(stale.at).toBe(at);
+    const newer = returned(kind === "same-time reason" ? at : at + 1, "Second");
+    const saved = { ...old, tabs: [newer], rev: 2 };
+    // Another pane has already stored the new return, but this pane is still drawing the old row.
+    store.set("browser.tabs", structuredClone(saved));
+    expect(S.tabs.value.tabs[0]?.lastActive).toBe(at);
+    await act(async () => { await stale.dismiss(); });
+    expect(S.tabs.value.tabs[0]).toMatchObject(newer);
+    expect((store.get("browser.tabs") as typeof saved).tabs[0]).toMatchObject(newer);
+    expect(startUpdates.peek().find((r) => r.id === base.id)?.at).toBe(newer.lastActive);
   });
 
   it("lets go of a returned page that is cleared", async () => {
