@@ -187,3 +187,11 @@ describe("what was asked of records that are one now", () => {
     expect(asOne([other, ask({})], "kim")).not.toHaveProperty("any");
   });
 });
+
+it("a record has the task of one that was joined into it, and its own first", () => {
+  const task = (id: string) => keptLink({ task: id, title: "Call Acme", column: "To do", done: false });
+  const room: Record<string, unknown> = { [taskEntry({ table: "leads", id: "a" })]: task("t1") }, now = (was?: string[]) => linksOf((k) => room[k], { table: "leads", id: "b" }, was).task?.task;
+  expect([now(), now(["gone", "a"])]).toEqual([undefined, "t1"]);
+  room[taskEntry({ table: "leads", id: "b" })] = task("t2");
+  expect(now(["a"])).toBe("t2");
+});

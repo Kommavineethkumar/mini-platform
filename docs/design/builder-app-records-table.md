@@ -55,6 +55,7 @@ So do a saved view that shows one linked record, a meeting that goes through bot
 either), what a person chose to be reminded of, and comments that are open as it happens: what somebody was writing goes along. None of
 these is written over, so Undo reaches them too. What Mini keeps beside the fields of the ones that go, such as labels, is taken over;
 what says where one record stands (its place, its number, that it was put away) goes with that record.
+The task it had on the Board is found from the one that stays, where that has none itself.
 
 Every act is one Undo in the note at the top, until the app is closed or another act takes its place.
 

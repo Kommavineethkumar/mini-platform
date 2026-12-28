@@ -157,9 +157,10 @@ export function asOne(all: readonly RecordApproval[], me?: string): RecordApprov
   return { ...rest, ...(to.length ? { to } : {}), ...(people.size ? { people: [...people.values()] } : {}), ...(any && same.length < 2 ? { any } : {}) };
 }
 
-/** What Mini knows of one record, out of the room's entries. `was`: the records it was joined from, whose asks go with it. */
+/** What Mini knows of one record, out of the room's entries. `was`: the records it was joined from, whose asks go with it, and whose task where it has none. */
 export function linksOf(get: (id: string) => unknown, on: RecordAt, was: readonly string[] = [], me?: string): RecordLinks {
-  return { task: readRecordTask(get(taskEntry(on))), approval: asOne([on.id, ...was].flatMap((id) => readRecordApproval(get(approvalEntry({ table: on.table, id }))) ?? []), me) };
+  const task = [on.id, ...was].reduce<RecordTask | null>((had, id) => had ?? readRecordTask(get(taskEntry({ table: on.table, id }))), null);
+  return { task, approval: asOne([on.id, ...was].flatMap((id) => readRecordApproval(get(approvalEntry({ table: on.table, id }))) ?? []), me) };
 }
 
 // ---- a record's status and a column of the Board

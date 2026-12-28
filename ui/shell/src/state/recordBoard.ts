@@ -1,10 +1,11 @@
 // A record of a made app and the Board (docs/design/made-app-links.md): "Add to the Board" on a shared record opens the Board with it, or
 // the task that was made of it before. Loaded with the press.
 import type { CollabScope, Context } from "@mini/types";
-import { recordKeyOf, linksOf, linksRoom } from "@mini/types/recordLinks";
+import { joinedFrom } from "@mini/sdk/joinedRecords";
+import { linksOf, linksRoom, recordKeyOf } from "@mini/types/recordLinks";
 import { readTeamRoom } from "./coreRooms";
 import { bareId, teamOfRow } from "./itemDiscussions";
-import { recordAt, recordScope } from "./madeRecords";
+import { readRecord, recordAt, recordScope } from "./madeRecords";
 import { openTaskItem, type SharedView } from "./sharedItems";
 import { STARTER_APPS } from "./starterApps";
 import { randomWord } from "./starterValues";
@@ -22,7 +23,8 @@ export async function recordToBoard(view: SharedView): Promise<void> {
   const at = await recordAt(view.appId, view.key).catch(() => null);
   if (!at) { toast("Mini could not read this just now. Try again.", { icon: "warn" }); return; }
   // Without an answer the Board still opens: it says itself when the same thing is on a task already.
-  const rows = await readTeamRoom(scope, view.appId, linksRoom(at.table.team)).catch(() => null), task = linksOf((id) => rows?.find((e) => e.id === id)?.value, at.on).task;
+  const [rows, now] = await Promise.all([readTeamRoom(scope, view.appId, linksRoom(at.table.team)).catch(() => null), readRecord(scope, at.table, at.on.id).catch(() => null)]);
+  const task = linksOf((id) => rows?.find((e) => e.id === id)?.value, { table: at.on.table, id: now?.id ?? at.on.id }, joinedFrom(now?.value)).task;
   if (task) {
     // The record is everyone's in the workspace, and a project's board is not.
     if (task.project && !teamOfRow({ account: scope.account ?? "", org: scope.orgId ?? "", note: { workspaceId: scope.workspaceId, projectId: task.project } as never })) {
