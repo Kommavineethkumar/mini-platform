@@ -82,7 +82,7 @@ function titleOf(table, r, from) {
   const show = SHOW[table];
   return (show.title ? show.title(r, from) : r[WORDS[table].title]) || `Untitled ${WORDS[table].one}`;
 }
-/** Every different value of a field, for a filter: people, topics, places. */
+/** Every different value of a field, for a filter. */
 const valuesOf = (records, of) => [...new Set(records.map(of).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
 /** Saves a change, and what goes with it (AFTER). */
@@ -155,7 +155,7 @@ function attached(file) {
   return el;
 }
 //#end
-/** A record as a row. `from` is the table whose page it stands on, so the row need not name that again. */
+/** A record as a row. `from` is the table whose page it stands on, not named again. */
 function row(table, r, from) {
   const show = SHOW[table];
   const done = show.done ? show.done(r) : false;
@@ -485,6 +485,7 @@ function edit(table, id, given = {}, then = null) {
   $("editor-why").textContent = then ? `First ${WORDS[table].a}, then the ${WORDS[then.table].one}.` : "";
   $("editor-remove").hidden = !opened || !mine;
   $("editor-save").hidden = $("editor-fields").disabled = !mine;
+  $("editor-cancel").textContent = mine ? "Cancel" : "Close";
   form = fields($("editor-fields"), table, opened || { ...(FRESH[table] ? FRESH[table]() : {}), ...given });
   $("editor").showModal();
   form.focus();
@@ -506,7 +507,7 @@ $("editor-form").addEventListener("submit", (e) => {
 });
 $("editor-cancel").addEventListener("click", () => $("editor").close());
 $("editor-remove").addEventListener("click", () => { $("editor").close(); remove(editing.table, editing.id); });
-// Escape does not throw away what was typed.
+// Escape keeps what was typed.
 $("editor").addEventListener("cancel", (e) => {
   if (!form.dirty()) return;
   e.preventDefault();
