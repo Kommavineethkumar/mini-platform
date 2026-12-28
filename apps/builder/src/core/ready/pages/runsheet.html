@@ -81,6 +81,7 @@ const TABLES = { events: mini.table("events"), lines: mini.table("lines") };
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { events: [["lines", "event"]] };
 const WHO = { lines: ["who"] };
+const HOLDS = { lines: "who" };
 // The time as it was planned is kept as text, so that Schedule shows each part once.
 const QUIET = { lines: ["event", "done", "planned"] };
 const CHECK = { lines: (v) => (v.minutes != null && !(v.minutes >= 0 && v.minutes <= 1440) ? "Give the minutes as a number from 0 to 1440." : "") };

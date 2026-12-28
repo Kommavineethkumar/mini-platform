@@ -122,6 +122,7 @@ const TABLES = { incidents: mini.table("incidents"), updates: mini.table("update
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { incidents: [["updates", "incident"], ["todos", "incident"]] };
 const WHO = { incidents: ["lead"], updates: ["who"], todos: ["who"] };
+const HOLDS = { incidents: "lead", todos: "who" };
 // Kept as text, so that Schedule does not show every word that was said.
 const MOMENTS = { updates: { at: "datetime-local" } };
 const QUIET = { incidents: ["state"], updates: ["incident", "state"], todos: ["incident", "done"] };

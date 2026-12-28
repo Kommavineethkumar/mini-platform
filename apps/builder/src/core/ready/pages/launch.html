@@ -90,6 +90,7 @@ const TABLES = { launches: mini.table("launches"), areas: mini.table("areas") };
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { launches: [["areas", "launch"]] };
 const WHO = { areas: ["who", "saidBy"], launches: ["decidedBy"] };
+const HOLDS = { areas: "who" };
 // When something was said is kept as text, so that Schedule shows only what is still to come.
 const QUIET = { launches: ["decision", "decidedBy", "decidedOn", "reason"], areas: ["launch", "state", "missing", "due", "saidBy", "saidOn"] };
 const CHECK = {};
