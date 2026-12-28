@@ -57,6 +57,12 @@ export function handoverBody(to: string, words: { stands?: string; next?: string
 }
 export const takeBody = (giver?: string) => giver ? `I have this. ${mention(giver)}` : "I have this.";
 export const giveBackBody = (giver: string, why = "") => [`Giving this back. ${mention(giver)}`, line(why)].filter(Boolean).join("\n");
+const RETURNED = /^Giving this back\. @\{(?:user:)?([^{}:\s]+)\}$/;
+/** Who must have the task for this note to be true when it is read; undefined when it does not depend on that. `by`: who writes it. */
+export function trueWhileHeldBy(body: string, by: string): string | undefined {
+  const first = (body.split("\n")[0] ?? "").trim();
+  return GAVE.exec(first)?.[1] ?? RETURNED.exec(first)?.[1] ?? asksHow(body) ?? (TOOK.test(first) || RETOOK.test(first) ? by : undefined);
+}
 /** The giver asks whoever has the task to give it back. The task stays where it is until they do. */
 export const askBackBody = (holder: string) => `Can I have this back? ${mention(holder)}`;
 /** The giver took back a task that nobody had answered. */

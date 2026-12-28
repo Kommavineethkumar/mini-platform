@@ -56,7 +56,7 @@ import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
 import { useInboxSeen } from "./inboxSeen";
 import { NewBelow, NewLine, useNewLine, type NewComments } from "./NewComments";
 import { ViaPill } from "./ViaPill";
-import { onlyHere, type SayOp } from "./offlineBoard";
+import { onlyHere, type SayOp, waitingComment } from "./offlineBoard";
 import { TalkSince, WaitingTalk, joined, type TaskTalk } from "./TaskTalk";
 import { COMMENT_BOX, MentionBox, TOLD_LINE, ToldLine } from "./MentionBox";
 import { EMPTY, addMention, bodyOf, replyTells, type Draft } from "./mentionPick";
@@ -472,6 +472,8 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
   const says = talk?.says.filter((s) => s.task === task.id) ?? [];
   /** When the comments shown were read, where that was before the connection went. */
   const [commentsSince, setCommentsSince] = useState<number | null>(null);
+  /** With the ones that wait here: what was asked or handed over without a connection counts as said. */
+  const heard = useMemo(() => (comments && says.length ? [...comments, ...says.map((s) => waitingComment(s, { id: meId, name: data.people.find((p) => p.id === meId)?.name ?? "You" }))] : comments), [comments, talk?.says, task.id, meId, data.people]);
   useEffect(() => {
     let live = true;
     let latest = 0;
@@ -722,9 +724,9 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     onSaid: () => { onCommented(task.id); setCommentRefresh((n) => n + 1); },
   });
   const replyBelow = (id: string) => { chooseReply(id); requestAnimationFrame(() => { const box = document.getElementById(COMMENT_BOX); box?.focus(); box?.scrollIntoView?.({ block: "nearest" }); }); };
-  const onRows = (rows: Comment[], sent: boolean) => { for (const c of rows) addToList(c); if (sent) { onCommented(task.id); setCommentRefresh((n) => n + 1); } };
+  const onRows = (rows: Comment[], sent: boolean) => { for (const c of rows) addToList(c); if (sent && !onlyHere(rows.at(-1)?.id ?? "")) { onCommented(task.id); setCommentRefresh((n) => n + 1); } };
   const hand = useHandOver({
-    task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, unsaved: Object.keys(patch).some((k) => k !== "assignee" && k !== "assigneeLabel"),
+    task, data, comments: heard, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, unsaved: Object.keys(patch).some((k) => k !== "assignee" && k !== "assigneeLabel"),
     picked: patch.assignee !== undefined ? assignedUserId({ assignee: assignee as Task["assignee"], assigneeLabel: null }) : null,
     onGiven: (t) => {
       // The sheet stays open with its unsaved edits; only who has the task is now what was saved.
@@ -733,20 +735,20 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
       setAssignee(assigneeValue(t));
       onSaved(t);
     },
-    onSaid: (c) => { addToList(c); onCommented(task.id); },
+    onSaid: (c) => { addToList(c); if (!onlyHere(c.id)) onCommented(task.id); },
     onAsk: replyBelow,
     onCheck: () => setCommentRefresh((n) => n + 1), onRows,
   });
   const lookOver = useLookOver({
-    task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard || hand.open,
+    task, data, comments: heard, meId, api, isOpen: () => sheet.open, locked: saving || !!discard || hand.open,
     onRead: (t) => { base.current = { ...base.current, column: t.column }; onSaved(t); },
-    onSaid: (c) => { addToList(c); onCommented(task.id); },
+    onSaid: (c) => { addToList(c); if (!onlyHere(c.id)) onCommented(task.id); },
     onCheck: () => setCommentRefresh((n) => n + 1),
     onAsk: replyBelow,
   });
   const how = useHowGoing({
-    task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, handing: patch.assignee !== undefined || hand.waits, dating: patch.due !== undefined, onSaved,
-    onRows: (rows, sent) => { for (const c of rows) addToList(c); if (sent) onCommented(task.id); },
+    task, data, comments: heard, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, handing: patch.assignee !== undefined || hand.waits, dating: patch.due !== undefined, onSaved,
+    onRows: (rows, sent) => { for (const c of rows) addToList(c); if (sent && !onlyHere(rows.at(-1)?.id ?? "")) onCommented(task.id); },
     onCheck: () => setCommentRefresh((n) => n + 1), onReply: replyBelow,
   });
   handWords.current = () => hand.words() || how.words();
@@ -894,6 +896,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     }
   };
   const addToList = (c: Comment) => {
+    if (onlyHere(c.id)) return; // it waits, and is drawn below the others (WaitingTalk)
     commentWrites.current++;
     // A Portal refresh may already show this comment, with newer thread details.
     setComments((cur) => cur?.some(row => row.id === c.id) ? cur : [...(cur ?? []), c]);
@@ -962,6 +965,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     const back = await talk?.unsay(s.id).catch(() => null);
     if (!sheet.open) return;
     if (!back) { setPostError("This comment is on its way."); return; }
+    if (s.note) return;
     setWords(joined(back, commentDraft.current));
     if (s.parent && !commentDraft.current.parent) setReplyTo(s.parent);
     requestAnimationFrame(() => document.getElementById(COMMENT_BOX)?.focus());

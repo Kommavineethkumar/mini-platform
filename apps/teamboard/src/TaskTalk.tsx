@@ -34,7 +34,7 @@ export function WaitingTalk({ says, me, people, offline, locked, onEdit }: { say
           {s.parent && <small class="muted">A reply</small>}
           <div class="cm-body"><CommentText text={s.body} people={[...people]} /></div>
         </div>
-        {offline && <Button size="sm" kind="ghost" disabled={locked} label={`Edit: ${s.words.text.trim().replace(/\s+/g, " ").slice(0, 40)}`} onClick={() => onEdit(s)}>Edit</Button>}
+        {offline && <Button size="sm" kind="ghost" disabled={locked} label={`${s.note ? "Do not send" : "Edit"}: ${s.words.text.trim().replace(/\s+/g, " ").slice(0, 40)}`} onClick={() => onEdit(s)}>{s.note ? "Do not send" : "Edit"}</Button>}
       </li>
     ))}</ul>
   );
