@@ -916,6 +916,10 @@ export class Store {
   }
   /** Read an app's tiles again: something was just sent to it from here, and the tile that shows it should not wait its turn. */
   refreshApp(app: string): void { for (const i of this.doc.peek()?.items ?? []) if ((i.ref.t === "app" && i.ref.app === app) || (this.pins.refOf(i) && i.input?.from === app)) this.refresh(i.id); }
+  /** Mini has something newer for this widget. It gives what it has, so nothing runs for it; a hidden Dashboard asks when it is back on screen. */
+  widgetChanged(app: string, widget: string): void {
+    for (const i of this.doc.peek()?.items ?? []) if (i.ref.t === "app" && i.ref.app === app && i.ref.widget === widget && !this.stoppedTile(i)) { this.dedupeCache.clear(); this.scheduler.refresh(i.id); }
+  }
   /** Something went to an app from here: its tiles show it, and so does Recent activity. */
   sent(app: string): void { this.refreshApp(app); this.refreshRecent(); }
   private refreshRecent(): void { for (const i of this.doc.peek()?.items ?? []) if (i.ref.t === "builtin" && i.ref.id === "activity") this.refresh(i.id); }

@@ -2566,7 +2566,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `schedule.fired` · `schedule.paused` | `{id, status, at}` · `{id, reason, failures}` (§ 3.3) | app-scoped (the frame also carries `appId`); for the app that set the schedule (`schedule.removed` is an activity row, not an event) |
 | `running.changed` | `{appId}` | a row of background work changed (§ 3.15); shell and CLI |
 | `app.event` | `{name, data?}` | from `POST /api/v1/app-events` (§ 3.15); app-scoped, only the app that sent it |
-| `widget.changed` | `{key, appId, widget}` | a watched widget has new state (§ 3.7) |
+| `widget.changed` | `{key, appId, widget}` | a watched widget has new state (§ 3.7). The shell hands it on to Mini's own app frames that listen for it (the Dashboard) as `{app, widget}` |
 | `surfaces.changed` | `{appId, surface, on}` | the person switched one of an app's surfaces on or off (§ 3.14) |
 | `storage.changed` | `{workspace, key}`; `{prefix}` when retention cleared the Browser's agent storage | app-scoped; a key in the app's `storage` changed or was removed |
 | `records.changed` | `{app, table}` | from the shell to Mini's own app frames that listen for it, never on the WebSocket: a table of records that an app made in Builder shares with the workspace changed. Not what changed or by whom; the app reads it again |
