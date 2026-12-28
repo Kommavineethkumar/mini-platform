@@ -127,6 +127,11 @@
 .bd-apps-none { display: flex; flex-direction: column; gap: var(--sp-2); text-align: center; }
 .bd-apps-none:empty { display: none; }
 .bd-apps-none > p { margin: 0; }
+.bd-moved { display: flex; flex-direction: column; gap: var(--sp-1); max-width: 880px; }
+.bd-moved p, .bd-moved ul { margin: 0; padding: 0; }
+.bd-moved p:empty { display: none; }
+.bd-moved li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--sp-8); }
+.bd-moved li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .bd-apps-h { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .bd-apps-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--sp-8); }
 .bd-apps-head .bd-apps-h { flex: 1 0 auto; display: flex; align-items: center; gap: var(--sp-2); }
