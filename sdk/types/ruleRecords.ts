@@ -4,6 +4,7 @@
 import { actor, type Actor } from "./discussionIndex";
 import { oneLine } from "./oneLine";
 import { linkTo } from "./recordLinks";
+import { optionNow, type Says } from "./recordSays";
 import { inDays } from "./ruleDays";
 
 /** One table of a made app, by the names it had when the rule was written: "lead" in Pipeline. */
@@ -94,16 +95,30 @@ export function withRecordPeople<T extends RecordStep>(s: T, who: (a: Actor) => 
 // ---------------------------------------------------------------- against the app as it is here
 
 /** A shared table as this person's Mini has it (sdk/js/src/madeRecords.ts `MadeTable`). */
-export interface TableHere { appId: string; app: string; table: string; one: string; many: string; title: string; fields: readonly { name: string; words: string; type: string; options?: readonly string[]; /** What a link leads to. */ to?: string; /** Only the app itself can say what stands there. */ fixed?: true }[]; required?: readonly string[] }
+export interface TableHere { appId: string; app: string; table: string; one: string; many: string; title: string; fields: readonly { name: string; words: string; type: string; options?: readonly string[]; /** What a link leads to. */ to?: string; /** Only the app itself can say what stands there. */ fixed?: true }[]; required?: readonly string[]; /** The names its fields had before, and what its options were called. */ moved?: Readonly<Record<string, readonly string[]>>; says?: Says }
 export const tableHere = (t: RuleTable, tables: readonly TableHere[]): TableHere | undefined => tables.find((x) => x.appId === t.app.id && x.table === t.table);
+/** What a rule says of a field and an option, by the names they have now where the app calls them something else since. */
+const calledNow = <F extends { field: string; words: string; value: RuleValue }>(t: TableHere, f: F): F => {
+  const here = t.fields.find((x) => x.name === f.field) ?? t.fields.find((x) => t.moved?.[x.name]?.includes(f.field));
+  if (!here) return f;
+  const value = here.options && typeof f.value === "string" && !here.options.includes(f.value) ? (optionNow(t.says, here.name, f.value) as string) : f.value;
+  return here.name === f.field && value === f.value ? f : { ...f, field: here.name, words: here.words, value };
+};
+/** One part of a rule as the app is now: a field that was renamed since is the same field. */
+export function partNow<T extends RecordWhen | RecordStep>(r: T, tables: readonly TableHere[]): T {
+  const t = tableHere(r, tables);
+  if (!t) return r;
+  if ("fields" in r) { const fields = r.fields.map((f) => calledNow(t, f)); return fields.every((f, i) => f === r.fields[i]) ? r : { ...r, fields }; }
+  return "field" in r ? calledNow(t, r as T & FieldSet) : r;
+}
 /** The link of a new record to the one that starts the rule, which it gets by itself: a note about a request belongs to that request. */
 export function linkedByItself(t: TableHere, when: RecordWhen | null, tables: readonly TableHere[]): string | undefined {
   const from = when && when.app.id === t.appId ? tableHere(when, tables) : undefined;
   return from && linkTo(t, from.one);
 }
 /** What a rule names in an app that is no longer in it. Null when it is all there, or the app itself is not. `when`: the record that starts it. */
-export function missingRecord(r: RecordWhen | RecordStep, tables: readonly TableHere[], when: RecordWhen | null = null): string | null {
-  const t = tableHere(r, tables);
+export function missingRecord(said: RecordWhen | RecordStep, tables: readonly TableHere[], when: RecordWhen | null = null): string | null {
+  const r = partNow(said, tables), t = tableHere(r, tables);
   if (!t) return null;
   const sets: { field: string; words: string; value: RuleValue }[] = "on" in r ? (r.is === "becomes" ? [r] : []) : r.do === "set" ? [r] : r.fields;
   for (const s of sets) {
@@ -118,8 +133,8 @@ export function missingRecord(r: RecordWhen | RecordStep, tables: readonly Table
   return null;
 }
 /** The rule's own table with the names it has now. */
-export function withTable<T extends RecordWhen | RecordStep>(r: T, tables: readonly TableHere[]): T {
-  const t = tableHere(r, tables), words = (f: { field: string; words: string }) => t?.fields.find((x) => x.name === f.field)?.words ?? f.words;
+export function withTable<T extends RecordWhen | RecordStep>(said: T, tables: readonly TableHere[]): T {
+  const r = partNow(said, tables), t = tableHere(r, tables), words = (f: { field: string; words: string }) => t?.fields.find((x) => x.name === f.field)?.words ?? f.words;
   if (!t) return r;
   return { ...r, app: { id: r.app.id, name: t.app }, one: t.one, ...("field" in r ? { words: words(r) } : {}), ...("fields" in r ? { fields: r.fields.map((f) => ({ ...f, words: words(f) })) } : {}) };
 }

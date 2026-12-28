@@ -39,8 +39,9 @@ export interface RepeatField extends StatusFieldFrom {
 const plain = (name: string) => name.replace(/[_-]/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
 /** "completedOn", "doneAt", "finished": the day it was finished, which the next one does not have yet. */
 const finishedOn = (name: string) => saysDone(plain(name).replace(/ (?:on|at|date|day|time|am|le|el|il|em|op|den|tarihi)$/, ""));
-const START = /^(?:start|starts|starting|from|begin|begins|check in|arrive|arrives|arrival|leave|leaves|departure|von|beginn|anfang|début|debut|inicio|início|desde|inizio|van|begin|från|start|od|mulai|başlangıç|baslangic)(?![\p{L}\p{N}])/u;
-const END = /^(?:end|ends|ending|until|till|to|finish|finishes|check out|return|returns|back|bis|ende|fin|hasta|fim|até|ate|fine|tot|einde|slut|do|selesai|bitiş|bitis)(?![\p{L}\p{N}])/u;
+/** A date that begins something, and one that ends it, by its name, in the languages apps are made in. */
+export const SPAN_START = /^(?:start|starts|starting|from|begin|begins|check in|arrive|arrives|arrival|leave|leaves|departure|von|beginn|anfang|début|debut|inicio|início|desde|inizio|van|begin|från|start|od|mulai|başlangıç|baslangic)(?![\p{L}\p{N}])/u;
+export const SPAN_END = /^(?:end|ends|ending|until|till|to|finish|finishes|check out|return|returns|back|bis|ende|fin|hasta|fim|até|ate|fine|tot|einde|slut|do|selesai|bitiş|bitis)(?![\p{L}\p{N}])/u;
 const isDate = (f: RepeatField) => (f.type === "date" || f.type === "datetime") && !f.works;
 /** The choice a new record is given in the form, where that is one of its words: "last" is only known there. */
 const startOf = (f: RepeatField) => (typeof f.start === "string" && f.options?.includes(f.start) ? f.start : undefined);
@@ -63,7 +64,7 @@ export function repeatPlanOf(fields: readonly RepeatField[], f: RepeatField, at:
     if (x.required && x.type !== "choice" && x.type !== "yesno") return `${at} empties "${name}", which must be given. Take one of the two away.`;
     if (x.name !== date.name && x.name !== status.name) clear[name] = emptyOf(x);
   }
-  const starts = dates.filter((x) => START.test(plain(x.name))), ends = dates.filter((x) => END.test(plain(x.name)));
+  const starts = dates.filter((x) => SPAN_START.test(plain(x.name))), ends = dates.filter((x) => SPAN_END.test(plain(x.name)));
   const pair = starts.length === 1 && ends.length === 1 && starts[0]?.type === ends[0]?.type ? [starts[0], ends[0]] : [];
   const span = pair.includes(date) ? pair.find((x) => x !== date) : undefined;
   for (const x of own) {

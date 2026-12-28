@@ -183,4 +183,11 @@ describe("what a shared record is called", () => {
     // Not the workspace's own word: a key that is left out says nothing of the record.
     expect(await answers(null, ROWS).call("linked.items", { query: "acme" })).toEqual({ items: [], live: false });
   });
+  it("done is every word that says so, and names of fields in another language are understood", async () => {
+    const tables = { faelle: { one: "Fall", many: "Fälle", title: "name", fields: { name: "text!", zustaendig: "text", von: "date", bis: "date", status: "choice: Open | Fixed | Closed" } } };
+    const a = answers({ faelle: { a: { name: "Lift", status: "Closed", von: "2027-03-02", bis: "2027-03-04" }, b: { name: "Lampe", status: "Fixed", von: "2027-03-02" }, c: { name: "Tür", status: "Open", von: "2027-03-02" } } }, {}, draft(tables));
+    const items = ((await a.call("linked.items", { keys: ["a", "b", "c"].map((k) => `record:faelle:${k}`) })) as { items: { title: string; state?: { tone?: string } }[] }).items;
+    expect(items.map((i) => [i.title, i.state?.tone === "ok"])).toEqual([["Lift", true], ["Lampe", true], ["Tür", false]]);
+    expect(dateFieldsOf(tablesOf(html(tables))[0] as never)).toMatchObject([{ day: "von", until: "bis" }]);
+  });
 });

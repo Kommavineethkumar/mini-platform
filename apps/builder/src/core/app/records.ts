@@ -23,7 +23,7 @@ import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES
 import { fileViewer } from "./fileView";
 import { DRAFT_LIMITS, DRAFT_PREFIX, draftKeeper } from "./drafts";
 import { launcherUndoId } from "./launch";
-import { type FieldRules, mustGive, readRules, startsItself } from "./fieldRules";
+import { type FieldRules, fieldSays, mustGive, readRules, startsItself } from "./fieldRules";
 import { BROUGHT_IN } from "./broughtIn";
 import { JOINED_FROM } from "./joined";
 import { MADE_LINKS_BUILD_TEXT } from "./madeLinks";
@@ -2222,7 +2222,7 @@ function recordSchema(t: TableSpec): Record<string, unknown> {
  * is added", a card of a customer in Canvas. `team`: the key its shared records are kept under, for Mini's own window. `elsewhere`: the
  * fields that hold a record of another app. They read as its name; only the app itself can choose another.
  */
-const recordWords = (t: TableSpec, team?: string) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type === "record" ? "text" : typeWord(f)])), ...(t.fields.some((f) => f.type === "record") ? { elsewhere: t.fields.filter((f) => f.type === "record").map((f) => f.name) } : {}), ...(team ? { team } : {}), ...(t.repeats ? { repeats: t.repeats } : {}), ...earlierNames(t) });
+const recordWords = (t: TableSpec, team?: string) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type === "record" ? "text" : typeWord(f)])), ...(t.fields.some((f) => f.type === "record") ? { elsewhere: t.fields.filter((f) => f.type === "record").map((f) => f.name) } : {}), ...(team ? { team } : {}), ...(t.repeats ? { repeats: t.repeats } : {}), ...earlierNames(t), ...fieldSays(t.fields) });
 /**
  * The names its fields had before, the last one first, for Mini's own views that read the shared records themselves
  * (ui/shell/src/state/appRecordsModel.ts). None for a field that was of another kind too: only the app can tell what it holds now.

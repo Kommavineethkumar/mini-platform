@@ -33,8 +33,6 @@ const wait = (what: () => void) => vi.waitFor(what, { timeout: 4000, interval: 1
 type Person = ReturnType<ReturnType<typeof office>["person"]>;
 const file = (id: string) => ({ id, name: `${id}.png`, type: "image/png", size: 3 });
 const visit = (id: string, more: object = {}): [string, unknown] => [`tb:visits:${id}`, { id, createdAt: 1, updatedAt: 1, what: id, place: null, due: "2099-01-05", status: "Planned", currency: "EUR", price: 10, amount: 2, photos: [], outcome: "", repeats: "Does not repeat", ...more }];
-const NAMES = Object.keys(FIELDS);
-const bare = (v: Rec) => Object.fromEntries(NAMES.map((k) => [k, v[k]]));
 
 /** One of Mini's own windows in the app, as a person uses it. */
 function hand(p: Person, which: "records" | "reports") {
@@ -282,7 +280,7 @@ describe("the same one twice", () => {
     expect(h.text()).toContain("Roofroof");
     // A total goes by what the one that is kept will hold.
     expect(h.text()).toContain("Total20");
-    await h.press("Keep one, delete the other");
+    await h.press("Join into one");
     await h.say("No two visits have the same what.");
     await wait(() => expect(all(p)).toEqual(["a Done 2099-01-05", "Roof Planned 2099-01-05", "a Planned 2099-01-12"]));
     expect(api(p).visits.get("b")).toMatchObject({ outcome: "leaks", price: 10 });
@@ -509,5 +507,28 @@ describe("a list that says what fits and what a new one starts with", () => {
     const p = await alone([], CHECKED), h = await bring(p, "what,price,status\nRoof,0,\nWall,4,Done\n");
     await h.press("Bring in");
     await wait(() => expect(all(p)).toEqual(["Roof Doing null", "Wall Done null"]));
+  });
+});
+
+describe("Mini's own window and what fits a field", () => {
+  const TRIPS = { one: "trip", title: "goingTo", fields: { goingTo: "text!", leaves: "date", backOn: "date", rating: "number", seats: "number", starts: "datetime", stage: "choice: Planned | Signed off", days: "number" },
+    checks: { goingTo: "at most 12 characters", leaves: "today or later", backOn: "after leaves", rating: "1 to 5", seats: "at most days", starts: "after now" }, defaults: { leaves: "in 3 days", rating: 4, stage: "Signed off" }, renamed: { stage: { "Signed off": "Done" } } };
+  const html = page(VISITS).replace('"visits":{', `"trips":${JSON.stringify(TRIPS)},"visits":{`);
+  it("says no to the same as the app's form does, in the same words, and starts a record the same", async () => {
+    const { draftToManifest } = await import("../src/core/generate"), { madeTables } = await import("@mini/sdk/madeRecords"), { misfit, startsWith } = await import("@mini/types/recordSays");
+    const { RECORD_LIMITS, recordTools, tablesOf } = await import("../src/core/app/records");
+    const d = { ...draft(html), teamKey: "k3y9k3y9" }, spec = tablesOf(html).find((t) => t.name === "trips");
+    const made = madeTables((draftToManifest(d) as unknown as { actions: object[] }).actions.map((a) => ({ ...a, appId: d.id, appName: "Trips" })) as never).find((t) => t.table === "trips");
+    if (!spec || !made) throw new Error("no trips");
+    expect(made.says).toMatchObject({ rating: { checks: [{ op: ">=" }, { op: "<=" }], start: 4 }, leaves: { start: "in 3 days" } });
+    const tools = recordTools(RECORD_LIMITS), own = (to: object, was: object | null) => { try { tools.rules(spec, { id: "a", ...to } as never, was as never); return null; } catch (e) { return (e as Error).message; } };
+    const day = (n: number, time = "") => { const at = new Date(); at.setDate(at.getDate() + n); return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}${time}`; };
+    const tries: [object, object | null][] = [[{ goingTo: "Constantinople" }, null], [{ goingTo: "Oslo" }, null], [{ leaves: day(-2) }, null], [{ leaves: day(-2) }, { leaves: day(-2) }], [{ leaves: day(2), backOn: day(2) }, null], [{ leaves: day(2), backOn: day(4) }, null],
+      [{ rating: 9 }, null], [{ rating: 0 }, { rating: 9 }], [{ rating: 5 }, null], [{ seats: 4, days: 2 }, null], [{ seats: 4, days: 4 }, null], [{ seats: 4 }, null], [{ starts: day(-1, "T10:00") }, null], [{ starts: day(1, "T10:00") }, null]];
+    const said = tries.map(([to, was]) => own(to, was));
+    expect(tries.map(([to, was]) => misfit(made.says, made.fields, to as never, was ? [was as never] : []))).toEqual(said);
+    expect(said.filter(Boolean)).toHaveLength(7);
+    const start = tools.start(spec, {}) as Record<string, unknown>;
+    expect(startsWith(made.says, made.fields)).toEqual({ leaves: start.leaves, rating: start.rating, stage: start.stage });
   });
 });

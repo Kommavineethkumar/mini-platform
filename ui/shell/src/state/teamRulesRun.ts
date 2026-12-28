@@ -9,7 +9,7 @@
 // what this window saw them do (`happened`). A day that passes is nobody's doing: teamRulesLate.ts.
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { TEAMBOARD_APP, bare } from "./inboxLogic";
-import { RULE_VIA, fits, whenLabel, whenMilestone, wholeSet, hasLabel, fitsMoment, LEFT_MS, leftHalf, madeTitle, needless, offFor, oldRuns, ruleLine, rulesOf, ruleWords, saidBody, runId, runValue, runsOf, undoable, type Actor, type Back, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
+import { RULE_VIA, fits, whenLabel, whenMilestone, wholeSet, hasLabel, fitsMoment, LEFT_MS, leftHalf, madeTitle, needless, offFor, oldRuns, recordParts, ruleLine, ruleNow, rulesOf, ruleWords, saidBody, runId, runValue, runsOf, undoable, type Actor, type Back, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
 import { lookedOver, looksGoodNote } from "@mini/briefs/handover";
 import { HostError, api, explain } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
@@ -30,7 +30,7 @@ import { askEverybody, dropAsked, dropLookBack, dropMade, startEvent, startLookB
 import { forgetRules, offHere, rulesIn, rulesSession } from "./teamRulesStore";
 import { owe, owedNow, owes, paid, type Owed } from "./teamRulesOwed";
 import { addFor, recordFor, setOn, undoRecord } from "./teamRulesRecordSteps";
-import { type MadeWork, recordScope, recordsOfTask, sayOnRecord } from "./madeRecords";
+import { type MadeWork, recordScope, recordsOfTask, sayOnRecord, sharedTables } from "./madeRecords";
 import { recordOfKey } from "@mini/types/recordLinks";
 import { dropQuietly, keepQuietly, loadShelf, keptEntry } from "./teamShelf";
 
@@ -104,7 +104,10 @@ export async function readTask(account: string, id: string): Promise<TaskNow | n
 export async function rulesFor(scope: CollabScope | null | undefined): Promise<Rule[]> {
   if (!scope?.self || !scope.capabilities.canWrite) return [];
   const entries = await rulesIn(scope);
-  return offHere(scope) || offFor(entries, scope.self.id) ? [] : rulesOf(entries).filter((r) => r.on && !r.newer);
+  const on = offHere(scope) || offFor(entries, scope.self.id) ? [] : rulesOf(entries).filter((r) => r.on && !r.newer);
+  if (!on.some((r) => recordParts(r).length)) return on;
+  const made = await sharedTables().catch(() => []);
+  return on.map((r) => ruleNow(r, made));
 }
 /** What a rule acts on: the item, what its new tasks are named after, and how the task is now when it is one. */
 interface About { item: RunItem; /** The item itself, or the line that was decided about it. */ words: string; now: TaskDid["now"] | null; /** All tasks of a set are finished. */ set?: true; /** It has no discussion, so nothing can be written on it. */ mute?: true; /** It is late, due soon or standing still, or a day came: nobody did anything. */ day?: Run["day"]; since?: number; /** Whoever saved the rule had it do this for what was there already, */ asked?: true; /** and this person has it. */ holder?: Actor; /** What a look back is about, when that is not the item. */ span?: string; /** When it comes round again: a question asked now is over by then. */ again?: number; /** Where it came from, for what is made of it. */ tell?: string; /** The records its task was made from. */ records?: readonly MadeWork[]; /** Told of a task that was added. */ made?: (task: { id: string; title: string }) => Promise<unknown> }

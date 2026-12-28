@@ -11,7 +11,7 @@ import { shortHash } from "./itemDiscussion";
 import { QUESTION_MAX, readyQuestion } from "./itemQuestion";
 import { dayAfter, eachWords, inDays, parseEach, type Each } from "./ruleDays";
 import { oneLine } from "./oneLine";
-import { missingRecord, namesWhoever, parseRecordStep, parseRecordWhen, recordPeople, recordStepWords, recordWhenWords, sameTable, tableHere, withRecordPeople, withTable, type RecordStep, type RecordWhen, type TableHere } from "./ruleRecords";
+import { missingRecord, namesWhoever, parseRecordStep, partNow, parseRecordWhen, recordPeople, recordStepWords, recordWhenWords, sameTable, tableHere, withRecordPeople, withTable, type RecordStep, type RecordWhen, type TableHere } from "./ruleRecords";
 import { parseSharedKey, type RecordFields } from "./sharedItem";
 
 export type { Actor } from "./discussionIndex";
@@ -334,6 +334,9 @@ export function missingIn(r: RuleWords, place: { columns: readonly Column[]; peo
 }
 /** The app of a rule that this person does not have, or that does not share its records any more: the rule waits for somebody who has it. */
 export const waitsFor = (r: RuleWords, made: readonly TableHere[] | undefined): string | null => (made ? (recordParts(r).find((x) => !tableHere(x, made))?.app.name ?? null) : null);
+/** The rule as the made apps it names are now: what a field or an option was called when the rule was written is still the same one. */
+export const ruleNow = <T extends RuleWords>(r: T, made: readonly TableHere[]): T =>
+  (recordParts(r).every((x) => partNow(x, made) === x) ? r : { ...r, when: r.when.on === "record" ? partNow(r.when, made) : r.when, does: r.does.map((s) => (isRecordStep(s) ? partNow(s, made) : s)) });
 /** The rule with the names its columns, people, milestone, table and app have now, for a list that says them. */
 export function withNames<T extends RuleWords>(r: T, place: { columns: readonly Column[]; people: readonly Actor[]; apps?: readonly App[]; milestones?: readonly Milestone[]; tables?: readonly Table[]; made?: readonly TableHere[] }): T {
   const col = (c: Column): Column => place.columns.find((x) => x.id === c.id) ?? c, who = (a: Actor): Actor => place.people.find((x) => x.id === a.id) ?? a;

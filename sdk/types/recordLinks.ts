@@ -136,7 +136,7 @@ export function statusFieldOf(fields: readonly StatusFieldFrom[]): StatusField |
   return yes ? { name: yes.name, kind: "yesno" } : null;
 }
 
-const WHO = /^(?:owner|assignee|assigned|assigned to|who|person|responsible|in charge|taken by|handled by|lead|done by|with)$/;
+const WHO = /^(?:owner|assignee|assigned|assigned to|who|person|responsible|in charge|taken by|handled by|lead|done by|with|verantwortlich|zuständig|bearbeiter(?:in)?|wer|responsable|qui|attribué à|assigné à|asignado a|encargad[oa]|quién|responsável|atribuído a|quem|responsabile|assegnato a|chi|verantwoordelijke?|toegewezen aan|wie|ansvarig|vem|odpowiedzialn[ya]|kto|sorumlu|ответственный|исполнитель|penanggung jawab|người phụ trách|担当者?|담당자?|负责人|負責人|المسؤول|जिम्मेदार|பொறுப்பாளர்|బాధ్యులు)$/;
 /** The field that says whose a record is: a text called "Owner", "Taken by" or the like, other than the one that names the record. */
 export function whoFieldOf<F extends { name: string; type: string; words: string }>(fields: readonly F[], title: string): F | null {
   return fields.find((f) => f.type === "text" && f.name !== title && WHO.test(f.words.trim().toLowerCase())) ?? null;
