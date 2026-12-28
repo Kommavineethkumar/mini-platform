@@ -15,7 +15,7 @@ import { useLabSwitch } from "../labSwitch";
 import { showSpot } from "../placeView";
 import { dayOf } from "../todos/model";
 import type { Announce, NotesRefs, Ref, Sel } from "../ui/types";
-import { AskPage } from "./AskPage";
+import { AskPage } from "../later";
 import { ANSWER_TOKENS, WORDS_TOKENS, answerNote, answerPrompt, howMany, named, plural, readAnswer, readWords, titleLine, wordsPrompt, type Answer, type Sent } from "./answer";
 import { cleanQuestion, findLines, isThin, placeOf, rareWords, readNote, type Doc, type Found, type NoteIn, type Passage } from "./model";
 import { complete } from "./complete";
