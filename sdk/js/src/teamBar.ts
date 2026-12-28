@@ -58,6 +58,8 @@ const FIELDS = 2;
 const NEWS_MS = 10_000;
 /** How long the line offers to hand a record to somebody whose name was just put on it. The record's own page always does. */
 const GIVEN_MS = 120_000;
+/** Own records saved one after another are counted once. */
+const RECOUNT_MS = 800;
 /** The most records that the note of a hand-over of several names. */
 const ALSO = 8;
 
@@ -570,7 +572,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   let at: BarAt = {}, box: HTMLInputElement | HTMLTextAreaElement | null = null, names: NamePicker | null = null;
   /** What the person pressed in the app to get to the comments: they go on from there when they close them. */
   let came: Element | null = null;
-  let panel: Panel = "none", most = ROWS, mine = 0, busy = false, error = "", gone = false, focusNext = false, asked = false, newsBy = 0, sends: Choice | undefined;
+  let panel: Panel = "none", most = ROWS, mine = 0, busy = false, error = "", gone = false, focusNext = false, asked = false, newsBy = 0, sends: Choice | undefined, recount: ReturnType<typeof setTimeout> | undefined;
 
   const place = () => {
     if (gone) return;
@@ -614,13 +616,15 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     draw();
   };
   const write = (key: string, text: string) => { drafts.set(key, text); if (box?.getAttribute("data-box") === key) box.value = text; };
+  /** They stayed with their own, or went back to them, while somebody shares: the line offers to open the shared ones with what they have. */
+  const ownBesideTheirs = (s: TeamState) => s.shared && s.using === "mine" && !s.barred && !s.removed;
   /**
    * How many records of their own the person has, where the line says it. Counting reads every one of them, and the state changes
    * with each change a teammate makes, in every app that is open.
    */
   const count = async () => {
     const s = team.state();
-    if (panel !== "share" && panel !== "devices" && !asked && !(s.shared && (s.undecided || toOpen)) && app.devices?.own.state().at !== "asked") return;
+    if (panel !== "share" && panel !== "devices" && !asked && !(s.shared && (s.undecided || toOpen || ownBesideTheirs(s))) && app.devices?.own.state().at !== "asked") return;
     try { mine = await team.countMine(); } catch { mine = 0; }
   };
   function draw() {
@@ -800,7 +804,11 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     draw();
   });
   app.onMeet?.(() => { if (!gone && panel === "none" && !busy) draw(); });
-  app.onMine?.(() => { if (!gone && (panel === "share" || panel === "devices") && !busy) void count().then(draw); });
+  app.onMine?.(() => {
+    if (gone || busy) return;
+    if (panel === "share" || panel === "devices") void count().then(draw);
+    else if (ownBesideTheirs(team.state())) { clearTimeout(recount); recount = setTimeout(() => { if (!gone && !busy) void count().then(draw); }, RECOUNT_MS); }
+  });
   app.onHand?.((on) => {
     // Handed over since they wrote it: the comments do not suggest it again until they write another.
     if (!gone && at.on?.table === on.table && at.on.id === on.id) { const last = team.comments(on.table, on.id).at(-1); at = { ...at, ...(last ? { handed: last.key } : {}) }; draw(); }
@@ -823,5 +831,5 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     return true;
   });
   app.onNews?.(() => { newsBy = Date.now() + NEWS_MS; draw(); });
-  return () => { gone = true; clearTimeout(fades); off(); offOwn?.(); watch.disconnect(); bar.remove(); style.remove(); };
+  return () => { gone = true; clearTimeout(fades); clearTimeout(recount); off(); offOwn?.(); watch.disconnect(); bar.remove(); style.remove(); };
 }

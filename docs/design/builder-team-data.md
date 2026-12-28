@@ -13,7 +13,7 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   whether their own records go along. Where the app is open in a project it says so first: "Everyone in the workspace, not only the people of Hiring, can see…".
 - Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Who already made records of their own,
   and may add here, can also press **Open them with my 3 records**: what is not there yet goes along, nobody else's is written over,
-  and their own copy stays. Somebody with nothing of their own
+  and their own copy stays. Who chose their own records, or goes back to them, keeps that choice in the line, counted as they add to them. Somebody with nothing of their own
   sees the app's examples until then, so the question says "You don't see them yet": a name put on an example would tell nobody. Nobody's private records are
   sent, moved or deleted by someone else's choice.
 - **Manage**: report a problem or ask for a change, use only my own records again, or, for the person who shared and for admins, stop
