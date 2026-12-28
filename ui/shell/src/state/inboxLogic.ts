@@ -21,6 +21,8 @@ export interface InboxItem {
   org: string;
   orgName: string;
   note: InboxNote;
+  /** The place whose shared apps this is one of, when so many came from it that they make one row (`packShares`). */
+  pack?: string;
 }
 
 /**
@@ -92,7 +94,33 @@ const plain = (n: InboxNote): boolean => own(n) || !!madeOf(n);
  */
 export function workKey(item: InboxItem): string {
   const n = item.note;
-  return `${item.account}\u0000${item.org}\u0000${n.kind === "time_away" ? `away:${n.id}` : n.kind === "project_share" ? `share:${n.id}` : n.kind === "announcement" ? `announcement:${n.announcementId}` : isAppNotification(n) ? `app:${n.kind}:${n.packageId}` : n.kind === "message" ? (own(n) ? `own:${n.id}` : taskIn(n) ? `task:${taskIn(n)}` : `conversation:${n.conversationId}`) : `task:${n.taskId}`}`;
+  return `${item.account}\u0000${item.org}\u0000${n.kind === "time_away" ? `away:${n.id}` : n.kind === "project_share" ? `share:${n.id}` : n.kind === "announcement" ? `announcement:${n.announcementId}` : isAppNotification(n) ? (item.pack && n.kind === "app_shared" ? `apps:${item.pack}` : `app:${n.kind}:${n.packageId}`) : n.kind === "message" ? (own(n) ? `own:${n.id}` : taskIn(n) ? `task:${taskIn(n)}` : `conversation:${n.conversationId}`) : `task:${n.taskId}`}`;
+}
+
+/** From this many on, the apps people shared with one place are one row: thirty shares are one piece of news, and what waits on the reader stood under them. */
+export const PACK_FROM = 4;
+/** `items` with those shares marked, so that they are counted, read, snoozed and opened as one (`workKey`). Read ones count too: a row then doesn't fall apart once it is read. */
+export function packShares(items: readonly InboxItem[]): InboxItem[] {
+  const place = (i: InboxItem) => (i.note.kind === "app_shared" ? [i.account, i.org, bare(i.note.workspaceId), bare(i.note.projectId)].join("/") : null), many = new Map<string, Set<string>>();
+  for (const i of items) { const p = place(i); if (p && isAppNotification(i.note) && "packageId" in i.note) many.set(p, (many.get(p) ?? new Set()).add(i.note.packageId)); }
+  return items.map((i) => {
+    const p = place(i), pack = p && (many.get(p)?.size ?? 0) >= PACK_FROM ? p : undefined;
+    if (i.pack === pack) return i;
+    const { pack: _was, ...rest } = i;
+    return pack ? { ...rest, pack } : rest;
+  });
+}
+/** What was done and to what, as one read sentence: "gave you Plan the launch", "shared an app with you: Team lunch". */
+export const didTo = (what: string, title: string): string => `${what}${what.endsWith("with you") ? ":" : ""} ${title}`;
+/** What a row of several shared apps says: who shared them, how many, and the newest by name. Null while there is one to tell of. */
+function packWords(rows: readonly InboxItem[]): { by: string; what: string; title: string } | null {
+  const apps = new Map(rows.flatMap((i) => (i.pack && isAppNotification(i.note) && "packageId" in i.note ? [[i.note.packageId, noteTitle(i)] as const] : []))), n = apps.size;
+  if (n < 2) return null;
+  const names = [...apps.values()], [first, ...rest] = [...new Set(rows.map((i) => i.note.sender))];
+  return {
+    by: rest.length > 1 ? `${first} and ${rest.length} others` : [first, ...rest].join(" and "),
+    what: `shared ${n} apps with you`, title: n > 3 ? `${names.slice(0, 2).join(", ")} and ${n - 2} more` : `${names.slice(0, -1).join(", ")} and ${names[n - 1]}`,
+  };
 }
 
 /** A mention in a Canvas room's chat: the channel Canvas keeps for the room (`canvas:<room>`, apps/canvas/src/chat.ts). */
@@ -287,7 +315,8 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const spoken = !given || !waitsOnMe(given.note, words?.me?.(given.account)) ? [] : open.filter((i) => i !== item && i !== wrote && !isAppNotification(i.note) && (i.note.kind === "message" || i.note.kind === "task") && !plain(i.note) && !cameOf(i) && !isMove(i.note) && !handedOver(i.note, words?.me?.(i.account)));
   const other = (spoken.find((i) => isQuestion(i.note as OrgNotification)) ?? spoken[0])?.note as OrgNotification | undefined, theirs = other && saidIn(other, me);
   const also = other && theirs ? { who: notificationWords(other).who, words: theirs } : undefined;
-  const title = request?.what ?? noteTitle(item, words);
+  const pack = item.pack ? packWords(fresh.length ? fresh : all) : null;
+  const title = pack?.title ?? request?.what ?? noteTitle(item, words);
   const place = placeNames(tree, item), where = place.words;
   const away = placeFrom(tree?.active, { account: item.account, org: item.org, workspace: n.workspaceId, project: n.projectId }, where, place.project);
   const when = whenText(n.createdAt, now);
@@ -298,9 +327,9 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const more = all.length > 1 ? ` ${all.length} updates${unreadCount > 1 ? `, ${unreadCount} unread` : ""}.` : "";
   return {
     id: workKey(item), item, keys: all.map((i) => i.key), yours: !!given, count: all.length, unreadCount,
-    who, by, what: action, title, said, also, where, away, when, due, unread,
-    label: `${unread ? "Unread. " : ""}${by} ${action} ${title}. ${unread && said ? `${ended(said)} ` : ""}${also ? `${also.who}: ${ended(also.words)} ` : ""}${due ? `${due.words}. ` : ""}${where}. ${when}.${more}`,
-    openLabel: openLabelOf(n, words),
+    who, by: pack?.by ?? by, what: pack?.what ?? action, title, said, also, where, away, when, due, unread,
+    label: `${unread ? "Unread. " : ""}${pack?.by ?? by} ${didTo(pack?.what ?? action, title)}. ${unread && said ? `${ended(said)} ` : ""}${also ? `${also.who}: ${ended(also.words)} ` : ""}${due ? `${due.words}. ` : ""}${where}. ${when}.${more}`,
+    openLabel: pack ? "See the apps" : openLabelOf(n, words),
   };
 }
 
@@ -375,8 +404,8 @@ export function arrivals(known: ReadonlySet<string> | null, items: readonly Inbo
 /** One polite sentence for new rows: the newest in words, then how many more. */
 export function arrivalSentence(tree: ContextsTree | null, fresh: readonly InboxItem[], now: number, words?: NoteWords): string {
   if (!fresh.length) return "";
-  const v = view(tree, [fresh[0]], now, words);
-  const head = `${v.by} ${v.what} ${v.title}.`;
+  const v = view(tree, fresh[0].pack ? fresh.filter((i) => i.pack === fresh[0].pack).sort(newestFirst) : [fresh[0]], now, words);
+  const head = `${v.by} ${didTo(v.what, v.title)}.`;
   // "more" counts other pieces of work, not repeated notifications about the same one
   const others = new Set(fresh.map(workKey)).size - 1;
   return others === 0 ? head : `${head} ${others} more in your inbox.`;
