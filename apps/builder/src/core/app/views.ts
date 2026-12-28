@@ -286,6 +286,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   miniCss("views", ${css});
   const api = typeof mini !== "undefined" && mini.views ? mini.views(o.table) : null, where = "app:view:" + (o.at || o.table), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const several = typeof mini !== "undefined" && mini.several ? mini.several(o.table) : null, more = several ? [several.key] : [];
+  let tags = null;
   const select = miniEl("select", "field mk-views", null, { "aria-label": "View", "data-k": "view", hidden: "" }), keys = miniEl("span", "cluster mk-view-keys");
   // Finished work that was put away is not among the records of the page. A search says that it has some, and opens it from here.
   const old = miniEl("button", "button quiet", "", { type: "button", "aria-haspopup": "dialog", hidden: "" });
@@ -335,19 +336,25 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   if (o.list) {
     // A page's own search and filters: list has text, picks by name and what a view holds; bar has their controls.
     const { list, bar } = o, box = bar.querySelector("input"), said = (s) => Object.values(s.by || {});
-    const some = () => Object.fromEntries(Object.entries(list.picks).filter((x) => x[1]));
+    const some = () => Object.fromEntries([...Object.entries(list.picks), ["~labels", list.label]].filter((x) => x[1]));
+    // The labels people put on the records (labels.ts): the page's own filters go by its fields.
+    tags = typeof mini !== "undefined" && mini.labels ? miniEl("select", "field", null, { "aria-label": "Labels", "data-key": "labels", hidden: "" }) : null;
     o = {
       ...o,
-      keys: () => [...bar.querySelectorAll("[data-filter]")].map((f) => f.dataset.filter),
-      show: (s) => { list.text = box.value = s.q || ""; list.picks = { ...s.by }; list.held = { ...s.by }; },
+      keys: () => [...bar.querySelectorAll("[data-filter]")].map((f) => f.dataset.filter).concat(tags ? "~labels" : []),
+      show: (s) => { list.text = box.value = s.q || ""; list.held = { ...s.by }; list.label = list.held["~labels"] || ""; delete list.held["~labels"]; list.picks = { ...list.held }; },
       now: () => { const q = list.text.trim(), by = some(); return { ...(q ? { q } : {}), ...(Object.keys(by).length ? { by } : {}) }; },
       name: (s) => [...said(s), s.q].filter(Boolean).join(", ").slice(0, 40),
-      words: (s) => [...Object.entries(s.by || {}).map(([k, v]) => k + ": " + v), s.q ? '"' + s.q + '"' : ""].filter(Boolean).join(" · "),
+      words: (s) => [...Object.entries(s.by || {}).map(([k, v]) => (k === "~labels" ? "Labels" : k) + ": " + v), s.q ? '"' + s.q + '"' : ""].filter(Boolean).join(" · "),
     };
     o.clear = () => o.show({});
     list.held = {};
     bar.addEventListener("change", () => { list.held = {}; }, true);
     box.addEventListener("input", () => { list.text = box.value; o.draw(); });
+    if (tags) {
+      tags.addEventListener("change", () => { list.label = tags.value; o.draw(); });
+      bar.append(tags);
+    }
     bar.prepend(select);
     bar.append(...order, ...more, old, keys);
   }
@@ -411,11 +418,14 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     o.draw();
   });
   if (api) api.onChange(() => o.draw());
+  // Whether a record has the label that is picked above a ready-made page's list.
+  const tagged = (id) => !tags || !o.list.label || mini.labels.of(id).some((w) => w.toLowerCase() === o.list.label.toLowerCase());
   return {
     select, keys, more, old, away,
     fresh: () => { first = null; },
     // For a ready-made page: its records with the pinned ones first and in the order by hand, the groups they fall in, and its rows once they are drawn.
     order: (records, of) => {
+      records = records.filter((r) => tagged(r.id));
       if (!hand) return records;
       // Too few to search in: then only the order is offered, from three on.
       const few = o.bar.hidden && records.length > 2;
@@ -454,6 +464,12 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
         else hold("");
       }
       if (at && !v && api && api.ready()) hold("");
+      if (!tags) return;
+      const list = mini.labels.used(), want = o.list.label || "";
+      if (want && !list.includes(want)) list.push(want);
+      tags.hidden = !list.length;
+      tags.replaceChildren(...["", ...list].map((w) => miniEl("option", "", w || "Any label", { value: w })));
+      tags.value = want;
     },
     look: (is) => {
       if (o.list) for (const f of o.bar.querySelectorAll("[data-filter]")) {

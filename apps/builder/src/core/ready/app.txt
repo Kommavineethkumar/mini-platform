@@ -251,7 +251,7 @@ function row(table, r, from) {
   const said = show.words && mini.long(titleOf(table, r, from));
   if (said) li.append(said);
 //#end
-  const open = make("button", "open", /*#notes*/said ? "" : /*#end*/make("span", "name", titleOf(table, r, from)), make("span", "sub", line(show.sub?.(r, from), keeps(table).worked?.(r)))/*#bar*/, show.bar && shareBar(show.bar(r))/*#end*/);
+  const open = make("button", "open", /*#notes*/said ? "" : /*#end*/make("span", "name", titleOf(table, r, from)), make("span", "sub", line(show.sub?.(r, from), keeps(table).worked?.(r)))/*#bar*/, show.bar && shareBar(show.bar(r))/*#end*/, labelTags(r.id));
   open.type = "button";
 //#notes
   if (said) open.setAttribute("aria-label", line(`Change: ${short(said.querySelector("h3, h4, p, li").textContent)}`, open.textContent));
@@ -325,11 +325,9 @@ function drawList(name, v) {
     select.hidden = values.length < 2;
   }
   bar.hidden = !now.views.look() && all.length < (v.quick ? 15 : 4); // a short list needs no search
-  const typed = now.text.toLowerCase().split(/\s+/).filter(Boolean);
+  const typed = now.text.toLowerCase().match(/\S+/g) || [];
   const holds = (r) => { const text = [...v.search(r), ...keeps(v.table).added(r)].join(" ").toLowerCase(); return typed.every((w) => text.includes(w)); };
-  const found = now.views.order(all
-    .filter((r) => (!typed.length || holds(r)) && Object.entries(now.picks).every(([words, x]) => !x || filterOf(v.filters[words])(r) === x))
-    .sort(v.sort), v.group);
+  const found = now.views.order(all.filter((r) => (!typed.length || holds(r)) && Object.entries(now.picks).every(([words, x]) => !x || filterOf(v.filters[words])(r) === x)).sort(v.sort), v.group);
   now.views.shown(found);
   const box = $(`${name}-list`);
   box.hidden = found.length === 0;

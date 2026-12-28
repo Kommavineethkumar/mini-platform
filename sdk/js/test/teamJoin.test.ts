@@ -49,6 +49,13 @@ describe("taking two changes apart", () => {
     expect(list(["8"], ["8", "8"], ["8", "6"])).toEqual({ fields: ["paid"] });
     expect(list([], ["y"], Array.from({ length: 100 }, (_, i) => `z${i}`))).toEqual({ fields: ["paid"] });
   });
+  it("keeps the labels both put on a record, without what either took off, and never asks", () => {
+    const L = "~:labels", was = { name: "Wall", [L]: ["Rush", "Big"] };
+    expect(takeApart(was, { ...was, [L]: ["Rush", "Big", "Paid"] }, { ...was, [L]: ["Big", "paid", "New"] })).toEqual({ fields: [] });
+    expect(takeApart(was, { ...was, [L]: ["Big", "Mine"] }, { ...was, [L]: ["Rush", "Big", "Theirs"] })).toEqual({ send: { name: "Wall", [L]: ["Big", "Theirs", "Mine"] }, fields: [] });
+    expect(takeApart({ name: "Wall" }, { name: "Gate", [L]: ["A"] }, { name: "Fence", [L]: ["B"] })).toEqual({ send: { name: "Fence", [L]: ["B", "A"] }, fields: ["name"] });
+    expect(takeApart(was, { ...was, [L]: [] }, { ...was, name: "Gate" })).toEqual({ send: { name: "Gate", [L]: [] }, fields: [] });
+  });
   it("a field one of them emptied and the other filled is a question too", () => {
     const { fields } = takeApart(base, { name: "Acme", owner: "" }, { ...base, stage: "Lost" });
     expect(fields).toEqual(["stage"]);

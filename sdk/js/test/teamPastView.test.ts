@@ -73,6 +73,16 @@ describe("the past of a record", () => {
     expect(text()).not.toContain("does not show here");
     expect(root?.querySelectorAll("[data-key^='put ']")).toHaveLength(0);
   });
+  it("tells what a record was labelled with, and puts that back", async () => {
+    const L = "~:labels", was = { name: "Acme", [L]: ["Rush", "Big"] }, is = { name: "Acme", [L]: ["Big"] };
+    const s = setup({ a: is }, [ben(1, { before: was, after: is })]);
+    s.win.open({ table: "deals", id: "a" }); await settle();
+    expect(text()).toContain("Labels: was Rush, Big→, now Big");
+    const put = root?.querySelector("[data-key^='put ']") as HTMLButtonElement, e = new MouseEvent("click");
+    Object.defineProperty(e, "isTrusted", { value: true }); put.dispatchEvent(e); await settle();
+    await press("Put back");
+    expect(s.now.get("a")).toEqual(was);
+  });
   it("tells two files with one name apart, and says when an old one may be gone", async () => {
     const photo = (id: string) => ({ id, name: "door.jpg", type: "image/jpeg", size: 9 }), week = 8 * 86_400_000;
     const words = { deals: { ...WORDS.deals, fields: [...WORDS.deals.fields, { name: "photo", type: "file" }] } };

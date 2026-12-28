@@ -89,6 +89,14 @@ function joinWords(before: unknown, mine: unknown, theirs: unknown): string[] | 
   const all = [...theirs.filter((x) => mine.includes(x) || !was.includes(x)), ...added.filter((x) => !theirs.includes(x))];
   return all.length > ENTRIES ? undefined : all;
 }
+/** The labels of a record of a made app (Builder, labels.ts), and the most one holds. */
+const LABELS = "~:labels", MOST_LABELS = 8;
+/** What each of two people put on is on it and what either took off is not: never a question. */
+function joinLabels(before: unknown, mine: unknown, theirs: unknown): string[] {
+  const words = (v: unknown) => (Array.isArray(v) ? v.filter((w): w is string => typeof w === "string") : []);
+  const was = words(before), made = words(mine), now = words(theirs), has = (list: string[], w: string) => list.some((x) => x.toLowerCase() === w.toLowerCase());
+  return [...now.filter((w) => has(made, w) || !has(was, w)), ...made.filter((w) => !has(was, w) && !has(now, w))].slice(0, MOST_LABELS);
+}
 
 /** Take apart what two people made of one record: what can be sent as it is, if anything, and the fields to ask about. */
 export function takeApart(from: RecordValue, made: RecordValue, theirs: RecordValue): { send?: RecordValue; fields: string[] } {
@@ -103,6 +111,10 @@ export function takeApart(from: RecordValue, made: RecordValue, theirs: RecordVa
   if (changedIn(from, made).includes(ARCHIVED) && changedIn(from, theirs).includes(ARCHIVED)) {
     if (isArchived(made) && isArchived(theirs)) mine[ARCHIVED] = theirs[ARCHIVED];
     if (ARCHIVED in theirs) base[ARCHIVED] = theirs[ARCHIVED]; else delete base[ARCHIVED];
+  }
+  if (!sameData(from[LABELS] ?? null, made[LABELS] ?? null) && !sameData(from[LABELS] ?? null, theirs[LABELS] ?? null)) {
+    mine[LABELS] = joinLabels(from[LABELS], made[LABELS], theirs[LABELS]);
+    base[LABELS] = theirs[LABELS];
   }
   const whole = mergeFields(base, mine, theirs);
   const fields = whole.ok ? [] : whole.fields;

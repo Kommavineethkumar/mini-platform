@@ -65,7 +65,7 @@ describe("what an app carries", () => {
   it("is nothing in English, in a language without words, and where nothing is counted", () => {
     expect([workWords(html("en")), workWords(html("fi")), workWords(html("zh-TW")), workWords("")]).toEqual([null, null, null, null]);
     expect(recordToolsSource([t])).toBe(recordToolsSource([t], workWords(html("en"))));
-    expect(recordToolsSource([t]).endsWith(`(${JSON.stringify(RECORD_LIMITS)},null,null,null)`)).toBe(true);
+    expect(recordToolsSource([t]).includes(`(${JSON.stringify(RECORD_LIMITS)},null,null,null,null,null,(function fitLabels`)).toBe(true);
     expect(recordToolsSource([table({ item: "text!" })], workWords(html("de")))).toBe(recordToolsSource([table({ item: "text!" })]));
   });
   it("is its own language alone, and works from the source", () => {
