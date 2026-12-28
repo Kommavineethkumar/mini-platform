@@ -11,6 +11,7 @@ import { didWords, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, t
 import type { OwnFiles } from "./teamFiles";
 import type { TeamReads } from "./teamJoin";
 import { offerNames } from "./teamNames";
+import { pastWindow } from "./teamPastView";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 import type { TeamKept } from "./teamKept";
 import type { TeamReports } from "./teamReports";
@@ -106,7 +107,7 @@ export interface PageStore {
   /** Who uses the shared records and may change them; nobody while they are private. */
   people?(): { name: string; me: boolean }[];
   /** What is said about one shared record: how much, and a way to Mini's own comments on it. Null where nobody can comment or read any. */
-  comments?(table: string, id: string): { count: number; open(): void; /** Opens Mini's "Hand to a teammate" for it. Missing where this person cannot. */ hand?(): void } | null;
+  comments?(table: string, id: string): { count: number; open(): void; /** Opens Mini's "Hand to a teammate" for it. Missing where this person cannot. */ hand?(): void; /** Opens who changed it and what it was before. Missing where that is not kept. */ history?(): void } | null;
   /** `fn` hears when this person handed a shared record to a teammate, by name, or took it back (null). For the field that says who does it. */
   handed?(fn: (table: string, id: string, to: string | null) => void): void;
   /** The person has this record's page open, or none any more. Teammates see who has a shared one open; a private one is told to nobody. */
@@ -163,7 +164,7 @@ const byHand = (): boolean => (typeof navigator === "undefined" ? undefined : na
 const itemKey = (table: string | null) => (table && table.length <= 100 ? `records:${table}` : "records");
 
 /** One store for the page over both: the app's own while records are private, the team's while they are shared. */
-export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[], did: Did = () => {}, talk?: (table: string, id: string) => void, shown?: Pick<TeamShown, "at" | "can" | "hand" | "onHanded">, kept: (on: RecordAt, was: RecordValue | undefined, now: RecordValue) => void = () => {}, mineNow: () => void = () => {}): PageStore {
+export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[], did: Did = () => {}, talk?: (table: string, id: string) => void, shown?: Pick<TeamShown, "at" | "can" | "hand" | "onHanded">, kept: (on: RecordAt, was: RecordValue | undefined, now: RecordValue) => void = () => {}, mineNow: () => void = () => {}, history?: (on: RecordAt) => void): PageStore {
   /** What the page was last given of each shared record: what an edit started from. */
   const given = new Map<string, Map<string, RecordValue>>(tables.map((t) => [t, new Map()]));
   const seen = (t: string) => { const m = given.get(t) ?? new Map<string, RecordValue>(); given.set(t, m); return m; };
@@ -235,7 +236,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
         await team.many(t, part.map((m) => {
           const id = (m.to ?? m.from)?.id ?? "", base = seen(t).get(id);
           return m.to ? { id, value: outgoing(t, m.to), ...(base ? { base } : {}) } : { id, value: null };
-        }), (i) => { const m = part[i]; if (!m) return; held[!m.to ? "removed" : m.from ? "changed" : "added"]++; if (m.to) seen(t).set(m.to.id, outgoing(t, m.to)); else seen(t).delete(m.from?.id ?? ""); saved([m]); }).finally(told);
+        }), (i) => { const m = part[i]; if (!m) return; held[!m.to ? "removed" : m.from ? "changed" : "added"]++; if (m.to) { const value = outgoing(t, m.to), was = m.from ? seen(t).get(m.to.id) : undefined; seen(t).set(m.to.id, value); if (hand && was) kept({ table: t, id: m.to.id }, was, value); } else seen(t).delete(m.from?.id ?? ""); saved([m]); }).finally(told);
       }
     },
     sharing() {
@@ -256,7 +257,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       const s = team.state();
       if (!talk || s.using !== "team" || !s.talk || !team.records().some((r) => r.table === t && r.id === id)) return null;
       const count = team.comments(t, id).length;
-      return s.readOnly && !count ? null : { count, open: () => talk(t, id), ...(shown?.can({ table: t, id }) ? { hand: () => shown.hand({ table: t, id }) } : {}) };
+      return s.readOnly && !count ? null : { count, open: () => talk(t, id), ...(shown?.can({ table: t, id }) ? { hand: () => shown.hand({ table: t, id }) } : {}), ...(history && s.past ? { history: () => history({ table: t, id }) } : {}) };
     },
     ...(shown ? { handed: (fn) => shown.onHanded((on, to) => {
       // Somebody the app is not told of, as who may only look, goes by no name here.
@@ -315,7 +316,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   const told = teamShown(bridge, team, (table, value) => (value ? itemTitle(team.records(), table, value, o.words) : itemTitle([], table, {}, o.words)));
   // Somebody whose name is on the record is most likely whom it goes to: they are chosen already.
   let handed: Parameters<NonNullable<BarApp["onHand"]>>[0] | undefined;
-  const shown: TeamShown = { ...told, hand: (on, to) => { told.hand(on, to ?? personOn(team, o.words, on)); handed?.(on); } };
+  const shown: TeamShown = { ...told, hand: (on, to, note) => { told.hand(on, to ?? personOn(team, o.words, on), note); handed?.(on); } };
   let kept: Parameters<NonNullable<BarApp["onKept"]>>[0] | undefined;
   let counts: (() => void) | undefined;
   let missing: Parameters<NonNullable<BarApp["onMissing"]>>[0] | undefined;
@@ -329,9 +330,10 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     opened = () => { opened = undefined; clearTimeout(late); done(); };
     bridge.post("shared.roles", { key: o.key });
   });
-  const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown, (on, was, now) => kept?.(on, was, now), () => counts?.());
+  const past = pastWindow(o.doc ?? document, team, { ...(o.words ? { words: o.words } : {}), tables: o.tables, did: (table, many) => did("put back", table, many) });
+  const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown, (on, was, now) => kept?.(on, was, now), () => counts?.(), (on) => past.open(on));
   mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
-    onShow: (on) => shown.at("line", on ?? null), can: shown.can, hand: shown.hand, ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
+    onShow: (on) => shown.at("line", on ?? null), can: shown.can, hand: shown.hand, history: (on) => past.open(on), ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
   return { ...store, missing: (on) => missing?.({ table: on.table, record: on.id }) ?? false };

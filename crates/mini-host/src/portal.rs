@@ -239,17 +239,14 @@ fn blocking_request(
         .and_then(parse_retry_after);
     let from_app = resp.headers().contains_key("x-mini-from-app");
     let mut resp = resp;
-    let body = resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_BODY)
-        .read_to_vec()
-        .map_err(|e| {
-            MiniError::new(
-                ErrorCode::UpstreamError,
-                format!("Portal answer was cut off: {e}"),
-            )
-        })?;
+    let cut = |e: String| MiniError::new(ErrorCode::UpstreamError, format!("Portal answer was cut off: {e}"));
+    // The client's own limit counts what arrives. A packed answer is held to the same size once unpacked.
+    let mut body = Vec::new();
+    let answer = resp.body_mut().with_config().limit(MAX_BODY).reader();
+    std::io::Read::read_to_end(&mut std::io::Read::take(answer, MAX_BODY + 1), &mut body).map_err(|e| cut(e.to_string()))?;
+    if body.len() as u64 > MAX_BODY {
+        return Err(cut("it is too large".into()));
+    }
     Ok(PortalResponse {
         status,
         content_type,
@@ -4794,6 +4791,31 @@ mod tests {
             axum::serve(listener, router).await.unwrap();
         });
         url
+    }
+
+    #[tokio::test]
+    async fn a_packed_answer_reads_the_same_and_is_held_to_the_same_size() {
+        use axum::{routing::get, Router};
+        use std::io::Write as _;
+        fn packed(bytes: &[u8]) -> impl axum::response::IntoResponse {
+            let mut to = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            to.write_all(bytes).unwrap();
+            ([("content-type", "application/json"), ("content-encoding", "gzip")], to.finish().unwrap())
+        }
+        let router = Router::new()
+            .route("/board", get(|headers: axum::http::HeaderMap| async move {
+                assert_eq!(headers["accept-encoding"], "gzip");
+                packed(br#"{"tasks":[1,2,3]}"#)
+            }))
+            .route("/endless", get(|| async { packed(&vec![b' '; MAX_BODY as usize + 1]) }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let answer = request("GET", format!("{url}/board"), None, None).await.unwrap();
+        assert_eq!(answer.body, br#"{"tasks":[1,2,3]}"#);
+        let refused = request("GET", format!("{url}/endless"), None, None).await.err().unwrap();
+        assert_eq!(refused.message, "Portal answer was cut off: it is too large");
     }
 
     fn sync_host() -> (tempfile::TempDir, crate::Host) {

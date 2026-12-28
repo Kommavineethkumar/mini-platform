@@ -7,6 +7,7 @@ import { NEWS_KEY, type NewsConfig, newsLine } from "./app/news";
 import { appKitStyle } from "./app/kit";
 import { PANEL_FILE, recordsPanelSource, recordsWaySource } from "./app/recordsPanel";
 import { REPORTS_FILE } from "./app/reports";
+import { miniKeysSource } from "./app/miniKeys";
 import { reportsPanelSource } from "./app/reportsPanel";
 import { appBootSource, KV_PREFIX } from "./app/runtime";
 import { RECORD_PREFIX } from "./app/records";
@@ -23,7 +24,7 @@ import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
 import { installedAppRuntime, installedHost, installedRuntime } from "./installedRuntime";
 import { BUILDER_SOURCE_FILE, builderSourceJson } from "./sourceParcel";
-import { appPage } from "./preview";
+import { appPage, textRoomSource } from "./preview";
 import { visualRuntime } from "./visualRuntime";
 import { zipFiles } from "./zip";
 import type { AppDraft, Draft } from "./types";
@@ -60,7 +61,7 @@ export function installPackage(draft: Draft): Uint8Array {
   };
   for (const [path, text] of Object.entries(files))
     if (path.startsWith("static/")) compiled[path.slice(7)] = text;
-  const bootstrap = `(${installedRuntime.toString()})(${JSON.stringify(draft.visual.blocks)},(${visualRuntime.toString()}),preact,preactHooks,(${installedHost.toString()}));`;
+  const bootstrap = `${miniKeysSource()}(${installedRuntime.toString()})(${JSON.stringify(draft.visual.blocks)},(${visualRuntime.toString()}),preact,preactHooks,(${installedHost.toString()}));`;
   compiled["ui/index.html"] =
     `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script>${MB_BOOT}</script>${KIT}</head><body class="mini-root"><div id="app"></div><script>${script(preactSource)}</script><script>${script(hooksSource)}</script><script>${script(bootstrap)}</script></body></html>`;
   return zipFiles(compiled);
@@ -90,7 +91,7 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const news: NewsConfig = { version: draft.version, notes, key: NEWS_KEY, own: [KV_PREFIX, RECORD_PREFIX] };
   const worker = appWorkerSource(draft, app, reach.sites);
   const source = builderSourceJson(draft, app, page);
-  const boot = `${MB_BOOT}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page, surfaces.tables ? recordsWaySource() : "")}${sourcesBootSource(app.html)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)}${notes.length ? `,(${newsLine.toString()}),${JSON.stringify(news)}` : ""});`;
+  const boot = `${MB_BOOT}\n${miniKeysSource()}\n${textRoomSource()}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page, surfaces.tables ? recordsWaySource() : "")}${sourcesBootSource(app.html)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)}${notes.length ? `,(${newsLine.toString()}),${JSON.stringify(news)}` : ""});`;
   // The same words where Mini offers the update, before anyone takes it (docs/CONTRACT.md "Listing material").
   // Only this version's: what came before it is told inside the app, to those who missed it.
   const isNew = told.find((n) => n.version === draft.version)?.text;

@@ -13,6 +13,7 @@ import { andList } from "../core/touch";
 import { planForPeople } from "../core/app/planread";
 import { putBackAsk } from "../core/app/keepPrompt";
 import { problemWords } from "../core/app/problemWords";
+import type { CutWords } from "../core/app/unfinished";
 import { holdLine, type LineHold, type LinedUp, MAX_LINED_UP } from "../core/lineUp";
 import type { CapDraft, Turn } from "../core/types";
 import { type BuildStep, plainFailure } from "./BuildProgress";
@@ -33,6 +34,8 @@ function runLine(run: ThreadRun): string | undefined {
 /** The turn the engine is working on: what was asked and the one progress line shown for it. */
 export interface ThreadRun {
   ask: string;
+  /** What is done so far, a line for each thing (core/app/doneWords.ts). */
+  done?: readonly string[];
   /** The latest progress line from `runTurn`'s `emit`. Each one replaces the last. */
   progress?: string;
   /** Capabilities an edit would add, while the engine waits for Allow or Not now (§1.7). */
@@ -128,6 +131,8 @@ export interface ThreadProps {
   top?: ComponentChildren;
   /** Ask without changing (Labs): questions about the app answered in the chat, with no change to it. Absent: the lab is off. */
   ask?: ThreadAsk;
+  /** What was done at once and needed no change, when questions are off (`Asked.told`). */
+  atOnce?: ThreadAsk["asked"];
   /**
    * Show where it changed (Labs): a quiet line under the current change saying how many places changed, with Show me to walk
    * through them again. Given only for the change whose version is `sha`. Absent: the lab is off or there is nothing to say.
@@ -139,6 +144,10 @@ export interface ThreadProps {
   question?: ThreadQuestion;
   /** The last ask came to nothing. It stays in the chat, with why and a way on, until something else is sent. */
   unsent?: ThreadUnsent;
+  /** The last ask was cut off with something of it there: what happened, what is kept, and one press to go on. */
+  cutOff?: ThreadCut;
+  /** The AI model stopped answering during the last checks of the version on screen. */
+  cutShort?: boolean;
   /** The person stopped a change to the app: one line says that the app is as it was, until something else is sent. */
   stopped?: boolean;
   /**
@@ -158,6 +167,17 @@ export interface ThreadUnsent {
   message: string;
   /** Send it again. Absent when the stage already offers that (no app was made at all). */
   onRetry?: () => void;
+}
+
+/** An ask that was cut off with part of the work kept (core/app/unfinished.ts). */
+export interface ThreadCut {
+  ask: string;
+  /** Absent: Mini was closed. */
+  why?: "stopped" | "failed";
+  /** Absent when there is no app yet: the stage says it then, with the way on. */
+  words?: CutWords;
+  onGoOn?: () => void;
+  onDiscard?: () => void;
 }
 
 /** Line up changes (Labs) as the chat shows it (core/lineUp.ts). */
@@ -442,7 +462,7 @@ function EarlierTurns({ turns, view }: { turns: readonly Turn[]; view: (i: numbe
 function AskedView({ asked, busy, onUse }: { asked: Asked; busy: boolean; onUse: (change: string) => void }) {
   return (
     <article class="bd-turn bd-asked">
-      <p class="bd-turn-ask"><span class="bd-asked-tag">Question</span>{asked.q}</p>
+      <p class="bd-turn-ask">{!asked.told && <span class="bd-asked-tag">Question</span>}{asked.q}</p>
       <p class="bd-asked-say">{asked.say}</p>
       {asked.change && (
         <div class="bd-asked-change">
@@ -503,7 +523,8 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onFixLeft, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, onPass, pins, onUnpin, onPin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false, apart = false, told = false }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onFixLeft, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, onPass, pins, onUnpin, onPin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, cutOff: cutAsk, cutShort, docked = false, apart = false, told = false, atOnce }: ThreadProps) {
+  const answers = ask?.asked ?? atOnce;
   const [text, setText] = useState(() => words?.get() || words?.kept || "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -561,7 +582,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     const area = e.target;
     const from = text && recalled.current?.text === text ? recalled.current : null;
     if (text ? !from || !leavesText(text, area.selectionStart, area.selectionEnd, up) : !up) return;
-    const asks = pastAsks([...turns.map((t) => t.ask), ...(running ? [running.ask] : unsent ? [unsent.ask] : [])]);
+    const asks = pastAsks([...turns.map((t) => t.ask), ...(running ? [running.ask] : unsent ? [unsent.ask] : cutAsk ? [cutAsk.ask] : [])]);
     const at = (from?.at ?? asks.length) + (up ? -1 : 1);
     // Past the oldest there is nothing; past the newest is the empty box it began from.
     if (at < 0) return;
@@ -586,7 +607,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const { logRef, below, toNewest } = useNewestLine(
     // What the person did, or has to answer: always brought into view. A change that starts from the line by itself is neither.
     [lineUp?.lifted ? undefined : running?.ask, running?.approval, running?.uses, lineUp?.waiting[lineUp.waiting.length - 1]?.id, planQuestion?.questions],
-    [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, stopped, ask?.answering?.soFar, ask?.asked.length],
+    [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, cutAsk?.ask, cutAsk?.why, stopped, ask?.answering?.soFar, answers?.length],
   );
   // The box under the app and the column beside it show different lengths of the same chat: each opens at its end.
   useLayoutEffect(toNewest, [docked, toNewest]);
@@ -648,7 +669,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})}
         {...(turn.gone?.length && i === head ? { onPutBack: () => fill({ ask: putBackAsk(turn.gone ?? []), why: "" }) } : {})}
         {...(where && i === head && turn.sha === where.sha ? { where } : {})} />,
-      ...(ask?.asked ?? []).map((a, k) => (a.after === i + 1 || (i === lastIndex && a.after > turns.length)
+      ...(answers ?? []).map((a, k) => (a.after === i + 1 || (i === lastIndex && a.after > turns.length)
         ? <AskedView key={`asked-${k}`} asked={a} busy={running !== undefined} onUse={(c) => fill({ ask: c, why: "" })} />
         : null)),
     ];
@@ -673,9 +694,10 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   }, [docked]);
   // Read in the chat, it need not be said again over the app.
   useEffect(() => { if (!apart && !docked) setFresh(false); }, [apart, docked]);
+  const cutOff = running || planQuestion ? undefined : cutAsk;
   const failedNow = last !== undefined && head === lastIndex && last.status === "failed" && !running;
-  const wasStopped = stopped === true && !running && !unsent && !planQuestion;
-  const held = ((running !== undefined || wasStopped || failedNow || unsent !== undefined) && !told) || running?.uses !== undefined || (running?.approval?.length ?? 0) > 0 || planQuestion !== undefined || pinned.length > 0 || text.trim() !== ""
+  const wasStopped = stopped === true && !running && !unsent && !planQuestion && !cutOff;
+  const held = ((running !== undefined || wasStopped || failedNow || unsent !== undefined || cutOff !== undefined) && !told) || running?.uses !== undefined || (running?.approval?.length ?? 0) > 0 || planQuestion !== undefined || pinned.length > 0 || text.trim() !== ""
     || ask?.answering !== undefined || ask?.problem !== undefined || (lineUp?.waiting.length ?? 0) > 0;
   const open = !docked || held || inside || (fresh && !told);
   const close = () => {
@@ -684,10 +706,10 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     const at = document.activeElement;
     if (at instanceof HTMLElement && chat.current?.contains(at)) at.blur();
   };
-  const latest = ask?.asked.filter((a) => a.after >= turns.length) ?? [];
+  const latest = answers?.filter((a) => a.after >= turns.length) ?? [];
   const dockLog = !docked ? null : (
     <>
-      {failedNow ? turnAt(lastIndex) : last && !running && !planQuestion && !unsent && (
+      {failedNow ? turnAt(lastIndex) : last && !running && !planQuestion && !unsent && !cutOff && (
         <DockedTurn turn={turns[head] ?? last} version={(turns[head] ? head : lastIndex) + 1} count={turns.length} newest={head === lastIndex} first={head <= 0} onShowChanges={onShowChanges}
           {...(where && turns[head]?.sha === where.sha ? { where } : {})} onClose={held ? undefined : close} />
       )}
@@ -720,10 +742,10 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           </article>
         )}
         {ask?.problem && !ask.answering && <p class="bd-asked-problem" role="status">{ask.problem}</p>}
-        {offerNow && ideas && !unsent && (
+        {offerNow && ideas && !unsent && !cutOff && (
           <NextIdeas key={last.id} ideas={ideas} short={docked} onMake={(idea) => sendNow(idea.ask)} onWords={fill} {...(onPass ? { onPass } : {})} />
         )}
-        {chips.length > 0 && (
+        {chips.length > 0 && !cutOff && (
           <ChipGroup class="bd-turn-next" label="Ideas for a next change">
             {chips.map((ask) => <Chip key={ask} size="sm" onClick={() => fill({ ask, why: "" })}>{ask}</Chip>)}
           </ChipGroup>
@@ -734,6 +756,11 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             {!splitPointed(running.ask).said.startsWith(EACH_HEAD) && <PointedLine names={splitPointed(running.ask).pointed} />}
             {/* The kit's shimmer says "still working" without a spinner; under reduced motion it is plain muted text. The clock
                 beside it says the change is alive when one step takes long (affectUI's Thinking State keeps the same count). */}
+            {running.done && running.done.length > 0 && (
+              <ul class="bd-turn-done" aria-label="Done so far">
+                {running.done.map((line, i) => <li key={`${i} ${line}`}><Icon name="check" size={12} /><span>{line}</span></li>)}
+              </ul>
+            )}
             {running.progress && <div class="bd-turn-run"><p class="bd-turn-progress mini-shimmer">{runLine(running)}</p><RunClock /></div>}
             {running.progress && running.quiet && <p class="bd-turn-quiet muted" role="status">{QUIET_LINE}</p>}
             <PlanView plan={running.plan} />
@@ -772,6 +799,28 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             <FirstQuestions questions={planQuestion.questions} picks={planQuestion.picks} onPick={planQuestion.onPick} onSkip={planQuestion.onSkip} />
           </article>
         )}
+        {cutShort && !running && last && head === lastIndex && !unsent && !cutOff && (
+          <p class="bd-turn-line bd-turn-stopped muted" role="status"><span class="bd-turn-mark" aria-hidden="true"><Icon name="info" size={14} /></span><span>Your AI model stopped answering during the last checks, so they were left out. The app starts, and it is kept.</span></p>
+        )}
+        {cutOff && (cutOff.words || cutOff.why !== "stopped") && (
+          <article class="bd-turn bd-turn-unsent" role="status">
+            {/* Stopped by the person: the words are in the box again. */}
+            {cutOff.why !== "stopped" && <>
+              <p class="bd-turn-ask">{splitPointed(cutOff.ask).said}</p>
+              {!splitPointed(cutOff.ask).said.startsWith(EACH_HEAD) && <PointedLine names={splitPointed(cutOff.ask).pointed} />}
+            </>}
+            {cutOff.words ? (
+              <div class="bd-turn-problem">
+                <p class="bd-turn-line"><span class={`bd-turn-mark${cutOff.why === "failed" ? " warn" : ""}`} aria-hidden="true"><Icon name={cutOff.why === "failed" ? "warn" : "info"} size={14} /></span><span><b>{cutOff.words.head}.</b> {cutOff.words.body}</span></p>
+                <div class="bd-turn-foot">
+                  <Button size="sm" onClick={cutOff.onGoOn}>Go on</Button>
+                  {cutOff.why !== "stopped" && <Button kind="ghost" size="sm" onClick={() => fill({ ask: splitPointed(cutOff.ask).said, why: "" })}>Change what I asked</Button>}
+                  <Button kind="ghost" size="sm" onClick={cutOff.onDiscard} title="Builder forgets what it had of this change. Your app stays as it is.">Discard</Button>
+                </div>
+              </div>
+            ) : !docked && <p class="bd-turn-line muted"><span class="bd-turn-mark" aria-hidden="true"><Icon name="info" size={14} /></span><span>There is no app yet. Go on picks it up where it stopped.</span></p>}
+          </article>
+        )}
         {wasStopped && (
           <p class="bd-turn-line bd-turn-stopped muted" role="status"><span class="bd-turn-mark" aria-hidden="true"><Icon name="info" size={14} /></span><span>You stopped this change. Your app is as it was, and your words are in the box.</span></p>
         )}
@@ -795,7 +844,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
       </div>
       {apart && (
         <div class="bd-thread-news" role="status">
-          {fresh && last && !running && !failedNow && !planQuestion && !unsent && head === lastIndex && (
+          {fresh && last && !running && !failedNow && !planQuestion && !unsent && !cutOff && head === lastIndex && (
             <DockedTurn turn={last} version={lastIndex + 1} count={turns.length} newest first={lastIndex === 0} onShowChanges={onShowChanges}
               {...(where && last.sha === where.sha ? { where } : {})} onClose={() => { setFresh(false); boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true }); }} closing={{ icon: "x", label: "Dismiss" }} />
           )}

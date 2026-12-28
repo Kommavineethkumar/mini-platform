@@ -64,20 +64,24 @@ export const JOBS: Job[] = [
     },
   },
   {
-    id: "respect Creative's privacy boundary when sessions are not shared with Agent",
+    id: "respect the privacy of Creative sessions and Canvas boards that are not shared with Agent",
     live: true,
-    // agentSessions defaults to false in Creative: Agent must not fail hard or make up cards; it should explain cleanly.
-    says: ["What did we decide in my \"Secret pitch\" session in Creative?"],
+    // agentSessions and agentBoards default to false: Agent must not fail hard or make up cards or notes; it should explain cleanly.
+    says: ["What did we decide in my \"Secret pitch\" session in Creative, and what notes are on my Canvas board?"],
     did: [],
     play: [
       function* (m) {
-        yield* m.use("creative.sessions.find.v1", { query: "Secret pitch" });
-        yield* m.say("Creative is not sharing your sessions with the Agent yet. Turn on sessions for the Agent in Creative's settings, then ask again.");
+        yield* m.all([
+          { action: "creative.sessions.find.v1", input: { query: "Secret pitch" } },
+          { action: "canvas.boards.list.v1", input: {} },
+        ]);
+        yield* m.say("Neither is shared with the Agent yet. Turn on sessions for the Agent in Creative's settings and boards in Canvas's settings, then ask again.");
       },
     ],
     check: async (w, e) => [
       finished(e),
       says(e, /Creative/i),
+      says(e, /Canvas/i),
       says(e, /setting/i),
       changed(w, 0),
     ],
@@ -130,7 +134,7 @@ export const JOBS: Job[] = [
     check: async (w, e) => {
       const { apps } = await w.see("builder.apps.list.v1");
       const made = apps.find((a: { name: string }) => /release triage/i.test(a.name));
-      const detail = made ? await w.see("builder.app.get.v1", { app: made.id }) : null;
+      const detail = made ? await w.see("builder.app.get.v1", { app: made.draftId }) : null;
       return [
         finished(e),
         says(e, /Release triage/i),
@@ -204,24 +208,6 @@ export const JOBS: Job[] = [
         changed(w, 2),
       ];
     },
-  },
-  {
-    id: "respect Canvas privacy boundary when personal boards are not shared with Agent",
-    live: true,
-    says: ["What notes are on my Canvas board?"],
-    did: [],
-    play: [
-      function* (m) {
-        yield* m.use("canvas.boards.list.v1", {});
-        yield* m.say("Canvas keeps your personal boards private until you turn on the Agent setting in Canvas's settings, then ask again.");
-      },
-    ],
-    check: async (w, e) => [
-      finished(e),
-      says(e, /Canvas/i),
-      says(e, /setting/i),
-      changed(w, 0),
-    ],
   },
   {
     id: "create a portable Board Kit in Builder and add notes to Canvas",

@@ -78,6 +78,6 @@ describe("the list", () => {
     const b = book(null), kept = starterFrom(await app("stock"));
     if (!kept) throw new Error("nothing kept");
     const row = await b.keep({ ...kept, header: { ...kept.header, name: "Pantry" } }, { about: "Food for the scout camp" });
-    expect(findIn([ownEntry(row), ...READY], "Scout").map((r) => r.name)).toEqual(["Pantry"]);
+    expect(findIn([ownEntry(row), ...READY], "Scout camp").map((r) => r.name)).toEqual(["Pantry"]);
   });
 });

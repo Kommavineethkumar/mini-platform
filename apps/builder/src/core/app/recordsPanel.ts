@@ -14,6 +14,7 @@ import { BROUGHT_IN, type Import, importBook } from "./broughtIn";
 import { recordBulk } from "./bulk";
 import { BULK_CSS, recordsBulkScreens } from "./bulkPanel";
 import { PRINT_CSS, printer } from "./print";
+import { sampleMaker } from "./sampleRecords";
 import type { AppRecord, Move, RecordsIo, TableField, TableSpec } from "./records";
 import { REPORTS_FILE, REPORTS_NAME } from "./reports";
 import { sheetWriter } from "./takeOut";
@@ -143,6 +144,7 @@ interface PanelKit {
   sheet: typeof sheetWriter;
   print: typeof printer;
   out: typeof recordsOutScreen;
+  samples: typeof sampleMaker;
 }
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
@@ -153,7 +155,7 @@ export const recordsWaySource = (): string => `(io)=>(${recordsWay.toString()})(
 /** The window, as the text of `PANEL_FILE`. */
 export function recordsPanelSource(app: string): string {
   const config: PanelConfig = { brought: BROUGHT_IN, app, css: WINDOW_CSS, limits: SHEET_LIMITS, kind: COPY_KIND, paper: PAPER_CSS, ink: PRINT_CSS };
-  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()}),sheet:(${sheetWriter.toString()}),print:(${printer.toString()}),out:(${recordsOutScreen.toString()})}`;
+  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()}),sheet:(${sheetWriter.toString()}),print:(${printer.toString()}),out:(${recordsOutScreen.toString()}),samples:(${sampleMaker.toString()})}`;
   return `// Mini's own: brings records in from a spreadsheet, prints them or saves them as one, keeps a copy, and looks after many at once.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
 }
 
@@ -425,6 +427,16 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     return last && el("div", { class: "note" }, el("p", { role: "status" }, `${last.at}: ${last.words}`), button("Undo", () => undo(back)));
   };
 
+  const fill = () => {
+    const made = kit.samples(tools)(io.tables, io.samples.starts, io.rows);
+    if (Object.values(made).every((list) => list.length === 0)) return home("No samples fit what this app keeps.", true);
+    io.samples.fill(made);
+    // What the person wants to see is the app.
+    dialog.close();
+  };
+
+  const filler = () => el("section", {}, el("h3", {}, "See it filled first"), el("p", { class: "sub" }, `Made-up ${tools.or(io.tables.slice(0, 3).map((t) => t.many)).replace(" or ", " and ")}, marked as samples. Only you see them, they stay apart from your own records, and one press clears them.`), button("Fill it with samples", fill));
+
   // ---- the first screen
 
   let hurdle: string | undefined, looking = false;
@@ -444,6 +456,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       setTimeout(follow, 700);
     }
     const full = io.tables.filter((t) => io.rows(t.name).length > 0);
+    const samples = io.samples.count();
     const files = io.file && io.tables.some((t) => t.fields.some((f) => f.type === "file"));
     show("Records", [
       word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word),
@@ -452,6 +465,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       full.length > 0 && el("section", {}, el("h3", {}, "Look after many at once"), el("p", { class: "sub" }, "Search, sort, change or delete them in a table, and find the same one twice."), button("Open the table", () => screens.open(), "go")),
       el("section", {}, el("h3", {}, "Bring in"), el("p", { class: "sub" }, "From Excel, Numbers, Google Sheets or a .csv file."), button("Bring in from a spreadsheet", () => bring(), full.length > 0 ? "" : "go", { disabled: !!with_?.problem })),
       past(!!with_?.problem),
+      samples === 0 && filler(),
+      samples > 0 && el("section", {}, el("h3", {}, "Samples"), el("p", { class: "sub" }, `${num(samples)} made-up ${are(samples, "record is", "records are")} in the app. Only you see ${are(samples, "it", "them")}, and ${are(samples, "it is", "they are")} not in what you save here. Clear ${are(samples, "it", "them")} at the top of the app.`)),
       full.length > 0 && el("section", {}, el("h3", {}, "Print or save as a spreadsheet"), el("p", { class: "sub" }, "A clean page for paper or a PDF, or a file for Excel, Numbers or Google Sheets."), el("div", { class: "row" }, ...full.map((t) => button(`${capital(t.many)} (${num(io.rows(t.name).length)})`, () => out.open({ t, back: () => home() }), "", { "aria-label": `Print or save the ${t.many}` })), full.length > 1 && button("Everything", () => out.open({ t: null, back: () => home() })))),
       el("section", {}, el("h3", {}, "Keep a copy"), el("p", { class: "sub" }, `One file with everything this app keeps${files ? ", pictures and files too" : ""}. Save one before a big change.`), el("div", { class: "row" }, full.length > 0 && button("Save a copy of everything", saveCopy), button("Put a copy back", () => pickFile(".json,application/json", restore), "", { disabled: !!with_?.problem }))),
     ]);
@@ -545,7 +560,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       const file = e.dataTransfer?.files[0];
       if (file) take(file);
     });
-    show("Bring in from a spreadsheet", [problem && el("p", { class: "bad", role: "alert" }, problem), drop, el("section", {}, el("h3", {}, "Or paste the cells"), text, use)], [button("Back", () => home())]);
+    show("Bring in from a spreadsheet", [problem && el("p", { class: "bad", role: "alert" }, problem), drop, el("section", {}, el("h3", {}, "Or paste the cells"), text, use), all() === 0 && io.samples.count() === 0 && filler()], [button("Back", () => home())]);
   };
   // Pasting anywhere on that screen does it: a person does not look for the field first.
   dialog.addEventListener("paste", (e) => {
@@ -972,7 +987,19 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const out = kit.out(win, io, lent, cfg, kit.sheet(tools, io.tables, io.rows), kit.print(win, cfg.ink), bulk);
   const screens = kit.screens(win, io, { ...lent, takeOut: out.open }, bulk);
 
+  // The app's own accent and surfaces: it may set them on its body, which this window is beside.
+  const dress = () => {
+    const look = win.getComputedStyle(doc.body);
+    for (const name of ["page", "card", "border", "text", "muted", "accent", "accent-soft", "on-accent", "danger"]) host.style.setProperty(`--${name}`, look.getPropertyValue(`--${name}`));
+    // Without it the boxes to tick are white in the dark.
+    const mode = doc.documentElement.classList;
+    host.style.colorScheme = mode.contains("dark") || (!mode.contains("light") && win.matchMedia?.("(prefers-color-scheme:dark)").matches) ? "dark" : "light";
+  };
+  // Mini goes light or dark while the window is open: it goes along.
+  const Watch = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+  const turned = Watch ? new Watch(dress) : null;
   dialog.addEventListener("close", () => {
+    turned?.disconnect();
     screens.away();
     out.away();
     io.back?.();
@@ -983,12 +1010,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       if (!host.isConnected) doc.documentElement.append(host);
       if (dialog.open) return;
       heading.textContent = "";
-      // The app's own accent and surfaces: it may set them on its body, which this window is beside.
-      const look = win.getComputedStyle(doc.body);
-      for (const name of ["page", "card", "border", "text", "muted", "accent", "accent-soft", "on-accent", "danger"]) host.style.setProperty(`--${name}`, look.getPropertyValue(`--${name}`));
-      // Without it the boxes to tick are white in the dark.
-      const mode = doc.documentElement.classList;
-      host.style.colorScheme = mode.contains("dark") || (!mode.contains("light") && win.matchMedia?.("(prefers-color-scheme:dark)").matches) ? "dark" : "light";
+      dress();
+      turned?.observe(doc.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
       dialog.showModal();
       if (file && !io.sharing()?.problem) take(file);
       else if (all() > 0 || io.sharing()?.problem) home();

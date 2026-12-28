@@ -91,6 +91,7 @@ const TABLES = { jobs: mini.table("jobs"), candidates: mini.table("candidates"),
 /** What goes with a record, its fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { jobs: [["candidates", "job"]], candidates: [["talks", "candidate"]] };
 const WHO = { jobs: ["lead"], candidates: ["decidedBy"], talks: ["who"] };
+const HOLDS = { jobs: "lead", talks: (t) => !said(t) && "who" };
 const QUIET = { candidates: ["decision", "why", "decidedBy", "decidedOn", "told"], talks: ["candidate", "says", "good", "doubt", "saidOn"] };
 const same = (a, b) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 const CHECK = {
@@ -166,7 +167,7 @@ function drawPeople() {
 }
 
 // ---- One candidate ----
-const decided = (c, values, said) => changeAll("candidates", [[c.id, values]], `${said}: ${short(c.name)}`);
+const decided = (c, values, said, opened) => changeAll("candidates", [[c.id, values]], `${said}: ${short(c.name)}`, opened);
 const knowsIt = (c) => changer("They know it", "", "candidates", c.id, () => decided(c, { told: true }, "Told"), `told ${c.id}`);
 function drawOne(c) {
   const all = talksOf(c), { yes, no, left, words } = answers(c), shut = isClosed(c), j = TABLES.jobs.get(c.job), what = made(c);
@@ -237,7 +238,7 @@ $("say-form").addEventListener("submit", (e) => {
   if (!text && !doubt && what !== "Said no") return sayError(what === "says" ? "Write one thing you heard or saw." : "Write why, for everybody who talked to them.");
   try {
     if (what === "says") { TABLES.talks.update(r.id, { says, good: text, doubt, who, saidOn: today() }, r); redraw(); }
-    else decided(r, { decision: what, why: text, decidedBy: who, decidedOn: today(), told: what !== "Not now" }, what);
+    else decided(r, { decision: what, why: text, decidedBy: who, decidedOn: today(), told: what !== "Not now" }, what, r);
     $("say").close();
   } catch (err) { sayError(err.message); }
 });

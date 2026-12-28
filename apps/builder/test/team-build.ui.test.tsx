@@ -61,7 +61,10 @@ async function two() {
   await press(await row("Show to the team…"));
   await until("the dialog", () => dialog());
   await press(asha.button("Show it", document));
-  await press(await until("the way to build it together", () => asha.button("Build it together…", document)));
+  const build = await until("the way to build it together", () => asha.button("Build it together…", document));
+  // The button that was pressed is gone: the keyboard is on the window, and not on whatever took the button's place.
+  expect(document.activeElement).toBe(dialog());
+  await press(build);
   expect(dialog()?.textContent).toContain("before it is in the app");
   await press(asha.button("Build it together", document));
   await until("Asha's bar", () => asha.bar().includes("You have the newest version."));

@@ -11,7 +11,7 @@
 .stands { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 12px; background: color-mix(in srgb, var(--text) 6%, transparent); }
 .stands button { min-height: 34px; padding: 4px 6px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
 .stands button:hover { color: var(--text); }
-.stands button[aria-pressed="true"] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.stands button[aria-pressed="true"] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 14%, transparent); }
 .narrowed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .narrowed .field { flex: 1 1 120px; min-width: 0; }
 .asks { display: grid; gap: 2px; margin: 0; padding: 6px; list-style: none; }
@@ -119,6 +119,7 @@
       <section class="panel"><h2>What they are about</h2><table class="counts" id="topics"></table></section>
       <section class="panel"><h2>Answers used most</h2><ul class="list" id="most"></ul><p class="sub" id="most-none">Use a saved answer in a reply, and it is counted here.</p></section>
     </div>
+    <section class="panel" id="gaps" hidden><h2>Asked often, with no saved answer</h2><ul class="list" id="often"></ul></section>
     <div class="toolbar"><button class="button" type="button" id="recap">Copy for the weekly meeting</button></div>
   </section>
 </main>
@@ -167,8 +168,9 @@ function momentOf(text, added) {
   return timeOf(Number.isNaN(+at) ? new Date(added || Date.now()) : at);
 }
 const cameOf = (r) => momentOf(r.came, r.createdAt);
-// The Board can finish a request too, and then nobody has said when.
-const endOf = (r) => momentOf(r.ended, r.updatedAt);
+// The Board can finish a request too, and then nobody has said when. One that was finished in the list it came from ended at some time after it came, not today.
+const knowsEnd = (r) => !!r.ended || saidIn(r).length > 0 || r.updatedAt - r.createdAt > 60000;
+const endOf = (r) => (knowsEnd(r) ? momentOf(r.ended, r.updatedAt) : cameOf(r));
 const dayIn = (at) => at.slice(0, 10);
 /** Every message by its request, once for each drawing: a list of hundreds asks for them again and again. */
 let byRequest = new Map();
@@ -244,7 +246,7 @@ function drawOne() {
   if (!r) { drawnFor = ""; return; }
   $("one-name").textContent = r.title;
   $("one-from").textContent = line(r.from, r.reach, r.topic, r.urgent && "It cannot wait");
-  const state = make("span", `state${isDone(r) ? " good" : stateOf(r) === THEIRS ? " none" : ""}`, isDone(r) ? `Done ${nearly(dayIn(endOf(r)))}` : stateOf(r) === THEIRS ? "Waiting for them" : isLong(r) ? `Waits for ${agoWords(waitsSince(r))}` : "To answer");
+  const state = make("span", `state${isDone(r) ? " good" : stateOf(r) === THEIRS ? " none" : ""}`, isDone(r) ? (knowsEnd(r) ? `Done ${nearly(dayIn(endOf(r)))}` : "Done") : stateOf(r) === THEIRS ? "Waiting for them" : isLong(r) ? `Waits for ${agoWords(waitsSince(r))}` : "To answer");
   if (isLong(r)) state.classList.add("bad");
   $("one-line").replaceChildren(...[state, !isDone(r) && r.again && make("span", isAgain(r) ? "bad" : "sub", `Again ${nearly(r.again)}`), taker("requests", r.id, r.who, r.title, () => changeAll("requests", [[r.id, { who: me() }]], `Yours: ${short(r.title)}`)), make("div", "line2 acts",
     isDone(r) ? changer("Open it again", "quiet", "requests", r.id, () => changeAll("requests", [[r.id, { state: WAITS, ended: "" }]], "Open again"), `state ${r.id}`) : changer("Finish", "quiet", "requests", r.id, () => finish(r), `state ${r.id}`),
@@ -393,6 +395,22 @@ function usedMost() {
   for (const m of [...byRequest.values()].flat()) if (m.answer && -daysTo(dayIn(m.at)) < 28) n.set(m.answer, (n.get(m.answer) || 0) + 1);
   return [...n].map(([id, times]) => ({ a: TABLES.answers.get(id), times })).filter((x) => x.a).sort((a, b) => b.times - a.times).slice(0, 5);
 }
+/** What at least three people asked in four weeks, in much the same words, and no saved answer fits: the ones asked most come first. */
+function askedOften() {
+  const groups = [];
+  for (const r of cameIn(28).sort((a, b) => cameOf(b).localeCompare(cameOf(a)))) {
+    const words = [...stems(r.title)];
+    if (!words.length || saidIn(r).some((m) => m.answer)) continue;
+    const same = groups.find((g) => { const n = words.filter((w) => g.words.has(w)).length; return n / Math.max(words.length, g.words.size) >= 0.6; });
+    if (same) same.all.push(r); else groups.push({ words: new Set(words), all: [r] });
+  }
+  return groups.filter((g) => g.all.length > 2 && !fitting(g.all[0]).length).sort((a, b) => b.all.length - a.all.length).slice(0, 5).map((g) => g.all);
+}
+/** An answer for what is asked often starts from the last reply that somebody wrote to it. */
+function answerFor(all) {
+  for (const r of all) { const m = saidIn(r).findLast((x) => x.side === "Us"); if (m) return keepAnswer(r, m); }
+  edit("answers", { given: { title: all[0].title, topic: all[0].topic, who: me(), checked: today() } });
+}
 const moved = (now, before) => (now === before ? "the same" : now > before ? `up ${now - before}` : `down ${before - now}`);
 function drawTrends() {
   if (view !== "trends") return;
@@ -408,6 +426,10 @@ function drawTrends() {
   const most = usedMost();
   $("most").replaceChildren(...most.map(({ a, times }) => make("li", "item", make("span", "grow", a.title), make("strong", "digits", String(times)))));
   $("most-none").hidden = most.length > 0;
+  const often = askedOften();
+  $("gaps").hidden = !often.length;
+  $("often").replaceChildren(...often.map((all) => make("li", "item", make("div", "grow", make("strong", "", all[0].title), make("p", "sub", `${all.length} times in 4 weeks`)),
+    named(adder("Write an answer", "", "answers", () => answerFor(all), `often ${all[0].id}`), `Write an answer: ${all[0].title}`))));
 }
 /** For the weekly meeting: numbers and subjects, and nobody's name. */
 function recap() {
