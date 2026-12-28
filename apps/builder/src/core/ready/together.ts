@@ -29,5 +29,10 @@ function usedBy(page: string): string {
   return all;
 }
 
-export const together = (page: string): string =>
-  page.replace("/*together*/", () => look.trim()).replace("<!--together-->", () => WINDOWS).replace("//together", () => usedBy(page));
+/** The look without the rules for a class that nothing in this app carries. */
+const seenIn = (app: string): string => look.trim().split("\n").filter((rule) => (rule.split("{")[0] ?? "").split(",").some((at) => (at.match(/\.[a-z][\w-]*/g) ?? []).every((name) => new RegExp(`(?<![.\\w-])${name.slice(1)}(?![\\w-])`).test(app)))).join("\n");
+
+export const together = (page: string): string => {
+  const app = page.replace("<!--together-->", () => WINDOWS).replace("//together", () => usedBy(page));
+  return app.replace("/*together*/", () => seenIn(app));
+};

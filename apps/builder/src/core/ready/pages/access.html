@@ -7,21 +7,20 @@
 <style>
 /*together*/
 
-.panel > .head { margin-bottom: 14px; }
 .panel > h2 + .list, .panel > .sub + .list { margin-top: 14px; }
 .row { flex-wrap: wrap; align-items: flex-start; gap: 10px 12px; }
 .row > .grow { flex-basis: 260px; overflow-wrap: anywhere; }
 .row .press, .what { font-weight: 600; }
 .row .why { margin-top: 4px; white-space: pre-wrap; }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.names button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 7px 10px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
-.names button:hover { text-decoration: underline; }
-.names button[aria-current="true"] { background: var(--accent-soft); }
+.names .press { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 7px 10px; border-radius: 12px; }
+.names [aria-current="true"] { background: var(--accent-soft); }
 .names strong { display: block; font-weight: 600; }
 .about { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; overflow-wrap: anywhere; }
 .about dt { color: var(--muted); }
 .about dd { margin: 0; white-space: pre-wrap; }
 .pane-detail h2, .left { font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.left { margin-top: 16px; }
 .bar { height: 8px; margin: 10px 0 14px; border-radius: 4px; background: color-mix(in srgb, var(--text) 9%, transparent); overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--accent); }
 @media (max-width: 480px) { .row .acts { width: 100%; } }
@@ -75,16 +74,18 @@
 <!--together-->
 <script type="application/json" data-mini-tables>
 {"systems":{"one":"system","many":"systems","title":"name","fields":{"name":"text!","about":"text","owner":"text!","how":"long"},"labels":{"about":"what it is for","owner":"who says yes","how":"how to give it and take it away"}},
- "access":{"one":"access","many":"access","title":"who","fields":{"who":"text!","system":"link!: systems","level":"text","since":"date","until":"date","state":"choice: Has it | To take away | Taken away","ended":"date","endedBy":"text"},"labels":{"level":"what they may do","ended":"taken away on","endedBy":"taken away by"}},
+ "access":{"one":"access","many":"access","title":"who","fields":{"who":"text!","system":"link!: systems","level":"text","since":"text","until":"date","state":"choice: Has it | To take away | Taken away","ended":"text","endedBy":"text"},"labels":{"level":"what they may do","ended":"taken away on","endedBy":"taken away by"}},
  "asks":{"one":"request","many":"requests","title":"title","fields":{"title":"text!","who":"text!","system":"link!: systems","level":"text","why":"long!","until":"date","askedBy":"text!","state":"choice: Waiting | Approved | Sent back | Done","answeredBy":"text","answer":"text","doneBy":"text"},"labels":{"who":"who needs it","level":"what they need to do there","why":"what for","until":"only until","askedBy":"who asks","answeredBy":"answered by","answer":"what was said","doneBy":"set up by"}},
- "reviews":{"one":"review","many":"reviews","title":"name","fields":{"name":"text!","due":"date!","began":"date!","over":"date"},"labels":{"due":"to be done by","over":"finished on"}},
- "checks":{"one":"answer in a review","many":"answers in reviews","title":"who","fields":{"who":"text","review":"link!: reviews","access":"link: access","system":"text","level":"text","said":"choice: Keep | Take away","by":"text","on":"date"},"labels":{"access":"which line","by":"who said so"}}}
+ "reviews":{"one":"review","many":"reviews","title":"name","fields":{"name":"text!","due":"date!","began":"text!","over":"text"},"labels":{"due":"to be done by","over":"finished on"}},
+ "checks":{"one":"answer in a review","many":"answers in reviews","title":"who","fields":{"who":"text","review":"link!: reviews","access":"link: access","system":"text","level":"text","said":"choice: Keep | Take away","by":"text","on":"text"},"labels":{"access":"which line","by":"who said so"}}}
 </script>
 <script>
 // ---- What this app keeps ----
 const TABLES = { systems: mini.table("systems"), access: mini.table("access"), asks: mini.table("asks"), reviews: mini.table("reviews"), checks: mini.table("checks") };
 const PARTS = { systems: [["access", "system"], ["asks", "system"]], reviews: [["checks", "review"]] };
 const WHO = { systems: ["owner"], access: ["who"], asks: ["who", "askedBy"] };
+// Kept as text, so that Schedule shows what is planned and not everything that was.
+const MOMENTS = { access: { since: "date" } };
 const QUIET = { access: ["state", "ended", "endedBy"], asks: ["title", "state", "answeredBy", "answer", "doneBy"], reviews: ["began", "over"] };
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 const hasIt = (r) => rows("access").find((a) => a.state === "Has it" && a.system === r.system && same(a.who, r.who));
@@ -115,7 +116,7 @@ const forWhom = (r) => (isMe(ownerIn(r)) || !ownerIn(r) ? "" : ` for ${first(own
 
 const forYes = (r) => r.state === "Waiting" && isMe(ownerIn(r)) && !isOwn(r);
 
-/** Asks who it is when Mini does not know, and for a reason where one is needed. */
+/** Asks for a name when Mini knows none, and for a reason. */
 let saying = null;
 function say(title, reason, then) {
   if (!reason && me()) return then(me(), "");
@@ -155,7 +156,7 @@ function approve(r) {
 function sendBack(r) {
   say("Send it back", true, (by, answer) => changeAll("asks", [[r.id, { state: "Sent back", answeredBy: by, answer }]], "Sent back"));
 }
-/** The person has it from today on. Who had it with other rights keeps one line. */
+/** Who had it with other rights keeps one line. */
 function setUp(r) {
   say("It is set up", false, (by) => {
     const has = hasIt(r), values = { level: r.level, until: r.until, since: today() };
@@ -209,7 +210,7 @@ let by = load("by", "who"), picked = load("picked", ""), detail = false;
 const held = () => rows("access").filter((a) => a.state !== "Taken away");
 const peopleHere = () => [...new Map(rows("access").map((a) => [a.who.trim().toLowerCase(), a.who.trim()])).values()].sort((a, b) => a.localeCompare(b));
 function pick(way, key) { by = way; picked = key; detail = true; save("by", way); save("picked", key); show("has"); }
-/** All they have goes on the list to take away, and what they asked for is no longer needed. */
+/** All they have is to take away, and what they asked for is sent back. */
 function leaving(who) {
   const has = held().filter((a) => same(a.who, who) && a.state === "Has it").map((a) => ["access", a.id, { state: "To take away" }, { state: "Has it" }]), asked = rows("asks").filter((r) => isOpen(r) && same(r.who, who)).map((r) => ["asks", r.id, { state: "Sent back", answer: `${who} is leaving.` }, { state: r.state, answer: r.answer }]), all = [...has, ...asked];
   for (const [table, id, now] of all) TABLES[table].update(id, now);
@@ -225,8 +226,8 @@ function drawHas() {
   $("has-none").hidden = list.length > 0;
   $("panes").dataset.view = detail ? "detail" : "index";
   $("names").replaceChildren(...list.map((x) => {
-    const wrong = x.has.filter((a) => a.state !== "Has it" || ranOut(a)).length, el = button("", "press", () => pick(by, x.key), `name ${x.key}`);
-    el.className = "";
+    const wrong = x.has.filter((a) => a.state !== "Has it" || ranOut(a)).length, el = button("", "", () => pick(by, x.key), `name ${x.key}`);
+    el.className = "press";
     el.append(...[who && face(x.name), make("span", "grow", make("strong", "", x.name), make("span", "sub", line(who ? count(x.has.length, "thing") : count(x.has.length, "person", "people"), !who && x.s.owner)))].filter(Boolean));
     if (wrong) el.append(make("span", "bad sub", `${wrong} to take away`));
     if (x === now) el.setAttribute("aria-current", "true");
