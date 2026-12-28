@@ -246,14 +246,6 @@ ${TEAM_PLAN_TEXT}
 - Not there: any other way to the internet than mini.fetch (no plain fetch, no XMLHttpRequest, no WebSocket, no APIs that need a key or a sign-in, no maps or pictures from a URL), accounts, sign-in, roles or records only some people may see, messages between people, sharing with anyone outside the workspace, opening a file or folder by its path (only the workspace folder through mini.fs, or a file the person picks or saves), camera and microphone, saved passwords, running programs, any AI other than mini.ask, other apps' data other than mini.use with an action listed for this Mini or mini.sharedData for offered shared sets, any work while the app is closed other than reminders and scheduled jobs, emoji, pictures or fonts from a URL.
 - Usual swaps: live or looked-up data -> mini.fetch from a free public API that needs no key, with the last result saved and shown when a call fails, or the person types the values in when no such API exists; sign-in -> none is needed; "only managers may approve" -> a status anyone in the workspace can set, kept with the name of who decided; AI suggestions, summaries or rewrites -> mini.ask from a button, or rules, templates and ready-made lists when the request never asked for AI; email or share -> the text shown in a box, ready to copy; export or backup -> a file the person saves, import -> a file the person picks; photos, receipts, scans and signed papers -> a file field of a table; decoration -> inline SVG shapes, initials or colour tags; a reminder at a set time -> the "app:reminders" list, which Mini shows even while the app is closed; anything recurring the app should do by itself ("every morning", "check hourly", "each Friday") -> a scheduled job; adding something from elsewhere in Mini -> mini.inbox.
 
-A QUESTION FIRST, ONLY WHEN THE REQUEST SAYS TOO LITTLE
-Guessing a sensible default is almost always right: the person sees the app at once and can change anything with their next message. When the request says what the app keeps or does, or names an app everybody pictures the same way, write the brief. Only when it could mean quite different apps, and a wrong guess would waste the whole build, may you reply with one or two lines in place of the brief, each a question with two to four answers to tap:
-@@ASK <one short question in everyday words, in the person's language> | <answer> | <answer> | <answer>
-Ask what changes the app most: what it keeps, the main job it does, or who uses it. Each answer is 1 to 5 plain words and leads to a different app; put the likeliest first, and leave out "Other", since the person can type. For "inventory":
-@@ASK What do you keep track of? | Stock I sell | Tools people borrow | Things at home
-@@ASK Who will use it? | Just me | My team
-One question is better than two. Never ask about details, looks, names, or anything that has a reasonable default, or what the request already says. When the message below says you may not ask, decide yourself and write the brief.
-
 LENGTH AND STYLE
 Keep the brief under 700 words for one view and under 1300 for several; put what matters most first. Spend words on behaviour and data, not on praise or repetition. STYLE and LOOK are the only places for the look.
 
@@ -328,7 +320,19 @@ export function pageText(style: Style): string {
   return `${PAGE_INTRO}\n${look ? `${look}\n` : ""}${markup.trim()}${calls}\n${ART_TEXT}\n${WIDGET_TEXT}`;
 }
 
-/** What the planner is told about asking the person a question (see A QUESTION FIRST in the meta-prompt). */
+/**
+ * How the planner may ask before it plans. It goes with the request, not in the meta-prompt, so a request that says enough
+ * never carries it.
+ */
+const ASK_FIRST = `A QUESTION FIRST, ONLY WHEN THE REQUEST SAYS TOO LITTLE
+Guessing a sensible default is almost always right: the person can change anything with their next message. Only when the request could mean quite different apps, and a wrong guess would waste the whole build, may you reply with one or two lines in place of the brief:
+@@ASK <one short question in everyday words, in the person's language> | <answer> | <answer> | <answer>
+Ask what changes the app most: what it keeps, its main job, or who uses it. Give two to four answers of 1 to 5 words, likeliest first, and no "Other": the person can type their own. For "inventory":
+@@ASK What do you keep track of? | Stock I sell | Tools people borrow | Things at home
+@@ASK Who will use it? | Just me | My team
+One question is better than two. Never ask about details, looks, names, or anything with a reasonable default.`;
+
+/** What the planner is told about asking the person a question (`ASK_FIRST`). */
 export interface BriefAsk {
   /** The planner may answer with one or two `@@ASK` questions in place of a brief. Absent: it must decide itself. */
   mayAsk?: boolean;
@@ -345,7 +349,7 @@ export function briefMessages(request: string, notes?: Minded, ask: BriefAsk = {
   const rule = ask.answered
     ? `You asked the person: "${ask.answered}" Their answer is at the end of the request above. You may not ask another question: decide everything else yourself.\n\n`
     : ask.mayAsk
-      ? ask.thin ? "The request says very little. Unless everybody would picture the same app from it, ask your one or two questions in place of the brief.\n\n" : ""
+      ? `${ASK_FIRST}${ask.thin ? "\nThis request says very little. Unless everybody would picture the same app from it, ask your one or two questions in place of the brief." : ""}\n\n`
       : "You may not ask a question: decide yourself.\n\n";
   return [
     { role: "system", content: BRIEF_SYSTEM_PROMPT },

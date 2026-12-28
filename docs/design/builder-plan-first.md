@@ -48,7 +48,7 @@ request says (`howMuchItSays`), before any model is asked:
 | Nothing (`bare`) | "Make me an app" | Builder asks what it is for and who will use it by itself, with no model. |
 
 The planner asks with one or two lines in place of a brief, `@@ASK <question> | <answer> | <answer>` (`clarify` on the
-request). Nothing is written then: the turn ends with `questions` on the result and the ask handed back. The chat shows
+request). How to ask (`ASK_FIRST` in `core/app/prompt.ts`) goes with the request, and only when it may ask. Nothing is written then: the turn ends with `questions` on the result and the ask handed back. The chat shows
 each question with its answers to tap (`ui/FirstQuestions.tsx`). With one question a tap makes the app; with two, the tap
 that answers the last one does. What the person types and sends is the answer to what is still open. The answers go under
 their first words (`answerText`, `withAnswer`), with `answered` set. "Choose for me" sends the first words with only what

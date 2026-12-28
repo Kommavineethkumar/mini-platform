@@ -243,13 +243,18 @@ describe("a question first, when the request says too little", () => {
   const ASK = "@@ASK Is this for one person or a team?";
 
   it("tells the planner that guessing is preferred, and whether it may ask", () => {
-    expect(briefSystemPrompt()).toContain("@@ASK <one short question");
-    expect(briefSystemPrompt()).toContain("Guessing a sensible default is almost always right");
+    const may = briefMessages("A tracker", undefined, { mayAsk: true })[1].content;
+    expect(may).toContain("@@ASK <one short question");
+    expect(may).toContain("Guessing a sensible default is almost always right");
+    expect(may).not.toContain("may not ask");
     expect(briefMessages("A tracker")[1].content).toContain("You may not ask a question");
-    expect(briefMessages("A tracker", undefined, { mayAsk: true })[1].content).not.toContain("may not ask");
+    // How to ask goes along only when it may: not in the meta-prompt every request carries, nor beside "You may not".
+    expect(briefSystemPrompt()).not.toContain("@@ASK");
+    expect(briefMessages("A tracker")[1].content).not.toContain("@@ASK");
     const answered = briefMessages("A tracker\nplants", undefined, { mayAsk: true, answered: "What is tracked?" })[1].content;
     expect(answered).toContain('You asked the person: "What is tracked?"');
     expect(answered).toContain("You may not ask another question");
+    expect(answered).not.toContain("@@ASK");
   });
 
   it("reads a question only from a reply that is one", () => {
@@ -270,7 +275,7 @@ describe("a question first, when the request says too little", () => {
     expect(result.draft.app).toBeUndefined();
     expect(calls).toHaveLength(1);
     // It says hardly more than a subject, so the planner is told to ask unless the words can only mean one app.
-    expect(calls[0].messages[1].content).toContain("The request says very little.");
+    expect(calls[0].messages[1].content).toContain("This request says very little.");
   });
 
   it("builds at once when the request is clear: the planner is told it may not ask, and a question from it is not shown", async () => {
