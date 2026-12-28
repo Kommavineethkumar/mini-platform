@@ -59,4 +59,8 @@ export const TEAMS: readonly ReadyApp[] = [
     text: "For a team that takes turns to be reachable: who is on call now and until when, the shifts to come with every time nobody has, and a handover. Whoever ends a shift writes what the next one should know, the next one takes over with one press, and what is still open goes along until it is done. Each person sees the times on their own clock.",
     has: ["Who to tell now, and who is next", "Take over with one press, with what is still open", "Times nobody has, before they come"],
     next: ["Add a second person for when the first does not answer", "Count how many nights each of us had", "Let two people swap a shift"] },
+  { id: "jobs", name: "Field jobs", group: "Team", find: "field service technician engineer plumber electrician repair repairs maintenance installation crew van route work order dispatch site photos before after parts used customer job sheet warehouse", icon: "tools",
+    text: "For people who work at customers: the jobs of the day by who goes there, with the time, the address and what to know. Whoever arrives says so with one press, and at the end says what was done or what is left to do, with photos and the parts from the van. What is not finished stands ready for the next shift, and finished jobs can be searched.",
+    has: ["Who goes where today, and who is there now", "What is left to do, with photos, for the next shift", "Parts from the van, which Branch stock can take off"],
+    next: ["Let the customer sign on the screen when a job is done", "Plan the yearly checks by themselves", "Show how long each kind of job takes on a chart"] },
 ];
