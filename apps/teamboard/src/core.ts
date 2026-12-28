@@ -710,7 +710,7 @@ export function labelFilterDef(tasks: readonly Pick<Task, "labels">[]): FieldDef
   const seen = new Map<string, string>();
   for (const t of tasks) for (const l of t.labels) if (labelId(l) && !seen.has(labelId(l))) seen.set(labelId(l), l.trim());
   if (!seen.size) return null;
-  return { id: LABEL_FILTER, name: "Label", type: "multiselect", options: [...seen].map(([id, label]) => ({ id, label, color: OPTION_COLORS_PLAIN })).sort((a, b) => a.label.localeCompare(b.label)) };
+  return { id: LABEL_FILTER, name: "Label", type: "multiselect", options: [...seen].map(([id, label]) => ({ id, label, color: OPTION_COLORS[0].id })).sort((a, b) => a.label.localeCompare(b.label)) };
 }
 
 export function applyFieldFilter(tasks: Task[], def: FieldDef | undefined, want: string, people: Person[]): Task[] {
