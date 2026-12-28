@@ -91,7 +91,7 @@ it("lists what is the person's in every workspace, and each row says where it is
 });
 
 it("tells an app that asks for it who is asking, and only in a team's workspace", async () => {
-  const visits = app(VISITS, "Visits", DATES), [list] = visits.manifest.actions;
+  const visits = app(VISITS, "Visits", DATES) as unknown as { manifest: { actions: object[] } }, [list] = visits.manifest.actions;
   const asks = { ...visits, manifest: { ...visits.manifest, actions: [{ ...list, input: { type: "object", properties: { from: {}, to: {}, shared: {}, me: {} } } }] } };
   vi.mocked(api.shellApps).mockImplementation(async () => [asks] as never); apps.value = [asks] as never;
   await show();
