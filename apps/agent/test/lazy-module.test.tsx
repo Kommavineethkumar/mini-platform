@@ -24,3 +24,18 @@ it("stays the same view once its code has come", async () => {
   expect(root.textContent).toBe("c 0");
   root.remove();
 });
+
+it("says so when its code cannot be read, and tries again", async () => {
+  let broken = true;
+  const Late = lazyModule<object>(async () => { if (broken) throw new Error("gone"); return () => <p>Here now</p>; });
+  const root = document.body.appendChild(document.createElement("div"));
+  await act(async () => { render(<><b>The rest</b><Late /></>, root); await new Promise((r) => setTimeout(r, 5)); });
+  expect(root.textContent).toContain("The rest");
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("could not be opened");
+  broken = false;
+  await act(async () => { root.querySelector("button")?.click(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  expect(root.textContent).toBe("The restHere now");
+  await act(() => render(null, root));
+  root.remove();
+});

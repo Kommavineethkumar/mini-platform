@@ -11,7 +11,7 @@ import type { Preview } from "../core";
 import { opensAsText } from "../handoff/sends";
 import type { MoreRow } from "../MoreMenu";
 import { askChanges, askPaths } from "./ask";
-import { DiffPane } from "./DiffPane";
+import { DiffPane } from "../later";
 import { FileHistory } from "./FileHistory";
 import { patchSince } from "./gitHere";
 import { filesWord, listText, markOf, NOT_IN_GIT, whereWords, type ChangedRow } from "./model";

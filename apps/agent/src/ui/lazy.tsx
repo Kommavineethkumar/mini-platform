@@ -1,6 +1,5 @@
+import { laterPart } from "@mini/kit";
 import type { ComponentType } from "preact";
-import { Suspense, lazy } from "preact/compat";
-import { useState } from "preact/hooks";
 
 const isTest = Boolean((import.meta as unknown as { env?: { MODE?: string } }).env?.MODE === "test");
 const testPreloaders: Array<() => Promise<unknown>> = [];
@@ -10,30 +9,15 @@ export function preloadLazyModules(): Promise<unknown> {
 }
 
 /**
- * Lazy-load a secondary view/modal chunk on first render so initial chat boot stays lightweight.
- * Once loaded, subsequent renders bypass Suspense directly.
+ * Lazy-load a secondary view/modal chunk on first render so initial chat boot stays lightweight, as the kit's `laterPart` does:
+ * once loaded it is drawn at once, an open one keeps what was picked or typed in it, and one that cannot be read says so with a
+ * button to try again.
  */
 export function lazyModule<P extends object>(loader: () => Promise<ComponentType<P>>): ComponentType<P> {
-  let resolved: ComponentType<P> | undefined;
-  let promise: Promise<{ default: ComponentType<P> }> | undefined;
-  const load = () => (promise ??= loader().then((Comp) => {
-    resolved = Comp;
-    return { default: Comp };
-  }));
+  const Part = laterPart(loader);
   if (isTest) {
-    testPreloaders.push(load);
-    void load();
+    testPreloaders.push(Part.ready);
+    void Part.ready().catch(() => { /* the test that draws it sees why */ });
   }
-  const Lazy = lazy(load);
-  return function LazyWrapper(props: P) {
-    // Decided once for each time it is shown. Going from one to the other would build the view again, and what the person had
-    // picked or typed in it would be gone.
-    const [ready] = useState(() => resolved && { Comp: resolved });
-    if (ready) return <ready.Comp {...props} />;
-    return (
-      <Suspense fallback={null}>
-        <Lazy {...props} />
-      </Suspense>
-    );
-  };
+  return Part;
 }

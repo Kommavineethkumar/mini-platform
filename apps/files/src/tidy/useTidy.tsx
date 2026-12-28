@@ -8,7 +8,7 @@ import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
 import type { Jobs } from "../pick/useJobs";
 import { lastTidy, runTidy, undoTidy, type TidyDisk } from "./run";
-import { TidySheet } from "./TidySheet";
+import { TidySheet } from "../later";
 import { useWeekly, type WeeklySend } from "./weekly";
 
 export const TIDY_KEY = "labsTidy";

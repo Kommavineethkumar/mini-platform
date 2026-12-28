@@ -31,7 +31,7 @@ describe("finding one", () => {
     expect(all.more).toBe(READY.length + 1 - MAX_FOUND);
     expect(all.starters[0]).toMatchObject({ starterId: "own:s5:5", name: "Pantry", group: "Yours", about: "Stock at home" });
     const stock = await findStarters(kv, { find: " an app for my stock " });
-    expect(stock.starters.map((s) => s.starterId)).toEqual(["own:s5:5", "stock"]);
+    expect(stock.starters.map((s) => s.starterId)).toEqual(["own:s5:5", "stock", "branches"]);
     expect(stock.starters[1]).toEqual({ starterId: "stock", name: "Shop stock", group: "Customers and sales", about: "A stock list for my shop.", has: READY.find((r) => r.id === "stock")?.has });
     expect(stock).not.toHaveProperty("note");
     expect(await findStarters(kv, { find: "zebra" })).toEqual({ starters: [], more: 0 });
@@ -40,7 +40,7 @@ describe("finding one", () => {
     const { kept, kv } = memory();
     kept.set(STARTERS_KEY, "something newer");
     const got = await findStarters(kv, { find: "stock" });
-    expect(got.starters.map((s) => s.starterId)).toEqual(["stock"]);
+    expect(got.starters.map((s) => s.starterId)).toEqual(["stock", "branches"]);
     expect(got.note).toContain("could not be read");
     expect(kept.get(STARTERS_KEY)).toBe("something newer");
   });
@@ -129,13 +129,13 @@ describe("in Builder's worker", () => {
     await keepOwn({ get: async (k) => values[k], set: async (k, v) => { values[k] = structuredClone(v); } }, "Pantry", "Stock at home", 5);
     const host = createTestHost({ kv: values });
     const { starters } = await host.run<StartersFindOutput>(worker, "builder.starters.find.v1", { find: "stock" });
-    expect(starters.map((s) => s.name)).toEqual(["Pantry", "Shop stock"]);
+    expect(starters.map((s) => s.name)).toEqual(["Pantry", "Shop stock", "Branch stock"]);
     expect((await host.run<StarterUseOutput>(worker, "builder.starter.use.v1", { starter: starters[1].starterId })).name).toBe("Shop stock");
     const screen = await host.run<{ items: LauncherItem[] }>(worker, "builder.launcher.make.v1", {});
     expect(checkLauncherScreen(screen)).toBeNull();
     expect(screen.items.slice(0, 2).map((i) => i.title)).toEqual(["Describe your own app", "Pantry"]);
     const found = await host.run<{ items: LauncherItem[] }>(worker, "builder.launcher.apps.v1", { query: "stock" });
-    expect(found.items.map((i) => i.title)).toEqual(["Shop stock", "Pantry", "Shop stock"]);
+    expect(found.items.map((i) => i.title)).toEqual(["Shop stock", "Pantry", "Shop stock", "Branch stock"]);
   });
   it("still shows the ready-made ones in the command bar when the starters cannot be read", async () => {
     const host = createTestHost({ kv: { [STARTERS_KEY]: "something newer" } });

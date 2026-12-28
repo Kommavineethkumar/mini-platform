@@ -8,7 +8,7 @@ import { api, explain } from "../api";
 import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
 import { joinPath } from "../policy";
-import { PageView } from "../previews/PageView";
+import { PageView } from "../later";
 import { elsewhere, findNote, nameTaken, NEW_NOTE, noteText, type NoteEntry } from "./note";
 import "./foldernote.css";
 

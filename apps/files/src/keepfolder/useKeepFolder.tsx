@@ -9,7 +9,8 @@ import type { MoreRow } from "../MoreMenu";
 import { joinPath } from "../policy";
 import type { Change } from "../undoLast";
 import { inOneLine } from "./keep";
-import { KeepSheet, type KeepWays } from "./KeepSheet";
+import { KeepSheet } from "../later";
+import type { KeepWays } from "./KeepSheet";
 
 export const KEEP_KEY = "labsFolderCheckpoint";
 

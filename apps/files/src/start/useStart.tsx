@@ -19,7 +19,7 @@ import { stillThere } from "../openPlaces";
 import { noteDay } from "../overtime/keep";
 import { parentPath } from "../policy";
 import { Count, COUNT_KEY } from "./count";
-import { GoTo } from "./GoTo";
+import { GoTo } from "../later";
 import { BACK, FORWARD, GO_TO } from "./keys";
 import { FIRST_PREFS, joinPins, LAST_KEY, leafOf, MAX_FILE_PINS, NO_TRAIL, PINS_KEY, PREFS_KEY, readLast, readPins, readPrefs, sameStop, stopName, visit, without, type Pin, type Prefs, type Stop, type TopEntry, type Trail } from "./model";
 import type { PageHost } from "./StartPage";
