@@ -30,7 +30,7 @@ MINI: tables items, asks (each may go with one idea) and releases, shared with t
 DONE WHEN:
 1. Write down a request, Export to Excel from Lund Plumbing, and make a new idea of it: Requests says Nothing to sort, and the idea has one who asks for it.
 2. Plan a release for the week after next and put the idea in it, then tick it as finished: it says 1 of 1 finished.
-3. Press It is out: the idea is Out, and To tell has Lund Plumbing. Press Told: nobody is left to tell. Close and open the app: all is still there.`;
+3. Press It is out: the idea is Live, and To tell has Lund Plumbing. Press Told: nobody is left to tell. Close and open the app: all is still there.`;
 
 export default {
   id: "roadmap", name: "Product roadmap", icon: "target", html: together(html), plan,

@@ -146,7 +146,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; fifteen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; sixteen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -165,6 +165,8 @@ nobody: it says whom to tell. What is still open can name an incident of the tea
 The twelfth is **Contract desk** (who asks for a contract, each draft with its document, who said yes to which draft, what the other company
 answered, and after it is signed the last day to cancel and what was promised), for a legal team or the one person who looks after contracts.
 "Suppliers and contracts" (`trade.ts`) stays for whoever only wants a list of what is paid for and when it renews.
+The thirteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
+product team. Bugs and feedback stays the place for what is broken and who mends it, and Launch check for whether everything is ready on the day.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together
@@ -189,6 +191,8 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   top, and one press opens the form with the name and the job. It only reads: Interviews and the Hiring tracker stay as they are.
   Event day does the same with guests (`mini.records("guest")`): how many come stands with the event that is next, how many are here on its day,
   and that number can be written down in the look back.
+  Product roadmap does the same with ideas from Bugs and feedback (`mini.records("report")`): each comes over as a request in one press, and is
+  not offered again.
 - **What is over helps the next one.** A new event in Event day starts with the plan, the list and the suppliers of the last one, each on its new
   date and to be asked again, and shows what went wrong until somebody puts it on the list or leaves it. What is due after the day stands under After.
 - **They look soft, like the icons of apps.** White cards with round corners and a gentle shadow on Mini's own page, one pale shade where the
@@ -223,6 +227,11 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
   take it" are answers of their own, so somebody who may only add can say them, and whoever plans gives the shift. A swap changes both
   shifts or none, and nobody is given two at once, in whatever branch the other one is.
+- **Who asked hears the answer.** In Product roadmap a request and an idea are two records, so ten customers who ask for the same are ten people to
+  tell. "It is out" takes what is finished and moves the rest to the next release. After that, and after a "Not now", everybody who asked stands under
+  To tell with a message to copy; the app sends nothing, and why it is not now is never in that message. What was told is kept with the answer
+  it was, so an idea that comes out after a "Not now" puts its customers back there. An idea can be removed; what the customers said is
+  then to sort again.
 - **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
