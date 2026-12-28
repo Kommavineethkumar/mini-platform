@@ -60,7 +60,7 @@ export interface RecordSearch { stop: () => void; again: () => void }
  * looked in, null in a personal one. `opening`: what the person's own are believed for.
  */
 export function searchRecords(apps: readonly MadeApp[], scope: CollabScope | null, context: Context | undefined, opening: string, on: (f: Found) => void): RecordSearch {
-  interface Slot { app: MadeApp; t: MadeTable; own: ListState; usesTeam: boolean; mine: readonly FoundRecord[]; team: ListState; shared: readonly FoundRecord[]; teamRows?: RecordRow[]; ownRows?: RecordRow[] }
+  interface Slot { app: MadeApp; t: MadeTable; own: ListState; usesTeam: boolean; mine: readonly FoundRecord[]; team: ListState; /** Changed while it was being read. */ late?: boolean; shared: readonly FoundRecord[]; teamRows?: RecordRow[]; ownRows?: RecordRow[] }
   const here = scope?.key ?? "";
   if (roomsOf !== here) { rooms.clear(); roomsOf = here; }
   if (own.of !== opening) own = { of: opening, lists: new Map() };
@@ -82,7 +82,7 @@ export function searchRecords(apps: readonly MadeApp[], scope: CollabScope | nul
     };
     const rows = slots.flatMap((s) => {
       s.teamRows ??= s.shared.map((r) => recordRow(s.t, r, "team", s.app.view, linked(s.app.appId)));
-            // The app's list action names what a link goes to.
+      // The app's list action names what a link goes to.
       s.ownRows ??= s.mine.map((r) => recordRow(s.t, r, s.usesTeam ? "copy" : "own", s.app.view, () => undefined));
       // A copy waits until it is known that the workspace cannot be asked. A record that both have is the one everybody sees.
       const there = new Set(s.shared.map((r) => r.id)), mine = s.usesTeam && s.team !== "away" ? [] : s.ownRows;
@@ -111,6 +111,7 @@ export function searchRecords(apps: readonly MadeApp[], scope: CollabScope | nul
     try {
       const entries = await readRoom(scope, s.app.appId, recordsRoom(s.t.team, s.t.table));
       if (live) setTeam(s, "ready", [...entries.values()].map((e) => ({ id: e.id, value: e.value as Record<string, unknown>, at: e.at })));
+      if (live && s.late) { s.late = false; await readTable(s); }
     } catch (e) { if (live) setTeam(s, roomClosed(e) ? "closed" : "away", []); }
   };
   /** Whether an app shares anything comes first: what is left in its rooms after its people stopped is nobody's to find. */
@@ -164,6 +165,7 @@ export function searchRecords(apps: readonly MadeApp[], scope: CollabScope | nul
     if (room === `${app.appId}/${key}.sharing`) { void readApp(app); return; }
     const s = slots.find((x) => x.app === app && room === `${app.appId}/${recordsRoom(key, x.t.table)}`);
     if (s?.team === "ready") void readTable(s);
+    else if (s?.team === "reading") s.late = true;
   };
   eventTaps.add(heard);
   start(false);
