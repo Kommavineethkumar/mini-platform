@@ -17,7 +17,8 @@ export const KINDS: readonly { kind: ScreenKind; name: string; needs: string }[]
 /** How many days ahead a list may look. */
 export const DAYS: readonly number[] = [7, 14, 30, 90];
 
-const of = (t: ScreenTable | undefined, ...types: readonly FieldRow["type"][]) => (t?.fields ?? []).filter((f) => types.includes(f.type));
+// How often a record comes back is a choice too, but nobody sorts a screen by it.
+const of = (t: ScreenTable | undefined, ...types: readonly FieldRow["type"][]) => (t?.fields ?? []).filter((f) => types.includes(f.type) && !f.fixed);
 export const datesOf = (t?: ScreenTable) => of(t, "date", "datetime");
 /** Fields a list can be narrowed by. */
 export const picksOf = (t?: ScreenTable) => of(t, "choice", "yesno");

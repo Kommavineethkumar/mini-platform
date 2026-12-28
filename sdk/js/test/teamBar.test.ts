@@ -141,6 +141,11 @@ describe("what the line says", () => {
     expect(view({ can: "manage", canSetRoles: true }, "manage", "view")).toMatch(/Only the people chosen for it can change them\. .*\[Who can do what…, /);
     expect(view({}, "manage", "edit", { ben: { can: "none", name: "Ben" } })).toContain("Not everyone in Design can see these records.");
     expect(view({}, "manage", "none")).toContain("Only the people chosen for this app can see these records.");
+    expect(view({}, "none", "none")).toContain("Shared with some people in Design");
+    // Open in a project, it points to keeping them to its people, until that is done.
+    const asks = { shared: false, using: "mine" as const, canShare: true, canSetRoles: true, project: "Hiring" };
+    expect(view(asks, "share", "edit")).toContain("To keep them to Hiring, choose “Who can do what” first.");
+    expect(view(asks, "share", "none")).toContain("Only the people you chose can see them. [");
     expect(view({ canSetRoles: true, offline: true }, "manage", "edit")).not.toContain("Who can do what…");
     // Said before anything is shared, by whoever is about to.
     expect(view({ shared: false, using: "mine", canShare: true, canSetRoles: true }, "share", "add")).toBe("Share this app's records with Design? Everyone in the workspace can see them, add more, and change what they added. Guests and viewers can only look. [Share with Design, Who can do what…, Cancel]");
@@ -194,8 +199,8 @@ describe("what the line says", () => {
   it("offers stopping and deleting only to those who may", () => {
     const on = { shared: true, using: "team" as const };
     expect(says(on)?.buttons).toEqual(["Manage"]);
-    expect(says(on, "manage")?.buttons).toEqual(["Use only my own records", "Cancel"]);
-    expect(says({ ...on, canStop: true }, "manage")?.buttons).toEqual(["Use only my own records", "Stop sharing for everyone", "Cancel"]);
+    expect(says(on, "manage")?.buttons).toEqual(["Use only my own records", "Close"]);
+    expect(says({ ...on, canStop: true }, "manage")?.buttons).toEqual(["Use only my own records", "Stop sharing for everyone", "Close"]);
     expect(says({ ...on, canStop: true }, "stop")?.buttons).toEqual(["Stop sharing", "Stop and keep a copy for me", "Cancel"]);
     expect(says({ ...on, canStop: true, canDelete: true }, "stop")?.buttons).toContain("Stop and delete them");
   });
@@ -818,6 +823,38 @@ describe("opened at a record a teammate sent", () => {
     const { say, open } = await at({});
     expect(say).toHaveBeenCalledWith("That record is not shared any more, so it cannot be opened here.");
     expect(open).not.toHaveBeenCalled();
+  });
+});
+
+describe("opened at a record that this page does not have", () => {
+  const at = async (first: Partial<TeamState>) => {
+    const f = fakeTeam(first), open = vi.fn();
+    Object.assign(f.team, { say: vi.fn(), checked: Promise.resolve() });
+    let ask: (at: { table: string; record: string }) => boolean = () => false;
+    off = mountTeamBar(f.team, document, undefined, { open, onMissing: (cb) => { ask = cb; } }); await tick();
+    const taken = ask({ table: "deals", record: "a" }); await tick();
+    return { ...f, open, taken };
+  };
+  it("offers the shared records to someone who uses their own, and brings it up once they are open", async () => {
+    const { open, taken } = await at({ shared: true, sharedBy: "Asha", undecided: true });
+    expect(taken).toBe(true);
+    expect(bar()?.textContent).toContain("What you opened is not in your own records.Look for it in the ones Asha shares with Design.");
+    await press("Open the shared records");
+    expect(open.mock.calls).toEqual([["deals", "a"]]);
+  });
+  it("waits while the shared records still open", async () => {
+    const { open, taken, to } = await at({ shared: true, using: "team", opening: true });
+    expect([taken, open.mock.calls.length]).toEqual([true, 0]);
+    to({ opening: false }); await tick();
+    expect(open).toHaveBeenCalledOnce();
+  });
+  it("leaves it to the app where it is really gone, or where this person may not see the shared ones", async () => {
+    for (const s of [{}, { shared: true, using: "team" }, { shared: true, barred: true }, { available: false }] as Partial<TeamState>[]) {
+      const { taken } = await at(s);
+      expect(taken, JSON.stringify(s)).toBe(false);
+      expect(bar()?.textContent ?? "").not.toContain("What you opened");
+      off?.();
+    }
   });
 });
 

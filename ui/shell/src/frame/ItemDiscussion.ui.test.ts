@@ -15,7 +15,7 @@ import { pollsSheet } from "../state/pollsStore";
 import { politeText } from "../state/announce";
 import { parseWaiting, resetWaitingForTests, sendWaiting, waitingComments, wireWaitingComments } from "../state/waitingComments";
 import { resetThreadForTests } from "../state/itemThread";
-import { sharedAsked, sharedForgot, sharedInfoOf, sharedInfos, sharedSaid, sharedViews } from "../state/sharedItems";
+import { handTaps, sharedAsked, sharedForgot, sharedInfoOf, sharedInfos, sharedSaid, sharedViews } from "../state/sharedItems";
 import { discussionSheet, openDiscussion, openDiscussionList, resetDiscussionsForTests, wireDiscussions } from "../state/itemDiscussions";
 import { inboxItems, openInboxItem } from "../state/inbox";
 import { mutes } from "../state/inboxMutes";
@@ -562,8 +562,11 @@ describe("resolving and handing over", () => {
     expect(picked()).toBe("Priya");
     expect(document.activeElement).toBe(sheet().querySelector('textarea[aria-label="Note"]'));
     expect(portal.convs).toHaveLength(0);
+    const gave = vi.fn(); handTaps.add(gave);
     await click(button("Hand over", sheet()));
     expect(entry()).toMatchObject({ with: { to: "u_priya", toName: "Priya" } });
+    handTaps.delete(gave);
+    expect(gave.mock.calls.map(([item, to]) => [item.key, to])).toEqual([[view().key, "u_priya"]]);
   });
 
   it("chooses nobody for an id the team does not have under that name", async () => {
@@ -605,8 +608,12 @@ describe("resolving and handing over", () => {
     expect(sheet().textContent).toContain("With Priya, from you");
     expect(box()).not.toBeNull();
     expect(toasts.value).toHaveLength(0);
+    const gave = vi.fn(); handTaps.add(gave);
     await click(button("Take back from Priya", sheet()));
     expect(must(entry()).with).toBeUndefined();
+    handTaps.delete(gave);
+    // The app is told, so that its own record says so too.
+    expect(gave.mock.calls.map(([item, to]) => [item.key, to])).toEqual([[view().key, null]]);
   });
 
   it("Escape puts the form away as Cancel does, and leaves the sheet", async () => {

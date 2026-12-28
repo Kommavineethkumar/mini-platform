@@ -43,12 +43,15 @@ export function taskAnswers<T extends HandedTask>(request: PortalRequest, taskOf
 // ---------------------------------------------------------------- who may
 
 /** This person's roles in one organisation, as the Portal or the host lists them. */
-export interface Me { role: string; isOperator?: boolean; workspaces: readonly { id: string; role: string; projects: readonly { id: string; role: string }[] }[] }
+export interface Me { role: string; isOperator?: boolean; workspaces: readonly { id: string; role: string; projects: readonly { id: string; role: string; sharedFrom?: string }[] }[] }
 
 export function rolesAt(me: Me, workspaceId: string | null, projectId: string | null): { workspace: string; project: string } | undefined {
+  const its = (w: Me["workspaces"][number]) => w.projects.find(p => bareId(p.id) === bareId(projectId ?? ""));
   const ws = workspaceId ? me.workspaces.find(w => bareId(w.id) === bareId(workspaceId)) : undefined;
-  const project = projectId ? ws?.projects.find(p => bareId(p.id) === bareId(projectId)) : undefined;
-  return ws && (!projectId || project) ? { workspace: ws.role || "", project: project?.role || "" } : undefined;
+  // A project another workspace shares is listed in the person's own workspace, while what is written in it names the one that owns it.
+  const holds = projectId && workspaceId && !(ws && its(ws)) ? me.workspaces.find(w => its(w)?.sharedFrom) : ws;
+  const project = projectId && holds ? its(holds) : undefined;
+  return holds && (!projectId || project) ? { workspace: project?.sharedFrom ? "" : holds.role || "", project: project?.role || "" } : undefined;
 }
 
 /** May comment on tasks there. Someone who only reads (a viewer, a guest), or who no longer sees the place, may not. */

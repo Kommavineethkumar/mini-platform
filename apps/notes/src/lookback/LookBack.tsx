@@ -44,7 +44,7 @@ function Bars({ look, today, lit, openDay }: Pick<LookBackProps, "today" | "open
     box.current?.querySelector<HTMLElement>(`[data-bar="${next}"]`)?.focus();
   };
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the arrows only move between the buttons inside
+    // The arrows only move between the buttons inside
     <ul ref={box} class={`look-bars ${look.period.span}`} aria-label="Words written each day" onKeyDown={keys}>
       {look.bars.map((b, i) => {
         const d = dateOf(b.day), name = dayTitle(b.day), said = `${name}: ${b.id ? count(b.words, "word") : "no note"}${b.mood ? `, ${b.mood}` : ""}`;

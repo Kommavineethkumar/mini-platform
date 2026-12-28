@@ -17,7 +17,7 @@ import { collabScopeKey, type CollabScope } from "@mini/types";
 import { isTeamWorkspace, type WorkspaceAt } from "@mini/types/workspace";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
-import { frameOf, frameTitle, layerName, layerRowName, layerWhere, pinTally, shapeName, } from "./review";
+import { frameOf, frameTitle, layerName, layerRowName, layerWhere, pinTally, shapeName } from "./review";
 import { viewShowing, walkOrder, walkStep } from "./shapeWalk";
 import { deletedWords, landedWords, movedWords, orderedOut, orderWords, tidiedWords, travelWords, walkedWords } from "./boardSay";
 import { COMMENT_GLIDE_MS, viewToShow } from "./commentMotion";
@@ -32,7 +32,7 @@ import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, heard, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, MAX_TEXT, center, descendants, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, removeOps, toLocal,
-  textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
+  textOf, topLevel, validShape, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
 import { DEFAULT_SIZE, isInkTool, KIND_NAME, TOOL_ENTRIES, type PlacedKind } from "./kinds";
 import { NIBS, useInkChoices } from "./ink/choices";
@@ -189,7 +189,6 @@ import {
   APP_NAME, APPS_PATH, AS_NOTES, CARD_SUB, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalCard, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, hasWords, readBoardArrival, readSeen, sentRefusal,
   openApp, selectionOutline, SENDER_ICON, sendTo, sourceLine, toBuilder, toCreative, type Back, type CanvasBack, type SenderKey,
 } from "./handoff";
-import { extractFlowBlueprint } from "./flowBlueprint";
 import { ADD_BOARD_LABEL, ADD_WORK_LABEL, BOARD_APP, ONLY_HERE, addWork, boardTitle, onlyHere, planWork } from "./addWork";
 import { isSourceLine } from "./fromLine";
 import { selectionScreen } from "./sketchToApp";

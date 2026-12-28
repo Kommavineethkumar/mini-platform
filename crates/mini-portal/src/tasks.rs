@@ -758,6 +758,17 @@ fn board_json(tx: &mut Tx<'_>, b: &Board, cfg: &BoardConfig) -> MiniResult<Value
     }))
 }
 
+/// [`people`], as far as `user` may know them.
+fn known_people(tx: &mut Tx<'_>, user: &User, sc: &Scope) -> MiniResult<Vec<Value>> {
+    let mut all = people(tx, sc)?;
+    if let Some(project) = sc.project_id.as_deref().map(|id| tx.project_by_id(id)).transpose()?.flatten() {
+        if let Some(named) = crate::service::project_shares::named_people(tx, user, &project)? {
+            all.retain(|p| p["id"].as_str().is_some_and(|id| named.contains(id)));
+        }
+    }
+    Ok(all)
+}
+
 /// Active org members who can work on the board (the people tasks can be assigned to).
 fn people(tx: &mut Tx<'_>, sc: &Scope) -> MiniResult<Vec<Value>> {
     let target = sc.target();
@@ -832,7 +843,7 @@ pub fn get_board(
     Ok(json!({
         "board": board_json(tx, &board, &cfg)?,
         "tasks": tasks,
-        "people": people(tx, &sc)?,
+        "people": known_people(tx, user, &sc)?,
         // `columns` is "may change this board's setup" (columns and fields); `force` is "may move a card past its
         // unfinished blockers"; `levels` says where a template may be applied
         "can": {"write": can_write, "delete": can_write && can_manage, "columns": can_columns,

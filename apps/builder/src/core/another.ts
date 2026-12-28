@@ -60,8 +60,10 @@ export function anotherDraft(from: Draft, fresh: Pick<Draft, "projectId" | "id">
   if (!from.app) return undefined;
   const app = branchApp(from.app, at);
   if (!app) return undefined;
+  // The copy is the person's own: only the app itself is built together with others.
+  const { build: _build, ...own } = from;
   return {
-    ...from,
+    ...own,
     ...(fresh.projectId ? { projectId: fresh.projectId } : {}),
     // Copies are made from the first app, so a copy of a copy is kept with the same family in Your apps.
     ...(from.copyOf ?? from.projectId ? { copyOf: from.copyOf ?? from.projectId } : {}),

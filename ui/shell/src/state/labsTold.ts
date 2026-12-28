@@ -730,7 +730,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
     where: "Settings › General › Shortcuts",
   },
   ideas: {
-    sentence: "In Builder, the ideas offered after each change come from what your app has and lacks, like a list with no search box, and each says why.",
+    sentence: "After each change in Builder, get up to three improvements that fit your app, each with why. One press makes it, and one you turn down stays away.",
     where: "Builder: under the latest change",
   },
   inboxbrief: {

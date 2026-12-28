@@ -27,7 +27,6 @@ vi.mock("@mini/sdk", () => ({
   },
 }));
 import { App } from "../src/App";
-import { TodayView } from "../src/TodayView";
 import { useWork, type Work } from "../src/work/useWork";
 import { BackupView } from "../src/BackupView";
 

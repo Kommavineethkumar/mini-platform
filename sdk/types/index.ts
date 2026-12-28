@@ -1000,7 +1000,7 @@ export interface HostEventMap {
 export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniEvent & { type: K } & HostEventMap[K];
 
 // Contexts tree (GET /api/v1/contexts)
-export interface ProjectNode { id: string; name: string; role: string }
+export interface ProjectNode { id: string; name: string; role: string; /** The workspace that owns it, when this one only takes part in it (added 2026-12-28). */ sharedFrom?: string; /** The workspaces that take part in it (added 2026-12-28). */ sharedWith?: string[] }
 export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[]; /** The folder it has on this computer (D104). Only this host knows it. */ folder?: string }
 export interface OrgNode {
   id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[];
@@ -1237,6 +1237,8 @@ export type BridgeMessage =
   // app → shell: open Mini's own window for who can do what with the records this app shares under its sharing key; shell → app: it is open. An older shell ignores it.
   | { mini: 1; type: "shared.roles"; key: string }
   | { mini: 1; type: "shared.rolesOpen"; key: string }
+  /** The person handed this item to a teammate (`to`: their id), or took it back (null). */
+  | { mini: 1; type: "shared.handed"; key: string; to: string | null }
   | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
   // app → shell: the person is typing in it, or stopped: an app that was updated waits for that.
   | { mini: 1; type: "typing"; on: boolean }

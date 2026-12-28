@@ -59,7 +59,7 @@ function randomExportId(random: () => number = Math.random): string {
 export function compileMoldScriptBody(source: string): string | undefined {
   const src = cleanSource(source);
   if (!src || src.length > EXPORT_LIMITS.source) return undefined;
-  let stmts;
+  let stmts: ReturnType<typeof parse>;
   try {
     stmts = parse(src);
   } catch {

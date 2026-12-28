@@ -1186,7 +1186,7 @@ export const deleteProject = (p: string) => req("DELETE", `/projects/${enc(p)}`)
 
 export function normScopeMember(r: any): ScopeMember {
   const u = r?.user ?? {};
-  return { userId: String(r?.userId ?? u.id ?? r?.id ?? ""), email: String(r?.email ?? u.email ?? ""), name: String(r?.name ?? u.name ?? r?.email ?? ""), role: String(r?.role ?? "member") };
+  return { userId: String(r?.userId ?? u.id ?? r?.id ?? ""), email: String(r?.email ?? u.email ?? ""), name: String(r?.name ?? u.name ?? r?.email ?? ""), role: String(r?.role ?? "member"), ...(typeof r?.fromWorkspace === "string" ? { fromWorkspace: r.fromWorkspace } : {}) };
 }
 export type MemberScopeKind = "workspace" | "project";
 const scopePath = (k: MemberScopeKind, id: string) => (k === "workspace" ? `/workspaces/${enc(id)}/members` : `/projects/${enc(id)}/members`);

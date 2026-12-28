@@ -29,7 +29,7 @@ export function Preview({ rules, lines, theme, label }: { rules: readonly Rule[]
           out.push(<span key={s.from} data-under={s.rule.look === "underline" ? "" : undefined} style={styleOf(painter, s)}>{text.slice(s.from, s.to)}</span>);
           at = s.to;
         }
-        // biome-ignore lint/suspicious/noArrayIndexKey: a line is its place
+        // A line is its place
         return <div key={i}>{out}{text.slice(at) || (out.length ? "" : "\u200b")}</div>;
       })}
     </pre>

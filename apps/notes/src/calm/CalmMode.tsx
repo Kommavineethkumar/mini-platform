@@ -92,7 +92,7 @@ export function CalmMode({ note, look, choose, words, failed, editor, taRef, lea
       follow();
     };
     const soon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); };
-    const fit = () => {
+    const measure = () => {
       root.style.setProperty("--calm-h", `${ta.clientHeight}px`);
       mirror.fit();
       const cs = getComputedStyle(ta);
@@ -100,7 +100,7 @@ export function CalmMode({ note, look, choose, words, failed, editor, taRef, lea
       lit = "";
       draw(true);
     };
-    again.current = (how) => (how ? fit() : draw(true));
+    again.current = (how) => (how ? measure() : draw(true));
 
     // The caret moved by a key, by typing or by a press; a wheel or a finger only looks around.
     const onSelect = () => { if (document.activeElement === ta) soon(); };
@@ -110,7 +110,7 @@ export function CalmMode({ note, look, choose, words, failed, editor, taRef, lea
     // The controls come back with the pointer, not with the page moving under it.
     let last: { x: number; y: number } | null = null;
     const move = (e: PointerEvent) => { if (last && Math.hypot(e.clientX - last.x, e.clientY - last.y) > 6) { delete root.dataset.typing; last = null; } last ??= { x: e.clientX, y: e.clientY }; };
-    const seen = new ResizeObserver(fit);
+    const seen = new ResizeObserver(measure);
     seen.observe(ta, { box: "border-box" });
     document.addEventListener("selectionchange", onSelect);
     ta.addEventListener("select", onSelect);
@@ -119,8 +119,8 @@ export function CalmMode({ note, look, choose, words, failed, editor, taRef, lea
     ta.addEventListener("pointerdown", down);
     window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
     root.addEventListener("pointermove", move);
-    fit();
-    void document.fonts?.ready.then(() => { if (sheet.isConnected) fit(); });
+    measure();
+    void document.fonts?.ready.then(() => { if (sheet.isConnected) measure(); });
     return () => {
       again.current = () => {};
       seen.disconnect(); cancelAnimationFrame(raf); cancelAnimationFrame(glide); window.clearTimeout(fading);

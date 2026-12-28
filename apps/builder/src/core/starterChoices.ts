@@ -58,7 +58,7 @@ export function starterOffers(page: StarterPage): StarterOffers {
     display: style?.display ?? "sans",
     screens: screens.length > 1 ? screens.map((s) => ({ id: s.id, name: s.name })) : [],
     fields: tables.map((t) => ({ many: t.many, fields: t.rows.filter((r) => !r.stays).map((r) => ({ key: `${t.name}.${r.id}`, label: r.label })) })).filter((t) => t.fields.length > 0),
-    words: tables.filter((t) => t.name === main).flatMap((t) => t.rows.filter((r) => r.type === "choice").map((r) => ({ key: `${t.name}.${r.id}`, label: r.label, words: r.options ?? [] }))).slice(0, MAX_WORD_LISTS),
+    words: tables.filter((t) => t.name === main).flatMap((t) => t.rows.filter((r) => r.type === "choice" && !r.fixed).map((r) => ({ key: `${t.name}.${r.id}`, label: r.label, words: r.options ?? [] }))).slice(0, MAX_WORD_LISTS),
     examples: EXAMPLES.test(html),
   };
 }

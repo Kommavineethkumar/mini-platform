@@ -81,7 +81,7 @@ pub fn react(
     )?;
     tx.discussion_meta(comment)
 }
-pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str, apps: bool, news: bool, away: bool, keeping: bool) -> MiniResult<Value> {
+pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str, apps: bool, news: bool, away: bool, keeping: bool, shares: bool) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut visible = Vec::new();
@@ -140,6 +140,9 @@ pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str, apps: bool, news: bool, aw
     }
     if away {
         visible.extend(crate::service::time_away::notices(tx, user, &org.id, mini_contract::now_ms())?);
+    }
+    if shares {
+        visible.extend(crate::service::project_shares::notices(tx, user, &org.id)?);
     }
     if apps {
         visible.extend(crate::service::app_sharing::notices(tx, user, &org.id)?);
@@ -247,8 +250,8 @@ pub fn mark_read(tx: &mut Tx<'_>, user: &User, org: &str, id: &str) -> MiniResul
         crate::service::announcements::seen(tx, user, &org.id, announcement, mini_contract::now_ms())?;
         return Ok(json!({"ok":true}));
     }
-    if crate::service::time_away::is_notice(id) {
-        // A question about covering is answered, not read: it goes with the answer.
+    if crate::service::time_away::is_notice(id) || crate::service::project_shares::is_notice(id) {
+        // A question about covering, or about taking part in a project, is answered, not read: it goes with the answer.
         return Ok(json!({"ok":true}));
     }
     tx.notification_read(&org.id, &user.id, id)?;

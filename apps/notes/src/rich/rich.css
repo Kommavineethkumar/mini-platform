@@ -29,7 +29,7 @@
 .notes .md .rich-body > :last-child { margin-bottom: 0; }
 .notes .md .rich-body > :first-child { margin-top: 0; }
 .rich-body[hidden] { margin: 0; }
-.md .rich-box.details > .rich-body { padding-inline-start: calc(14px + var(--sp-2)); }
+.md .rich-box.details > .rich-body { padding-inline-start: calc(var(--sp-35) + var(--sp-2)); }
 
 /* The way to change it waits until it is pointed at or reached; where nothing can be pointed at, it is there. */
 .rich-tool { flex: none; display: inline-flex; height: 1lh; align-items: center; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
@@ -39,13 +39,13 @@
 .rich-kind.note { --rich: var(--info-ink); }
 .rich-kind .rich-mark { color: var(--rich); }
 
-.rich-math math { font-size: 1.08em; }
+.rich-math math { font-size: 108%; }
 .rich-math-block { margin: 0 0 var(--sp-3); padding: var(--sp-2) 0; overflow-x: auto; overflow-y: hidden; font-size: 1.12em; } /* style-ok: a share of the words it stands in, which carry the text size */
 .rich-math-block:focus-visible, .rich-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 .rich-odd { text-decoration: underline dotted var(--warn); text-underline-offset: 3px; }
 
 .md figure.rich-diagram, .md figure.rich-written { position: relative; margin: 0 0 var(--sp-3); }
-.rich-diagram > .rich-tool { position: absolute; z-index: 1; top: var(--sp-1); inset-inline-end: var(--sp-1); height: auto; border-radius: var(--r-sm); background: var(--ground); }
+.rich-diagram > .rich-tool { position: absolute; z-index: 1; top: var(--sp-1); inset-inline-end: var(--sp-1); height: auto; border-radius: var(--r-sm); background: var(--ground); } /* style-ok: over the diagram it belongs to */
 .rich-scroll { overflow-x: auto; padding: var(--sp-3) 0; }
 .rich-scroll > svg { display: block; margin-inline: auto; }
 .rich-scroll > .md-code { margin: 0; }

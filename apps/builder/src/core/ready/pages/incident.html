@@ -94,7 +94,7 @@
       <form class="panel post" id="post" data-mini-needs="add updates" autocomplete="off">
         <label class="label" for="post-text">What do you know now?</label>
         <textarea class="field" id="post-text" maxlength="1000" placeholder="What changed, what you try next"></textarea>
-        <div class="toolbar"><input class="field" id="post-who" list="people" maxlength="60" aria-label="Your name" placeholder="Your name"><button class="button primary" id="post-go">Tell everybody</button><span class="sub grow" id="post-due"></span></div>
+        <div class="toolbar"><input class="field" id="post-who" list="people" maxlength="60" aria-label="Your name" placeholder="Your name"><button type="submit" class="button primary" id="post-go">Tell everybody</button><span class="sub grow" id="post-due"></span></div>
         <p class="form-error" id="post-error" role="alert" hidden></p>
       </form>
       <section class="panel"><h2>What happened</h2><ol class="line" id="line"></ol></section>
@@ -122,6 +122,7 @@ const TABLES = { incidents: mini.table("incidents"), updates: mini.table("update
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { incidents: [["updates", "incident"], ["todos", "incident"]] };
 const WHO = { incidents: ["lead"], updates: ["who"], todos: ["who"] };
+const HOLDS = { incidents: "lead", todos: "who" };
 // Kept as text, so that Schedule does not show every word that was said.
 const MOMENTS = { updates: { at: "datetime-local" } };
 const QUIET = { incidents: ["state"], updates: ["incident", "state"], todos: ["incident", "done"] };

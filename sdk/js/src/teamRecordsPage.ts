@@ -11,6 +11,7 @@ import { didWords, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, t
 import type { OwnFiles } from "./teamFiles";
 import { offerNames } from "./teamNames";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
+import type { TeamKept } from "./teamKept";
 import type { TeamReports } from "./teamReports";
 import { teamShown, type RecordAt, type TeamShown } from "./teamShown";
 
@@ -92,6 +93,8 @@ export interface PageStore {
   /** `from`: the record as it was before this change; the app's own store then keeps what an open copy changed on it meanwhile. */
   put(table: string, record: PageRecord, from?: PageRecord): void;
   drop(table: string, id: string): void;
+  /** The record after one that comes back (sdk/types/recordRepeat.ts). Settled when it is there, whoever made it. */
+  follow?(table: string, record: PageRecord): Promise<void>;
   flush(): Promise<void>;
   /** The same, for a caller that has to know: it rejects while something is not stored. */
   stored?(): Promise<void>;
@@ -103,11 +106,17 @@ export interface PageStore {
   people?(): { name: string; me: boolean }[];
   /** What is said about one shared record: how much, and a way to Mini's own comments on it. Null where nobody can comment or read any. */
   comments?(table: string, id: string): { count: number; open(): void; /** Opens Mini's "Hand to a teammate" for it. Missing where this person cannot. */ hand?(): void } | null;
+  /** `fn` hears when this person handed a shared record to a teammate, by name, or took it back (null). For the field that says who does it. */
+  handed?(fn: (table: string, id: string, to: string | null) => void): void;
   /** The person has this record's page open, or none any more. Teammates see who has a shared one open; a private one is told to nobody. */
   showing?(on: { table: string; id: string } | null, by: "page" | "sheet"): void;
+  /** The app was opened at a record that this page does not have. True: it may be in the shared ones, and the line above the app offers those. */
+  missing?(on: { table: string; id: string }): boolean;
   /** Many changes at once, settled when all are kept; `saved` hears of each part as it is (records.ts `RecordStore`). */
   saveAll?(moves: PageMove[], saved: (part: PageMove[], sure?: boolean) => void): Promise<void>;
   /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
+  /** The saved views the workspace shares on these records. Null while they are private or still opening. */
+  views?(): TeamKept | null;
   sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them; `manage`: say who can do what. Private records: always. */
   may?(what: "add" | "edit" | "remove" | "manage", table?: string, id?: string): boolean;
@@ -123,7 +132,7 @@ export interface PageMove { table: string; from: PageRecord | null; to: PageReco
 
 const isRow = (r: unknown): r is PageRecord => isRecord(r) && typeof r.id === "string" && r.id !== "";
 /** The id names the row and the time belongs to the change, so neither is part of what two people edit. */
-const valueOf = ({ id: _id, updatedAt: _time, ...value }: PageRecord): RecordValue => value;
+const valueIn = ({ id: _id, updatedAt: _time, ...value }: PageRecord): RecordValue => value;
 
 /** Who added a record goes with it from the moment others can see it. An app that has a field of that name keeps its own. */
 const signed = (value: RecordValue, me: { id: string; name: string }): RecordValue => ("addedBy" in value ? value : { ...value, addedBy: me.name, addedById: me.id });
@@ -134,7 +143,7 @@ export function privateSide(own: PageStore, table: string, me: () => { id: strin
   const saved = () => (saving ??= Promise.resolve().then(() => { saving = null; return own.stored ? own.stored() : own.flush(); }));
   return {
     // What was typed a moment ago is still on its way: counted and shared like the rest. What cannot be saved is said elsewhere.
-    async load() { await saved().catch(() => {}); return (await own.load(table)).filter(isRow).map((r) => ({ id: r.id, value: signed(valueOf(r), me()), at: r.updatedAt })); },
+    async load() { await saved().catch(() => {}); return (await own.load(table)).filter(isRow).map((r) => ({ id: r.id, value: signed(valueIn(r), me()), at: r.updatedAt })); },
     async set(id, value) { own.put(table, { createdAt: Date.now(), ...value, id, updatedAt: Date.now() }); await saved(); },
     async remove(id) { own.drop(table, id); await saved(); },
     // A change to the private records reaches the page from the app's own store, with the record it was (`watch` below).
@@ -153,7 +162,7 @@ const byHand = (): boolean => (typeof navigator === "undefined" ? undefined : na
 const itemKey = (table: string | null) => (table && table.length <= 100 ? `records:${table}` : "records");
 
 /** One store for the page over both: the app's own while records are private, the team's while they are shared. */
-export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[], did: Did = () => {}, talk?: (table: string, id: string) => void, shown?: Pick<TeamShown, "at" | "can" | "hand">, kept: (on: RecordAt, was: RecordValue | undefined, now: RecordValue) => void = () => {}, mineNow: () => void = () => {}): PageStore {
+export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[], did: Did = () => {}, talk?: (table: string, id: string) => void, shown?: Pick<TeamShown, "at" | "can" | "hand" | "onHanded">, kept: (on: RecordAt, was: RecordValue | undefined, now: RecordValue) => void = () => {}, mineNow: () => void = () => {}): PageStore {
   /** What the page was last given of each shared record: what an edit started from. */
   const given = new Map<string, Map<string, RecordValue>>(tables.map((t) => [t, new Map()]));
   const seen = (t: string) => { const m = given.get(t) ?? new Map<string, RecordValue>(); given.set(t, m); return m; };
@@ -163,9 +172,12 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
   /** A record as it is sent: signed when it is new, and without what only this page works out. */
   const outgoing = (t: string, record: PageRecord): RecordValue => {
     if ("mine" in record && typeof record.addedById !== "string") ownMine.add(t);
-    const { mine, ...rest } = valueOf(record);
+    const { mine, ...rest } = valueIn(record);
     const value = mine !== undefined && ownMine.has(t) ? { ...rest, mine } : rest;
-    return seen(t).has(record.id) ? value : signed(value, team.me());
+    const was = seen(t).get(record.id);
+    if (!was) return signed(value, team.me());
+    // The page changes a record it has just added before it hears that it was signed: who added it stays.
+    return "addedById" in was && !("addedById" in value) ? { ...value, addedBy: was.addedBy, addedById: was.addedById } : value;
   };
   let tell: Parameters<PageStore["watch"]>[0] = () => {};
   /** The page already shows the change: say why it did not hold, and have the page read what is there. */
@@ -197,6 +209,16 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       const hand = byHand();
       team.store(t).remove(id).then(() => { if (hand && team.sent(t, id)) did("removed", t); }, (e) => undo(e));
     },
+    async follow(t, record) {
+      if (!shared()) { own.put(t, record); mineNow(); return; }
+      const value = outgoing(t, record);
+      seen(t).set(record.id, value);
+      try { await team.store(t).set(record.id, value); } catch (e) {
+        // Two people finished the same record: the first one's next is everybody's.
+        if (!team.records().some((r) => r.table === t && r.id === record.id)) { undo(e); throw e; }
+        tell();
+      }
+    },
     flush: () => own.flush(),
     teamFile: (note) => (shared() && team.files ? team.files.url(note) : null),
     async saveAll(moves, saved) {
@@ -221,15 +243,25 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       const problem = s.opening ? "The shared records are still opening." : s.readOnly ? "You can look at these records but not change them." : s.offline ? "You are offline. Shared records can be changed here when you are connected." : undefined;
       return { workspace: s.workspace, rows: team.room, me: team.me(), ...(problem ? { problem } : {}) };
     },
+    views: () => (shared() && !team.state().opening ? team.views : null),
     may: (what, t, id) => team.may(what, t, id),
     reports: () => (shared() ? team.reports : null),
-    people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
+    /** Whoever may only look is not among the names others can choose. The page still knows who they are, to say what is theirs. */
+    people() {
+      const me = team.me(), all = team.people().map((p) => ({ name: p.name, me: p.id === me.id }));
+      return all.some((p) => p.me) || !me.id || !me.name || !team.state().readOnly || team.state().using !== "team" ? all : [...all, { name: me.name, me: true }];
+    },
     comments(t, id) {
       const s = team.state();
       if (!talk || s.using !== "team" || !s.talk || !team.records().some((r) => r.table === t && r.id === id)) return null;
       const count = team.comments(t, id).length;
       return s.readOnly && !count ? null : { count, open: () => talk(t, id), ...(shown?.can({ table: t, id }) ? { hand: () => shown.hand({ table: t, id }) } : {}) };
     },
+    ...(shown ? { handed: (fn) => shown.onHanded((on, to) => {
+      // Somebody the app is not told of, as who may only look, goes by no name here.
+      const name = to === null ? null : team.people().find((p) => p.id === to)?.name;
+      if (name !== undefined && shared() && team.may("edit", on.table, on.id)) fn(on.table, on.id, name);
+    }) } : {}),
     ...(shown ? { showing: (on: RecordAt | null, by: "page" | "sheet") => shown.at(by, on) } : {}),
     async changeShared(t, id, record) {
       // A page opened just for this has to know first whether sharing is still on and what this person may do.
@@ -271,12 +303,13 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     bridge.post("shared.did", { words: didWords(what, on, o.words, many), item: { key: itemKey(on), title: titleOfAll(on ? [on] : o.tables, o.words) }, whole: true });
   };
   let talk: ((table: string, id: string) => void) | undefined;
-  const told = teamShown(bridge, team, (table, value) => itemTitle(team.records(), table, value, o.words));
+  const told = teamShown(bridge, team, (table, value) => (value ? itemTitle(team.records(), table, value, o.words) : itemTitle([], table, {}, o.words)));
   // Somebody whose name is on the record is most likely whom it goes to: they are chosen already.
   let handed: Parameters<NonNullable<BarApp["onHand"]>>[0] | undefined;
   const shown: TeamShown = { ...told, hand: (on, to) => { told.hand(on, to ?? personOn(team, o.words, on)); handed?.(on); } };
   let kept: Parameters<NonNullable<BarApp["onKept"]>>[0] | undefined;
   let counts: (() => void) | undefined;
+  let missing: Parameters<NonNullable<BarApp["onMissing"]>>[0] | undefined;
   team.onState(() => shown.look());
   for (const t of o.tables) team.store(t).subscribe(() => shown.look());
   /** Mini's window for who can do what. An older Mini has none and does not answer. */
@@ -288,9 +321,9 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     bridge.post("shared.roles", { key: o.key });
   });
   const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown, (on, was, now) => kept?.(on, was, now), () => counts?.());
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
     onShow: (on) => shown.at("line", on ?? null), can: shown.can, hand: shown.hand, ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
-  return store;
+  return { ...store, missing: (on) => missing?.({ table: on.table, record: on.id }) ?? false };
 }

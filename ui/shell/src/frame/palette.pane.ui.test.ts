@@ -18,7 +18,7 @@ import type { ActionInfo } from "@mini/types";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { usePaletteRecallEnv, must, flush } from "./paletteRecall.fixture";
+import { usePaletteRecallEnv, must } from "./paletteRecall.fixture";
 
 const mockApi = vi.hoisted(() => ({
   actions: async () => [] as unknown[],

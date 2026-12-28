@@ -52,8 +52,11 @@
 .tv-g:not(.tv-narrow) .tv-c-title { position: sticky; left: 0; z-index: var(--z-title); background: var(--ground); box-shadow: calc(-1 * var(--sp-4)) 0 0 var(--ground); } /* style-ok: covers the margin beside the title, no elevation */
 .tv-g:not(.tv-narrow) thead .tv-c-title { z-index: var(--z-corner); }
 .tv-g thead :is(th, td) { z-index: var(--z-head); }
-.tv-g:not(.tv-narrow) tbody tr.sel .tv-c-title, .tv-g:not(.tv-narrow).can-pick tr[data-picked] > .tv-c-title { background: linear-gradient(var(--c-row-sel-c, var(--sel)), var(--c-row-sel-c, var(--sel))), var(--ground); }
-.tv-g:not(.tv-narrow) tbody tr:not(.sel):hover .tv-c-title { background: linear-gradient(var(--c-row-hov-c, var(--hover)), var(--c-row-hov-c, var(--hover))), var(--ground); }
+.tv-g:not(.tv-narrow) tbody tr.sel .tv-c-title, .tv-g:not(.tv-narrow).can-pick tr[data-picked] > .tv-c-title, .tv-g:not(.tv-narrow) tbody tr:not(.sel):hover .tv-c-title { background: var(--ground); }
+/* The row's own tint lies on that ground, under the words: the ground has to stay solid for what goes by under it. */
+.tv-g:not(.tv-narrow) tbody tr:is(.sel, :hover:not(.tv-group)) .tv-c-title::before, .tv-g:not(.tv-narrow).can-pick tr[data-picked] > .tv-c-title::before { content: ""; position: absolute; inset: 0; z-index: -1; /* style-ok: between the ground of its own cell and the words in it */ pointer-events: none; }
+.tv-g:not(.tv-narrow) tbody tr:not(.sel, .tv-group):hover .tv-c-title::before { background: var(--c-row-hov-c, var(--hover)); }
+.tv-g:not(.tv-narrow) tbody tr.sel .tv-c-title::before, .tv-g:not(.tv-narrow).can-pick tr[data-picked] > .tv-c-title::before { background: var(--c-row-sel-c, var(--sel)); }
 
 /* ---- headings */
 .tv-g .tv-sort { max-width: calc(100% + 4px); min-width: 0; }

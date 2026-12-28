@@ -22,6 +22,8 @@ export interface CollabScope {
   /** Stable key: "p:<workspace>" | "w:<account>/<org>/<ws>" | "j:<account>/<org>/<ws>/<prj>". */
   key: string;
   account?: string; orgId?: string; workspaceId: string; projectId?: string;
+  /** The workspace that owns the project, when the person's own only takes part in it. Its people are not this workspace's. */
+  sharedFrom?: string;
   /** Human names for the pill and announcements. */
   label: { workspace: string; project?: string; org?: string };
   role: CollabRole;
@@ -55,6 +57,14 @@ export function effectiveRole(r: { org?: string; workspace?: string; project?: s
   if (org === "guest") return "guest";
   if (org === "developer" || org === "approver") return org;
   return "member";
+}
+
+/**
+ * The roles that count in one of a workspace's places. A project another workspace owns (`sharedFrom`) goes by the role in the project
+ * alone: running this workspace, or only looking at it, says nothing about what somebody may do in the other one's project.
+ */
+export function rolesInPlace(org: string | undefined, workspace: string | undefined, project?: { role?: string | null; sharedFrom?: string }): { org?: string; workspace?: string; project?: string } {
+  return { org, workspace: project?.sharedFrom ? undefined : workspace, project: project?.role ?? undefined };
 }
 
 /** The § 2.1 table. Personal scope is always full access, whatever the role says. */
@@ -102,7 +112,7 @@ export function parseCollabScope(x: unknown): { ok: true; scope: CollabScope } |
   const kind = x.kind as CollabScopeKind;
   if (!COLLAB_SCOPE_KINDS.includes(kind)) return bad('collab.kind must be "personal", "workspace" or "project"');
   if (!str(x.workspaceId)) return bad("collab.workspaceId must be a non-empty string");
-  for (const k of ["account", "orgId", "projectId"] as const) if (x[k] !== undefined && !str(x[k])) return bad(`collab.${k} must be a non-empty string when present`);
+  for (const k of ["account", "orgId", "projectId", "sharedFrom"] as const) if (x[k] !== undefined && !str(x[k])) return bad(`collab.${k} must be a non-empty string when present`);
   if (kind === "project" && !str(x.projectId)) return bad("collab.projectId is required in a project scope");
   if (kind !== "personal" && !str(x.account)) return bad("collab.account is required in a team scope");
   if (!str(x.key)) return bad("collab.key must be a non-empty string");
@@ -128,7 +138,7 @@ export function parseCollabScope(x: unknown): { ok: true; scope: CollabScope } |
     ok: true,
     scope: {
       kind, key: x.key, workspaceId: x.workspaceId,
-      ...(str(x.account) ? { account: x.account } : {}), ...(str(x.orgId) ? { orgId: x.orgId } : {}), ...(str(x.projectId) ? { projectId: x.projectId } : {}),
+      ...(str(x.account) ? { account: x.account } : {}), ...(str(x.orgId) ? { orgId: x.orgId } : {}), ...(str(x.projectId) ? { projectId: x.projectId } : {}), ...(str(x.sharedFrom) ? { sharedFrom: x.sharedFrom } : {}),
       label: { workspace: label.workspace, ...(typeof label.project === "string" ? { project: label.project } : {}), ...(typeof label.org === "string" ? { org: label.org } : {}) },
       role, ...(x.guest === true ? { guest: true } : {}),
       capabilities: { canRead: c.canRead, canWrite: c.canWrite, canArrange: c.canArrange, isPersonal: c.isPersonal },
