@@ -18,7 +18,7 @@
 import type { RepairProblem } from "./prompt";
 import { attrsOf } from "./look";
 import { kindOf, tableKind } from "./recordKinds";
-import { RECORD_PREFIX, type TableField, type TableSpec } from "./records";
+import { RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec } from "./records";
 
 export const SHARED_ATTR = "data-mini-shared";
 /** `mini.shared` as a call or feature check, never `somemini.shared` or `x.mini.shared`. */
@@ -374,11 +374,14 @@ export function sharedDataWorkerSource(tables: readonly TableSpec[], html: strin
     sets,
   };
   const data = JSON.stringify(cfg).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-  return `(${sharedDataHost.toString()})(${data})`;
+  // A field with another name than before is read by the same rules as in the app (records.ts, "A field that changed").
+  const from = tables.filter((t) => sets.some((s) => s.from.kind === "table" && s.from.table === t.name) && t.fields.some((f) => f.moved));
+  const read = from.length ? `,{tables:${JSON.stringify(from).replace(/</g, "\\u003c")},tools:(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)})}` : "";
+  return `(${sharedDataHost.toString()})(${data}${read})`;
 }
 
 /** Serialised into worker.js — must not reference anything outside its own body. */
-function sharedDataHost(cfg: SharedWorkerCfg) {
+function sharedDataHost(cfg: SharedWorkerCfg, moved?: { tables: TableSpec[]; tools: Pick<ReturnType<typeof recordTools>, "read"> }) {
   const coerce = (val: unknown, kind: string): string | number | boolean | null => {
     if (val === null || val === undefined) return null;
     if (kind === "text") {
@@ -525,7 +528,9 @@ function sharedDataHost(cfg: SharedWorkerCfg) {
             : [];
         rawRows = arr.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x));
       }
-      const rows = rawRows.slice(0, cfg.rowsMax).map((rec) => {
+      const table = moved?.tables.find((t) => spec.from.kind === "table" && t.name === spec.from.table);
+      const rows = rawRows.slice(0, cfg.rowsMax).map((saved) => {
+        const rec: Record<string, unknown> = (table && moved?.tools.read(table, saved)) || saved;
         const row: Record<string, string | number | boolean | null> = {};
         for (const f of spec.fields) {
           let value = rec[f.source ?? f.id];

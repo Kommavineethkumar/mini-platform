@@ -335,6 +335,9 @@ a.btn { text-decoration: none; }
 .frame-fault:has(> .ta) > .tx { position: absolute; inset-block-start: calc(50% - var(--hit-sm) / 2); inset-inline-end: var(--sp-2); }
 /* Centred by its margins, not a transform: the kit's rise moves the transform, so the notice slid in from half a pane to the right. */
 .frame-fault { position: absolute; inset-inline: 0; margin-inline: auto; top: var(--sp-3); width: max-content; max-width: calc(100% - var(--sp-6)); }
+/* A newer version of an app that is open: at the foot, clear of the app's own header and of what is being typed at the top. */
+.frame-update { top: auto; inset-block-end: var(--sp-4); max-width: min(520px, calc(100% - var(--sp-6))); }
+.frame-update .tt { flex-basis: 220px; }
 /* Pre-mended (STA-11): the frame's three-part card reads left to right and scrolls in a short pane. */
 .frame-note.frame-note-card { text-align: start; color: var(--ink); overflow: auto; justify-content: safe center; }
 .frame-note.frame-note-card > .mini-error-state { width: 100%; }

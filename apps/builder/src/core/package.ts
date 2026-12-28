@@ -35,6 +35,12 @@ const KIT = `<link rel="preload" as="font" type="font/woff2" href="/shared/v1/fo
  */
 export const APP_CSP = `<meta http-equiv="Content-Security-Policy" content="base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'">`;
 
+/** A listing's own line about the app: at most 140 characters, cut between words. */
+const summaryLine = (text: string): string => {
+  const one = text.replace(/\s+/g, " ").trim();
+  return one.length <= 140 ? one : `${one.slice(0, 139).replace(/\s+\S*$/, "")}…`;
+};
+
 export function installPackage(draft: Draft): Uint8Array {
   if (draft.app) return appPackage(draft, draft.app);
   if (draft.addon) return zipFiles(addonPackageFiles(draft, draft.addon));
@@ -82,8 +88,11 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const worker = appWorkerSource(draft, app, reach.sites);
   const source = builderSourceJson(draft, app, page);
   const boot = `${MB_BOOT}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page, surfaces.tables ? recordsWaySource() : "")}${sourcesBootSource(app.html)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)}${notes.length ? `,(${newsLine.toString()}),${JSON.stringify(news)}` : ""});`;
+  // The same words where Mini offers the update, before anyone takes it (docs/CONTRACT.md "Listing material").
+  const isNew = notes[0]?.version === draft.version ? { summary: summaryLine(String(draftToManifest(draft).description ?? "")), whatsNew: notes.map((n) => n.text).join("\n").slice(0, 600) } : null;
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),
+    ...(isNew ? { "listing/listing.json": JSON.stringify(isNew) } : {}),
     "icon.svg": faceSvg(faceOf(draft)),
     // Each layer of a drawn icon on its own too, which is what lets Mini move them apart (developer/app-icons.md).
     ...iconLayerFiles(draft),
