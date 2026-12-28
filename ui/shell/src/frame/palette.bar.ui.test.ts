@@ -1,4 +1,5 @@
-
+// @vitest-environment happy-dom
+// Consolidated Palette UI suite (bar, answers, copycall, flows, paste call, reel, undo) using paletteRecallHarness.
 import { labBar, labBarAnswers, labCopyCall, labReel, labWipe } from "../state/labs";
 import { lassoSelection } from "../state/lasso";
 import { launcherChanges } from "../state/launcherUndo";
