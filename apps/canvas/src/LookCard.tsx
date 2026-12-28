@@ -53,10 +53,11 @@ export function LookCard(p: {
           {r.people.map((x) => (
             <li key={x.id}>
               <Avatar name={x.name} size={22} />
-              <span class="look-who"><b>{x.id === p.me ? `${x.name} (you)` : x.name}</b>{x.look?.line && <span class="look-line">{x.look.line}</span>}</span>
+              <span class="look-who"><b>{x.id === p.me ? `${x.name} (you)` : x.name}</b></span>
               <span class="look-says" data-says={x.look ? x.look.earlier ? "none" : x.look.says ?? "said" : "none"}>
                 <Icon name={ICON[x.look ? x.look.says ?? "said" : "none"]} size={12} />{looksWords(x.look)}{x.look?.earlier ? ", earlier version" : ""}{x.look?.pending ? ", not sent yet" : ""}
               </span>
+              {x.look?.line && <span class="look-line">{x.look.line}</span>}
             </li>
           ))}
         </ul>
@@ -115,7 +116,7 @@ export function AskForLook(p: {
   return (
     <Dialog title="Ask for a look" sub={`They say whether “${p.name}” looks good or needs changes.`} width={420} onClose={p.onClose} footer={<>
       <Button class="look-ask-foot" onClick={p.onClose}>{busy ? "Close" : "Cancel"}</Button>
-      <Button kind="primary" busy={busy} disabled={busy || !n || !p.online} onClick={() => void go()}>{busy ? "Asking…" : n > 1 ? `Ask ${n} teammates` : "Ask teammate"}</Button>
+      <Button kind="primary" busy={busy} disabled={busy || !n || !p.online} onClick={() => void go()}>{busy ? "Asking…" : n > 1 ? `Ask ${n} teammates` : "Ask"}</Button>
     </>}>
       <fieldset ref={box} class="look-ask">
         <legend>Who should look</legend>
@@ -127,7 +128,7 @@ export function AskForLook(p: {
         {list && !list.length && <p role="status">Nobody else in {p.where} can answer yet. Add a teammate who may edit first.</p>}
         {q && list && list.length > 0 && !shown.length && <p role="status">Nobody here has that name.</p>}
       </fieldset>
-      <p class="look-note" data-tells>{n ? `${n === 1 ? chosen[0]?.person.name : "Each of them"} will be told in their inbox. ` : ""}Everyone on this board can see the answers.</p>
+      <p class="look-note">They are told in their inbox. Everyone on this board can see the answers.</p>
       {!p.online && <p class="look-note" role="status">You are offline. You can ask when you are back.</p>}
       <ErrorNote error={problem} />
     </Dialog>

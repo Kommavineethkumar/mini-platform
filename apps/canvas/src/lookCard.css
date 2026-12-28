@@ -6,10 +6,10 @@
 .look-card .look-by { margin-top: calc(-1 * var(--sp-15)); color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .look-card ul { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 14rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .look-card li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 0 var(--sp-2); }
-.look-card .look-who { display: flex; flex-direction: column; min-width: 0; line-height: 22px; }
-.look-card .look-who b { overflow: hidden; color: var(--ink); font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
-.look-card .look-line { color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
-.look-card .look-says { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 9.5rem; min-height: 22px; color: var(--muted); font-size: var(--fs-meta); }
+.look-card .look-who { min-width: 0; line-height: 22px; }
+.look-card .look-who b { display: block; overflow: hidden; color: var(--ink); font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
+.look-card .look-line { grid-column: 2 / -1; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.look-card .look-says { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 11rem; min-height: 22px; color: var(--muted); font-size: var(--fs-meta); }
 .look-card .look-says > svg { flex: none; }
 .look-card .look-says[data-says="good"] { color: var(--ok-ink); }
 .look-card .look-says[data-says="changes"] { color: var(--warn-ink); }

@@ -102,7 +102,7 @@ it("lists who can be asked, says who will be told, and keeps the choice when it 
   put(people);
   expect(card()?.querySelector("button.primary")?.hasAttribute("disabled")).toBe(true);
   for (const box of card()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? []) await act(async () => { box.click(); });
-  expect(card()?.textContent).toContain("Each of them will be told in their inbox. Everyone on this board can see the answers.");
+  expect(card()?.textContent).toContain("They are told in their inbox. Everyone on this board can see the answers.");
   await press("Ask 2 teammates");
   expect(ask).toHaveBeenCalledWith([{ id: BEN, name: "Ben" }, { id: CHEN, name: "Chen" }]);
   expect([card()?.querySelector('[role="alert"]')?.textContent, onClose.mock.calls.length, buttons().includes("Ask 2 teammates")]).toEqual(["This could not be saved.", 0, true]);
