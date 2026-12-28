@@ -462,6 +462,23 @@ describe.skipIf(!hasOlder)("two versions of one app, made by an older and a newe
     expect(await run(s, "newer", one, VISIT)).toMatchObject({ visit: "2026-12-30T09:00", notes: "Bring the plan" });
   });
 
+  it("a picture that became several: who has the app from before takes none away, and the older Builder neither", async () => {
+    const pic = (n: number) => ({ id: `mb0photo0${n}`, name: `${n}.png`, type: "image/png", size: 16 }), MANY = page({ company: "text!", notes: "long", photo: "files" }), both = [pic(1), pic(2)];
+    const s = storage(), { id } = await run(s, "newer", (l) => l.add({ company: "Acme", photo: pic(1) }));
+    expect(await run(s, "newer", one, MANY)).toMatchObject({ photo: [pic(1)] });
+    await run(s, "newer", (l) => l.update(id, { photo: both }), MANY);
+    expect(await run(s, "newer", one)).toMatchObject({ photo: pic(1) });
+    // A form there saves every field it shows.
+    await run(s, "newer", (l) => l.update(id, { ...one(l), notes: "Seen" }));
+    expect(await run(s, "newer", one, MANY)).toMatchObject({ photo: both, notes: "Seen" });
+    await run(s, "older", (l) => l.update(id, { ...one(l), notes: "Seen twice" }));
+    expect(await run(s, "newer", one, MANY)).toMatchObject({ photo: both, notes: "Seen twice" });
+    // A Builder of this morning knew one picture only: it puts the others beside the field, where they are found again.
+    const key = [...s.kv.keys()].find((k) => k.endsWith(id)) as string, { photo: _, ...rest } = s.kv.get(key) as Record<string, unknown>;
+    s.kv.set(key, { ...rest, photo: null, "~photo": both, "~~photo": "null" });
+    expect(await run(s, "newer", one, MANY)).toMatchObject({ photo: both });
+  });
+
   it("a word that became a record of another app: the older version goes on with its name", async () => {
     const s = storage(), { id } = await run(s, "older", (l) => l.add({ company: "Acme", client: "Birch Ltd" })), birch = { ref: "local.crm/customers/c1", name: "Birch & Co" };
     expect(await run(s, "newer", one)).toMatchObject({ customer: { ref: "", name: "Birch Ltd" } });
