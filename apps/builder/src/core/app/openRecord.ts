@@ -107,7 +107,7 @@ interface TableApi {
   check?(values: Record<string, unknown>, id: string): Record<string, string>;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -136,11 +136,13 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       // Opened again meanwhile: only the last press counts.
       if (mine !== turn) return;
       if (record && handler) {
+        const back = mini().front?.();
         try {
           if ((await handler(record, cfg.names[t.name] ?? t.name)) !== false) return sheet?.close();
         } catch (err) {
           fail(err);
         }
+        back?.();
       }
       // Nobody deleted it: it is in the records a teammate shares, and this person uses their own. Mini's line above the app offers those.
       if (!record && mini().missing?.(t.name, at.record)) return sheet?.close();
@@ -153,6 +155,8 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       onOpen: (fn: unknown) => {
         if (typeof fn === "function") handler = fn as typeof handler;
       },
+      // For Mini's own list of what is this person's (yours.ts): opens one as Mini's search does.
+      showRecord: (table: unknown, record: unknown) => void open({ table: String(table), record: String(record) }),
     };
   });
 }

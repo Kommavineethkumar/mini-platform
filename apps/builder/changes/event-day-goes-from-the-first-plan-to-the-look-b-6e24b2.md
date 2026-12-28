@@ -1,0 +1,1 @@
+minor: Event day goes from the first plan to the look back: what to do before, who is booked and what it costs, what went wrong and well, and the next event starts from it. Guests in Guest list are ticked off at the door by several people at once.

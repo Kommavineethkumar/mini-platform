@@ -42,7 +42,7 @@ import { webReaderSource } from "./webData";
 import { sharedDataBootSource } from "./sharedData";
 import { recordLinksPart, usesRecordLinks } from "./sharedRecordLinks";
 import { sharedRecordsBootSource } from "./sharedRecords";
-import { type AppSurfaces, surfaceBootSource, WIDGET_KEY } from "./surfaces";
+import { type AppSurfaces, SURFACE_LIMITS, surfaceBootSource, WIDGET_KEY } from "./surfaces";
 import { RECORD_PREFIX, SEEDED_KEY, type RecordStore } from "./records";
 import { type CallHow, SAVE_LIMITS, type SaveError, saveNotice, saveQueue } from "./saving";
 import { SOURCES_PREFIX } from "./sources";
@@ -105,13 +105,15 @@ interface BootConfig {
   valueMax: number;
   /** localStorage keys an app writes for Mini as it draws: read again when they change elsewhere, but no reason to draw again. */
   quiet: string[];
+  /** The key of what the widget on Home shows, and how many of its rows and points anybody ever sees (surfaces.ts `widgetDataOf`). */
+  widget: { key: string; items: number; points: number };
   /** Capability id → what the in-frame host answers instead of reaching outside the preview. */
   notes: Record<string, string>;
 }
 
 /** The source the generated page runs before the model's script. `panel`: what draws the way into Mini's Records window, in an installed app (recordsPanel.ts). */
 export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends" | "shows" | "watches" | "web" | "sharedRead">, html = "", panel = ""): string {
-  const config: BootConfig = { prefix: KV_PREFIX, sources: SOURCES_PREFIX, records: RECORD_PREFIX, shelf: SAMPLES_KEY, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
+  const config: BootConfig = { prefix: KV_PREFIX, sources: SOURCES_PREFIX, records: RECORD_PREFIX, shelf: SAMPLES_KEY, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], widget: { key: WIDGET_KEY, items: SURFACE_LIMITS.widgetItems, points: SURFACE_LIMITS.widgetPoints }, notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts),
   // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts), `mini.web` (webData.ts), `mini.shared` (sharedData.ts), `mini.records` (sharedRecords.ts) or `mini.change` (crossChange.ts).
@@ -360,11 +362,24 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
           look();
         }, () => undefined);
       });
+    // An app often gives its widget every record it has, at each change of one. Only what the widget can show is worth keeping.
+    const kept = (k: string, v: string): string => {
+      if (k !== config.widget.key || v.length < 2000) return v;
+      try {
+        const w = JSON.parse(v) as { items?: unknown; points?: unknown } | null;
+        if (!w || typeof w !== "object") return v;
+        if (Array.isArray(w.items)) w.items = w.items.slice(0, config.widget.items);
+        if (Array.isArray(w.points)) w.points = w.points.slice(-config.widget.points);
+        return JSON.stringify(w);
+      } catch {
+        return v;
+      }
+    };
     local = storage(
       values,
       (k, v) => {
         wrote.set(k, ++writes);
-        queue.put(config.prefix + k, v);
+        queue.put(config.prefix + k, kept(k, v));
       },
       (k) => {
         wrote.set(k, ++writes);
