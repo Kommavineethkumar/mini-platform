@@ -79,8 +79,10 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
 
   /** Where the answer to a question is a record of its own, as it is where only the one who was asked may write it. */
   const reply = (t: TableSpec, all: TableSpec[]) => {
-    const to = all.find((o) => /^(?:answer|reply|decision|verdict)$/.test(split(o.one)) && o.fields.some((f) => f.type === "link" && f.table === t.name));
-    return to && { table: to.name, by: to.fields.find((f) => f.type === "link" && f.table === t.name)?.name ?? "" };
+    for (const o of all) {
+      const to = /^(?:answer|reply|decision|verdict)$/.test(split(o.one)) && o.fields.find((f) => f.type === "link" && f.table === t.name);
+      if (to) return { table: o.name, by: to.name };
+    }
   };
 
   type Means = { who: { name: string; as: "does" | "answers" | "asked"; from?: string }[]; due: string; event: boolean; status: string[]; ticks: string[]; days: string[] };
