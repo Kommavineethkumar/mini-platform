@@ -78,7 +78,7 @@ it("a row leaves out the place the reader is in, and its tooltip and its words f
   const tree = must(contexts.value), row = () => must(document.querySelector<HTMLElement>("[data-inbox-row]")), meta = () => must(row().querySelector<HTMLElement>(".inbox-meta"));
   const name = must(tree.accounts[0].orgs[0].workspaces[0]).name;
   inboxItems.value = toItems("acct_1", "org_1", LONG_ORG, [{ ...note(1), workspaceId: "acct_1/ws_1" }]);
-  contexts.value = { ...tree, active: { workspace: "local:me" } };
+  contexts.value = { ...tree, active: { account: "acct_1", org: "org_1", workspace: "acct_1/ws_2" } };
   open();
   expect(meta().textContent).toMatch(new RegExp(` · ${name}$`));
   act(() => { contexts.value = { ...tree, active: { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1" } }; });
