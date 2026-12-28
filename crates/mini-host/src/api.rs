@@ -789,6 +789,9 @@ async fn collab_forward(
             (Some(raw.as_str()), None)
         };
         crate::shareddata::collab_changed(s, &app_id, &acct.id, &org, ws_id, proj_id);
+        if crate::widgetrt::holds_records(&room) {
+            s.widgets.touched(&app_id);
+        }
         let head = r.json()["head"].as_u64().unwrap_or(0);
         crate::collab_cap::on_collab_ops(s, &app_id, &acct.id, &org, &kind, &raw, &room, head);
     }

@@ -1870,6 +1870,26 @@
         "handler": "worker"
       },
       {
+        "id": "com.acme.tasks.live.v1",
+        "title": "What is in Tasks now",
+        "description": "Widget data: what is open, next or new in Tasks, as the person may see it.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "show": {
+              "type": "string",
+              "maxLength": 80,
+              "description": "Which of the widget's choices to show"
+            }
+          }
+        },
+        "output": {
+          "type": "object"
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
         "id": "com.acme.tasks.launcher.records.v1",
         "title": "Find in Tasks",
         "description": "Answers Mini's own launcher and search with the customers, orders of Tasks. To read them, use the list actions.",
@@ -1936,6 +1956,78 @@
         },
         "sideEffect": "local",
         "handler": "worker"
+      }
+    ],
+    "widgets": [
+      {
+        "id": "live",
+        "title": "Customers",
+        "description": "What is in Tasks right now. A press opens it.",
+        "action": "com.acme.tasks.live.v1",
+        "sizes": [
+          "s",
+          "m",
+          "l"
+        ],
+        "defaultSize": "m",
+        "refreshSec": 60,
+        "placements": [
+          "dashboard",
+          "sidebar"
+        ],
+        "detail": {
+          "view": "main"
+        },
+        "options": [
+          {
+            "id": "show",
+            "label": "What it shows",
+            "kind": "choice",
+            "title": true,
+            "choices": [
+              {
+                "value": "now",
+                "label": "What matters now"
+              },
+              {
+                "value": "customers:next",
+                "label": "Upcoming customers"
+              },
+              {
+                "value": "customers:by",
+                "label": "Customers by stage"
+              },
+              {
+                "value": "customers:new",
+                "label": "Newest customers"
+              },
+              {
+                "value": "orders:new",
+                "label": "Newest orders"
+              }
+            ]
+          }
+        ],
+        "preview": {
+          "kind": "list",
+          "title": "Customers",
+          "value": 3,
+          "subtitle": "coming up",
+          "items": [
+            {
+              "title": "Customer 1",
+              "subtitle": "Today"
+            },
+            {
+              "title": "Customer 2",
+              "subtitle": "Tomorrow"
+            },
+            {
+              "title": "Customer 3",
+              "subtitle": "Next week"
+            }
+          ]
+        }
       }
     ],
     "launcher": {
