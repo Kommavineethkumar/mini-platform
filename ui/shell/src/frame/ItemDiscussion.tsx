@@ -33,6 +33,7 @@ import { STOPS_FROM, useRowStops } from "../pages/common/rowStops";
 import { LookOnly } from "./LookOnly";
 import { useMentions, usePeople } from "./MentionList";
 import { StatusHint } from "./StatusHint";
+import { useWhoLooks } from "./useWhoLooks";
 import { TellMe } from "./TellMe";
 import { WaitingComments } from "./WaitingComments";
 import { nobodyIn } from "../state/teamSize";
@@ -421,7 +422,7 @@ function Hand({ t, item, to, onDone, onCancel }: { t: Thread; item: DiscussedIte
   const search = useRef<HTMLInputElement>(null);
   const clientId = useRef({ words: "", id: "" });
   const id = useId();
-  const found = usePeople(item, q);
+  const found = usePeople(item, q), looks = useWhoLooks(item.scope);
   // The name shown is the team's, never the app's: an id nobody here has, or somebody else's name, chooses nobody.
   const known = usePeople(item, to ? to.name : null).people.find((p) => p.address === `user:${to?.id}`);
   useEffect(() => { if (known) { setWho((w) => w ?? known); if (document.activeElement === search.current && !search.current?.value) noteField.current?.focus(); } }, [known?.address]);
@@ -453,7 +454,7 @@ function Hand({ t, item, to, onDone, onCancel }: { t: Thread; item: DiscussedIte
       <input ref={search} class="inp" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
       <SaidWhenSettled text={!found.people.length ? none : q.trim() && found.status === "ready" ? `${found.people.length} found` : ""} />
       <div ref={pick} class="idisc-pick" role="radiogroup" aria-label="People" aria-busy={found.status === "busy"}>
-        {people.slice(0, PEOPLE_SHOWN).map((p) => <Radio key={p.address} name={`${id}-who`} checked={who?.address === p.address} onChange={() => setWho(p)} label={p.name} />)}
+        {people.slice(0, PEOPLE_SHOWN).map((p) => <Radio key={p.address} name={`${id}-who`} checked={who?.address === p.address} onChange={() => setWho(p)} label={p.name} {...(looks.has(p.address.slice(5)) ? { sub: "Can only look here, so cannot say when it is done" } : {})} />)}
         {!people.length && <p class="idisc-quiet">{none}</p>}
         {people.length > PEOPLE_SHOWN && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>

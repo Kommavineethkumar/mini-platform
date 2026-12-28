@@ -17,16 +17,19 @@ type Reveal = { reveal(row: number, col?: number): void; show(col: number): void
 export interface TeamTableProps {
   scope: CollabScope; team: TeamTables; table: Listed;
   onHome: () => void; onCopy: (made: ReturnType<typeof copyOf>) => void; onTakeOff: (t: Listed) => void;
+  /** How many of this person's changes still wait here. The page closes when a teammate takes the table off, and says so then. */
+  onWaiting: (id: string, rows: number) => void;
   say: Pick<Said, "toast" | "undo">;
 }
 
-export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, say }: TeamTableProps) {
+export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, onWaiting, say }: TeamTableProps) {
   useOnShow(table.id, table.name);
   const t = useTeamRows(scope, table, { ...say, did: (words) => told(words) });
   const [finding, setFinding] = useState(false), [asking, setAsking] = useState(false), [removed, setRemoved] = useState(false), [naming, setNaming] = useState(false);
   const [rowMenu, setRowMenu] = useState<{ rows: number[]; row: number; at: { x: number; y: number }; more: GridRowsMore; key: number } | null>(null);
   const [scrolled, setScrolled] = useState<{ top: number; left: number }>();
   const grid = useRef<Reveal | null>(null), find = useRef<HTMLInputElement>(null);
+  useEffect(() => { onWaiting(table.id, t.waiting); }, [table.id, t.waiting]);
   const startFind = () => { setFinding(true); requestAnimationFrame(() => { find.current?.focus(); find.current?.select(); }); };
   const now = useRef({ t, startFind }); now.current = { t, startFind };
   useEffect(() => {
@@ -50,7 +53,7 @@ export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, say }
       <IconButton icon="left" label="All tables" shortcut="Mod+O" onClick={onHome} />
       <span class="team-name"><b title={table.name}>{table.name}</b><span class="team-place"><Icon name="users" size={12} />{team.place}</span></span>
       <span class="grow" />
-      {sheet && <>
+      {sheet && !t.unseen && <>
         <div class="find" data-open={finding || t.words ? "" : undefined}>
           <Icon name="search" size={14} />
           <input ref={find} class="inp" type="text" value={t.words} placeholder="Find" aria-label="Find in this table" autoComplete="off" spellcheck={false}
@@ -69,6 +72,7 @@ export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, say }
     <div class="line"><Line t={t} id={table.id} place={team.place} columns={table.columns.length} by={table.by.id === team.me.id ? "" : table.by.name} /></div>
     <main class="work" aria-label={table.name}>
       {!sheet ? <Waiting unopened={t.unopened} retry={t.retry} />
+        : t.unseen ? <div class="center" role="status"><Icon name="cloudoff" size={22} /><p>This table was never opened on this device, so its rows are not here yet. They come when you are back online.</p><Button onClick={onHome}>All tables</Button></div>
         : words && !rows.length ? <div class="center" role="status"><Icon name="search" size={22} /><p>No row has “{words}”.</p><Button onClick={() => { t.setWords(""); setFinding(false); }}>Show every row</Button></div>
           : <div class="table-side"><div class="table-area">
             <Grid sheet={sheet} rows={rows} sort={t.sort} onSort={t.setSort} name={table.name} words={words || undefined} gridRef={grid} place={scrolled} onPlace={setScrolled} live={t.live}
@@ -77,7 +81,7 @@ export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, say }
     </main>
     {/* Not announced as people move: there to be read when somebody wants to know. */}
     {t.peers.length > 0 && <p class="sr-only">{t.peers.map((p) => `${p.name} is ${p.typing ? "typing in" : "on"} ${table.columns[p.col]?.name || `column ${p.col + 1}`}, row ${t.live.number(p.row)}.`).join(" ")}</p>}
-    {sheet && <span class="sr-only" role="status">{rows.length !== all.length ? `${rows.length.toLocaleString("en-US")} of ${count(all.length, "row")}` : ""}</span>}
+    {sheet && !t.unseen && <span class="sr-only" role="status">{rows.length !== all.length ? `${rows.length.toLocaleString("en-US")} of ${count(all.length, "row")}` : ""}</span>}
     {rowMenu && write && <RowMenu key={rowMenu.key} count={rowMenu.rows.length} at={rowMenu.at} onInsert={(below) => void t.insertRow(rowMenu.row, below).then(go)} onDuplicate={() => void t.duplicateRows(rowMenu.rows).then(go)} {...rowMenu.more} onRemove={() => void t.removeRows(rowMenu.rows)} onClose={() => setRowMenu(null)} />}
     {naming && <Rename team={team} table={table} onClose={() => setNaming(false)} />}
     {removed && t.removed && <DeletedShared past={t.removed} what="rows" place={team.place} there={() => false} describe={(some) => removedWords(some, table.columns)}
@@ -137,6 +141,7 @@ function Line({ t, id, place, columns, by }: { t: TeamRows; id: string; place: s
   if (lost) return <Banner key={lost.key} layout="bleed" tone="warn" title={lost.title} onDismiss={() => t.settle(lost.key)}
     action={<>{lost.again && t.mayWrite && <Button size="sm" onClick={() => { t.settle(lost.key); lost.again?.act(); }}>{lost.again.label}</Button>}<CopyWords words={lost.words} /></>}>You wrote: “{lost.words.length > 160 ? `${lost.words.slice(0, 160)}…` : lost.words}”</Banner>;
   if (t.status === "access-removed") return <Banner layout="bleed" tone="warn" icon="lock" title={`You no longer have access to ${place}.`}>This is the table as you last saw it.</Banner>;
+  if (t.unseen) return null;
   if (t.status === "offline") return <Banner layout="bleed" tone="info" role="status" icon="cloudoff">{t.mayWrite ? "Offline. Your changes wait on this device and go to your team when you are back." : "Offline. This is the table as you last saw it."}</Banner>;
   if (!t.sheet) return null;
   if (!t.mayWrite) return <Banner layout="bleed" tone="info" role="note" icon="eye">You can look at this table but not change it. Save a copy to work on your own. <AskForAccess collab={mini.collab} /></Banner>;

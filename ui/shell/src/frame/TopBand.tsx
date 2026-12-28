@@ -67,7 +67,7 @@ import { packById, themePackPref } from "../state/themePack";
 import { frameSupports } from "./frames/capabilities";
 import { isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
-import { TITLE_NAME_MAX, centredRoom, pillShift, titleTaken } from "./voice/geometry";
+import { TITLE_NAME_MAX, TITLE_OPEN_READS, TITLE_SEP, pillRoom, pillShift, titleTaken } from "./voice/geometry";
 import { SeasonChip } from "./SeasonChip";
 import { TabletRoomsButton } from "./TabletRooms";
 import { TipButton } from "./TipButton";
@@ -354,22 +354,27 @@ export function TopBand() {
         // The title takes all the band has left of the pill (styles.css `.tb-title`), but the pill's own room only leaves it the
         // view's name: otherwise a long title would hold the pill at the width it has now.
         const title = band.querySelector<HTMLElement>(".tb-title");
-        let left = f.left;
+        let left = f.left, reads = 0;
         if (title && b.width > 0 && title.getClientRects().length) {
           const t = title.getBoundingClientRect(), after = f.left - t.right;
           const name = title.querySelector<HTMLElement>(".app, .a");
           const named = name ? Math.min(TITLE_NAME_MAX, Math.ceil(name.getBoundingClientRect().left - t.left + name.scrollWidth) + 1) : 0;
           left = Math.min(f.left, t.left + named + after);
-          const taken = titleTaken({ lead: t.left - b.left, after, pill: pill?.getBoundingClientRect().width ?? 0 });
+          // What is open in the view keeps enough to be told by, before the pill gets more than the middle gives it.
+          const open = title.querySelector<HTMLElement>(".ttl");
+          reads = open ? Math.min(TITLE_OPEN_READS, open.scrollWidth + TITLE_SEP) : 0;
+          const pillW = pill?.getBoundingClientRect().width ?? 0, taken = titleTaken({ lead: t.left - b.left, after, pill: pillW });
+          // Where the pill stands left of the middle, before a view's own buttons, the title ends before it there.
+          const off = Math.max(0, Math.ceil(b.left + b.width / 2 + pillW / 2 + 8 - f.right));
           // Half the band is a percentage, so the title follows a gliding sidebar or a resize without another measure. Under Liquid
           // Glass the title's box is its own capsule, not the band, so there it is written out.
           const cs = getComputedStyle(band), pads = (Number.parseFloat(cs.paddingLeft) || 0) + (Number.parseFloat(cs.paddingRight) || 0);
           const boxed = title.parentElement !== band && getComputedStyle(title.parentElement!).display !== "contents";
-          const most = boxed ? `${Math.floor(b.width / 2 - taken)}px` : `calc(50% - ${Math.ceil(taken - pads / 2)}px)`;
+          const most = boxed ? `${Math.floor(b.width / 2 - taken - off)}px` : `calc(50% - ${Math.ceil(taken + off - pads / 2)}px)`;
           const next = `max(${named}px, ${most})`;
           if (next !== lastTitle) { lastTitle = next; band.style.setProperty("--tb-title-w", next); }
         }
-        const room = centredRoom(b, { left, right: f.right });
+        const room = pillRoom(b, { left, right: f.right }, reads);
         if (room !== lastRoom) {
           lastRoom = room;
           band.style.setProperty("--tb-room-w", `${room}px`);

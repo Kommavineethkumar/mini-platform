@@ -32,9 +32,10 @@ export interface TeamNews {
 /**
  * The rows, and the mark of what was seen. The mark is read when the page comes up and written when it is left (closed, another
  * workspace, the window hidden or locked), so nothing goes while it is being read. `on`: false while titles are held back.
+ * `asked`: the inbox's work that a list above has already.
  * `onCard`: a card above says that this task was given to the person. That is not said here too, nor once the card is gone.
  */
-export function useTeamNews(on: boolean, covered: (t: Thing) => boolean, now: number, page: RefObject<HTMLElement>, onCard: (t: Thing) => boolean = () => false): TeamNews {
+export function useTeamNews(on: boolean, covered: (t: Thing) => boolean, now: number, page: RefObject<HTMLElement>, onCard: (t: Thing) => boolean = () => false, asked?: ReadonlySet<string>): TeamNews {
   const place = on ? teamPlace() : null;
   const [, draw] = useState(0);
   const [all, setAll] = useState(false);
@@ -45,7 +46,7 @@ export function useTeamNews(on: boolean, covered: (t: Thing) => boolean, now: nu
   // What a card said on this look, by row: it stays said when "Got it" takes the card away.
   const carded = useRef<{ place: string | null; rows: Map<string, TeamRow> }>({ place, rows: new Map() });
   if (carded.current.place !== place) carded.current = { place, rows: new Map() };
-  const { rows, said } = saidOnCards(place ? teamNews(mark.current.look, covered, now) : [], (t, stamp) => onCard(t) || carded.current.rows.get(thingRef(t.appId, t.key))?.stamp === stamp);
+  const { rows, said } = saidOnCards(place ? teamNews(mark.current.look, covered, now, asked) : [], (t, stamp) => onCard(t) || carded.current.rows.get(thingRef(t.appId, t.key))?.stamp === stamp);
   for (const r of said) if (r.thing) carded.current.rows.set(thingRef(r.thing.appId, r.thing.key), r);
   const latest = useRef<readonly TeamRow[]>(rows);
   latest.current = rows;

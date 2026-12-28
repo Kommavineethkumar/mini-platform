@@ -9,6 +9,7 @@
 .new-here-people { display: flex; flex-wrap: wrap; gap: var(--sp-25) var(--sp-4); margin: 0; padding: 0; list-style: none; }
 /* With what each is on, names stand in columns: lines of different lengths would leave them anywhere. */
 .new-here-people:has(.new-here-on) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); }
+.new-here-people:has(.new-here-on) > li { align-items: flex-start; }
 .new-here-people > li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-body); }
 .new-here-who { display: flex; flex-direction: column; min-width: 0; line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .new-here-name { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }

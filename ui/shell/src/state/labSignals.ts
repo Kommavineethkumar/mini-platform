@@ -215,7 +215,7 @@ export const labWinPicture = signal(false);
 export const labFledge = signal(false);
 /** Widgets at a glance (labs.widgetglance): one key opens every sidebar and top bar widget as a sheet of cards (state/widgetGlance.ts). Off: the key is left alone. */
 export const labWidgetGlance = signal(false);
-/** Today across your workspaces (labs.acrossDay): the home page shows the rest of today in every workspace on one line of hours (state/acrossDayStore.ts). Off: nothing is read. */
+/** Your work across workspaces (labs.acrossDay): the home page shows the rest of today and what is the person's to do in every workspace (state/acrossDayStore.ts). Off: nothing is read. */
 export const labAcrossDay = signal(false);
 /** Keep things on Home (labs.keptOnHome): the person's own list on the home page, from any app and workspace (state/homeKeptStore.ts). Off: it is hidden, and what is kept stays kept. */
 export const labKeptOnHome = signal(false);

@@ -36,6 +36,7 @@ const portal = vi.hoisted(() => ({
   offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out",
   tasks: [] as Record<string, unknown>[], people: [] as unknown[], noTasks: "" as "" | "refused" | "lost", status: {} as Record<string, unknown>, words: {} as Record<string, unknown>,
   picks: new Map<string, { value: unknown; seq: number; by: string; at: number }>(), picksHead: 0, noPicks: false, noIndex: false,
+  /** The lists of who is in the place, by the end of their path. */ lists: {} as Record<string, { userId: string; name: string; role: string }[]>,
   /** The Portal takes a message, and its answer is lost on the way. */ noAnswer: false,
 }));
 /** What must be there, or the test stops here. */
@@ -54,6 +55,7 @@ vi.mock("../api/client", async (orig) => {
     const people = /people\?limit=20(?:&q=(.*))?$/.exec(path);
     if (people) return { people: Object.entries(NAMES).map(([a, name]) => ({ userId: a.slice(5), name })).filter((p) => p.name.toLowerCase().includes(decodeURIComponent(people[1] ?? "").toLowerCase())) };
     if (path.includes("/notifications")) return {};
+    if (/\/members(\?|$)/.test(path)) return { members: portal.lists[path] ?? [] };
     if (path.startsWith("workspaces/ws/board")) return json({ tasks: [], people: portal.people });
     if (path === "workspaces/ws/tasks" && method === "POST") {
       if (portal.noTasks === "refused") throw new m.HostError(400, { code: "invalid_input", message: "Priya cannot work on this board: Priya is not a member of it." } as never);
@@ -1084,6 +1086,46 @@ describe("a question with answers", () => {
     await show(); await open();
     expect(said()).toEqual([BODY]);
     expect(answers()).toEqual([]);
+  });
+});
+
+describe("somebody who may only look", () => {
+  const members = [{ userId: "u_me", name: "Sara", role: "member" }, { userId: "u_priya", name: "Priya", role: "member" }, { userId: "u_dev", name: "Dev", role: "viewer" }, { userId: "u_out", name: "Omar", role: "member" }];
+  const row = (kind: "check" | "radio", name: string) => must([...sheet().querySelectorAll<HTMLElement>(`.idisc-pick .mini-${kind}`)].find((x) => x.textContent?.startsWith(name)));
+  afterEach(() => { portal.lists = {}; });
+
+  it("cannot be asked for a look, since they could never answer it", async () => {
+    portal.lists = { "workspaces/ws/members": members, "orgs/org/members?role=guest": [{ userId: "u_out", name: "Omar", role: "guest" }] };
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    await fromAsk("Ask for a look…"); await flush(200);
+    for (const who of ["Dev", "Omar"]) {
+      expect(row("check", who).textContent).toBe(`${who}Can only look here, so cannot answer`);
+      expect(row("check", who).querySelector("input")?.disabled).toBe(true);
+    }
+    expect(row("check", "Priya").querySelector("input")?.disabled).toBe(false);
+    expect(row("check", "Priya").textContent).toBe("Priya");
+  });
+
+  it("can be handed something, and it says that they cannot finish it here", async () => {
+    portal.lists = { "workspaces/ws/members": members };
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    await click(button("Hand to a teammate…", sheet())); await flush(200);
+    expect(row("radio", "Dev").textContent).toContain("Can only look here");
+    expect(row("radio", "Dev").querySelector("input")?.disabled).toBe(false);
+  });
+
+  it("is named under a question that asks them, and only then", async () => {
+    portal.lists = { "workspaces/ws/members": members };
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    await fromAsk("Ask with answers…"); await flush(200);
+    const words = must(sheet().querySelector<HTMLTextAreaElement>('textarea[aria-label="Question"]'));
+    await type(words, "@Pri"); await flush(200); await press(words, "Enter"); await flush(200);
+    expect(sheet().textContent).not.toContain("can only look here");
+    await type(words, `${words.value}and @De`); await flush(200); await press(words, "Enter"); await flush(200);
+    expect(sheet().textContent).toContain("Dev can only look here, so they cannot pick an answer.");
   });
 });
 
