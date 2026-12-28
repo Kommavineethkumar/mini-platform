@@ -139,7 +139,6 @@ function drawWhose(el) {
   name.hidden = !mine || teammates().some((p) => p.me);
   if (document.activeElement !== name) name.value = load("me", "");
 }
-/** Mini's own comments on a record and handing it over, once the records are shared. */
 /** Its task on the team's Board, once there is one. The form adds it. */
 function onBoard(table, r) {
   const at = mini.links?.(table, r.id);
