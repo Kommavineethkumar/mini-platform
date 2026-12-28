@@ -466,11 +466,14 @@ export function LibraryPage(props: PageProps) {
   const listed = useMemo(() => (tab !== "apps" ? shown : sort === "suggested" && query.trim() ? bestFirst(shown, sought) : sortCatalog(shown, sort, opens)), [shown, sort, opens, tab, query, sought]);
   // Apps people here share that are not added yet: on top of the Apps tab, where someone told about one looks first.
   const toAdd = (e: RichEntry) => !e.installed || added.has(e.packageId);
-  const sharedHere = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" && purpose === "all" ? listed.filter((e) => isShared(e) && toAdd(e) && !isSharedByMe(e, tree.data)) : []), [listed, tab, query, scope, kind, purpose, tree.data, added]);
+  const sharedToAdd = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" && purpose === "all" ? listed.filter((e) => isShared(e) && toAdd(e)) : []), [listed, tab, query, scope, kind, purpose, added]);
+  const sharedHere = useMemo(() => sharedToAdd.filter((e) => !isSharedByMe(e, tree.data)), [sharedToAdd, tree.data]);
+  // What the person shares themselves and this computer does not have: they made it on another one, and find it here at once.
+  const mineElsewhere = useMemo(() => sharedToAdd.filter((e) => isSharedByMe(e, tree.data)), [sharedToAdd, tree.data]);
   // What came to the catalogue since this device first saw it: read from a full answer only, never from the quick local preview.
   const newHere = useMemo(() => (catalog.data ? noteSeen(catalog.data.entries.map((e) => e.packageId)) : new Set<string>()), [catalog.data]);
   const isNew = (e: RichEntry) => !e.installed && newHere.has(e.packageId);
-  const rest = sharedHere.length ? listed.filter((e) => !sharedHere.includes(e)) : listed;
+  const rest = sharedToAdd.length ? listed.filter((e) => !sharedToAdd.includes(e)) : listed;
   // In the suggested order, what a person does not have yet comes first (the newest of it on top) and what they have follows. Another
   // order, or a search, is one list. "Shared with you" has its own place above.
   const split = tab === "apps" && sort === "suggested" && !query.trim() && rest.some((e) => !toAdd(e)) && rest.some(toAdd);
@@ -658,8 +661,9 @@ export function LibraryPage(props: PageProps) {
     const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} view={view} query={sought} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} isNew={isNew} lit={lit} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
     const part = (id: string, title: string, list: RichEntry[], all?: ComponentChildren) => list.length > 0 && <section class="lib-shared" aria-labelledby={id}>{all ? <div class="lib-shared-head"><h3 id={id}>{title}</h3>{all}</div> : <h3 id={id}>{title}</h3>}{grid(list, title)}</section>;
     const gone = !filtersActive && <RetiredApps tree={tree.data} has={(id) => installedAll.some((x) => x.id === id)} onGet={get} />;
-    if (!sharedHere.length && !split) return <>{grid(listed)}{gone}</>;
+    if (!sharedToAdd.length && !split) return <>{grid(listed)}{gone}</>;
     return <>
+      {part("lib-mine-h", "Yours, from another computer", mineElsewhere)}
       {part("lib-shared-h", "Shared with you", sharedHere, team && <LinkButton size="sm" tone="muted" label="See all the apps your team made" onClick={() => goMade("all")}>See all</LinkButton>)}
       {split ? <>{part("lib-get-h", "Apps you can add", toGet)}{part("lib-have-h", "Apps you have", have)}</>
         : part("lib-rest-h", "Everything else", rest)}

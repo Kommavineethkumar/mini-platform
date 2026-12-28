@@ -79,9 +79,22 @@ it("someone who may add apps for the whole workspace still chooses who it is for
   expect(sheet()).toContain("Who is this for?");
 });
 
-it("what the reader shares themselves is said to be theirs, and is not offered to them as new", async () => {
-  list(mini, entry({ publisher: "Ravi" }));
+it("what the reader shares themselves is said to be theirs, and is not offered to them on the computer that has it", async () => {
+  list(mini, entry({ publisher: "Ravi", installed: true, installedVersion: "1.0.2" }));
   await show({ tab: "apps" });
-  expect(root.querySelector(".lib-shared")).toBeNull();
+  expect(root.querySelector("#lib-mine-h")).toBeNull();
+  expect(root.querySelector("#lib-shared-h")).toBeNull();
   expect(root.textContent).toContain("Shared by you");
+});
+
+it("on another computer, what the reader shares stands on top as theirs, before what others share", async () => {
+  list(mini, entry({ packageId: "com.asha.trips", name: "Trips" }), entry({ publisher: "Ravi" }));
+  await show({ tab: "apps" });
+  const [mine, others] = [...root.querySelectorAll(".lib-shared")];
+  expect(mine?.querySelector("h3")?.textContent).toBe("Yours, from another computer");
+  expect(mine?.textContent).toContain("Team lunch");
+  expect(mine?.textContent).toContain("Shared by you");
+  expect(others?.querySelector("h3")?.textContent).toBe("Shared with you");
+  expect(others?.textContent).not.toContain("Team lunch");
+  expect(root.textContent?.match(/Team lunch/g)).toHaveLength(1);
 });
