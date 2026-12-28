@@ -66,21 +66,26 @@ async function lookUpKey(app: string, version: string, { context }: Place): Prom
   return key;
 }
 
+type Declares = { app: string; version: string; all: Declared[] };
+const declares = (a: { id: string; manifest: { name: string; version: string; actions?: unknown } }): Declares[] => {
+  const all = declaredKinds(a.id, a.manifest.name, a.manifest.actions);
+  return all.length ? [{ app: a.id, version: a.manifest.version, all }] : [];
+};
+/** What one app shares there. Throws where nobody could be asked. */
+async function sharesOf(place: Place, { app, version, all }: Declares): Promise<Shared[]> {
+  const key = all.find((d) => d.key)?.key ?? (await lookUpKey(app, version, place));
+  const said = key ? await readTeamRoom(place.scope, app, `${key}.sharing`) : [], sharing = readSharing(said), roles = readRoles(Object.fromEntries(said.map((e) => [e.id, e])));
+  return key && sharing.on ? all.map((d) => ({ ...d, key, people: sharing.people, who: sharing.who, roles })) : [];
+}
+
 async function look(place: Place): Promise<Shared[]> {
-  const queue = (await appsIn(place.context)).filter((a) => a.enabled && !a.id.startsWith("dev.mini.")).flatMap((a) => {
-    const all = declaredKinds(a.id, a.manifest.name, a.manifest.actions);
-    return all.length ? [{ app: a.id, version: a.manifest.version, all }] : [];
-  });
+  const queue = (await appsIn(place.context)).filter((a) => a.enabled && !a.id.startsWith("dev.mini.")).flatMap(declares);
   const out: Shared[] = [];
   let asked = 0, failed = 0;
   const lane = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
       asked++;
-      try {
-        const { app, version, all } = next, key = all.find((d) => d.key)?.key ?? (await lookUpKey(app, version, place));
-        const said = key ? await readTeamRoom(place.scope, app, `${key}.sharing`) : [], sharing = readSharing(said), roles = readRoles(Object.fromEntries(said.map((e) => [e.id, e])));
-        if (key && sharing.on) out.push(...all.map((d) => ({ ...d, key, people: sharing.people, who: sharing.who, roles })));
-      } catch (e) { if (!roomClosed(e)) failed++; }
+      try { out.push(...(await sharesOf(place, next))); } catch (e) { if (!roomClosed(e)) failed++; }
     }
   };
   await Promise.all(Array.from({ length: LANES }, lane));
@@ -195,6 +200,25 @@ export async function readRecords(ctx: FrameCtx, of: { app: string; table: strin
   if (list.state === "offline" && !list.head) return NO_APP_RECORDS;
   const records = [...list.entries.values()].filter((e) => !isArchived(e.value)).sort((a, b) => a.seq - b.seq).flatMap((e) => { const r = toRecord(shared.kind, settled(e, shared)); return r ? [isLocked(list, e) ? { ...r, locked: true as const } : r] : []; }).slice(-APP_RECORDS.records);
   return { state: list.state === "ready" && !isAway(scope) ? "ready" : "offline", records, mayWrite: mayWriteIn(list), people: [...new Set([...(await namesIn(scope)), ...shared.people])].slice(0, APP_RECORDS.people) };
+}
+
+/** How long the launcher waits to hear whether an app's records are shared, before it goes on as if they were not. */
+const ADD_WAIT_MS = 4_000;
+/** The records an app's "Add" command (`<stem>.add.v1`) would add to, where they are shared with the workspace the person is in, and whether they may add one. Null where they are not, or nobody could be asked. */
+export async function sharedToAdd(appId: string, stem: string): Promise<{ many: string; may: boolean } | null> {
+  const at = contexts.peek()?.active, place = at ? placeAt(at, appId) : null;
+  if (!place) return null;
+  const find = async () => {
+    const app = (await appsIn(place.context)).find((a) => a.id === appId);
+    if (!app) return null;
+    const { id, manifest } = app, actions = (manifest.actions as { id?: unknown }[] | undefined)?.filter((a) => String(a?.id).startsWith(`${stem}.`));
+    const of = declares({ id, manifest: { ...manifest, actions } })[0], shared = of && (await sharesOf(place, of))[0];
+    if (!shared) return null;
+    const list = listOf(place.scope, shared);
+    await read(list);
+    return list.state === "unshared" ? null : { many: shared.kind.many, may: mayWriteIn(list) };
+  };
+  return Promise.race([find().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ADD_WAIT_MS))]);
 }
 
 // ---------------------------------------------------------------- changing one

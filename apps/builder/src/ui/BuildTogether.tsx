@@ -36,8 +36,8 @@ export function buildLine({ standing: s, changes, here, build }: Pick<TeamBuildU
   return { text: here.length ? `You have the newest version. ${names(each(here, (p) => p.by))} ${here.length === 1 ? "is" : "are"} here too.` : "You have the newest version." };
 }
 
-export interface BuildBarProps { ui: TeamBuildUi; /** A change to the app is being made. */ busy: boolean; onPeople: () => void; onEnd: () => void }
-export function BuildBar({ ui, busy, onPeople, onEnd }: BuildBarProps) {
+export interface BuildBarProps { ui: TeamBuildUi; /** A change to the app is being made. */ busy: boolean; /** The chat asks about the same now, with the same buttons. */ asked?: boolean; onPeople: () => void; onEnd: () => void }
+export function BuildBar({ ui, busy, asked = false, onPeople, onEnd }: BuildBarProps) {
   const [doing, setDoing] = useState(false), [problem, setProblem] = useState<string>();
   const { standing: s, build } = ui, line = buildLine(ui), can = Boolean(build?.canWrite()), away = Boolean(build?.offline());
   useEffect(() => { setProblem(undefined); }, [line.text]);
@@ -49,8 +49,8 @@ export function BuildBar({ ui, busy, onPeople, onEnd }: BuildBarProps) {
     <section class="bd-mates" aria-label="Building it together" {...(s?.behind.length ? { "data-new": "" } : {})}>
       <IconButton icon="users" size={16} label="Who builds this app" onClick={onPeople} />
       <p role="status" class={line.see || problem ? "" : "muted"}>{problem ?? ui.unseen ?? line.text}</p>
-      {line.see && <Button size="sm" {...(line.bring ? { kind: "ghost" as const } : {})} disabled={busy || doing} onClick={() => ui.onLook(line.see ?? null)}>See it</Button>}
-      {line.bring && <Button size="sm" kind="primary" disabled={off} title="Puts it into your app. What you changed stays, and Undo goes back." onClick={() => void run(ui.bringIn)}>{line.bring}</Button>}
+      {line.see && !asked && <Button size="sm" {...(line.bring ? { kind: "ghost" as const } : {})} disabled={busy || doing} onClick={() => ui.onLook(line.see ?? null)}>See it</Button>}
+      {line.bring && !asked && <Button size="sm" kind="primary" disabled={off} title="Puts it into your app. What you changed stays, and Undo goes back." onClick={() => void run(ui.bringIn)}>{line.bring}</Button>}
       {s?.changed && !line.bring && can && <Button size="sm" kind="primary" disabled={off} title={`Everyone who builds this app gets it: ${s.note || "your change"}`} onClick={() => void run(async () => { if ((await ui.add()) === "late") throw new Error(LATE); })}>Add mine to the app</Button>}
       {build && !can && !away && <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton>}
     </section>

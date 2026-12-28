@@ -30,6 +30,8 @@ export interface Answer {
   stuck?: boolean | undefined;
   /** The box says what is missing in finished work the reader asked for. */
   missing?: boolean | undefined;
+  /** The box says what should change in what the reader was asked to look at: the answer it picks when it is sent. */
+  changes?: number | undefined;
   text: string;
   /** `taking`: "I have this" is on its way. `looking`: "Looks good" is. `telling`: "On track" is. `giving`: the task is going back. `nodding`: a thumbs up is. `picking`: an answer of their question is. */
   phase: "idle" | "sending" | "taking" | "looking" | "telling" | "giving" | "nodding" | "picking" | "done";
@@ -41,7 +43,7 @@ export interface Answer {
   /** What a task that was given says beside its title. */
   about?: string | undefined;
   /** Said in the row once it is done. */
-  done?: "Replied" | "You have this" | "Said it looks good" | "Said it is on track" | "Said what is in the way" | "Said this is it" | "Said what is missing" | "Given back" | "Thanks sent" | "Got it" | "Asked" | `You picked ${string}` | undefined;
+  done?: "Replied" | "You have this" | "Said it looks good" | "Said it is on track" | "Said what is in the way" | "Said this is it" | "Said what is missing" | "Said what should change" | "Given back" | "Thanks sent" | "Got it" | "Asked" | `You picked ${string}` | undefined;
   /** The question was closed before the reader picked: what came of it, where its answers were. */
   over?: string | undefined;
   /** Giving the task back was tried, and may have gone through. */
@@ -50,7 +52,7 @@ export interface Answer {
   sent?: { body: string; clientId: string; known: readonly string[] } | undefined;
 }
 /** `tried` and `sent` are named, so what was sent before is over: the same words on another day are a new question. */
-const NEW: Answer = { open: false, text: "", stuck: undefined, missing: undefined, phase: "idle", notice: "", tried: undefined, sent: undefined };
+const NEW: Answer = { open: false, text: "", stuck: undefined, missing: undefined, changes: undefined, phase: "idle", notice: "", tried: undefined, sent: undefined };
 /** By the notification's key: an answer belongs to the words it answers, not to the row. */
 export const answers = signal<ReadonlyMap<string, Answer>>(new Map());
 export const answerAt = (key: string): Answer => answers.value.get(key) ?? NEW;
@@ -116,11 +118,11 @@ async function look(it: InboxItem & { note: Note }, me: string): Promise<{ targe
   return { target: held?.look ? lookTarget(held.who, lookedAt(comments, held.who.id, n.createdAt)) : held ? heldTarget(held.who, task) : givenTarget(n, task, comments, me), known: comments.map((c) => c.id), lines: linesOfTask(comments, me), about: typeof task.notes === "string" ? plainWords(task.notes, me, undefined, true) : undefined };
 }
 
-/** Open the box under a row, for a reply, for what is in the way (`stuck`) or for what is missing (`missing`); one at a time. Who reads the answer is looked up while the person types. */
-export function openAnswer(key: string, says?: "stuck" | "missing"): void {
+/** Open the box under a row, for a reply, for what is in the way (`stuck`) for what is missing (`missing`) or for what should change (the place of that answer in the question); one at a time. Who reads the answer is looked up while the person types. */
+export function openAnswer(key: string, says?: "stuck" | "missing" | number): void {
   if (now(key).phase === "done") return;
   for (const [other, a] of answers.peek()) if (a.open && other !== key) closeAnswer(other);
-  set(key, { open: true, stuck: says === "stuck", missing: says === "missing", notice: "", ...(givenAt(key) && !now(key).text ? { text: givenAt(key)?.look ? ASK_LOOK : ASK } : {}) });
+  set(key, { open: true, stuck: says === "stuck", missing: says === "missing", changes: typeof says === "number" ? says : undefined, notice: "", ...(givenAt(key) && !now(key).text ? { text: givenAt(key)?.look ? ASK_LOOK : ASK } : {}) });
   void readTarget(key);
 }
 export async function readTarget(key: string): Promise<void> {
@@ -144,7 +146,7 @@ const unclear = (e: unknown): boolean => !(e instanceof HostError) || e.status =
 /** What is said aloud once an answer went, by what the row says. */
 const SAID = {
   Replied: "Reply sent.", "You have this": "They know you have this.", "Said it looks good": "They know it looks good to you.",
-  "Said it is on track": "They know it is on track.", "Said what is in the way": "They know what is in the way.",
+  "Said it is on track": "They know it is on track.", "Said what is in the way": "They know what is in the way.", "Said what should change": "They know what should change.",
 };
 /** Send one answer. `body` is made from what was just read, so an answer never goes to somebody the row only remembered. */
 async function send(key: string, phase: "sending" | "taking" | "looking" | "telling", done: keyof typeof SAID, bodyOf: (n: Note, t: Target) => string): Promise<boolean> {
@@ -190,7 +192,16 @@ async function send(key: string, phase: "sending" | "taking" | "looking" | "tell
 }
 
 /** Send what is in the box. True when it went. */
-export const sendAnswer = async (key: string): Promise<boolean> => { const { text } = now(key); return !text.trim() ? false : now(key).missing ? saysFit(key, text) : now(key).stuck ? send(key, "sending", "Said what is in the way", (_, t) => howBody(t, text)) : send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)); };
+export const sendAnswer = async (key: string): Promise<boolean> => { const { text } = now(key); return now(key).changes !== undefined ? sayChanges(key) : !text.trim() ? false : now(key).missing ? saysFit(key, text) : now(key).stuck ? send(key, "sending", "Said what is in the way", (_, t) => howBody(t, text)) : send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)); };
+/** "Needs changes" on what the reader was asked to look at, with why when they wrote it. The pick goes first: words without it would be a plain reply. */
+async function sayChanges(key: string): Promise<boolean> {
+  const { text, changes, sent } = now(key);
+  if (changes === undefined || !(await pickAnswer(key, [changes]))) { if (now(key).over) closeAnswer(key); return false; }
+  if (!text.trim()) return true;
+  // Picked by now, and the box is still there with the words if they do not go. Picking it once more is the same pick.
+  set(key, { open: true, text, changes, sent, phase: "idle", done: undefined });
+  return send(key, "sending", "Said what should change", (n, t) => answerBody(n, t, text));
+}
 /** Send these words, whatever is in the box here: a reply written on the paired phone (state/phoneInbox.ts). */
 export const sendWords = (key: string, text: string): Promise<boolean> => (text.trim() ? send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)) : Promise.resolve(false));
 /** "I have this": whoever gave it is told. The task or the item is read first, so nobody takes what has moved on. */

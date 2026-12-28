@@ -2,19 +2,23 @@
 // proxy (`api.portal`, the same path the Dashboard layout uses) and kept live by the host's `portal.event` stream.
 // Presence comes from the host's `portal.collab.presence` events. All the rules live in `inboxLogic.ts`.
 
-import { computed, effect, signal } from "@preact/signals";
+import { computed, effect, signal, untracked } from "@preact/signals";
 import { isKeepingNotification, type AppListingNotification, type Context, type MiniEvent } from "@mini/types";
+import { SHARED_PARAM } from "@mini/types/sharedItem";
 import { keepRequest } from "./keepApp";
 import { api, explain } from "../api/client";
 import { announce } from "./announce";
-import { arrivalSentence, arrivals, applyPresence, hush, leadsTo, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, waiting, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { besidePortal, holdApps, keptWords } from "./inboxAppsLogic";
+import { appChoices, keepMadeRead, wireInboxApps } from "./inboxApps";
+import { madeRows, wireMade } from "./inboxAppsAll";
+import { arrivalSentence, arrivals, applyPresence, contextOf, hush, leadsTo, madeOf, markRead, mergeOrg, onlineIn, packShares, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, waiting, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
 import { bellWaiting, wireBell } from "./inboxBell";
 import { inSight, keepBack, muteInSight } from "./inboxMuteLogic";
 import { mutes, wireMutes } from "./inboxMutes";
 import { backWords, beyond, putAway, snoozeKey } from "./inboxSnoozeLogic";
 import { resnooze, snoozeNow, snoozes, unsnooze, wireSnoozes } from "./inboxSnoozes";
-import { noteWords, openDiscussed } from "./itemDiscussions";
-import { openShared } from "./sharedItems";
+import { discussedIn, noteWords, openDiscussed } from "./itemDiscussions";
+import { openShared, viewsOnShow } from "./sharedItems";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { appById, contexts, eventTaps, openView, failToast, toast, windowAttended } from "./store";
 import { visibleInterval } from "./visibleInterval";
@@ -48,13 +52,18 @@ export const inboxSnoozed = computed(() => awake.value.away);
 export const inboxBack = computed(() => awake.value.back);
 /** This organisation's mutes, and the rows they leave and keep back. What rings, counts or shows outside the Snoozed and Muted groups reads `inboxHeard`. */
 export const inboxMutes = computed(() => { const t = inboxTeam.value; return t ? mutes.value.filter((m) => m.account === t.account && bareId(m.org) === bareId(t.org) && muteInSight(contexts.value, m)) : []; });
+/** This organisation's apps that send nothing, and what each kept back, by `choiceKey` (inboxApps.ts). */
+export const inboxAppsOff = computed(() => { const t = inboxTeam.value; return t ? appChoices.value.filter((c) => c.level === "none" && c.account === t.account && bareId(c.org) === bareId(t.org)) : []; });
 const sorted = computed(() => {
   const { here, back } = awake.value, due = back.size ? here.filter((i) => back.has(workKey(i))) : [];
-  const { heard, held } = keepBack(due.length ? here.filter((i) => !back.has(workKey(i))) : here, inboxMutes.value, (account) => noteWords.me?.(account));
-  return { heard: [...due, ...heard], held };
+  const apps = holdApps(due.length ? here.filter((i) => !back.has(workKey(i))) : here, inboxAppsOff.value, noteWords);
+  const { heard, held } = keepBack(apps.heard, inboxMutes.value, (account) => noteWords.me?.(account));
+  return { heard: [...due, ...heard], held, apps: apps.held };
 });
 export const inboxHeard = computed(() => sorted.value.heard);
 export const inboxHeld = computed(() => sorted.value.held);
+export const inboxHeldApps = computed(() => sorted.value.apps);
+export const heldAppWords = (key: string): string => keptWords(inboxHeldApps.value.get(key) ?? [], (account) => noteWords.me?.(account));
 /** Of `items`, what the bell counts and Mini brings up: all of it, or only what waits on the person and what they snoozed until now (state/inboxBell.ts). */
 export function counted(items: readonly InboxItem[]): readonly InboxItem[] {
   if (!bellWaiting.value) return items;
@@ -69,6 +78,28 @@ let teamKey = "";
 const locallyRead = new Set<string>();
 let reading = 0;
 
+/** The rows made here for the apps the person wants everything of, beside what the Portal said (inboxAppsAll.ts). */
+const madeBeside = (portal: readonly InboxItem[]): InboxItem[] => besidePortal(madeRows.peek(), portal, (it) => discussedIn(it)?.entry.conversation);
+/**
+ * What is new is read out politely, when it counts and the inbox is not open. With no window in front it waits for the one catch-up
+ * (inboxCatchUp.ts), and during a focus block (labs.focusdim) it shows as the band chip's soft dot.
+ */
+function readOut(fresh: readonly InboxItem[]): void {
+  const heard = new Set(inboxHeard.peek().map((i) => i.key)), aloud = counted(fresh.filter((i) => heard.has(i.key)));
+  if (aloud.length && windowAttended() && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), aloud, Date.now(), noteWords), { key: "inbox", coalesceMs: 6000 });
+}
+/** Later than this it was there before anybody looked, and is not said as news. */
+const JUST_NOW_MS = 120_000;
+/** The rows made here changed: a teammate wrote something, one was read, or the person chose again. */
+function placeMade(): void {
+  const team = inboxTeam.peek(), was = inboxItems.peek(), portal = was.filter((i) => !madeOf(i.note)), made = madeBeside(portal);
+  if (!team || (!made.length && portal.length === was.length)) return;
+  const fresh = arrivals(known, made).filter((i) => !locallyRead.has(i.key) && i.note.createdAt > Date.now() - JUST_NOW_MS);
+  inboxItems.value = mergeOrg([], team.account, team.org, [...portal, ...made], locallyRead);
+  if (known) known = new Set(inboxItems.peek().map((i) => i.key));
+  readOut(fresh);
+}
+
 /** Read the organisation's notifications. Rows that arrived since the last read are announced politely, at most every 6 s. */
 export async function refreshInbox(): Promise<void> {
   const team = inboxTeam.value;
@@ -78,17 +109,14 @@ export async function refreshInbox(): Promise<void> {
   try {
     const r = await api.portal<{ notifications?: InboxNote[] }>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/notifications?apps=1&news=1&away=1&keeping=1&shares=1`);
     if (seq !== reading || inboxTeam.peek()?.org !== team.org) return;
-    const incoming = hush(toItems(team.account, team.org, team.orgName, Array.isArray(r.notifications) ? r.notifications : []), noteWords.me?.(team.account));
-    const merged = mergeOrg(inboxItems.peek(), team.account, team.org, incoming, locallyRead);
-    const fresh = arrivals(known, incoming.filter((i) => !locallyRead.has(i.key)));
+    const told = hush(toItems(team.account, team.org, team.orgName, Array.isArray(r.notifications) ? r.notifications : []), noteWords.me?.(team.account)), incoming = [...told, ...madeBeside(told)];
+    const merged = packShares(mergeOrg(inboxItems.peek(), team.account, team.org, incoming, locallyRead)), came = new Set(incoming.map((i) => i.key));
+    const fresh = arrivals(known, merged.filter((i) => came.has(i.key) && !locallyRead.has(i.key)));
     known = new Set(merged.map((i) => i.key));
     merged.push(...beyond(incoming, snoozes.peek(), team.account, team.org).filter((i) => inSight(contexts.peek(), i)));
     inboxItems.value = merged;
     inboxError.value = null;
-    const heard = new Set(inboxHeard.peek().map((i) => i.key)), aloud = counted(fresh.filter((i) => heard.has(i.key)));
-    // With no window in front it waits for the one catch-up (inboxCatchUp.ts).
-    // During a focus block (labs.focusdim) new rows are not read out: mentions and reviews show as the band chip's soft dot.
-    if (aloud.length && windowAttended() && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), aloud, Date.now(), noteWords), { key: "inbox", coalesceMs: 6000 });
+    readOut(fresh);
   } catch (e) {
     if (seq === reading) inboxError.value = explain(e);
   } finally {
@@ -140,8 +168,10 @@ export function holdRead(key: string, upTo = Number.POSITIVE_INFINITY, which: (n
     },
     async send(last = false) {
       if (!end() || !unread.length) return;
-      const results = await Promise.allSettled(unread.map((u) => api.portal(u.account, "POST", `orgs/${encodeURIComponent(u.org)}/notifications/${encodeURIComponent(u.note.id)}/read`, {}, last ? { keepalive: true } : undefined)));
-      const refused = unread.filter((_, i) => results[i].status === "rejected");
+      const told = unread.filter((u) => !madeOf(u.note));
+      void keepMadeRead(unread.filter((u) => madeOf(u.note)));
+      const results = await Promise.allSettled(told.map((u) => api.portal(u.account, "POST", `orgs/${encodeURIComponent(u.org)}/notifications/${encodeURIComponent(u.note.id)}/read`, {}, last ? { keepalive: true } : undefined)));
+      const refused = told.filter((_, i) => results[i].status === "rejected");
       if (!refused.length) return;
       putBack(refused);
       failToast(results.find((r): r is PromiseRejectedResult => r.status === "rejected")?.reason, { lead: "Could not mark it read. " });
@@ -177,10 +207,31 @@ export function openItem(it: InboxItem, { conversation = false, from, seen }: { 
     read();
     return;
   }
+  // Several shared apps in one row: the page with all that the team made, in the place they were shared with.
+  if (it.pack && it.note.kind === "app_shared") {
+    const rows = sameWork(inboxItems.peek(), key), unread = rows.filter((i) => i.note.readAt === null).length;
+    if (unread !== 1 && rows.length > 1) {
+      const { context } = targetOf(it), there = context ? resolveContext(contexts.peek(), context) : null, moves = there !== null && !sameContext(there, contexts.peek()?.active);
+      if (openView({ appId: "core", viewId: "library", params: { made: "all" }, ...(context ? { context } : {}) }) === null && !moves) return;
+      inboxOpen.value = false;
+      read();
+      return;
+    }
+  }
   // Already added since: open it.
   if (it.note.kind === "app_shared") {
     const own = appById.peek().get(it.note.packageId);
     if (own?.enabled) { inboxOpen.value = false; read(); openView({ appId: own.id }); return; }
+  }
+  // What a teammate did in an app: the record it was done to, or the app for several at once.
+  const made = madeOf(it.note);
+  if (made) {
+    const there = resolveContext(contexts.peek(), contextOf(it)), switching = there !== null && !sameContext(there, contexts.peek()?.active);
+    // Asked for by its id, not looked up first: the app may be in the workspace that is opened and not in this one.
+    if (!there || (openView({ appId: made.app, ...(made.key ? { params: { [SHARED_PARAM]: made.key } } : {}), context: there }) === null && !switching)) return;
+    inboxOpen.value = false;
+    read((n) => !!madeOf(n));
+    return;
   }
   const t = targetOf(it);
   // A mention in an item's discussion: the item, with the discussion beside it. One that leads to no item is read in Portal.
@@ -236,6 +287,7 @@ export function wireInbox(): void {
   wireMutes();
   wireSnoozes();
   wireBell();
+  wireInboxApps();
   const soon = (): void => {
     const at = Date.now();
     if (readTimer === undefined || readBy - at > READ_BY_MS) readBy = at + READ_BY_MS; // the second: the clock was set back
@@ -270,6 +322,15 @@ export function wireInbox(): void {
     inboxError.value = null;
     if (!team) inboxOpen.value = false;
     if (team) void refreshInbox();
+  });
+  wireMade(() => inboxTeam.value);
+  effect(() => { void madeRows.value; untracked(placeMade); });
+  // A record that is open in front of the person tells its own news.
+  effect(() => {
+    const open = viewsOnShow.value;
+    if (!open.length || !inboxItems.value.some((i) => madeOf(i.note)) || !windowAttended()) return;
+    const seen = inboxItems.peek().filter((i) => { const m = i.note.readAt === null ? madeOf(i.note) : undefined; return !!m?.key && open.some((v) => v.appId === m.app && v.key === m.key && v.scope.account === i.account && bareId(v.scope.workspaceId ?? "") === bareId(i.note.workspaceId ?? "")); });
+    if (seen.length) untracked(() => { for (const i of seen) void markInboxRead(i.key, undefined, (n) => !!madeOf(n)); });
   });
   // A row whose time has come is said once, in the window that is in front. One that came back because something new arrived is that news.
   let away = new Set<string>();

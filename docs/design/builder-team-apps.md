@@ -263,7 +263,9 @@ same time. Each has the whole app in their own Builder, and there is one app tha
    What was made is never thrown away: it stays a version in the app of whoever made it, and the others read that a choice was made.
 6. The button with the people on it lists who is here, what is not in the app yet and what was added by whom. There a person leaves, or
    the maker stops it for everyone. Everyone keeps their app as it is.
-7. Offline, people go on with their own app. What they made is shown to the others, and can be added, once they are back.
+7. Someone who asks Builder for a change before they brought in what is new hears of it first, and so does someone who asks for what a teammate
+   made already ([In a copy of one's own](builder-says-first.md)).
+8. Offline, people go on with their own app. What they made is shown to the others, and can be added, once they are back.
 
 ## What goes where
 

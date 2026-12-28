@@ -196,6 +196,18 @@ describe("the first page of a shared app", () => {
     await wait(() => expect(h.shown()).toBe("all"));
   });
 
+  it("stays when somebody presses Manage in the team's line, which draws that line again", async () => {
+    const { open } = await team();
+    const ben = await open(), h = at(ben);
+    await wait(() => expect(h.shown()).toBe("mine"));
+    // A real press lets the line be drawn again before the click has come all the way up.
+    ben.el("[data-mini-team-bar]").addEventListener("click", (e) => (e.target as Element).remove(), { once: true });
+    ben.press("Manage");
+    await wait(() => expect(ben.bar()).toContain("can see these records"));
+    await new Promise((r) => setTimeout(r, 120));
+    expect(h.shown()).toBe("mine");
+  });
+
   it("comes back when the app draws its whole page again, and leaves an app alone that has no place for it", async () => {
     const { open } = await team();
     const ben = await open(), h = at(ben);
@@ -275,6 +287,15 @@ describe("whose a record is", () => {
       answers: [{ ask: "asks2", who: "Priya Nair", yes: true }],
     };
     expect(mineIn(tablesOf(composePage(legal).html), all)).toEqual(["answer Van hire", "soon Website 2027-01-14"]);
+  });
+  it("lists a job to go to, not what somebody wrote down about it", async () => {
+    const { default: jobs } = await import("../src/core/ready/pages/jobs");
+    const at = { who: "Priya Nair", on: "2027-01-09T09:00" };
+    expect(mineIn(tablesOf(composePage(jobs).html), {
+      jobs: [{ what: "Cold radiator", who: "Priya Nair", day: "2027-01-12" }, { what: "Mend the tap", who: "Priya Nair", day: "2027-01-08", done: true }],
+      logs: [{ line: "Arrived", job: "jobs0", what: "Started", ...at }, { line: "Left", job: "jobs0", what: "Stopped", left: "Change the valve", ...at }],
+      parts: [{ line: "1 valve", job: "jobs0", amount: 1, ...at }],
+    })).toEqual(["soon Cold radiator 2027-01-12"]);
   });
   it("knows a shift by the person it is linked to, a loan by who has it, and a helper's day by what they help with", () => {
     expect(more({

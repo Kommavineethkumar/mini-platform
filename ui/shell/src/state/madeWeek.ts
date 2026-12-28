@@ -5,6 +5,7 @@
 // chose, and nothing else of them: no name, no number. Every reader's own Mini finds the app behind a mark among
 // those that person may open, and works out the week from the records the Portal gives them. A mark it can't place is left alone.
 import { isArchived } from "@mini/types/archivedRecords";
+import { dueFieldsOf } from "@mini/sdk/recordDue";
 import { sha256Hex } from "@mini/sdk/sha256";
 import type { AppField, AppRecordKind } from "@mini/types/appRecords";
 import { appWords } from "@mini/types/appRecords";
@@ -25,7 +26,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const split = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
 /** Nothing is left to do, though nobody finished it. */
 const DROPPED = /^(?:cancell?ed|called off|archived|lost|rejected|declined|skipped|dropped|not needed|no longer needed|won ?t (?:do|fix)|duplicate)$/;
-const DUE = /\b(?:due|deadline|follow ?up|by|target|next)\b/, BEHIND = /\b(?:last|previous|by whom|added|created|made|taken|assigned|reported|requested|approved|done|finished|completed|returned|paid|sent)\b/;
+const DUE = /\b(?:due|deadline|follow ?up|by|target|next)\b/;
 const isDate = (f: AppField): boolean => f.type === "date" || f.type === "datetime";
 
 type End = "done" | "dropped" | null;
@@ -37,9 +38,12 @@ export function endOf(kind: AppRecordKind): ((fields: Readonly<Record<string, un
   const day = kind.fields.find((f) => isDate(f) && saysDone(split(f.name).replace(/ (?:date|day|on|at)$/, "")));
   return day ? (v) => (typeof v[day.name] === "string" && v[day.name] !== "" ? "done" : null) : null;
 }
-/** The date that says when something has to be done; none where the names do not say so. */
+/**
+ * The date that says when something has to be done, among those Mini reminds people of (recordDue.ts): so nothing is told here as late
+ * that nobody was reminded of. A date on which something only ends or runs out makes no work late. None where the names do not say so.
+ */
 export const dueFieldOf = (kind: AppRecordKind): string | null => {
-  const dates = kind.fields.filter((f) => isDate(f) && DUE.test(split(f.name)) && !(BEHIND.test(split(f.name)) && !/\bdue\b/.test(split(f.name))));
+  const dates = dueFieldsOf(kind).filter((f) => f.sure && DUE.test(split(f.name)));
   return (dates.find((f) => /\b(?:due|deadline)\b/.test(split(f.name))) ?? dates[0])?.name ?? null;
 };
 

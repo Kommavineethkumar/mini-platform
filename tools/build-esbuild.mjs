@@ -248,6 +248,36 @@ export async function buildSdkJsWithEsbuild(pkgDir) {
   ]);
 }
 
+/** Where a Mini host serves `documentsEntry`'s build (crates/mini-host/src/assets.rs), and its file in the shell's `dist`. */
+export const SHARED_DOCUMENTS_HREF = "/shared/v1/documents.js";
+const SHARED_DOCUMENTS_FILE = "shared/documents.js";
+
+/** Mini's one copy of pdf.js, with what shows a document in a made app: a file on its own that the shell asks for too. */
+export async function buildSharedDocuments(shellDir, distDir) {
+  await esbuild.build({
+    // An app's page finds it by its name on the page: it loads the file with a script tag, which is what a page with no origin may do.
+    stdin: { contents: `export * from "./index";\nimport { show } from "./index";\nglobalThis.miniDocuments = { show };`, resolveDir: join(shellDir, "../filetext/src/show") },
+    bundle: true,
+    format: "esm",
+    target: "es2022",
+    minify: true,
+    sourcemap: false,
+    legalComments: "inline",
+    outfile: join(distDir, SHARED_DOCUMENTS_FILE),
+    external: ["fs", "http", "https", "url", "path", "zlib", "stream", "node:*"],
+    plugins: createMiniEsbuildPlugins({}),
+    logLevel: "error",
+  });
+}
+
+/** The shell's import of pdf.js (ui/filetext/src/pdf.ts) goes to the shared file, so Mini carries it once. */
+export const sharedDocumentsPlugin = {
+  name: "mini-shared-documents",
+  setup(build) {
+    build.onResolve({ filter: /^\.\/pdf-engine$/ }, (args) => (/[\\/]filetext[\\/]src$/.test(args.resolveDir) ? { path: SHARED_DOCUMENTS_HREF, external: true } : null));
+  },
+};
+
 export async function buildShellWithEsbuild(shellDir) {
   const distDir = join(shellDir, "dist");
   rmSync(distDir, { recursive: true, force: true });
@@ -273,18 +303,19 @@ export async function buildShellWithEsbuild(shellDir) {
   external: ["/shared/*", "fs", "http", "https", "url", "path", "zlib", "stream", "node:*"],
   loader: { ".svg": "dataurl", ".png": "dataurl", ".webp": "dataurl", ".woff2": "file" },
   define: viteEnvDefines("/"),
-  plugins: createMiniEsbuildPlugins(state),
+  plugins: [sharedDocumentsPlugin, ...createMiniEsbuildPlugins(state)],
   logLevel: "error",
   };
   const inParts = async () => {
     const first = await esbuild.build({ entryPoints: { index: entry }, ...options, write: false });
     // A main window loads its own code (windowModule.ts) right after the entry's, so both are its start.
     const { graph, split } = await inHalves(first.metafile, [entry, join(shellDir, "src/frame/WindowApp.tsx")]);
-    return buildInParts(entry, distDir, options, { first, graph, front: split.front, plugins: halfPlugins(split) });
+    return buildInParts(entry, distDir, options, { first, graph, front: split.front, plugins: [sharedDocumentsPlugin, ...halfPlugins(split)] });
   };
   const [{ jsRel, cssRel, files, preload }, bootJson] = await Promise.all([
     inParts(),
     renderShellBootPacks(shellDir),
+    buildSharedDocuments(shellDir, distDir),
   ]);
   writeFiles(distDir, files);
 

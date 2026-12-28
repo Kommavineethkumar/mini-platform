@@ -201,8 +201,10 @@ pub async fn run_once(store: &Store, now: i64) -> Swept {
 
 /// Sweeps every [`INTERVAL`] until `stop` changes (or its sender is gone). Each tick also drops the in-memory event
 /// logs of orgs nobody has listened to or published to for an hour ([`crate::events::EventHub::prune_idle`]); that
-/// runs on the real clock, outside [`run_once`], whose `now` tests move freely.
+/// runs on the real clock, outside [`run_once`], whose `now` tests move freely. Then memory that a burst left free goes
+/// back to the system ([`crate::give_back`]).
 pub async fn run(store: Store, mut stop: tokio::sync::watch::Receiver<bool>) {
+    let mut memory = crate::give_back::GiveBack::new(std::time::Instant::now());
     loop {
         tokio::select! {
             _ = tokio::time::sleep(INTERVAL) => {}
@@ -210,6 +212,7 @@ pub async fn run(store: Store, mut stop: tokio::sync::watch::Receiver<bool>) {
         }
         run_once(&store, mini_contract::now_ms()).await;
         store.events().prune_idle(mini_contract::now_ms());
+        memory.tick();
     }
 }
 

@@ -154,6 +154,18 @@ describe("ideas under the latest change", () => {
     expect(rows()).toHaveLength(0);
   });
 
+  it("makes what needs no model without asking for it, and offers no words of it to change", async () => {
+    const gained: Idea = { id: "gained", key: "gained:requests.photos", ask: "Keep photos with each request", why: "The ready-made Request desk has this now." };
+    const onMakeIdea = vi.fn((idea: Idea) => idea.id === "gained");
+    const props = show({ ideas: [gained, ...IDEAS], onMakeIdea });
+    expect(root.querySelectorAll('[aria-label^="Change the words first"]')).toHaveLength(IDEAS.length);
+    await press("Make it: Keep photos with each request");
+    expect(onMakeIdea).toHaveBeenCalledExactlyOnceWith(gained);
+    expect(props.onSend).not.toHaveBeenCalled();
+    await press("Make it: Show orders on a board");
+    expect(props.onSend).toHaveBeenCalledExactlyOnceWith("Show orders on a board");
+  });
+
   it("turns one down for this app, and takes that back, with the keyboard kept in place", async () => {
     const onPass = vi.fn((key: string, down: boolean) => show({ ideas: down ? IDEAS.filter((i) => i.key !== key) : IDEAS, onPass }));
     show({ ideas: IDEAS, onPass });

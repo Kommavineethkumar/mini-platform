@@ -338,6 +338,8 @@ function linkWindows(doc: Document, io: {
       const typed = input.value.replace(/\s+/g, " ").trim();
       const words = typed.toLowerCase().split(" ").filter(Boolean);
       const others = (r: SharedRecordRow) => r.fields.map((f) => said(f.kind, f.value)).filter((v) => v && v !== r.name);
+      // A number, and a yes or a no, say nothing without what they are.
+      const told = (r: SharedRecordRow) => r.fields.filter((f) => said(f.kind, f.value) && f.value !== r.name).slice(0, 2).map((f) => (f.kind === "number" || f.kind === "flag" ? `${f.name}: ` : "") + said(f.kind, f.value));
       const apps = info.sources.filter((s) => s.chosen).length > 1;
       const fits = rows
         // Those whose name has the words come before those that have them elsewhere.
@@ -347,7 +349,7 @@ function linkWindows(doc: Document, io: {
         .map((x) => x.r);
       options = [];
       list.replaceChildren();
-      for (const r of fits.slice(0, SHOWN)) option(r.name, [...(apps ? [r.appName] : []), ...others(r).slice(0, 2)].join(" · "), r.ref === now?.ref, () => close({ ref: r.ref, name: r.name }));
+      for (const r of fits.slice(0, SHOWN)) option(r.name, [...(apps ? [r.appName] : []), ...told(r)].join(" · "), r.ref === now?.ref, () => close({ ref: r.ref, name: r.name }));
       const exact = rows.some((r) => r.name.trim().toLowerCase() === typed.toLowerCase());
       if (typed && !exact) option(`Use “${typed}”`, "Only the name, with no details", Boolean(now && !now.ref && now.name === typed), () => close({ ref: "", name: typed.slice(0, 200) }));
       if (info.state !== "looking") asked = false;

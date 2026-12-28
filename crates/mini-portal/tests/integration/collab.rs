@@ -317,6 +317,23 @@ fn an_entry_about_one_person_is_set_by_them() {
     }
 }
 
+#[test]
+fn what_a_person_was_told_of_is_theirs_and_two_devices_tell_once() {
+    let p = start();
+    let c = crew(&p);
+    let told = room(&c, "told").replace(APP, "core");
+    let (me, them) = (format!("due-{}", c.rahul_id), format!("due-{}", c.priya_id));
+    let set = |id: &str, seq: u64| json!([{"op": "set", "id": id, "value": {"v": 1, "told": {"k3f": 20815}}, "ifSeq": seq}]);
+    assert_eq!(p.ok(ops(&p, &told, &c.rahul, set(&me, 0)))["rejected"], json!([]));
+    // the second device asks for the same, and learns that it was done
+    assert_eq!(p.ok(ops(&p, &told, &c.rahul, set(&me, 0)))["rejected"][0]["code"], "conflict");
+    // nobody says for somebody else that they were told, or takes that away
+    assert_eq!(p.ok(ops(&p, &told, &c.rahul, set(&them, 0)))["rejected"], json!([{"i": 0, "code": "not_yours"}]));
+    assert_eq!(p.ok(ops(&p, &told, &c.priya, set(&them, 0)))["rejected"], json!([]));
+    let mates = p.ok(ops(&p, &told, &c.rahul, json!([{"op": "del", "id": them}])));
+    assert_eq!((mates["applied"].as_array().map(Vec::len), mates["rejected"][0]["code"].as_str()), (Some(0), Some("not_yours")));
+}
+
 fn creative(c: &Crew) -> String {
     room(c, "session-1").replace(APP, "dev.mini.creative")
 }
@@ -677,6 +694,88 @@ fn restore_checks_the_exact_revision_even_for_tombstones_and_arrangements() {
         {"op": "restore", "restoreOp": "arr", "key": "order", "value": ["card"], "ifSeq": 4, "roomGeneration": generation},
     ])));
     assert_eq!(receipts(&matched["applied"]), json!([{"i": 0, "seq": 5}, {"i": 1, "seq": 6}]));
+}
+
+/// How many rooms the portal's file has for people of this workspace themselves.
+fn kept_for(p: &TestPortal, scope: &str) -> i64 {
+    let file = p._dir.as_ref().unwrap().path().join("portal.db");
+    rusqlite::Connection::open(file).unwrap().query_row("SELECT COUNT(*) FROM collab_rooms WHERE instr(scope_id, ?1) = 1", [scope], |r| r.get(0)).unwrap()
+}
+
+/// What one person keeps for the other computers they sign in on: one place for each person, and no way to name another's.
+#[test]
+fn a_persons_own_room_is_theirs_alone_on_every_computer() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let own = format!("/orgs/{org}/collab/person/{}/local.pantry/own.pantry.t-items", c.w.eng);
+    let (viewer, viewer_id) = add_viewer(&p, &c, "vera@acme.test");
+    let events = format!("/orgs/{org}/events");
+    let (his, hers) = (p.sse(&events, &c.rahul, None), p.sse(&events, &c.priya, None));
+    assert_eq!(his.next_event(WAIT).unwrap().event, "ready");
+    assert_eq!(hers.next_event(WAIT).unwrap().event, "ready");
+    let audited = p.ok(p.get(&format!("/orgs/{org}/audit?limit=500"), &c.w.op))["audit"].as_array().unwrap().len();
+
+    let made = p.ok(ops(&p, &own, &c.rahul, json!([{"op": "set", "id": "a", "value": {"name": "Rice"}}])));
+    assert_eq!(made["head"], 1);
+    // A second sign-in of the same person reads and changes the same room.
+    let second = p.login("rahul@acme.test");
+    let doc = p.ok(p.get(&own, &second));
+    assert_eq!(doc["entries"]["a"]["value"], json!({"name": "Rice"}));
+    assert_eq!(doc["capabilities"], json!({"canRead": true, "canWrite": true, "canArrange": true, "canManage": true}));
+    assert_eq!(p.ok(ops(&p, &own, &second, json!([{"op": "set", "id": "a", "value": {"name": "Rice", "qty": 2}, "ifSeq": 1}])))["head"], 2);
+
+    // Everybody else, whoever runs the workspace included, finds a room of their own at that address, and it is empty.
+    for (who, token) in [("the operator", &c.w.op), ("the workspace admin", &c.priya), ("a viewer", &viewer)] {
+        let doc = p.ok(p.get(&own, token));
+        assert_eq!((doc["head"].as_i64(), doc["entries"].clone()), (Some(0), json!({})), "{who}");
+    }
+    assert_eq!(p.get(&own, &c.outsider).0, 404, "not in the workspace");
+    // Someone who may only look at the team's rooms still keeps their own things, and deletes only those.
+    assert_eq!(p.ok(ops(&p, &own, &viewer, json!([{"op": "set", "id": "a", "value": {"name": "Tea"}}])))["head"], 1);
+    assert_eq!(p.ok(p.delete(&own, &c.priya))["deleted"], false);
+    assert_eq!(p.ok(p.get(&own, &c.rahul))["entries"]["a"]["value"]["qty"], 2);
+    // No other way in: by the scope as it is kept, by naming someone, or as a room of the workspace.
+    for scope in [format!("workspace/{}~{}", c.w.eng, c.rahul_id), format!("person/{}~{}", c.w.eng, c.rahul_id), format!("person/{}", c.rahul_id)] {
+        assert_eq!(p.get(&format!("/orgs/{org}/collab/{scope}/local.pantry/own.pantry.t-items"), &c.w.op).0, 404, "{scope}");
+    }
+    let team = p.ok(p.get(&format!("/orgs/{org}/collab/workspace/{}/local.pantry/own.pantry.t-items", c.w.eng), &c.w.op));
+    assert_eq!(team["entries"], json!({}));
+    // Its name says what it is, and a project has none.
+    assert_eq!(p.get(&format!("/orgs/{org}/collab/person/{}/local.pantry/pantry.t-items", c.w.eng), &c.rahul).0, 400);
+    assert_eq!(p.post(&format!("/orgs/{org}/collab/person/{}/local.pantry/main/presence", c.w.eng), &c.rahul, json!({"session": "s"})).0, 400);
+    assert_eq!(p.get(&format!("/orgs/{org}/collab/person/{}/local.pantry/own.x", c.w.project), &c.rahul).0, 404);
+
+    // His other computer hears that something changed, not what; nobody else hears anything, now or on a replay.
+    p.ok(p.post(&format!("{own}/presence"), &c.rahul, json!({"session": "s_r"})));
+    p.ok(p.post(&format!("/orgs/{org}/skills"), &c.w.op, json!({"name": "marker", "body": "b"})));
+    let heard = his.collect_until("skill.published", WAIT).expect("his");
+    let told: Vec<Value> = heard.iter().filter(|f| f.event == "collab.ops").map(|f| f.json()).collect();
+    assert_eq!(told.len(), 2);
+    for e in &told {
+        assert_eq!(e["target"]["id"], "local.pantry/own.pantry.t-items");
+        assert!(e["data"].get("ops").is_none(), "{e}");
+    }
+    assert!(!heard.iter().any(|f| f.event != "skill.published" && f.data.contains("Rice")));
+    let others = hers.collect_until("skill.published", WAIT).expect("hers");
+    assert_eq!(others.iter().map(|f| f.event.as_str()).collect::<Vec<_>>(), vec!["skill.published"]);
+    for (token, many) in [(&c.priya, 0), (&c.w.op, 0), (&viewer, 1), (&c.rahul, 2)] {
+        let replay = p.ok(p.get(&format!("{events}?since=0"), token));
+        assert_eq!(replay["events"].as_array().unwrap().iter().filter(|e| e["type"] == "collab.ops").count(), many, "{token}");
+    }
+    assert_eq!(p.ok(p.get(&format!("/orgs/{org}/audit?limit=500"), &c.w.op))["audit"].as_array().unwrap().len(), audited + 1, "only the skill");
+
+    // Taken away by whoever it belongs to, and with the person when they leave.
+    assert_eq!(p.ok(p.delete(&own, &c.rahul))["deleted"], true);
+    assert_eq!(p.ok(p.get(&own, &second))["entries"], json!({}));
+    assert_eq!(p.ok(p.get(&own, &viewer))["head"], 1);
+    p.ok(p.delete(&format!("/orgs/{org}/members/{viewer_id}"), &c.w.op));
+    assert_eq!(kept_for(&p, &format!("{}~", c.w.eng)), 0);
+    // And with the workspace.
+    p.ok(ops(&p, &own, &c.priya, json!([{"op": "set", "id": "a", "value": 1}])));
+    assert_eq!(kept_for(&p, &format!("{}~", c.w.eng)), 1);
+    p.ok(p.delete(&format!("/workspaces/{}", c.w.eng), &c.w.op));
+    assert_eq!(kept_for(&p, &format!("{}~", c.w.eng)), 0);
 }
 
 #[test]

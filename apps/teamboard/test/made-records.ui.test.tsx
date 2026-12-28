@@ -116,6 +116,19 @@ it("leads to the task a record is on already, and asks nothing", async () => {
   expect(kept()).toHaveLength(1);
 });
 
+it("offers the task a teammate just put it on, instead of a second one, and still makes another when asked", async () => {
+  await mount(); await arrive();
+  await until(() => expect(dialog(/Add to a task/)).toBeTruthy());
+  await press(button("Make a new task"));
+  await seed("t1", LEAD, 5);
+  await until(() => expect(dialog(/Add to a new task/)?.textContent).toContain("It was put on a task here just now: “Task t1”."));
+  expect(has("Make another task")).toBe(true);
+  await press(button("Open the task"));
+  expect(dialog(/Add to a/)).toBeUndefined();
+  await until(() => expect(names()).toEqual(["Acme Talking · Leads"]));
+  expect(kept()).toHaveLength(1);
+});
+
 it("shows a record by the name it has now beside other links, says when it is gone, and keeps the task and the other links", async () => {
   await seed("t1", NOTE, 4); await seed("t1", LEAD, 5);
   // One of a kind this Mini does not know, as an older one meets a record: it is not shown and never touched.

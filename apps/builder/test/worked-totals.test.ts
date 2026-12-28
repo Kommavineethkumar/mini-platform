@@ -2,6 +2,7 @@
 // Totals of a list, dates that are worked out, and plain words where there is no answer (docs/design/builder-worked-out.md): the sums
 // alone, in an app's own page, in Mini's Records window, and with two people who change the same record at once or without a connection.
 import { describe, expect, it, vi } from "vitest";
+import { blocksFor } from "../src/core/app/kit";
 import { withApp } from "../src/core/app/history";
 import { jobTables } from "../src/core/app/jobs";
 import { type AppRecord, readTables, RECORD_LIMITS, recordTools, type TableField, type TableSpec } from "../src/core/app/records";
@@ -210,5 +211,18 @@ describe("two people", () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(api(kim).total("total")).toMatchObject({ sum: 0, count: 0, text: "No total yet" });
     expect(kim.win.document.documentElement.outerHTML).not.toMatch(/987|2,?961/);
+  });
+});
+
+describe("the page of one record in a list made without a model", () => {
+  it("says why a sum has no answer, where any other empty field stays out", () => {
+    const tables = { invoices: { one: "invoice", title: "client", fields: { client: "text!", sent: "date", terms: "number", due: "worked: terms days after sent" }, added: ["due"] } };
+    document.body.innerHTML = `<script type="application/json" data-mini-tables>${JSON.stringify(tables)}</script>`;
+    const make = (handle: object) => new Function("mini", `${blocksFor("tableFields();")}\nreturn tableFields;`)({ table: () => handle })("invoices", { date: String }) as { lines(r: object, own: string[]): string[][] };
+    const r = { client: "Harbor Coffee", sent: "2026-12-01", terms: null, due: null }, reason = () => "Terms is empty";
+    expect(make({ reason }).lines(r, ["sent", "terms"])).toEqual([["Sent", "2026-12-01"], ["Due", "Terms is empty"]]);
+    expect(make({ reason: () => "" }).lines({ ...r, terms: 30, due: "2026-12-31" }, ["sent"])).toEqual([["Sent", "2026-12-01"], ["Due", "2026-12-31"]]);
+    // A page that runs in an older Mini goes on without it.
+    expect(make({}).lines(r, ["sent"])).toEqual([["Sent", "2026-12-01"]]);
   });
 });

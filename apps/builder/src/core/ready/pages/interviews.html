@@ -82,7 +82,7 @@ h3 { font-size: 16px; }
 </form></dialog>
 <script type="application/json" data-mini-tables>
 {"jobs":{"one":"job","many":"jobs","title":"job","fields":{"job":"text!","lead":"text","places":"number","by":"date","looks":"long","closed":"yesno"},"labels":{"job":"what is the job?","lead":"who decides","places":"how many people","by":"decide by","looks":"what we look for","closed":"we are not looking any more"}},
- "candidates":{"one":"candidate","many":"candidates","title":"name","fields":{"name":"text!","job":"link!: jobs","source":"text","page":"url","cv":"file","note":"long","decision":"choice: Open | Offer | Hired | Not now | Said no","why":"long","decidedBy":"text","decidedOn":"text","told":"yesno"},"labels":{"source":"how they found us","page":"their work or profile","cv":"their CV","note":"good to know","told":"they know it"}},
+ "candidates":{"one":"candidate","many":"candidates","title":"name","fields":{"name":"text!","job":"link!: jobs","source":"text","page":"url","cv":"files","note":"long","decision":"choice: Open | Offer | Hired | Not now | Said no","why":"long","decidedBy":"text","decidedOn":"text","told":"yesno"},"labels":{"source":"how they found us","page":"their work or profile","cv":"their CV and papers","note":"good to know","told":"they know it"}},
  "talks":{"one":"interview","many":"interviews","title":"about","fields":{"candidate":"link!: candidates","about":"text!","who":"text","at":"datetime","place":"text","says":"choice: Not yet | Strong yes | Yes | No | Strong no","good":"long","doubt":"long","saidOn":"text"},"labels":{"about":"what it is about","who":"who talks to them","at":"when","place":"where, or how","says":"should we hire them?","good":"what speaks for them","doubt":"what is in doubt"}}}
 </script>
 <script>
@@ -178,7 +178,7 @@ function drawOne(c) {
   $("one-note").hidden = !c.note;
   const page = c.page && make("a", "button quiet", "Their work");
   if (page) { page.href = c.page; page.target = "_blank"; page.rel = "noopener noreferrer"; }
-  $("one-acts").replaceChildren(...[...talk("candidates", c), c.cv && button("Their CV", "quiet", () => mini.viewFile(c.cv), "cv"), page, !shut && button("Copy as text", "quiet", () => copyText(`${c.name}, ${j?.job}`, asText(c)), "copy"), changer("Change", "quiet", "candidates", c.id, () => edit("candidates", { id: c.id }), "change")].filter(Boolean));
+  $("one-acts").replaceChildren(...[...talk("candidates", c), c.cv.length && button(c.cv.length > 1 ? "Their CV and papers" : "Their CV", "quiet", () => mini.viewFile(c.cv[0], c.cv), "cv"), page, !shut && button("Copy as text", "quiet", () => copyText(`${c.name}, ${j?.job}`, asText(c)), "copy"), changer("Change", "quiet", "candidates", c.id, () => edit("candidates", { id: c.id }), "change")].filter(Boolean));
 
   const [title, why] = what ? [{ Offer: "We make an offer", Hired: `${c.name} is hired`}[what] || what, line(c.decidedBy && `Decided by ${c.decidedBy}`, dateWords(c.decidedOn))]
     : shut ? [isDue(shut) ? "Your answer is missing" : mineWhen(shut), "You see what the others think once you have said it yourself."]
@@ -291,7 +291,7 @@ function openRecord(table, r) {
   if (table === "jobs") show("jobs"); else if (c) openCandidate(c);
 }
 $("back").addEventListener("click", () => { delete $("panes").dataset.view; document.querySelector(`[data-key="open ${current()?.id}"]`)?.focus(); });
-$("new").addEventListener("click", () => edit("candidates", { given: { job: job()?.id }, why: "Nothing about health, pay or papers: everybody who uses this app can read it.", then: openCandidate }));
+$("new").addEventListener("click", () => withOwn("jobs", (then) => edit("jobs", { given: { places: 1, lead: me() }, title: "First, what is the job?", why: "Add the job, and who decides about it.", then }), (first) => edit("candidates", { given: { job: first || job()?.id }, why: "Nothing about health, pay or papers: everybody who uses this app can read it.", then: openCandidate })));
 $("first").addEventListener("click", newJob);
 $("add-job").addEventListener("click", newJob);
 

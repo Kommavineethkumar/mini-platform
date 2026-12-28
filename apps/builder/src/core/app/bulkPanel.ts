@@ -696,7 +696,6 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
     }
     const all = g.ids.length;
     const n = group.length - 1;
-    const others = () => group.filter((r) => r !== kept);
     const added = (r: AppRecord) => (r.createdAt > 0 ? `Added ${new Date(r.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })}` : "");
     const fate = el("p", { class: "sub", role: "status" });
     const trouble = el("p", { class: "bad", role: "alert", hidden: true });

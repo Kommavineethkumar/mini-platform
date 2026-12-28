@@ -36,6 +36,11 @@ export interface RecordTask {
   who?: string;
   /** Of a project's board: which one. */
   project?: string;
+  /**
+   * What the record's own status was when the two were last brought together. Where it says something else now, somebody has set it since;
+   * where it says the same, only the rest of the record changed, and the task stays where the team put it.
+   */
+  says?: StatusValue;
 }
 /** What was asked and answered about a record: whether it is approved. */
 export interface RecordApproval {
@@ -65,7 +70,7 @@ export function readRecordTask(v: unknown): RecordTask | null {
   if (!isObject(v) || v.v !== 1 || typeof v.task !== "string" || !/^[^\s:]{1,200}$/.test(v.task)) return null;
   const title = line(v.title), column = line(v.column, 60), who = line(v.who, 80);
   if (!title || !column) return null;
-  return { task: v.task, title, column, done: v.done === true, ...(who ? { who } : {}), ...(typeof v.project === "string" && /^[^\s]{1,120}$/.test(v.project) ? { project: v.project } : {}) };
+  return { task: v.task, title, column, done: v.done === true, ...(who ? { who } : {}), ...(typeof v.project === "string" && /^[^\s]{1,120}$/.test(v.project) ? { project: v.project } : {}), ...(typeof v.says === "boolean" || (typeof v.says === "string" && v.says.length <= 200) ? { says: v.says } : {}) };
 }
 export function readRecordApproval(v: unknown): RecordApproval | null {
   if (!isObject(v) || v.v !== 1 || (v.state !== "asked" && v.state !== "approved" && v.state !== "changes")) return null;
@@ -82,26 +87,29 @@ export function linksOf(get: (id: string) => unknown, on: RecordAt): RecordLinks
 
 // ---- a record's status and a column of the Board
 
-/** A field as the app declares it. `options`: what a choice can be, in order. */
-export interface StatusFieldFrom { name: string; type: string; options?: readonly string[] }
+/** A field as the app declares it. `options`: what a choice can be, in order. `was`: earlier words of it, each with the word it is now. */
+export interface StatusFieldFrom { name: string; type: string; options?: readonly string[]; was?: Readonly<Record<string, string>> }
 export type StatusField = { name: string; kind: "choice"; options: readonly string[] } | { name: string; kind: "yesno" };
 /** What a status field can hold. */
 export type StatusValue = string | boolean;
 
 const plain = (s: string): string => s.replace(/[\s_-]+/g, " ").trim().toLowerCase();
-const DONE = /^(?:all )?(?:done|complete|completed|finished|closed|resolved|solved|fixed|shipped|delivered|released|published|paid|returned|received|sorted|won|hired|over)$/;
+const DONE = /^(?:all )?(?:done|complete|completed|finished|closed|resolved|solved|fixed|shipped|delivered|released|published|paid|returned|received|sorted|won|hired|taught|over)$/;
 const STATUS = /^(?:status|state|stage|progress|step|column)$/;
 /** An option that answers a question put to somebody. */
 const ANSWER = /^(?:approved|accepted|agreed|confirmed|signed off|granted|ok|okay|yes|no|offer|offered|declined|rejected|refused|denied|turned down|not approved|sent back|needs changes|changes needed|changes requested|cancelled|canceled|withdrawn)$/;
 /** An option that says the work is finished. "Not done" is not one. */
 export const saysDone = (option: string): boolean => DONE.test(plain(option));
+/** The options of a choice that say so. One that was called "Done" still does under the word a person gave it. */
+export const doneOptions = (f: StatusFieldFrom | undefined): string[] =>
+  (f?.options ?? []).filter((o) => saysDone(o) || Object.entries(f?.was ?? {}).some(([old, now]) => now === o && saysDone(old)));
 
 /**
  * The field of a table that says how far its work is, as a Board's columns do: a choice called status or stage with an option that
  * says it is finished, else any choice with one, else a yes or no called done. Null when a record has no such state.
  */
 export function statusFieldOf(fields: readonly StatusFieldFrom[]): StatusField | null {
-  const choices = fields.filter((f) => f.type === "choice" && (f.options?.length ?? 0) >= 2 && f.options?.some(saysDone));
+  const choices = fields.filter((f) => f.type === "choice" && (f.options?.length ?? 0) >= 2 && doneOptions(f).length > 0);
   const choice = choices.find((f) => STATUS.test(plain(f.name))) ?? choices[0];
   if (choice?.options) return { name: choice.name, kind: "choice", options: choice.options };
   const yes = fields.find((f) => f.type === "yesno" && saysDone(f.name));

@@ -40,6 +40,11 @@ const binaryOf = (version: Version) => {
 };
 /** A module as that version has it, by its path in the checkout. */
 export const moduleOf = async <T>(version: Version, path: string): Promise<T> => (await import(/* @vite-ignore */ pathToFileURL(join(rootOf(version), path)).href)) as T;
+/** Who has which version where a test does not say, one after the other: `MINI_E2E_MIX="newer,older"` (mixed-teams.mjs). */
+const MIX = (process.env.MINI_E2E_MIX ?? "newer").split(",") as Version[];
+const versions = new WeakMap<object, Version>();
+/** The version of whoever has this `mini`. */
+export const versionOf = (mini: object): Version | undefined => versions.get(mini);
 type Person = string | {
   name: string;
   /** Their role in the workspace and the project; "member" when left out. A workspace admin manages the project. An "org-admin" runs
@@ -53,6 +58,9 @@ type Person = string | {
   mini?: Version;
   /** The time zone of their computer, like "Asia/Kolkata". This one's when left out. */
   zone?: string;
+  /** Not somebody new but another computer of theirs, by the name they have here: their account, a Mini and a profile of its own.
+   *  For `join`, once they are here. `name` is what the test calls it. */
+  sameAs?: string;
 };
 // biome-ignore lint/suspicious/noExplicitAny: answers of the host and the Portal, read field by field
 type Json = any;
@@ -158,14 +166,16 @@ export async function team({ people, apps, project, portal: portalVersion = "new
 
     let other: Promise<string> | undefined;
     const elsewhereId = () => (other ??= admin("POST", `/orgs/${org}/workspaces`, { name: "Elsewhere" }).then((r: Json) => r.workspace.id as string));
-    const join1 = async (who: Person) => {
-      const { name, role, elsewhere, window, zone, mini: has = "newer" }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
+    const secrets = new Map<string, string>();
+    const join1 = async (who: Person, place = 0) => {
+      const { name, sameAs, role, elsewhere, window, zone, mini: has = MIX[place % MIX.length] ?? "newer" }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
       // A guest or an "org-admin" is one in the whole organisation; the other roles are the workspace's own.
       const guest = role === "guest", orgRole = guest ? "guest" : role === "org-admin" ? "admin" : "member";
       const workspaceRole = guest ? undefined : role === "org-admin" ? "admin" : role;
       const workspace = elsewhere ? await elsewhereId() : team1, projectId = elsewhere ? undefined : teamProject;
-      const email = `${name.toLowerCase()}@e2e.test`, secret = password();
-      const inviteToken: string = (await admin("POST", `/orgs/${org}/invites`, { email, role: orgRole, workspaceIds: [workspace] })).token;
+      const email = `${(sameAs ?? name).toLowerCase()}@e2e.test`, secret = (sameAs && secrets.get(sameAs)) || password();
+      secrets.set(name, secret);
+      const inviteToken: string | undefined = sameAs ? undefined : (await admin("POST", `/orgs/${org}/invites`, { email, role: orgRole, workspaceIds: [workspace] })).token;
       const home = join(tmp, name), profile = join(home, "profile");
       let url: string, shell: string, version = has, ran: { p: ChildProcess } | undefined;
       const serve = async () => {
@@ -192,11 +202,11 @@ export async function team({ people, apps, project, portal: portalVersion = "new
       const call = (method: string, path: string, body?: unknown) => json(method, `${url}/api/v1${path}`, shell, body);
       const way = await wayTo(portal);
       ways.push(way);
-      const account: string = (await call("POST", "/accounts", { portalUrl: way.url, email, name, password: secret, inviteToken })).id;
+      const account: string = (await call("POST", "/accounts", sameAs ? { portalUrl: way.url, email, password: secret } : { portalUrl: way.url, email, name, password: secret, inviteToken })).id;
       const member = (await admin("GET", `/orgs/${org}/members`)).members.find((m: Json) => (m.email ?? m.user?.email) === email);
       const id: string = member.userId ?? member.user?.id ?? member.id;
-      if (workspaceRole) await admin("POST", `/workspaces/${workspace}/members`, { userId: id, role: workspaceRole });
-      if (projectId) await admin("POST", `/projects/${projectId}/members`, { userId: id, role: workspaceRole === "admin" ? "manager" : guest ? "viewer" : workspaceRole ?? "member" });
+      if (workspaceRole && !sameAs) await admin("POST", `/workspaces/${workspace}/members`, { userId: id, role: workspaceRole });
+      if (projectId && !sameAs) await admin("POST", `/projects/${projectId}/members`, { userId: id, role: workspaceRole === "admin" ? "manager" : guest ? "viewer" : workspaceRole ?? "member" });
       const context = { account, org, workspace: `${account}/${workspace}`, ...(projectId ? { project: projectId } : {}) };
       /** The tree the shell reads, with the role just given in it. */
       const tree = async (): Promise<ContextsTree> => { await call("POST", `/accounts/${account}/refresh`, {}).catch(() => {}); return call("GET", "/contexts"); };
@@ -231,13 +241,13 @@ export async function team({ people, apps, project, portal: portalVersion = "new
         return {
           kind, key: collabScopeKey(kind, { account, orgId: org, workspaceId: context.workspace, projectId }), account, orgId: org, workspaceId: context.workspace,
           ...(projectId ? { projectId } : {}), label: { workspace: ws.name, org: o.name, ...(prj ? { project: prj.name } : {}) },
-          role: mine, ...(o.role === "guest" ? { guest: true } : {}), capabilities: capabilitiesFor(mine, kind), self: { id, name },
+          role: mine, ...(o.role === "guest" ? { guest: true } : {}), capabilities: capabilitiesFor(mine, kind), self: { id, name: sameAs ?? name },
         };
       };
       let views = 0;
       const tell = new WeakMap<Mini, (m: Record<string, unknown>) => void>();
       return {
-        name, id, account, context, call, home,
+        name, id, account, context, call, home, scope,
         get url() { return url; },
         /** The Mini they have now. */
         get version() { return version; },
@@ -287,13 +297,14 @@ export async function team({ people, apps, project, portal: portalVersion = "new
           } as never);
           await m.ready();
           tell.set(m, say);
+          versions.set(m, version);
           return m;
         },
         /** Tells an open view its scope as it is now, as the shell does when a role or a name in it changed. */
         rescope: async (m: Mini) => { tell.get(m)?.({ type: "collab.scope", scope: await scope() }); },
       };
     };
-    const all = await Promise.all(people.map(join1));
+    const all = await Promise.all(people.map((who, i) => join1(who, i)));
     /** Somebody who joins once the others are at it. */
     const joinLate = async (who: Person) => { const p = await join1(who); all.push(p); return p; };
     return { people: all, join: joinLate, of: (name: string) => { const p = all.find(x => x.name === name); if (!p) throw new Error(`No ${name} here.`); return p; }, org, workspace: team1, project: teamProject, admin, end,

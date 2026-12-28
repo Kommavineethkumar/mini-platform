@@ -11,6 +11,8 @@ export interface ViewState {
   by?: Record<string, string>;
   sort?: string;
   also?: unknown;
+  /** List, board or calendar (ways.ts); "first" is the way the app opens with. */
+  as?: string;
   /** Which list of the page it is for, where a page has more than one of the same table. */
   at?: string;
 }
@@ -69,7 +71,7 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
     const s = (x.state && typeof x.state === "object" ? x.state : {}) as Record<string, unknown>;
     if (typeof id !== "string" || !id || !name) return null;
     const by = Object.entries(s.by && typeof s.by === "object" ? s.by : {}).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "");
-    return { id, name, state: { ...(typeof s.q === "string" && s.q ? { q: s.q } : {}), ...(by.length ? { by: Object.fromEntries(by) } : {}), ...(typeof s.sort === "string" ? { sort: s.sort } : {}), ...(s.also !== undefined && s.also !== null ? { also: s.also } : {}), ...(typeof s.at === "string" && s.at ? { at: s.at } : {}) } };
+    return { id, name, state: { ...(typeof s.q === "string" && s.q ? { q: s.q } : {}), ...(by.length ? { by: Object.fromEntries(by) } : {}), ...(typeof s.sort === "string" ? { sort: s.sort } : {}), ...(s.also !== undefined && s.also !== null ? { also: s.also } : {}), ...(typeof s.as === "string" && /^(first|list|board|month)$/.test(s.as) ? { as: s.as } : {}), ...(typeof s.at === "string" && s.at ? { at: s.at } : {}) } };
   };
 
   const at = (table: string) => `app:views:${table}`;

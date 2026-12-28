@@ -196,6 +196,39 @@ describe("a meeting, as people see it", () => {
     expect(ben.root.querySelector(".error")?.textContent).toBe("");
     expect(ben.text()).toContain("3 of 3");
   });
+  it("brings the others back to the record where somebody stayed to write, when they lead from there", async () => {
+    const { hub, asha, ben } = await both();
+    await ben.write("Ask for two prices");
+    await asha.press("Next");
+    expect(ben.text()).toContain("Asha moved on to");
+    await ben.press("Save decision"); await ben.press("Lead from here");
+    expect(at(hub)).toMatchObject({ lead: BEN, at: 0 });
+    expect(ben.text()).not.toContain("moved on");
+    expect(ben.text()).toContain("1 of 3");
+    expect(asha.text()).toContain("1 of 3");
+  });
+  it("keeps what somebody was still writing when the meeting ended, until they save it or leave it out", async () => {
+    const { hub, asha, ben } = await both();
+    await ben.write("Rent one");
+    await asha.press("End meeting");
+    expect(ben.text()).toContain("What you wrote about Projector is not saved yet.");
+    expect(ben.root.querySelector("textarea")?.value).toBe("Rent one");
+    expect(asha.dialog().textContent).toContain("nothing decided");
+    await ben.press("Save decision");
+    expect(hub.comments).toHaveLength(1);
+    expect(asha.dialog().textContent).toContain("Rent one");
+    expect(ben.text()).not.toContain("not saved yet");
+    await ben.press("See what was decided");
+    expect(ben.dialog().textContent).toContain("Rent one");
+  });
+  it("lets go of what somebody was writing only when they say so", async () => {
+    const { hub, asha, ben } = await both();
+    await ben.write("Rent one");
+    await asha.press("End meeting"); await ben.press("Leave it out");
+    expect(ben.text()).toContain("See what came of it");
+    expect(ben.root.querySelector("textarea")).toBeNull();
+    expect(hub.comments).toHaveLength(0);
+  });
   it("lets those who may only look follow, and nothing else", async () => {
     const { asha, ben } = await both({ state: { readOnly: true } });
     expect(ben.names(ben.dock())).toEqual(["All 3", "Leave", "Projector"]);
@@ -213,6 +246,26 @@ describe("a meeting, as people see it", () => {
     expect(cy.view.offer()?.label).toBe("Join the meeting");
   });
 
+  it("keeps the words and their record in front of somebody who goes offline while writing", async () => {
+    const { hub, asha, ben } = await both(), box = () => ben.root.querySelector("textarea");
+    await ben.write("Rent one");
+    ben.to({ offline: true }); await settle();
+    expect(box()?.value).toBe("Rent one");
+    expect(ben.text()).toContain("What you wrote stays here");
+    expect(([...ben.root.querySelectorAll("button")].find((b) => b.textContent === "Save decision") as HTMLButtonElement).disabled).toBe(true);
+    await asha.press("Next");
+    ben.to({ offline: false }); await settle();
+    expect(ben.text()).toContain("Asha moved on to Chairs");
+    expect(box()?.value).toBe("Rent one");
+    await ben.press("Save decision");
+    expect(hub.comments).toMatchObject([{ id: "a", text: "Rent one" }]);
+    // The meeting ended before they were back.
+    await ben.write("And a spare");
+    ben.to({ offline: true }); await asha.press("End meeting"); await settle();
+    expect(box()?.value).toBe("And a spare");
+    ben.to({ offline: false }); await ben.press("Save decision");
+    expect(hub.comments).toMatchObject([{ id: "a" }, { id: "a", text: "And a spare" }]);
+  });
   it("waits while there is no connection, and goes away with the shared records", async () => {
     const { asha, ben } = await both();
     ben.view.close();

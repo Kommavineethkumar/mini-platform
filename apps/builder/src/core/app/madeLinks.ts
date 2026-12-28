@@ -5,11 +5,12 @@
 // Both only read. A shared record is changed by Mini's window as the person using it, never from here.
 // `linkAnswers` is serialised into the worker with `toString()`: it may reference nothing outside its own body.
 // Pure: no DOM, no Preact.
-import { type StatusField, saysDone, statusFieldOf, whoFieldOf } from "@mini/types/recordLinks";
+import { doneOptions, type StatusField, statusFieldOf, whoFieldOf } from "@mini/types/recordLinks";
+import { JOINED_FROM } from "./joined";
 import type { kvRecordStore, recordTools, TableSpec } from "./records";
 
 /** The builder's lines (prompt.ts, below the other lines about records). Kept short: everything else here needs no code. */
-export const MADE_LINKS_BUILD_TEXT = `- Give tracked work a choice "status" with one for finished ("Done"), and dated things a date field: the Board and Schedule use both.`;
+export const MADE_LINKS_BUILD_TEXT = `- Give tracked work a choice "status" with one for finished ("Done"), and dated things a date field: the Board and Schedule use both, and Mini reminds the "owner" of a "due".`;
 
 /** The segments an action of these two interfaces may have (sdk/js/src/dates.ts, linked.ts). */
 const NAMESPACE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
@@ -39,6 +40,8 @@ export interface LinkWorkerConfig {
   dated: Record<string, DateFields[]>;
   /** What says how far a record's work is, and the value for "finished". */
   status: Record<string, StatusField & { done: string | true }>;
+  /** Where a record says which others it was made one with. */
+  joined?: string;
   /** What says whose a shared record is, by table. */
   who?: Record<string, string>;
 }
@@ -48,14 +51,14 @@ export function linkWorkerConfig(ns: string, tables: readonly TableSpec[], prefi
   const dated = Object.fromEntries(tables.map((t) => [t.name, dateFieldsOf(t)] as const).filter(([, d]) => d.length > 0));
   const status = Object.fromEntries(tables.flatMap((t) => {
     const f = statusFieldOf(t.fields.filter((x) => !x.works));
-    return f ? [[t.name, { ...f, done: f.kind === "yesno" ? (true as const) : (f.options.find(saysDone) ?? "") }]] : [];
+    return f ? [[t.name, { ...f, done: f.kind === "yesno" ? (true as const) : (doneOptions(t.fields.find((x) => x.name === f.name))[0] ?? "") }]] : [];
   }));
   const who = Object.fromEntries(team ? tables.flatMap((t) => {
     const f = whoFieldOf(t.fields.filter((x) => !x.works).map((x) => ({ name: x.name, type: x.type, words: x.label ?? wordsOf(x.name) })), t.title);
     return f ? [[t.name, f.name]] : [];
   }) : []);
   const dates = Object.keys(dated).length ? `${ns}.dates.list.v1` : undefined, linked = team ? `${ns}.linked.items.v1` : undefined;
-  return dates || linked ? { tables: [...tables], prefix, dated, status, ...(team ? { team, who } : {}), ...(dates ? { dates } : {}), ...(linked ? { linked } : {}) } : null;
+  return dates || linked ? { tables: [...tables], prefix, dated, status, ...(team ? { team, who, joined: JOINED_FROM } : {}), ...(dates ? { dates } : {}), ...(linked ? { linked } : {}) } : null;
 }
 
 /** The two actions, as the manifest declares them. */
@@ -162,10 +165,12 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
       const start = `record:${t.name}:`;
       if (!read || items.length >= most || (keys && !keys.some((k) => k.startsWith(start)))) continue;
       for (const r of kept(t, await read(t.name))) {
-        const key = `${start}${r.id}`, title = titled(t, r).slice(0, 120);
-        if (keys ? !keys.includes(key) : !words.every((w) => `${title} ${t.one}`.toLowerCase().includes(w))) continue;
+        // Asked by the key of one that was made one with it, it answers to that key: a task keeps the one it was given.
+        const from = keys && cfg.joined ? (r as Record<string, unknown>)[cfg.joined] : null, named = keys && [r.id, ...(Array.isArray(from) ? from : [])].map((id) => `${start}${String(id)}`).filter((k) => keys.includes(k));
+        const title = titled(t, r).slice(0, 120);
+        if (named ? !named.length : !words.every((w) => `${title} ${t.one}`.toLowerCase().includes(w))) continue;
         const how = stands(t, r), facts = (cfg.dated[t.name] ?? []).flatMap((f) => (dayOf(r[f.day]) ? [{ label: f.label.slice(0, 24), value: dayOf(r[f.day]) }] : [])).slice(0, 4);
-        items.push({ key, title, kind: (t.one.charAt(0).toUpperCase() + t.one.slice(1)).slice(0, 24), ...(how ? { state: { label: how.label, tone: how.done ? "ok" : "progress" } } : {}), ...(facts.length ? { facts } : {}), ...(limited ? { limited: true } : {}) });
+        for (const key of named ?? [`${start}${r.id}`]) items.push({ key, title, kind: (t.one.charAt(0).toUpperCase() + t.one.slice(1)).slice(0, 24), ...(how ? { state: { label: how.label, tone: how.done ? "ok" : "progress" } } : {}), ...(facts.length ? { facts } : {}), ...(limited ? { limited: true } : {}) });
         if (items.length >= most) break;
       }
     }

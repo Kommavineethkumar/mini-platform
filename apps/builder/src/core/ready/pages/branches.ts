@@ -4,7 +4,7 @@ import { together } from "../together";
 import html from "./branches.html?raw";
 
 const plan = `APP: Branch stock - What each branch of a shop has, what is on its way between them, and what is running low.
-FOR: A shop with several branches. Whoever works in one writes down what comes in, goes out and is sent; whoever runs them sees all branches side by side.
+FOR: A shop with several branches, or a warehouse with its vans. Whoever works in one writes down what comes in, goes out and is sent; whoever runs them sees all branches side by side.
 VIEWS:
 - Stock: every item with how many each branch has, what is on its way, and all of it together. One branch can be chosen, and is remembered.
 - Running low: what is low in each branch, which branch can spare some, and what has to be ordered from whom.
@@ -18,9 +18,11 @@ FEATURES:
 - Send what is low from the branch that can spare most
 - Count the shelves: what is typed is right from then on, and the history says how far off it was
 - Copy what to order as text, by who to order it from
+- Take off with one press the parts that were used on jobs in another app, such as Field jobs, with the van or shelf each one came from
 RULES:
 - How many there are is worked out from the entries and kept nowhere, so two people can write at once and nothing is lost. Somebody who may only add can do a whole day's work.
 - What was sent is in neither branch until somebody takes it in. When two people take in the same, the first counts.
+- A part used on a job is taken off once, whoever presses first. What was counted after it was used stays as counted.
 - A count says how many there are from then on. Later entries go on from it.
 - An item is low in a branch when it has as many as its low number, or fewer. It has to be ordered when no branch can spare any and what is on the way is not enough.
 - More can go out than was written down: the number is then below 0 and asks for a count.

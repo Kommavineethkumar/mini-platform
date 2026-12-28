@@ -45,6 +45,7 @@ async function open(script: string, seed: Record<string, unknown> = {}, first?: 
       if (op === "setMany") for (const [k, v] of Object.entries(args.entries)) kv.set(k, v);
       return { ok: true };
     },
+    ...host,
   });
   await mb.start(new Function("localStorage", "sessionStorage", "mini", "window", `return (function(){${script}}).call(null)`).bind(null) as never);
   await settle();
@@ -64,6 +65,20 @@ const SEED = {
   "tb:timeentries:t1": rec("t1", { what: "Garden plan", customer: "c1", hours: 3 }),
 };
 const SILENT = 'mini.table("customers"); mini.table("timeEntries");';
+
+describe("a shared record that is due", () => {
+  it("says so in the window Mini draws, with the way to choose when to hear", async () => {
+    const asked = vi.fn();
+    const due = (table: string, id: string) => (table === "customers" ? { line: "Due today.", remind: () => asked(table, id) } : null);
+    const p = await open(SILENT, SEED, { table: "customers", record: "c1" }, undefined, { share: async (own: object) => ({ ...own, due }) });
+    expect(p.shown()).toContain("Due today.");
+    p.press("Reminders…");
+    expect(asked).toHaveBeenCalledWith("customers", "c1");
+    await p.at("timeEntries", "t1");
+    expect(p.shown()).toContain("Garden plan");
+    expect(p.shown()).not.toContain("Reminders…");
+  });
+});
 
 describe("an app with mini.onOpen", () => {
   it("gets the record and the table's name as it wrote it: when Mini opens it there, and while it is open", async () => {
@@ -318,7 +333,7 @@ describe("the files of a record in Mini's own window", () => {
     // The viewer is the last shadow root made.
     expect(a.dialog().textContent).toContain("taxi.pdf");
     expect(a.dialog().textContent).toContain("1 of 2");
-    expect(a.dialog().textContent).toContain("There is no preview for this kind of file");
+    expect(a.dialog().textContent).toContain("This file can't be shown here");
     a.press("Next file");
     await settle();
     expect(a.dialog().querySelector("img").alt).toBe("desk.png");

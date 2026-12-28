@@ -199,7 +199,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     const pack = async () => (await board(asha)).tasks.filter((x) => x.title.startsWith("Pack it")).map((x) => [x.title, x.assignee]);
     await lookForRows();
     await write(`table-${orders}`, "r:bbbb", { o: "a1", c1: "Lin", c2: "paid" }); await write(`table-${orders}`, "r:cccc", { o: "a2", c1: "Cy", c2: "Open" });
-    await until("word of the row", () => events.some((e) => mayRow(e) && JSON.stringify(e.target).includes(`table-${orders}`)));
+    await until("word of the row", () => events.some((e) => mayRow(e) && JSON.stringify(e.target ?? "").includes(`table-${orders}`)));
     await lookForRows();
     expect(await pack()).toEqual([]);
     const later = async () => { vi.useFakeTimers({ now: Date.now() + 121_000, toFake: ["Date"] }); try { await lookForRows(); await lookForRows(); } finally { vi.useRealTimers(); resetRowsForTests(); } };
