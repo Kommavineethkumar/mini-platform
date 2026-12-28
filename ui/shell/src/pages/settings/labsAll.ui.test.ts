@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { api, HostError } from "../../api/client";
 import { LAB_ASKS, labAsks } from "../../state/labAsks";
 import { LABS, NOTES_APP, BUILDER_APP, BROWSER_APP, labById, labCameOn, type LabId } from "../../state/labs";
+import { labTold } from "../../state/labsTold";
 import { apps, boot } from "../../state/store";
 import { Labs, openLabGroups } from "./Labs";
 import { searchSettings } from "./search";
@@ -210,7 +211,7 @@ it("Settings search finds it", () => {
 it("a lab whose words say that it keeps, sends or allows something by itself is in labAsks.ts", () => {
   const FREE: readonly LabId[] = ["phonepresent", "decide", "filetree", "filldetails"];
   const tells = /for \d+ days|keeps a (dated )?(record|film|diary)|remembers (which|where|what)|what Mini notes|then on Mini notes|on this device, sealed|paired phone|your computer (sends|shares)|device you connected|everyone (in the session )?sees (when|where|who)|sees only names|its own next run|what you use is counted|presses .* for you|goes to the voice|agents? you connected|notices the actions|looks at the apps/i;
-  expect(LABS.filter((l) => tells.test(l.sentence) && !labAsks(l.id) && !FREE.includes(l.id)).map((l) => l.id)).toEqual([]);
+  expect(LABS.filter((l) => tells.test(labTold(l).sentence) && !labAsks(l.id) && !FREE.includes(l.id)).map((l) => l.id)).toEqual([]);
   const ids = LAB_ASKS.flatMap((a) => a.labs);
   expect(new Set(ids).size).toBe(ids.length);
   expect(ids.filter((id) => !labById(id) || labCameOn(lab(id)))).toEqual([]);

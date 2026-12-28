@@ -9,6 +9,7 @@ import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeopl
 import { jobsOf, jobWords } from "./jobs";
 import { platformPromptLines } from "./platform";
 import { EDIT_PROMPT_TOKEN_BUDGET, estimateTokens, fitBrief, type PromptMessage, stripThinking } from "./prompt";
+import { type PlanQuestion, readQuestions } from "./questions";
 import { TEAM_PLAN_TEXT, tablesOf, typeWord } from "./records";
 import { workText } from "./worked";
 import { toolsOf } from "./tools";
@@ -60,20 +61,13 @@ function foldedChange(ask: string, plan: string): string {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// One question, when it truly matters
-
-const ASK_LINE = /^\s*@@ASK[ \t]+(.+)$/m;
+// A question first, when the request says too little
 
 /**
- * The single question a planning reply asks in place of a plan, or null when it is a plan (or anything else). Only a reply
- * that starts with the marked line counts, so a plan that merely mentions a question is still a plan.
+ * The one or two questions a planning reply asks in place of a plan (questions.ts), or none when it is a plan or anything
+ * else. Only a reply that starts with the marked line counts, so a plan that merely mentions a question is still a plan.
  */
-export function planQuestion(reply: string): string | null {
-  const text = stripThinking(reply).trim();
-  if (!text.startsWith("@@ASK")) return null;
-  const question = ASK_LINE.exec(text)?.[1]?.replace(/\s+/g, " ").trim() ?? "";
-  return question.length >= 8 ? clip(question, 240) : null;
-}
+export const planQuestions = (reply: string): PlanQuestion[] => readQuestions(stripThinking(reply));
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Planning a large change
@@ -148,7 +142,7 @@ HOW TO WORK (think it through silently; write only the change plan)
 1. Keep what the person said, exactly: every name, field, number and word. Answer in the language the person wrote in.
 2. Fit the change into the app that exists: reuse its data, its saved keys and its screen. Say what is added and what changes; everything else stays as it is.
 3. Fill in what they left out: fields and defaults, where the new control goes, what happens with empty input, zero, duplicates and deleting, and what data saved before the change looks like afterwards (old entries must keep working).
-   Adding a field to a table is safe: old records have it empty. To rename one, use the new name everywhere and declare "moved": {"newName": "oldName: oldType"} in that table: Mini shows the old values under the new name, and nothing is copied. A field may take another type: values that fit it are shown, the others are kept out of sight.
+   Adding a field to a table is safe: old records have it empty. To rename one, use the new name everywhere and declare "moved": {"newName": "oldName: oldType"} in that table: Mini shows the old values under the new name, and nothing is copied. A field may take another type: values that fit it are shown, the others are kept out of sight. One that becomes a record of another app takes a new name with "moved".
    To rename a word of a choice field, keep the old word last in its list and rewrite the saved records that have it once at start; until then records with the old word show and filter like the new one.
    An app that already keeps a list under an "app:" key keeps it there, with nothing moved, unless the change is for Mini's Agent or another app to use those records. Then move them once: read the old list, add() each to the table, and remove the old key.
 4. Stay inside what Mini gives an app (below); swap in the closest thing it can do for the rest, and say so.

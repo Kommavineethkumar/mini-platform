@@ -42,6 +42,13 @@ export interface ActionName { app: string; title: string }
 /** "Add an entry" reads "add an entry" inside a sentence; "AI model" keeps its case. */
 const inside = (t: string): string => (/^\p{Lu}(?!\p{Lu})/u.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t);
 
+/** What an action does, beside its app's name: "Add a client to Client book" is "add a client", since the name stands there already. */
+export function actionInApp({ app, title }: ActionName): string {
+  const at = app && title.endsWith(` ${app}`) ? title.slice(0, -app.length - 1) : "";
+  const said = / shared in$/.test(at) ? at.replace(/in$/, "there") : / into$/.test(at) ? `${at} it` : / (?:to|in|from)$/.test(at) ? at.replace(/ \S+$/, "") : title;
+  return inside(said);
+}
+
 /** Without the app that offers it, an id still reads as words: `spending.linked.update.v1` is Spending, "linked update". */
 function readableAction(id: string): ActionName {
   const [first = "", ...rest] = id.split(".").slice(0, -1);
@@ -55,7 +62,7 @@ function byApp(ids: readonly string[], names: Readonly<Record<string, ActionName
   const apps = new Map<string, string[]>();
   for (const id of ids) {
     const n = Object.hasOwn(names, id) ? names[id] : undefined;
-    const { app, title } = n ? { app: n.app, title: inside(n.title) } : readableAction(id);
+    const { app, title } = n ? { app: n.app, title: actionInApp(n) } : readableAction(id);
     apps.set(app || ANY_APP, [...(apps.get(app || ANY_APP) ?? []), title]);
   }
   return [...apps];
@@ -159,6 +166,8 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "web.api.change": return { id, title: "Changing something on a website", sentence: `${typeof k.name === "string" && k.name ? `Do “${k.name}”` : "Change something"}${typeof k.site === "string" ? ` on ${k.site}` : " on a website"} as you`, sensitive: true };
     case "web.api": return { id, title: "Website APIs", sentence: "Call the website APIs you made in the Browser, with your sign-in there: you are asked about each one, and each time before anything is changed", sensitive: true };
     case "shared.data.set": return { id, title: "Data from another app", sentence: `Read ${typeof k.title === "string" && k.title ? `“${k.title}”` : "one set of data"}${typeof k.appName === "string" && k.appName ? ` from ${k.appName}` : ""}`, sensitive: true };
+    // The same: changing one kind of record in another app made in Builder (crates/mini-host/src/made_access.rs).
+    case "apps.records.change": return { id, title: "Changes in another app", sentence: `${k.reach === "remove" ? "Remove" : "Add and change"} ${typeof k.title === "string" && k.title ? `“${k.title}”` : "what another app keeps"}${typeof k.appName === "string" && k.appName ? ` in ${k.appName}` : ""}${k.reach === "team" ? ", for everyone who shares it" : ""}`, sensitive: true };
     case "shared.data": {
       const kinds = Array.isArray(k.kinds) ? k.kinds.filter((x) => typeof x === "string").join(", ") : "";
       return { id, title: "Data from other apps", sentence: kinds ? `See which of your other apps keep records of these kinds, and read them: ${kinds}. You are asked about each app` : "Read data your other apps offer, set by set: you are asked about each one", sensitive: false };
