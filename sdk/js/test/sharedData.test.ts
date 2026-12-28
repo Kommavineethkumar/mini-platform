@@ -21,6 +21,20 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("mini.sharedData", () => {
+  it("finds the apps by what they keep, and gives each record its own id", async () => {
+    const asked: string[] = [];
+    const cap = async (_c: string, op: string) => {
+      asked.push(op);
+      return op === "find" ? { sets: [{ app: "local.crm", set: "customers", record: { kind: "customer", one: "client", name: "name" }, allowed: false }] } : { fields: [{ id: "name", kind: "text" }, { id: "city", kind: "text" }], rows: [{ _id: "c1", name: "Acme", city: "Rome" }] };
+    };
+    const data = makeSharedData({ cap } as never, () => () => {}, { hidden: () => false, onChange: () => () => {} });
+    const [found] = await data.find();
+    expect([found?.record?.kind, found?.allowed]).toEqual(["customer", false]);
+    const { rows } = await data.read(sharedSet({ app: "local.crm", set: "customers", fields: { name: "text" } }));
+    expect(rows).toEqual([{ _id: "c1", name: "Acme" }]);
+    expect(asked).toEqual(["find", "read"]);
+  });
+
   it("shows typed rows now and when they change, and leaves nothing behind", async () => {
     const { h, data, hear, seen } = host(), got: unknown[] = [];
     const stop = data.watch(BILLS, (a) => { const n: number | null = a.rows[0]!.amount; got.push([n, Object.keys(a.rows[0]!)]); });

@@ -1183,6 +1183,9 @@ impl Manifest {
             if c.id == "actions.invoke" {
                 invoke_scope::parse(&c.constraints)?;
             }
+            if c.id == shared_data::CAPABILITY {
+                shared_data::kinds(&c.constraints)?;
+            }
         }
         // Every declaration is checked, and there may be only one: a second entry would otherwise skip the check and
         // could carry a program the first one was refused for.

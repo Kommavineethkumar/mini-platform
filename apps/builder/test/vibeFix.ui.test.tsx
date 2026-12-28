@@ -60,7 +60,7 @@ it("shows what it found, puts it right, checks again by itself, and says so on t
 
 it("a look that is off is put right without the model", async () => {
   const seen: string[] = [];
-  await open(html("Add one", { ...(OWN_STYLES[0] as typeof STANDARD), look: { accent: "red" } }), seen);
+  await open(html("Add one", { ...(OWN_STYLES[1] as typeof STANDARD), look: { accent: "red" } }), seen);
   await press("Vibe check");
   await press("Fix it");
   await until("Vibe check, clear");

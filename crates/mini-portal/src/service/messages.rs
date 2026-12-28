@@ -831,9 +831,12 @@ pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Mem
 #[derive(Debug, Deserialize)]
 pub struct RenameIn {
     pub title: String,
+    /// The name it had when the person began: with another one by now, somebody else renamed it first. Left out by older Minis.
+    #[serde(default)]
+    pub was: Option<String>,
 }
 
-/// `PATCH …/{id} {title}`: another name for a channel, from whoever may change who is in it. The event is there when the
+/// `PATCH …/{id} {title, was?}`: another name for a channel, from whoever may change who is in it. The event is there when the
 /// name changed. An open channel keeps its own: apps and people join one by asking for its title, so with another it would
 /// be started again beside this one.
 pub fn rename(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: RenameIn) -> MiniResult<(Value, Option<MessageDraft>)> {
@@ -867,6 +870,10 @@ pub fn rename(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Rena
     let title = clean_title(Some(input.title))?.ok_or_else(|| MiniError::invalid("Give the channel a title."))?;
     if conv.title.as_deref() == Some(title.as_str()) {
         return Ok((answer(tx, user, &conv)?, None));
+    }
+    if input.was.is_some_and(|was| conv.title.as_deref() != Some(was.as_str())) {
+        let now = conv.title.clone().unwrap_or_default();
+        return Err(coded(super::conflict(format!("Somebody renamed this channel meanwhile. It is called “{now}” now.")), "renamed", json!({"title": now})));
     }
     tx.conversation_rename(&conv.id, &title)?;
     conv.title = Some(title);

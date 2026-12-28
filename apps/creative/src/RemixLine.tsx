@@ -172,7 +172,7 @@ export function RemixInvite({ source, board, votesShown, me, onStart, onClose }:
   return (
     <Dialog title="Remix this session" sub="Take it somewhere new. Everyone who wrote here stays credited." class="creative-remix" width={500} onClose={busy ? undefined : onClose}
       footer={<>
-        <Button kind="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button onClick={onClose} disabled={busy}>Cancel</Button>
         <Button kind="primary" icon="branch" onClick={() => { void start(); }} disabled={busy || !!titleProblem}>{busy ? "Starting…" : "Start my remix"}</Button>
       </>}>
       <div class={`remix-invite ${kind}`}>

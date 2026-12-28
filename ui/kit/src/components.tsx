@@ -748,6 +748,14 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
   const list = useRef<HTMLDivElement>(null);
   const rows = items.filter((it): it is Exclude<SubNavItem<T>, { group: string }> => !("group" in it));
   const stop = rows.some((r) => r.value === value) ? value : rows[0]?.value;
+  // The row of the open page is in sight, also when a search or a link opened it and the window is short.
+  useLayoutEffect(() => {
+    const nav = list.current?.parentElement, row = nav?.querySelector<HTMLElement>('.mini-subnav-items [aria-current="page"]');
+    if (!nav || !row) return;
+    const n = nav.getBoundingClientRect(), r = row.getBoundingClientRect();
+    if (r.bottom > n.bottom) nav.scrollTop += r.bottom - n.bottom + r.height;
+    else if (r.top < n.top) nav.scrollTop -= n.top - r.top + r.height;
+  }, [value]);
   // On the nav (a landmark, not a bare div), and it only acts on a row of the list: keys from the header or footer pass.
   const onKeyDown = (e: KeyboardEvent) => {
     if (!roving || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;

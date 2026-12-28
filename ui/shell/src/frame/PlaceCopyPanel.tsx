@@ -42,7 +42,7 @@ function Panel({ ask }: { ask: NonNullable<typeof placeAsk.value> }) {
   const title = many ? plural(ask.items.length, "item") : first?.title ?? "";
   return (
     <Dialog title="Copy to another workspace" sub={[title, ...(ask.files === 1 && !many && first?.kind === "file" ? [] : [plural(ask.files, "file")]), sizeWords(ask.bytes)].join(" · ")} width={440} first={only ? ".df .primary" : '[role="radio"]:not(:disabled)'} onClose={closePlaceAsk}
-      footer={<><Button kind="ghost" onClick={closePlaceAsk}>Cancel</Button><Button kind="primary" disabled={!chosen || going} onClick={go}>Copy here</Button></>}>
+      footer={<><Button onClick={closePlaceAsk}>Cancel</Button><Button kind="primary" disabled={!chosen || going} onClick={go}>Copy here</Button></>}>
       <div class="plc-trays" data-to={going ? "there" : chosen ? "leaning" : undefined}>
         <span class={many ? "plc-paper many" : "plc-paper"} aria-hidden="true"><Icon name={!many && first?.kind === "dir" ? "folder" : "file"} size={13} /><span>{title}</span></span>
         <Tray place={from} words="From" />

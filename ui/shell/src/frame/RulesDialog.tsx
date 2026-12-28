@@ -8,7 +8,7 @@ import { RULES_MAX, aboutTeam, askedOfNew, forNobody, isStanding, missingIn, rul
 import { useRowMotion, useSettleBelow } from "../pages/common/hooks";
 import { SaidWhenSettled } from "../pages/common/said";
 import { openItemOf } from "../state/itemDiscussions";
-import { EACH, appChoices, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eachOf, eventDay, firstDay, hourChoices, ideas, stillChoices, labelChoices, labelsOf, listed, maySay, newDraft, newStep, ruleOf, sameDraft, setChoices, setOf, typedLabel, typedQuestion, typedText, typedTitle, withOn, withSet, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
+import { EACH, appChoices, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eachOf, eventDay, firstDay, hourChoices, ideas, stillChoices, labelChoices, labelsOf, listed, maySay, newDraft, newStep, ruleOf, sameDraft, setChoices, setOf, tableChoices, typedLabel, typedQuestion, typedSays, typedText, typedTitle, underChoices, withOn, withSet, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
 import { placesNear } from "../state/ruleElsewhere";
 import { openGoals } from "../state/goalsStore";
 import { openLooks } from "../state/lookBackStore";
@@ -32,7 +32,7 @@ export function RulesDialog() {
 }
 
 /** What a rule that was just saved or switched on is for. */
-const onFor = (w: When): string => (w.on === "time" ? `The rule is on, and first runs on ${firstDay(w)}` : `The rule is on, for ${w.on === "free" ? "tasks nobody takes" : w.on === "reached" ? "goals that are reached" : w.on === "closed" ? "polls that close" : w.on === "joined" ? "whoever joins" : startsByDay(w.on) ? (w.on === "still" ? "tasks that stand still" : `what becomes ${w.on === "late" ? "late" : "due soon"}`) : "what is done"} from now on`);
+const onFor = (w: When): string => (w.on === "time" ? `The rule is on, and first runs on ${firstDay(w)}` : `The rule is on, for ${w.on === "free" ? "tasks nobody takes" : w.on === "reached" ? "goals that are reached" : w.on === "closed" ? "polls that close" : w.on === "joined" ? "whoever joins" : w.on === "row" ? (w.where ? "rows that say so" : "rows that are added") : startsByDay(w.on) ? (w.on === "still" ? "tasks that stand still" : `what becomes ${w.on === "late" ? "late" : "due soon"}`) : "what is done"} from now on`);
 
 /** The first thing to do in the dialog, for the keyboard, when what it was on is gone. */
 const FIRST = ".rules-list h3, .rules-ideas button, .rules-add";
@@ -179,7 +179,7 @@ function Already({ scope, rule, was, board, place, runs, busy, found, on, onFoun
 }
 
 function One({ rule, place, last, me, may, busy, onTurn, onChange }: { rule: Rule; place: Place; last?: Run; me: string; may: boolean; busy: boolean; onTurn: (on: boolean) => void; onChange: () => void }) {
-  const words = rule.newer ? "A rule from a newer Mini" : ruleWords(withNames(rule, place)), gone = rule.newer ? null : missingIn(rule, place);
+  const words = rule.newer ? "A rule from a newer Mini" : ruleWords(withNames(rule, place)), still = rule.newer ? null : missingIn({ when: rule.when, does: [] }, place), gone = still ?? (rule.newer ? null : missingIn(rule, place));
   // Who added it is what the rule says; who changed it last is what the Portal says.
   const changed = rule.changedBy === rule.by.id ? "" : rule.changedBy === me ? "you" : place.people.find((p) => p.id === rule.changedBy)?.name ?? "somebody who has left";
   return (
@@ -190,7 +190,7 @@ function One({ rule, place, last, me, may, busy, onTurn, onChange }: { rule: Rul
       </div>
       <p>{rule.by.id && rule.by.id === me ? "You added this" : `Added by ${place.people.find((p) => p.id === rule.by.id)?.name ?? rule.by.name}`}{changed ? `, last changed by ${changed}` : ""}{last ? `. Last ran ${agoInline(last.at)}` : ""}{rule.on && rule.when.on === "time" ? `. Next on ${firstDay(rule.when)}` : ""}</p>
       {rule.newer && <p>It does not run in this Mini until you update it.</p>}
-      {gone && <p class="rules-gone">{gone} That part does not go through.</p>}
+      {gone && <p class="rules-gone">{gone} {still ? "This rule does nothing now." : "That part does not go through."}</p>}
       {may && !rule.newer && <div class="rules-acts"><Button size="sm" kind="ghost" label={`Change the rule: ${words}`} disabled={busy} onClick={onChange}>Change</Button></div>}
     </li>
   );
@@ -243,7 +243,7 @@ function Did({ scope, runs, busy, onUndo }: { scope: CollabScope; runs: readonly
 const WHEN: { name: string; of: { value: On; label: string }[] }[] = [
   { name: "A task", of: [{ value: "done", label: "A task is finished" }, { value: "all", label: "All tasks of a milestone or label are finished" }, { value: "moved", label: "A task is moved to a column" }, { value: "added", label: "A task is added" }, { value: "given", label: "A task is given to somebody" }] },
   { name: "Time passes", of: [{ value: "soon", label: "A task is due soon" }, { value: "late", label: "A task is late" }, { value: "still", label: "Nothing happens to a task for some days" }, { value: "free", label: "Nobody takes a task for some days" }, { value: "time", label: "A day comes, such as every Monday" }] },
-  { name: "Your team", of: [{ value: "joined", label: "Somebody joins" }, { value: "reached", label: "A goal is reached" }, { value: "closed", label: "A poll closes" }] },
+  { name: "Your team", of: [{ value: "joined", label: "Somebody joins" }, { value: "reached", label: "A goal is reached" }, { value: "closed", label: "A poll closes" }, { value: "row", label: "A row is added to a table" }] },
   { name: "Anything your team shares", of: [{ value: "kept", label: "Something is put on the team shelf" }, { value: "handed", label: "Something is handed to somebody" }, { value: "good", label: "Somebody says it looks good" }, { value: "changes", label: "Somebody asks for changes" }, { value: "decided", label: "Something is decided in a discussion" }, { value: "settled", label: "A discussion is resolved" }] },
 ];
 const THEN: { value: Do; label: string }[] = [
@@ -269,6 +269,7 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
   const columns = (has: string): Option[] => place.columns.filter((c) => c.id !== place.done || c.id === has).map((c) => ({ value: c.id, label: listed(place, c) }));
   const step = (key: number, to: Partial<StepDraft>) => onChange({ ...draft, steps: draft.steps.map((s) => (s.key === key ? { ...s, ...to, ...("do" in to || "for" in to ? { wanted: undefined } : {}) } : s)) });
   const labels = labelsOf(board);
+  const tables = tableChoices(place), under = underChoices(place, draft.table);
   const sets = setChoices(place, labels, draft.label);
   const list = useRef<HTMLOListElement>(null), [focus, setFocus] = useState<number | null>(null);
   // Another step comes in under the ones there are, one taken out fades, and what a step asks for pushes the next ones down.
@@ -279,7 +280,7 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
       <fieldset class="rules-when" disabled={busy}>
         <legend>When</legend>
         <select class="inp" aria-label="What starts the rule" aria-describedby={START_SAYS} value={draft.on} disabled={busy} onChange={(e) => onChange(withOn(draft, e.currentTarget.value as On))}>
-          {WHEN.map((w) => <optgroup key={w.name} label={w.name}>{w.of.map((o) => <option key={o.value} value={o.value} selected={o.value === draft.on}>{o.label}</option>)}</optgroup>)}
+          {WHEN.map((w) => <optgroup key={w.name} label={w.name}>{w.of.filter((o) => o.value !== "row" || tables.length > 0 || draft.on === "row").map((o) => <option key={o.value} value={o.value} selected={o.value === draft.on}>{o.label}</option>)}</optgroup>)}
         </select>
         {(draft.on === "moved" || isStanding(draft.on)) && <Select ariaLabel="Which column" value={draft.column} options={need(draft.column, columns(draft.column), "Choose a column")} disabled={busy} onChange={(column) => onChange({ ...draft, column })} />}
         {isStanding(draft.on) && <Select ariaLabel="For how long" value={draft.still} options={stillChoices(draft.still)} disabled={busy} onChange={(still) => onChange({ ...draft, still })} />}
@@ -293,6 +294,12 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
         {draft.on !== "time" && !aboutTeam(draft.on) && !startsWithTask(draft.on) && ((place.apps?.length ?? 0) > 1 || draft.app) && <Select ariaLabel="In which app" value={draft.app} options={appChoices(place)} disabled={busy} onChange={(app) => onChange({ ...draft, app })} />}
         {draft.on === "free" && <p class="rules-hint" id={START_SAYS}>The first Mini of your team that is open then sees to it. When somebody changes the task, the days start again. A comment does not count.</p>}
         {draft.on === "joined" && <p class="rules-hint" id={START_SAYS}>It runs once for each person who is added here from now on. Somebody who may only look is left alone.</p>}
+        {draft.on === "row" && <>
+          <Select ariaLabel="Which table" value={draft.table} options={need(draft.table, tables, "Choose a table")} disabled={busy} onChange={(table) => onChange({ ...draft, table, under: "", says: "" })} />
+          {draft.table && <Select ariaLabel="Which rows" value={draft.under} options={under} disabled={busy} onChange={(v) => onChange({ ...draft, under: v })} />}
+          {draft.under && <Field ariaLabel="What it says there" placeholder="Paid" value={draft.says} disabled={busy} onInput={(v) => onChange({ ...draft, says: typedSays(v) })} />}
+          <p class="rules-hint" id={START_SAYS}>It runs once for each row, about a minute after {draft.under ? "it says so" : "somebody wrote it"}. More than ten rows at once count as brought in from elsewhere, and are left alone.</p>
+        </>}
         {draft.on === "reached" && <p class="rules-hint" id={START_SAYS}>It runs once for each goal somebody says is reached, for the whole team.</p>}
         {draft.on === "closed" && <p class="rules-hint" id={START_SAYS}>It runs once when a poll closes, by hand or by itself, and says what most people picked. A poll nobody answered is left alone, and so is one that a rule asked.</p>}
         {startsByDay(draft.on) && <p class="rules-hint" id={START_SAYS}>The Mini of whoever has the task sees to it{draft.on === "late" ? ", once the day it was due has passed" : draft.on === "soon" ? ", from the day before it is due" : ". When somebody changes the task or writes on it, the days start again"}. A task nobody has is left alone.</p>}
@@ -308,9 +315,9 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
                 {draft.steps.length > 1 && <IconButton icon="x" label={`Take out step ${i + 1}`} disabled={busy} onClick={() => { onChange({ ...draft, steps: draft.steps.filter((x) => x.key !== s.key) }); setFocus((draft.steps[i + 1] ?? draft.steps[i - 1])?.key ?? null); }} />}
               </div>
               {s.do === "task" && <>
-                <Field ariaLabel={`Name of the new task${n}`} placeholder={draft.on === "time" ? "Plan the week" : draft.on === "reached" ? "Tell everybody" : draft.on === "closed" ? "Carry out" : draft.on === "joined" ? "Read how we work" : "Check it"} value={s.title} disabled={busy} onInput={(v) => step(s.key, { title: typedTitle(v) })} />
+                <Field ariaLabel={`Name of the new task${n}`} placeholder={draft.on === "time" ? "Plan the week" : draft.on === "reached" ? "Tell everybody" : draft.on === "closed" ? "Carry out" : draft.on === "joined" ? "Read how we work" : draft.on === "row" ? "See to it" : "Check it"} value={s.title} disabled={busy} onInput={(v) => step(s.key, { title: typedTitle(v) })} />
                 <div class="rules-pair">
-                  <Select label="For" value={s.for} options={need(s.for, [{ value: "none", label: "Nobody yet" }, ...(forNobody(draft.on) ? [] : [{ value: "who", label: startsByDay(draft.on) ? "Whoever has it" : draft.on === "closed" ? "Whoever asked" : draft.on === "joined" ? "Whoever joined" : "Whoever did it" }]), ...people], "Choose somebody")} disabled={busy} onChange={(v) => step(s.key, { for: v })} />
+                  <Select label="For" value={s.for} options={need(s.for, [{ value: "none", label: "Nobody yet" }, ...(forNobody(draft.on) ? [] : [{ value: "who", label: startsByDay(draft.on) ? "Whoever has it" : draft.on === "closed" ? "Whoever asked" : draft.on === "joined" ? "Whoever joined" : draft.on === "row" ? "Whoever wrote it" : "Whoever did it" }]), ...people], "Choose somebody")} disabled={busy} onChange={(v) => step(s.key, { for: v })} />
                   <Select label="Due" value={s.days} options={dayChoices(s.days)} disabled={busy} onChange={(days) => step(s.key, { days })} />
                 </div>
                 {place.needs && <p class="rules-hint">{askedOfNew(place.needs)} Whoever looks after the Board can give it something to start with.</p>}

@@ -8,7 +8,7 @@ import { backgroundOf, blocker, DOCK_HELP, islandView, ISLAND_KEY, keepView, KEE
 import { useAction, useLoad } from "../common/hooks";
 import { ErrorState } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { activeOrgName, Setting, SettingGroup, SettingsSubsection, type OrgLockInfo } from "./SettingsUi";
+import { activeOrgName, Setting, SettingGroup, type OrgLockInfo } from "./SettingsUi";
 
 export function Background(props: { toast: PageProps["toast"] }) {
   const load = useLoad(async () => backgroundOf(await api.background()), []);
@@ -43,10 +43,10 @@ export function Background(props: { toast: PageProps["toast"] }) {
   const lockOf = (v: typeof keep): OrgLockInfo | undefined => (v?.locked ? { who: activeOrgName(contexts.value) } : undefined);
 
   return (
-    <SettingsSubsection title="Background" sub="Keep Mini working when its window is closed.">
+    <>
       {/* STA-14: settings Mini could not read are not drawn as "Off". */}
       {!info && load.error ? <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot read its background settings" safe="Your background settings were not changed." /> : (
-      <SettingGroup id="background">
+      <SettingGroup id="background" title="Background" sub="Keep Mini working when its window is closed.">
         <Setting id="keep-running" lock={lockOf(keep)} title="Keep Mini running in the background" sub={whyOff(keep) ?? (keep?.on ? "On: Mini stays up with no window." : "Off: Mini quits with its last window.")} help={<>{keep?.sub}{info?.keepRunning && !lock && <><br />{WHAT_KEEPS_RUNNING}{info.dock && <><br />{DOCK_HELP}</>}</>}</>}
           control={control(keep, "Keep Mini running in the background", KEEP_KEY, "Mini keeps running when you close its window.", "Mini quits with its last window.")} />
         <Setting id="login-start" lock={lockOf(login)} title="Start Mini at login" sub={whyOff(login) ?? (login?.on ? "On: Mini starts when you sign in." : "Off: Mini starts when you open it.")} help={login?.sub}
@@ -64,6 +64,6 @@ export function Background(props: { toast: PageProps["toast"] }) {
       </SettingGroup>
       )}
       <ErrorNote error={act.error ?? (info ? load.error : undefined)} />
-    </SettingsSubsection>
+    </>
   );
 }

@@ -66,7 +66,7 @@ function RenameTabDialog({ ask }: { ask: RenameTabAsk }) {
     <Dialog title={group ? "Rename group" : "Rename tab"} sub="Only you see this name." width={420} onClose={close}
       footer={<>
         {!group && hasCustomName(live) && <Button kind="ghost" disabled={sending} onClick={() => void send(null)}>Reset name</Button>}
-        <Button kind="ghost" onClick={close}>Cancel</Button>
+        <Button onClick={close}>Cancel</Button>
         <Button kind="primary" disabled={sending} onClick={save}>Save</Button>
       </>}>
       <div ref={box}><Field label="Name" value={name} onInput={(v) => { setTyped(v); setErr(""); }} autoFocus onEnter={save} /></div>

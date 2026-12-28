@@ -906,7 +906,16 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "activity.read" => "Read the activity log".into(),
         "browser.data" => "Read browser history and bookmarks".into(),
         "web.api" => "Call the website APIs you made in the Browser, with your sign-in there: you are asked about each one, and each time before anything is changed".into(),
-        "shared.data" => "Read data your other apps offer, set by set: you are asked about each one".into(),
+        "shared.data" => {
+            let kinds = mini_contract::shared_data::kinds(&c.constraints).unwrap_or_default();
+            if kinds.is_empty() {
+                "Read data your other apps offer, set by set: you are asked about each one".into()
+            } else {
+                // A kind is one word for a machine: "stock-item".
+                let kinds: Vec<String> = kinds.iter().map(|k| k.replace('-', " ")).collect();
+                format!("See which of your other apps keep records of these kinds, and read them: {}. You are asked about each app", kinds.join(", "))
+            }
+        }
         "collab.room" => "Read its own team collab rooms in this workspace or project".into(),
         "web.data" => "Read data from websites, source by source: you are asked about each one, and Mini fetches it signed in nowhere".into(),
         "net.listen" => "Answer other programs on this computer, at an address only this computer can reach, while its window is open".into(),

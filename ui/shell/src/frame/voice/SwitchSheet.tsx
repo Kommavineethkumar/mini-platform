@@ -19,7 +19,7 @@ export function SwitchSheet() {
     return (
       <Dialog title="Switch to Voice and Island?" width={460} onClose={closeSwitch}
         sub="Voice Island is now two apps: Voice (hearing) and Island (showing). Mini can swap them in one step."
-        footer={<><span style={{ flex: 1 }} /><Button kind="ghost" onClick={closeSwitch}>Not now</Button><Button kind="primary" onClick={() => void runSwitch()}>Switch</Button></>}>
+        footer={<><span style={{ flex: 1 }} /><Button onClick={closeSwitch}>Not now</Button><Button kind="primary" onClick={() => void runSwitch()}>Switch</Button></>}>
         <section class="vsw-sec" aria-label="What moves">
           <h3 class="vsw-h">What moves</h3>
           <ul class="vsw-list">

@@ -2,7 +2,7 @@
 // meanwhile, and writes down what the other should know; the one who is away says "I am back" and then reads it. Work, not a guess of
 // Mini's, and up for days, so it is quiet and nothing waits behind it.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Avatar, Button, ErrorNote, TextArea, ago, markWords } from "@mini/kit";
+import { AppIcon, Avatar, Button, ErrorNote, TextArea, agoInline, markWords } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { api } from "../api/client";
 import { BACK_MAX, type Back } from "../state/cover";
@@ -65,7 +65,7 @@ function Said({ scope, back }: { scope: CollabScope; back: Back }) {
     <section class="cover" data-home-card="cover" data-flip-key={`back ${back.id}`} aria-labelledby={title}>
       <div class="cover-top">
         <Avatar name={back.by.name} size={28} />
-        <div class="cover-head"><h2 id={title}>{back.by.name} covered for you</h2><p>Written {ago(back.at)}{back.via && ` via ${back.via}`}</p></div>
+        <div class="cover-head"><h2 id={title}>{back.by.name} covered for you</h2><p>Written {agoInline(back.at)}{back.via && ` via ${back.via}`}</p></div>
       </div>
       <p class="cover-words">{markWords(back.words, wordsIn(scope), openWord)}</p>
       <div class="cover-acts">

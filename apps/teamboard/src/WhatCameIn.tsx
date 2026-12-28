@@ -1,7 +1,7 @@
 // "What came in" inside Request forms (incoming.ts): the requests nobody has picked up, the longest wait first, each with a button to
 // take it and a list to give it to somebody, and under them the ones that somebody has. View-only people read the same list.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ListRow, Listbox, Pill, ago } from "@mini/kit";
+import { ago, Badge, Button, Dialog, Empty, ListRow, Listbox, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { userAddress, type Address } from "@mini/types";
 import type { Column, Person, Task } from "./core";
@@ -68,7 +68,7 @@ export function Incoming(p: IncomingProps) {
             <p class="muted rf-note" role="status">{waitingWords(waiting, now)}</p>
             {free.length > 0 && <ul class="rf-list rf-came">{free.map((a) => { const t = a.task; return (
               <li key={t.id}>
-                <ListRow title={t.title} sub={from(a)} trail={label(t)} meta={waitWords(a.at, now)} onClick={() => p.onOpen(t.id)} />
+                <ListRow wrap title={t.title} sub={`${from(a)} · waiting ${waitWords(a.at, now)}`} trail={label(t)} onClick={() => p.onOpen(t.id)} />
                 {p.canWrite && mine && <div class="rf-give">
                   <Button size="sm" class="rf-take" disabled={busy.has(t.id)} label={`Take it: “${t.title}”`} onClick={() => void hand(t, mine, null)}>Take it</Button>
                   {others.length > 0 && <Listbox ariaLabel={`Give “${t.title}” to`} placeholder="Give to…" value="" width={112} disabled={busy.has(t.id)} options={others}
@@ -81,7 +81,7 @@ export function Incoming(p: IncomingProps) {
           {taken.length > 0 && <section class="rf-mine" aria-labelledby="rf-had-t">
             <h3 id="rf-had-t" class="cap">Picked up</h3>
             <ul class="rf-list">{had.map((a) => (
-              <li key={a.task.id}><ListRow title={a.task.title} sub={`${withWords(a.task, p.meId)} · ${from(a)} · ${ago(a.at, now)}`} trail={<Badge kind="neutral">{p.columns.find((c) => c.id === a.task.column)?.name ?? "On the board"}</Badge>} onClick={() => p.onOpen(a.task.id)} /></li>
+              <li key={a.task.id}><ListRow wrap title={a.task.title} sub={`${withWords(a.task, p.meId)} · ${from(a)} · ${ago(a.at, now)}`} trail={<Badge kind="neutral">{p.columns.find((c) => c.id === a.task.column)?.name ?? "On the board"}</Badge>} onClick={() => p.onOpen(a.task.id)} /></li>
             ))}</ul>
             {had.length < taken.length && <div><Button size="sm" kind="ghost" onClick={() => setAllTaken(true)}>Show {taken.length - had.length} more</Button></div>}
           </section>}

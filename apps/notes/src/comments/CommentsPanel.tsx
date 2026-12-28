@@ -1,7 +1,7 @@
 // Comments on the text (labs), what is drawn: the panel beside the note, and the count in the status bar. Words from teammates
 // are only ever drawn as text. It holds nothing itself but what is being asked and typed; useTextComments.ts has the rest.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Dialog, EmptyPanel, IconButton, RollingFigures, Segmented, Spinner, ago, formatShortcut, useListMotion, useMakesRoom, useUnfold } from "@mini/kit";
+import { Banner, Button, Dialog, EmptyPanel, IconButton, RollingFigures, Segmented, Spinner, ago, agoInline, formatShortcut, useListMotion, useMakesRoom, useUnfold } from "@mini/kit";
 import { useOpened } from "../ui/motion";
 import type { Ref } from "../ui/types";
 import { Change } from "./Change";
@@ -41,7 +41,7 @@ function Said({ c, note, why, open, onDelete }: { c: TextComments; note: Note; /
 }
 
 /** "just now", "yesterday", "3 min ago": a time in the middle of a sentence. */
-const agoInWords = (at: number): string => ago(at).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
+const agoInWords = (at: number): string => agoInline(at);
 /** How it ended, and by whom. */
 function settledWords({ by, at, how }: NonNullable<Thread["resolved"]>, fit: Fit | undefined, me: string): string {
   const mine = by.id === me, when = agoInWords(at);

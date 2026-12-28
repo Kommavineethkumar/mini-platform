@@ -2,7 +2,7 @@
 // with another. Each has a fix that is one press, or "Leave as it is", which is remembered on this device.
 import { useEffect, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Empty, ago, useListMotion } from "@mini/kit";
+import { Button, Empty, agoInline, useListMotion } from "@mini/kit";
 import { Said } from "./AroundNote";
 import type { PageProps } from "./ConnectionsPage";
 import { canMake, leftKey, type Library, type Missing } from "./model";
@@ -77,7 +77,7 @@ export function TidyUp({ lib, about, missing, twins, left, fixes, busy, more, on
           <ul class="links-places">
             {t.notes.map((n, i) => { const land = `twin:${n.id}`; return (
               <li key={n.id} class="links-twin">
-                <span class="links-in">{n.opening && <span class="links-opens">{n.opening}</span>}Edited {ago(n.updatedAt).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}{i === 0 && t.links > 0 ? `. ${t.links === 1 ? "1 link opens" : `${t.links} links open`} this one` : ""}</span>
+                <span class="links-in">{n.opening && <span class="links-opens">{n.opening}</span>}Edited {agoInline(n.updatedAt)}{i === 0 && t.links > 0 ? `. ${t.links === 1 ? "1 link opens" : `${t.links} links open`} this one` : ""}</span>
                 <button type="button" class="btn sm" data-land={land} aria-label={`Open “${n.title}”, number ${i + 1}, at its title`} onClick={() => openAt(n.id, land, "title")}>{fixes ? "Open to rename" : "Open"}</button>
               </li>
             ); })}

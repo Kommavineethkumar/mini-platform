@@ -81,7 +81,7 @@ function SaveDialog({ onClose, toast }: { onClose: () => void; toast: PageProps[
   };
   return (
     <Dialog title="Save my settings" sub={here ? `${settings(chosen.length)} as they are now.` : undefined} width={520} onClose={onClose}
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!chosen.length} onClick={save}>Save the file</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!chosen.length} onClick={save}>Save the file</Button></>}>
       <div class="sfile">
         <div class="sfile-safe"><span class="sfile-safe-i" aria-hidden="true"><Icon name="shield" size={18} /></span><p><b>No passwords or keys.</b> {NEVER} The file is not locked, so anyone who has it can read it.</p></div>
         <ErrorNote error={error} />
@@ -161,7 +161,7 @@ function BringDialog({ onClose }: { onClose: (touched: boolean) => void }) {
   const c = seen?.compared;
   return (
     <Dialog title="Bring settings back" sub={seen ? undefined : "First look at what the file would change. Nothing changes until you say so."} width={560} onClose={close}
-      footer={<><Button key="cancel" kind="ghost" disabled={step !== undefined} onClick={close}>Cancel</Button>
+      footer={<><Button key="cancel" disabled={step !== undefined} onClick={close}>Cancel</Button>
         <Button key="go" kind="primary" busy={step !== undefined} disabled={!chosen.length || step !== undefined} onClick={() => void go()}>{step !== undefined ? `Setting ${step + 1} of ${chosen.length}` : chosen.length ? `Bring back ${settings(chosen.length)}` : "Bring back"}</Button></>}>
       <div class="sfile">
         <FilePicker ariaLabel="Settings file" accept=".json,application/json" fileNames={name ? [name] : []} buttonLabel={name ? "Choose another" : undefined} onFiles={(fs) => void take(fs[0])} />

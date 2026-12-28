@@ -25,7 +25,7 @@ import { __resetRoomsForTests, currentRoomId, roomsState } from "../state/roomsS
 import { apps, layout, layoutHistory, toasts, undoLayout, winW } from "../state/store";
 import { runCommand } from "./commands";
 import { NEXT_DO, NEXT_NOT_NOW, nextThingPaletteCommands } from "./nextThingCommands";
-import { NextThingCard } from "./NextThingCard";
+import { keepHomeFocus, NextThingCard } from "./NextThingCard";
 
 const EDITOR = "dev.mini.editor", TERM = "dev.mini.terminal";
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane", "dock"] }] } }) as never;
@@ -308,5 +308,27 @@ describe("with the lab on", () => {
     expect(theNextThing.value).toBeNull();
     act(() => { nextClock.value = NOW + 16 * 60 * MIN; });
     expect(nextThingPaletteCommands()).toEqual([]);
+  });
+});
+
+describe("where the keyboard goes when a card on Home was answered", () => {
+  it("stays in sight, and the page stays where it was", async () => {
+    const page = document.createElement("div");
+    page.className = "slot-empty";
+    page.innerHTML = '<button class="home-row">First</button><button class="home-app">Notes</button>';
+    document.body.append(page);
+    const [row, tile] = [...page.children] as HTMLElement[];
+    row.getBoundingClientRect = () => new DOMRect(0, 40, 200, 40);
+    tile.getBoundingClientRect = () => new DOMRect(0, innerHeight + 400, 80, 80);
+    const tileFocus = vi.spyOn(tile, "focus"), rowFocus = vi.spyOn(row, "focus");
+    keepHomeFocus();
+    await vi.waitFor(() => expect(document.activeElement).toBe(row));
+    expect(rowFocus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(tileFocus).not.toHaveBeenCalled();
+    row.blur();
+    tile.getBoundingClientRect = () => new DOMRect(0, 300, 80, 80);
+    keepHomeFocus();
+    await vi.waitFor(() => expect(document.activeElement).toBe(tile));
+    page.remove();
   });
 });

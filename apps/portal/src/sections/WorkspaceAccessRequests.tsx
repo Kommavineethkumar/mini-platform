@@ -1,7 +1,7 @@
 // Pending requests to join a workspace, for the people who run it. Shown in Approvals beside the other things an admin
 // decides; nothing is rendered when nothing is waiting.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, LinkButton, ListRow, Section, ago } from "@mini/kit";
+import { Banner, Button, LinkButton, ListRow, Section, agoInline } from "@mini/kit";
 import { confirmDialog, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
@@ -145,7 +145,7 @@ function AccessRow({ r, account, org, onDecided, check, getCheck, setCheck }: {
     } finally { review.current = null; }
   };
   return (
-    <ListRow class="decide-row" icon="layers" title={`${r.requester} wants to join ${r.workspaceName}`} sub={message ? <span role="status">{message}</span> : r.createdAt ? `Asked ${ago(r.createdAt)}` : undefined}
+    <ListRow class="decide-row" icon="layers" title={`${r.requester} wants to join ${r.workspaceName}`} sub={message ? <span role="status">{message}</span> : r.createdAt ? `Asked ${agoInline(r.createdAt)}` : undefined}
       actions={<>
         {check === "check" && <Button disabled={busy} onClick={() => void checkPending()}>Check pending request</Button>}
         <Button disabled={busy || !!check} onClick={e => void decide("deny", e.currentTarget as HTMLElement)}>Deny</Button>

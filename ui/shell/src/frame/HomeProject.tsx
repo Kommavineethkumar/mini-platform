@@ -3,7 +3,7 @@
 // changed in it since the person was last here is state/homeVisit.ts; frame/Home.tsx puts these between the question and the apps. A
 // row does what the project's row in the sidebar does, and what is started here goes in it.
 import { useRef, useState } from "preact/hooks";
-import { AppIcon, Button, ago } from "@mini/kit";
+import { AppIcon, Button, ago, agoInline } from "@mini/kit";
 import { api } from "../api/client";
 import { useMoreRows } from "../pages/common/hooks";
 import { heldTitle, heldWhen, projectCards, type ProjectCard } from "../state/homeProject";
@@ -59,7 +59,7 @@ export function ProjectStart({ p }: { p: Project }) {
 }
 
 /** "Changed 2 h ago", "Changed yesterday". A date keeps its capital. */
-const changedWords = (at: number): string => `Changed ${ago(at, now.value).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}`;
+const changedWords = (at: number): string => `Changed ${agoInline(at, now.value)}`;
 
 function Thing({ p, h, onMenu }: { p: Project; h: Held; onMenu: OnMenu }) {
   const title = heldTitle(h), when = heldWhen(h), news = newsOf(visit.value, h), live = h.live;

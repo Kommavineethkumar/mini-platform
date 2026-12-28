@@ -223,7 +223,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
 
       await open(sam);
       expect(row(sam, "Mark it")?.textContent).toContain("runs");
-      await sam.press("Share…");
+      await sam.press("Share Mark it…");
       const box = await until("Sam's dialog", () => dialog("Share this snippet"));
       expect(field(box, "Command").value).toBe(`echo {{word}} > ${ran}`);
       await rest(500);
@@ -234,7 +234,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
 
       await open(vic);
       const his = await until("Sam's snippet for Vic", () => row(vic, "by Sam"));
-      expect(his.textContent).not.toMatch(/runs|Share|Change/);
+      expect(his.textContent).not.toMatch(/runs|Share|Change|Edit/);
       await acting(async () => { his.click(); });
       const word = await until("the part to fill in", () => vic.root.querySelector<HTMLInputElement>(".snipform input"));
       await acting(async () => { word.value = "hello"; word.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -246,7 +246,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await vic.type("\r"); // his own Enter
       await until("it to run", () => existsSync(ran));
 
-      await sam.press("Stop sharing");
+      await sam.press("Stop sharing Mark it");
       await until("the Portal to hold it no more", () => !JSON.stringify(held.entries()).includes("Mark it"));
       await vic.press("More");
       await vic.press(/^Snippets…/);

@@ -2,7 +2,7 @@
 // the count in the status bar. All of it is drawn from desk.ts, and words from teammates are only ever drawn as text.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { ago, Banner, Button, Dialog, EmptyPanel, formatShortcut, IconButton, MenuItem, Popover, PresenceStack, Segmented, Spinner, TextArea, useExit, useListMotion, useMakesRoom, useUnfold } from "@mini/kit";
+import { ago, agoInline, Banner, Button, Dialog, EmptyPanel, formatShortcut, IconButton, MenuItem, Popover, PresenceStack, Segmented, Spinner, TextArea, useExit, useListMotion, useMakesRoom, useUnfold } from "@mini/kit";
 import { copyText } from "@mini/kit/src/copyText";
 import { DiffView } from "../DiffView";
 import { ChangesList } from "../looks/ChangesList";
@@ -202,7 +202,7 @@ function ThreadCard({ desk, snap, here, onDelete, onTask }: { desk: Desk; snap: 
           {!t.first && <li class="ed-cm-said"><p class="ed-cm-note">{nameOf(t.by)} deleted the first comment.</p></li>}
           {notes.map((n) => <Said key={n.key} desk={desk} snap={snap} here={here} note={n} first={n === t.first ? t : undefined} onDelete={() => onDelete(n)} />)}
         </ol>
-        {t.resolved && <p class="ed-cm-note">Resolved by {nameOf(t.resolved.by)}, {ago(t.resolved.at)}</p>}
+        {t.resolved && <p class="ed-cm-note">Resolved by {nameOf(t.resolved.by)}, {agoInline(t.resolved.at)}</p>}
         {task && <div class="ed-cm-task">
           <p class="ed-cm-note">{task.state === "made" ? `Task made by ${task.by.id === desk.me?.id ? "you" : nameOf(task.by)}` : `${task.by.id === desk.me?.id ? "You are" : `${nameOf(task.by)} is`} making a task from this`}</p>
           {task.task && <Button size="sm" kind="ghost" {...(MAY_OPEN ? { label: "Open the task on the Board" } : {})} title={drawn(task.title)} onClick={() => desk.openTask(task.task ?? "")}>{MAY_OPEN ? "Open" : "Copy link to task"}</Button>}

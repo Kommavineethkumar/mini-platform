@@ -2319,9 +2319,10 @@ export const savedMessages = async (targetAccount: string, o: string): Promise<S
 /** Saves a message for oneself, with a reminder or without, or takes it out; it as it is saved then. */
 export const saveMessage = async (targetAccount: string, o: string, conversation: string, message: string, to: { on: boolean; remindAt?: number }): Promise<Saved | null> =>
   parseSaved((await req<any>("POST", `${messagePath(o, conversation, message)}/saved`, to, targetAccount))?.saved);
-/** Gives a channel another name, for everyone in it; the name as the portal keeps it. */
-export const renameChannel = async (targetAccount: string, o: string, conversation: string, title: string): Promise<string> => {
-  const now = (await req<any>("PATCH", `/orgs/${enc(o)}/conversations/${enc(conversation)}`, { title }, targetAccount))?.conversation?.title;
+/** Gives a channel another name, for everyone in it; the name as the portal keeps it. `was`: the name the person saw, so that one
+ *  somebody else gave it meanwhile is not written over (`409`; an older portal does not look at it). */
+export const renameChannel = async (targetAccount: string, o: string, conversation: string, title: string, was?: string): Promise<string> => {
+  const now = (await req<any>("PATCH", `/orgs/${enc(o)}/conversations/${enc(conversation)}`, { title, ...(was ? { was } : {}) }, targetAccount))?.conversation?.title;
   return typeof now === "string" ? now : title;
 };
 /** One message as it reads now; what is wrong is thrown, the same for one that is gone and one this person may not read. */

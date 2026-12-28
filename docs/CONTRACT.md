@@ -1549,9 +1549,12 @@ Refusals carry `detail.reason`: `not_allowed_yet` and `agent` (an agent acting t
 
 An app offers **sets** in its manifest: `sharedData: [{id, title, description, fields: [{id, name, kind}]}]` (at most 12 sets of 24 fields, whose names together are at most 300 characters; `kind` is `text`, `number`, `date`, `time` or `flag`; needs `entry.worker`). Its worker gives the rows to the host alone (`shared.data.host.v1`, input `{set}`, output `{rows}`; the name is in no manifest, so no app or agent can call it). Declaring a set shares nothing: the host asks the person once for each reading app and set (`request.created`, capability `shared.data.set`, the name of a grant that no app can declare). The grant names the fields, so a set with a new field is asked about again.
 
+A set may say what its rows are: `record: {kind, one, name, table?}`, for example `{kind: "customer", one: "client", name: "company", table: "clients"}`. `kind` is the word other apps look for, `name` the field that names a row, `table` the app's own word for where they are kept. Its rows then carry `_id` (the record's id, at most 200 characters, or `null`), beside the declared fields. A text field with `ref: "customer"` holds a record of another app as `<app id>/<set id>/<record id>`. An app looks for records of a kind with `kinds: ["customer"]` (at most 12) in its `shared.data` capability; `find` then tells it which apps keep them before the person said yes to any. A longer `kinds` is a wider permission.
+
 | op | args | result |
 | --- | --- | --- |
 | `list` | none | `{sets: [{app, appName, set, title, description, fields, allowed}]}`: those this app may read. An app that came with Mini gets all, with `allowed`, when a person uses it |
+| `find` | none | `{sets: [… as in list, with record]}`: every set whose `record.kind` is one of the reader's `kinds`, with `allowed`. An agent gets only those already allowed |
 | `read` | `{app, set}` | `{app, appName, set, title, fields, rows, at, changedAt}` |
 | `watch` | `{app, set}`, or `{watchId}` to renew | `{watchId, leaseMs, data?, problem?}`. It ends 90 seconds after it was made or renewed; at most 32 for an app |
 | `unwatch` | `{watchId}` | `{ended}` |
