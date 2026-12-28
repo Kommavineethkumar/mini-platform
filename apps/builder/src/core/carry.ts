@@ -11,6 +11,7 @@ import { packDraft } from "./app/pack";
 import { deriveCaps } from "./app/permissions";
 import { sanitize } from "./app/sanitize";
 import { isTeamKey } from "./app/team";
+import { reviveTour, type Tour } from "./app/tour";
 import type { Context } from "@mini/types";
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
 import { type CarriedFrom, readCarried, readTooks, sameApp, type Took, type TookAt } from "./carried";
@@ -39,6 +40,8 @@ export interface CarryParcel {
   picture: string;
   /** What the icon is made of, where it is not all in the page and its header. */
   icon?: IconChoice;
+  /** The tour its maker wrote for new people. */
+  tour?: Tour;
   header: AppHeader;
   html: string;
   number: number;
@@ -87,7 +90,7 @@ export async function parcelOf(d: Draft, shown = false, busy = false): Promise<C
   const icon: IconChoice = { ...d.icon, ...(!face.drawn && !d.icon?.colour && !appColour(html) ? { colour: face.colour } : {}) };
   return {
     project: d.projectId, name: d.name.trim() || header.name, about: header.description || d.description, picture: faceUrl(face),
-    ...(Object.keys(icon).length ? { icon } : {}), header, html, number: head + 1, version: await snapshotSha(html),
+    ...(Object.keys(icon).length ? { icon } : {}), ...(d.tour ? { tour: d.tour } : {}), header, html, number: head + 1, version: await snapshotSha(html),
     keeps: deriveCaps(html, [], []).caps.includes("storage.kv"), uses: [...usedActions(html).ids, ...usedChanges(html).ids], fromTeam: Boolean(d.fromTeam), shown,
     ...(d.carried ? { origin: { workspace: d.carried.workspace, app: d.carried.app } } : {}), ...tookOf(d), ...(busy ? { busy } : {}),
     ...(d.sent?.some(isGiven) ? { given: true } : {}), ...(d.sent?.length ? { inMini: true } : {}),
@@ -114,7 +117,7 @@ const MAX_COPIES = 20;
 /** What the other app has taken in, as its parcel says; only what came from this workspace. */
 interface Known { took?: TookAt[]; since?: number }
 export interface TakeInput extends Known {
-  from: CarriedFrom; name: string; about?: string; icon?: IconChoice; header: AppHeader; html: string;
+  from: CarriedFrom; name: string; about?: string; icon?: IconChoice; tour?: Tour; header: AppHeader; html: string;
   /** The app here that gets this as its next version. Left out: a new app. */
   onto?: string;
   /** The app here that the other one says it was copied from: with a copy, the only ones that `onto` may name. */
@@ -243,9 +246,9 @@ const partsOf = (v: string) => v.split(".", 3).map((n) => Number.parseInt(n, 10)
 const olderThan = (a: string, b: string) => { const x = partsOf(a), y = partsOf(b), i = x.findIndex((n, at) => n !== y[at]); return i >= 0 && x[i] < y[i]; };
 
 /** The very app in this Builder, at the version people have. Undefined when the one here is that far already, or further: it is opened as it is. */
-async function carriedOn(here: (Draft & { app: AppDraft; projectId: string }) | undefined, same: Same, page: { header: AppHeader; html: string }, look: { name: string; about: string; icon?: IconChoice }, now: number): Promise<(Draft & { projectId: string }) | undefined> {
+async function carriedOn(here: (Draft & { app: AppDraft; projectId: string }) | undefined, same: Same, page: { header: AppHeader; html: string }, look: { name: string; about: string; icon?: IconChoice; tour?: Tour }, now: number): Promise<(Draft & { projectId: string }) | undefined> {
   if (here && !olderThan(here.version, same.version)) return undefined;
-  const { header, html } = page, icon = look.icon ? { icon: look.icon } : {};
+  const { header, html } = page, icon = { ...(look.icon ? { icon: look.icon } : {}), ...(look.tour ? { tour: look.tour } : {}) };
   const app = await commit(here?.app, {
     html, header, status: "done", at: now, ask: `Go on with ${look.name}, version ${same.version}.`,
     say: `This is the app that people have. Change what you like, then share it: everyone who has ${look.name} gets that as an update, and their records stay.`,
@@ -269,7 +272,7 @@ export async function takeApp(kv: KvAll, raw: unknown, now = Date.now(), here?: 
   if (!page) throw failed("invalid_input", "This app is too big to copy.");
   const { html, header } = page, about = oneLine(input.about, 400);
   const along = input.records === undefined ? undefined : takeRecords(html, input, here);
-  const name = oneLine(input.name, MAX_NAME) || header.name.slice(0, MAX_NAME) || "Untitled app", icon = reviveIcon(input.icon);
+  const name = oneLine(input.name, MAX_NAME) || header.name.slice(0, MAX_NAME) || "Untitled app", icon = reviveIcon(input.icon), tour = reviveTour(input.tour);
   const list = await kv.get(PROJECTS_KEY), notes = readNotes(await kv.get(CARRIED_KEY)), token = typeof input.token === "string" && input.token ? input.token.slice(0, 60) : undefined;
   const before = token && notes.find((n) => n.token === token && projectRows(list).some((r) => r.id === n.project));
   if (before) {
@@ -284,7 +287,7 @@ export async function takeApp(kv: KvAll, raw: unknown, now = Date.now(), here?: 
   if (input.same !== undefined) {
     const same = readSame(input.same);
     if (!same) throw failed("invalid_input", "This app could not be read, so nothing was opened.");
-    const here = await madeHere(kv, list, same.id), on = await carriedOn(here, same, page, { name, about, icon }, now);
+    const here = await madeHere(kv, list, same.id), on = await carriedOn(here, same, page, { name, about, icon, tour }, now);
     if (!on) return { project: here?.projectId ?? "", name: here?.name ?? name, number: (here?.app.head ?? 0) + 1 };
     draft = on;
   } else if (input.onto !== undefined) {
@@ -319,7 +322,7 @@ export async function takeApp(kv: KvAll, raw: unknown, now = Date.now(), here?: 
     draft = {
       ...withApp({
         ...draftOf(DEFAULT_BLUEPRINT), id: `com.acme.project${projectId.replace(/[^a-z0-9]/gi, "").toLowerCase()}`,
-        name: has(taken()) ? duplicateName(name, taken()) : name, ...(about ? { description: about } : {}), ...(icon ? { icon } : {}),
+        name: has(taken()) ? duplicateName(name, taken()) : name, ...(about ? { description: about } : {}), ...(icon ? { icon } : {}), ...(tour ? { tour } : {}),
       }, app),
       projectId, carried,
     };

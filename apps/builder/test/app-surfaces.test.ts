@@ -93,7 +93,7 @@ describe("which conventions an app uses", () => {
 
   it("an app that uses none ships with no worker and no actions, plus editable source", () => {
     const d = appDraft(PLAIN);
-    expect(Object.keys(files(d)).sort()).toEqual(["builder-source.json", "icon.svg", "manifest.json", "ui/index.html"]);
+    expect(Object.keys(files(d)).sort()).toEqual(["builder-source.json", "icon.svg", "manifest.json", "ui/index.html", "ui/tour.js"]);
     const m = manifest(d);
     expect(m.entry).toEqual({ ui: "ui/index.html" });
     expect(m.actions).toBeUndefined();
