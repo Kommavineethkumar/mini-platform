@@ -95,6 +95,7 @@ move: { action: "plants.update.v1", input: { id: plant.id }, day: "waterOn" }
 | `day` | The name of the input that takes the first day, `YYYY-MM-DD`. |
 | `until?` | The name of the one that takes the last day, or the end of a date with a time. It moves along: the length stays. |
 | `timed?` | `true` when both hold a day and a time, `YYYY-MM-DDTHH:mm`. |
+| `clock?` | `true` beside `timed` when `until` holds a time alone, `HH:mm`, on the same day. |
 
 Your action gets `input` with those names filled in, and Undo runs it once more with what they said before. When it throws, the date goes back to where it was and the person reads your message, so say why in a plain sentence.
 
@@ -105,7 +106,7 @@ Your action gets `input` with those names filled in, and Undo runs it once more 
 An app made in Builder names a date for what it is about: the record, the record it is linked to where it has one such link, and which date it is where a record has several ("Ben, ThinkPad 14: due back"). One that shares its records answers `dates.list` with two more differences.
 
 * **It may be asked for the workspace's records**, `{ from, to, shared: true }`: also for a person who has not opened the app. Schedule asks no other app that way.
-* **`move` and `done` name the record, not an action**: `move: { record, day, until?, timed? }` and `done: { label, said, record, set }`, where `record` is the shared item's key (`record:<table>:<id>`) and `set` is one field and its value. Mini changes the record as the person who pressed, only while the field still says what they saw, and says why when it does not. Schedule takes a `record` only from an app the team made, and only for a table that app shares.
+* **`move` and `done` name the record, not an action**: `move: { record, day, until?, timed?, clock? }` and `done: { label, said, record, set }`, where `record` is the shared item's key (`record:<table>:<id>`) and `set` is one field and its value. Mini changes the record as the person who pressed, only while the field still says what they saw, and says why when it does not. Schedule takes a `record` only from an app the team made, and only for a table that app shares.
 
 On the team's Schedule, anyone who may change it can turn such an app on **for everyone** under **More > Dates from your team's apps…**. That needs no Labs switch, and nothing shows until somebody does it. The list says who put an app there, and each person can put it away for themselves. Who may only look sees the dates and cannot move them. Schedule reads the app again when Mini tells it that one of its records changed.
 
