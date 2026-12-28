@@ -180,6 +180,7 @@ const PAGES: Readonly<Record<string, () => Promise<{ default: ReadyPage }>>> = {
   access: () => import("./pages/access"),
   interviews: () => import("./pages/interviews"),
   support: () => import("./pages/support"),
+  helpers: () => import("./pages/helpers"),
 };
 const pageOf = async (id: string): Promise<ReadyPage> => {
   const page = PAGES[id];

@@ -12,7 +12,9 @@
 //     before the app's styles (`miniCss`), so an app can still restyle them;
 // Pure: no DOM at module level, no Preact.
 
+import { REPEAT_OPTIONS } from "@mini/types/recordRepeat";
 import { EVERYDAY_BLOCKS, EVERYDAY_NEEDS, EVERYDAY_PARTS } from "./everyday";
+import { VIEWS_BLOCK, VIEWS_NEEDS } from "./views";
 
 const r = String.raw;
 
@@ -168,7 +170,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   };
   for (const name of Object.keys(t.fields)) {
     if (((t.hidden && t.hidden.includes(name)) || (skip && skip.includes(name))) && name !== t.title) continue;
-    const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1")) || [];
+    const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1").replace(/^repeat\b[\s\S]*/i, "choice: ${REPEAT_OPTIONS.join("|")}")) || [];
     const type = String(m[1]).toLowerCase(), more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link", far = type === "record" && host && host.records ? host.records(more) : null;
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
     if (type === "worked" || (type === "file" && !(host && host.keepFile))) continue;
@@ -699,6 +701,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
  * declaration has them, so one that was added, renamed or hidden by hand (core/fieldsEdit.ts) changes the whole app by itself.
  */
 export const COMPOSED: Readonly<Record<string, string>> = {
+  savedViews: VIEWS_BLOCK,
   /** A record's file: a picture small, or its name. A press opens it large in Mini's viewer (fileView.ts), which goes on to the others in `all`. */
   miniFile: r`function miniFile(v, small, all) {
   miniCss("file", ${css.file});
@@ -767,6 +770,7 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   month: ["miniEl", "miniCss", "miniKeep", "miniDay", "miniWide", "miniDrag", "miniMoved"],
   chart: ["miniEl", "miniCss", "miniKeep", "miniWide"],
   tableFields: ["miniEl", "miniFile"],
+  savedViews: VIEWS_NEEDS,
   picker: ["miniEl", "miniCss", "miniKeep"],
   undoToast: ["miniEl"],
   ...EVERYDAY_NEEDS,

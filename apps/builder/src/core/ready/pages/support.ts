@@ -35,6 +35,6 @@ DONE WHEN:
 3. Press They wrote back, write their words and keep them: it is under To answer again. Press Copy and finish after a last reply: it is under Finished, and Trends counts it. Close and open the app: all is still there.`;
 
 export default {
-  id: "support", name: "Support", icon: "headset", html: together(html), plan,
+  id: "support", name: "Support", icon: "support", html: together(html), plan,
   description: "What people ask you: who answers, what was said, and the answers worth keeping.",
 } satisfies ReadyPage;

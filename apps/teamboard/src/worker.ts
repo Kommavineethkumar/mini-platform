@@ -436,6 +436,8 @@ async function widget(ctx: WorkerCtx, title: string, assignee: string | undefine
       try {
         const d = await needIn(ctx, id).board(query);
         if (!d.board.workspace || bare(d.board.workspace.id) === bare(ctx.context.workspace)) return await draw(d, c);
+        // a project of another workspace that this one takes part in is in its list all the same
+        if ((await workspaceProjects(capClient(ctx), ctx.context as Ctx).catch(() => [])).some((p) => p.id === id)) return await draw(d, c);
         gone = true;
       } catch (e) {
         // Only when the workspace's own list says so; a portal that does not answer is a failure like any other.

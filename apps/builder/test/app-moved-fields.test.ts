@@ -11,6 +11,9 @@ import { appBootSource } from "../src/core/app/runtime";
 import { readOfferedSharedData, sharedDataWorkerSource } from "../src/core/app/sharedData";
 import { surfacesOf } from "../src/core/app/surfaces";
 import { alongside, declaredKinds, settled } from "../../../ui/shell/src/state/appRecordsModel";
+import { asksOf } from "../../../sdk/js/src/teamJoin";
+import type { TableWords } from "../../../sdk/js/src/teamBar";
+import { readsOf } from "../../../sdk/js/src/teamRecordsPage";
 
 const page = (fields: Record<string, string>, more: object = {}) =>
   `<!doctype html><html><head><title>Leads</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify({ leads: { one: "lead", title: "company", ...more, fields } })}</script><script>const leads = mini.table("leads"); leads.all();</script></body></html>`;
@@ -336,5 +339,20 @@ describe("a field of words that now holds a record of another app", () => {
     const t = tablesOf(LINKED);
     const [d] = declaredKinds("com.acme.leads", "Leads", [...recordManifestActions("leads", "Leads", t), ...sharedManifestActions("leads", "Leads", t, "k3y1")]);
     expect(d?.kind.fields.find((f) => f.name === "client")).toMatchObject({ type: "text", fixed: true });
+  });
+});
+
+describe("what the app says of its fields to what is beside its records", () => {
+  it("reads a shared record, which is stored without its id, as the app shows it", async () => {
+    const mini = kept();
+    let words: TableWords = {};
+    Object.assign(mini.host, { share: async (own: object, _tables: string[], said: TableWords) => { words = said; return own; } });
+    await run(mini, V2, (l) => l.all());
+    expect(words.leads?.read?.({ company: "Acme", phone: "1" })).toMatchObject({ mobile: "1" });
+    expect(words.leads?.fields?.find((f) => f.name === "mobile")?.was).toEqual(["phone"]);
+    // One person changed it in each version, one of them with no connection: one question, by the name it has now.
+    const now = { company: "Acme", phone: "3", mobile: "2", "~~mobile": JSON.stringify("2") };
+    const asked = asksOf({ table: "leads", id: "a", op: "set", mine: { ...now, phone: "2" }, fields: ["phone"], by: "u", name: "Asha", at: 1 }, now, "Asha", readsOf(words.leads));
+    expect(asked).toMatchObject([{ kind: "field", field: "mobile", mine: "2", theirs: "3", one: true }]);
   });
 });

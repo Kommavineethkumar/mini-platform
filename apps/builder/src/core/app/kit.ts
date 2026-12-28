@@ -34,6 +34,9 @@ export const APP_KIT_VARS = ["--page", "--card", "--border", "--text", "--muted"
 /** Set per app by look.ts `styleCss`; the kit reads each with a fallback. Not taught to the model. */
 export const APP_KIT_LAYOUT_VARS = ["--page-max", "--pad", "--gap", "--panel-pad", "--row-pad", "--control", "--field", "--r-panel", "--r-control", "--r-field", "--r-tag"] as const;
 
+/** The tones of the app's colour (look.ts `Tones`). Only an app with the soft look has them. */
+export const APP_TONE_VARS = ["--accent-light", "--accent-mid", "--accent-strong", "--accent-deep"] as const;
+
 const DARK = "--page:#0f0f12;--card:#17171c;--border:#2a2a33;--text:#f4f4f5";
 
 /** The variables, for a page the theme bridge has not reached. Always in the kit. */
@@ -370,14 +373,14 @@ export function ownedByApp(html: string): { classes: string[]; base: boolean } {
 }
 
 /**
- * The kit for one app. A new app gets all of it, and one whose style has a ground gets the newer look on top (kitLook.ts). An app made before styles gets the kit as it was then (`LEGACY_*`), less
+ * The kit for one app. A new app gets all of it, and one whose style is soft gets the soft look on top (kitLook.ts). An app made before styles gets the kit as it was then (`LEGACY_*`), less
  * what it styles itself: a class it has its own rule for is left out whole (with the classes that only work on it), so two
  * half-styles never mix and it keeps the look it had. Without `html`: the whole kit.
  */
 export function appKitCss(html?: string): string {
   if (html === undefined) return APP_KIT_CSS;
   const style = readStyle(html);
-  if (style) return style.ground ? `${APP_KIT_CSS}\n${LOOK_CSS.join("\n")}` : APP_KIT_CSS;
+  if (style) return style.soft ? `${APP_KIT_CSS}\n${LOOK_CSS.join("\n")}` : APP_KIT_CSS;
   const own = ownedByApp(html);
   const gone = (name: string) => own.classes.includes(name) || own.classes.includes(LEGACY_NEEDS[name] ?? "");
   return [...VARS_CSS, ...(own.base ? [] : LEGACY_BASE_CSS), ...LEGACY_CLASS_CSS.flatMap(([owner, rules]) => (gone(owner) ? [] : rules))].join("\n");

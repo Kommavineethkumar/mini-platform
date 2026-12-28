@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Member } from "./newHere";
-import { askDraft, deedDone, deedMeans, deedWords, deedsFor, findSeers, manages, summary, whoCanLift, whoSees, whyLook, type Lists } from "./whoCanSee";
+import { askDraft, deedDone, deedMeans, deedWords, deedsFor, findSeers, manages, namesOf, summary, whoCanLift, whoSees, whyLook, type Lists } from "./whoCanSee";
 
 const m = (userId: string, role = ""): Member => ({ userId, name: userId[0].toUpperCase() + userId.slice(1), role });
 const lists = (over: Partial<Lists> = {}): Lists => ({ runs: [m("olga", "owner")], guests: new Set(), leaving: new Set(), workspace: [m("asha", "admin"), m("ben", "member"), m("vic", "viewer")], project: null, ...over });
@@ -25,6 +25,11 @@ describe("who sees a place", () => {
   it("believes what the Portal said about the reader", () => {
     expect(whoSees(lists(), names, { id: "ben", name: "Ben" }, false).people.find((p) => p.id === "ben")?.reach).toBe("look");
   });
+});
+
+it("names the workspace that owns a shared project, not the one that takes part", () => {
+  const scope = { kind: "project", sharedFrom: "Studio", label: { org: "Acme", workspace: "Support", project: "Handover" } } as Parameters<typeof namesOf>[0];
+  expect(namesOf(scope)).toEqual({ org: "Acme", workspace: "Studio", isProject: true });
 });
 
 describe("the answer in words", () => {

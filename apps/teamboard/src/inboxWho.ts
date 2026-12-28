@@ -18,7 +18,7 @@ export function rolesIn(raw: unknown, org: string): Me | null {
   if (!o || !text(o.role)) return null;
   return {
     role: text(o.role), isOperator: isRecord(raw.user) && raw.user.isOperator === true,
-    workspaces: rows(o.workspaces).map((w) => ({ id: text(w.id), role: text(w.role), projects: rows(w.projects).map((p) => ({ id: text(p.id), role: text(p.role) })) })),
+    workspaces: rows(o.workspaces).map((w) => ({ id: text(w.id), role: text(w.role), projects: rows(w.projects).map((p) => ({ id: text(p.id), role: text(p.role), ...(text(p.sharedFrom) ? { sharedFrom: text(p.sharedFrom) } : {}) })) })),
   };
 }
 

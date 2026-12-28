@@ -5,17 +5,18 @@ import type { CollabScope } from "@mini/types";
 import type { TeamLevel } from "@mini/sdk/team-roles";
 import { api, explain } from "../api/client";
 import { bare } from "./inboxLogic";
-import { readAppRoles, roleOps, type AppRoles } from "./appRoles";
+import { levelOps, readAppRoles, roleOps, type AppRoles } from "./appRoles";
+import { membersOf } from "./firstDayStore";
 
 /** `key`: the app's own sharing key, which travels in its package (`records.teamKey`). */
-export interface RolesSheet { scope: CollabScope; appId: string; name: string; key: string }
+export interface RolesSheet { scope: CollabScope; appId: string; name: string; key: string; /** The project the app is open in. */ project?: { id: string; name: string } }
 export const rolesSheet = signal<RolesSheet | null>(null);
 const KEY = /^[a-z0-9]{2,16}$/;
 /** Whether the window opened. An app's records are shared with the whole workspace, also when it is open in one of its projects. */
 export function openWhoCanDo(o: RolesSheet): boolean {
   if (!o.scope.account || !o.scope.orgId || o.scope.capabilities.isPersonal || !KEY.test(o.key)) return false;
-  const { projectId: _project, ...rest } = o.scope, { project: _name, ...label } = o.scope.label;
-  rolesSheet.value = { ...o, scope: { ...rest, label, kind: "workspace" } };
+  const { projectId, ...rest } = o.scope, { project, ...label } = o.scope.label;
+  rolesSheet.value = { ...o, scope: { ...rest, label, kind: "workspace" }, ...(o.scope.kind === "project" && projectId && project ? { project: { id: projectId, name: project } } : {}) };
   return true;
 }
 export const closeWhoCanDo = (): void => { rolesSheet.value = null; };
@@ -24,13 +25,26 @@ const enc = encodeURIComponent;
 const pathOf = ({ scope, appId, key }: RolesSheet): string => `orgs/${enc(bare(scope.orgId))}/collab/workspace/${enc(bare(scope.workspaceId))}/${enc(appId)}/${key}.sharing`;
 export const readApp = async (o: RolesSheet): Promise<AppRoles> => readAppRoles(await api.portal<unknown>(o.scope.account ?? "", "GET", pathOf(o)));
 
-/** Say it. Null when the Portal has it, else why not, in words for the person. */
-export async function sayRole(o: RolesSheet, a: AppRoles, can: TeamLevel | null, person: { id: string; name: string } | null): Promise<string | null> {
+/** Who is in the project the app is open in. Null outside one, and where this person may not read it. */
+export async function readProject({ scope, project }: RolesSheet): Promise<ReadonlySet<string> | null> {
+  if (!project) return null;
+  try { return new Set(membersOf(await api.portal<unknown>(scope.account ?? "", "GET", `projects/${enc(bare(project.id))}/members`)).map((m) => m.userId)); } catch { return null; }
+}
+
+/** The Portal takes this many changes at a time. */
+const AT_ONCE = 50;
+type Me = NonNullable<CollabScope["self"]>;
+async function send(o: RolesSheet, opsOf: (me: Me) => unknown[]): Promise<string | null> {
   const me = o.scope.self;
   if (!me) return "Sign in again, then try this once more.";
+  const ops = opsOf(me), session = `roles_${Math.random().toString(36).slice(2)}`;
   try {
-    const r = await api.portal<{ rejected?: { code?: string }[] } | null>(o.scope.account ?? "", "POST", `${pathOf(o)}/ops`, { session: `roles_${Math.random().toString(36).slice(2)}`, ops: roleOps(a, me, can, person) });
-    const no = r?.rejected?.[0]?.code;
+    let no: string | undefined;
+    for (let i = 0; i < ops.length && !no; i += AT_ONCE) no = (await api.portal<{ rejected?: { code?: string }[] } | null>(o.scope.account ?? "", "POST", `${pathOf(o)}/ops`, { session, ops: ops.slice(i, i + AT_ONCE) }))?.rejected?.[0]?.code;
     return !no ? null : no === "conflict" ? "Someone else changed this first. This is how it is now." : no === "not_yours" ? "Only the people who manage this app can change this." : "This was not saved. Try again.";
   } catch (e) { return explain(e); }
 }
+/** Say it. Null when the Portal has it, else why not, in words for the person. */
+export const sayRole = (o: RolesSheet, a: AppRoles, can: TeamLevel | null, person: { id: string; name: string } | null) => send(o, (me) => roleOps(a, me, can, person));
+/** The same for everybody and several people in one go. */
+export const sayLevels = (o: RolesSheet, a: AppRoles, all: TeamLevel, people: Parameters<typeof levelOps>[3]) => send(o, (me) => levelOps(a, me, all, people));
