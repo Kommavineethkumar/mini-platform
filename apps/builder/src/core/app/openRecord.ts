@@ -164,7 +164,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     ":host{all:initial}",
     "dialog{box-sizing:border-box;width:min(27rem,calc(100vw - 2rem));max-height:calc(100vh - 4rem);padding:0;border:1px solid var(--border,var(--hair));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,none);font:400 var(--fs-body,calc(13px*var(--text-scale,1)))/1.5 var(--font,system-ui,sans-serif);overflow:hidden}",
     "dialog[open]{display:flex;flex-direction:column}",
-    "dialog[open]:not(:modal){position:fixed;inset:0 0 var(--mini-dock,0px);margin:auto;max-height:calc(100vh - var(--mini-dock,0px) - 2rem);z-index:39;box-shadow:0 8px 32px rgb(0 0 0/.18)}",
+    "dialog[open]:not(:modal){position:fixed;inset:0 0 var(--mini-dock,0px);margin:auto;max-height:calc(100vh - var(--mini-dock,0px) - 2rem);z-index:39}", // style-ok: under the bar of the meeting, over the app
     "dialog::backdrop{background:var(--scrim-modal,transparent)}",
     "footer{flex-wrap:wrap}",
     "footer:empty{display:none}",

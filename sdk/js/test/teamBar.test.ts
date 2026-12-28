@@ -474,7 +474,7 @@ describe("in the page", () => {
 describe("comments on a record", () => {
   const words = { deals: { one: "deal", title: "name" } };
   const on: Partial<TeamState> = { shared: true, using: "team", talk: true };
-  type Said = { key: string; table: string; id: string; by: string; mine: boolean; text: string; at: number };
+  type Said = { key: string; table: string; id: string; by: string; mine: boolean; text: string; at: number; meet?: string };
   function talkTeam(first: Partial<TeamState> = {}, said: Said[] = []) {
     const f = fakeTeam({ ...on, ...first }), records = [{ table: "deals", id: "a", value: { name: "Acme" }, at: 1 }, { table: "deals", id: "b", value: { name: "Beta" }, at: 3 }, { table: "deals", id: "c", value: { name: "Acorn" }, at: 2 }];
     const comment = vi.fn(async (table: string, id: string, text: string) => { said.push({ key: `k${said.length}`, table, id, by: "Kim Park", mine: true, text, at: Date.now() }); f.to({}); });
