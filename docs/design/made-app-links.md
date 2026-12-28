@@ -147,7 +147,8 @@ up when the record is next on show. Asking again does not set the record's own f
 `apps/builder/src/core/app/madeLinks.ts` adds two actions that only read: `<ns>.dates.list.v1` (developer/dates-items.md) when a table has
 dates, with the way to move each, and `<ns>.linked.items.v1` (developer/linked-items.md) when the records can be shared. The
 Board may read the second too, for the records on its tasks. `live` in that answer says that the workspace itself was read: only then is a
-key that is left out a record that is gone.
+key that is left out a record that is gone. `closed` says that whoever asks may not see these records: the task then says so, and keeps the
+words everyone reads.
 
 ## Found from the launcher
 

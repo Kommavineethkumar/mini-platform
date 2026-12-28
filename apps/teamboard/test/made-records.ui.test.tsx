@@ -39,15 +39,15 @@ const LEAD: Work = { from: "made", title: "Acme", back: { app: "local.leads", ke
 const NOTE: Work = { from: "notes", title: "Launch notes", back: { noteId: "n1" } };
 let tasks: Task[] = [], write = true, net = teamNet(), sent = 0;
 /** What Leads answers: its records by key, or nothing at all. */
-let leads: Record<string, { title: string; state?: string }> | null = {}, live = true;
+let leads: Record<string, { title: string; state?: string }> | null = {}, live = true, closed = false;
 const root = document.body.appendChild(document.createElement("div")), rooms: { close(): void; update(k: string, v: unknown): Promise<unknown> }[] = [];
 
 beforeEach(() => {
-  tasks = [task("t1"), task("t2", { updatedAt: 20 })]; write = true; net = teamNet(); leads = { [KEY]: { title: "Acme", state: "Talking" } }; live = true;
+  tasks = [task("t1"), task("t2", { updatedAt: 20 })]; write = true; net = teamNet(); leads = { [KEY]: { title: "Acme", state: "Talking" } }; live = true; closed = false;
   h.kv.clear(); h.collab = device(net, teamScope(ANA));
   h.apps.mockResolvedValue([{ id: "dev.mini.notes", name: "Notes", enabled: true }, { id: "local.leads", name: "Leads", enabled: true }]);
   h.cap.mockImplementation(async (cap: string, op: string) => (cap === "actions.invoke" && op === "list" ? { actions: leads ? [{ id: "local.leads.linked.items.v1", appId: "local.leads", appName: "Leads", sideEffect: "none", handler: "worker" }] : [] } : {}));
-  h.invoke.mockImplementation(async (_id: string, input: { keys?: string[]; query?: string }) => ({ status: "ok", output: { live, items: Object.entries(leads ?? {})
+  h.invoke.mockImplementation(async (_id: string, input: { keys?: string[]; query?: string }) => ({ status: "ok", output: { live, ...(closed ? { closed } : {}), items: Object.entries(leads ?? {})
     .filter(([key, r]) => input.keys?.includes(key) ?? r.title.toLowerCase().includes(String(input.query)))
     .map(([key, r]) => ({ key, title: r.title, kind: "Lead", ...(r.state ? { state: { label: r.state, tone: "progress" } } : {}) })) } }));
   h.request.mockImplementation(async (_a: string, method: string, path: string, body?: Partial<Task>) => {
@@ -127,6 +127,13 @@ it("offers the task a teammate just put it on, instead of a second one, and stil
   expect(dialog(/Add to a/)).toBeUndefined();
   await until(() => expect(names()).toEqual(["Acme Talking · Leads"]));
   expect(kept()).toHaveLength(1);
+});
+
+it("says that a record is not for this person, never that it is gone, and offers no way to it", async () => {
+  await seed("t1", { ...LEAD, title: "A lead" }, 5); leads = {}; live = false; closed = true;
+  await mount(); await openTask("t1");
+  await until(() => expect(names()).toEqual(["A lead You can't see it in Leads"]));
+  expect(has("Open A lead in Leads")).toBe(false);
 });
 
 it("shows a record by the name it has now beside other links, says when it is gone, and keeps the task and the other links", async () => {

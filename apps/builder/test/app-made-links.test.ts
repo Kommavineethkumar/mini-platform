@@ -25,7 +25,7 @@ const html = (tables: object = TABLES) => `<!doctype html><html><head><title>Crm
 const draft = (tables: object = TABLES): Draft => ({ ...draftOf("live"), id: ID, name: "Crm", teamKey: TEAM, app: { html: html(tables), header: { name: "Crm", description: "Leads", icon: "users", permissions: [] }, turns: [], head: 0 } }) as unknown as Draft;
 
 type Rows = Record<string, Record<string, object>>;
-function answers(shared: Rows | null, mine: Rows = {}, d = draft(), joined = shared !== null, levels?: object) {
+function answers(shared: Rows | null, mine: Rows = {}, d = draft(), joined = shared !== null, levels?: object, barred = false) {
   const text = unzipStored(installPackage(d))["worker.js"] ?? "";
   const table = new Function(`return ${text.replace(/^\/\/.*\nexport default /, "").replace(/;\s*$/, "")}`)() as Record<string, (i: unknown, c: unknown) => Promise<unknown>>;
   const kv = new Map<string, unknown>(Object.entries(mine).flatMap(([t, rows]) => Object.entries(rows).map(([id, v]) => [`tb:${t}:${id}`, { id, createdAt: 1, updatedAt: 1, ...v }] as const)));
@@ -33,6 +33,7 @@ function answers(shared: Rows | null, mine: Rows = {}, d = draft(), joined = sha
     if (c === "collab.room") {
       if (!shared) return { live: false, entries: [] };
       if (a.room === `${TEAM}.sharing` && levels) return { live: true, entries: Object.entries(levels).map(([id, value]) => ({ id, value, seq: 1, by: "u", at: 1 })) };
+      if (barred && a.room !== `${TEAM}.sharing`) throw Object.assign(new Error("no"), { code: "forbidden" });
       const t = /^k3y9k3y9\.t-(.+)$/.exec(String(a.room))?.[1];
       const rows = a.room === `${TEAM}.sharing` ? { sharing: { on: true, by: { id: "u", name: "Sam" }, at: 1 } } : t ? (shared[t] ?? {}) : {};
       return { live: true, entries: Object.entries(rows).map(([id, value]) => ({ id, value, seq: 1, by: "u", at: 1 })) };
@@ -187,6 +188,8 @@ describe("what a shared record is called", () => {
     await expect(a.call("linked.items", { query: "bir" }, { kind: "app", appId: "local.other" })).rejects.toMatchObject({ code: "forbidden" });
     // Not the workspace's own word: a key that is left out says nothing of the record.
     expect(await answers(null, ROWS).call("linked.items", { query: "acme" })).toEqual({ items: [], live: false });
+    // Someone who may not see the records hears that, and not that they are gone.
+    expect(await answers(ROWS, {}, draft(), true, undefined, true).call("linked.items", { keys: ["record:leads:a"] })).toEqual({ items: [], live: false, closed: true });
   });
   it("done is every word that says so, and names of fields in another language are understood", async () => {
     const tables = { faelle: { one: "Fall", many: "Fälle", title: "name", fields: { name: "text!", zustaendig: "text", von: "date", bis: "date", status: "choice: Open | Fixed | Closed" } } };
