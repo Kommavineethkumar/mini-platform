@@ -12,8 +12,8 @@ vi.mock("../api/client", async (orig) => {
 import { APP, KEY, TEAM, approval, comments, discussion, messages, newWorld, record, rest, say, settleAll, takeBack, tree, world, write } from "./recordPeople.fixture";
 import { resetDiscussionsForTests, teamOfRow } from "./itemDiscussions";
 import { answerThread } from "./itemThread";
-import { approvalShown, resetApprovalForTests } from "./recordApproval";
-import { changedSince, markOf, readRecordApproval } from "@mini/types/recordLinks";
+import { approvalShown, askedAt, resetApprovalForTests } from "./recordApproval";
+import { changedSince, linksOf, markOf, readRecordApproval } from "@mini/types/recordLinks";
 import { opsHeard } from "./recordLinks";
 import { resetTalkForTests } from "./recordTalk";
 import { readAnew } from "./sameRead";
@@ -22,8 +22,8 @@ import { contexts, status } from "./store";
 const lead = (o: object = {}) => { write("sara", APP, `${TEAM}.t-leads`, [{ op: "set", id: "r1", value: { name: "Acme", stage: "New", ...o } }]); };
 type Asked = ReturnType<typeof say>;
 /** As "Ask for approval" does: the question, then its entry in the room of answers. */
-const ask = (who: string[], note = "", by = "sara", any = false): Asked => {
-  const m = say(discussion(), by, { body: questionBody(lookQuestion(who, note, any)), subject: "question" });
+const ask = (who: string[], note = "", by = "sara", any = false, key = KEY): Asked => {
+  const m = say(discussion(key), by, { body: questionBody(lookQuestion(who, note, any)), subject: "question" });
   write(by, "core", "picks", [{ op: "set", id: askId(m.id), value: askValue(m) }]);
   return m;
 };
@@ -214,5 +214,63 @@ describe("nobody's Mini wrote it down", () => {
     await seenBy("priya"); expect(approval()).toMatchObject({ state: "asked" });
     await seenBy("sara");
     expect(approval()).toMatchObject({ state: "approved", by: "Ben Ode" }); expect(record()?.stage).toBe("New");
+  });
+});
+
+describe("two records made one", () => {
+  const TABLE = `${TEAM}.t-leads`, OTHER = "record:leads:r2";
+  const two = () => { write("sara", APP, TABLE, [{ op: "set", id: "r2", value: { name: "Acme Ltd", stage: "New" } }]); };
+  /** As Builder's Records window does: r1 goes, and r2 says that it was joined from it. */
+  const join = async (who = "sara") => {
+    write(who, APP, TABLE, [{ op: "set", id: "r2", value: { ...record("r2"), "~:joined": ["r1"] } }, { op: "del", id: "r1" }]);
+    opsHeard({ ...world.events.at(-1)?.ev, account: who, mine: true } as never); await settleAll();
+  };
+  const undo = async () => {
+    const { "~:joined": _, ...r2 } = record("r2") ?? {};
+    write("sara", APP, TABLE, [{ op: "set", id: "r1", value: { name: "Acme", stage: "New" } }, { op: "set", id: "r2", value: r2 }]); await settleAll();
+  };
+  const read = (who = "ben") => linksOf((id) => approval(id.split(":")[2]), { table: "leads", id: "r2" }, ["r1"], who).approval;
+  const at = async (who: string) => { const scope = scopeOf(who); return scope && askedAt({ scope, appId: APP, key: OTHER }); };
+
+  it("an open ask on the one that goes stays open on the one that is kept, and is answered where it was asked", async () => {
+    two(); const m = ask(["ben"], "Is the price right?"); await settleAll(); await join();
+    expect(approval()).toMatchObject({ state: "asked", ask: m.id }); expect(read()).toMatchObject({ state: "asked", to: ["Ben Ode"], note: "Is the price right?" });
+    expect(await at("ben")).toBe(KEY);
+    pick("ben", m, LOOKS_GOOD); await settleAll();
+    expect(read()).toMatchObject({ state: "approved", by: "Ben Ode" }); expect(record("r2")?.stage).toBe("Approved");
+    expect(told()).toEqual(["ben: @{user:sara} Looks good."]);
+    const before = world.did.length; world.seen = {}; await settleAll(); expect(world.did.length).toBe(before);
+  });
+
+  it("each of two open asks waits for its own answer, and the record is approved once both are", async () => {
+    two(); const one = ask(["ben"]), other = ask(["priya"], "And the name?", "sara", false, OTHER); await settleAll(); await join();
+    expect([await at("ben"), await at("priya")]).toEqual([KEY, OTHER]);
+    pick("ben", one, LOOKS_GOOD); await settleAll();
+    expect(read("priya")).toMatchObject({ state: "asked", ask: other.id, to: ["Priya Shah"] }); expect(record("r2")?.stage).toBe("New");
+    pick("priya", other, LOOKS_GOOD); await settleAll();
+    expect(read()).toMatchObject({ state: "approved" }); expect(record("r2")?.stage).toBe("Approved");
+  });
+
+  it("one that wants changes is asked again where it was asked", async () => {
+    two(); const m = ask(["ben"]); await settleAll(); await join(); pick("ben", m, NEEDS_CHANGES); await settleAll();
+    expect(read()).toMatchObject({ state: "changes" }); expect(await at("sara")).toBe(KEY);
+    ask(["ben"], "Now?"); await settleAll(); expect(read()).toMatchObject({ state: "asked", note: "Now?" });
+  });
+
+  it("taken apart again, each record has its own", async () => {
+    two(); const m = ask(["ben"]), other = ask(["priya"], "", "sara", false, OTHER); await settleAll(); await join(); await undo();
+    pick("ben", m, LOOKS_GOOD); await settleAll();
+    expect(approval()).toMatchObject({ state: "approved" }); expect(approval("r2")).toMatchObject({ state: "asked", ask: other.id });
+    expect([record()?.stage, record("r2")?.stage]).toEqual(["Approved", "New"]);
+  });
+
+  it("an answer that nobody wrote down is, once the record that is kept is looked at", async () => {
+    const scope = scopeOf("sara");
+    if (scope) await answerThread({ scope, appId: APP, key: KEY, title: "Acme" }, "Nearly there", "t-1");
+    two(); const m = ask(["ben"]); await settleAll(); await join();
+    pick("ben", m, LOOKS_GOOD);
+    if (scope) await approvalShown({ scope, appId: APP, key: OTHER });
+    await rest(5000);
+    expect(read()).toMatchObject({ state: "approved", by: "Ben Ode" }); expect(await at("ben")).toBe(OTHER);
   });
 });

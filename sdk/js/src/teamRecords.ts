@@ -11,14 +11,14 @@
 // `key` is made once per app and travels in its package, so two apps that happen to have the same id never share a room.
 import { ARCHIVED } from "@mini/types/archivedRecords";
 import { COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, type CollabEntry, type CollabRole, type CollabScope, type MiniEvent } from "@mini/types";
-import { NO_LINKS, RECORD, linkEntryOf, linksOf, linksRoom, readRecordApproval, type RecordApproval, type RecordLinks } from "@mini/types/recordLinks";
+import { NO_LINKS, RECORD, linkEntryOf, linksOf, linksRoom, recordKeyOf, type RecordApproval, type RecordLinks } from "@mini/types/recordLinks";
 import { timesHere } from "@mini/types/recordTimes";
 import { createCollabRoom, type CollabHost, type CollabRoom } from "./collab";
 import { readKvPrefix } from "./collabOutbox";
 import { talkOf } from "./commentTalk";
 import { CollabConflictError, CollabError, MiniApiError } from "./errors";
 import { ownWords } from "./ownWords";
-import { joinedHomes } from "./joinedRecords";
+import { joinedFrom, joinedHomes } from "./joinedRecords";
 import { isRecord, sameData } from "./protocol";
 import { teamKept, type TeamKept } from "./teamKept";
 import { MEET_LIMITS, teamMeets, type TeamMeets } from "./teamMeet";
@@ -1378,6 +1378,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     try { await room.update(newKey("c-"), { t, r: id, text, ...(to ? { re: to } : {}), ...(meet ? { meet } : {}), ...signed() }); } catch (e) { throw plain(e); }
   }
 
+  const linked = (table: string, id: string): RecordLinks => { const room = links; return using === "team" && room ? linksOf((k) => room.get(k)?.value, { table, id }, joinedFrom(roomOf(table)?.get(id)?.value), me().id) : NO_LINKS; };
   return {
     state, me,
     may(what, t, id) {
@@ -1468,11 +1469,16 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       why: (code) => (code === "forbidden" ? READ_ONLY : code === "not_yours" ? notYours() : "The change was not saved. Try again."),
     }),
     comments,
-    links: (table, id) => { const room = links; return using === "team" && room ? linksOf((k) => room.get(k)?.value, { table, id }) : NO_LINKS; },
-    approvals: () => (using === "team" && links ? links.entries().flatMap((e) => {
-      const on = linkEntryOf(e.id), approval = on?.what === "approval" ? readRecordApproval(e.value) : null, r = on && approval && roomOf(on.table)?.get(on.id);
-      return on && approval && r ? [{ table: on.table, id: on.id, value: r.value, approval, at: e.at }] : [];
-    }).sort((a, b) => b.at - a.at) : []),
+    links: linked,
+    approvals() {
+      // What was asked of a record that was joined into another stands once, with that one.
+      const all = new Map<string, ReturnType<TeamRecords["approvals"]>[number]>(), home = joinedHomes(rooms ?? new Map());
+      for (const e of using === "team" && links ? links.entries() : []) {
+        const on = linkEntryOf(e.id), id = on?.what === "approval" ? home(on.table, on.id) : undefined, r = on && id && roomOf(on.table)?.get(id), approval = on && r && linked(on.table, r.id).approval;
+        if (approval) { const key = recordKeyOf({ table: on.table, id: r.id }); all.set(key, { table: on.table, id: r.id, value: r.value, approval, at: Math.max(e.at, all.get(key)?.at ?? 0) }); }
+      }
+      return [...all.values()].sort((a, b) => b.at - a.at);
+    },
     comment: (t, id, said, re) => speak(t, id, said, { re }),
     decide: (t, id, said, meet) => speak(t, id, said, { meet }),
     async recomment(k, said) {

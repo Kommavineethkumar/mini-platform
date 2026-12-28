@@ -111,10 +111,13 @@ const made = (c) => (c.decision === "Open" ? "" : c.decision || "");
 const candidatesOf = (j) => partsOf("candidates", "job", j.id);
 const hiredFor = (j) => candidatesOf(j).filter((c) => made(c) === "Hired").length;
 const jobState = (j) => once(`job ${j.id}`, () => (j.closed ? "Closed" : hiredFor(j) >= (j.places || 1) ? "Filled" : "Open"));
-const jobsInOrder = () => rows("jobs").sort((a, b) => (jobState(a) !== "Open") - (jobState(b) !== "Open") || (a.by || "9").localeCompare(b.by || "9") || a.createdAt - b.createdAt);
-const job = () => TABLES.jobs.get(load("job", "")) || jobsInOrder()[0];
+const jobsInOrder = () => once("jobs in order", () => {
+  const all = rows("jobs").sort((a, b) => (a.by || "9").localeCompare(b.by || "9") || a.createdAt - b.createdAt), isOpen = (j) => jobState(j) === "Open";
+  return [...all.filter(isOpen), ...all.filter((j) => !isOpen(j))];
+});
+const job = () => once("job", () => TABLES.jobs.get(load("job", "")) || jobsInOrder()[0]);
 const talksOf = (c) => partsOf("talks", "candidate", c.id).sort((a, b) => (a.at || "9").localeCompare(b.at || "9") || a.createdAt - b.createdAt);
-const nameFor = (t) => TABLES.candidates.get(t.candidate)?.name || "somebody";
+const nameFor = (t) => get("candidates", t.candidate)?.name || "somebody";
 const isOver = (t) => !!t.at && +new Date(t.at) + LONG * 60000 < Date.now();
 const toneOf = (t) => (!said(t) ? "none" : SAYS.indexOf(said(t)) < 2 ? "good" : "bad");
 function answers(c) { return once(`answers ${c.id}`, () => answersOf(c)); }
@@ -128,20 +131,22 @@ function stageOf(c) { const { all, left } = answers(c); return made(c) || (!all 
 const isDue = (t) => !t.at || daysTo(t.at.slice(0, 10)) <= 0;
 const isClosed = (c) => { const mine = made(c) ? [] : talksOf(c).filter((t) => isMe(t.who) && !said(t)); return mine.find(isDue) || mine[0]; };
 const mineWhen = (t) => `Your interview: ${nearWords(t.at.slice(0, 10))}, ${clock(t.at)}`;
-const inOrder = () => candidatesOf(job() || {}).sort((a, b) => STAGES.indexOf(stageOf(a)) - STAGES.indexOf(stageOf(b)) || a.createdAt - b.createdAt);
+const inOrder = () => once("in order", () => candidatesOf(job() || {}).sort((a, b) => STAGES.indexOf(stageOf(a)) - STAGES.indexOf(stageOf(b)) || a.createdAt - b.createdAt));
 const current = () => { const all = inOrder(); return all.find((c) => c.id === load("open", "")) || all[0]; };
 const leadOf = (j) => taker("jobs", j.id, j.lead, j.job, () => changeAll("jobs", [[j.id, { lead: me() }]], `You decide: ${short(j.job)}`), "I decide", "Nobody decides yet");
 const jobWords = (j) => line(`${hiredFor(j)} of ${j.places || 1} hired`, jobState(j) === "Open" ? j.by && `Decide by ${nearly(j.by)}` : jobState(j));
-/** When and where, and what else is at that time. */
+/** When and where, and what else is at that time: that is in the same stretch of the day as this one, or in the one before or after. */
+const stretch = (t) => Math.floor(new Date(t.at) / (LONG * 60000));
+const during = () => once("during", () => partsBy(rows("talks").filter((t) => t.at && !made(get("candidates", t.candidate) || {})), stretch));
 function whenWords(t) {
-  const clash = t.at && !said(t) && rows("talks").find((o) => o.id !== t.id && o.at && !made(TABLES.candidates.get(o.candidate) || {}) && Math.abs(new Date(o.at) - new Date(t.at)) < LONG * 60000 && (o.candidate === t.candidate || same(o.who, t.who)));
+  const clash = t.at && !said(t) && [-1, 0, 1].flatMap((n) => during().get(stretch(t) + n) || []).find((o) => o.id !== t.id && Math.abs(new Date(o.at) - new Date(t.at)) < LONG * 60000 && (o.candidate === t.candidate || same(o.who, t.who)));
   return make("p", clash ? "sub bad" : "sub", line(t.at ? `${nearWords(t.at.slice(0, 10))}, ${clock(t.at)}` : "No time yet", t.place, clash && `At the same time as ${clash.about} with ${nameFor(clash)}`));
 }
 
 function drawPeople() {
   const j = job(), c = current(), all = jobsInOrder();
   $("none").hidden = !!j;
-  $("job").hidden = $("panes").hidden = $("new").hidden = !j;
+  $("job").hidden = $("panes").hidden = !j;
   mini.viewing?.(c ? "candidates" : undefined, c?.id);
   if (!j) return;
   let name = make("h2", "", j.job);
@@ -252,10 +257,11 @@ $("say").addEventListener("cancel", (e) => {
 
 // ---- To do ----
 const GROUPS = ["Say what you think", "Decide", "Tell them", "Today", "Needs a time", "Coming", "Still waiting for an answer"];
-function todo() {
+const todo = () => once("todo", allToDo);
+function allToDo() {
   const list = [];
   for (const c of rows("candidates")) {
-    const j = TABLES.jobs.get(c.job), stage = stageOf(c), group = stage === "Ready to decide" ? "Decide" : stage === "Not now" && !c.told ? "Tell them" : !made(c) && j && jobState(j) !== "Open" ? "Still waiting for an answer" : "";
+    const j = get("jobs", c.job), stage = stageOf(c), group = stage === "Ready to decide" ? "Decide" : stage === "Not now" && !c.told ? "Tell them" : !made(c) && j && jobState(j) !== "Open" ? "Still waiting for an answer" : "";
     if (group) list.push({ group, who: j?.lead, c });
     if (!made(c)) for (const t of talksOf(c)) if (!said(t)) list.push({ group: isOver(t) ? GROUPS[0] : !t.at ? "Needs a time" : daysTo(t.at.slice(0, 10)) > 0 ? "Coming" : "Today", who: t.who, c, t });
   }
@@ -268,7 +274,7 @@ function drawTodo() {
   $("todo-name").textContent = list.length ? `${count(list.length, "thing")} to do` : "Nothing to do";
   $("todo").replaceChildren(...(list.length
     ? GROUPS.map((g) => list.filter((x) => x.group === g)).filter((some) => some.length).map((some) => make("section", "group", make("h2", "", some[0].group), make("ul", "list", upTo(some[0].group, some, (x) => {
-      const { group, c, t } = x, j = TABLES.jobs.get(c.job);
+      const { group, c, t } = x, j = get("jobs", c.job);
       return make("li", "item todo", make("div", "grow", button(titleFor(x), "press", () => openCandidate(c), `go ${(t || c).id}`), t ? whenWords(t) : make("p", "sub", line(j?.job, group === "Decide" && answers(c).words))), t ? takeTalk(t) : person(x.who, "Nobody decides yet"),
         group === GROUPS[0] ? sayButton(t, "answer") : group === "Needs a time" ? changer("Set a time", "", "talks", t.id, () => edit("talks", { id: t.id }), `time ${t.id}`) : group === "Tell them" && knowsIt(c));
     }))))
@@ -298,10 +304,15 @@ $("add-job").addEventListener("click", newJob);
 const widget = () => {
   const list = todo().filter(({ c, t, who, group }) => !(t || c).demo && (!me() || isMe(who)) && (group !== "Coming" || daysTo(t.at.slice(0, 10)) <= 7));
   return { label: "Interviews", caption: list.length ? `${count(list.length, "thing")} to do` : "Nothing to do", ...(list.length ? {} : { value: "0" }),
-    items: list.map((x) => ({ title: titleFor(x), subtitle: TABLES.jobs.get(x.c.job)?.job, badge: x.group === "Today" || x.group === "Coming" ? `${dateWords(x.t.at.slice(0, 10))}, ${clock(x.t.at)}` : x.group, table: x.t ? "talks" : "candidates", record: (x.t || x.c).id })) };
+    items: list.slice(0, 20).map((x) => ({ title: titleFor(x), subtitle: get("jobs", x.c.job)?.job, badge: x.group === "Today" || x.group === "Coming" ? `${dateWords(x.t.at.slice(0, 10))}, ${clock(x.t.at)}` : x.group, table: x.t ? "talks" : "candidates", record: (x.t || x.c).id })) };
 };
 const reminders = (own) => own("talks").filter((t) => t.at && !said(t) && isMe(t.who)).flatMap((t) => [{ at: +new Date(t.at) - 1800000, text: `In half an hour: ${t.about} with ${nameFor(t)}` }, { at: +new Date(t.at) + LONG * 60000, text: `What do you think of ${nameFor(t)}? (${t.about})` }]);
-function draw() { drawPeople(); drawTodo(); drawJobs(); }
+/** Only the view in front: with thousands of people the others take their time. */
+function draw() {
+  $("new").hidden = !job();
+  if (view !== "people") mini.viewing?.();
+  ({ people: drawPeople, todo: drawTodo, jobs: drawJobs })[view]();
+}
 /** What is over asks for an answer by itself. */
 setInterval(() => { if (!document.querySelector("dialog[open]")) redraw(); }, 60000);
 
