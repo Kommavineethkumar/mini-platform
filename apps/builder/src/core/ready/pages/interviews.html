@@ -91,6 +91,7 @@ const TABLES = { jobs: mini.table("jobs"), candidates: mini.table("candidates"),
 /** What goes with a record, its fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { jobs: [["candidates", "job"]], candidates: [["talks", "candidate"]] };
 const WHO = { jobs: ["lead"], candidates: ["decidedBy"], talks: ["who"] };
+const HOLDS = { jobs: "lead", talks: (t) => !said(t) && "who" };
 const QUIET = { candidates: ["decision", "why", "decidedBy", "decidedOn", "told"], talks: ["candidate", "says", "good", "doubt", "saidOn"] };
 const same = (a, b) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 const CHECK = {

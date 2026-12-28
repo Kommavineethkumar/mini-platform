@@ -59,6 +59,9 @@ const STEPS = [
 const ACTIONS = [action("notes.create.v1", "local"), action("mail.send.v1", "external")];
 const NOT_SENT = "mail.send.v1";
 
+/** The run's own steps: not the board it is drawn on, nor the look it asks Builder for before it draws. */
+const ownStep = (action: string): boolean => !action.startsWith("canvas.") && action !== "builder.kit.list.v1";
+
 /** What the board, the stored run and the host's calls look like at one moment. */
 interface Snap {
   texts: string[];
@@ -97,7 +100,7 @@ async function scenario(owner: "nobody" | "follow" | "decline") {
     step: at.step ? asha.text(at.step) : "",
     kind: at.step ? asha.shape(at.step)?.kind : undefined,
     markAbove: markAbove(),
-    ran: host.invoked().map((a) => String(a.action)).filter((a) => !a.startsWith("canvas.")),
+    ran: host.invoked().map((a) => String(a.action)).filter(ownStep),
     run: kv.get(`run:${runIn(kv)}`) as Run | undefined,
   });
 
@@ -197,7 +200,7 @@ describe("an edit the Agent hands to the task's owner, the Agent and Canvas join
     expect(boardStatus(decision.run)).toMatchObject({ waitingOwner: 1 });
     expect(verdict.ran).toEqual(["notes.create.v1"]);
     // After: the send went through, in order, and the model carried on to the flow including the edit.
-    expect(host.invoked().map((a) => String(a.action)).filter((a) => !a.startsWith("canvas."))).toEqual(["notes.create.v1", "notes.create.v1", NOT_SENT]);
+    expect(host.invoked().map((a) => String(a.action)).filter(ownStep)).toEqual(["notes.create.v1", "notes.create.v1", NOT_SENT]);
     expect(out.status).toBe("done");
     await until("the wait is gone from the board", () => !asha.texts().includes(WAITING));
     expect(asha.text(step)).toContain("Draft it with charts");
@@ -220,7 +223,7 @@ describe("an edit the Agent hands to the task's owner, the Agent and Canvas join
     expect(decision.ran).not.toContain(NOT_SENT);
     expect(decision.markAbove).toBe(true);
     expect(boardStatus(decision.run)).toMatchObject({ waitingOwner: 1 });
-    expect(host.invoked().map((a) => String(a.action)).filter((a) => !a.startsWith("canvas."))).toEqual(["notes.create.v1", "notes.create.v1", NOT_SENT]);
+    expect(host.invoked().map((a) => String(a.action)).filter(ownStep)).toEqual(["notes.create.v1", "notes.create.v1", NOT_SENT]);
     expect(out.status).toBe("done");
     await until("the wait is gone from the board", () => !asha.texts().includes(WAITING));
     // The person's rewrite is undone and the owner's refusal is pinned beside it.
