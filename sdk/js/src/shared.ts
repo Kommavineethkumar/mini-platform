@@ -14,6 +14,7 @@ import {
   type RecordFields, type RecordSet, type SharedAsk, type SharedInfo, type SharedItem, type ShownItem,
 } from "@mini/types/sharedItem";
 import { parsePickedItem, pickTitle, type PickedItem } from "@mini/types/sharedPick";
+import { type Looked, parseLooked, parseRecordCard, RECORD_LIMITS, type RecordCard, type RecordRef } from "@mini/types/recordCard";
 import type { Context } from "@mini/types";
 
 export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type SharedInfo, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
@@ -94,6 +95,16 @@ export interface MiniShared {
    * only while the record still says that. Set `was` to take it back. Any other app is refused. Never rejects.
    */
   set(o: { app: string; key: string; fields: RecordFields; expect?: RecordFields }): Promise<RecordSet>;
+  /**
+   * For Mini's own apps: how records that made apps share with the workspace are now, for a card (docs/design/made-app-links.md): name, kind,
+   * status with what this person may change it to, and a date or two. At most `RECORD_LIMITS.look` at once. Mini reads them as the person,
+   * and tells `onRecords` when one was changed after that. Null when Mini did not answer, or this app may not ask. Never rejects.
+   */
+  look(items: readonly RecordRef[]): Promise<Looked[] | null>;
+  /** For Mini's own apps: such records by a few words of their names, or the ones changed last for "". `missed`: some app's could not be read. Null as for `look`. */
+  find(o: { query: string; limit?: number }): Promise<{ records: RecordCard[]; missed: boolean } | null>;
+  /** `cb` when a record of a table that `look` was asked about was changed by anyone; without `keys`, any of them may have been. Returns the stop function. */
+  onRecords(cb: (changed: { app?: string; keys?: readonly string[] }) => void): () => void;
   /** The last thing Mini said about the item this view shows. */
   info(): SharedInfo;
   /** `cb(info)` now and whenever it changes, for a count beside the app's own button, or how many others are `here`. Returns the stop function. */
@@ -115,6 +126,8 @@ export interface SharedRuntime {
   api: MiniShared;
   /** `shared.info` from the shell. */
   heard(raw: unknown): void;
+  /** `shared.changed` from the shell. */
+  changed(raw: unknown): void;
   /** The shell answered `hello`: it knows nothing of this document yet. */
   connected(): void;
   /** Mini asks this view to show an item. Kept, the newest one, until the app listens. */
@@ -129,6 +142,7 @@ export function makeShared(host: SharedHost): SharedRuntime {
   let waiting: string | null = null;
   const subs = new Set<(info: SharedInfo) => void>();
   const openers = new Set<(key: string) => unknown>();
+  const heardBy = new Set<Parameters<MiniShared["onRecords"]>[0]>();
 
   const say = () => {
     const next = JSON.stringify(item);
@@ -193,6 +207,15 @@ export function makeShared(host: SharedHost): SharedRuntime {
         const answer = await host.request?.("shared.set", { app, key, fields, ...(expect ? { expect } : {}) }, SET_WAIT_MS).catch(() => null);
         return parseRecordSet(answer) ?? { ok: false, why: "Mini did not answer. Try again." };
       },
+      async look(items) {
+        const answer = items.length ? await host.request?.("shared.look", { items }, SET_WAIT_MS).catch(() => null) : { looked: [] };
+        return parseLooked(answer?.looked);
+      },
+      async find({ query, limit = RECORD_LIMITS.found }) {
+        const answer = await host.request?.("shared.find", { query: query.slice(0, RECORD_LIMITS.query), limit }, SET_WAIT_MS).catch(() => null), found = answer?.found as { records?: unknown; missed?: unknown } | null | undefined;
+        return found && Array.isArray(found.records) ? { records: found.records.flatMap((r) => parseRecordCard(r) ?? []), missed: found.missed === true } : null;
+      },
+      onRecords(cb) { heardBy.add(cb); return () => { heardBy.delete(cb); }; },
       info: () => info,
       onInfo(cb) { subs.add(cb); tell(cb); return () => { subs.delete(cb); }; },
     },
@@ -200,6 +223,11 @@ export function makeShared(host: SharedHost): SharedRuntime {
       // Said for another item, before the shell heard of this one.
       const key = (raw as { key?: unknown } | null)?.key;
       if (item && key === item.key) setInfo(parseSharedInfo(raw));
+    },
+    changed(raw) {
+      const { app, keys } = (raw ?? {}) as { app?: unknown; keys?: unknown };
+      const said = typeof app === "string" ? { app, ...(Array.isArray(keys) ? { keys: keys.filter((k): k is string => typeof k === "string") } : {}) } : {};
+      for (const cb of [...heardBy]) try { cb(said); } catch (e) { console.error("[mini] shared.onRecords listener failed", e); }
     },
     connected() { sent = "null"; linksSent = "null"; say(); sayLinks(); },
     open(key) { if (openers.size) for (const fn of [...openers]) run(fn, key); else waiting = key; },

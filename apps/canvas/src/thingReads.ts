@@ -8,12 +8,14 @@
 import { ago } from "@mini/kit";
 import { AGENT_OVERVIEW, OVERVIEW_LIMITS, readOverview, standWords, type AgentOverview } from "@mini/types/agentWork";
 import { mini } from "@mini/sdk";
+import { RECORD_LIMITS } from "@mini/types/recordCard";
+import { lookedState, recordNow, recordsHere } from "./recordMove";
 import { movesOf, UPDATE_TASK } from "./taskMove";
 import { setupNow, workNow } from "./workCards";
 import { codeOf, LIST_MAX, LIST_TASKS, READ_MS, readBoard, standing, type TaskPlace, type TaskState } from "./boardTasks";
 import {
   cannotRead, fromElsewhere, notOffered, oneTitle, readThing, THING_KINDS, thingKey, THINGS, whereFrom,
-  type AppThing, type EventThing, type FileThing, type KnownThing, type NoteThing, type Offered, type SessionThing, type SetupThing, type TaskThing, type Thing, type ThingKind, type ThingPlace, type ThingState, type WorkThing,
+  type AppThing, type EventThing, type FileThing, type KnownThing, type NoteThing, type Offered, type RecordThing, type SessionThing, type SetupThing, type TaskThing, type Thing, type ThingKind, type ThingPlace, type ThingState, type WorkThing,
 } from "./things";
 
 /** How the actions are called; a test plays the apps. */
@@ -36,11 +38,13 @@ const askOf = (kind: ThingKind, at: ReadAt): Ask => at.ask ?? askFor(kind, at.bo
 const NOTE_GET = "notes.get.v1", NOTE_LIST = "notes.list.v1", NOTE_SEARCH = "notes.search.v1", EVENTS = "schedule.events.list.v1";
 const FOLDER = "files.list.v1", FILE_SEARCH = "files.search.v1", FILE_RECENT = "files.widget.recent.v1";
 const BUILDER_APPS = "builder.apps.list.v1", CREATIVE_SESSIONS = "creative.sessions.cards.v1";
-/** What each kind is read with. An app that does not offer it is not installed here, or is turned off. */
-export const READS: Record<ThingKind, string> = {
+/** What each kind is read with. An app that does not offer it is not installed here, or is turned off. A record is read by Mini itself. */
+export const READS: Record<Exclude<ThingKind, "record">, string> = {
   task: LIST_TASKS, note: NOTE_GET, event: EVENTS, file: FOLDER, work: AGENT_OVERVIEW, setup: AGENT_OVERVIEW,
   app: BUILDER_APPS, session: CREATIVE_SESSIONS,
 };
+
+const canRead = (kind: ThingKind, offered: Offered): boolean => (kind === "record" ? recordsHere() : offered?.has(READS[kind]) === true);
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
@@ -328,9 +332,17 @@ const creativeSessions: Reader<SessionThing> = async (things, _at, ask, out) => 
   }
 };
 
+/** Mini reads them as this person, whatever app they are in. */
+const records: Reader<RecordThing> = async (things, at, _ask, out) => {
+  for (let i = 0; i < things.length; i += RECORD_LIMITS.look) {
+    const some = things.slice(i, i + RECORD_LIMITS.look), looked = await mini.shared.look(some.map(({ app, key }) => ({ app, key })));
+    for (const t of some) { const l = looked?.find((x) => x.app === t.app && x.key === t.key); if (l) out.set(thingKey(t), lookedState(t, l, at.now)); }
+  }
+};
+
 const READERS: { [K in ThingKind]: Reader<Extract<Thing, { kind: K }>> } = {
   task: tasks, note: notes, event: events, file: files, work: works, setup: setups,
-  app: builderApps, session: creativeSessions,
+  app: builderApps, session: creativeSessions, record: records,
 };
 
 /**
@@ -340,11 +352,11 @@ const READERS: { [K in ThingKind]: Reader<Extract<Thing, { kind: K }>> } = {
 export async function readThings(things: readonly Thing[], from: ReadAt): Promise<ReadonlyMap<string, ThingState>> {
   const out: States = new Map(), at: ReadAt = { ...from, chats: [...new Set(things.flatMap((t) => (t.kind === "work" && whereFrom(t, from.here) !== "workspace" ? [t.id] : [])))].slice(0, OVERVIEW_LIMITS.asked) };
   await Promise.all(THING_KINDS.map(async (kind) => {
-    const all = things.filter((t) => t.kind === kind), here = all.filter((t) => whereFrom(t, at.here) !== "workspace"), can = at.offered?.has(READS[kind]) === true, read: States = new Map();
+    const all = things.filter((t) => t.kind === kind), here = all.filter((t) => whereFrom(t, at.here) !== "workspace"), can = canRead(kind, at.offered), read: States = new Map();
     if (here.length && can) try { await (READERS[kind] as Reader<Thing>)(here, at, askOf(kind, at), read); } catch { /* not read: each says so below */ }
     for (const t of all) {
       const where = whereFrom(t, at.here), now = read.get(thingKey(t));
-      out.set(thingKey(t), where !== "here" && now?.is !== "known" ? fromElsewhere(where) : now ?? (can || !at.offered ? cannotRead(kind) : notOffered(kind)));
+      out.set(thingKey(t), where !== "here" && now?.is !== "known" ? fromElsewhere(where) : now ?? (can || !at.offered || kind === "record" ? cannotRead(kind) : notOffered(kind)));
     }
   }));
   return out;
@@ -360,6 +372,8 @@ export interface Found { rows: FoundThing[]; note?: string }
 export const EVENTS_PRIVATE = "Your own events are private to Schedule, so they are not listed here.";
 /** How many folders of the workspace are looked in for the newest files. */
 const FOLDERS = 8;
+/** Said when no app's records could be listed. */
+export const RECORDS_AWAY = "Their records can't be read now. Try again in a moment.";
 const RECENT = 5, HITS = 8, TASKS_ASKED = 60, EVENTS_AHEAD = 7;
 const matches = (title: string, query: string): boolean => query.toLowerCase().split(/\s+/).every((w) => title.toLowerCase().includes(w));
 
@@ -439,10 +453,16 @@ const FINDERS: Record<ThingKind, Finder> = {
       return [{ raw: { kind: "session", id, title: oneTitle(title) }, sub: [known?.state, known?.line].filter(Boolean).join(" · ") }];
     });
   },
+  async record(query, at) {
+    const found = await mini.shared.find({ query, limit: query ? HITS : RECENT });
+    if (!found) throw new Error("Mini gave no list.");
+    const rows = found.records.map((r) => ({ raw: { kind: "record", app: r.app, key: r.key, from: r.appName, title: oneTitle(r.title) }, sub: [`${r.kind} in ${r.appName}`, recordNow(r, at.now).state].filter(Boolean).join(" · ") }));
+    return { rows, ...(!rows.length && found.missed ? { note: RECORDS_AWAY } : {}) };
+  },
 };
 
 /** The kinds this board may be offered: those whose app is here, and on a shared board only what may go on one. */
-export const offeredKinds = (offered: Offered, shared: boolean): ThingKind[] => THING_KINDS.filter((k) => offered?.has(READS[k]) === true && (!shared || THINGS[k].shared));
+export const offeredKinds = (offered: Offered, shared: boolean): ThingKind[] => THING_KINDS.filter((k) => canRead(k, offered) && (!shared || THINGS[k].shared));
 
 /** The things of one app to add: recent or coming ones, or those that match. Rejects when the app cannot be read. */
 export async function findThings(kind: ThingKind, query: string, at: ReadAt): Promise<Found> {

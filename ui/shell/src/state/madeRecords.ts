@@ -68,9 +68,16 @@ export async function setRecord(scope: CollabScope, app: string, key: string, fi
   }
 }
 
+/** Only Mini's own apps read and change the records of another app through Mini's window. */
+export const mayUseRecords = (app: { id: string; firstParty?: boolean }): boolean => app.firstParty === true && app.id.startsWith("dev.mini.");
+/** The workspace whose records a view works with, or null in a personal one. */
+export function recordsPlace(context: Context | undefined): CollabScope | null {
+  const tree = contexts.peek();
+  return recordScope(tree && scopeFor(context ? { ...tree, active: context as typeof tree.active } : tree, "team"));
+}
 /** `shared.set` from an app's frame: Mini's own apps only, in the place the view works in. */
 export async function setFor(app: { id: string; firstParty?: boolean }, context: Context | undefined, ask: { app: string; key: string; fields: RecordFields; expect?: RecordFields }): Promise<RecordSet> {
-  if (app.firstParty !== true || !app.id.startsWith("dev.mini.")) return { ok: false, why: "Only Mini's own apps can change another app's records." };
-  const tree = contexts.peek(), scope = recordScope(tree && scopeFor(context ? { ...tree, active: context as typeof tree.active } : tree, "team"));
+  if (!mayUseRecords(app)) return { ok: false, why: "Only Mini's own apps can change another app's records." };
+  const scope = recordsPlace(context);
   return scope ? await setRecord(scope, ask.app, ask.key, ask.fields, ask.expect) : { ok: false, why: "These records are not shared here." };
 }

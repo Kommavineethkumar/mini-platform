@@ -44,13 +44,15 @@ export interface QuickInsertProps {
   onDraw?: (() => void) | undefined;
   /** Record the voice at the caret (recordings/). Absent: not offered. */
   onRecord?: (() => void) | undefined;
+  /** Choose a record of an app the team made, for the caret (teamrecords/). Absent: not offered. */
+  onTeamRecord?: (() => void) | undefined;
   /** Whether "/" and pastes are listened for (labs). Note titles after "[[" are always offered. */
   adds: boolean;
   /** The team, for names after "@" in a to-do. Absent: not offered. */
   mates?: readonly Mate[];
 }
 
-export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, onRecord, adds, mates }: QuickInsertProps) {
+export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, onRecord, onTeamRecord, adds, mates }: QuickInsertProps) {
   const [open, setOpen] = useState<Asked | null>(null);
   const [index, setIndex] = useState(0);
   /** "More…" was pressed. */
@@ -76,12 +78,12 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, o
       return [...(open.query.trim() ? [] : [whole]), ...matchParts(open.query, all).map((p): Row => ({ key: p.heading, label: p.heading, depth: open.query.trim() ? 0 : p.depth }))];
     }
     if (open.kind === "note") return matchTitles(open.query, titles).map((t) => ({ key: t, label: t }));
-    const found = matchChoices(open.query, [...ADD_CHOICES, ...(open.query ? MORE_CHOICES : [])].filter((c) => (c.id === "note" || c.id === "part" ? notes?.some((n) => n.id !== noteId) : c.id === "source" ? onSource : c.id === "recording" ? onRecord : c.id !== "drawing" || onDraw))).map((c): Row => ({ key: c.id, label: c.label, choice: c }));
+    const found = matchChoices(open.query, [...ADD_CHOICES, ...(open.query ? MORE_CHOICES : [])].filter((c) => (c.id === "note" || c.id === "part" ? notes?.some((n) => n.id !== noteId) : c.id === "source" ? onSource : c.id === "recording" ? onRecord : c.id === "record" ? onTeamRecord : c.id !== "drawing" || onDraw))).map((c): Row => ({ key: c.id, label: c.label, choice: c }));
     if (open.query) return found;
     // The ones used most first; the rest open in place, under them.
     const first = found.filter((r) => !r.choice?.later), rest = found.filter((r) => r.choice?.later);
     return [...first, ...(all || !rest.length ? rest : [{ key: "more", label: "More…", more: true as const }])];
-  }, [open, all, titles, notes, noteId, !!onSource, !!onDraw, !!onRecord, mates]);
+  }, [open, all, titles, notes, noteId, !!onSource, !!onDraw, !!onRecord, !!onTeamRecord, mates]);
   const shown = open !== null && rows.length > 0 && !blocked;
   const active = Math.min(index, rows.length - 1);
   useEffect(() => { if (!open) setAll(false); }, [!open]);
@@ -123,6 +125,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, o
     if (row.choice.id === "source") { onSource?.(); return; }
     if (row.choice.id === "drawing") { onDraw?.(); return; }
     if (row.choice.id === "recording") { onRecord?.(); return; }
+    if (row.choice.id === "record") { onTeamRecord?.(); return; }
     if (row.choice.id === "note" || row.choice.id === "part") { setIndex(0); setOpen(asked(ta.value, ta.selectionStart)); }
     else setSaid(`${row.choice.label} added.`);
   };
