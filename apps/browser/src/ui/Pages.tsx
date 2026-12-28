@@ -35,7 +35,7 @@ import { copyText } from "../clipboard";
 import { allSitesFor, siteSearchPanel, siteSearches } from "../siteSearches";
 import { focusFell, useFocusBack } from "./focusFell";
 import { usePageSearchKeys } from "./pageSearch";
-import { StartWidgets } from "./StartWidgets";
+import { StartWidgets } from "./startWidgetsLater";
 import { setLaterReading } from "../readLater";
 import { StartSlash } from "./StartSlash";
 import { StartWalks } from "./StartTeam";

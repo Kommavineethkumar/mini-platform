@@ -15,7 +15,7 @@ import type { Picking } from "../picknotes/usePickNotes";
 import { matchesQuick, type QuickFilter } from "../quickFilters";
 import type { Announce, NotesRefs, Sel } from "../ui/types";
 import { BackToday, ComingBack, LaterButton, type BackEntry, type BackNote, type LaterChoice } from "./BackList";
-import { BackSheet } from "./BackSheet";
+import { BackSheet } from "../later";
 import { BACK_PREFIX, addDays, backLine, backToday, below, comingBack, dayMonth, onDay, teamPrefix, type Back, type Section } from "./model";
 import { readBacks, readOlder, sameBack, writeBack } from "./store";
 import { useLocalDay } from "./useLocalDay";
