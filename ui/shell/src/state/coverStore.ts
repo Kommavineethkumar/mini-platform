@@ -3,6 +3,7 @@
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, Context, MiniEvent } from "@mini/types";
 import { api } from "../api/client";
+import type { Days } from "./awayDays";
 import { startersIn, writeCoreRoom } from "./coreRooms";
 import { BACK_MAX, backId, backValue, cleanLines, dueBefore, parseBack, type Back, type Cover, type DueTask } from "./cover";
 import { mayTake } from "./firstDay";
@@ -21,9 +22,10 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 // ------------------------------------------------------------------ going away
 
-export const awaySheet = signal<{ scope: CollabScope } | null>(null);
+/** `days`: what they said already in Schedule, to begin with. */
+export const awaySheet = signal<{ scope: CollabScope; days?: Days } | null>(null);
 export const canGoAway = canSay;
-export function openAway(): void { const scope = statusScope.peek(); if (scope && canSay.peek()) awaySheet.value = { scope }; }
+export function openAway(days?: Days): void { const scope = statusScope.peek(); if (scope && canSay.peek()) awaySheet.value = { scope, ...(days ? { days } : {}) }; }
 export const closeAway = (): void => { awaySheet.value = null; };
 
 /** What is with somebody in the workspace and has to be done before `back`, wherever in it. */

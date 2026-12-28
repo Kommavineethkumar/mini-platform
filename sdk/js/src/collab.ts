@@ -186,6 +186,12 @@ export interface MiniCollab {
    */
   who?(opts?: { item?: string; ask?: boolean }): void;
   /**
+   * Open Mini's own "Going away" with what this person already told the app: the first and last day away ("2026-12-28"), who covers
+   * and a few words. Mini says nothing to anybody until they press its button. For a press only, and only for days that have begun:
+   * what a person says of themselves counts at once. Nothing comes back.
+   */
+  away?(days: { from: string; to: string; words?: string; cover?: { id: string; name: string } }): void;
+  /**
    * For changes to team work that this app keeps by itself, outside a room (Board's tasks): how many of them, in what it calls
    * `name`, still wait to be sent. Mini counts them with the rooms' own, in the pill and when the app closes. Say 0 once they are sent.
    */
@@ -2706,6 +2712,10 @@ export function makeCollab(c: CapCaller, a: CollabAccess): MiniCollab {
     who(opts = {}) {
       a.init();
       a.post("collab.who", { ...(opts.item ? { item: opts.item.slice(0, 120) } : {}), ...(opts.ask ? { ask: true } : {}) });
+    },
+    away({ from, to, words, cover }) {
+      a.init();
+      a.post("collab.away", { from, to, ...(words ? { words: words.slice(0, 120) } : {}), ...(cover ? { cover: { id: cover.id, name: cover.name.slice(0, 120) } } : {}) });
     },
     keeps(name, waiting) {
       a.init();

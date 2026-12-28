@@ -349,6 +349,10 @@ The rules are in `state/handWork.ts` (pure), what moves things in `state/handWor
 Handing work over gives it away. Somebody who is out for a week wants it looked after and to have it when they are back. "Going away…"
 (`frame/AwayDialog.tsx`, in the command bar and behind "More" in "Here now") asks for the day they are back, who covers, and what that person should know.
 
+* **Said once.** Days away that the person shared in Schedule (`schedule-away`) are what the dialog starts with: the day after the last of them,
+  the words and the cover. After sharing days that have begun, Schedule offers "Ask Ben to cover…", which opens it (`mini.collab.away`). For
+  days ahead, Home and one notice offer the same on the first of them ("Your days away have begun", `state/awayDays.ts`), until it is said or
+  "Not now". A status counts as soon as it is written, so it cannot be said ahead, and Mini says nothing in anybody's name.
 * **What teammates see.** It is said as their status, so it stands wherever a person is looked for or chosen: "Asha says: Away, until Monday.
   Ben covers". When a discussion is handed to somebody who is away, "Choose Ben instead" is one press. It goes by itself as the day begins.
 * **What the person sees first.** Which of their open tasks, in the workspace and all its projects, are due before they are back. Nothing

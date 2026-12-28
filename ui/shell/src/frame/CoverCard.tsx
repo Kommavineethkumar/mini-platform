@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Button, ErrorNote, TextArea, ago, markWords } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { api } from "../api/client";
+import { askWords, begun, begunWords, notNow, sayDays, type Days } from "../state/awayDays";
 import { BACK_MAX, type Back } from "../state/cover";
 import { addedSince, amBack, awayNow, backs, coverCame, coverTitle, covering, gotBack, keepBack, lookCover, openAway, openDue, saidFor, type Covering } from "../state/coverStore";
 import { teamPlace } from "../state/homeTeamStore";
@@ -33,13 +34,31 @@ export function CoverCard({ quiet }: { quiet: boolean }) {
   const over = writing.filter((w) => w.at === at && !all.some((a) => a.id === w.a.id)).map((w) => w.a);
   const write = (a: Covering, on: boolean) => setWriting((now) => [...now.filter((w) => w.a.id !== a.id), ...(on ? [{ at, a }] : [])]);
   useEffect(() => { setWriting([]); }, [at]);
-  useHomeCards("cover", quiet ? null : [...(mine ? ["mine"] : []), ...(said?.backs.map((b) => `back ${b.id}`) ?? []), ...[...all, ...over].map((a) => `for ${a.id}`)]);
+  const days = begun.value;
+  useHomeCards("cover", quiet ? null : [...(days ? ["days"] : []), ...(mine ? ["mine"] : []), ...(said?.backs.map((b) => `back ${b.id}`) ?? []), ...[...all, ...over].map((a) => `for ${a.id}`)]);
   if (quiet) return null;
   return <>
+    {days && <Begun d={days} />}
     {mine && <Mine />}
     {said?.backs.map((b) => <Said key={b.id} scope={said.scope} back={b} />)}
     {[...all, ...over].map((a) => <Cover key={`${at} ${a.id}`} a={a} over={over.includes(a)} open={writing.some((w) => w.at === at && w.a.id === a.id)} onOpen={(on) => write(a, on)} />)}
   </>;
+}
+
+/** Their days away have begun and only Schedule knows (state/awayDays.ts): one press asks whoever they named. */
+function Begun({ d }: { d: Days }) {
+  return (
+    <section class="cover" data-home-card="cover" data-flip-key="days" aria-labelledby="cover-days">
+      <div class="cover-top">
+        {d.cover && <Avatar name={d.cover.name} size={28} />}
+        <div class="cover-head"><h2 id="cover-days">Your days away have begun</h2><p>{begunWords(d)}</p></div>
+      </div>
+      <div class="cover-acts">
+        <Button size="sm" kind="primary" onClick={() => sayDays(d)}>{askWords(d)}</Button>
+        <Button size="sm" kind="ghost" onClick={() => { notNow(); keepHomeFocus(); }}>Not now</Button>
+      </div>
+    </section>
+  );
 }
 
 function Mine() {
@@ -53,7 +72,7 @@ function Mine() {
       </div>
       <div class="cover-acts">
         <Button size="sm" kind="primary" busy={busy} disabled={busy} onClick={() => { setBusy(true); void amBack().then((ok) => { if (ok) keepHomeFocus(); else setBusy(false); }); }}>I am back</Button>
-        <Button size="sm" kind="ghost" disabled={busy} onClick={openAway}>Change…</Button>
+        <Button size="sm" kind="ghost" disabled={busy} onClick={() => openAway()}>Change…</Button>
       </div>
     </section>
   );

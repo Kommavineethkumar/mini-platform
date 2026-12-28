@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Days away, in the whole app: a person says theirs, changes them and takes them back, and the others see them where it matters.
-import { CollabConflictError, CollabPermissionError } from "@mini/sdk";
+import { CollabConflictError, CollabPermissionError, mini, type MiniCollab } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -402,4 +402,30 @@ it("asks before a form that was filled in is lost to Escape, and not for one tha
   await pressEscape();
   expect(dialog()).toBeNull();
   expect(lab.away.update).not.toHaveBeenCalled();
+});
+
+it("offers to ask whoever covers once the days have begun, with the same days and words, and says when that comes for later ones", async () => {
+  const away = vi.fn(), collab = mini.collab as MiniCollab;
+  collab.away = away;
+  await start();
+  await openDialog();
+  await type("Last day", day(9));
+  await type("Who covers for you (optional)", "asha");
+  expect(said()).toContain("They are not told yet. You can ask them once this is shared.");
+  await type("A few words (optional)", "Back on Monday");
+  await share();
+  expect(away).not.toHaveBeenCalled();
+  await press("Ask Asha to cover…");
+  expect(away).toHaveBeenCalledExactlyOnceWith({ from: day(7), to: day(9), words: "Back on Monday", cover: asha });
+  expect(button("Ask Asha to cover…")).toBeUndefined();
+
+  // Days that have not begun: what a person says of themselves counts at once, so it waits for the first of them.
+  await openDialog(); await press("Add days away");
+  await type("First day", day(20));
+  await type("Who covers for you (optional)", "asha");
+  expect(said()).toContain("Mini offers to ask them on your first day.");
+  await share();
+  expect(root.querySelector(".notice")?.textContent).toContain("On the first day, Mini offers to ask Asha to cover.");
+  expect(button("Ask Asha to cover…")).toBeUndefined();
+  delete collab.away;
 });

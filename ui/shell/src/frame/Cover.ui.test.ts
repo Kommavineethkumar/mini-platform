@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { backId, backValue } from "../state/cover";
+import { openGiven, resetAwayDaysForTests, wireAwayDays } from "../state/awayDays";
 import { awaySheet, openAway, resetCoverForTests, wireCover } from "../state/coverStore";
 import { __resetPeopleHereForTests } from "../state/peopleHere";
 import { apps, contexts, eventTaps, layout, status, toasts } from "../state/store";
-import { myStatus, resetStatusForTests, sayStatus, wireStatus } from "../state/teamStatus";
+import { myStatus, resetStatusForTests, sayStatus, statusScope, wireStatus } from "../state/teamStatus";
 import { dayAfter, statusEntryId, statusValue } from "../state/teamStatusLogic";
 import { must } from "../testSupport";
 import { AwayDialog } from "./AwayDialog";
@@ -62,15 +63,18 @@ const put = (name: string, id: string, value: unknown, by: string) => { const ke
 const day = dayAfter(Date.now(), 4), start = new Date(`${day}T00:00`).getTime();
 const benAway = (over: object = {}) => put("status", statusEntryId("u_ben"), statusValue({ text: "Away", at: 5, until: start, day, cover: { id: "u_me", name: "Asha", note: "Ana may call.\nSay yes." }, ...over }), "u_ben");
 const task = (id: string, title: string, due: string, project: object | null = null) => ({ id, title, due, done: false, scope: { workspace: { id: "ws", name: "Design" }, project } });
-const show = async (quiet = false) => { await act(async () => { wireStatus(); stop = wireCover(); render(h("div", {}, h(CoverCard, { quiet }), h(AwayDialog, {})), root); }); await flush(); await flush(); };
+const show = async (quiet = false) => { await act(async () => { wireStatus(); { const a = wireCover(), b = wireAwayDays(); stop = () => { a(); b(); }; } render(h("div", {}, h(CoverCard, { quiet }), h(AwayDialog, {})), root); }); await flush(); await flush(); };
 const cards = () => [...document.querySelectorAll(".cover h2")].map((x) => x.textContent);
 /** The Portal says that a room changed, without what changed. */
 const heard = async (name: string) => { await act(async () => { for (const tap of [...eventTaps]) tap({ type: "portal.collab.ops", account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "ws" }, target: { id: `core/${name}` } } as never); }); await flush(); await flush(); };
 const mine = (ws = "ws") => room("status", ws)[statusEntryId("u_me")]?.value as Record<string, unknown> | undefined;
 
+/** What this person may do in the workspace from now on. */
+const role = (r: string) => { const t = structuredClone(contexts.value) as unknown as { accounts: { orgs: { workspaces: { role: string }[] }[] }[] }; for (const w of t.accounts[0].orgs[0].workspaces) w.role = r; contexts.value = t as never; };
+
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  localStorage.clear(); resetStatusForTests(); resetCoverForTests(); __resetPeopleHereForTests();
+  localStorage.clear(); resetStatusForTests(); resetCoverForTests(); resetAwayDaysForTests(); __resetPeopleHereForTests();
   Object.assign(portal, { rooms: {}, writes: [], asked: [], tasks: [], seq: 0, refuse: "", noPeople: false });
   status.value = "online" as never; toasts.value = []; layout.value = { mode: 1, items: [] } as never;
   apps.value = [{ id: BOARD, enabled: true, scope: { kind: "local" }, manifest: { id: BOARD, name: "Board", views: [{ id: "main", title: "Main", slots: ["pane"] }] } }] as never;
@@ -79,7 +83,7 @@ beforeEach(() => {
     accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Asha" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: ["ws", "ws2"].map((id) => ({ id: `acc/${id}`, name: id === "ws" ? "Design" : "Sales", role: "member", projects: [] })) }] }],
   } as never;
 });
-afterEach(async () => { stop(); await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); resetStatusForTests(); resetCoverForTests(); });
+afterEach(async () => { stop(); await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); resetStatusForTests(); resetCoverForTests(); resetAwayDaysForTests(); });
 
 describe("going away", () => {
   it("says until when, who covers and what they should know, and the other workspaces only the first of these", async () => {
@@ -147,6 +151,67 @@ describe("going away", () => {
   });
 });
 
+describe("said once, in Schedule", () => {
+  const inDays = (n: number) => dayAfter(Date.now(), n), ben = { id: "u_ben", name: "Ben" };
+  /** Days away as Schedule keeps them. */
+  const shared = (from: number, to: number, over: object = {}, by = "u_me", id = `k~${by}`) => put("schedule-away", id, { from: inDays(from), to: inDays(to), name: "Asha", words: "On holiday", cover: ben, ...over }, by);
+  const values = () => [field("Back on").value, field("In a few words").value, field("Who covers for you").value];
+
+  it("starts filled in with the days, the words and the cover, and leaves what is being typed", async () => {
+    shared(1, 3); shared(0, 9, { words: "Not hers" }, "u_ben", "forged~u_me"); shared(30, 31, {}, "u_me", "later~u_me");
+    await show(); await act(async () => { openAway(); });
+    await vi.waitFor(() => expect(values()).toEqual([inDays(4), "On holiday", "u_ben"]));
+    expect(must(dialog()).textContent).toContain("Filled in from your days away in Schedule.");
+    await click("Cancel");
+    await act(async () => { openAway(); });
+    const el = field("In a few words"); await act(async () => { el.value = "Off sick"; el.dispatchEvent(new Event("input", { bubbles: true })); }); await flush(20);
+    expect(values()[1]).toBe("Off sick");
+  });
+
+  it("offers to ask on the first day, once, and not again after Not now or once it was said", async () => {
+    shared(0, 2);
+    await show();
+    await vi.waitFor(() => expect(cards()).toEqual(["Your days away have begun"]));
+    expect(root.textContent).toContain("Ben is not told yet that you count on them");
+    expect([portal.writes, toasts.value.map((x) => x.text)]).toEqual([[], ["Your days away have begun. Ben is not told yet that you count on them."]]);
+    await click("Ask Ben to cover…");
+    expect(values()).toEqual([inDays(3), "On holiday", "u_ben"]);
+    await click("Ask Ben to cover");
+    expect(mine()).toMatchObject({ text: "On holiday", day: inDays(3), cover: ben });
+    expect(cards()).toEqual(["Ben covers for you"]);
+    // Back sooner than Schedule says: these days were dealt with.
+    await click("I am back");
+    expect(cards()).toEqual([]);
+  });
+
+  it("stays away after Not now, for days that have not begun, for a viewer, and when it cannot be read", async () => {
+    shared(0, 2);
+    await show(); await vi.waitFor(() => expect(cards()).toHaveLength(1));
+    await click("Not now");
+    expect(cards()).toEqual([]);
+    const again = async () => { stop(); await act(async () => { render(null, root); }); resetStatusForTests(); resetCoverForTests(); resetAwayDaysForTests(); toasts.value = []; await show(); await flush(30); return [cards(), toasts.value]; };
+    expect(await again()).toEqual([[], []]);
+    localStorage.clear(); portal.rooms = {}; shared(1, 2);
+    expect(await again()).toEqual([[], []]);
+    shared(0, 2); role("viewer");
+    expect(await again()).toEqual([[], []]);
+  });
+
+  it("opens from Schedule with what was said there, for this workspace and days that have begun only, and names nobody who cannot cover", async () => {
+    await show();
+    const at = must(statusScope.value), days = { from: inDays(0), to: inDays(2), words: "Trip" };
+    await act(async () => { openGiven({ ...at, workspaceId: "acc/ws2" }, days); openGiven(at, { ...days, from: inDays(1) }); openGiven(at, { from: inDays(-3), to: inDays(-1) }); openGiven({ ...at, kind: "personal" }, days); });
+    expect(awaySheet.value).toBeNull();
+    await act(async () => { openGiven(at, { ...days, cover: { id: "u_vic", name: "Vic" } }); }); await flush();
+    expect(values()).toEqual([inDays(3), "Trip", ""]);
+    expect(must(dialog()).textContent).toContain("You named Vic in Schedule, who can’t cover here. Choose somebody else.");
+    await click("Cancel");
+    role("viewer");
+    await act(async () => { openGiven(must(statusScope.value), days); });
+    expect([awaySheet.value, toasts.value.at(-1)?.text]).toEqual([null, "You can only look at this workspace, so nobody can be asked to cover for you here."]);
+  });
+});
+
 describe("covering", () => {
   it("is told once, sees what cannot wait, and writes down what the other should know", async () => {
     benAway();
@@ -182,7 +247,7 @@ describe("covering", () => {
     expect(room("starters")[backId("u_ben", "u_me")]?.value).toMatchObject({ words: "Ana called.\nPaid the venue." });
 
     // The same absence is no news a second time.
-    stop(); await act(async () => { render(null, root); }); resetStatusForTests(); resetCoverForTests(); toasts.value = [];
+    stop(); await act(async () => { render(null, root); }); resetStatusForTests(); resetCoverForTests(); resetAwayDaysForTests(); toasts.value = [];
     await show();
     expect([cards().length, toasts.value]).toEqual([1, []]);
   });

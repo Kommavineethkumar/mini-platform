@@ -32,7 +32,7 @@ import { KeptDay, KeptDialog, KeptMonth, KeptRow, KeptThen, useKept } from "./Ke
 import { hitSaid, keptAfterMove, keptOn, keptSpans } from "./kept";
 import { awayAt as goneAt, awayOn, awayThenSaid, mostAway, mostAwaySaid, awaySpans, awayWithin, spanAlone, type Away } from "./away";
 import { daySaid as openOn } from "./openHours";
-import { AwayDay, AwayDialog as TeamAwayDialog, AwayLine as TeamAwayLine, AwayThen, useAway } from "./AwayView";
+import { AwayDay, AwayDialog as TeamAwayDialog, AwayLine as TeamAwayLine, AwayThen, askLabel, useAway, type AwayAsk } from "./AwayView";
 import { BusyChoice, useBusy } from "./BusyView";
 import { OpenHoursDay, OpenHoursDialog, OpenHoursLine, OpenHoursRows, hoursKey, useOpenHours, type HoursAt } from "./OpenHoursView";
 import { WHAT_OTHERS_SEE, busyOf } from "./busy";
@@ -438,6 +438,8 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   /** Something that is not wrong, but the person should know: a drag that did less than it looked like. */
   const [info, setInfo] = useState<string | null>(null);
+  /** The days away this person just shared have begun: that line offers to ask whoever covers. */
+  const [askCover, setAskCover] = useState<{ said: string; ask: AwayAsk } | null>(null);
   /** What just happened, for screen readers only: the grid shows it by redrawing, which nothing reads out. */
   const [spoken, setSpoken] = useState("");
   const [queuedGridRoom, setQueuedGridRoom] = useState<Room>();
@@ -3148,7 +3150,8 @@ export function App() {
   if (showGridReceipt || info || onlyThisNow) {
     banners.push({ key: showGridReceipt ? "receipt" : "info", role: "status",
       body: showGridReceipt ? `The timing change was queued for syncing. It wasn’t confirmed at submission.${info ? ` ${info}` : ""}` : info ?? (onlyThisNow?.oneDay ? `Every ${longDay(weekdayOf(onlyThisNow.from))} was changed. The other days stay as they were.` : EVERY_TIME),
-      action: !showGridReceipt && onlyThisNow ? <Button size="sm" onClick={() => keepOnlyThis(onlyThisNow)}>Change only {dayFromKeyLabel(dayKey(onlyThisNow.from))}</Button> : undefined,
+      action: !showGridReceipt && onlyThisNow ? <Button size="sm" onClick={() => keepOnlyThis(onlyThisNow)}>Change only {dayFromKeyLabel(dayKey(onlyThisNow.from))}</Button>
+        : !showGridReceipt && askCover && info === askCover.said && mini.collab.away && scope.role !== "guest" ? <Button size="sm" onClick={() => { setInfo(null); mini.collab.away?.(askCover.ask); }}>{askLabel(askCover.ask)}</Button> : undefined,
       dismiss: () => { setInfo(null); if (showGridReceipt) setQueuedGridRoom(undefined); else offerOnly(null); } });
   }
   if (hoursKept && labs.workHours) {
@@ -3965,7 +3968,7 @@ export function App() {
       )}
       {teamAwayOpen && teamAway.state === "ready" && (
         <TeamAwayDialog key={teamAwayOpen.change?.id ?? ""} away={teamAway} me={me} known={known} place={place} change={teamAwayOpen.change} days={teamAwayOpen.days} now={now}
-          onShared={(said) => { setTeamAwayOpen(null); setInfo(said); }} onClose={() => setTeamAwayOpen(null)} />
+          onShared={(said, ask) => { setTeamAwayOpen(null); setInfo(said); setAskCover(ask ? { said, ask } : null); }} onClose={() => setTeamAwayOpen(null)} />
       )}
       {keptOpen && kept.state === "ready" && (
         <KeptDialog kept={kept} place={place} weekStart={weekStart} now={now} hour12={hour12} onShared={(said) => { setKeptOpen(false); setInfo(said); }} onClose={() => setKeptOpen(false)} />
