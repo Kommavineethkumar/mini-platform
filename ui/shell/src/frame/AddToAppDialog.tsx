@@ -11,7 +11,6 @@ import { addTo, ownPicks, type Added } from "../state/addPlaces";
 import { addForm, begun, findPlace, keyOf, placeKey, whereLine, type AddPlace } from "../state/addPlacesModel";
 import { dayOf } from "../state/inboxLogic";
 import { takesBack } from "../state/launcherUndo";
-import { unfitting } from "../state/madeFits";
 import { aOne, madeAnswerProblems } from "../state/madeFormsModel";
 import { newRecordId } from "../state/madeRecords";
 import { openShared } from "../state/sharedItems";
@@ -77,7 +76,7 @@ function Fill({ it, place, name, many, onBack }: { it: AddAt; place: AddPlace; n
   }, []);
   const says = useRef<HTMLDivElement>(null);
   useEffect(() => { if (away || error) says.current?.scrollIntoView?.({ block: "nearest" }); }, [away, error]);
-  const wrong = { ...unfitting(t.fields, answers, new Date()), ...madeAnswerProblems(form, answers, dayOf(Date.now())) };
+  const wrong = madeAnswerProblems(form, answers, dayOf(Date.now()));
   const add = async () => {
     if (busy) return;
     setTried(true); setError(""); setAway(false);

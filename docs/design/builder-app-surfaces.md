@@ -101,9 +101,9 @@ A person adds a record to a made app without opening it, and is told before they
 - **The form** asks for what a record needs and folds the rest under "More to fill in". The fields, their checks and the picking of a linked record are those of request
   forms ([request-forms.md](request-forms.md)). A field that only the app's page can fill is not asked for, and a list that needs one is not offered.
   A field that the app works out itself is not asked for either.
-- **What the app says fits** ([builder-app-forms.md](builder-app-forms.md)) holds here too, for what the workspace keeps is not written by the app: a limit stands beside
-  the field's name and is said in the app's words, a record starts with what the app starts it with, and a value that no two may have is looked for in the workspace first
-  (`state/madeFits.ts`). They are read from the words of the app's add action. A check that only the app's own page makes is not known here.
+- **What the app says fits** ([builder-app-forms.md](builder-app-forms.md)) holds here too, as in request forms (`sdk/types/recordSays.ts`): a limit stands beside
+  the field's name and is said in the app's words, and a record starts with what the app starts it with. A value that no two may have is looked for in the workspace
+  first (`twinOf`). A check that only the app's own page makes is not known here.
   Return in a line of text adds it, and a time says which moment it is, as the app itself keeps it.
 - **The press** (`state/addPlaces.ts`). A shared record is written to the workspace as the person, once: sent again after an answer that was lost, it adds no second one. The app's
   sharing is read again first, and the Portal has the last word. A record of the person's own goes through the app's add action. Both say where it went, with **Undo**, which

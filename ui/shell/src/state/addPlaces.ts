@@ -4,15 +4,15 @@
 import type { CollabScope } from "@mini/types";
 import type { CoreAnswer } from "@mini/types/coreRoom";
 import { recordKeyOf, recordsRoom } from "@mini/types/recordLinks";
+import { misfit } from "@mini/types/recordSays";
 import { recordTimes } from "@mini/types/recordTimes";
 import { besideList, madeTables, recordName, type MadeAction, type MadeTable } from "@mini/sdk/madeRecords";
 import type { Answers } from "@mini/types/requestForm";
 import { HostError, api, explain } from "../api/client";
 import { addFront, mayAddHere, placesHere, placesTurn, type AddFront } from "./addOpen";
-import { addInput, fillable, mayHavePlaces, placesOf, unasked, type AddPlace, type AddPlaces, type Sharing } from "./addPlacesModel";
+import { addInput, emptied, fillable, mayHavePlaces, placesOf, twinOf, type AddPlace, type AddPlaces, type Sharing } from "./addPlacesModel";
 import { readTeamRoom, roomClosed, writeTeamRoom } from "./coreRooms";
 import { mayAdd, sharingOf, some } from "./madeForms";
-import { twinOf } from "./madeFits";
 import { answerFields, isMadeApp, type MadeAsk, type MadeForm } from "./madeFormsModel";
 import { dropRecord, freshRecord, sharedTables } from "./madeRecords";
 import { randomWord } from "./starterValues";
@@ -99,11 +99,11 @@ async function addShared(p: AddPlace, scope: CollabScope | null, form: MadeForm,
     const now = await sharingFor(scope, into.appId, into.team);
     if (!now) return { ok: false, why: look };
     if (!now.on) return { ok: false, why: `${into.app} does not share its ${into.many} any more. Close this and start again, to add it to your own.` };
-    const set = { ...unasked(p, form, new Date()), ...answerFields(form, answers, me.name) }, one = p.table.fields.filter((f) => f.unique && set[f.name] !== undefined);
-    // The app lets no two be the same, and this is not written by the app.
-    const twin = one.length ? twinOf(p.table, one, set, (await readTeamRoom(scope, into.appId, room)).filter((e) => e.id !== id).map((e) => e.value)) : null;
-    if (twin) return { ok: false, why: twin };
-    const value = recordTimes().sent(id, freshRecord(into, set, me, Date.now())), name = recordName(into, value);
+    const said = answerFields(form, answers, me.name), set = { ...said, ...emptied(p, form, said) }, fresh = freshRecord(p.table, set, me, Date.now());
+    // The app holds to what it says of its fields, and lets no two be the same where it says so. This is not written by the app.
+    const no = misfit(p.table.says, p.table.fields, fresh, []) ?? (p.table.fields.some((f) => f.unique) ? twinOf(p.table, fresh, (await readTeamRoom(scope, into.appId, room)).filter((e) => e.id !== id).map((e) => e.value)) : null);
+    if (no) return { ok: false, why: no };
+    const value = recordTimes().sent(id, fresh), name = recordName(into, value);
     const r = await writeTeamRoom(scope, into.appId, room, session, [{ op: "set", id, value, ifSeq: 0 }]), seq = r?.applied[0]?.seq;
     if (seq !== undefined) return done(name, seq);
     if (barred(r)) return { ok: false, why: `In ${into.app}, you can't add ${into.many}. Whoever manages the app says who can.` };

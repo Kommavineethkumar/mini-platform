@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CollabScope } from "@mini/types";
 import type { MadeField } from "@mini/sdk/madeRecords";
-import { addForm, addInput, begun, mayHavePlaces, placeKey, placesOf, isAddRow, rowKept, whereLine, type AddPlace, type Sharing } from "./addPlacesModel";
+import { addForm, addInput, begun, mayHavePlaces, placeKey, placesOf, isAddRow, rowKept, twinOf, whereLine, type AddPlace, type Sharing } from "./addPlacesModel";
 import type { SharedTable } from "./madeRecords";
 
 const f = (name: string, type: MadeField["type"] = "text", more: Partial<MadeField> = {}): MadeField => ({ name, words: name, type, ...more });
@@ -63,5 +63,30 @@ describe("the form", () => {
     const desk = table("Desk", "asks", [f("what"), f("state", "choice", { options: ["New", "Done"] }), f("kind", "choice", { options: ["A", "B"] })], { required: ["kind"] });
     expect(begun({ home: "own", table: desk, all: [desk] }, "Key", new Date())).toEqual({ what: "Key", state: "New" });
     expect(addInput(addForm(place, true).form, { item: "Projector", borrower: "Sam", notes: "" }, "Asha")).toEqual({ item: "Projector", borrower: "Sam" });
+  });
+});
+
+describe("what the app says of its fields", () => {
+  const f = (name: string, type: MadeField["type"], more: Partial<MadeField> = {}): MadeField => ({ name, words: name.replace(/([A-Z])/g, " $1").toLowerCase(), type, ...more });
+  const t: SharedTable = {
+    appId: "local.a", app: "A", team: "k3y1k3y1", table: "items", one: "item", many: "items", title: "name", list: "a.items.list.v1",
+    fields: [f("name", "text"), f("code", "text", { unique: true }), f("rating", "number"), f("hours", "number"), f("startDate", "date"), f("endDate", "date"), f("at", "datetime"), f("paid", "yesno"), f("sent", "yesno")],
+    says: {
+      code: { checks: [{ op: ">=", to: { number: 3 }, length: true }, { op: "<=", to: { number: 20 }, length: true }] }, rating: { checks: [{ op: ">=", to: { number: 1 } }, { op: "<=", to: { number: 5 } }] },
+      hours: { checks: [{ op: ">", to: { number: 0 } }], start: 2 }, startDate: { checks: [{ op: ">=", to: { now: true } }], start: "today" }, endDate: { checks: [{ op: ">=", to: { field: "startDate" } }], start: "in 30 days" },
+      at: { checks: [{ op: "<", to: { now: true } }] }, paid: { start: true }, sent: { start: false },
+    },
+  };
+  const p: AddPlace = { home: "team", table: t, all: [t] };
+  it("says what fits beside the name of a field", () => {
+    expect(addForm(p, true).form.asks.map((a) => a.label)).toEqual(["Name", "Code, 3 to 20 characters", "Rating, 1 to 5", "Hours, more than 0", "Start date, today or later", "End date, start date or later", "At, before now", "Paid", "Sent"]);
+  });
+  it("begins with what the app starts a record with", () => {
+    expect(begun(p, "Lamp", new Date(2027, 2, 9, 14, 30))).toEqual({ name: "Lamp", hours: "2", startDate: "2027-03-09", endDate: "2027-04-08", paid: "yes" });
+  });
+  it("finds the record that has the same, however it is written", () => {
+    expect(twinOf(t, { code: "ab-1" }, [{ name: "Lamp", code: " AB-1 " }])).toBe("There is already an item with the code “ab-1”: Lamp.");
+    expect(twinOf(t, { code: "" }, [{ name: "Lamp", code: "" }])).toBeNull();
+    expect(twinOf(t, { code: "ab-2" }, [null, { name: "Lamp", code: "ab-1" }])).toBeNull();
   });
 });

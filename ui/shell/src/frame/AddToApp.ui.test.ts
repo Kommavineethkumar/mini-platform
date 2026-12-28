@@ -113,7 +113,7 @@ beforeEach(async () => {
 afterEach(async () => { await act(async () => { closeAdd(); render(null, root); }); root.remove(); });
 
 describe("what the app says of its fields", () => {
-  const ITEMS = table("items", "item", [f("name", "text"), f("code", "text", { unique: true }), f("rating", "number", { rule: "1 to 5" }), f("stage", "choice", { options: ["New", "Checked"], start: "Checked" }), f("total", "number", { fixed: true }), f("a", "text"), f("b", "text"), f("c", "text"), f("copies", "number", { start: "2" })], { required: ["name"] });
+  const ITEMS = table("items", "item", [f("name", "text"), f("code", "text", { unique: true }), f("rating", "number"), f("stage", "choice", { options: ["New", "Checked"] }), f("total", "number", { fixed: true }), f("a", "text"), f("b", "text"), f("c", "text"), f("copies", "number")], { required: ["name"], says: { rating: { checks: [{ op: ">=", to: { number: 1 } }, { op: "<=", to: { number: 5 } }], start: 3 }, stage: { start: "Checked" }, copies: { start: 2 } } });
   const items = () => Object.values(room("t-items")).map((e) => e.value as Record<string, unknown>);
   it("shows a limit and holds to it, starts a record as the app does, and does not ask for what the app works out", async () => {
     portal.tables = [ITEMS]; await at("u_asha"); await open({ app: APP, table: "items", name: "Lamp" });
@@ -122,6 +122,9 @@ describe("what the app says of its fields", () => {
     expect(words()).toContain("The rating must be from 1 to 5."); expect(items()).toEqual([]);
     await type("Rating", "4"); await click(button("Add to Equipment"));
     expect(items()).toMatchObject([{ name: "Lamp", rating: 4, stage: "Checked", copies: 2 }]);
+    await open({ app: APP, table: "items", name: "Vase" });
+    expect(input("Rating").value).toBe("3"); await type("Rating", ""); await click(button("Add to Equipment"));
+    expect(items().find((i) => i.name === "Vase")).toMatchObject({ rating: null, copies: 2 });
   });
   it("adds no second record with a value that no two may have, and keeps what was typed", async () => {
     portal.tables = [ITEMS]; put("t-items", "x", { name: "Desk", code: "AB-1" }, "u_priya"); await at("u_asha"); await open({ app: APP, table: "items", name: "Lamp" });
