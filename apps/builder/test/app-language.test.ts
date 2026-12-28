@@ -7,6 +7,7 @@ import { BLOCK_PARTS, BLOCKS, COMPOSED } from "../src/core/app/blocks";
 import { appKitCss, appKitStyle } from "../src/core/app/kit";
 import { isRightToLeft, languageBoot, languageCss, pageLanguage, wordsFor } from "../src/core/app/language";
 import { placeText } from "../src/core/app/prompt";
+import { readTables, RECORD_LIMITS, recordTools } from "../src/core/app/records";
 import { actionWords, KIT_WORDS, translate, WORD_LANGUAGES, wordsOf } from "../src/core/app/words";
 import { buildAppDoc } from "../src/core/preview";
 import { columnReader } from "../src/core/sheet";
@@ -128,7 +129,7 @@ describe("Mini's own words in a made app", () => {
   it("are there in full for every language, with what goes before and after a name kept apart from it", () => {
     for (const code of WORD_LANGUAGES) {
       const { words, errors } = wordsOf(code) ?? { words: new Map<string, string>(), errors: [] };
-      expect([code, words.size, errors.length]).toEqual([code, KIT_WORDS.length, 13]);
+      expect([code, words.size, errors.length]).toEqual([code, KIT_WORDS.length, 33]);
       expect(words.get("Save")).toBeTruthy();
       expect(actionWords(code).map(([, list]) => list.length > 0 && list.every(Boolean))).toEqual([true, true, true, true, true, true, true]);
       const out = translate(source, code);
@@ -145,12 +146,38 @@ describe("Mini's own words in a made app", () => {
     expect(said("Something else.")).toBe("Something else.");
   });
 
+  it("say what does not fit a field, for every check a list can have", () => {
+    const said = runInNewContext(`${translate("const x = err => err.message;", "de")}; miniSaid`) as (m: string) => string;
+    const checks: Array<[string, string, string]> = [
+      ["n", "1 to 5", "9"], ["n", "2 or more", "1"], ["n", "2 or less", "9"], ["n", "more than 2", "1"], ["n", "less than 2", "9"],
+      ["n", "m or more", "1"], ["n", "m or less", "9"], ["n", "more than m", "1"], ["n", "less than m", "9"],
+      ["d", "today or later", "2001-01-01"], ["d", "today or earlier", "2901-01-01"], ["d", "after today", "2001-01-01"], ["d", "before today", "2901-01-01"],
+      ["d", "e or later", "2001-01-01"], ["d", "e or earlier", "2901-01-01"], ["d", "after e", "2001-01-01"], ["d", "before e", "2901-01-01"],
+      ["w", "3 to 5 characters", "ab"], ["w", "3 or more characters", "ab"], ["w", "3 or less characters", "abcd"], ["w", "more than 3 characters", "ab"], ["w", "less than 3 characters", "abcd"],
+    ];
+    const heard = new Set<string>();
+    for (const [name, check, value] of checks) {
+      const spec = { sachen: { one: "Sache", title: "w", labels: { n: "Zahl", d: "Tag", w: "Wort" }, fields: { w: "text", n: "number", m: "number", d: "date", e: "date" }, checks: { [name]: check } } };
+      const read = readTables(`<script type="application/json" data-mini-tables>${JSON.stringify(spec)}</script>`), t = read.tables[0];
+      if (!t) throw new Error(check);
+      expect([check, read.problems]).toEqual([check, []]);
+      recordTools(RECORD_LIMITS).rules(t, { m: 5, e: "2026-05-05", [name]: name === "n" ? Number(value) : value }, null, (_n, why) => {
+        heard.add(check);
+        expect(said(why), `${check}: ${why}`).toMatch(/^(?:Zahl|Tag|Wort): /);
+        expect(said(why), why).not.toMatch(/The | must | cannot | takes /);
+      });
+    }
+    expect([...heard]).toEqual(checks.map(([, check]) => check));
+  });
+
   it("stay English where Mini has none, and in an English app", () => {
     expect([wordsFor("de-AT"), wordsFor("zh"), wordsFor("zh-TW"), wordsFor("zh-Hant"), wordsFor("fi"), wordsFor("en")]).toEqual(["de", "zh", "", "", "", ""]);
     expect(translate(source, "")).toBe(source);
     const app = (lang: string) => buildAppDoc(page(lang, '<div id="a"></div><script>editor("t");</script>'), { theme: "light" });
     const has = (lang: string, w: string) => app(lang).includes(w);
     expect([has("de", '"Speichern"'), has("de", '"Save"'), has("en", '"Save"'), has("en", "miniSaid")]).toEqual([true, false, true, false]);
+    // What the checks of a list say goes the same way: the call is looked for as it is written in the blocks.
+    expect(app("de")).toContain("table.check(asked(), id)).map(");
   });
 });
 

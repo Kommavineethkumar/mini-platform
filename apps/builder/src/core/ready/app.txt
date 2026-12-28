@@ -594,14 +594,8 @@ $("editor-form").addEventListener("submit", (e) => {
     form.error(err.message);
   }
 });
-$("editor-cancel").addEventListener("click", () => $("editor").close());
+$("editor-cancel").addEventListener("click", () => { form?.drop(); $("editor").close(); });
 $("editor-remove").addEventListener("click", () => { $("editor").close(); remove(editing.table, editing.id); });
-// Escape keeps what was typed.
-$("editor").addEventListener("cancel", (e) => {
-  if (!form.dirty()) return;
-  e.preventDefault();
-  form.error("This is not saved yet. Press Save to keep it, or Cancel to leave it.");
-});
 
 //#quick
 // ---- Adding by typing ----

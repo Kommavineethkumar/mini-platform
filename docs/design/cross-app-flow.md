@@ -1650,7 +1650,9 @@ never its notes. A day without a time is the whole day, and days said together (
 14; a `start` that is a date alone is a whole day too, and an `end` that is one is the last day. Whole days are kept from midnight to midnight
 (`wholeDays.ts`), as a calendar file's are, so an older Schedule reads them, and stand in the week's All day row. Words with several days in them (`sentMany.ts`: an itinerary, a course plan, a match list) open as a list, each line ticked, with its
 name, day and time to change, or offer that list in the form when they only mention days; nothing is made until Add, and one Undo takes all of it
-back. The same list opens for a plan pasted on the schedule or into "Paste a plan…" in its More menu (`pasted.ts`); the words stay in the frame, and the
+back. The same list opens for a plan pasted on the schedule or into "Paste a plan…" in its More menu (`pasted.ts`), where a line that
+comes back ("every Tuesday 7pm from 5 January") is an event that repeats, dates in figures go by the one that can be read only one way, and lines with no
+day are named; the words stay in the frame, and the
 clipboard is never read, only what the person pastes. Focus (`share.text`, `share.url`, "Focus on this") makes the title the intention and puts focus on
 Start. `focus.start` from another app may carry `back`. View params come back when a window is restored, so a hand-off that was dealt with is
 remembered by its pane and a sum of its params (`schedule.sent.v1`, `focus.sent.v1`) and not shown again.
@@ -1917,6 +1919,18 @@ An app that calls `mini.shared.show` (CONTRACT § 5, "Shared items") names the i
 | `mini.shared.openItem` | a press on a record | `{ app, key: "record:<table>:<id>" }`, the app's own shared item, so it opens as from a hand-over |
 
 An app that is not in someone's Mini, or whose records are not shared with them, is named in one line above the list and the rest is shown. Tested in `apps/tables/test/appsView.ui.test.tsx`, `appsModel.test.ts` and `ui/shell/src/state/appRecords.test.ts`.
+
+## Apps made in Builder to a project's page in Portal
+
+"From the team's apps" on a project's Home ([made-app-pins.md](made-app-pins.md)). Only the person's press on "Add" puts one there.
+
+| Where | Who asks | What crosses |
+|---|---|---|
+| `apps/portal/src/sections/AppPins.tsx`, `mini.appPins` (CONTRACT § 5) | a project's Home that is open | the first five titles of a list with their date and stage, how many there are, or one number, from records the person may see in that app |
+| the same, `add` and `remove` | a press on an offer, or on the card's cross | which list or number, kept in the app's own room `<key>.pins`; nothing from a record |
+| `mini.shared.openItem`, `mini.ui.openView` | a press on a record or on the card's name | `{ app, key: "record:<table>:<id>" }`, or the app alone |
+
+Tested in `apps/portal/src/app-pins.ui.test.tsx`, `ui/shell/src/state/projectPins.test.ts` and `projectPinsModel.test.ts`.
 
 ## Browser, Tables and Notes: a log of a watched page
 

@@ -25,8 +25,8 @@ const KEPT_MS = 183 * DAY;
 export type Part = "goals" | "done" | "decided" | "open";
 export type Lines = Record<Part, string[]>;
 export const PARTS: readonly (readonly [Part, string])[] = [["goals", "Goals"], ["done", "Finished"], ["decided", "Decided"], ["open", "Still open"]];
-export interface RecapWords { words: string; lines: Lines }
-export interface Recap extends RecapWords { /** Its Monday, "2026-12-21". */ week: string; /** Who shared it. */ by: string; at: number; seq: number; value: unknown }
+export interface RecapWords { words: string; lines: Lines; /** The marks of what it tells of the apps the team made (madeWeek.ts). */ made?: readonly string[] }
+export interface Recap extends RecapWords { /** Its Monday, "2026-12-21". */ week: string; /** Who shared it. */ by: string; at: number; seq: number; value: unknown; made: readonly string[] }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const linesOf = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v.slice(0, LINES_MAX * 2) : []).map((x) => line(x, LINE)).filter(Boolean))].slice(0, LINES_MAX);
@@ -36,18 +36,22 @@ const wordsOf = (v: unknown): string => (typeof v === "string" ? [...v.replace(/
 export const weekKey = (t: number): string => dayKey(weekOf(t));
 /** The Monday a key stands for; null for a day that is no Monday. */
 export function weekStart(key: string): number | null { const d = dayFromKey(key); return d && weekOf(d.getTime()) === d.getTime() ? d.getTime() : null; }
+/** When the week that starts then is over. */
+export const weekEnd = (start: number): number => weekOf(start + 10 * DAY);
 export const recapId = (week: string): string => `${WEEK}${week}`;
-export function cleanRecap(v: { words?: unknown } & Partial<Record<Part, unknown>>): RecapWords {
-  return { words: wordsOf(v.words), lines: { goals: linesOf(v.goals), done: linesOf(v.done), decided: linesOf(v.decided), open: linesOf(v.open) } };
+const MARK = /^[0-9a-f]{16}$/, MADE_MAX = 60;
+export function cleanRecap(v: { words?: unknown; made?: unknown } & Partial<Record<Part, unknown>>): RecapWords & Pick<Recap, "made"> {
+  return { words: wordsOf(v.words), lines: { goals: linesOf(v.goals), done: linesOf(v.done), decided: linesOf(v.decided), open: linesOf(v.open) }, made: [...new Set((Array.isArray(v.made) ? v.made : []).filter((m): m is string => typeof m === "string" && MARK.test(m)))].slice(0, MADE_MAX) };
 }
-export const saysNothing = (r: RecapWords): boolean => !r.words && PARTS.every(([p]) => !r.lines[p].length);
+export const hasText = (r: Pick<RecapWords, "words" | "lines">): boolean => !!r.words || PARTS.some(([p]) => r.lines[p].length > 0);
+export const saysNothing = (r: RecapWords): boolean => !hasText(r) && !r.made?.length;
 export function parseRecap(e: CoreEntry): Recap | null {
   const week = e.id.startsWith(WEEK) ? e.id.slice(WEEK.length) : "", v = e.value;
   if (!week || weekStart(week) === null || !isObj(v) || v.v !== 1) return null;
   const said = cleanRecap(v);
   return saysNothing(said) ? null : { week, ...said, by: line(v.by, 60) || "A teammate", at: e.at, seq: e.seq, value: v };
 }
-export const recapValue = (r: RecapWords, by: string): Record<string, unknown> => { const c = cleanRecap({ words: r.words, ...r.lines }); return { v: 1, by, words: c.words, ...c.lines }; };
+export const recapValue = (r: RecapWords, by: string): Record<string, unknown> => { const c = cleanRecap({ words: r.words, made: r.made, ...r.lines }); return { v: 1, by, words: c.words, ...c.lines, ...(c.made.length ? { made: c.made } : {}) }; };
 
 /** The recaps of a place, the latest week first. */
 export const recapsOf = (entries: readonly CoreEntry[]): Recap[] => entries.flatMap((e) => parseRecap(e) ?? []).sort((a, b) => b.week.localeCompare(a.week));
@@ -72,17 +76,17 @@ export interface Offered {
   /** The polls here. */ asked?: readonly CoreEntry[];
 }
 /** A day that still reads right next week: never "tomorrow". */
-const on = (key: string): string => dayFromKey(key)?.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) ?? key;
+export const onDay = (key: string): string => dayFromKey(key)?.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) ?? key;
 const first = (all: string[]): string[] => linesOf(all);
 
 /** What Mini can say of a week from the work itself. What is open, and how far a goal is, are as they stand now. */
 export function linesFor(o: Offered, week: string, now: number): Lines {
-  const start = weekStart(week) ?? weekOf(now), end = weekOf(start + 10 * DAY), inWeek = (t: number) => t >= start && t < end;
+  const start = weekStart(week) ?? weekOf(now), end = weekEnd(start), inWeek = (t: number) => t >= start && t < end;
   const story = storyOf({ board: o.board, milestones: o.milestones, updates: null, notes: [], events: [], sessions: [], shelf: [], started: null, names: new Map() }, now);
   const board = decidedOnBoard(o.board), done = (story.weeks.find((w) => w.start === start)?.moments ?? []).filter((m) => m.kind === "milestone" || (m.kind === "task" && !board.has(m.key.slice("task:".length)))).sort((a, b) => Number(b.kind === "milestone") - Number(a.kind === "milestone") || b.at - a.at);
   const decided = [...decidedOnItems(o.items), ...decidedInMeetings({ events: o.events ?? [], talk: o.talk ?? [] }, now), ...decidedInPolls(o.asked ?? [], now), ...board.values()].filter((d) => inWeek(d.at)).sort((a, b) => a.at - b.at);
 
-  const today = dayKey(now), soon = dayKey(now + SOON_DAYS * DAY), due = (x: { title: string; due: string | null }) => `${line(x.title, 180)}, ${(x.due ?? "") < today ? "was due" : "due"} ${on(x.due ?? "")}`;
+  const today = dayKey(now), soon = dayKey(now + SOON_DAYS * DAY), due = (x: { title: string; due: string | null }) => `${line(x.title, 180)}, ${(x.due ?? "") < today ? "was due" : "due"} ${onDay(x.due ?? "")}`;
   const near = <T extends { done: boolean; due: string | null }>(all: Iterable<T>): T[] => [...all].filter((x) => !x.done && x.due !== null && x.due <= soon).sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
   const left = [...o.work.tasks].flatMap(([id, t]) => (t.done || board.has(id) ? [] : [t])), tasks = near(left), rest = left.length - tasks.length;
   // What a meeting left to do and is on no board: said then or before, and nobody ticked it off. Whose it is stays in the meeting.
@@ -93,7 +97,7 @@ export function linesFor(o: Offered, week: string, now: number): Lines {
   return {
     goals: first([
       ...o.goals.reached.filter((g) => inWeek(g.reached ?? 0)).map((g) => `${g.title}: reached`),
-      ...o.goals.open.map((g) => { const far = farOf(g, o.work); return [far.total ? `${g.title}: ${farWords(far).replace(/^[AND]/, (c) => c.toLowerCase())}` : g.title, ...(isLate(g, now) && g.day ? [`was due ${on(g.day)}`] : [])].join(", "); }),
+      ...o.goals.open.map((g) => { const far = farOf(g, o.work); return [far.total ? `${g.title}: ${farWords(far).replace(/^[AND]/, (c) => c.toLowerCase())}` : g.title, ...(isLate(g, now) && g.day ? [`was due ${onDay(g.day)}`] : [])].join(", "); }),
     ]),
     done: first(done.map((m) => (m.kind === "milestone" ? `Milestone: ${m.title}` : m.title))),
     decided: first(decided.map(decidedLine)),

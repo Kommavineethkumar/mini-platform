@@ -51,6 +51,11 @@ describe("where an app's picture comes from", () => {
     expect(packageIconSource("dev.mini.notes", null)).toEqual({ kind: "image", src: "/api/v1/apps/dev.mini.notes/icon" });
     expect(packageIconSource("com.acme.crm", "<script>")).toEqual({ kind: "letter" });
     expect(packageIconSource("dev.mini.../x", undefined)).toEqual({ kind: "letter" });
+    expect(packageIconSource("local.desk", null)).toEqual({ kind: "letter" });
+  });
+  it("asks the host for a made app that is installed here", () => {
+    expect(packageIconSource("local.desk", null, true)).toEqual({ kind: "image", src: "/api/v1/apps/local.desk/icon" });
+    expect(packageIconSource("../local.desk", null, true)).toEqual({ kind: "letter" });
   });
 });
 

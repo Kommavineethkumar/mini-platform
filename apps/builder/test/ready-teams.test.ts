@@ -381,6 +381,26 @@ describe("the ready-made apps for a team", () => {
     });
   });
 
+  it("starts a first request at a budget or a system of one's own, so that it is no example nobody else sees", { timeout: 60_000 }, async () => {
+    await use(purchases, async (by) => {
+      await by.press("Ask to buy");
+      expect(by.text("#editor-name")).toBe("First, which budget is it from?");
+      await by.fill({ name: "Studio", owner: "Mina Park", monthly: "300" });
+      expect(by.text("#editor-name")).toBe("Ask to buy");
+      await by.fill({ what: "Label printer", cost: "120" });
+      expect(by.text("#waiting")).toMatch(/Label printer/);
+      expect(by.text("#examples")).toBe("");
+    }, { "app:me": JSON.stringify("Tom Reed") });
+    await use(access, async (by) => {
+      await by.press("Ask for access");
+      expect(by.text("#editor-name")).toBe("First, what is it for?");
+      await by.fill({ name: "Shop admin", owner: "Mina Park" });
+      await by.fill({ who: "Tom Reed", why: "New starters" });
+      expect(by.text("#waiting")).toMatch(/Shop admin/);
+      expect(by.text("#examples")).toBe("");
+    }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+
   it("moves what is still to come when it runs late, and takes the plan to another day", { timeout: 60_000 }, async () => {
     await use(runsheet, async (by) => {
       await by.press("New event");
@@ -604,9 +624,6 @@ describe("the ready-made apps for a team", () => {
 
   it("closes a month with its list, keeps what it adds up to, and starts the next one the same", { timeout: 60_000 }, async () => {
     await use(purchases, async (by) => {
-      await by.press("Spent");
-      await by.press("Add something bought");
-      await by.fill({ paid: "12", what: "Tape", askedBy: "Tom Reed" });
       await by.press("Month end");
       // The month in the examples can be closed too. No month of one's own comes of it.
       expect(by.text("#close-left")).toBe("0 of 4 done");

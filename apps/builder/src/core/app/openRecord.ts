@@ -8,8 +8,11 @@
 // What arrives is a name and an id from outside the page: the table has to be declared and the record has to be there. All three
 // functions below are serialised into the page with `toString()`: none may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
+import type { DraftHold } from "./drafts";
+import { pageLanguage, wordsFor } from "./language";
 import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
 import { readOfferedSharedData } from "./sharedData";
+import { type WindowWords, windowWords } from "./windowWords";
 
 /** `mini.onOpen` as a call or a test, never `somemini.onOpen`. */
 export const OPEN_RECORD_USE = /(?<![\w$.])mini\s*\.\s*onOpen(?![\w$])/;
@@ -53,16 +56,19 @@ function namesOf(html: string): Record<string, string> {
 export function openRecordBootSource(tables: readonly TableSpec[], html: string): string {
   if (tables.length === 0) return "";
   const config: OpenBootConfig = { tables: [...tables], names: namesOf(html), sets: Object.fromEntries(readOfferedSharedData(html, tables).sets.flatMap((s) => (s.from.kind === "table" && s.from.table !== s.id ? [[s.id, s.from.table] as const] : []))), own: OPEN_RECORD_USE.test(html), waitMs: 2500 };
-  const json = JSON.stringify(config).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-  return `(${bootOpenRecord.toString()})(window,${json},(${recordWords.toString()})(tools),(${recordSheet.toString()}));`;
+  const json = (of: unknown) => JSON.stringify(of).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  // The window stands over the app's page, so it speaks the app's language and writes a day the way that page does (language.ts).
+  return `((own)=>(${bootOpenRecord.toString()})(window,${json(config)},(${recordWords.toString()})(tools,own,(window.miniHome||{}).dates),(${recordSheet.toString()}),own))(${json(windowWords(wordsFor(pageLanguage(html))))});`;
 }
 
 /** How a value of a record is said to a person. Shared by the launcher's rows (launch.ts) and the window in the page. */
-export function recordWords(tools: ReturnType<typeof recordTools>) {
+export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWords | null = null, here = "") {
   const MONTHS = "January February March April May June July August September October November December".split(" ");
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   const day = (v: string) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?/.exec(v);
+    // In the page, `here` is its way of writing a day: the app's language and the person's country.
+    if (m && here) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), ...((m[4]?.split(":").map(Number) ?? []) as [number, number])).toLocaleString(here, { day: "numeric", month: "long", year: "numeric", ...(m[4] ? { hour: "numeric", minute: "2-digit" } : {}) });
     return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? ""} ${m[1]}${m[4] ? ` at ${m[4]}` : ""}` : v;
   };
   return {
@@ -70,11 +76,15 @@ export function recordWords(tools: ReturnType<typeof recordTools>) {
     an: (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`),
     label: (f: TableField) => cap(tools.say(f)),
     title: tools.title,
+    /** A text of the window in the app's language, with what goes into it. */
+    say: (en: string, ...of: unknown[]): string => (own?.words[en] ?? en).replace(/\{(\d)\}/g, (_, n) => String(of[Number(n)] ?? "")),
+    /** A field's name inside a sentence: a small letter where English has one, as it is elsewhere. */
+    named: (f: TableField): string => (own ? cap(tools.say(f)) : tools.say(f).toLowerCase()),
     /** One field: "" when it holds nothing. `linked` gives the name of a record of another table. */
     said: (f: TableField, r: Record<string, unknown>, linked: (table: string, id: string) => string): string => {
       const v = r[f.name];
       if (v === null || v === undefined || v === "") return "";
-      if (f.type === "yesno") return v === true ? "Yes" : "No";
+      if (f.type === "yesno") return own?.words[v === true ? "Yes" : "No"] ?? (v === true ? "Yes" : "No");
       if (f.type === "link") return linked(String(f.table), String(v));
       if (f.type === "date" || f.type === "datetime") return day(String(v));
       if (Array.isArray(v)) return v.map((x) => (x && typeof x === "object" ? String((x as { name?: unknown }).name ?? "") : String(x))).join(", ");
@@ -94,13 +104,14 @@ interface TableApi {
   all(): AppRecord[];
   get(id: string): AppRecord | null;
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
+  check?(values: Record<string, unknown>, id: string): Record<string, string>;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
-function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, words: ReturnType<typeof recordWords>, makeSheet: typeof recordSheet) {
+function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, words: ReturnType<typeof recordWords>, makeSheet: typeof recordSheet, own: WindowWords | null) {
   const mb = win.__mb as { plug?: (plug: Plug) => void } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   mb.plug((host, _local, fail, mini) => {
@@ -133,7 +144,7 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       }
       // Nobody deleted it: it is in the records a teammate shares, and this person uses their own. Mini's line above the app offers those.
       if (!record && mini().missing?.(t.name, at.record)) return sheet?.close();
-      sheet ??= makeSheet(win.document, cfg.tables, words, mini);
+      sheet ??= makeSheet(win.document, cfg.tables, words, mini, own);
       if (record) sheet.show(t, record.id);
       else sheet.gone(t);
     };
@@ -147,7 +158,8 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
 }
 
 /** One record in a window Mini draws over the app: its fields in words, what it belongs to, what belongs to it, and Edit. */
-function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeof recordWords>, mini: () => Api) {
+function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeof recordWords>, mini: () => Api, own: WindowWords | null) {
+  const { say } = words;
   const CSS = [
     ":host{all:initial}",
     "dialog{box-sizing:border-box;width:min(27rem,calc(100vw - 2rem));max-height:calc(100vh - 4rem);padding:0;border:1px solid var(--border,var(--hair));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,none);font:400 var(--fs-body,calc(13px*var(--text-scale,1)))/1.5 var(--font,system-ui,sans-serif);overflow:hidden}",
@@ -188,8 +200,15 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     ".box.tick label{color:inherit;font-size:inherit}",
     ".box:not(.tick) :is(input,select,textarea){box-sizing:border-box;width:100%;min-height:2.25rem;padding:var(--sp-1,4px) var(--sp-3,12px);border:1px solid var(--border,var(--hair));border-radius:var(--r-lg,10px);background:var(--page,transparent);color:inherit;font:inherit}",
     ".box:not(.tick) select{appearance:none;padding-inline-end:var(--sp-8,32px);background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:.3rem .3rem;background-position:calc(100% - 1.05rem) 50%,calc(100% - .75rem) 50%;background-repeat:no-repeat}",
+    ".box:not(.tick) select:dir(rtl){background-position:.75rem 50%,1.05rem 50%}",
     "textarea{min-height:6rem;resize:vertical}",
     ".error{color:var(--danger)}",
+    ".box>.error{font-size:var(--fs-sm,calc(12px*var(--text-scale,1)))}",
+    ".box.tick{flex-wrap:wrap}",
+    ".box.tick>.error{flex-basis:100%}",
+    '.box:not(.tick) [aria-invalid="true"]{border-color:var(--danger)}',
+    ".draft{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-1,4px) var(--sp-3,12px);padding:var(--sp-1,4px) var(--sp-1,4px) var(--sp-1,4px) var(--sp-3,12px);border-radius:var(--r-lg,10px);background:var(--accent-soft,transparent);text-wrap:balance}",
+    ".draft button{flex:none;border-color:transparent;background:none}",
     "@media (pointer:coarse){button:not(.link){min-height:2.75rem}}",
   ].join("\n");
   const ICONS: Record<string, string> = { close: "M6 6l12 12M18 6L6 18", back: "M15 5l-7 7 7 7" };
@@ -234,7 +253,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   const nameOf = (table: string, id: string): string => {
     const t = tables.find((o) => o.name === table);
     const r = t ? mini().table(t.name).get(id) : null;
-    return t && r ? words.title(t, r) || `${words.cap(t.one)} without a name` : "";
+    return t && r ? words.title(t, r) || say("{0} without a name", words.cap(t.one)) : "";
   };
   const close = () => {
     for (const s of stop) s();
@@ -247,14 +266,14 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   };
   const head = (kind: string, title: string): HTMLElement => {
     const h = el("header");
-    if (trail.length > 1) h.append(iconButton("back", "Back", () => { trail.pop(); draw(); }));
+    if (trail.length > 1) h.append(iconButton("back", say("Back"), () => { trail.pop(); draw(); }));
     const texts = el("div");
     if (kind) texts.append(el("span", kind, "kind"));
     const name = el("h2", title);
     name.id = "title";
     name.tabIndex = -1;
     texts.append(name);
-    h.append(texts, iconButton("close", "Close", close));
+    h.append(texts, iconButton("close", say("Close"), close));
     return h;
   };
   const put = (...parts: HTMLElement[]) => {
@@ -271,7 +290,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   const fileLine = (kept: Kept, all: unknown[]): HTMLElement => {
     if (!mini().viewFile) return el("span", kept.name);
     const b = button("", () => mini().viewFile?.(kept, all), "link file");
-    b.setAttribute("aria-label", `Open ${kept.name}`);
+    b.setAttribute("aria-label", say("Open {0}", kept.name));
     b.append(el("span", kept.name));
     if (/^image\//.test(kept.type))
       mini().fileUrl?.(kept).then((src) => {
@@ -317,35 +336,94 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     // What belongs to it: the visits of a customer.
     for (const o of tables) {
       const by = o.fields.filter((f) => f.type === "link" && f.table === t.name);
-      const own = by.length ? mini().table(o.name).all().filter((x) => by.some((f) => x[f.name] === r.id)).sort((a, b) => b.updatedAt - a.updatedAt) : [];
-      if (own.length === 0) continue;
+      const held = by.length ? mini().table(o.name).all().filter((x) => by.some((f) => x[f.name] === r.id)).sort((a, b) => b.updatedAt - a.updatedAt) : [];
+      if (held.length === 0) continue;
       const s = el("section");
       s.append(el("h3", words.cap(o.many)));
-      for (const x of own.slice(0, 5)) s.append(button(nameOf(o.name, x.id), () => go(o, x.id), "link"));
-      if (own.length > 5) s.append(el("span", `and ${own.length - 5} more`, "more"));
+      for (const x of held.slice(0, 5)) s.append(button(nameOf(o.name, x.id), () => go(o, x.id), "link"));
+      if (held.length > 5) s.append(el("span", say("and {0} more", held.length - 5), "more"));
       body.append(s);
     }
-    if (!body.childElementCount) body.append(el("p", "Nothing else is filled in yet.", "more"));
+    if (!body.childElementCount) body.append(el("p", say("Nothing else is filled in yet."), "more"));
     const foot = el("footer");
     // Shared records have comments. Mini shows them in its own line in the page, so this window makes way.
     const said = mini().comments?.(t.name, r.id);
-    if (said) foot.append(button(said.count ? `${said.count} comment${said.count === 1 ? "" : "s"}` : "Comment", () => { close(); said.open(); }));
-    if (said?.hand) foot.append(button("Hand to a teammate…", () => said.hand?.()));
-    if (said?.history) foot.append(button("History", () => said.history?.()));
-    if (mini().can?.("edit", t.name, r.id) ?? true) foot.append(button("Edit", () => { editing = true; draw(); }, "main"));
-    put(head(words.cap(t.one), words.title(t, r) || `${words.cap(t.one)} without a name`), body, foot);
+    if (said) foot.append(button(said.count === 1 ? say("1 comment") : said.count ? say("{0} comments", said.count) : say("Comment"), () => { close(); said.open(); }));
+    if (said?.hand) foot.append(button(say("Hand to a teammate…"), () => said.hand?.()));
+    if (said?.history) foot.append(button(say("History"), () => said.history?.()));
+    if (mini().can?.("edit", t.name, r.id) ?? true) foot.append(button(say("Edit"), () => { editing = true; draw(); }, "main"));
+    put(head(words.cap(t.one), words.title(t, r) || say("{0} without a name", words.cap(t.one))), body, foot);
   };
 
   const edit = (t: TableSpec, r: AppRecord) => {
     const form = doc.createElement("form");
     form.style.cssText = "display:contents";
     const body = el("div", "", "body");
-    const given = new Map<string, { was: unknown; now: () => unknown }>();
+    type Given = { f: TableField; box: HTMLElement; on: HTMLElement; err: HTMLElement; was: unknown; now: () => unknown; set: (v: unknown) => void };
+    const given = new Map<string, Given>();
+    const table = mini().table(t.name);
+    /** What was typed here before and not saved (drafts.ts). */
+    const draft = mini().draft?.(t.name, r.id) ?? null;
+    const changed = () => Array.from(given.values()).filter((g) => g.now() !== g.was && !(g.f.many && JSON.stringify(g.now()) === JSON.stringify(g.was)));
+    const keep = () => {
+      const of = changed();
+      if (of.length) draft?.keep(Object.fromEntries(of.map((g) => [g.f.name, g.now()])), Object.fromEntries(of.map((g) => [g.f.name, g.was])));
+      else draft?.drop();
+    };
+    /** What a table says when it cannot keep something, in the app's language. */
+    const told = (m: string): string => {
+      for (const [p, w] of own?.errors ?? []) {
+        const x = new RegExp(p).exec(m);
+        if (x) return words.cap(w.replace(/\$(\d)/g, (_, n) => x[Number(n)] ?? ""));
+      }
+      return m;
+    };
+    /** Half a day typed reads as none at all. */
+    const half = (g: Given) => (g.f.type === "date" || g.f.type === "datetime") && (g.on as HTMLInputElement).validity?.badInput === true;
+    const problems = (): Record<string, string> => ({
+      ...Object.fromEntries(Object.entries(table.check?.(Object.fromEntries(changed().map((g) => [g.f.name, g.now()])), r.id) ?? {}).map(([k, m]) => [k, told(m)])),
+      ...Object.fromEntries(Array.from(given.values()).filter(half).map((g) => [g.f.name, say("Finish the {0}, or clear it.", words.named(g.f))])),
+    });
+    const mark = (g: Given, why = "") => {
+      if (g.err.textContent !== why) g.err.textContent = why;
+      g.err.hidden = !why;
+      if (why) g.on.setAttribute("aria-invalid", "true");
+      else g.on.removeAttribute("aria-invalid");
+    };
+    /** Beside the field, as it is left; one that is said goes as soon as it is right. */
+    const look = () => {
+      const no = problems();
+      for (const g of given.values()) mark(g, g.now() !== g.was || half(g) ? no[g.f.name] : "");
+    };
+    const take = (f: TableField, box: HTMLElement, on: HTMLElement, was: unknown, now: () => unknown, set: (v: unknown) => void) => {
+      const err = el("span", "", "error");
+      err.id = `${on.id}-e`;
+      err.hidden = true;
+      err.setAttribute("aria-live", "polite");
+      on.setAttribute("aria-describedby", err.id);
+      box.append(err);
+      const g = { f, box, on, err, was, now, set };
+      given.set(f.name, g);
+      const typed = () => {
+        keep();
+        if (g.err.textContent) look();
+      };
+      on.addEventListener("input", typed);
+      on.addEventListener("change", typed);
+      // A press on Save or Cancel is on its way when the field is left by it: a line that came in now would move the button.
+      on.addEventListener("focusout", () => {
+        if (!pressing) look();
+        else form.addEventListener("pointerup", () => setTimeout(() => { if (form.isConnected) look(); }, 60), { once: true });
+      });
+    };
+    let pressing = false;
+    form.addEventListener("pointerdown", () => { pressing = true; }, true);
+    for (const type of ["pointerup", "pointercancel"]) form.addEventListener(type, () => { pressing = false; }, true);
     let adding = 0;
     const error = el("p", "", "error");
     error.setAttribute("role", "alert");
     const wrong = (err: unknown) => {
-      error.textContent = err instanceof Error && err.message ? err.message : "That could not be saved. Try again.";
+      error.textContent = err instanceof Error && err.message ? told(err.message) : say("That could not be saved. Try again.");
       if (!error.isConnected) body.append(error);
       error.scrollIntoView?.({ block: "nearest" });
     };
@@ -374,15 +452,15 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
         const paint = (busy = "") => {
           list.replaceChildren(...kept.map((k) => {
             const row = el("div", "", "pick");
-            const off = button("Remove", () => { set(kept.filter((o) => o !== k)); paint(); choose.focus(); });
-            off.setAttribute("aria-label", f.many ? `Remove the file ${k.name}` : `Remove the ${words.label(f).toLowerCase()}`);
+            const off = button(say("Remove"), () => { set(kept.filter((o) => o !== k)); paint(); keep(); choose.focus(); });
+            off.setAttribute("aria-label", f.many ? say("Remove the file {0}", k.name) : say("Remove the {0}", words.named(f)));
             row.append(el("span", k.name), off);
             return row;
           }));
           said.textContent = busy;
           said.hidden = !busy;
           choose.hidden = f.many === true && kept.length >= most;
-          choose.textContent = f.many ? (kept.length ? "Add more" : "Choose files") : kept.length ? "Replace" : "Choose a file";
+          choose.textContent = say(f.many ? (kept.length ? "Add more" : "Choose files") : kept.length ? "Replace" : "Choose a file");
           choose.setAttribute("aria-label", `${choose.textContent}: ${words.label(f)}`);
         };
         pick.addEventListener("change", async () => {
@@ -394,7 +472,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
           error.remove();
           adding++;
           for (const [n, one] of chosen.entries()) {
-            paint(chosen.length > 1 ? `Adding file ${n + 1} of ${chosen.length}` : "Adding the file");
+            paint(chosen.length > 1 ? say("Adding file {0} of {1}", n + 1, chosen.length) : say("Adding the file"));
             try {
               const k = (await mini().keepFile?.(one)) as Kept;
               set(f.many ? [...kept, k] : [k]);
@@ -404,12 +482,14 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
           }
           adding--;
           paint();
-          if (all.length > room && !error.isConnected) wrong(new Error(`The ${words.label(f).toLowerCase()} can hold up to ${most} files, so not all of them were added.`));
+          if (form.isConnected) keep();
+          if (all.length > room && !error.isConnected) wrong(new Error(say("The {0} can hold up to {1} files, so not all of them were added.", words.named(f), most)));
         });
         line.append(said, choose, pick);
         box.append(name, list, line);
         paint();
-        given.set(f.name, { was: now, now: () => now });
+        choose.id = `c${i}`;
+        take(f, box, choose, now, () => now, (x) => { kept = ([] as Kept[]).concat((x as Kept | Kept[] | null) ?? []); now = (x as Kept | Kept[] | null) ?? null; paint(); });
         body.append(box);
         return;
       }
@@ -420,16 +500,17 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
           const got = await from.pick?.(now);
           if (got !== undefined) now = got;
           paint();
+          keep();
           pick.focus();
         }, "from");
-        const paint = () => { pick.textContent = now?.name || `Choose ${words.an(words.label({ name: String(f.kind).replace(/-/g, "_") } as TableField).toLowerCase())}`; };
+        const paint = () => { pick.textContent = now?.name || say("Choose {0}", words.an(words.label({ name: String(f.kind).replace(/-/g, "_") } as TableField).toLowerCase())); };
         paint();
         pick.id = `f${i}`;
         name.id = `n${i}`;
         pick.setAttribute("aria-labelledby", `n${i} f${i}`);
         pick.setAttribute("aria-haspopup", "dialog");
         box.append(name, pick);
-        given.set(f.name, { was: v, now: () => now });
+        take(f, box, pick, v, () => now, (x) => { now = x as Other; paint(); });
         body.append(box);
         return;
       }
@@ -438,9 +519,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
         const pick = doc.createElement("select");
         const to = tables.find((o) => o.name === f.table);
         const options = f.type === "choice" ? (f.options ?? []).map((o) => [o, o]) : to ? mini().table(to.name).all().map((o) => [o.id, nameOf(to.name, o.id)]).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
-        if (f.type === "link" && (!f.required || !v)) options.unshift(["", "None"]);
+        if (f.type === "link" && (!f.required || !v)) options.unshift(["", say("None")]);
         // A link to a record that is gone stays what it was until something else is picked.
-        if (f.type === "link" && v && !options.some((o) => o[0] === v)) options.unshift([String(v), "One that was deleted"]);
+        if (f.type === "link" && v && !options.some((o) => o[0] === v)) options.unshift([String(v), say("One that was deleted")]);
         for (const [value, text] of options) {
           const o = doc.createElement("option");
           o.value = String(value);
@@ -453,51 +534,83 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
         const input = doc.createElement("input");
         input.type = f.type === "yesno" ? "checkbox" : f.type === "number" ? "number" : f.type === "date" ? "date" : f.type === "datetime" ? "datetime-local" : "text";
         if (f.type === "number") input.step = "any";
-        if (f.type === "list") input.placeholder = "Separate them with commas";
+        if (f.type === "list") input.placeholder = say("Separate them with commas");
         field = input;
       }
       field.id = `f${i}`;
       if (f.type === "yesno") {
         (field as HTMLInputElement).checked = v === true;
         box.append(field, name);
-        given.set(f.name, { was: v === true, now: () => (field as HTMLInputElement).checked });
+        take(f, box, field, v === true, () => (field as HTMLInputElement).checked, (x) => { (field as HTMLInputElement).checked = x === true; });
       } else {
         const text = v === null || v === undefined ? "" : Array.isArray(v) ? v.join(", ") : f.type === "record" ? String((v as Other)?.name ?? "") : String(v);
         field.value = text;
         box.append(name, field);
-        given.set(f.name, { was: field.value, now: () => field.value });
+        if (f.type === "url") field.addEventListener("change", () => { if (/^[^\s:/@]+\.[^\s:/@]{2,}(\/\S*)?$/.test(field.value.trim())) field.value = `https://${field.value.trim()}`; });
+        take(f, box, field, field.value, () => field.value, (x) => { field.value = String(x ?? ""); });
       }
       body.append(box);
     });
     const back = () => { editing = false; draw(); };
     const foot = el("footer");
-    const save = el("button", "Save", "main");
+    const save = el("button", say("Save"), "main");
     save.setAttribute("type", "submit");
-    foot.append(button("Cancel", back), save);
+    foot.append(button(say("Cancel"), () => { draft?.drop(); back(); }), save);
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       // Only what was changed here goes in, so a change someone made meanwhile to another field stays.
       const patch = Object.fromEntries(Array.from(given).filter(([, g]) => g.now() !== g.was).map(([k, g]) => [k, g.now()]));
       try {
-        if (adding) throw new Error("Wait a moment: the file is still being added.");
-        if (Object.keys(patch).length) mini().table(t.name).update(r.id, patch, r);
+        if (adding) throw new Error(say("Wait a moment: the file is still being added."));
+        const no = problems();
+        const bad = Array.from(given.values()).filter((g) => no[g.f.name]);
+        for (const g of given.values()) mark(g, no[g.f.name]);
+        error.remove();
+        if (bad.length) {
+          bad[0]?.on.focus();
+          bad[0]?.box.scrollIntoView?.({ block: "nearest" });
+          return;
+        }
+        draft?.given(true);
+        if (Object.keys(patch).length) table.update(r.id, patch, r);
         back();
       } catch (err) {
+        draft?.given(false);
         wrong(err);
       }
     });
+    if (draft?.kept) {
+      const { v, w, at } = draft.kept;
+      for (const g of given.values()) {
+        if (!Object.hasOwn(v, g.f.name)) continue;
+        const now = g.now();
+        g.set(v[g.f.name]);
+        // The word or the record that was picked is not there any more.
+        if ((g.on as HTMLElement).tagName === "SELECT" && g.now() !== v[g.f.name]) g.set(now);
+        const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+        if (Object.hasOwn(w, g.f.name) && !same(w[g.f.name], g.was) && !same(v[g.f.name], g.was)) g.box.append(el("span", words.said(g.f, r, nameOf) ? say("Changed meanwhile to “{0}”. Saving puts yours back.", words.said(g.f, r, nameOf).slice(0, 80)) : say("Changed meanwhile. It is empty there. Saving puts yours back."), "more"));
+      }
+      if (changed().length) {
+        const line = el("div", "", "draft");
+        line.setAttribute("role", "status");
+        const day = new Date(at);
+        const today = new Date().toDateString() === day.toDateString();
+        line.append(el("span", say("Your draft from {0} is back. Only you see it.", today ? day.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : day.toLocaleDateString([], { day: "numeric", month: "long" }))), button(say("Start over"), () => { draft.drop(); draw(); }));
+        body.prepend(line);
+      } else draft.drop();
+    }
     form.append(body, foot);
-    put(head(words.cap(t.one), `Edit ${words.title(t, r) || t.one}`), form);
+    put(head(words.cap(t.one), say("Edit {0}", words.title(t, r) || t.one)), form);
     body.querySelector<HTMLElement>("input:not([hidden]),select,textarea,button")?.focus();
   };
 
   const gone = (t: TableSpec) => {
     editing = false;
     const body = el("div", "", "body");
-    body.append(el("p", "It is no longer in this app.", "more"));
+    body.append(el("p", say("It is no longer in this app."), "more"));
     const foot = el("footer");
-    foot.append(button("Close", close, "main"));
-    put(head("", `That ${t.one} was deleted`), body, foot);
+    foot.append(button(say("Close"), close, "main"));
+    put(head("", say("That {0} was deleted", own ? words.cap(t.one) : t.one)), body, foot);
   };
 
   function draw() {

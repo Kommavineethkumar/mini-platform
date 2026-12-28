@@ -4,11 +4,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { resetAppRecordsForTests } from "../state/appRecords";
+import { made } from "../state/appRecordsFixture";
 import { goalId, goalValue } from "../state/goals";
 import { goalsChanged, goalsSheet, resetGoalsForTests } from "../state/goalsStore";
+import { resetMadeForTests } from "../state/madeWeekStore";
+import { now } from "../state/sidebar";
 import { apps, contexts, layout, status, toasts } from "../state/store";
 import { dayKey } from "../state/starterSets";
-import { recapId, recapValue, weekKey } from "../state/weekRecap";
+import { recapId, recapValue, weekKey, weekStart } from "../state/weekRecap";
 import { openWeek, resetWeekForTests, weekSheet } from "../state/weekRecapStore";
 import { paletteCommands } from "./commands";
 import { HomeGoals } from "./HomeGoals";
@@ -18,14 +22,18 @@ import { WeekDialog } from "./WeekDialog";
 const NOTES = "dev.mini.notes", BOARD = "dev.mini.teamboard";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
 type Entry = { value: unknown; seq: number; by: string; at: number };
-const portal = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, rooms: {} as Record<string, Record<string, Entry>>, seq: 0, writes: 0, down: false }));
+const portal = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, rooms: {} as Record<string, Record<string, Entry>>, seq: 0, writes: 0, down: false, shut: new Set<string>(), past: [] as unknown[], installed: [] as unknown[], opened: [] as string[] }));
+vi.mock("../state/launcher", async (o) => ({ ...(await o<object>()), openApp: (a: { id: string }) => { portal.opened.push(a.id); } }));
+vi.mock("../state/takeStore", async (o) => ({ ...(await o<object>()), appsIn: async () => portal.installed }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   // A room, by its name, that takes ops as the Portal does.
   const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
     await Promise.resolve();
     if (portal.down) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never);
-    const name = /\/([a-z-]+)(?:\/ops)?(?:\?|$)/.exec(path)?.[1] ?? "";
+    const name = /\/([a-z0-9.-]+)(?:\/ops|\/past)?(?:\?|$)/.exec(path)?.[1] ?? "";
+    if (portal.shut.has(name)) throw new m.HostError(403, { code: "forbidden", message: "No." } as never);
+    if (path.includes("/past?")) return { changes: portal.past, names: {}, days: 90 };
     portal.rooms[name] ??= {};
     const room = portal.rooms[name];
     if (method === "GET") return { head: portal.seq, entries: structuredClone(room) };
@@ -70,7 +78,8 @@ const task = (id: string, title: string, column = "todo", more: object = {}) => 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   localStorage.clear(); resetGoalsForTests(); resetWeekForTests();
-  Object.assign(portal, { rooms: {}, seq: 0, writes: 0, down: false });
+  resetMadeForTests(); resetAppRecordsForTests();
+  Object.assign(portal, { rooms: {}, seq: 0, writes: 0, down: false, shut: new Set(), past: [], installed: [], opened: [] });
   portal.answers = {
     "workspaces/ws/board": { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [task("t1", "Write the copy", "done"), task("t2", "Take the pictures"), task("t3", "Check it on phones", "todo", { due: dayKey(Date.now()) })] },
     "workspaces/ws/milestones": { milestones: [] },
@@ -106,7 +115,7 @@ describe("sharing a recap", () => {
   });
   it("needs a line or a word, and says so when a week has nothing", async () => {
     portal.answers["workspaces/ws/board"] = { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [] };
-    await show(); await open();
+    await show(); await open(); await flush(30);
     expect(dialog()?.textContent).toContain("Nothing was finished, decided or planned that week.");
     expect(button("Share recap")?.disabled).toBe(true);
     await type(words(), "We were all away");
@@ -204,4 +213,75 @@ it("is a command where a team is, and leads to the goals", async () => {
   expect(paletteCommands().some((c) => c.title === "How the week went…")).toBe(true);
   await click(button("Goals…"));
   expect([weekSheet.value, goalsSheet.value?.scope.kind]).toEqual([null, "workspace"]);
+});
+
+describe("the apps the team made", () => {
+  const ROOM = "k3y1.t-repairs", NOW = Date.now();
+  const MONDAY = must(weekStart(WEEK));
+  const app = (id: string, name: string, key = "k3y1", ns = "repairs") => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name, version: "1.0.0", views: [], actions: made({}, key, ns) } });
+  const repair = (id: string, name: string, more: object = {}) => put(ROOM, id, { name, status: "New", createdAt: NOW - 1000, ...more });
+  beforeEach(() => {
+    portal.installed = [app("local.repairs", "Repair desk")]; apps.value = [...apps.value, ...portal.installed] as never;
+    put("k3y1.sharing", "sharing", { on: true });
+    repair("r1", "Printer"); repair("r2", "Lamp"); repair("r3", "Our example", { demo: true });
+    repair("r4", "Door", { createdAt: MONDAY - 9e8, due: dayKey(MONDAY - 5e8) });
+  });
+  const said = (from: Element | null = root) => [...must(from).querySelectorAll(".week-apps li p")].map((p) => p.textContent);
+  const marks = () => kept()?.made as string[] | undefined;
+
+  it("can be put in, and what everyone's recap keeps of them has no name and no number", async () => {
+    await show(); await open(); await flush(30);
+    expect(box("Repair desk")?.checked).toBe(true);
+    expect(dialog()?.textContent).toContain("2 repairs added, 1 late");
+    await click(button("Share recap")); await flush(30);
+    expect(marks()).toEqual([expect.stringMatching(/^[0-9a-f]{16}$/)]);
+    expect(JSON.stringify(kept())).not.toMatch(/repair|printer|k3y1/i);
+    expect(dialog()?.querySelector(".week-app")?.textContent).toBe("Repair desk");
+    expect(said(dialog())).toEqual(["2 repairs added Printer, Lamp", expect.stringMatching(/^1 repair late Door \(was due /)]);
+  });
+  it("shows each reader what they may open, and nothing of the rest", async () => {
+    await show(); await open(); await flush(30);
+    await type(words(), "Hello"); await click(button("Share recap"));
+    await act(async () => { weekSheet.value = null; });
+    const theirs = async () => { resetMadeForTests(); resetAppRecordsForTests(); localStorage.clear(); resetWeekForTests(); now.value += 6 * 60_000; await changed(); await flush(30); return card()?.textContent ?? ""; };
+    expect(await theirs()).toContain("2 repairs added");
+    // Not one of the people who use the app.
+    portal.shut = new Set(["k3y1.sharing", ROOM]);
+    expect(await theirs()).toMatch(/Hello(?!.*(Repair|repair|apps))/);
+    // Who has not taken the app in sees nothing of it either.
+    portal.shut = new Set(); portal.installed = [];
+    expect(await theirs()).toMatch(/Hello(?!.*(Repair|repair|apps))/);
+  });
+  it("says so when it holds nothing for this reader, or an app does not answer", async () => {
+    put("goals", recapId(WEEK), recapValue({ words: "", lines: { goals: [], done: [], decided: [], open: [] }, made: ["0123456789abcdef"] }, "Asha"));
+    await show(); await flush(30);
+    expect(card()?.textContent).toContain("There is nothing here from the apps you use.");
+  });
+  it("tells what was finished from what the Portal keeps, not from a later note", async () => {
+    repair("r5", "Sink", { createdAt: MONDAY - 9e8, status: "Done" }); repair("r6", "Roof", { createdAt: MONDAY - 9e8, status: "Done" });
+    portal.past = [{ id: "r5", seq: 2, kind: "edit", at: NOW, before: { name: "Sink", status: "New" }, after: { name: "Sink", status: "Done" } }, { id: "r6", seq: 1, kind: "edit", at: NOW, before: { name: "Roof", status: "Done" }, after: { name: "Roof", status: "Done", note: "x" } }];
+    await show(); await open(); await flush(30);
+    expect(dialog()?.textContent).toContain("2 repairs added, 1 finished, 1 late");
+  });
+  it("keeps the marks of an app that the person who changes the recap cannot see, and does not mention them", async () => {
+    put("goals", recapId(WEEK), recapValue({ words: "Good", lines: { goals: [], done: [], decided: [], open: [] }, made: ["0123456789abcdef"] }, "Asha"));
+    await show(); await open(); await flush(30);
+    await click(button("Change it")); await flush(30);
+    expect(box("Repair desk")?.checked).toBe(false);
+    expect(button("Save changes")?.disabled).toBe(true);
+    await click(box("Repair desk")); await click(button("Save changes"));
+    expect(marks()).toEqual(["0123456789abcdef", expect.stringMatching(/^[0-9a-f]{16}$/)]);
+  });
+  it("keeps both people's apps when two shared at once", async () => {
+    await show(); await open(); await flush(30);
+    await type(words(), "Mine");
+    put("goals", recapId(WEEK), recapValue({ words: "Theirs", lines: { goals: [], done: [], decided: [], open: [] }, made: ["0123456789abcdef"] }, "Asha"));
+    await click(button("Share recap")); await flush(30); await click(button("Save changes"));
+    expect(marks()).toEqual(["0123456789abcdef", expect.stringMatching(/^[0-9a-f]{16}$/)]);
+  });
+  it("opens the app from its name", async () => {
+    await show(); await open(); await flush(30); await click(button("Share recap")); await flush(30);
+    await click(button("Open Repair desk"));
+    expect([weekSheet.value, portal.opened]).toEqual([null, ["local.repairs"]]);
+  });
 });

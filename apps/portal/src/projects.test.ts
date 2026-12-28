@@ -70,6 +70,16 @@ describe("rollupProjects", () => {
     expect(r.workspaceName).toBe("Design");
     expect(r.roleLabel).toBe("Viewer");
   });
+  it("says that somebody who only looks, in the project or in the workspace around it, only looks, and offers no check-in", () => {
+    const project = (role?: string) => ({ id: "p_1", slug: "one", name: "One", ...(role ? { role } : {}) });
+    const row = (ws: string | undefined, role?: string, orgAdmin = false) =>
+      rollupProjects({ workspaces: [{ id: "ws_1", slug: "one", name: "One", ...(ws ? { role: ws } : {}), projects: [project(role)] }] as unknown as MeWorkspace[], tasks: [], meId: ME, today: TODAY, orgAdmin, orgRole: orgAdmin ? "admin" : "member" }).find((x) => x.key === "p_1")!;
+    const say = (r: ReturnType<typeof row>) => [r.roleLabel, canPostUpdate(r, "member")];
+    expect([row("viewer", "viewer"), row("viewer"), row("member", "viewer"), row("viewer", "member")].map(say))
+      .toEqual([["Project viewer", false], ["Viewer", false], ["Project viewer", false], ["Project viewer", false]]);
+    expect([row("viewer", "manager"), row("admin", "viewer"), row("viewer", "viewer", true), row("member", "member")].map(say))
+      .toEqual([["Project manager", true], ["Project member", true], ["Project member", true], ["Project member", true]]);
+  });
   it("uses the portal's own health and target date when sent", () => {
     const extra = new Map<string, Project>([["p_par", { id: "p_par", slug: "parity", name: "Parity", health: "at_risk", targetDate: "2026-12-01", description: "Feature parity" }]]);
     const r = rollupProjects({ workspaces: tree, tasks: [], meId: ME, today: TODAY, extra }).find((x) => x.key === "p_par")!;

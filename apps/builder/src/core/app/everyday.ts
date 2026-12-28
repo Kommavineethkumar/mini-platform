@@ -50,9 +50,13 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     d.showModal();
     form.focus();
   };
-  const leave = () => {
+  const leave = (keep) => {
+    const typed = form.dirty();
     d.close();
-    if (form.dirty()) undoToast("Closed without saving", show);
+    if (!typed) return;
+    if (keep && form.drafts) { undoToast("Your draft is kept until you come back"); return; }
+    if (form.drop) form.drop();
+    undoToast("Closed without saving", () => { show(); if (form.keep) form.keep(); });
   };
   if (opened) {
     const off = miniEl("button", "button quiet danger", "Remove", { type: "button" });
@@ -71,8 +75,8 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     bar.append(off);
   }
   bar.append(cancel, save);
-  cancel.addEventListener("click", leave);
-  d.addEventListener("cancel", (e) => { e.preventDefault(); leave(); });
+  cancel.addEventListener("click", () => leave(false));
+  d.addEventListener("cancel", (e) => { e.preventDefault(); leave(true); });
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     try {
@@ -262,7 +266,7 @@ export const EVERYDAY_NEEDS: Readonly<Record<string, readonly string[]>> = {
 
 /** How the model calls them (look.ts `HELPER_SIGNATURES`). */
 export const EVERYDAY_SIGNATURES: readonly string[] = [
-  'editor("leads", lead) opens the whole dialog to change one record; editor("leads") or editor("leads", { stage: "New" }) adds one, with those values filled in. It has the form, checks, Save, Cancel and Remove with Undo, and the table\'s onChange redraws. A third argument may give { title: "Log a call", skip: ["position"] for what the app sets itself, check: (values) => "Due is before the start" or "", onDone: (lead) => ... }. Use it for every table and write no such dialog yourself',
+  'editor("leads", lead) opens the whole dialog to change one record; editor("leads") or editor("leads", { stage: "New" }) adds one, with those values filled in. It has the form, checks, Save, Cancel and Remove with Undo, and the table\'s onChange redraws. A third argument may give { title: "Log a call", skip: ["position"] for what the app sets itself, check: (values) => "The room is taken then" or "", onDone: (lead) => ... }. Use it for every table and write no such dialog yourself',
   'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as records that link to it; skip: ["position"]); each redraw then does longList(ul or tbody, found.apply(leads.all()), (lead) => li), which draws 100 at a time; to join tables, group one into a Map by its link first. It says itself when nothing matches: while found.active, leave your own empty state hidden. It also keeps what is shown as a named view, for the person or for everyone who shares the records, and has a button to select several and change or delete them together: write neither yourself, and give a filter of your own beside it (such as only mine) as also: { get: () => who, set: (x) => { who = x || ""; } }, so that a view keeps it too',
 ];
 
@@ -270,6 +274,6 @@ export const EVERYDAY_SIGNATURES: readonly string[] = [
 export const EVERYDAY_TEXT = `EVERYDAY USE (of every app that keeps records, seldom asked for)
 - Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
 - A list that can pass ten records has a finder and longList(), its filters and first sort chosen for the job: due, open or largest first.
-- What one press changes (done, next stage, one more) changes in place, shows at once and can be pressed back.
-- Work that is not a table (a text, a drawing, a grid) saves with save() after each change and has its own Undo button.
+- What one press changes (done, next stage) changes in place, shows at once and can be pressed back.
+- Work that is not a table (a text, a drawing) saves with save() after each change and has its own Undo button.
 - Opened again, the app is as it was left: every record, setting and the open view.`;

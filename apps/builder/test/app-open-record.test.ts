@@ -8,6 +8,8 @@ import { installedHost } from "../src/core/installedRuntime";
 import { OPEN_RECORD_USE, type OpenedAt } from "../src/core/app/openRecord";
 import { appBootSource } from "../src/core/app/runtime";
 import { surfacesOf, widgetDataOf } from "../src/core/app/surfaces";
+import { WINDOW_LANGUAGES, WINDOW_TEXTS, windowWords } from "../src/core/app/windowWords";
+import { WORD_LANGUAGES } from "../src/core/app/words";
 
 const TABLES = {
   customers: { one: "customer", title: "name", fields: { name: "text!", stage: "choice: New | Regular", vip: "yesno", tags: "list", notes: "long" } },
@@ -18,8 +20,9 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const rec = (id: string, fields: object) => ({ id, createdAt: 1, updatedAt: 1, ...fields });
 
 /** The page's boot and the app's script, over a storage and a Mini that opens it somewhere. */
-async function open(script: string, seed: Record<string, unknown> = {}, first?: OpenedAt, html = page(script), host: Record<string, unknown> = {}) {
+async function open(script: string, seed: Record<string, unknown> = {}, first?: OpenedAt, html = page(script), host: Record<string, unknown> = {}, dates = "") {
   const win = new Window();
+  if (dates) (win as any).miniHome = { dates };
   const posted: Array<{ type: string; message?: string }> = [];
   Object.defineProperty(win, "parent", { value: { postMessage: (m: { type: string }) => posted.push(m) } });
   // The window's own shadow root is closed to the page; the test holds on to it.
@@ -117,7 +120,9 @@ describe("an app without it", () => {
     const submit = () => p.dialog().querySelector("form").dispatchEvent(new (p.win as any).Event("submit", { cancelable: true, bubbles: true }));
     field(0).value = "";
     submit();
-    expect(p.dialog().querySelector("[role=alert]").textContent).toBe("Give the name of the customer.");
+    // Beside the field, which has the focus again.
+    expect(p.dialog().querySelector("#f0-e").textContent).toBe("Give the name of the customer.");
+    expect(field(0).getAttribute("aria-invalid")).toBe("true");
     field(0).value = "Bo Lindh";
     field(2).checked = false;
     // The Agent changes another field while the form is open.
@@ -126,6 +131,41 @@ describe("an app without it", () => {
     submit();
     await vi.waitFor(() => expect(p.kv.get("tb:customers:c1")).toMatchObject({ name: "Bo Lindh", vip: false, stage: "New", tags: ["a", "b"], notes: "One.\nTwo." }));
     expect(p.shown()).toContain("CustomerBo Lindh");
+  });
+
+  it("a field says what does not fit as it is left, and what was typed is there again after the app was closed", async () => {
+    const tables = { visits: { one: "visit", title: "what", fields: { what: "text!", rating: "number", stage: "choice: New | Done" }, checks: { rating: "1 to 5" } } };
+    const html = `<!doctype html><html><head><title>Shop</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify(tables)}</script><script>mini.table("visits");</script></body></html>`;
+    const seed = { "tb:visits:v1": rec("v1", { what: "Garden", rating: 3, stage: "New" }) };
+    let p = await open('mini.table("visits");', seed, { table: "visits", record: "v1" }, html);
+    const type = (n: number, value: string, leave: boolean) => {
+      const el = p.dialog().querySelector(`#f${n}`);
+      el.value = value;
+      el.dispatchEvent(new (p.win as any).Event("input", { bubbles: true }));
+      if (leave) el.dispatchEvent(new (p.win as any).Event("focusout", { bubbles: true }));
+    };
+    const said = (n: number) => { const e = p.dialog().querySelector(`#f${n}-e`); return e.hidden ? "" : e.textContent; };
+    p.press("Edit");
+    type(1, "8", true);
+    expect(said(1)).toBe("The rating must be from 1 to 5.");
+    type(1, "4", false);
+    expect(said(1)).toBe("");
+    type(0, "Garden and shed", true);
+    await vi.waitFor(() => expect([...p.kv.keys()].filter((k) => k.startsWith("df:"))).toEqual(["df:visits:v1"]));
+    p = await open('mini.table("visits");', { ...Object.fromEntries(p.kv), "tb:visits:v1": rec("v1", { what: "Garden B", rating: 3, stage: "Done" }) }, { table: "visits", record: "v1" }, html);
+    p.press("Edit");
+    expect([0, 1, 2].map((n) => p.dialog().querySelector(`#f${n}`).value)).toEqual(["Garden and shed", "4", "Done"]);
+    expect(p.shown()).toMatch(/Your draft from .+ is back\. Only you see it\./);
+    expect(p.shown()).toContain("Changed meanwhile to “Garden B”. Saving puts yours back.");
+    p.press("Start over");
+    expect(p.dialog().querySelector("#f0").value).toBe("Garden B");
+    type(1, "5", true);
+    p.press("Cancel");
+    p.press("Edit");
+    expect(p.dialog().querySelector("#f1").value).toBe("3");
+    type(1, "5", true);
+    p.dialog().querySelector("form").dispatchEvent(new (p.win as any).Event("submit", { cancelable: true, bubbles: true }));
+    await vi.waitFor(() => expect(p.kv.get("tb:visits:v1")).toMatchObject({ what: "Garden B", rating: 5 }));
   });
 
   it("hostile text is text", async () => {
@@ -262,5 +302,49 @@ describe("the files of a record in Mini's own window", () => {
     a.dialog().querySelector("form").dispatchEvent(new (a.win as any).Event("submit", { cancelable: true, bubbles: true }));
     await settle(400);
     expect(a.kv.get("tb:claims:c1")).toMatchObject({ what: "Taxi", receipt: null, photo: PNG });
+  });
+});
+
+describe("the window in an app of another language", () => {
+  const GERMAN = {
+    kunden: { one: "Kunde", title: "name", fields: { name: "text!", stufe: "choice: Neu | Stammkunde", wichtig: "yesno", termin: "date", mail: "email" } },
+    besuche: { one: "Besuch", title: "was", fields: { was: "text!", kunde: "link: kunden" } },
+  };
+  const script = 'mini.table("kunden"); mini.table("besuche");';
+  const html = `<!doctype html><html lang="de"><head><title>Laden</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify(GERMAN)}</script><script>${script}</script></body></html>`;
+  const seed = {
+    "tb:kunden:k1": rec("k1", { name: "Bo Lind", stufe: "Neu", wichtig: true, termin: "2027-01-08", mail: "bo@example.com" }),
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [`tb:besuche:b${n}`, rec(`b${n}`, { was: `Besuch ${n}`, kunde: "k1" })])),
+  };
+
+  it("says what Mini draws in the app's language, and what is wrong too", async () => {
+    const p = await open(script, seed, { table: "kunden", record: "k1" }, html, {}, "de-AT");
+    expect(p.shown()).toContain("Bo Lind");
+    for (const word of ["Ja", "8. Jänner 2027", "und 2 weitere", "Bearbeiten"]) expect(p.shown()).toContain(word);
+    for (const word of ["Yes", "more", "Edit", "January"]) expect(p.shown()).not.toContain(word);
+    p.press("Bearbeiten");
+    expect(p.shown()).toContain("Bearbeiten: Bo Lind");
+    const mail = [...p.dialog().querySelectorAll("input")].find((i: any) => i.value === "bo@example.com") as any;
+    mail.value = "keine";
+    p.dialog().querySelector("form").dispatchEvent(new p.win.Event("submit", { cancelable: true }));
+    expect(p.shown()).toContain("Mail: bitte eine E-Mail-Adresse eingeben.");
+    p.press("Abbrechen");
+    p.press("Schließen");
+    expect(p.shown()).toBeNull();
+    await p.at("kunden", "weg", 2700);
+    expect(p.shown()).toContain("Gelöscht: Kunde");
+  });
+
+  it("has every text in each language Mini has words for, with the same places to fill", () => {
+    expect(WINDOW_LANGUAGES).toEqual(WORD_LANGUAGES);
+    const holes = (t: string) => [...t.matchAll(/\{\d\}/g)].map((m) => m[0]).sort().join();
+    for (const code of WINDOW_LANGUAGES) {
+      const words = windowWords(code)?.words ?? {};
+      for (const t of WINDOW_TEXTS) {
+        expect(words[t]?.trim(), `${code}: ${t}`).toBeTruthy();
+        expect(holes(words[t] ?? ""), `${code}: ${t}`).toBe(holes(t));
+      }
+    }
+    expect(windowWords("")).toBeNull();
   });
 });
