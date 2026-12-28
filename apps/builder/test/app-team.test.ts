@@ -427,6 +427,9 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     // Mini's own window says it, once the record had time to arrive.
     await vi.waitFor(() => expect(kim.win.document.querySelector("mini-record")).not.toBeNull(), { timeout: 6000 });
     expect(page(kim)).toBeNull();
+    // When sharing stops, Mini lets go of what it kept of them for the team.
+    sam.press("Manage"); await says(sam, "Stop sharing for everyone"); sam.press("Stop sharing for everyone"); await says(sam, "Stop sharing for everyone?"); sam.press("Stop sharing");
+    await see(() => sam.toShell.filter((m) => m.type === "shared.gone"), [{ mini: 1, type: "shared.gone", under: "record:" }]);
   }, 20_000);
 
   it("a viewer who tries to change a shared record is told, and sees what is really there", async () => {

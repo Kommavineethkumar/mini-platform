@@ -53,6 +53,20 @@ export function scopeFor(tree: ContextsTree | null | undefined, mode?: CollabMod
   };
 }
 
+/**
+ * Whether the person is still in the scope of that key: its account is signed in on this computer, and lists the workspace or project. The
+ * last is known only while the account is online. For what is kept on this computer of a team.
+ */
+export function stillIn(accounts: ContextsTree["accounts"], account: string, key: string): boolean {
+  const a = accounts.find((x) => x.id === account);
+  if (!a) return false;
+  if (a.status !== "online") return a.status !== "signed_out";
+  return a.orgs.some((o) => o.workspaces.some((w) => {
+    const ids = { account: a.id, orgId: o.id, workspaceId: w.id };
+    return key === collabScopeKey("workspace", ids) || w.projects.some((p) => key === collabScopeKey("project", { ...ids, projectId: p.id }));
+  }));
+}
+
 /** The Project Brief is the only frame allowed a second scope while editing a personal copy. */
 export function frameCollabScopes(appId: string, tree: ContextsTree | null, bound: ContextsTree["active"] | undefined, mode?: CollabMode) {
   if (!tree || !bound) return null;

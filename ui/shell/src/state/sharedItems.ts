@@ -95,16 +95,24 @@ export function sharedDid(itemId: string, words?: string, named?: Said): void {
   if (view) itemDid(view, words);
 }
 
-/** An item its owner has taken back: it is not the team's any more. */
-export type GoneItem = Pick<SharedView, "scope" | "appId" | "key"> & { viewId?: string };
+/** An item its owner has taken back: it is not the team's any more. `under`: all of the app's whose keys start with `key`. */
+export type GoneItem = Pick<SharedView, "scope" | "appId" | "key"> & { viewId?: string; under?: true };
 /** Told of each item this person took back (state/takenBack.ts). */
 export const goneTaps = new Set<(item: GoneItem) => void>();
 /** Those that are still being taken out of what the team sees, by `sharedRef(scope, "", id)`: what is said of one meanwhile waits. */
 export const owing = new Set<string>();
-/** An app's `shared.gone`: the item named is no longer shared, in the team the view works in. */
-export function sharedGone(named: Pick<Said, "appId" | "viewId" | "key" | "bound">): void {
-  const view = untracked(() => inTeam("", { ...named, title: "" }, contexts.value));
-  if (view) for (const tap of goneTaps) tap({ scope: view.scope, appId: view.appId, key: view.key, viewId: view.viewId });
+/**
+ * An app's `shared.gone`: the item named is no longer shared, in the team the view works in. `under`: nor is any whose key starts so,
+ * in the whole workspace. An app that shares with a workspace is opened in its projects too, and an item is told of where it was open.
+ */
+export function sharedGone(named: Pick<Said, "appId" | "viewId" | "key" | "bound">, under?: true): void {
+  const tree = contexts.peek(), { bound } = named;
+  const projects = tree?.accounts.find((a) => a.id === bound?.account)?.orgs.find((o) => o.id === bound?.org)?.workspaces.find((w) => w.id === bound?.workspace)?.projects ?? [];
+  const places = under && bound ? [undefined, ...projects.map((p) => p.id)].map((project) => ({ ...bound, project })) : [bound];
+  for (const place of places) {
+    const view = untracked(() => inTeam("", { ...named, title: "", bound: place }, tree));
+    if (view) for (const tap of goneTaps) tap({ scope: view.scope, appId: view.appId, key: view.key, viewId: view.viewId, ...(under ? { under } : {}) });
+  }
 }
 
 /**
