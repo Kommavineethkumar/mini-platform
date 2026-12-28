@@ -172,8 +172,8 @@ export const LOOK_CSS: readonly string[] = [
   `.menu-list{border-color:transparent;border-radius:16px;box-shadow:${OPEN_SHADOW}}`,
   ".menu-list>button{border-radius:10px}",
   ".toast{border-radius:16px}",
-  // On a narrow window the title has the first row and the buttons the next.
-  "@media (max-width:520px){.page>header.toolbar>.grow{flex-basis:100%}h1{font-size:26px}.stat-row{grid-template-columns:repeat(2,minmax(0,1fr))}.stat-row>:nth-child(odd){padding-inline-start:0;border-inline-start:0}}",
+  // On a narrow window the buttons go to a second row only when they do not fit beside the title.
+  "@media (max-width:520px){.page>header.toolbar>.grow{flex-basis:auto}h1{font-size:26px}.stat-row{grid-template-columns:repeat(2,minmax(0,1fr))}.stat-row>:nth-child(odd){padding-inline-start:0;border-inline-start:0}}",
   ".dialog[open]{animation:kit-open 200ms cubic-bezier(.2,.8,.2,1)}",
   ".dialog[open]::backdrop{animation:kit-fade 200ms ease-out}",
   ".menu-list{animation:kit-open 130ms cubic-bezier(.2,.8,.2,1)}",
