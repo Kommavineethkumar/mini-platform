@@ -61,7 +61,12 @@ function tables() {
       },
     };
   };
-  return { kept, updates, mini: { table: api } };
+  // What Mini says before it goes is tried out in app-ties.test.ts.
+  const removeRecord = (name: string, id: string, done: (undo: () => void, gone: unknown) => void) => {
+    const gone = api(name).remove(id) as Row;
+    done(() => api(name).restore(gone), gone);
+  };
+  return { kept, updates, mini: { table: api, removeRecord } };
 }
 
 let t: ReturnType<typeof tables>;
@@ -153,14 +158,6 @@ describe("editor", () => {
     expect($("[data-mini-toast]").textContent).toContain("Atlas removed");
     await undo();
     expect(t.kept.Leads?.map((r) => r.id)).toContain("l2");
-  });
-
-  it("does not remove a record that others need, and says so", () => {
-    b.editor("clients", { id: "c2" });
-    button("Remove", dialog()).click();
-    expect(t.kept.clients).toHaveLength(2);
-    expect(dialog().open).toBe(true);
-    expect(dialog().textContent).toContain("2 records in leads still belong to this. Move or remove them first.");
   });
 
   it("gives back what was typed when it was closed without saving", async () => {

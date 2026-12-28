@@ -7,7 +7,9 @@
 import { PRINT_CSS, printer } from "./print";
 import type { RecordsIo } from "./records";
 import { WINDOW_CSS } from "./recordsPanel";
+import { reportsWords } from "./reportsWords";
 import { type Report, REPORT_LIMITS, type ReportLook, type ReportPart, type ReportPer, type ReportResult, type ReportStore, REPORTS_NAME, type ReportSpan, reportTools, type SavedReport } from "./reports";
+import { type Say, sayerSource, saidIn } from "./say";
 
 /** The figures and charts, in the window and on paper. `$`: what they are in. */
 const DRAWN = [
@@ -20,7 +22,7 @@ const DRAWN = [
   "$ .card h3{margin:0;font-size:inherit;font-weight:600}",
   "$ .card .sub{margin:0}",
   "$ .plot{position:relative}",
-  "$ .plot svg{display:block;width:100%;height:auto;overflow:visible}",
+  "$ .plot svg{display:block;width:100%;height:auto;overflow:visible;direction:ltr}",
   "$ .plot svg:focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:4px;border-radius:var(--r-md)}",
   "$ .grid{stroke:var(--border,currentColor);stroke-width:1}",
   "$ .tick{fill:var(--muted,currentColor);font-size:11px}", // style-ok: the ticks of a chart, as in the kit's own
@@ -35,23 +37,23 @@ const DRAWN = [
   "$ .bars li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;gap:var(--sp-3)}",
   "$ .bars .name{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
   "$ .bars .run{display:flex;align-items:center;gap:var(--sp-2);min-width:0}",
-  "$ .bars i{flex:0 1 auto;height:16px;min-width:0;border-radius:0 var(--r-sm,4px) var(--r-sm,4px) 0;background:var(--accent,currentColor)}",
+  "$ .bars i{flex:0 1 auto;height:16px;min-width:0;border-start-end-radius:var(--r-sm,4px);border-end-end-radius:var(--r-sm,4px);background:var(--accent,currentColor)}",
   "$ .bars b{flex:none;font-weight:500}",
   "$ .shares{display:grid;gap:var(--sp-3)}",
   "$ .split{display:flex;gap:var(--sp-05,2px);height:28px}",
   "$ .split i{min-width:3px}",
-  "$ .split i:first-child{border-radius:var(--r-sm,4px) 0 0 var(--r-sm,4px)}",
-  "$ .split i:last-child{border-radius:0 var(--r-sm,4px) var(--r-sm,4px) 0}",
+  "$ .split i:first-child{border-start-start-radius:var(--r-sm,4px);border-end-start-radius:var(--r-sm,4px)}",
+  "$ .split i:last-child{border-start-end-radius:var(--r-sm,4px);border-end-end-radius:var(--r-sm,4px)}",
   "$ .split i:only-child{border-radius:var(--r-sm,4px)}",
   "$ .key li{display:flex;align-items:center;gap:var(--sp-2)}",
   "$ .key i{flex:none;width:10px;height:10px;border-radius:var(--r-xs,3px)}",
   "$ .key .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
   "$ .key b{font-weight:500}",
-  "$ .key .part{min-width:44px;text-align:right;color:var(--muted,inherit)}",
+  "$ .key .part{min-width:44px;text-align:end;color:var(--muted,inherit)}",
   "$ table{width:100%;border-collapse:collapse}",
-  "$ td,$ th{padding:var(--sp-15) 0 var(--sp-15) var(--sp-3);border-top:1px solid var(--border,currentColor);text-align:right;font-weight:400;vertical-align:top}",
+  "$ td,$ th{padding-block:var(--sp-15);padding-inline:var(--sp-3) 0;border-top:1px solid var(--border,currentColor);text-align:end;font-weight:400;vertical-align:top}",
   "$ thead th{border-top:0;color:var(--muted,inherit)}",
-  "$ tr>:first-child{padding-left:0;text-align:left;overflow-wrap:anywhere}",
+  "$ tr>:first-child{padding-inline-start:0;text-align:start;overflow-wrap:anywhere}",
 ].join("");
 
 const CSS = [
@@ -60,7 +62,7 @@ const CSS = [
   ".report{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-4)}",
   ".picks{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}",
   ".picks select{flex:0 1 220px;width:auto;min-width:0}",
-  ".picks .b{margin-left:auto}",
+  ".picks .b{margin-inline-start:auto}",
   ".tip{position:absolute;top:0;left:0;z-index:1;display:grid;padding:var(--sp-15) var(--sp-2);border:1px solid var(--border,currentColor);border-radius:var(--r-md);background:var(--card,Canvas);box-shadow:var(--pop-shadow,none);font-size:var(--fs-body,1em);white-space:nowrap;pointer-events:none}", // style-ok: over its own chart
   ".tip b{font-weight:600}",
   ".more{justify-self:start;min-height:28px;padding:0;border:0;background:none;color:var(--muted,inherit);font-size:var(--fs-body,1em);text-decoration:underline;text-underline-offset:3px;cursor:pointer}",
@@ -69,12 +71,12 @@ const CSS = [
   ".tall thead th{position:sticky;top:0;background:var(--card,Canvas)}",
   "input[type=text]{width:100%;min-height:36px;padding:0 var(--sp-3);border:1px solid var(--border,currentColor);border-radius:var(--r-lg);background:var(--card,transparent)}",
   ".parts{gap:0;width:100%;border:1px solid var(--border,currentColor);border-radius:var(--r-lg)}",
-  ".parts li{display:flex;align-items:center;gap:var(--sp-1);padding:var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-35)}",
+  ".parts li{display:flex;align-items:center;gap:var(--sp-1);padding:var(--sp-2);padding-inline-start:var(--sp-35)}",
   ".parts li+li{border-top:1px solid var(--border,currentColor)}",
   ".parts .what{flex:1;min-width:0;overflow-wrap:anywhere}",
   ".x:disabled{opacity:.35;cursor:default}",
   ".x svg{display:block;width:16px;height:16px}",
-  "@media (max-width:480px){.picks select{flex:1 1 130px}.picks .b{margin-left:0;flex:1 1 100%}.report .bars .name{max-width:110px}}",
+  "@media (max-width:480px){.picks select{flex:1 1 130px}.picks .b{margin-inline-start:0;flex:1 1 100%}.report .bars .name{max-width:110px}}",
   "@media (pointer:coarse){.x{width:44px;height:44px;padding:var(--sp-3)}.more,input[type=text]{min-height:44px}}",
 ].join("");
 
@@ -92,19 +94,20 @@ const PAPER = [
 ].join("");
 
 interface WindowConfig { app: string; css: string; paper: string; ink: string; limits: typeof REPORT_LIMITS }
-interface WindowKit { report: typeof reportTools; print: typeof printer }
+interface WindowKit { report: typeof reportTools; print: typeof printer; say: Say }
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
-/** The window, as the text of `REPORTS_FILE`. */
-export function reportsPanelSource(app: string): string {
+/** The window, as the text of `REPORTS_FILE`. `code`: the app's language (language.ts `wordsFor`), or "" for English. */
+export function reportsPanelSource(app: string, code = ""): string {
   const config: WindowConfig = { app, css: CSS, paper: PAPER, ink: PRINT_CSS, limits: REPORT_LIMITS };
-  return `// Mini's own: figures and charts of what this app keeps, to share, print and save.\nwindow.${REPORTS_NAME}=(io)=>(${reportsPanel.toString()})(window,io,${json(config)},{report:(${reportTools.toString()}),print:(${printer.toString()})});\n`;
+  return `// Mini's own: figures and charts of what this app keeps, to share, print and save.\nwindow.${REPORTS_NAME}=(io)=>(${reportsPanel.toString()})(window,io,${json(config)},{report:(${reportTools.toString()}),print:(${printer.toString()}),say:${sayerSource(saidIn(reportsWords, code))}});\n`;
 }
 
 function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: WindowKit) {
   const doc = win.document;
-  const about = kit.report(io.tools, cfg.limits, io.tables);
+  const { say } = kit;
+  const about = kit.report(io.tools, cfg.limits, io.tables, say);
   const print = kit.print(win, cfg.ink);
   const { num } = about;
 
@@ -141,12 +144,12 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     return select;
   };
   const labelled = (name: string, field: HTMLElement) => el("label", {}, el("span", { class: "sub" }, name), field);
-  const said = (err: unknown) => (err instanceof Error && err.message ? err.message : "That did not work. Try again.");
+  const said = (err: unknown) => (err instanceof Error && err.message ? say.why(err.message) : say("That did not work. Try again."));
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
   const share = new Intl.NumberFormat(undefined, { style: "percent" });
-  const shown = (v: number | null) => (v === null ? "None" : num(v));
-  const LOOK: Record<ReportLook, string> = { figure: "One figure", bars: "Bars", split: "Shares of the whole", line: "Line", table: "Table" };
+  const shown = (v: number | null) => (v === null ? say("None") : num(v));
+  const LOOK: Record<ReportLook, string> = { figure: say("One figure"), bars: say("Bars"), split: say("Shares of the whole"), line: say("Line"), table: say("Table") };
   const spanWords = (s: ReportSpan) => about.spans.find((x) => x.span === s)?.label ?? "";
 
   // ---- the window
@@ -157,7 +160,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
   const heading = el("h2", { tabindex: "-1", id: "t" });
   const body = el("div", { class: "body" });
   const foot = el("footer");
-  const dialog: HTMLDialogElement = el("dialog", { class: "base wide", "aria-labelledby": "t" }, el("header", {}, heading, small("Close", "M6 6l12 12M18 6L6 18", () => dialog.close())), body, foot);
+  const dialog: HTMLDialogElement = el("dialog", { class: "base wide", "aria-labelledby": "t" }, el("header", {}, heading, small(say("Close"), "M6 6l12 12M18 6L6 18", () => dialog.close())), body, foot);
   shadow.append(dialog);
   // The app's own keys are for the app: nothing typed here reaches it.
   for (const type of ["keydown", "keyup", "keypress", "paste", "input", "change", "click"]) host.addEventListener(type, (e) => e.stopPropagation());
@@ -328,18 +331,18 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     const [head = [], ...rows] = about.lines(r);
     return el("table", {}, el("thead", {}, el("tr", {}, ...head.map((h) => el("th", { scope: "col" }, String(h))))), el("tbody", {}, ...rows.map((row) => el("tr", {}, ...row.map((c, i) => (i === 0 ? el("th", { scope: "row" }, String(c)) : el("td", {}, typeof c === "number" ? num(c) : c)))))));
   };
-  const figure = (r: ReportResult) => el("div", { class: "fig" }, el("p", { class: "sub" }, r.title), el("p", { class: "big" }, shown(r.total)), r.change && el("p", { class: "sub" }, `${r.change}.`), r.notes.length > 0 && el("p", { class: "sub" }, r.notes.join(" ")));
+  const figure = (r: ReportResult) => el("div", { class: "fig" }, el("p", { class: "sub" }, r.title), el("p", { class: "big" }, shown(r.total)), r.change && el("p", { class: "sub" }, say("{0}.", r.change)), r.notes.length > 0 && el("p", { class: "sub" }, r.notes.join(" ")));
 
   /** Charts whose numbers are open, by what they show. */
   const opened = new Set<string>();
   const chart = (r: ReportResult, width: number, live: boolean) => {
     const card = el("div", { class: "card" }, el("h3", {}, r.title));
     const nothing = !r.rows.some((x) => x.value !== null && x.value !== 0);
-    if (nothing) card.append(el("p", { class: "sub" }, "Nothing to show for this time."));
+    if (nothing) card.append(el("p", { class: "sub" }, say("Nothing to show for this time.")));
     else if (r.look === "table") card.append(el("div", { class: live ? "tall" : "", ...(live && r.rows.length > 8 ? { tabindex: "0", role: "group", "aria-label": r.title } : {}) }, drawTable(r)));
     else {
       const shares = r.look === "split" && !r.chart.some((x) => (x.value ?? 0) < 0);
-      card.append(r.look === "line" || r.split === "Day" || r.split === "Week" || r.split === "Month" || r.split === "Year" ? overTime(r, width, live) : shares ? drawSplit(r) : drawBars(r));
+      card.append(r.time ? overTime(r, width, live) : shares ? drawSplit(r) : drawBars(r));
     }
     if (r.notes.length > 0) card.append(el("p", { class: "sub" }, r.notes.join(" ")));
     if (live && !nothing && r.look !== "table") {
@@ -353,7 +356,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
         const on = opened.has(r.title);
         table.hidden = !on;
         if (on && !table.firstChild) table.append(drawTable(r));
-        more.textContent = on ? "Hide the numbers" : "Show the numbers";
+        more.textContent = say(on ? "Hide the numbers" : "Show the numbers");
         more.setAttribute("aria-label", `${more.textContent}: ${r.title}`);
         more.setAttribute("aria-expanded", String(on));
       };
@@ -384,7 +387,10 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
   let span: ReportSpan | null = null;
   let heard: ReportStore | null = null;
   const shares = () => io.reports.shared();
-  const readers = () => io.sharing()?.readers ?? "";
+  /** The workspace, and whether all of it sees what is shared or only those who may see the records. */
+  const place = () => io.sharing()?.workspace ?? "";
+  const some = () => io.sharing()?.readers === "Everyone who can see these records";
+  const readers = () => say(some() ? "Everyone who can see these records" : "Everyone in {0}", place());
   const storeOf = (shared: boolean) => (shared ? shares() : io.reports.own);
   let asked = 0;
   const readAll = async () => {
@@ -403,7 +409,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
           return report ? [{ id: s.id, report, shared: isShared, by: s.by ?? "", mine: s.mine, ...(s.rev === undefined ? {} : { rev: s.rev }), ...(s.waiting ? { waiting: true as const } : {}) }] : [];
         });
       } catch (err) {
-        bad = `${isShared ? "The shared reports" : "Your reports"} could not be read. ${said(err)}`;
+        bad = `${say(isShared ? "The shared reports could not be read." : "Your reports could not be read.")} ${said(err)}`;
         return kept.filter((k) => k.shared === isShared);
       }
     };
@@ -420,39 +426,42 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
 
   const view = (word = "", bad = false) => {
     const one = kept.find((k) => k.id === at);
-    if (at && !one && !word) word = "That report is no longer here.";
+    if (at && !one && !word) word = say("That report is no longer here.");
     if (!one) at = "";
     const report = { ...(one?.report ?? overview()) };
     if (span) report.span = span;
     const all = results(report);
-    const names = [{ label: "Overview", value: "" }, ...kept.map((k) => ({ label: `${k.report.title}${k.shared && k.by && !k.mine ? ` (${k.by})` : !k.shared && shares() ? " (only you)" : ""}`, value: k.id }))];
+    const names = [{ label: say("Overview"), value: "" }, ...kept.map((k) => ({ label: k.shared && k.by && !k.mine ? `${k.report.title} (${k.by})` : !k.shared && shares() ? say("{0} (only you)", k.report.title) : k.report.title, value: k.id }))];
     const may = one ? (storeOf(one.shared)?.may(one.id) ?? false) : false;
-    const who = !one ? `Mini makes this one from what ${cfg.app} keeps.` : one.waiting ? `Only you see this report until the connection is back. Then ${readers().replace("E", "e")} does.` : one.shared ? `${readers()} sees this report.${one.by && !one.mine ? ` ${one.by} made it.` : ""}` : shares() ? "Only you see this report." : "";
+    const who = !one ? say("Mini makes this one from what {0} keeps.", cfg.app)
+      : one.waiting ? say(some() ? "Only you see this report until the connection is back. Then everyone who can see these records does." : "Only you see this report until the connection is back. Then everyone in {0} does.", place())
+      : one.shared ? `${say(some() ? "Everyone who can see these records sees this report." : "Everyone in {0} sees this report.", place())}${one.by && !one.mine ? ` ${say("{0} made it.", one.by)}` : ""}`
+      : shares() ? say("Only you see this report.") : "";
     const text = `${spanWords(report.span)}. ${new Date().toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })}`;
     const file = `${cfg.app} ${report.title}`;
-    show("view", one ? report.title : "Reports", [
+    show("view", one ? report.title : say("Reports"), [
       word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word),
       trouble && el("p", { class: "bad", role: "alert" }, trouble),
       el("div", { class: "picks" },
-        kept.length > 0 && choose("Report", names, (v) => v === at, (v) => { at = v; span = null; view(); }),
-        choose("Time", about.spans.map((s) => ({ label: s.label, value: s.span })), (v) => v === report.span, (v) => { span = v; view(); }),
-        button("New report", () => begin({ title: "", span: report.span, parts: [] }))),
-      el("div", { class: "report" }, ...draw(all, roomFor(all.filter((r) => r.split).length), true), all.length === 0 && el("p", { class: "sub" }, "There is nothing in this report that the app still keeps.")),
+        kept.length > 0 && choose(say("Report"), names, (v) => v === at, (v) => { at = v; span = null; view(); }),
+        choose(say("Time"), about.spans.map((s) => ({ label: s.label, value: s.span })), (v) => v === report.span, (v) => { span = v; view(); }),
+        button(say("New report"), () => begin({ title: "", span: report.span, parts: [] }))),
+      el("div", { class: "report" }, ...draw(all, roomFor(all.filter((r) => r.split).length), true), all.length === 0 && el("p", { class: "sub" }, say("There is nothing in this report that the app still keeps."))),
       who && el("p", { class: "sub" }, who),
     ], [
-      button(may ? "Change" : "Make your own from this", () => (may && one ? begin(copyOf(one.report), one) : begin({ ...copyOf(report), title: one ? report.title : "" })), "", {}),
-      button("Save the numbers", () => {
+      button(say(may ? "Change" : "Make your own from this"), () => (may && one ? begin(copyOf(one.report), one) : begin({ ...copyOf(report), title: one ? report.title : "" })), "", {}),
+      button(say("Save the numbers"), () => {
         save(`${fileName(`${file} ${today()}`)}.csv`, about.csv(`${cfg.app}: ${report.title}`, all, text));
-        view("The numbers are in your downloads, as a spreadsheet.");
+        view(say("The numbers are in your downloads, as a spreadsheet."));
       }),
-      button("Print or save as PDF", () => onPaper(report, all, text, file), "go"),
+      button(say("Print or save as PDF"), () => onPaper(report, all, text, file), "go"),
     ]);
   };
   const today = () => {
     const d = new Date();
     return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
   };
-  const fileName = (s: string) => s.replace(/[\p{Cc}\\/:*?"<>|]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "Report";
+  const fileName = (s: string) => s.replace(/[\p{Cc}\\/:*?"<>|]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100) || say("Report");
   const save = (name: string, text: string) => {
     const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
     const a = el("a", { href: url, download: name });
@@ -467,7 +476,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     away.style.display = "none";
     doc.body.append(away);
     try {
-      if ((await print(paper, name)) === "saved") view("The print window did not open here, so the report is in your downloads. Open it in a browser and print it there.");
+      if ((await print(paper, name)) === "saved") view(say("The print window did not open here, so the report is in your downloads. Open it in a browser and print it there."));
     } catch (err) {
       view(said(err), true);
     } finally {
@@ -494,7 +503,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     const shared = shares();
     // Sharing ended meanwhile: it can still be kept by the person.
     if (!shared) m.shared = false;
-    const title = el("input", { type: "text", maxlength: cfg.limits.title, placeholder: "Weekly summary", "aria-label": "Name", value: report.title, oninput: () => { report.title = title.value; } });
+    const title = el("input", { type: "text", maxlength: cfg.limits.title, placeholder: say("Weekly summary"), "aria-label": say("Name"), value: report.title, oninput: () => { report.title = title.value; } });
     const move = (i: number, by: number) => {
       const [p] = report.parts.splice(i, 1);
       if (p) report.parts.splice(i + by, 0, p);
@@ -504,15 +513,15 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       const store = storeOf(m.shared);
       const { was } = m;
       if (!report.title.trim()) {
-        edit("Give the report a name.");
-        return void (shadow.querySelector('input[aria-label="Name"]') as HTMLElement | null)?.focus();
+        edit(say("Give the report a name."));
+        return void (shadow.querySelector("input[type=text]") as HTMLElement | null)?.focus();
       }
-      if (report.parts.length === 0) return edit("Add a figure or a chart first.");
-      if (!store) return edit("The shared records are still opening.");
+      if (report.parts.length === 0) return edit(say("Add a figure or a chart first."));
+      if (!store) return edit(say("The shared records are still opening."));
       const value = { ...report, title: report.title.replace(/\s+/g, " ").trim() };
       const stays = !!was && was.shared === m.shared;
       if (stays && same(was.report, value)) return leave();
-      if (!stays && !m.shared && kept.filter((k) => !k.shared).length >= cfg.limits.reports) return edit(`There is room for ${cfg.limits.reports} reports of your own. Remove one you do not need.`);
+      if (!stays && !m.shared && kept.filter((k) => !k.shared).length >= cfg.limits.reports) return edit(say("There is room for {0} reports of your own. Remove one you do not need.", cfg.limits.reports));
       const id = stays && was ? was.id : io.tools.id();
       go.disabled = true;
       try {
@@ -528,37 +537,37 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       making = null;
       await readAll();
       // One that waits says so itself.
-      view(m.shared && !kept.find((k) => k.id === id)?.waiting ? `Saved. ${readers()} sees it.` : "Saved.");
+      view(m.shared && !kept.find((k) => k.id === id)?.waiting ? say(some() ? "Saved. Everyone who can see these records sees it." : "Saved. Everyone in {0} sees it.", place()) : say("Saved."));
     };
-    const go = button("Save", keep, "go");
-    show("edit", m.was ? "Change the report" : "New report", [
+    const go = button(say("Save"), keep, "go");
+    show("edit", say(m.was ? "Change the report" : "New report"), [
       problem && el("p", { class: "bad", role: "alert" }, problem),
       word && el("p", { role: "status" }, word),
       el("div", { class: "two" },
-        labelled("Name", title),
-        labelled("Time it starts with", choose("Time it starts with", about.spans.map((s) => ({ label: s.label, value: s.span })), (v) => v === report.span, (v) => { report.span = v; })),
-        shared && labelled("Who sees it", choose("Who sees it", [...(shared.may(m.was?.shared ? m.was.id : undefined) ? [{ label: readers(), value: true }] : []), { label: "Only me", value: false }], (v) => v === m.shared, (v) => { m.shared = v; }))),
-      el("section", {}, el("h3", {}, "What it shows"),
+        labelled(say("Name"), title),
+        labelled(say("Time it starts with"), choose(say("Time it starts with"), about.spans.map((s) => ({ label: s.label, value: s.span })), (v) => v === report.span, (v) => { report.span = v; })),
+        shared && labelled(say("Who sees it"), choose(say("Who sees it"), [...(shared.may(m.was?.shared ? m.was.id : undefined) ? [{ label: readers(), value: true }] : []), { label: say("Only me"), value: false }], (v) => v === m.shared, (v) => { m.shared = v; }))),
+      el("section", {}, el("h3", {}, say("What it shows")),
         report.parts.length > 0 && el("ul", { class: "parts" }, ...report.parts.map((p, i) => {
           const name = about.titleOf(p, io.rows);
           return el("li", {}, el("div", { class: "what" }, name, el("br"), el("span", { class: "sub" }, LOOK[p.look])),
-            small(`Move up: ${name}`, "M12 19V5M6 11l6-6 6 6", () => move(i, -1), i === 0),
-            small(`Move down: ${name}`, "M12 5v14M6 13l6 6 6-6", () => move(i, 1), i === report.parts.length - 1),
-            small(`Change: ${name}`, "M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4", () => part(i)),
-            small(`Take out: ${name}`, "M6 6l12 12M18 6L6 18", () => { report.parts.splice(i, 1); edit(); }));
+            small(say("Move up: {0}", name), "M12 19V5M6 11l6-6 6 6", () => move(i, -1), i === 0),
+            small(say("Move down: {0}", name), "M12 5v14M6 13l6 6 6-6", () => move(i, 1), i === report.parts.length - 1),
+            small(say("Change: {0}", name), "M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4", () => part(i)),
+            small(say("Take out: {0}", name), "M6 6l12 12M18 6L6 18", () => { report.parts.splice(i, 1); edit(); }));
         })),
-        report.parts.length === 0 && el("p", { class: "sub" }, "Add the figures and charts you want to look at together."),
-        report.parts.length < cfg.limits.parts && button("Add a figure or chart", () => part(-1), report.parts.length === 0 ? "go" : "")),
+        report.parts.length === 0 && el("p", { class: "sub" }, say("Add the figures and charts you want to look at together.")),
+        report.parts.length < cfg.limits.parts && button(say("Add a figure or chart"), () => part(-1), report.parts.length === 0 ? "go" : "")),
     ], [
-      m.was && button("Remove this report", () => gone(m.was as Kept), "stop"),
-      button("Cancel", () => leave()),
+      m.was && button(say("Remove this report"), () => gone(m.was as Kept), "stop"),
+      button(say("Cancel"), () => leave()),
       go,
     ]);
   };
   const gone = (k: Kept) =>
-    show("gone", `Remove “${k.report.title}”?`, [el("p", {}, k.shared ? `It goes for ${readers().replace("E", "e")}. The records stay as they are.` : "The records stay as they are.")], [
-      button("Keep it", () => edit()),
-      button("Remove", async () => {
+    show("gone", say("Remove “{0}”?", k.report.title), [el("p", {}, k.shared ? say(some() ? "It goes for everyone who can see these records. The records stay as they are." : "It goes for everyone in {0}. The records stay as they are.", place()) : say("The records stay as they are."))], [
+      button(say("Keep it"), () => edit()),
+      button(say("Remove"), async () => {
         try {
           await storeOf(k.shared)?.remove(k.id, k.rev);
         } catch (err) {
@@ -570,12 +579,12 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
         await readAll();
         // For as long as this says so, it can come back.
         view();
-        body.prepend(el("div", { class: "note" }, el("p", { role: "status" }, `“${k.report.title}” was removed.`), button("Undo", async () => {
+        body.prepend(el("div", { class: "note" }, el("p", { role: "status" }, say("“{0}” was removed.", k.report.title)), button(say("Undo"), async () => {
           try {
             await storeOf(k.shared)?.save(k.id, k.report, 0);
             at = k.id;
             await readAll();
-            view("It is back.");
+            view(say("It is back."));
           } catch (err) {
             view(said(err), true);
           }
@@ -609,21 +618,21 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       const { by: _by, per: _per, ...unsplit } = p;
       const { per: _step, ...fitting } = p;
       const { only: _only, ...every } = p;
-      const PER: { label: string; value: ReportPer | undefined }[] = [{ label: "What fits", value: undefined }, { label: "Day", value: "day" }, { label: "Week", value: "week" }, { label: "Month", value: "month" }, { label: "Year", value: "year" }];
+      const PER: { label: string; value: ReportPer | undefined }[] = [{ label: say("What fits"), value: undefined }, { label: say("Day"), value: "day" }, { label: say("Week"), value: "week" }, { label: say("Month"), value: "month" }, { label: say("Year"), value: "year" }];
       const result = about.result(p, m.report.span, io.rows);
-      show("part", index < 0 ? "Add a figure or chart" : "Change it", [
+      show("part", say(index < 0 ? "Add a figure or chart" : "Change it"), [
         el("div", { class: "two" },
-          io.tables.length > 1 && labelled("About", choose("About", io.tables.map((x) => ({ label: `${x.many.charAt(0).toUpperCase()}${x.many.slice(1)}`, value: x.name })), (v) => v === p.table, (table) => set({ table, look: p.look }))),
-          labelled("Count", choose("Count", measures.map((x) => ({ label: x.label, value: x })), (v) => v.of === p.of && !!v.average === !!p.average, (v) => set({ ...counted, ...(v.of ? { of: v.of } : {}), ...(v.average ? { average: true } : {}) }))),
-          labelled("Split by", choose("Split by", splits.map((x) => ({ label: x.label, value: x.by })), (v) => v === p.by, (by) => set({ ...unsplit, ...(by ? { by } : {}), ...(p.by ? {} : { look: about.looks({ ...unsplit, ...(by ? { by } : {}) })[0] as ReportLook }) }))),
-          about.isDay(t, p.by) && labelled("One step is a", choose("One step is a", PER, (v) => v === p.per, (per) => set({ ...fitting, ...(per ? { per } : {}) }))),
-          can.length > 1 && labelled("Show as", choose("Show as", can.map((value) => ({ label: LOOK[value], value })), (v) => v === p.look, (look) => set({ ...p, look }))),
-          only.length > 0 && labelled("Only those with", choose("Only those with", [{ label: "Anything", value: "" }, ...only.map((x) => ({ label: x.label, value: x.by as string }))], (v) => v === (p.only?.field ?? ""), (field) => set(field ? { ...every, only: { field, is: about.valuesOf(t, field, io.rows)[0]?.is ?? "" } } : every))),
-          p.only && labelled("That is", choose("That is", values.map((v) => ({ label: v.label, value: v.is })), (v) => v === p.only?.is, (is) => set({ ...p, only: { field: p.only?.field ?? "", is } })))),
-        el("div", { class: "report", role: "group", "aria-label": "How it looks" }, ...draw([result], roomFor(1), true)),
+          io.tables.length > 1 && labelled(say("About"), choose(say("About"), io.tables.map((x) => ({ label: `${x.many.charAt(0).toUpperCase()}${x.many.slice(1)}`, value: x.name })), (v) => v === p.table, (table) => set({ table, look: p.look }))),
+          labelled(say("Count"), choose(say("Count"), measures.map((x) => ({ label: x.label, value: x })), (v) => v.of === p.of && !!v.average === !!p.average, (v) => set({ ...counted, ...(v.of ? { of: v.of } : {}), ...(v.average ? { average: true } : {}) }))),
+          labelled(say("Split by"), choose(say("Split by"), splits.map((x) => ({ label: x.label, value: x.by })), (v) => v === p.by, (by) => set({ ...unsplit, ...(by ? { by } : {}), ...(p.by ? {} : { look: about.looks({ ...unsplit, ...(by ? { by } : {}) })[0] as ReportLook }) }))),
+          about.isDay(t, p.by) && labelled(say("One step is a"), choose(say("One step is a"), PER, (v) => v === p.per, (per) => set({ ...fitting, ...(per ? { per } : {}) }))),
+          can.length > 1 && labelled(say("Show as"), choose(say("Show as"), can.map((value) => ({ label: LOOK[value], value })), (v) => v === p.look, (look) => set({ ...p, look }))),
+          only.length > 0 && labelled(say("Only those with"), choose(say("Only those with"), [{ label: say("Anything"), value: "" }, ...only.map((x) => ({ label: x.label, value: x.by as string }))], (v) => v === (p.only?.field ?? ""), (field) => set(field ? { ...every, only: { field, is: about.valuesOf(t, field, io.rows)[0]?.is ?? "" } } : every))),
+          p.only && labelled(say("That is"), choose(say("That is"), values.map((v) => ({ label: v.label, value: v.is })), (v) => v === p.only?.is, (is) => set({ ...p, only: { field: p.only?.field ?? "", is } })))),
+        el("div", { class: "report", role: "group", "aria-label": say("How it looks") }, ...draw([result], roomFor(1), true)),
       ], [
-        button("Back", () => edit()),
-        button(index < 0 ? "Add" : "Done", () => {
+        button(say("Back"), () => edit()),
+        button(say(index < 0 ? "Add" : "Done"), () => {
           if (index < 0) m.report.parts.push(p);
           else m.report.parts[index] = p;
           edit();
@@ -682,7 +691,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       turned?.observe(doc.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
       dialog.showModal();
       wide = body.clientWidth;
-      if (making) edit("", "You were making this report. It is as you left it.");
+      if (making) edit("", say("You were making this report. It is as you left it."));
       else view();
       void readAll();
     },

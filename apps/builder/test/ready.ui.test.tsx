@@ -5,12 +5,14 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostModel } from "../src/core/app/model";
+import type { AppHeader } from "../src/core/app/format";
 import { draftOf } from "../src/core/blueprints";
 import { HOME_STARTERS, WORK_STARTERS } from "../src/core/examples";
 import { Store } from "../src/core/persist";
 import { READY, readyAsk } from "../src/core/ready";
 import { App, type Host } from "../src/ui/App";
 import { StartScreen, type StartScreenProps } from "../src/ui/StartScreen";
+import trackerThen from "./fixtures/ready-tracker-dec24.txt?raw";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -216,5 +218,59 @@ describe("Use this app", () => {
     expect(document.querySelector(".bd-shelf-group")?.textContent).toBe("Work");
     await go("Undo");
     await until(() => document.querySelector(".bd-shelf-group")?.textContent === "Yours", "it back");
+  });
+});
+
+describe("an app taken when it was younger, with a page of its own", () => {
+  const smoke: NonNullable<Host["smoke"]> = async () => ({ run: { fixture: "Smoke run", passed: true, steps: [] }, problems: [], sample: {} });
+  const anywhere = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+  const go = async (name: string) => { await until(() => { const b = anywhere(name); return b !== undefined && !b.disabled; }, name); await act(async () => { anywhere(name)?.click(); }); };
+  /** The Project tracker of the first day, with a heading of the person's own, opened today. */
+  async function open(tryOut = smoke) {
+    const store = new Store(null), header: AppHeader = { name: "Project tracker", description: "", icon: "kanban", permissions: ["storage.kv"] };
+    const mine = trackerThen.replace("<h1>Project tracker</h1>", "<h1>Our projects</h1>");
+    const turn = { fixes: 0, added: [], status: "done" as const };
+    const draft = await store.create("Project tracker");
+    await store.save({ ...draft, app: { html: mine, header, head: 1, snapshots: { a: trackerThen, b: mine }, turns: [
+      { ...turn, id: "1", at: 1, sha: "a", header, ask: readyAsk("Project tracker") }, { ...turn, id: "2", at: 2, sha: "b", parent: "a", header, ask: "Call it our projects", mine: true },
+    ] } });
+    const kept = async () => (await store.project(draft.projectId as string)).app;
+    const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {}, smoke: tryOut, model: { complete: vi.fn() as unknown as HostModel["complete"], catalog: async () => ({ access: "none" as const }) } };
+    const initial = await store.project(draft.projectId as string);
+    await act(async () => { render(h(App, { initial, host }), root); });
+    return { kept, mine };
+  }
+  const dialog = () => document.querySelector('[role="dialog"]');
+
+  it("shows what would come before anything changes, brings it in as one step, and Undo takes it back", async () => {
+    const { kept, mine } = await open();
+    await go("See what's new in Project tracker");
+    await until(() => dialog()?.textContent?.includes("What comes") === true, "what is new");
+    expect(dialog()?.textContent).toContain("The “Hand over…” button");
+    expect(dialog()?.textContent).toContain("Everything people put in");
+    expect((await kept())?.html).toBe(mine);
+    await go("Not now");
+    expect(dialog()).toBeNull();
+    await go("See what's new in Project tracker");
+    await go("Update my app");
+    await until(() => root.textContent?.includes("What people put in, and what you changed in it before, stays.") === true, "the new version");
+    let app = await kept();
+    for (let i = 0; i < 50 && app?.turns.length !== 3; i++) { await wait(20); app = await kept(); }
+    expect(app?.turns).toHaveLength(3);
+    expect(app?.html).toContain("<h1>Our projects</h1>");
+    expect(app?.html).toContain("Hand over");
+    expect(anywhere("See what's new in Project tracker")).toBeUndefined();
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true })); });
+    for (let i = 0; i < 50 && app?.html !== mine; i++) { await wait(20); app = await kept(); }
+    expect(app?.html).toBe(mine);
+    await wait(300);
+    expect(anywhere("See what's new in Project tracker")).toBeUndefined(); // taken back: not offered again
+  });
+
+  it("cannot be brought in when the joined page does not run, and says so", async () => {
+    await open(async (html) => ({ ...await smoke(html, undefined as never), problems: html.includes("Hand over…") ? [{ severity: "error" as const, code: "runtime.error", message: "x is not defined" }] as never : [] }));
+    await go("See what's new in Project tracker");
+    await until(() => dialog()?.textContent?.includes("This doesn't work together with your app yet") === true, "the reason");
+    expect(anywhere("Update my app")?.disabled).toBe(true);
   });
 });
