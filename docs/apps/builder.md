@@ -12,6 +12,11 @@ When the words say too little ("inventory", "make me an app"), Builder asks one 
 Each has answers to tap, or you type your own. `Choose for me` goes on without an answer. A request that already says what the app
 keeps or does is built at once, and nothing is asked twice ([how it decides](../design/builder-plan-first.md)).
 
+When you change an app that you shared with others, Builder first says what the change means for the people using it and for what they put
+in, and then makes it. It waits for `Make the change` only when some of what they put in would no longer show. Everyone keeps the version
+they have until you share the next one. An app that only you use is changed right away
+([more](../design/builder-says-first.md)).
+
 `Style: Mini standard` in the foot of the box is how the app will look and read. A press lists the styles of the workspace or
 project, or Mini's own four. Mini standard gives each app a colour, headings and corners that suit what it is about; another style gives all its apps the same ones. What you ask for in your own words comes first: "make it green" is green in any style. `Styles and
 checks…` at the end of the list is where an owner or admin sets the styles, the one people start with, and whether an app gets a

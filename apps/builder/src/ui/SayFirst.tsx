@@ -1,8 +1,8 @@
 import { Button, Icon } from "@mini/kit";
 import type { Said } from "../core/types";
 
-/** What people get, and what happens to what they put in. */
-function SaidLines({ said }: { said: Said }) {
+/** What people get, and what happens to what they put in, unless that is said beside it. */
+function SaidLines({ said, only = false }: { said: Said; only?: boolean }) {
   return (
     <>
       {said.people.length > 0 && (
@@ -11,10 +11,12 @@ function SaidLines({ said }: { said: Said }) {
           {said.people.length === 1 ? <p>{said.people[0]}</p> : <ul>{said.people.map((line) => <li key={line}>{line}</li>)}</ul>}
         </section>
       )}
-      <section>
-        <p class="bd-turn-plan-h">What they put in</p>
-        <p>{said.records}</p>
-      </section>
+      {!only && (
+        <section>
+          <p class="bd-turn-plan-h">What they put in</p>
+          <p>{said.records}</p>
+        </section>
+      )}
     </>
   );
 }
@@ -56,7 +58,7 @@ export function SaidOf({ said, onKeep, busy }: { said: Said; onKeep?: () => void
       {said.people.length > 0 && (
         <details class="bd-turn-plan">
           <summary><Icon name="right" size={12} />What changes for people</summary>
-          <div class="bd-turn-plan-body"><SaidLines said={said} /></div>
+          <div class="bd-turn-plan-body"><SaidLines said={said} only={said.goes === true} /></div>
         </details>
       )}
     </>
