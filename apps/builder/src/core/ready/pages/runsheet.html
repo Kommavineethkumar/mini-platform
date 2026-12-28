@@ -76,7 +76,7 @@
  "lines":{"one":"part of the plan","many":"parts of the plan","title":"what","fields":{"event":"link!: events","what":"text!","at":"datetime!","minutes":"number","who":"text","where":"text","note":"long","done":"yesno","planned":"text"},"labels":{"what":"what happens","at":"starts","minutes":"minutes it takes","who":"who does it","note":"good to know"}}}
 </script>
 <script>
-// ---- What this app keeps ----------------------------------------------------------------
+// ---- What this app keeps ----
 const TABLES = { events: mini.table("events"), lines: mini.table("lines") };
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { events: [["lines", "event"]] };
@@ -87,7 +87,7 @@ const CHECK = { lines: (v) => (v.minutes != null && !(v.minutes >= 0 && v.minute
 
 //together
 
-// ---- One event --------------------------------------------------------------------------
+// ---- One event ----
 const ms = (at) => +new Date(at);
 const later = (at, minutes) => timeOf(new Date(ms(at) + minutes * 60000));
 const linesOf = (e) => partsOf("lines", "event", e.id).sort((a, b) => a.at.localeCompare(b.at) || a.createdAt - b.createdAt);
@@ -159,7 +159,7 @@ function lineRow(x, isLate) {
     make("div", "", make("time", "", clock(x.at)), x.minutes ? make("div", "lasting", lasts(x.minutes)) : "", x.planned && x.planned !== x.at && make("span", "was", `was ${clock(x.planned)}`)),
     ticker("lines", x, x.what),
     make("div", "", nameOf("lines", x, x.what), make("p", "sub", x.where, isLate && make("span", "bad", `${x.where ? " \u00b7 " : ""}Not ticked off yet`)), x.note && make("p", "note", x.note)),
-    x.done ? person(x.who) : taker("lines", x.id, x.who, x.what, () => changeAll("lines", [[x.id, { who: me() }]], `Yours: ${short(x.what)}`)));
+    x.done ? person(x.who) : taker("lines", x.id, x.who, x.what, () => changeAll("lines", [[x.id, { who: me() }]], `Yours: ${short(x.what)}`)), onBoard("lines", x));
   li.toggleAttribute("data-done", x.done);
   return li;
 }
@@ -171,7 +171,7 @@ function asText(e, all) {
   return [line(e.name, dateWords(e.day), e.place), "", ...all.map((x) => `${clock(x.at)} ${line(x.what, x.minutes && lasts(x.minutes), x.who, x.where, x.note.replace(/\s*\n\s*/g, " "))}`)].join("\n");
 }
 
-// ---- Events -----------------------------------------------------------------------------
+// ---- Events ----
 /** A new event starts with the plan of the one before, on its own day. */
 function newEvent() {
   const last = rows("events").filter((e) => !e.demo).sort((a, b) => b.createdAt - a.createdAt)[0], plan = last ? linesOf(last) : [];
@@ -223,7 +223,7 @@ const widget = (own) => {
 const reminders = (own) => own("lines").filter((x) => !x.done && isMe(x.who)).map((x) => ({ at: ms(x.at) - 600000, text: `In 10 minutes: ${line(x.what, x.where)}` }));
 function draw() { drawDay(); drawNow(); drawEvents(); }
 
-// ---- Examples ---------------------------------------------------------------------------
+// ---- Examples ----
 // The day of the example is today and in full swing, whatever the time is, so that Now and Next show how they work.
 {
   const near = new Date(Math.floor(Date.now() / 900000) * 900000), at = (minutes) => timeOf(new Date(+near + minutes * 60000));

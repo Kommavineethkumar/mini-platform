@@ -1,4 +1,4 @@
-// ---- Small parts ----------------------------------------------------------------------
+// ---- Small parts ----
 const $ = (id) => document.getElementById(id);
 /** An element with a class and what is in it: make("p", "sub", "Nothing yet"). */
 function make(tag, name, ...inside) {
@@ -48,7 +48,7 @@ function lasts(minutes) {
   return count(Math.round(m / 1440), "day");
 }
 
-// ---- Records --------------------------------------------------------------------------
+// ---- Records ----
 const SAID = JSON.parse(document.querySelector("script[data-mini-tables]").textContent);
 const rows = (table) => TABLES[table].all();
 /** The records that belong to one: partsOf("areas", "launch", id). */
@@ -78,7 +78,7 @@ function changeAll(table, changes, said) {
   if (said) undoToast(said, () => { for (const [id, values] of was) if (TABLES[table].get(id)) TABLES[table].update(id, values); });
 }
 
-// ---- People ---------------------------------------------------------------------------
+// ---- People ----
 /** The teammates who use this app, as Mini knows them, and everyone who is named in it (WHO). */
 const teammates = () => (mini.people ? mini.people() : []);
 const everyone = () => [...new Set([...teammates().map((p) => p.name), ...Object.entries(WHO).flatMap(([table, fields]) => rows(table).flatMap((r) => fields.map((f) => r[f])))].filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -135,15 +135,20 @@ function drawWhose(el) {
   if (document.activeElement !== name) name.value = load("me", "");
 }
 /** Mini's own comments on a record and handing it over, once the records are shared. */
+/** Its task on the team's Board, once there is one. The form adds it. */
+function onBoard(table, r) {
+  const at = mini.links?.(table, r.id);
+  return at?.task && at.board && named(button(`Board: ${at.task.column}`, "quiet", at.board, `board ${r.id}`), `Open the task for ${titleOf(table, r)}, ${at.task.column} on the Board`);
+}
 function talk(table, r) {
   const said = mini.comments?.(table, r.id);
   if (!said) return [];
-  return [make("span", "talk",
+  return [make("span", "talk", onBoard(table, r),
     named(button(said.count ? count(said.count, "comment") : "Comment", "quiet", said.open, `talk ${r.id}`), `Comments on ${titleOf(table, r)}`),
     said.hand && named(button("Hand over", "quiet", said.hand, `hand ${r.id}`), `Hand over ${titleOf(table, r)}`))];
 }
 
-// ---- Adding and editing ---------------------------------------------------------------
+// ---- Adding and editing ----
 let editing = null, form = null;
 /** Opens the form: on a record with `id`, else on a new one that starts with `given`. `then` gets the record once it is saved. */
 function edit(table, { id, given = {}, title, why = "", then } = {}) {
@@ -152,6 +157,10 @@ function edit(table, { id, given = {}, title, why = "", then } = {}) {
   $("editor-name").textContent = title || `${opened ? "Change" : "New"} ${SAID[table].one}`;
   $("editor-why").textContent = why;
   $("editor-remove").hidden = !opened;
+  const at = opened && mini.links?.(table, id), board = $("editor-board");
+  board.hidden = !at?.board;
+  board.textContent = at?.task ? "Open its task" : "Add to the Board";
+  board.onclick = () => { $("editor").close(); at.board(); };
   form = fields($("editor-fields"), table, opened || given);
   const input = (name) => $("editor-fields").querySelector(`[name="${name}"]`);
   // What the app sets itself is not asked for, and a name is suggested from the people who are here.
@@ -185,7 +194,7 @@ $("editor").addEventListener("cancel", (e) => {
   form.error("This is not saved yet. Press Save to keep it, or Cancel to leave it.");
 });
 
-// ---- Copying as text ------------------------------------------------------------------
+// ---- Copying as text ----
 function copyText(name, text) {
   $("copy-name").textContent = name;
   $("copy-text").value = text;
@@ -205,7 +214,7 @@ $("copy-go").addEventListener("click", async () => {
 });
 $("copy-close").addEventListener("click", () => $("copy").close());
 
-// ---- Drawing --------------------------------------------------------------------------
+// ---- Drawing ----
 const TABS = [...document.querySelectorAll('[role="tab"]')];
 let view = TABS.some((t) => t.dataset.view === load("view", "")) ? load("view", "") : TABS[0].dataset.view;
 function show(name) { view = name; save("view", name); redraw(); }

@@ -85,7 +85,7 @@
  "areas":{"one":"area","many":"areas","title":"name","fields":{"launch":"link!: launches","name":"text!","who":"text","state":"choice: Not checked | Ready | Not ready","missing":"long","due":"date","saidBy":"text","saidOn":"text"},"labels":{"who":"who says if it is ready","missing":"what is missing","due":"to be solved by"}}}
 </script>
 <script>
-// ---- What this app keeps ----------------------------------------------------------------
+// ---- What this app keeps ----
 const TABLES = { launches: mini.table("launches"), areas: mini.table("areas") };
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { launches: [["areas", "launch"]] };
@@ -98,7 +98,7 @@ const USUAL = ["It works, and was tried by somebody else", "Help pages and answe
 
 //together
 
-// ---- One launch -------------------------------------------------------------------------
+// ---- One launch ----
 const areasOf = (l) => partsOf("areas", "launch", l.id);
 const isOver = (l) => daysTo(l.day) < 0;
 /** The next ones first, then the ones that are over, the latest first. */
@@ -173,7 +173,7 @@ function asText(l) {
     ...ORDER.flatMap((state) => areasOf(l).filter((a) => a.state === state).map((a) => `- ${state}: ${line(a.name, a.who, a.missing.replace(/\s*\n\s*/g, " "), a.due && `to be solved by ${dateWords(a.due)}`)}`))].join("\n");
 }
 
-// ---- Saying no, and deciding ------------------------------------------------------------
+// ---- Saying no, and deciding ----
 let asking = null;
 function ask(what, r) {
   const open = what === "go" ? areasOf(r).filter((a) => a.state !== "Ready") : [];
@@ -210,7 +210,7 @@ $("say-form").addEventListener("submit", (e) => {
 });
 $("say-cancel").addEventListener("click", () => $("say").close());
 
-// ---- Launches ---------------------------------------------------------------------------
+// ---- Launches ----
 function newLaunch() {
   const last = rows("launches").filter((l) => !l.demo).sort((a, b) => b.createdAt - a.createdAt)[0];
   const areas = last ? areasOf(last).map((a) => ({ name: a.name, who: a.who })) : USUAL.map((name) => ({ name }));
@@ -251,7 +251,7 @@ $("new").addEventListener("click", newLaunch);
 $("first").addEventListener("click", newLaunch);
 $("add-area").addEventListener("click", () => edit("areas", { given: { launch: current().id } }));
 
-// ---- Examples ---------------------------------------------------------------------------
+// ---- Examples ----
 // They show until the person adds a first launch of their own, and are never saved.
 TABLES.launches.examples([
   { id: "l1", name: "Online booking", day: inDays(6), about: "Customers book and move a visit by themselves." },

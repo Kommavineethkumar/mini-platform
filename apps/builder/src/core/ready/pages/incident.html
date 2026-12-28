@@ -118,7 +118,7 @@
  "todos":{"one":"thing to do","many":"things to do","title":"text","fields":{"incident":"link!: incidents","text":"text!","who":"text","due":"date","done":"yesno"},"labels":{"text":"what","due":"by when"}}}
 </script>
 <script>
-// ---- What this app keeps ----------------------------------------------------------------
+// ---- What this app keeps ----
 const TABLES = { incidents: mini.table("incidents"), updates: mini.table("updates"), todos: mini.table("todos") };
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { incidents: [["updates", "incident"], ["todos", "incident"]] };
@@ -133,7 +133,7 @@ const STAGES = ["Looking into it", "Found the cause", "Fix is in place", "Over"]
 
 //together
 
-// ---- One incident -----------------------------------------------------------------------
+// ---- One incident ----
 const dayIn = (at) => at.slice(0, 10);
 const ms = (at) => +new Date(at);
 const isOver = (i) => i.state === "Over";
@@ -250,10 +250,10 @@ function asText(i) {
     ...(todosOf(i).length ? ["", "To do after", ...todosOf(i).map((t) => `- ${t.done ? "Done: " : ""}${line(t.text, t.who, dateWords(t.due))}`)] : [])].filter((x, n) => x || n > 3).join("\n");
 }
 
-// ---- To do after ------------------------------------------------------------------------
+// ---- To do after ----
 const isLate = (t) => !t.done && !!t.due && daysTo(t.due) < 0;
 function todoRow(t, withName) {
-  const li = make("li", "item", ticker("todos", t, t.text), make("div", "grow", nameOf("todos", t, t.text), make("p", "sub", line(withName && TABLES.incidents.get(t.incident)?.title, t.done ? "Done" : isLate(t) ? "" : nearWords(t.due)), isLate(t) && make("span", "bad", `${withName ? " \u00b7 " : ""}${count(-daysTo(t.due), "day")} late`))), t.done ? person(t.who) : taker("todos", t.id, t.who, t.text, () => changeAll("todos", [[t.id, { who: me() }]], `Yours: ${short(t.text)}`)));
+  const li = make("li", "item", ticker("todos", t, t.text), make("div", "grow", nameOf("todos", t, t.text), make("p", "sub", line(withName && TABLES.incidents.get(t.incident)?.title, t.done ? "Done" : isLate(t) ? "" : nearWords(t.due)), isLate(t) && make("span", "bad", `${withName ? " \u00b7 " : ""}${count(-daysTo(t.due), "day")} late`))), t.done ? person(t.who) : taker("todos", t.id, t.who, t.text, () => changeAll("todos", [[t.id, { who: me() }]], `Yours: ${short(t.text)}`)), onBoard("todos", t));
   li.toggleAttribute("data-done", t.done);
   return li;
 }
@@ -266,7 +266,7 @@ function drawAfter() {
   $("after-none").textContent = mine ? (me() ? "Nothing here is yours." : "Type your name to see what is yours.") : "What you decide to do after an incident is listed here until it is done.";
 }
 
-// ---- Past -------------------------------------------------------------------------------
+// ---- Past ----
 function drawPast() {
   const all = past(), quarter = all.filter((i) => daysTo(dayIn(i.start)) > -90), sum = (value, words) => make("div", "", make("strong", "digits", value), make("span", "sub", words));
   $("sums").hidden = !all.length;
@@ -302,7 +302,7 @@ const reminders = (own) => [
 ];
 function draw() { drawNow(); drawPast(); drawAfter(); }
 
-// ---- Examples ---------------------------------------------------------------------------
+// ---- Examples ----
 {
   const ago = (minutes) => timeOf(new Date(Date.now() - minutes * 60000));
   TABLES.incidents.examples([

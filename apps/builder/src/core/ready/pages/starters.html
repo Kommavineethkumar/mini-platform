@@ -92,7 +92,7 @@
  "usual":{"one":"usual step","many":"usual steps","title":"step","fields":{"step":"text!","by":"choice: Buddy | Lead | The new person | Somebody else","who":"text","days":"number!"},"labels":{"by":"who does it","who":"a name, for somebody in particular","days":"days after the first day (-7 is a week before)"}}}
 </script>
 <script>
-// ---- What this app keeps ----------------------------------------------------------------
+// ---- What this app keeps ----
 const TABLES = { starters: mini.table("starters"), steps: mini.table("steps"), usual: mini.table("usual") };
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { starters: [["steps", "starter"]] };
@@ -106,7 +106,7 @@ const phaseOf = (days) => PHASES.findIndex(([, from, to]) => days >= from && day
 
 //together
 
-// ---- Somebody new -----------------------------------------------------------------------
+// ---- Somebody new ----
 const between = (from, to) => Math.round((asDate(to) - asDate(from)) / 86400000);
 const stepsOf = (s) => partsOf("steps", "starter", s.id).sort((a, b) => a.due.localeCompare(b.due) || a.createdAt - b.createdAt);
 /** Who does a step: the buddy and the lead are looked up, so another buddy takes over by itself. */
@@ -129,7 +129,7 @@ function tick(step) {
 }
 function stepRow(step, s, withName) {
   const li = make("li", "item step", ticker("steps", step, step.step, () => tick(step)),
-    make("div", "grow", nameOf("steps", step, step.step), withName && make("p", "sub", s?.name)),
+    make("div", "grow", nameOf("steps", step, step.step), withName && make("p", "sub", s?.name)), onBoard("steps", step),
     make("span", "ends", step.done ? person(doer(step, s), doerWords(step, s)) : taker("steps", step.id, doer(step, s), step.step, () => changeAll("steps", [[step.id, { by: "Somebody else", who: me() }]], `Yours: ${short(step.step)}`), "Take it", doerWords(step, s)), make("span", isLate(step) ? "when bad" : "when", step.done ? "Done" : isLate(step) ? `${count(-daysTo(step.due), "day")} late` : nearWords(step.due))));
   li.toggleAttribute("data-done", step.done);
   return li;
@@ -185,7 +185,7 @@ function asText(s) {
     ...PHASES.flatMap(([name], i) => { const mine = stepsOf(s).filter((x) => phaseOf(between(s.start, x.due)) === i); return mine.length ? ["", name, ...mine.map((x) => `- ${x.done ? "Done: " : ""}${line(x.step, doer(x, s), dateWords(x.due))}`)] : []; })].filter((x, i) => x || i > 2).join("\n");
 }
 
-// ---- To do ------------------------------------------------------------------------------
+// ---- To do ----
 const GROUPS = [["Late", (n) => n < 0], ["Today", (n) => n === 0], ["Next 7 days", (n) => n > 0 && n <= 7], ["Later", (n) => n > 7]];
 function drawTodo() {
   drawWhose($("whose"));
@@ -196,7 +196,7 @@ function drawTodo() {
     : [make("p", "sub", mine ? (me() ? "No step is yours at the moment." : "Type your name to see your steps.") : "Every step of everybody is done.")]));
 }
 
-// ---- The usual list ---------------------------------------------------------------------
+// ---- The usual list ----
 const plain = ({ step, by, who, days }) => ({ step, by, who, days });
 const inDaysOrder = (a, b) => a.days - b.days || a.createdAt - b.createdAt;
 const daysWords = (n) => (n < 0 ? `${count(-n, "day")} before` : n === 0 ? "First day" : `Day ${n + 1}`);
@@ -210,7 +210,7 @@ function drawUsual() {
 /** The list one sees is the list one has: the first change of one's own keeps the rest of it. */
 function keepUsual(was) { if (was.some((x) => x.demo)) for (const x of was) TABLES.usual.add(plain(x)); }
 
-// ---- Adding and changing ----------------------------------------------------------------
+// ---- Adding and changing ----
 /** The day a usual step is due. One whose day is over before somebody comes is for today, and not late from the start. */
 const dueOf = (s, days) => { const due = addDays(s.start, days); return due < today() && s.start > today() ? today() : due; };
 function newStarter() {
@@ -252,7 +252,7 @@ const widget = (own) => {
 const reminders = (own) => own("steps").filter((x) => !x.done).map((x) => [x, TABLES.starters.get(x.starter)]).filter(([x, s]) => s && (!doer(x, s) || isMe(doer(x, s)))).map(([x, s]) => ({ at: +new Date(`${x.due}T09:00`), text: `${x.step} (${s.name})` }));
 function draw() { drawPeople(); drawTodo(); drawUsual(); }
 
-// ---- Examples ---------------------------------------------------------------------------
+// ---- Examples ----
 // They show until the person adds somebody. The usual list is kept then, as it is on the screen.
 TABLES.usual.examples([
   { step: "Order the laptop and what goes with it", by: "Lead", days: -14 },
