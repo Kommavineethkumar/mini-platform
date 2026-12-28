@@ -926,6 +926,8 @@ export class Store {
   refreshApp(app: string): void { for (const i of this.doc.peek()?.items ?? []) if ((i.ref.t === "app" && i.ref.app === app) || (this.pins.refOf(i) && i.input?.from === app)) this.refresh(i.id); }
   /** Something went to an app from here: its tiles show it, and so does Recent activity. */
   sent(app: string): void { this.refreshApp(app); this.refreshRecent(); }
+  /** An app goes by another name or icon now: what is on screen is drawn again with it. */
+  appsRenamed(): void { this.decls.value = [...this.decls.peek()]; this.pins.appsRenamed(); this.refreshRecent(); }
   private refreshRecent(): void { for (const i of this.doc.peek()?.items ?? []) if (i.ref.t === "builtin" && i.ref.id === "activity") this.refresh(i.id); }
   /** The other tiles about the same app: what was just pressed in one of them may show in them too. */
   private refreshBeside(instId: string): void {

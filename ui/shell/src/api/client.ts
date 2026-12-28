@@ -711,7 +711,7 @@ export type SlimManifest = Pick<
 > & { needsComputer?: boolean; requires?: string[]; actions: SlimAction[]; capabilities: SlimCapability[] };
 /** An app in the shell's `apps` list: an installed app row with a slim manifest. */
 /** `firstParty` is the host's word that the app came with Mini (never the manifest's); an older host does not send it. */
-export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim"; firstParty?: boolean; customisable?: boolean; /** Made in Builder, with a tour for someone new to it (state/appTour.ts). */ tour?: boolean };
+export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim"; firstParty?: boolean; customisable?: boolean; /** Made in Builder, with a tour for someone new to it (state/appTour.ts). */ tour?: boolean; /** What an app made in Builder was called until now: it goes by its next version's name already. */ nameBefore?: string; /** Marks its new icon, which it shows before that version is taken. */ iconMark?: string };
 
 export interface CatalogWithStatus {
   entries: CatalogEntry[];

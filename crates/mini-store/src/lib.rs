@@ -1756,6 +1756,20 @@ impl Store {
         Ok(false)
     }
 
+    /// Another name or icon for the package an install has: its manifest alone, wherever this very package is installed from this
+    /// source. The version, the grants and when it was installed stay. `false` when it is not there any more.
+    pub fn app_relabel(&self, id: &str, sha256: &str, source: &str, manifest: &mini_contract::Manifest) -> MiniResult<bool> {
+        let manifest_json = to_json(manifest)?;
+        let n = self
+            .conn()
+            .execute("UPDATE apps SET manifest_json = ?4 WHERE id = ?1 AND sha256 = ?2 AND source = ?3", params![id, sha256, source, manifest_json])
+            .map_err(db_err)?;
+        if n > 0 {
+            self.app_revision.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(n > 0)
+    }
+
     pub fn app_list(&self) -> MiniResult<Vec<InstalledApp>> {
         // Taken before the read: a write during it moves the revision on, and the next call reads again.
         let rev = self.app_revision();

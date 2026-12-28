@@ -184,6 +184,11 @@ export class Pins {
   learnNames(inst: Instance): void {
     const from = isPin(inst.ref) ? pinOf(inst)?.from : undefined;
     if (!from || this.asked || this.appName(from)) return;
+    this.readNames();
+  }
+  /** An app goes by another name now. */
+  appsRenamed(): void { if (this.asked) this.readNames(); }
+  private readNames(): void {
     this.asked = true;
     void this.store.host.summary().then((s) => { this.names.value = Object.fromEntries(s.apps.filter((a) => a.name !== a.id).map((a) => [a.id, a.name])); }).catch(() => { this.asked = false; });
   }

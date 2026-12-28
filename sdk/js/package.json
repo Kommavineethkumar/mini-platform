@@ -55,6 +55,10 @@
       "types": "./src/readAloud.ts",
       "default": "./src/readAloud.ts"
     },
+    "./appNamesNow": {
+      "types": "./src/appNamesNow.ts",
+      "default": "./src/appNamesNow.ts"
+    },
     "./sha256": {
       "types": "./src/sha256.ts",
       "default": "./src/sha256.ts"
