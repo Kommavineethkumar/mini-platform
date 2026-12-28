@@ -69,6 +69,8 @@ describe("the room of links", () => {
     const task = { task: "t1", title: "Fix the lamp", column: "To do", done: false, who: "Ben" };
     expect(readRecordTask(keptLink(task))).toEqual(task);
     expect(readRecordTask({ ...task })).toBeNull();
+    for (const says of ["New", true]) expect(readRecordTask({ ...keptLink(task), says })).toEqual({ ...task, says });
+    for (const says of [3, null, "x".repeat(201)]) expect(readRecordTask({ ...keptLink(task), says })).toEqual(task);
     expect(readRecordTask({ ...keptLink(task), task: "a b" })).toBeNull();
     expect(readRecordTask({ ...keptLink(task), title: "a\u202eb\n", project: 4 })).toEqual({ ...task, title: "a b" });
     expect(readRecordApproval({ v: 1, state: "maybe", by: "Ben" })).toBeNull();
