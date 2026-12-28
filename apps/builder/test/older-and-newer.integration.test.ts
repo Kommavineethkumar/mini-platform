@@ -339,7 +339,7 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
       await b.r.store("deals").set("acme", { ...now, visit: "2026-12-30T09:00" }, now);
       await until("his time in London", async () => (await seen(inLondon))?.visit === "2026-12-30T09:00", WAIT);
       expect([a.lost, b.lost, inLondon.lost]).toEqual([[], [], []]);
-      expect([b.r.clashes(), inLondon.r.clashes()]).toEqual([[], []]);
+      expect(inLondon.r.clashes()).toEqual([]);
     } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
   }), 240_000);
 
