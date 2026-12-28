@@ -207,13 +207,18 @@ for open ideas do. A decision has a reason, and once something is out it says wh
 The eighteenth is **Homes** (what tenants asked for until they know it is fixed, the visit agreed with them, and inspections room by room beside
 the last move-in), for whoever looks after rented homes. "Site visits" (`upkeep.ts`) stays for places where nobody lives.
 
-The eighteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
+The nineteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
 product team. Bugs and feedback stays the place for what is broken and who mends it, and Launch check for whether everything is ready on the day.
 User research stays the place for conversations, findings and votes.
 
 For people who plan trips for others there is **Client trips** (each trip with its bookings, which one is on hold until when, the papers of the
 travellers, and the changes the client must hear of). Mini's own Trips app is for people who go together; here the client and the travellers are
 not in the app. It books, pays and sends nothing: the plan and each change are copied for the client, without prices and notes.
+
+For whoever plans training for others there is **Courses** (the next dates of each course and who comes, a waiting list whose first gets the place that comes free, who came,
+what they thought and what should change, and who has to do a course again): a few people plan and many
+sign up now and then. The places are worked out from the sign-ups, so two people who take the last one at the same time are both on the list and
+the second waits. Whoever was on a date that is called off waits for the next one. When a date moves, whoever signed up for the old one is asked whether the new one suits them. It sends nothing: the message to them is copied.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once,
