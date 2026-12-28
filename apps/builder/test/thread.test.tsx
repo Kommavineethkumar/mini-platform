@@ -352,6 +352,27 @@ describe("Thread with Point at your app", () => {
     expect(root.querySelector(".bd-turn-next")).not.toBeNull();
   });
 
+  it("lists what was said about each part and sends it as one change, with nothing in the box", async () => {
+    const onUnpin = vi.fn(), onPin = vi.fn();
+    const props = show({ pins: [{ ...pinned("Save", "#save"), said: "make it green" }, { ...pinned("Go", "#go"), said: "Bigger", by: "Ben", seek: true as const }], onUnpin, onPin });
+    expect(root.querySelector(".bd-pin-head")?.textContent).toContain("2 changes to send as one");
+    expect(texts(".bd-pin-go")).toEqual(["Button: Savemake it green", "Button: Go, from BenBigger"]);
+    // A quick change is for parts with nothing said about them yet.
+    expect(root.querySelector(".bd-tweaks")).toBeNull();
+    const rows = [...root.querySelectorAll<HTMLButtonElement>(".bd-pin-go")];
+    expect(rows.map((r) => r.disabled)).toEqual([false, true]);
+    await act(async () => { rows[0]?.click(); });
+    expect(onPin).toHaveBeenCalledWith("#save");
+    await click("Take out the change to Button: Go");
+    expect(onUnpin).toHaveBeenCalledWith("#go");
+    await click("Send 2 changes");
+    expect(props.onSend).toHaveBeenCalledWith("");
+    await enter();
+    expect(props.onSend).toHaveBeenCalledTimes(2);
+    await click("Clear all");
+    expect(onUnpin).toHaveBeenCalledTimes(3);
+  });
+
   it("shows only the person's words in the chat, with what they pointed at under them", () => {
     show({ turns: [turn("a", { ask: "make it green\n\nAbout what I pointed at:\n1. the button “Go”, at #go: <button>Go</button>\nChange only what I pointed at, unless the change needs more." })], head: 0 });
     expect(texts(".bd-turn-ask")).toEqual(["make it green"]);

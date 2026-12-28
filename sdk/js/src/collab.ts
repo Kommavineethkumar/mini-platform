@@ -893,16 +893,22 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   /** On a full load: finish an unfinished re-send; otherwise the epoch rule (only when the host supplied an epoch). */
   async function checkOpen(now: number | undefined, doc: Record<string, unknown>) {
     if (closed || restorePending || storageBlocked) return;
-    if ((await host.kv.get(owedKey, ctx.workspace).catch(() => undefined)) === true) {
+    // Asked for together, so they are one request.
+    const [owed, was] = await Promise.all([
+      host.kv.get(owedKey, ctx.workspace).catch(() => undefined),
+      num(now) ? host.kv.get(epochKey, ctx.workspace).then((v) => ({ v }), (e: unknown) => ({ e })) : undefined,
+    ]);
+    if (owed === true) {
       if (closed || restorePending) return;
       restorePending = true;
       void resynced();
       return;
     }
-    if (num(now)) await checkEpoch(now, doc);
+    if (!num(now) || !was) return;
+    if ("e" in was) throw was.e;
+    await checkEpoch(now, was.v, doc);
   }
-  async function checkEpoch(now: number, doc: Record<string, unknown>) {
-    const was = await host.kv.get(epochKey, ctx.workspace);
+  async function checkEpoch(now: number, was: unknown, doc: Record<string, unknown>) {
     if (was === now || closed || restorePending) return;
     if (!num(was) || !missingWrites(await loadSent(), doc).length) { void rememberEpoch(now); return; }
     if (closed || restorePending) return;
@@ -933,9 +939,13 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (online) { online = false; emit({ k: "status", status: "offline" }); }
     schedule();
   };
+  /** When the host's live feed last came back. What fails right after that was sent on the connection from before. */
+  let feedBackAt = -Infinity;
   const schedule = () => {
     if (timer || closed || !visible || online || !scopeReadable) return;
-    timer = setTimeout(() => { timer = null; void sync(); }, Math.min(60_000, 5_000 * 2 ** retries++));
+    const once = Date.now() - feedBackAt < 30_000;
+    feedBackAt = -Infinity;
+    timer = setTimeout(() => { timer = null; void sync(); }, once ? 500 : Math.min(60_000, 5_000 * 2 ** retries++));
   };
   /** Set while the queue waits out a transient refusal (`isTransient`); nothing is sent before it fires. */
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1294,7 +1304,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const r = await request<Record<string, unknown>>("GET", `${base}${qs({ since })}`);
         if (closed || !online) return;
         if (version !== snapshotVersion) continue;
-        if (differentGeneration(r) || isRecord(r?.doc) || isRecord(r?.entries)) { readReplacement(); return; }
+        // A room nothing was ever written in has no cursor to read on from: the portal answers with the whole of it, still empty.
+        const stillEmpty = since === 0 && head === 0 && r?.head === 0 && num(r.restoreEpoch) && r.restoreEpoch === epochRead;
+        if (differentGeneration(r) || (!stillEmpty && (isRecord(r?.doc) || isRecord(r?.entries)))) { readReplacement(); return; }
         if (Array.isArray(r?.ops)) {
           const ops = r.ops.filter(validOp);
           applyDelta(ops, since, r.head);
@@ -1401,7 +1413,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   sub("portal.feed", (e) => {
     const d = isRecord(e.data) ? e.data : (e as Record<string, unknown>);
     if (d.account !== scope.account || typeof d.orgId !== "string" || !sameId(d.orgId, scope.orgId)) return;
-    if (d.open === true) backAgain(); else if (visible) void askNow();
+    if (d.open === true) { feedBackAt = Date.now(); backAgain(); } else if (visible) void askNow();
   });
   const network = globalThis as Partial<Pick<Window, "addEventListener" | "removeEventListener">>;
   if (network.addEventListener) {

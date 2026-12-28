@@ -1088,6 +1088,11 @@
                   "maxLength": 60,
                   "minLength": 1,
                   "type": "string"
+                },
+                "ref": {
+                  "description": "The field names a record of another app, of this kind.",
+                  "pattern": "^[a-z][a-zA-Z0-9-]{0,39}$",
+                  "type": "string"
                 }
               },
               "required": [
@@ -1104,6 +1109,36 @@
           "id": {
             "pattern": "^[a-z][a-zA-Z0-9-]{0,39}$",
             "type": "string"
+          },
+          "record": {
+            "description": "What each row is, so that other apps find the set by kind. The rows then carry the record's id as _id.",
+            "properties": {
+              "kind": {
+                "description": "One word both sides agree on, for example customer.",
+                "pattern": "^[a-z][a-zA-Z0-9-]{0,39}$",
+                "type": "string"
+              },
+              "name": {
+                "description": "The field that names a record.",
+                "pattern": "^[a-z][a-zA-Z0-9-]{0,39}$",
+                "type": "string"
+              },
+              "one": {
+                "maxLength": 60,
+                "minLength": 1,
+                "type": "string"
+              },
+              "table": {
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "one",
+              "name"
+            ],
+            "type": "object"
           },
           "title": {
             "maxLength": 60,

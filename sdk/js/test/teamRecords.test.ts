@@ -421,6 +421,20 @@ describe("what is new since this person was last here", () => {
     expect(k.news()[0]).not.toHaveProperty("gone");
     expect(k.news()[0]).not.toHaveProperty("back");
   });
+  it("two people who put the same record back at once both get what they asked for, and neither is told of a lost change", async () => {
+    const o = office(), sam = o.person("sam"), kim = o.person("kim"), lee = o.person("lee");
+    const s = await sam.open(), k = await kim.open(), l = await lee.open();
+    await s.share({ copy: false });
+    await s.store("deals").set("a", { name: "Acme", createdAt: 1 }); await pass(10);
+    await k.join(); await l.join(); await pass(5000);
+    await s.store("deals").remove("a"); await pass(1000);
+    await Promise.all([k.putBack("deals", "a"), l.putBack("deals", "a")]); await pass(1000);
+    for (const x of [s, k, l]) expect(await rowsOf(x)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
+    for (const x of [k, l]) expect(x.state().notice).toBeUndefined();
+    // A change of one's own that is lost later is still said.
+    await Promise.all([k.store("deals").set("a", { name: "K", createdAt: 1 }), l.store("deals").set("a", { name: "L", createdAt: 1 })].map((x) => x.catch(() => {}))); await pass(1000);
+    expect([k, l].filter((x) => x.state().notice)).toHaveLength(1);
+  });
   it("whoever removed a record hears that it was put back, and never of the removal", async () => {
     const { kim, s, k } = await two();
     await k.store("deals").remove("a"); await pass(5000);
@@ -957,6 +971,9 @@ describe("turning it off", () => {
     await sam.stop({});
     await settle();
     for (const t of [sam, kim]) expect(t.state()).toMatchObject({ shared: false, using: "mine" });
+    // An app that is empty all at once says why, to everyone but the person who did it.
+    expect(kim.state().notice).toBe("Sam stopped sharing these records, so you see your own again.");
+    expect(sam.state().notice).toBeUndefined();
     expect(await rowsOf(kim)).toEqual([]);
     expect(kimP.kv.keys("collab/v1/t/").filter((k) => /\/e\//.test(k) && k.includes("t-deals"))).toEqual([]);
     expect(o.room("t-deals")?.entries.a.value).toEqual({ name: "Acme" });
@@ -965,6 +982,24 @@ describe("turning it off", () => {
     await settle();
     expect(kim.state()).toMatchObject({ shared: true, using: "mine", undecided: true });
     expect(await rowsOf(sam)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
+  });
+
+  it("what someone added offline while another stopped sharing is with their own records, and a change to someone else's is given back", async () => {
+    const { o, sam, kim, kimP } = await started();
+    const lost: unknown[] = [];
+    kim.onLost((...l) => lost.push(l));
+    await settle();
+    o.state.up = false;
+    await kim.store("deals").set("k1", { name: "From the train", addedById: "kim" });
+    await kim.store("deals").set("a", { name: "Acme, by Kim", addedById: "sam" });
+    await settle();
+    o.state.up = true;
+    await sam.stop({});
+    kimP.host.hostEmit("portal.resync", { orgId: "org_1" });
+    await tick(900);
+    expect(kim.state()).toMatchObject({ using: "mine", notice: "Sam stopped sharing these records, so you see your own again. What you added and nobody got is with them." });
+    expect(await rowsOf(kim)).toMatchObject([{ id: "k1", value: { name: "From the train" } }]);
+    expect(lost).toMatchObject([["deals", "a", { name: "Acme, by Kim" }, "Sam stopped sharing these records before your change was sent."]]);
   });
 
   it("can keep a copy of the shared records, the newer one where a record is there twice", async () => {

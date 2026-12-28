@@ -134,7 +134,7 @@ describe("Library › Installed, several at once", () => {
   it("stops where it is when the workspace changes", async () => {
     const before = contexts.peek();
     const un = vi.spyOn(api, "uninstallReviewed").mockImplementation(async (id, _s, _p, purge) => {
-      contexts.value = { local: { workspaces: [] }, accounts: [], active: { workspace: "other" } } as never;
+      contexts.value = { local: [], accounts: [], active: { workspace: "other" } } as never;
       return { removed: id, scope: { kind: "user" }, purged: purge } as never;
     });
     await show();

@@ -2183,6 +2183,10 @@
       "input": {
         "type": "object",
         "properties": {
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+          },
           "id": {
             "type": "string",
             "description": "The chore's id"
