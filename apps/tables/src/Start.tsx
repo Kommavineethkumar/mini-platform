@@ -8,8 +8,9 @@ import type { Recent } from "./keep";
 import type { Made } from "./made";
 import { basename, folderOf } from "./policy";
 import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
+import { DeletedShared } from "@mini/past";
 import type { ListedView, MadeKind } from "./appsModel";
-import type { Listed } from "./teamTables";
+import { type Listed, tableKey, takenWords } from "./teamTables";
 import type { TeamTables } from "./useTeamTables";
 import type { TeamViews } from "./useTeamViews";
 import { findTables, type Found, type Walked } from "./walk";
@@ -56,6 +57,7 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
   const { recent, setRecent, made, setMade, look } = useTables(place, turn, taken);
   const [words, setWords] = useState("");
   const [all, setAll] = useState(false);
+  const [back, setBack] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
   useRowStops(box);
@@ -81,6 +83,13 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
   // A file taken out of "Opened lately" goes to the others of the workspace, and a deleted table fades where it stood. The box moves nothing.
   useListMotion(box, [...viewsShown.map((v) => `view:${v.id}`), ...sharedShown.map((t) => `team:${t.id}`), ...drafts.map((m) => `made:${m.key}`), ...latelyShown.map((r) => r.path), ...restShown.map((f) => f.path)], { view: wanted, ready: recent !== null && look.state !== "looking" });
 
+  // With no table left to stand beside, the way back is only offered when there is something to bring back.
+  const gone = team?.tables && team.mayWrite ? team.taken : null, bare = !!team?.tables && !team.tables.length, isThere = (key: string) => !!team?.tables?.some((t) => tableKey(t.id) === key);
+  useEffect(() => { if (bare) void gone?.open(); }, [bare, gone]);
+  const wayBack = gone && (!bare || (gone.state === "ready" && gone.deleted(isThere).length > 0)) ? <p class="start-note"><LinkButton size="inline" onClick={() => setBack(true)}>Recently deleted tables</LinkButton></p> : null;
+  const deleted = back && gone && team && <DeletedShared past={gone} what="tables" place={team.place} there={isThere} describe={takenWords} mayForget={(key) => { const g = gone.deleted(isThere).find((x) => x.of === key); return !!g && team.mayTakeOff(g.value); }}
+    sure="Delete it for good, with its rows? Nobody can bring it back then." onBack={(g) => team.bringBack(g.of, g.value)} onClose={() => setBack(false)} />;
+
   const none = !waiting && !total;
   useEffect(() => { if (first && none) box.current?.querySelector("button")?.focus({ preventScroll: true }); }, [first, none]);
 
@@ -102,7 +111,8 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
         <div class="start-ways"><Button kind="primary" onClick={onPick}>Open a file from this computer</Button><Button onClick={onPaste}>Paste cells</Button><Button onClick={onNew}>New table</Button></div>
         <p class="start-example">No table at hand? <LinkButton size="inline" onClick={onExample}>Try an example</LinkButton></p>
         {mayMake && <p class="start-example">Your team shares records in its own apps. <LinkButton size="inline" onClick={apps.onMake}>See them in one list</LinkButton></p>}
-      </>} /></div>;
+        {wayBack}
+      </>} />{deleted}</div>;
   }
   // On Linux the window is not given a file that is dropped on it (App.tsx `mayBeUngiven`).
   const drops = platformKind() !== "linux";
@@ -128,6 +138,8 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
           </button>
         </li>)}
       </ul></section>}
+      {!wanted && wayBack}
+      {deleted}
       {drafts.length > 0 && <section aria-label="Not saved yet"><h2>Not saved yet</h2><ul class="files" onKeyDown={moveRows}>
         {drafts.map((m) => <li key={m.key} data-flip-key={`made:${m.key}`}>
           <button type="button" class="files-open" data-col="open" onClick={() => onMade(m)}>

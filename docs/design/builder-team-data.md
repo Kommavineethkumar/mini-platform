@@ -75,7 +75,7 @@ While records are shared, the one a person has open is a shared item of Mini's, 
 
 ## How it works
 
-Nothing new runs on the Portal. The records are in the team rooms Mini already has (`collaboration-framework.md`), the same
+Only the levels are the Portal's own work. The records are in the team rooms Mini already has (`collaboration-framework.md`), the same
 ones Team board uses, always in the scope of the workspace, also when the app is open in a project.
 
 | Part | Where |
@@ -141,6 +141,33 @@ window, and the window before the page. "Hand to a teammate" shows the record, w
 form (`shared.ask`); without an answer in 4 s the line says so. The key that comes back in `sharedItem` is another person's word: the page's boot
 only takes it apart (`installedRuntime.ts`), and the line opens it once the shared records are in use here.
 
+## Who can do what
+
+Sharing gives everyone who may write in the workspace the same say. Whoever shared can change that: a level for everybody, and
+another one for single people.
+
+| Level | Can |
+| --- | --- |
+| `none` | nothing: the records stay out of sight, and the app keeps its private ones |
+| `view` | read, and read the comments |
+| `add` | also add records, comment, and change or remove the records they added |
+| `edit` | also change and remove anyone's records |
+| `manage` | also choose who can do what, stop sharing, and take out what others said |
+
+- Nothing set means `edit` for everybody, as before there were levels. So does an app shared earlier.
+- Whoever shares keeps `manage`, and so do the workspace's admins and owners. Guests and viewers never get past `view`, whatever is set.
+  `manage` is given to a person, never to everybody.
+- The levels are entries of `<key>.sharing`: `roles` (`{all, owner}`) and `role-<userId>` (`{can}`). A `role-` entry counts only
+  while there is a `roles`. A level nobody knows reads as `view`.
+- **The Portal decides** (`crates/mini-portal/src/service/collab_roles.rs`), for every request, so an app's own code or another
+  program meets the same answer. A change the person may not make comes back as `not_yours` and the rest of the request goes through; the rooms of
+  someone at `none` answer `collab_forbidden`. Live messages about a room with levels carry no content, so nobody is sent what they may not read.
+- A room of a made app answers `made: {can}`, the person's own level. A Portal without this says nothing there, and then Mini
+  offers no levels: a choice nobody keeps would be worse than none.
+- `sdk/js/src/teamRoles.ts` holds the same rules for the screen, so what would be refused is not offered. In the app's store:
+  `team.may("add" | "edit" | "remove" | "manage", table?, id?)`, `team.roles()` and `team.setRole({can, person?})`.
+- A record without the id of who added it (from an older app) belongs to whoever changed it last.
+
 ## The Agent, other apps and scheduled work
 
 These run in `worker.js` with no page, and a worker has no way to the Portal. While shared records are what this person uses
@@ -161,8 +188,8 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 
 ## What is enforced, and where
 
-- **The Portal** checks on every call that the person is in the workspace, that guests and viewers only read, and who may
-  delete a whole table. It knows the app from the app's token.
+- **The Portal** checks on every call that the person is in the workspace, that guests and viewers only read, who may
+  delete a whole table, and the person's level in the app ("Who can do what" above). It knows the app from the app's token.
 - **Mini's script in the page** keeps to the switch: off until someone shares, and off again when they stop. The Portal does
   not know about the switch. A member who writes their own program against the Portal can read what is left there after sharing
   stopped, until an admin deletes it. The line says it is kept.
@@ -184,7 +211,7 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 - An app published before this does not say its version, so nobody is told that someone has that one. Guests and viewers write nothing, so theirs is not known either.
 - An app published before this names no record to Mini, and one opened from a hand-over just opens. It is up to date once it is published again.
 - A comment can be taken back by whoever wrote it, not by an admin; an admin can delete the shared records with all of them.
-- Every record, and what is said about it, is seen by everyone in the workspace. There is no "only my manager sees this": do not share salaries this way.
+- A level is for the whole app, not for one table or record: whoever can see the app's records sees all of them, and what is said about them. There is no "only my manager sees this one": do not share salaries this way.
 
 ## Other ways, and what a switch would take
 

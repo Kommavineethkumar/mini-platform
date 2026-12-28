@@ -52,6 +52,12 @@ export function badRow(key: string, v: unknown): string | null {
   return null;
 }
 
+// ---------------------------------------------------------------- tables somebody took off
+/** The room beside the list that keeps the tables their team took off (@mini/past). What is in one stays in its own room until then. */
+export const TAKEN_ROOM = `${LIST_ROOM}-past`;
+/** What the list of them says of one. */
+export const takenWords = (t: TeamTable): { title: string; line?: string } => ({ title: t.name, ...(t.by.name.trim() ? { line: `Shared by ${t.by.name.trim()}` } : {}) });
+
 // ---------------------------------------------------------------- rows somebody removed
 /** The room beside a table's own that keeps the rows its team removed (@mini/past). */
 export const pastOf = (id: string): string => `${roomOf(id)}-past`;

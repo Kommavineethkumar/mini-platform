@@ -5,18 +5,21 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import costsManifest from "../../sharedcosts/manifest.json";
 import costsWorker from "../../sharedcosts/src/worker";
 import manifest from "../manifest.json";
-import { type Also, eventsFor, handOn, type Invoke, putOn, standing } from "../src/alongside";
+import { type Also, eventsFor, handOn, type Invoke, putOn, standing, takeOff } from "../src/alongside";
 import worker, { type Actions } from "../src/worker";
 import { schedule } from "./neighbourApps";
 import { misfit, type Schema } from "./schema";
 
 const AGENT = { actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, task: "r1" } as never;
 let calendar: ReturnType<typeof schedule>, costs: ReturnType<typeof createTestHost>, host: ReturnType<typeof createTestHost>, restore: () => void;
+/** The calls that Schedule does not take now: it is still opening, say. */
+const refused = new Set<string>();
 beforeEach(() => {
   const now = new Date(2027, 4, 5, 10, 0);
+  refused.clear();
   calendar = schedule();
   costs = createTestHost({ manifest: costsManifest, now });
-  host = createTestHost({ manifest, now, actions: { ...calendar.actions, "sharedcosts.groups.list.v1": (input) => costs.run(costsWorker, "sharedcosts.groups.list.v1", input) } });
+  host = createTestHost({ manifest, now, actions: { ...Object.fromEntries(Object.entries(calendar.actions).map(([id, does]) => [id, (input: unknown) => (refused.has(id) ? Promise.reject(new Error("Schedule is still opening.")) : does(input))])), "sharedcosts.groups.list.v1": (input) => costs.run(costsWorker, "sharedcosts.groups.list.v1", input) } });
   restore = host.clock.install();
 });
 afterEach(() => restore());
@@ -227,6 +230,30 @@ describe("when the person changes it themselves", () => {
     const old: Invoke = (action, input) => there(action, action.includes("change") ? { id: (input as { id: string }).id } : input);
     expect(await handOn(old, trip.id, { ...GOA, id: "own" })).toBe(false);
     expect(JSON.stringify([...calendar.held.values()])).toBe(was);
+  });
+  it("say so when Schedule does not take them back, and stand there once it does", async () => {
+    const trip = await onCalendar(), busy = (...which: string[]) => { refused.clear(); for (const w of which) refused.add(`schedule.event.${w}.v1`); };
+    // The Undo of a change that took them off.
+    const gone = await run("trips.update.v1", { trip: trip.id, from: "" });
+    busy("create");
+    const back = await host.run<Actions["trips.update.v1"]["output"]>(worker, gone.undo.action, gone.undo.input);
+    expect([back.trip.from, back.schedule, back.missed, calendar.days]).toEqual([GOA.from, "Its days could not be put back on your Schedule", true, []]);
+    busy();
+    expect(await putOn(there, { ...GOA, id: trip.id }, "2027-05-05")).toBe(true);
+    // A deleted trip that comes back.
+    await run("trips.delete.v1", { trip: trip.id });
+    busy("create");
+    expect(await run("trips.restore.v1", { id: trip.id })).toMatchObject({ schedule: "Its days could not be put back on your Schedule", missed: true });
+    busy();
+    expect(await putOn(there, { ...GOA, id: trip.id }, "2027-05-05")).toBe(true);
+    // One that could not be taken off, and was with a second try, comes back with its trip all the same.
+    busy("remove");
+    expect(await run("trips.delete.v1", { trip: trip.id })).toMatchObject({ schedule: "Its days on your Schedule could not be taken off", missed: true });
+    busy();
+    await takeOff(there, trip.id);
+    expect([(await run("trips.restore.v1", { id: trip.id })).schedule, calendar.days]).toEqual(["Back on your Schedule too", ["Goa 2027-05-14..2027-05-18"]]);
+    busy("change");
+    expect(await run("trips.update.v1", { trip: trip.id, to: "2027-05-19" })).toMatchObject({ schedule: "Its days on your Schedule could not be changed", missed: true });
   });
   it("a trip that never stood there, or was taken off there, is not put back", async () => {
     const { trip } = await run("trips.add.v1", GOA);
