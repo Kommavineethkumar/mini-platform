@@ -6,12 +6,15 @@
 //  - `shell`: the layout editor's shell and per-app overrides (`LayoutEditStore.shell` / `.apps`). Never `sites` or `workspaces`.
 //  - `arrangement`: a saved pane layout without its id, pin and timestamps. Its shape belongs to the shell (state/savedLayouts.ts),
 //    so the reader passes its own parser in (`parseArrangement`); without one the part is left out.
-//  - `dashboard`: `{items: [{widget, size?}]}`, up to 40: exactly what the Portal accepts as the Dashboard's team layout.
+//  - `dashboard`: `{items: [{widget, size?}], customs?}`, up to 40: exactly what the Portal accepts as the Dashboard's team layout.
+//    `customs` holds the widgets the person built, with what they typed in them; anything that reads as a sign-in is left out.
 //
 // Pure: no I/O. The Portal stores the value opaque and never reads inside it. Rules that keep stored layouts working:
 // older envelopes are upgraded step by step on read (`MIGRATIONS`), a newer one is refused whole, unknown fields are ignored and
 // everything skipped is named in `dropped`. Golden fixtures in sdk/js/test/fixtures/ pin each released version.
+import { isSecretKey, looksSecret } from "./callLine";
 import { sanitizeOverrides, type Overrides } from "./layoutEdit";
+import { carriesSignIn } from "./pageAddress";
 
 export const LAYOUT_FORMAT = "mini.layout";
 /** The envelope's version. Each part keeps its own (the arrangement's kind, the overrides' limits). */
@@ -107,13 +110,21 @@ const CUSTOM_TEMPLATES: readonly SharedCustomTemplate[] = ["metric", "list", "ch
 const MAX_SHARED_CUSTOMS = 20;
 const SECRET_INPUT_KEY = /token|secret|pass|auth|cookie|apikey|api_key|credential|bearer|private/i;
 const SIZES: readonly DashSize[] = ["s", "m", "l", "xl"];
+/** A secret said with its name ("password: …"), a key block, a header's value, or an address with a password in it. */
+const SAYS_SECRET = /\b(?:pass(?:word|wd|code|phrase)?|pwd|secret|token|otp|api[ _-]?key|access[ _-]?key)["']?\s*[:=]\s*\S|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:Bearer|Basic)\s+[\w+/=.~-]{12,}|\b[a-z][\w+.-]*:\/\/[^\s/@:]+:[^\s/@]+@/i;
+const CARD = /(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g;
+/** Whether something typed in a widget reads as a password, a key, a card number or a link that lets someone in. */
+function typedSecret(v: unknown): boolean {
+  if (typeof v !== "string") return looksSecret(v);
+  return SAYS_SECRET.test(v) || (v.match(CARD) ?? []).some(looksSecret) || v.split(/[\s"'`,;()<>{}[\]]+/).some((w) => carriesSignIn(w) || looksSecret(w));
+}
 
 function cleanCustomInput(v: unknown): Record<string, unknown> | undefined {
   if (!isObj(v)) return undefined;
   const out: Record<string, unknown> = {};
   let n = 0;
   for (const [k, val] of Object.entries(v)) {
-    if (n >= 16 || !k || k.length > 60 || SECRET_INPUT_KEY.test(k)) continue;
+    if (n >= 16 || !k || k.length > 60 || SECRET_INPUT_KEY.test(k) || isSecretKey(k) || (Array.isArray(val) ? val : [val]).some(typedSecret)) continue;
     if (typeof val === "string") { out[k] = val.slice(0, 500); n++; }
     else if (typeof val === "number" && Number.isFinite(val)) { out[k] = val; n++; }
     else if (typeof val === "boolean") { out[k] = val; n++; }
@@ -284,6 +295,23 @@ export function pickParts<A>(b: LayoutBundle<A>, keep: readonly PartName[]): Lay
   return { ...b, parts };
 }
 export const partsOf = (b: LayoutBundle<unknown>): PartName[] => PART_NAMES.filter((k) => b.parts[k] !== undefined);
+
+/** A widget its owner built, as a layout carries it. `about`: its description, when it has one. `typed`: what it was set to look up, in one short line; empty when nothing was. */
+export interface BuiltWidget { id: string; title: string; about?: string; typed: string }
+const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+export function builtWidgets(b: LayoutBundle<unknown>): BuiltWidget[] {
+  return Object.values(b.parts.dashboard?.customs ?? {}).map((c) => ({
+    id: c.id, title: c.title, ...(c.description ? { about: c.description } : {}),
+    typed: cut(Object.entries(c.source.input ?? {}).map(([k, v]) => `${k}: ${cut((Array.isArray(v) ? v.join(", ") : String(v)).replace(/\s+/g, " ").trim() || "empty", 60)}`).join(" · "), 200),
+  }));
+}
+/** The same bundle without these built widgets. A Dashboard with nothing left in it goes too. */
+export function withoutBuilt<A>(b: LayoutBundle<A>, ids: ReadonlySet<string>): LayoutBundle<A> {
+  const { dashboard: d, ...rest } = b.parts;
+  if (!d?.customs || !ids.size) return b;
+  const dash = cleanDashboardPart({ items: d.items.filter((i) => !ids.has(i.widget.replace(/^custom:/, ""))), customs: d.customs });
+  return { ...b, parts: { ...rest, ...(dash ? { dashboard: dash } : {}) } as LayoutParts<A> };
+}
 
 // ---------------------------------------------------------------- size
 export const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;

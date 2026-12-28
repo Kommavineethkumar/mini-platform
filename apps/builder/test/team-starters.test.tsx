@@ -61,10 +61,11 @@ function mockPortalHost(kv: KvLike) {
     plan: string;
   }>();
   let nextId = 1;
-  let offline = false;
+  let offline = false, refusal = 0;
 
   const request = vi.fn(async (method: string, path: string, body?: unknown) => {
     if (offline) throw new Error("Network offline");
+    if (refusal) throw Object.assign(new Error("Not available."), { status: refusal });
     if (method === "GET" && path.endsWith("/builder-starters")) {
       return {
         starters: [...rows.values()].map(({ html: _h, header: _hd, plan: _p, ...summary }) => summary),
@@ -122,7 +123,7 @@ function mockPortalHost(kv: KvLike) {
     request,
     kv,
   };
-  return { host, request, setOffline: (v: boolean) => { offline = v; } };
+  return { host, request, rows, setOffline: (v: boolean) => { offline = v; }, refuseWith: (status: number) => { refusal = status; } };
 }
 
 describe("teamStarters core & offline cache", () => {
@@ -171,6 +172,47 @@ describe("teamStarters core & offline cache", () => {
 
     await book.remove(published.id);
     expect((await book.feed()).starters).toHaveLength(0);
+  });
+
+  it("a starter goes out and comes in without its build plan", async () => {
+    const kv = memoryKv(), { host, request, rows } = mockPortalHost(kv), book = openTeamStarters(host);
+    const row = await book.publish(SAMPLE_KEPT, { about: "Incidents" });
+    expect(JSON.stringify(request.mock.calls)).not.toContain("FEATURES");
+    const there = rows.get(row.id);
+    if (there) there.plan = SAMPLE_KEPT.plan;
+    expect((await book.read(row.id)).plan).toBe("");
+    expect(JSON.stringify([...kv.data])).not.toContain("FEATURES");
+    const made = await useStarter(kv, { starter: teamEntry(row).id }, book);
+    expect(JSON.stringify(await kv.get(projectKey(made.draftId)))).not.toContain("FEATURES");
+    // The person's own starter keeps it.
+    const own = openStarters(memoryKv()), mine = await own.keep(SAMPLE_KEPT, { about: "" });
+    expect((await own.read(mine.id)).plan).toBe(SAMPLE_KEPT.plan);
+  });
+
+  it.each([401, 403, 404])("answered with %i, the list and the pages kept for offline are let go", async (status) => {
+    const kv = memoryKv(), { host, setOffline, refuseWith } = mockPortalHost(kv), book = openTeamStarters(host);
+    const one = await book.publish(SAMPLE_KEPT, { about: "One" }), two = await book.publish(SAMPLE_KEPT, { about: "Two" });
+    await book.feed(); await book.read(one.id); await book.read(two.id);
+    refuseWith(status);
+    await expect(book.read(one.id)).rejects.toThrow("Not available.");
+    setOffline(true);
+    await expect(book.read(one.id)).rejects.toThrow("offline");
+    expect((await book.read(two.id)).header.name).toBe("Incident Log");
+    setOffline(false);
+    expect(await book.feed()).toEqual({ starters: [], canPublish: false, canManage: false });
+    setOffline(true);
+    expect((await book.feed()).starters).toEqual([]);
+    await expect(book.read(two.id)).rejects.toThrow("offline");
+  });
+
+  it("a starter that left the list is let go with its page", async () => {
+    const kv = memoryKv(), { host, setOffline, rows } = mockPortalHost(kv), book = openTeamStarters(host);
+    const row = await book.publish(SAMPLE_KEPT, { about: "One" });
+    await book.feed(); await book.read(row.id);
+    rows.delete(row.id);
+    await book.feed();
+    setOffline(true);
+    await expect(book.read(row.id)).rejects.toThrow("offline");
   });
 
   it("integrates org starters into findStarters, useStarter, and launcher screens", async () => {

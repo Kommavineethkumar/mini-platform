@@ -5,6 +5,7 @@ import {
   exportFromPage,
   exportFromScript,
   exportFromTool,
+  madeUpLike,
   MOLDABLE_EXPORT_INTENT,
   MOLDABLE_EXPORT_LABEL,
   sanitizeSample,
@@ -98,8 +99,25 @@ describe("builderExport core", () => {
   });
 });
 
+describe("made-up data in the shape of a result", () => {
+  it("keeps the fields and kinds of rows, and none of their values", () => {
+    const rows = Array.from({ length: 5 }, (_, i) => ({ name: `Asha ${i}`, total: 4217 + i, rate: 0.37, late: true, on: "2024-11-09", site: "https://asha.example/x", code: "99117", tags: ["vip"], none: null }));
+    const made = madeUpLike(rows, "table(rows)") as Record<string, unknown>[];
+    expect(made).toHaveLength(3);
+    expect(made[1]).toEqual({ name: "Name 2", total: 20, rate: 20.5, late: false, on: "2026-01-02", site: "https://example.com/2", code: "20", tags: ["Tags 1"], none: null });
+    expect(madeUpLike("Dear Asha", "x")).toBe("Item 1");
+    expect(madeUpLike(undefined, "x")).toBeUndefined();
+  });
+  it("a key that is itself data stays only when the script has it", () => {
+    expect(madeUpLike({ total: 812, by: { "Asha Rao": 3, Ravi: 4 } }, "({ total, by: count(rows) })")).toEqual({ total: 10, by: { "Item 1": 10, "Item 2": 20 } });
+    expect(JSON.stringify(madeUpLike(new Map([["asha@acme.test", 1]]), "count(rows)"))).not.toContain("asha");
+  });
+});
+
 describe("Export to Builder UI entry points", () => {
-  it("exports from Play's More menu with the last evaluated sample", async () => {
+  const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(".mini-dialog button")].find((b) => b.textContent?.trim() === name);
+  const tick = () => document.querySelector<HTMLInputElement>('.mini-dialog input[type="checkbox"]');
+  it.each([false, true])("exports from Play's More menu, the last result along only when it is ticked: %s", async (ticked) => {
     const { services } = fakeServices();
     const sent: MoldableExport[] = [];
     const exportToBuilder = vi.fn(async (data: MoldableExport) => {
@@ -113,7 +131,7 @@ describe("Export to Builder UI entry points", () => {
         inspect={vi.fn()}
         openInPlay={vi.fn()}
         openSpotter={vi.fn()}
-        incoming={{ text: "const items = [{ name: 'A', total: 10 }];\nitems" }}
+        incoming={{ text: "const items = [{ name: 'Zed', total: 47 }];\nitems" }}
         announce={announce}
         onOpenSurface={vi.fn()}
       />,
@@ -125,10 +143,16 @@ describe("Export to Builder UI entry points", () => {
     await settle();
     click(menuItem(MOLDABLE_EXPORT_LABEL));
     await settle();
+    expect(exportToBuilder).not.toHaveBeenCalled();
+    expect(tick()?.checked).toBe(false);
+    if (ticked) { click(tick()); await settle(); }
+    click(button("Export"));
+    await settle();
 
     expect(exportToBuilder).toHaveBeenCalledTimes(1);
     expect(sent[0].kind).toBe("script");
-    expect(sent[0].sample).toEqual([{ name: "A", total: 10 }]);
+    expect(sent[0].sample).toEqual([{ name: ticked ? "Zed" : "Name 1", total: ticked ? 47 : 10 }]);
+    expect(document.querySelector(".mini-dialog")).toBeNull();
     expect(announce).toHaveBeenCalledWith("Opened in Builder.");
   });
 
@@ -157,7 +181,7 @@ describe("Export to Builder UI entry points", () => {
 
   it("exports a saved view from Tools' More menu with a matching Play sample", async () => {
     const { services } = fakeServices();
-    await services.session.run("const metrics = [{ name: 'Latency', total: 42 }];");
+    await services.session.run("const metrics = [{ name: 'Latency', status: 'late', total: 42 }];");
     await services.session.saveTool({
       id: "metrics-view",
       title: "Metrics chart",
@@ -178,8 +202,12 @@ describe("Export to Builder UI entry points", () => {
     await settle();
     click(menuItem(MOLDABLE_EXPORT_LABEL));
     await settle();
+    expect(tick()?.checked).toBe(false);
+    click(button("Export"));
+    await settle();
 
     expect(sent).toHaveLength(1);
+    expect(sent[0].sample).toEqual([{ name: "Name 1", status: "Status 1", total: 10 }]);
     expect(sent[0].kind).toBe("view");
     expect(sent[0].title).toBe("Metrics chart");
     expect(sent[0].back).toEqual({ view: "main", params: { surface: "tools", toolId: "metrics-view" } });

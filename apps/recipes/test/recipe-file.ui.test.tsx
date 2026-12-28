@@ -262,6 +262,37 @@ it("turned off while saving: the dialog and its row in More go, the sheet stays"
   expect(button("Run")).toBeDefined();
 });
 
+it("what was typed into a routine is shown with a tick of its own, and goes only when it is ticked", async () => {
+  const rt = {
+    id: "rt_1", kind: "recipe" as const, recipeId: RECIPE.id, createdBy: "you" as const, label: "Morning digest", inputs: { q: "Priya's review" }, schedule: { kind: "daily" as const, at: "09:00" },
+    enabled: true, createdAt: 1, updatedAt: 2, history: [], tzOffsetMinutes: 0, notify: "when-needed" as const, allow: [],
+  };
+  let blob: Blob | undefined;
+  vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { blob = b as Blob; return "blob:r"; });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  // The recipe itself has no value filled in.
+  const bare: Recipe = { ...RECIPE, inputs: [{ name: "q", label: "About", type: "text" }] };
+  await act(() => render(<Detail recipe={bare} routines={[rt]} installed={new Set(["dev.mini.notes", AGENT_APP])} catalogue="checked" onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
+  await settle();
+  const saved = async (tick: boolean) => {
+    await press("More for this recipe");
+    await press("Save as a file…");
+    const dialog = document.querySelector('.mini-dialog[aria-label="Save as a file"]');
+    expect(text(dialog)).toContain("so does what you typed unless you tick it below");
+    expect(text(dialog)).toContain("About, in “Morning digest”Priya's review");
+    const box = [...(dialog?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])].at(-1);
+    expect(box?.checked).toBe(false);
+    if (tick) await act(() => { box?.click(); });
+    await press("Save file");
+    return (await blob?.text()) ?? "";
+  };
+  const without = await saved(false);
+  expect(without).toContain("Morning digest");
+  expect(without).not.toContain("Priya");
+  expect(JSON.parse(await saved(true)).routines[0].inputs).toEqual({ q: "Priya's review" });
+});
+
 it("exports routines when ticked and imports them paused without running anything", async () => {
   const savedRoutines: unknown[] = [];
   vi.spyOn(api, "saveRoutine").mockImplementation(async (rt) => { savedRoutines.push(rt); return undefined; });

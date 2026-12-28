@@ -114,14 +114,20 @@ sits in a setting:
   "parts": {
     "shell":       { ...LayoutEditStore's shell + apps overrides },
     "arrangement": { ...SavedLayout without id / pinned / timestamps },
-    "dashboard":   { "items": [ { "widget": "...", "size": "m" } ] }
+    "dashboard":   { "items": [ { "widget": "...", "size": "m" } ],
+                     "customs": { "<id>": { ...a widget its owner built } } }
   }
 }
 ```
 
 The `dashboard` part is deliberately the shape the Portal already accepts for
 the Dashboard's team layout: which widgets, in what order, at what size, up
-to 40. Widget styling and custom widgets are not carried. Using one shape for
+to 40, and the custom widgets among them, up to 20. A custom widget goes with
+its name, its action and what was typed in it; anything there that reads as a
+password, a key, a card number or a sign-in link is left out, whatever its
+field is called. The share dialog names each one with what was typed in it, and
+one with anything typed goes only when it is ticked. Widget styling is not
+carried. Using one shape for
 both lanes means a layout received from a person can be published to a team
 without losing anything on the way.
 
@@ -287,10 +293,9 @@ This is the main risk of storing anything, so it gets its own rules.
    longer enforce who may publish, and `fixed` could not be trusted.
    Recommended: make the Portal change.
 2. **Dashboard styling in team layouts.** A team Dashboard layout carries
-   which widgets and their sizes, not widget styling or custom widgets,
-   because that is all the Portal accepts today. Carrying more means widening
-   the Portal's validator, a second Portal change. Recommended: leave it out
-   for now.
+   which widgets, their sizes and the custom widgets among them, not widget
+   styling. Carrying styling means widening the Portal's validator.
+   Recommended: leave it out for now.
 
 ## Still to measure — the plan's first task
 
@@ -355,7 +360,7 @@ needs no Portal.
   - **Saved layouts.** An entry can carry `look`, `dashboard`, `lookOnly` and `base`, all validated in `parseSavedLayout`. Save a
     copy is refused when 40 layouts are already saved, and never evicts one.
   - **Share to a person.** "Share…" is on each saved layout, on "Share what's on screen…" and in the layout editor's save dialog.
-    The person picks someone from the org directory and the parts. Mini sends one direct message to that person.
+    The person picks someone from the org directory, the parts and the custom widgets. Mini sends one direct message to that person.
   - **Shared with me.** It lists Preview, Save a copy and Apply. The sender shown is the Portal's, never the bundle's own `from`.
     Apply sets the look as "My layout", with an Undo toast that puts the old one back.
   - **Team layout.** "Make this the team layout…" is offered only to the workspace admin, the project manager or an org
@@ -372,10 +377,10 @@ needs no Portal.
     - Switching workspace drops the old team layout at once. "Revert to original" also stops following a suggested one.
     - A team value that cannot be decoded is ignored for members and shown as an error to managers.
   - **Clone and propose.** "Make my own copy" saves the copy with `base`, and "Propose to team" sends it to the scope's
-    "Mini layouts" channel. Managers see these under "Proposed changes" with "Make this the team layout". If `rev` differs from
+    "Mini layouts" channel, after asking when custom widgets in it have something typed in them. Managers see these under "Proposed changes" with "Make this the team layout". If `rev` differs from
     the current team layout, Mini asks first. Proposals are never merged: accepting replaces the team layout.
 - **Dashboard** (`apps/dashboard/src/core/layoutPart.ts`, `inbox.ts`, `worker.ts`, `manifest.json`):
-  - `dashboard.widgets.list.v1` also returns the part (custom widgets are counted, not carried).
+  - `dashboard.widgets.list.v1` also returns the part with the custom widgets in it.
   - The new `dashboard.layout.apply.v1` action queues a received part in the existing inbox. The Dashboard applies it as the
     person's own (`edited`), and a fixed team Dashboard still wins.
   - The Dashboard has no undo, so the person's own custom widgets are kept, after the shared ones. The manifest version went to

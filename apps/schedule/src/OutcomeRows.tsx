@@ -97,7 +97,8 @@ export function StepForm({ start, people, me, onSave, onClose, onDraft, onType }
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const input = () => box.current?.querySelector<HTMLInputElement>("input");
-  useLayoutEffect(() => { input()?.focus(); }, []);
+  // The whole form, its button too, is in sight above the dialog's foot.
+  useLayoutEffect(() => { input()?.focus(); box.current?.scrollIntoView?.({ block: "nearest" }); }, []);
   const person = people.find((p) => p.id === who), problem = lineProblem(text), editing = !!start?.text && !onDraft;
   const now = useRef(text);
   const typed = (t: string) => { now.current = t; setText(t); onDraft?.(t); onType?.(t); };

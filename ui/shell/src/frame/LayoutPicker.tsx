@@ -16,7 +16,7 @@ import {
 } from "../state/savedLayouts";
 import {
   acceptProposal, applyBundle, bundleFor, captureCurrent, cloneTeam, followTeam, following, keepMine, loadReceived, loadTeam, manageable, openShare, portalTarget,
-  propose, proposals, readLayoutFile, saveCopy, sharedWithMe, team, teamError, type Received,
+  propose, proposals, readLayoutFile, saveCopy, sharedWithMe, team, teamError, typedLines, type Received,
 } from "../state/sharedLayouts";
 import { toast } from "../state/store";
 import { chordLabel } from "../state/shortcuts";
@@ -53,7 +53,7 @@ function ReceivedRow({ r, run, manager }: { r: Received; run: (f: () => void) =>
           onClick={run(() => void acceptProposal(r).then((x) => x && toast(x.message, { icon: x.ok ? "check" : "warn" })))}><Icon name="check" size={13} /></button>}
       </div>
       {open && (r.decoded.ok
-        ? <div class="lp-preview">{partList(r)}{r.decoded.bundle.parts.arrangement ? ` · ${layoutHint({ ...r.decoded.bundle.parts.arrangement, id: "p", pinned: false, createdAt: 0, updatedAt: 0 })}` : ""}{r.decoded.dropped.length ? ` · ${r.decoded.dropped.join(". ")}` : ""}</div>
+        ? <div class="lp-preview">{partList(r)}{r.decoded.bundle.parts.arrangement ? ` · ${layoutHint({ ...r.decoded.bundle.parts.arrangement, id: "p", pinned: false, createdAt: 0, updatedAt: 0 })}` : ""}{r.decoded.dropped.length ? ` · ${r.decoded.dropped.join(". ")}` : ""}{typedLines(r.decoded.bundle).map((t) => <div key={t}>{t}</div>)}</div>
         : <div class="lp-preview warn">{r.decoded.message}</div>)}
     </div>
   );
@@ -209,7 +209,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
       ?? afterMore.current?.parentElement?.querySelector<HTMLElement>(".lp-preset:not(:disabled)");
     next?.focus({ preventScroll: true });
   }, [moreOpen]);
-  const doPropose = (s: SavedLayout) => () => { void propose(s).then((r) => toast(r.message, { icon: r.ok ? "check" : "warn" })); };
+  const doPropose = (s: SavedLayout) => () => { void propose(s).then((r) => r && toast(r.message, { icon: r.ok ? "check" : "warn" })); };
   const save = (recipe = false) => { saveCurrentLayout({ name, includeApps: includeApps && hasViews, recipe: recipe && hasViews, pinned: pin }); setName(""); onClose(); };
 
   return (
