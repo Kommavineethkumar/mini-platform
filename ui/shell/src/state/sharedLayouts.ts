@@ -12,7 +12,7 @@
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { ContextsTree } from "@mini/types";
 import {
-  PROPOSAL_CHANNEL, decodeBundle, encodeBundle, fits, layoutMessageBody, layoutSubject, parseLayoutMessage, partsOf, pickParts, revOf,
+  PROPOSAL_CHANNEL, builtWidgets, decodeBundle, encodeBundle, fits, layoutMessageBody, layoutSubject, parseLayoutMessage, partsOf, pickParts, revOf,
   type BaseLevel, type Decoded, type DashboardPart, type LayoutBundle, type LayoutMessageKind, type PartName, type ShellPart,
 } from "@mini/types/layoutBundle";
 import { newerValues } from "@mini/types/newerValues";
@@ -482,14 +482,27 @@ export function readLayoutFile(text: string): Decoded<Arrangement> {
   try { return decodeHere(JSON.parse(text), installed, appName); } catch { return { ok: false, reason: "not-a-layout", message: "This file is not a Mini layout." }; }
 }
 
-/** Propose a clone back to the team it came from (that workspace's or project's "Mini layouts" channel). */
-export async function propose(s: SavedLayout): Promise<{ ok: boolean; message: string }> {
+/** One line for each widget its owner built and typed something in: its name, and what. */
+export const typedLines = (b: Bundle): string[] => builtWidgets(b).filter((w) => w.typed).map((w) => `${w.title}: ${w.typed}`);
+
+/**
+ * Propose a clone back to the team it came from (that workspace's or project's "Mini layouts" channel). With widgets that hold
+ * something the person typed, they are asked first, each named with it. Null: they said no.
+ */
+export async function propose(s: SavedLayout): Promise<{ ok: boolean; message: string } | null> {
   const base = s.base;
   const t = base && targets.peek().find((x) => x.level === base.level && x.id === base.id);
   if (!base || !t) return { ok: false, message: "Open the workspace or project this copy came from to propose it." };
   const b = bundleFor(s);
   const f = fits(b, "message", "proposal");
   if (!f.ok) return { ok: false, message: f.message! };
+  const typed = typedLines(b);
+  if (typed.length) {
+    const go = await new Promise<boolean>((resolve) => {
+      confirmDlg.value = { title: `Propose “${b.name}” to ${t.name}?`, body: "Everyone there can see what was typed in these widgets.", list: typed, confirm: "Propose", run: () => resolve(true), cancel: () => resolve(false) };
+    });
+    if (!go) return null;
+  }
   try {
     const c = await proposalChannel(t);
     await send(t.account, t.org, c.id, b, "proposal");

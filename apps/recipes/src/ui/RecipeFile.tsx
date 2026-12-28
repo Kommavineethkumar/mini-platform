@@ -6,7 +6,7 @@ import { mini } from "@mini/sdk";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Recipe, type RecipeInput, type Routine, BUILTIN, MODE_INFO, appInfo, describeSchedule, deviceTzOffset, stepName } from "../core";
-import { type OpenedRecipe, type RecipeReview, type ReviewApp, type ReviewDoes, type ReviewUse, DOES_WORDS, FILE_ENDING, MAX_FILE_BYTES, fileDefaults, makeRecipeFile, readRecipeFile, recipeToAdd, reviewRecipe, routinesToAdd, shareableRoutinesOf, stepRows } from "../recipeFile";
+import { type OpenedRecipe, type RecipeReview, type ReviewApp, type ReviewDoes, type ReviewUse, DOES_WORDS, FILE_ENDING, MAX_FILE_BYTES, fileDefaults, makeRecipeFile, readRecipeFile, recipeToAdd, reviewRecipe, routinesToAdd, routineValues, shareableRoutinesOf, stepRows } from "../recipeFile";
 import { isLong } from "../readable";
 import { api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
@@ -58,12 +58,11 @@ export function useRecipeFileMore(recipe: Recipe, routines?: readonly Routine[])
   return { on, save: () => setSaving(true), dialog: on && saving ? <SaveFile recipe={recipe} routines={routines} onClose={() => setSaving(false)} /> : null };
 }
 
-/** The values that would go along with a recipe, and whether they do. Nothing when it has none. */
-export function FilledIn({ recipe, keep, onKeep, label, sub }: { recipe: Recipe; keep: boolean; onKeep: (v: boolean) => void; label: string; sub: string }) {
-  const values = fileDefaults(recipe);
+/** The values that would go along with a recipe, or those in `values`, and whether they do. Nothing when there are none. */
+export function FilledIn({ recipe, values = fileDefaults(recipe), title = "Values already filled in", keep, onKeep, label, sub }: { recipe: Recipe; values?: { label: string; value: string }[]; title?: string; keep: boolean; onKeep: (v: boolean) => void; label: string; sub: string }) {
   return values.length === 0 ? null : (
     <div class="rc-group">
-      <div class="lbl rf-lbl">Values already filled in</div>
+      <div class="lbl rf-lbl">{title}</div>
       <Rows rows={values} />
       <Checkbox checked={keep} onChange={onKeep} label={label} sub={sub} />
     </div>
@@ -81,8 +80,11 @@ function SaveFile({ recipe, routines, onClose }: { recipe: Recipe; routines?: re
   const recipeRoutines = shareableRoutinesOf(recipe, routines);
   const [keep, setKeep] = useState(true);
   const [keepRoutines, setKeepRoutines] = useState(true);
+  const typed = keepRoutines ? routineValues(recipe, recipeRoutines) : [];
+  const [keepTyped, setKeepTyped] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const file = makeRecipeFile(recipe, { defaults: keep, routines: keepRoutines ? recipeRoutines : [] });
+  const file = makeRecipeFile(recipe, { defaults: keep, routines: keepRoutines ? recipeRoutines : [], routineValues: keepTyped });
+  const stays = typed.length > 0 || fileDefaults(recipe).length > 0 ? "Past runs stay in Mini, and so does what you typed unless you tick it below." : "Past runs and what you typed stay in Mini.";
   const shared = JSON.parse(file.text).recipe as Recipe;
   const save = () => {
     if (!download(file.name, file.text)) { setError("This recipe could not be saved as a file here."); return; }
@@ -91,7 +93,7 @@ function SaveFile({ recipe, routines, onClose }: { recipe: Recipe; routines?: re
   };
   return (
     <Dialog title={`Save “${recipe.title}” as a file`} label="Save as a file" width={460} onClose={onClose}
-      sub={recipeRoutines.length > 0 ? "Past runs and what you typed stay in Mini. Included routines arrive paused." : "Past runs and what you typed stay in Mini."}
+      sub={recipeRoutines.length > 0 ? `${stays} Included routines arrive paused.` : stays}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="download" onClick={save}>Save file</Button></>}>
       <div class="rf">
         <FilledIn recipe={recipe} keep={keep} onKeep={setKeep} label="Put these values in the file" sub="Anyone who has the file can read them." />
@@ -102,6 +104,7 @@ function SaveFile({ recipe, routines, onClose }: { recipe: Recipe; routines?: re
             <Checkbox checked={keepRoutines} onChange={setKeepRoutines} label="Include schedules and routines" sub="They arrive paused until the person turns them on." />
           </div>
         )}
+        <FilledIn recipe={recipe} values={typed} title="Values typed into its routines" keep={keepTyped} onKeep={setKeepTyped} label="Put the values of its routines in the file" sub="Anyone who has the file can read them." />
         <LeftOut left={file.left} />
         <details class="rc-more">
           <summary>See what else goes in</summary>

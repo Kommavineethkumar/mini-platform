@@ -150,7 +150,7 @@ const hours: ReadySpec = {
       };
     }`) },
     work: { kind: "list", label: "Work", about: "everything you did, the newest first; tick what is invoiced", table: "work", search: js('(r) => [r.what, nameOf("clients", r.client)]'),
-      filters: { Client: js('(r) => nameOf("clients", r.client)'), Invoice: js('(r) => (r.invoiced ? "Invoiced" : "To invoice")') }, sort: js('newestFirst("date")'), group: js('(r) => asDate(r.date).toLocaleDateString(undefined, { month: "long", year: "numeric" })'), empty: ["No work yet", "Add what you did, for whom and how long it took."] },
+      filters: { Client: js('(r) => nameOf("clients", r.client)'), Invoice: js('(r) => (r.invoiced ? "Invoiced" : "To invoice")') }, sort: js('newestFirst("date")'), group: js('(r) => written(asDate(r.date), { month: "long", year: "numeric" })'), empty: ["No work yet", "Add what you did, for whom and how long it took."] },
     clients: { kind: "list", label: "Clients", about: "each client with their rate", table: "clients", search: js("(r) => [r.name, r.contact]"), sort: js('byName("name")'), empty: ["No clients yet", "Add a client with what an hour costs."] },
   },
   show: {

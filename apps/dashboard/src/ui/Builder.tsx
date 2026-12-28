@@ -88,7 +88,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
     const version = ++readVersion.current;
     setRun("running"); setRunErr(null);
     try {
-      const out = await store.host.invokeRead(sel.id, built.value);
+      const out = await store.readNamed(sel.id, built.value, true);
       if (readVersion.current !== version) return;
       setSample(out); setRun("ok");
       if (!edit) setMap(current => Object.keys(current).length ? current : suggestMap(template, out));

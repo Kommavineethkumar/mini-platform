@@ -2360,7 +2360,11 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 let agent_id = if app.id == crate::mcp_client::APP_ID { state.mcp.agent_id_for(state, &def.id, &actor, Some(&ctx)) } else { None };
                 // The names behind the ids in the input, for the card's words. Not on a card that goes to the organization's admins:
                 // it says what the call says and nothing the agent read beside it.
-                let known = routed.is_none().then(|| crate::item_names::known(state, &actor, &ctx, &def.id, &req.input));
+                let known = routed.is_none().then(|| {
+                    let mut known = crate::item_names::known(state, &actor, &ctx, &def.id, &req.input);
+                    known.title = crate::item_names::title_field(&app.manifest.actions, &def.id);
+                    known
+                });
                 crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(app), def: Some(def), asker: Some(&asker), stain: stain.as_ref(), private: shown_private, own: Some(&own), agent_id, known: known.as_ref() });
                 if leash_level == Some(2) {
                     crate::leash::narrow_to_task(&mut nr);
@@ -2476,7 +2480,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // by the host (stain_origins.rs).
             crate::stain_origins::note_action_output(state, &actor, req.task.as_deref(), &output);
             // The names beside the ids it gave the agent, so a later card says which note or bill is meant (item_names.rs).
-            crate::item_names::note(state, &actor, &ctx, &def.id, &output);
+            crate::item_names::note(state, &actor, &ctx, &def.id, def.output.get("x-record"), &req.input, &output);
             if def.side_effect != SideEffect::None {
                 crate::together::answered(state, &actor, req.task.as_deref(), &def.id, &req.input, &output);
                 state.widgets.touched(&app.id);

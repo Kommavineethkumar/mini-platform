@@ -24,7 +24,7 @@ import { ALOUD_KEY, ALOUD_LABEL } from "../aloud/key";
 import { CALM_KEY, CALM_LABEL } from "../calm/key";
 import { PRESENT_KEY, PRESENT_LABEL } from "../present/key";
 import { SUPPORT_KEY, SUPPORT_LABEL } from "../support/key";
-import { KeysDialog } from "./KeysDialog";
+import { KeysDialog } from "../later";
 import { KindPicker } from "./KindMenu";
 import { copyFormatted } from "./copyFormatted";
 import type { NoteFiles } from "./NoteFiles";

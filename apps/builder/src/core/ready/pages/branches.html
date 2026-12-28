@@ -253,7 +253,7 @@ function open({ kind: k = "Came in", branch = here(), to, item } = {}) {
   entryError("");
   pick(k);
   $("entry").showModal();
-  (item ? $("lines").querySelector("input") : $("kinds").firstChild).focus();
+  (item ? $("lines").querySelector("input") : $("kinds").querySelector('[aria-pressed="true"]')).focus();
 }
 function entryError(words) { $("entry-error").textContent = words; $("entry-error").hidden = !words; }
 $("from").addEventListener("change", tellLines);

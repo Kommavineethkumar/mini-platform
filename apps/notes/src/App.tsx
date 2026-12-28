@@ -71,7 +71,8 @@ import { TaskTitleCopy, type TaskTitleSource } from "./ui/TaskTitleCopy";
 import { SinceRead } from "./since/SinceRead";
 import { useSinceRead } from "./since/useSinceRead";
 import { useReads } from "./reads/useReads";
-import { SharedNoteChanges, type NoteReadingPair } from "./ui/SharedNoteChanges";
+import { SharedNoteChanges, PublishPage, ShelfDetail } from "./later";
+import type { NoteReadingPair } from "./ui/SharedNoteChanges";
 import { useKeepFocus } from "./keepFocus";
 import { NoteListFoot, NoteListHead, NoteListItems, NoteListNotices, TrashListHead, type NoteListProps } from "./ui/NoteList";
 import { useCables } from "./labs/useCables";
@@ -90,7 +91,7 @@ import type { DeleteReview, LinkReview, Mode, NoteJump, NotesRefs, PurgeChoice, 
 import type { KeptItem } from "@mini/sdk/kept";
 import { SHOW_NOTE, shownId } from "@mini/sdk/showItem";
 import { focusMore } from "./ui/EditorMenus";
-import { PublishPage, type PublishTarget } from "./ui/PublishPage";
+import type { PublishTarget } from "./ui/PublishPage";
 import { useShelf } from "./shelf/useShelf";
 import { usePutAnswer, type PutAnswer } from "./askset/usePutAnswer";
 import { askBoard, boardAsked } from "./board/ask";
@@ -112,7 +113,6 @@ import { useLists } from "./lists/useLists";
 import { useListAgain } from "./todos/TickedMenu";
 import { ShelfPicker, ShelfRail } from "./shelf/ShelfRail";
 import { ShelfItems, ShelfListHead } from "./shelf/ShelfList";
-import { ShelfDetail } from "./shelf/ShelfDetail";
 import { captureParams, noteOf } from "./gather/edit";
 type NoteReading = {
   room: NotesRoom; id: string; scope: string; actor: string; epoch: number; navigation: number; seq: number; text: string;
@@ -1514,7 +1514,7 @@ export function App() {
   const [jump, setJump] = useState<NoteJump | null>(null);
   const onJumped = useCallback(() => setJump(null), []);
   const collabRefs: CollabRefs = { roomRef, teamRoom, scopeRef, copyRef, connectGen, lastBy };
-  useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, sync, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
+  useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, conflict: () => conflictRef.current, showConflict, sync, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
 
   const { openCopy, backToTeam, toggleSort: toggleRoomSort, askFork, setAskFork } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
   const ownNotes = useOwnNotes(refs, collabRefs, { own, setOwn, connecting, flush, load, connect, resetView, use, backToTeam, announce });

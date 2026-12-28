@@ -36,14 +36,14 @@ const daysTo = (date) => Math.round((asDate(date) - asDate(today())) / 86400000)
 function dateWords(date) {
   if (!date) return "";
   const year = Math.abs(daysTo(date)) < 180 ? undefined : "numeric";
-  return asDate(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year });
+  return written(asDate(date), { day: "numeric", month: "short", year });
 }
 /** "Today", "Tomorrow", "Friday", or the date when it is further away. */
 function nearWords(date) {
   if (!date) return "";
   const n = daysTo(date);
   if (n >= -1 && n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
-  return n > 1 && n < 7 ? asDate(date).toLocaleDateString(undefined, { weekday: "long" }) : dateWords(date);
+  return n > 1 && n < 7 ? written(asDate(date), { weekday: "long" }) : dateWords(date);
 }
 //#often
 /** "every week", for work that comes back. */
@@ -70,27 +70,28 @@ const total = (records, of) => records.reduce((n, r) => n + (of(r) || 0), 0);
 //#time
 // A date with a time is kept as "2026-03-31T09:00".
 const day = (at) => (at || "").slice(0, 10);
-const clock = (at) => (at ? new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "");
+const clock = (at) => (at ? written(new Date(at), { hour: "numeric", minute: "2-digit" }) : "");
 /** "Monday, 28 December": the heading of one day in a list. */
-const dayGroup = (at) => (daysTo(day(at)) === 0 ? "Today" : daysTo(day(at)) === 1 ? "Tomorrow" : asDate(day(at)).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
+const dayGroup = (at) => (daysTo(day(at)) === 0 ? "Today" : daysTo(day(at)) === 1 ? "Tomorrow" : written(asDate(day(at)), { weekday: "long", day: "numeric", month: "long" }));
 //#end
 //#money
-// The money of this computer's place, until the person picks another. It is kept with the records (CASH), so teammates read the same amounts.
-const CURRENCIES = { US: "USD", CA: "CAD", AU: "AUD", NZ: "NZD", GB: "GBP", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", BR: "BRL", MX: "MXN", ZA: "ZAR", NG: "NGN", KE: "KES", CH: "CHF", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", TR: "TRY", ID: "IDR", PH: "PHP", SG: "SGD", AE: "AED", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR", PT: "EUR", AT: "EUR", BE: "EUR", FI: "EUR", GR: "EUR" };
+// The money of where the person is, until the person picks another. It is kept with the records (CASH), so teammates read the same amounts.
+const PLACE = placeMoney();
 let coin = "";
-const cash = () => CASH.flatMap(rows).filter((r) => !r.demo && Object.values(CURRENCIES).includes(r.currency)).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
-const currency = () => (coin ||= cash()[0]?.currency || load("currency", CURRENCIES[(navigator.language || "").split("-").pop()] || "USD"));
-const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { maximumFractionDigits: 0 }) }).format(n);
+const cash = () => CASH.flatMap(rows).filter((r) => !r.demo && PLACE.all.includes(r.currency)).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+const currency = () => (coin ||= cash()[0]?.currency || load("currency", PLACE.here));
+const money = (n) => written(n, { style: "currency", currency: currency(), ...(n % 1 ? {} : { maximumFractionDigits: 0 }) });
 //#end
 const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
 
 // ---- Records ----
-const rows = (table) => TABLES[table].all();
+/** A big table is read once as the page is drawn, not for every row. */
+const { once, whileRead } = readsOnce();
+const rows = (table) => [...once(table, () => TABLES[table].all())];
 /** The records of a table that belong to one record: linked("tasks", "project", id). */
-const linked = (table, field, id) => rows(table).filter((r) => r[field] === id);
+const linked = (table, field, id) => [...(once(`${table} ${field}`, () => partsBy(rows(table), (r) => r[field])).get(id) || [])];
 function nameOf(table, id) {
-  const r = id && TABLES[table].get(id);
-  return r ? r[WORDS[table].title] : "";
+  return id ? once(`the ${table} ${id}`, () => TABLES[table].get(id)?.[WORDS[table].title] ?? "") : "";
 }
 function titleOf(table, r, from) {
   const show = SHOW[table];
@@ -125,16 +126,7 @@ function ticked(table, done, what) {
 }
 
 // ---- Colours and pictures ----
-/** Gives an element the colour of a word (HUES), or, without `known`, of a name. */
-function tint(el, words, known) {
-  const has = Object.hasOwn(HUES, words);
-  if (known && !has) return el;
-  const hue = has ? HUES[words] : ([...String(words)].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 997, 7) % 12) * 30;
-  el.classList.add("tint");
-  el.style.setProperty("--hue", hue ?? 0);
-  if (hue === null) el.style.setProperty("--chroma", 0);
-  return el;
-}
+const tint = tintsBy(HUES);
 /** For the eye only: the words beside it say the same. */
 const unread = (el) => { el.setAttribute("aria-hidden", "true"); return el; };
 //#face
@@ -166,7 +158,7 @@ const sign = (words, plain) => /*#marks*/MARKS[words] && !plain ? mark(words) : 
 /** A date as a leaf of a calendar. */
 function leaf(date, late) {
   if (!date) return unread(make("span", "leaf nobody"));
-  const el = make("span", `leaf${late ? " hot" : date === today() ? " now" : ""}`, make("span", "", asDate(date).toLocaleDateString(undefined, { month: "short" })), make("strong", "digits", String(asDate(date).getDate())));
+  const el = make("span", `leaf${late ? " hot" : date === today() ? " now" : ""}`, make("span", "", written(asDate(date), { month: "short" })), make("strong", "digits", String(asDate(date).getDate())));
   el.title = dateWords(date);
   return el;
 }
@@ -214,17 +206,6 @@ function dueTag(date, done) {
   el.title = dateWords(date);
   return el;
 }
-//#bar
-/** A share from 0 to 1, as a line. */
-function bar(share) {
-  const part = Math.round(Math.max(0, Math.min(1, share)) * 100);
-  const el = make("span", "bar-track", make("i", ""));
-  el.setAttribute("role", "img");
-  el.setAttribute("aria-label", `${part}% done`);
-  el.firstChild.style.width = `${part}%`;
-  return el;
-}
-//#end
 //#steps
 /** A number changed one at a time, right where it stands. */
 function steps(table, r) {
@@ -264,7 +245,7 @@ function row(table, r, from) {
   const lead = show.lead?.(r, from);
   if (lead && !show.tick) li.append(lead);
   if (!from && page?.id === r.id) li.setAttribute("aria-current", "true");
-  const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", line(show.sub && show.sub(r, from), keeps(table).worked?.(r)))/*#bar*/, show.bar && bar(show.bar(r))/*#end*/);
+  const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", line(show.sub && show.sub(r, from), keeps(table).worked?.(r)))/*#bar*/, show.bar && shareBar(show.bar(r))/*#end*/);
   open.type = "button";
   open.dataset.key = `open ${r.id}`;
   open.addEventListener("click", () => openRecord(table, r.id));
@@ -275,13 +256,9 @@ function row(table, r, from) {
 }
 /** Rows, under headings by `group`. `all`: what the headings count, when only a part is drawn. */
 function list(table, records, { group, from, cards, all = records } = {}) {
-  const parts = new Map();
-  for (const r of records) {
-    const name = group ? group(r) : "";
-    parts.set(name, [...(parts.get(name) || []), r]);
-  }
-  return [...parts].map(([name, some]) => make("section", "part",
-    name ? make("h2", name === "Late" ? "part-name hot" : "part-name"/*#sign*/, sign(name, SHOW[table].lead)/*#end*/, name, make("span", "sub", String(all.filter((r) => group(r) === name).length))) : null,
+  const by = group || (() => ""), every = partsBy(all, by);
+  return [...partsBy(records, by)].map(([name, some]) => make("section", "part",
+    name ? make("h2", name === "Late" ? "part-name hot" : "part-name"/*#sign*/, sign(name, SHOW[table].lead)/*#end*/, name, make("span", "sub", every.get(name).length)) : null,
     make("ul", cards ? "list cards" : "list", ...some.map((r) => row(table, r, from)))));
 }
 
@@ -301,7 +278,13 @@ const DRAW = { list: drawList/*#board*/, board: drawBoard/*#end*//*#month*/, mon
 const filterOf = (by) => (typeof by === "string" ? (r) => r[by] : by);
 /** What is typed and picked above a list, by view, and how many rows it shows. */
 const asked = {};
-const PART = 100;
+/** A long list, a part at a time. */
+function firstOf(key, table, records, how) {
+  const now = (asked[key] ||= {}), left = records.length - (now.most ||= 100);
+  const more = left > 0 ? [button(`Show ${Math.min(left, 100)} more of ${left}`, "", () => { now.most += 100; redraw(); })] : [];
+  if (more[0]) more[0].dataset.key = `more ${table}`;
+  return [...list(table, records.slice(0, now.most), { ...how, all: records }), ...more];
+}
 function drawList(name, v) {
   const now = (asked[name] ||= { text: "", picks: {} });
   let all = rows(v.table).filter((r) => !v.keep || v.keep(r));
@@ -337,14 +320,12 @@ function drawList(name, v) {
   const typed = now.text.toLowerCase().split(/\s+/).filter(Boolean);
   const holds = (r) => { const text = [...v.search(r), ...keeps(v.table).added(r)].join(" ").toLowerCase(); return typed.every((w) => text.includes(w)); };
   const found = all
-    .filter((r) => holds(r) && Object.entries(now.picks).every(([words, x]) => !x || filterOf(v.filters[words])(r) === x))
+    .filter((r) => (!typed.length || holds(r)) && Object.entries(now.picks).every(([words, x]) => !x || filterOf(v.filters[words])(r) === x))
     .sort(v.sort);
   now.views.shown(found);
   const box = $(`${name}-list`);
   box.hidden = found.length === 0;
-  // A long list is drawn a part at a time.
-  const left = found.length - (now.most ||= PART);
-  box.replaceChildren(...list(v.table, found.slice(0, now.most), { group: v.group, cards: v.cards, all: found }), ...(left > 0 ? [button(`Show ${Math.min(left, PART)} more of ${left}`, "", () => { now.most += PART; draw(); })] : []));
+  box.replaceChildren(...firstOf(name, v.table, found, { group: v.group, cards: v.cards }));
   $(`${name}-empty`).hidden = all.length > 0;
   $(`${name}-none`).hidden = all.length === 0 || found.length > 0;
 //#sweep
@@ -360,8 +341,8 @@ function startList(name, v) {
     select.dataset.filter = field;
     bar.append(select);
   }
-  for (const select of bar.querySelectorAll("select")) select.addEventListener("change", () => { now.picks[select.dataset.filter] = select.value; draw(); });
-  now.views = savedViews({ table: v.table, at: name, list: now, bar, draw }); // Mini's
+  for (const select of bar.querySelectorAll("select")) select.addEventListener("change", () => { now.picks[select.dataset.filter] = select.value; redraw(); });
+  now.views = savedViews({ table: v.table, at: name, list: now, bar, draw: () => redraw() }); // Mini's
   $(`${name}-clear`).addEventListener("click", () => { now.views.leave(); draw(); bar.querySelector("input").focus(); });
 //#whose
   if (v.whose) $(`${name}-whose`).addEventListener("change", (e) => { save("me", e.target.value); draw(); });
@@ -422,7 +403,7 @@ function drawSummary(name, v) {
       if (has) chart(box, c);
       return make("section", "panel", make("h2", "", c.label), has ? box : make("p", "sub", c.empty));
     }),
-    ...(lists || []).map((l) => make("section", "panel", make("h2", "", l.label), ...(l.records.length ? list(l.table, l.records) : [make("p", "sub", l.empty)]))),
+    ...(lists || []).map((l) => make("section", "panel", make("h2", "", l.label), ...(l.records.length ? firstOf(name + l.label, l.table, l.records) : [make("p", "sub", l.empty)]))),
   );
 }
 //#end
@@ -456,19 +437,17 @@ function madeSummary({ table, by, date, sum, money: isMoney }, all, at, over) {
   const words = WORDS[table], show = SHOW[table];
   const add = (some) => some.reduce((n, r) => n + (sum ? r[sum] || 0 : 1), 0);
   const say = (n) => (isMoney ? money(n) : n.toLocaleString(undefined, { maximumFractionDigits: 2 }));
-  const parts = new Map(by ? (keeps(table).words(by) || []).map((w) => [w, []]) : []);
-  const ordered = parts.size > 0;
-  for (const r of all) {
-    const part = by ? keeps(table).shown(by, r, true) || "Not set" : at(r).slice(0, 7);
-    if (part) parts.set(part, [...(parts.get(part) || []), r]);
-  }
-  let bars = [...parts].map(([label, some]) => ({ label, value: add(some) }));
+  const order = (by && keeps(table).words(by)) || [], ordered = order.length > 0;
+  const found = partsBy(all, (r) => (by ? keeps(table).shown(by, r, true) || "Not set" : at(r).slice(0, 7)));
+  found.delete("");
+  const groups = new Map([...order.map((w) => [w, found.get(w) || []]), ...found]);
+  let bars = [...groups].map(([label, some]) => ({ label, value: add(some) }));
   if (by && !ordered) bars = bars.sort((a, b) => b.value - a.value).slice(0, 12);
   if (date && bars.length) {
     // The last twelve months there is something in, and the empty ones between them.
-    const months = [...parts.keys()].sort(), last = asDate(`${months[months.length - 1]}-01`);
+    const months = [...groups.keys()].sort(), last = asDate(`${months[months.length - 1]}-01`);
     bars = Array.from({ length: 12 }, (_, i) => dayOf(new Date(last.getFullYear(), last.getMonth() - 11 + i, 1)).slice(0, 7)).filter((m) => m >= months[0])
-      .map((m) => ({ label: asDate(`${m}-01`).toLocaleDateString(undefined, { month: "short", year: "numeric" }), value: add(parts.get(m) || []) }));
+      .map((m) => ({ label: written(asDate(`${m}-01`), { month: "short", year: "numeric" }), value: add(groups.get(m) || []) }));
   }
   const known = sum ? all.filter((r) => typeof r[sum] === "number") : [];
   const name = sum ? keeps(table).label(sum) : capital(words.many);
@@ -550,14 +529,14 @@ function drawRecord() {
       ticked(l.table, left.map((r) => [TABLES[l.table].get(r.id), change(l.table, r.id, l.every.makes(r))]), count(left.length, words.one, words.many));
     }));
 //#end
-    return make("section", "panel", head, ...(all.length ? list(l.table, all, { from: table }) : [make("p", "sub", l.empty)]));
+    return make("section", "panel", head, ...(all.length ? firstOf(id + l.table, l.table, all, { from: table }) : [make("p", "sub", l.empty)]));
   }));
 //#notes
   const notes = about.lists?.find((l) => l.notes);
   $("notes").hidden = !notes;
   if (notes) {
     const all = linked(notes.table, notes.by, id).sort(notes.sort);
-    $("notes-list").replaceChildren(...list(notes.table, all, { from: table }));
+    $("notes-list").replaceChildren(...firstOf(`${id}notes`, notes.table, all, { from: table }));
     $("notes-none").hidden = all.length > 0;
   }
 //#end
@@ -656,6 +635,12 @@ function tellMini() {
 // ---- Drawing ----
 /** Everything on screen, from the records, after every change. */
 function draw() {
+  redraw();
+  whileRead(tellMini);
+}
+/** The page alone, when no record changed. */
+const redraw = () => whileRead(drawPage);
+function drawPage() {
   const held = document.activeElement?.dataset?.key;
   if (page && !TABLES[page.table].get(page.id)) {
     wasAt = rows(page.table).length ? null : { page, at: Date.now() };
@@ -694,7 +679,6 @@ function draw() {
   mini.viewing?.(page?.table, page?.id);
   if (page) drawRecord();
   if (!page || both) DRAW[v.kind](view, v);
-  tellMini();
   // The control in use keeps the keyboard.
   if (held && document.activeElement?.dataset?.key !== held) document.querySelector(`[data-key="${held}"]`)?.focus({ preventScroll: true });
 }
@@ -712,7 +696,7 @@ addEventListener("resize", () => { if (page && beside() !== document.querySelect
 $("back").addEventListener("click", () => { const { id } = page; page = null; draw(); document.querySelector(`[data-key="open ${id}"]`)?.focus(); });
 $("record-edit").addEventListener("click", () => edit(page.table, page.id));
 //#money
-const pickCurrency = make("select", "field", ...[...new Set(Object.values(CURRENCIES))].sort().map((c) => new Option(c, c)));
+const pickCurrency = make("select", "field", ...[...new Set(PLACE.all)].sort().map((c) => new Option(c, c)));
 pickCurrency.setAttribute("aria-label", "Currency");
 pickCurrency.addEventListener("change", () => {
   const to = pickCurrency.value;

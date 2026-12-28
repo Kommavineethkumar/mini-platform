@@ -1,7 +1,7 @@
 // "Share a recipe as a file": what goes into a file and what never does, a file that can't be trusted, and what a review says.
 import { describe, expect, it } from "vitest";
 import { type Recipe, type Routine, BUILTIN, BOT_TRIGGER, validateRecipe } from "../src/core";
-import { FILE_VERSION, MAX_FILE_BYTES, fileDefaults, makeRecipeFile, newRecipeId, readRecipeFile, recipeFileName, recipeToAdd, reviewRecipe, routinesToAdd, stepRows } from "../src/recipeFile";
+import { FILE_VERSION, MAX_FILE_BYTES, fileDefaults, makeRecipeFile, newRecipeId, readRecipeFile, recipeFileName, recipeToAdd, reviewRecipe, routinesToAdd, routineValues, stepRows } from "../src/recipeFile";
 
 const RECIPE: Recipe = {
   id: "digest", title: "Digest", description: "Sums up", icon: "note", category: "notes",
@@ -62,7 +62,7 @@ describe("saving", () => {
         inputs: {}, schedule: { kind: "daily", at: "09:00" }, notify: "when-needed", allow: [], tzOffsetMinutes: 0, enabled: true, createdAt: 1, updatedAt: 2,
       },
     ];
-    const f = makeRecipeFile(RECIPE, { defaults: true, routines });
+    const f = makeRecipeFile(RECIPE, { defaults: true, routines, routineValues: true });
     const parsed = JSON.parse(f.text);
     expect(parsed.version).toBe(FILE_VERSION);
     expect(parsed.routines).toEqual([{
@@ -96,6 +96,17 @@ describe("saving", () => {
       notify: "island",
       respectFocus: true,
     });
+  });
+
+  it("lists what was typed into a routine, and holds it only when asked to", () => {
+    const routine: Routine = {
+      id: "rt_1", kind: "recipe", recipeId: "digest", createdBy: "you", label: "Morning digest", inputs: { q: "Weekly notes", key: "secret-api-key" },
+      schedule: { kind: "daily", at: "08:30" }, notify: "island", allow: [], tzOffsetMinutes: 330, enabled: true, createdAt: 1, updatedAt: 2,
+    };
+    expect(routineValues(RECIPE, [routine, { ...routine, recipeId: "another" }])).toEqual([{ label: "About, in “Morning digest”", value: "Weekly notes" }]);
+    const f = makeRecipeFile(RECIPE, { defaults: true, routines: [routine] });
+    expect(JSON.parse(f.text).routines).toEqual([{ label: "Morning digest", schedule: { kind: "daily", at: "08:30" }, notify: "island" }]);
+    expect(f.text).not.toContain("Weekly notes");
   });
 
   it("holds the filled in values until told not to, and lists them first", () => {

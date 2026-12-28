@@ -138,7 +138,7 @@ textarea.field { min-height: 74px; padding-block: 9px; resize: vertical; }
 const $ = (id) => document.getElementById(id);
 const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "INR", "JPY", "CNY", "KRW", "SGD", "HKD", "THB", "PHP", "IDR", "AED", "ILS", "TRY", "BRL", "MXN", "NGN", "KES", "ZAR"];
 const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR" };
-const here = REGIONS[(/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
+const here = REGIONS[window.miniHome?.country || (/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // ---- Dates, kept as 2026-03-31 so they sort as text ------------------------------------------

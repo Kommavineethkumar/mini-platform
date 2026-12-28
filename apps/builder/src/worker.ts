@@ -101,7 +101,7 @@ const kvOf = (ctx: WorkerCtx): KvLike => ({
 });
 
 /** The same, and several values at once: all of them are kept, or none. */
-const kvAll = (ctx: WorkerCtx): KvAll => ({ ...kvOf(ctx), setAll: async (entries) => { await ctx.cap("storage.kv", "setMany", { entries }); } });
+const kvAll = (ctx: WorkerCtx): KvAll => ({ ...kvOf(ctx), delete: (key) => ctx.cap("storage.kv", "delete", { key }), setAll: async (entries) => { await ctx.cap("storage.kv", "setMany", { entries }); } });
 
 /** The person's AI model as the reader of a vibe check, or null when there is none to ask. It gets no tools and nothing of theirs. */
 async function modelOf(ctx: WorkerCtx): Promise<Ask | null> {
@@ -132,7 +132,7 @@ const placeHere = (ctx: WorkerCtx): PlaceHost => {
       const [, path, query] = /^\/api\/v1\/portal\/[^/]+\/([^?]+)\??(.*)$/.exec(address) ?? [];
       if (method !== "GET" || !path) throw new Error("Only the settings of this place are read here.");
       const r = await ctx.cap<{ status: number; body: unknown }>("portal.api", "request", { account, method, path, ...(query ? { query } : {}) });
-      if (!(r?.status >= 200 && r.status < 300)) throw new Error("The Portal did not answer.");
+      if (!(r?.status >= 200 && r.status < 300)) throw Object.assign(new Error("The Portal did not answer."), { status: r?.status });
       return r.body;
     },
     kv: { get: (key) => get(ctx, key), set: async () => { throw new Error("Nothing is set here."); } },
@@ -204,7 +204,7 @@ export default defineWorker<BuilderActions & OffersData>({
   },
   async "builder.app.take.v1"(input, ctx) {
     personOnly(ctx.actor);
-    return takeApp(kvAll(ctx), input);
+    return takeApp(kvAll(ctx), input, Date.now(), ctx.context);
   },
   async "builder.app.copies.v1"(input, ctx) {
     personOnly(ctx.actor);

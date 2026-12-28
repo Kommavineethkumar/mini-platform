@@ -43,6 +43,8 @@ export interface EverydayConfig {
   /** Longest wait for something to show, gone or be saved. Search boxes often wait a moment before they filter. */
   showMs: number;
   maxValue: number;
+  /** What the page's own language calls the usual buttons, beside the English word for each (words.ts `actionWords`). Absent: English. */
+  words?: ReadonlyArray<readonly [string, readonly string[]]>;
 }
 
 /** Names no app has in its sample content, short enough for a short field. The second is what the first is changed to. */
@@ -173,7 +175,12 @@ function everydayInFrame(
   };
   const tidy = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
   const name = (el: Element) => tidy(el.getAttribute("aria-label") || el.textContent || (el as Control).value || el.getAttribute("title")).slice(0, 60);
-  const named = (el: Element, re: RegExp) => [el.textContent, el.getAttribute("aria-label"), el.getAttribute("title"), el.tagName === "INPUT" ? (el as Control).value : ""].some((v) => tidy(v) !== "" && re.test(tidy(v)));
+  // A button in the app's language is read as the English word for what it does: "Speichern" as "save Speichern".
+  const read = (words: string) => {
+    const low = words.toLowerCase(), says = cfg.words?.find(([, list]) => list.some((w) => low.includes(w)));
+    return says ? `${says[0]} ${words}` : words;
+  };
+  const named = (el: Element, re: RegExp) => [el.textContent, el.getAttribute("aria-label"), el.getAttribute("title"), el.tagName === "INPUT" ? (el as Control).value : ""].some((v) => tidy(v) !== "" && (re.test(tidy(v)) || re.test(read(tidy(v)))));
   /** What is in front: the open dialog, else the page. */
   const front = (): Element => {
     const open = Array.from(doc.querySelectorAll("dialog[open], [role=dialog], [aria-modal=true]")).filter(shown);
@@ -683,7 +690,7 @@ function everydayInFrame(
     }
     const gone = await until(() => !there());
     // Undo is offered for a few seconds only, so it is looked for at once.
-    const undoer = () => buttons(doc.body).find((el) => /^\W*undo\b/i.test(name(el)));
+    const undoer = () => buttons(doc.body).find((el) => /^\W*undo\b/i.test(read(name(el))));
     if (gone && !asked) await until(() => undoer() !== undefined);
     const undo = undoer();
     // Something else went: in an app that is one form, the name was in a part of it that stays.

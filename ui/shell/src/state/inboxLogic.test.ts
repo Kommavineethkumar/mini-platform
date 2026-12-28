@@ -88,6 +88,20 @@ describe("inbox rows", () => {
     // Finished since, so nothing is asked any more.
     expect(one(asked("q", 5, "@{u} is Friday fine?"), asked("f", 9, "Finished. @{u}")).in).toBe("new");
   });
+  it("shows what somebody else wrote about work that was given, a question first, until it is read", () => {
+    const asked = (id: string, at: number, sender: string, body: string, more: object = {}) => ({ ...task(id, at), sender, taskId: "t_q", title: "Book the hall", body, ...more }) as OrgNotification;
+    const mine = { app: () => undefined, item: () => undefined, me: () => "u" }, given = asked("g", 1, "Asha", "", { kind: "task_assigned", assignee: "user:u", commentId: undefined });
+    const row = (...n: OrgNotification[]) => group(tree, items(...n), 60_000, mine)[0].items[0];
+    const v = row(given, asked("q", 5, "Mina", "@{u} the 14th is free, shall I book it?"), asked("l", 9, "Ben", "@{u} nice"));
+    expect(v).toMatchObject({ who: "Asha", what: "assigned you", also: { who: "Mina", words: "The 14th is free, shall I book it?" } });
+    expect(v.label).toContain("Mina: The 14th is free, shall I book it? ");
+    expect(row(given, asked("l", 9, "Ben", "@{u} nice")).also).toEqual({ who: "Ben", words: "Nice" });
+    // What was read, what the Board says itself, and more lines under a question say nothing extra.
+    expect(row(given).also).toBeUndefined();
+    expect(row(given, asked("q", 5, "Mina", "@{u} shall I?", { readAt: 6 })).also).toBeUndefined();
+    expect(row(given, { ...msg, id: "m", messageId: "m", createdAt: 5, title: "the task “Book the hall”", body: "@{user:u}: Moved from To do to Doing.\nmini://open?app=dev.mini.teamboard&item=task%3At_q&ws=ws_1&prj=prj_1" } as OrgNotification)).toMatchObject({ count: 2, also: undefined });
+    expect(row(asked("q", 5, "Mina", "@{u} shall I?"), asked("l", 9, "Ben", "@{u} nice")).also).toBeUndefined();
+  });
   it("words a reminder and a message that was not sent as the reader's own, each a row that waits for them", () => {
     const own = (id: string, why: "saved" | "unsent", more = {}) => ({ ...msg, id, why, sender: "Ben", title: "launch", body: "Handed over to @{u}.", ...more }) as OrgNotification;
     const rows = group(tree, items({ ...msg, title: "launch", createdAt: 9 }, own("s", "saved"), own("l", "unsent"), own("d", "unsent", { title: null })), 60_000);

@@ -226,7 +226,9 @@ export const connectToTeam = (): void => { inboxOpen.value = false; openView({ a
 export const openInbox = (): void => { inboxOpen.value = true; };
 
 let wired = false;
-let readTimer: ReturnType<typeof setTimeout> | undefined;
+let readTimer: ReturnType<typeof setTimeout> | undefined, readBy = 0;
+/** What comes together is one read, and a team that never pauses doesn't put that read off for longer than `READ_BY_MS`. */
+const REST_MS = 400, READ_BY_MS = 2000;
 /** Hook the inbox up to the host's events and to the active team. Safe to call twice. */
 export function wireInbox(): void {
   if (wired) return;
@@ -234,11 +236,17 @@ export function wireInbox(): void {
   wireMutes();
   wireSnoozes();
   wireBell();
-  const soon = (): void => { clearTimeout(readTimer); readTimer = setTimeout(() => { void refreshInbox(); }, 400); };
+  const soon = (): void => {
+    const at = Date.now();
+    if (readTimer === undefined || readBy - at > READ_BY_MS) readBy = at + READ_BY_MS; // the second: the clock was set back
+    clearTimeout(readTimer);
+    readTimer = setTimeout(() => { readTimer = undefined; void refreshInbox(); }, Math.max(0, Math.min(REST_MS, readBy - at)));
+  };
   eventTaps.add((ev: MiniEvent) => {
     if (ev.type === "portal.event") {
       const team = inboxTeam.peek();
-      if (team && ev.account === team.account && typeof ev.orgId === "string" && bareId(ev.orgId) === bareId(team.org)) soon();
+      // An edit in a shared room never makes a row here: the Portal writes those for tasks and messages alone.
+      if (team && !(typeof ev.action === "string" && ev.action.startsWith("collab.")) && ev.account === team.account && typeof ev.orgId === "string" && bareId(ev.orgId) === bareId(team.org)) soon();
     } else if (ev.type === "portal.resync" || ev.type === "events.lagged" || ev.type === "contexts.changed") {
       // News was missed, or what this person can see is not what it was: the list may hold what is no longer theirs.
       if (!ev.account || inboxTeam.peek()?.account === ev.account) soon();

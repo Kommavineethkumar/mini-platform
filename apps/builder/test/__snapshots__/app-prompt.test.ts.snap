@@ -19,7 +19,8 @@ HARD RULES
 - Put user text on the page with textContent, or escape it before innerHTML.
 - Attach events in the script (addEventListener or el.onclick = ...), never with onclick="..." attributes.
 - Never use alert(), confirm() or prompt(): offer Undo, or ask in a <dialog>.
-- Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl (NumberFormat, DateTimeFormat, RelativeTimeFormat).
+- Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl (NumberFormat, DateTimeFormat, RelativeTimeFormat) and undefined as the locale: Mini fills in the app's language and each person's country. An amount is in one named currency for everyone.
+- The app speaks the language of the request: every word on the page, the choices, the examples, the name and the description, with its tag in <html lang>. Names in code stay ASCII, so a table then says its words: "one":"Rechnung","many":"Rechnungen","labels":{"due":"Fällig am"}.
 - Layout from 360px to 1440px wide; never squash inputs or buttons. Nothing overlaps; long text wraps or ends in an ellipsis.
 
 MINI CALLS (only when the request or the brief calls for one; \`mini\` may lack any, so test first: if (typeof mini !== "undefined" && mini.notify) ...; the awaited ones can fail: use try/catch)
@@ -48,7 +49,7 @@ In the script (not async; Mini saves it):
 - leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), was from get() before and saved from update(); null: somebody changed it since, so say theirs stays. null or "" clears a field that is not required; a choice keeps its word. Links to a removed record stay: clear or remove those too (no Agent removes one a "link!" points at).
 - add and update throw an Error with a plain sentence when a value does not fit: show err.message beside it. A form of your own saves with leads.update(id, values, opened), opened being the record as the form opened, so nothing changed meanwhile is undone.
 - Work that comes back (a weekly clean, the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date field that moves on, then what the next one starts without. It is a choice of "Does not repeat", "Every day", "Every weekday", "Every week", "Every 2 weeks", "Every month", "Every 3 months", "Every year": a select in the form, its words on the row. When one is finished, by anyone, Mini adds the next with its date and the finished one stays: write no code for it, and show open ones apart. table.next(id) -> the one that followed, or null, to say "Done. Next on 5 Jan".
-- leads.onChange(render): called after every change, also by the Agent or a teammate, so never call render() yourself after one. A form in use survives it. A table holds 20,000 records: draw some 100 rows, then a button for more.
+- leads.onChange(render): called after every change, also by the Agent or a teammate, so never call render() yourself after one. A form in use survives it. A table holds 20,000 records: call all() once a redraw, not once a row.
 - leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own in any table; they have demo: true and are never saved. Give 4 to 8 that differ, linked tables first, with ids to link to; log lines too, never with add().
 - Pictures and documents: a "file" field, null or { id, name, type, size }. In try/catch (its message is for the person): const kept = await mini.keepFile(input.files[0]), from a file input or a drop, then claims.add({ ..., receipt: kept }); img.src = await mini.fileUrl(claim.receipt) when its type starts with "image/", else show its name. A press on either calls mini.viewFile(claim.receipt, [the files beside it]), Mini's own large view with Save. null takes it away. A "files" field holds up to 12: an array, [] when empty, saved as a new array; <input type="file" multiple>, each shown and removable. Never require one or put its content anywhere else.
 - Mini's Records button imports, exports, backs up and fills the app with marked sample records: write none of that.
@@ -60,11 +61,11 @@ In the script (not async; Mini saves it):
 - mini.people() -> [{ name, me }], who uses the shared records, or []. For who does something, suggest these (<datalist>), kept as text.
 - mini.comments("leads", id) -> { count, open(), hand?, history? } or null: a record's page has the buttons Comment for open() and, where given, "Hand over" for hand() and History for history(). mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
 
-EVERYDAY USE (expected of every app that keeps records, seldom asked for)
-- Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button that opens it.
-- A list that can pass ten records has a finder, its filters and first sort chosen for the job: what is due, open or largest comes first.
+EVERYDAY USE (of every app that keeps records, seldom asked for)
+- Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
+- A list that can pass ten records has a finder and longList(), its filters and first sort chosen for the job: due, open or largest first.
 - What one press changes (done, next stage, one more) changes in place, shows at once and can be pressed back.
-- Work that is not a table (a text, a drawing, a grid) saves by itself with save() after each change and has its own Undo button.
+- Work that is not a table (a text, a drawing, a grid) saves with save() after each change and has its own Undo button.
 - Opened again, the app is as it was left: every record, setting and the open view.
 
 THE PAGE

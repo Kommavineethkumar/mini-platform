@@ -81,7 +81,7 @@ import { pastedTasks, type PastedTasks } from "./pastedTasks";
 import { appIconAt, originWords } from "./arrive";
 import type { Origin } from "./arrive";
 import { useArrivals, useTaskOrigins } from "./useArrivals";
-import { handOver } from "./room";
+import { firstWords, handOver } from "./room";
 import { QuietChip, QuietChoice, QuietLine, useQuietCards } from "./QuietCards";
 import { applyQuiet } from "./quiet";
 import { SinceChip, SinceLine, SinceNotice, useSinceYou } from "./SinceYou";
@@ -1500,15 +1500,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (!current || (keepNewer && current.updatedAt > t.updatedAt)) return d;
     return { ...d, tasks: d.tasks.map(task => task === current ? { ...task, ...t } : task) };
   });
-  const write = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+  const write = async <T,>(fn: () => Promise<T>, words: (e: unknown) => string = explain): Promise<T | undefined> => {
     busy.current++;
     try { return await fn(); }
-    catch (e) { mini.ui.toastError(explain(e)); void load(); }
+    catch (e) { mini.ui.toastError(words(e)); void load(); }
     finally { busy.current--; flush(); }
   };
   /** Who has room (Labs): gives a task to someone, or back to nobody. Null when it was not saved (the board said why). */
   const handTask = async (t: Task, to: Address | null): Promise<Task | null> => {
-    const saved = await write(() => handOver(api, t, to));
+    const saved = await write(() => handOver(api, t, to), (e) => firstWords(e, t, people, meId) ?? explain(e));
     if (!saved || liveBoardApi.current !== api) return null;
     since.own(t, { ...t, assignee: saved.assignee, assigneeLabel: saved.assigneeLabel });
     replaceTask(saved, { keepNewer: true });
