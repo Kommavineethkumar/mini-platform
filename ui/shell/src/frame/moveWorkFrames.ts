@@ -26,7 +26,7 @@ export function closeWork(): void { if (!workCard.peek()?.busy) workCard.value =
 const mayAsk = (frame: FrameCtx): Context | null => (Object.hasOwn(MOVERS, frame.appId) && frame.context && onlyYou.peek() && visibleFrames.peek().has(frame.itemId) ? (frame.context as Context) : null);
 
 /** An organisation that turned off "Allow export" keeps its work where it is. A policy that can't be read counts as one that says so. */
-async function exportOff(from: MovePlace): Promise<string | null> {
+export async function exportOff(from: Pick<MovePlace, "context" | "team" | "org">): Promise<string | null> {
   if (!from.team) return null;
   try {
     const p = await api.policyIn(from.context);

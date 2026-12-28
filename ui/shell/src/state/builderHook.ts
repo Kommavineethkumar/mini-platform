@@ -4,6 +4,8 @@ import { signal } from "@preact/signals";
 import type { Context } from "@mini/types";
 import { type CarryParcel, readParcel } from "./carryApp";
 import { resolveContext, sameContext } from "./contextSwitch";
+import { movedFrom, followedWords } from "./moveWork";
+import { copyPlaces } from "./placeCopy";
 import { activeContext, appById, contexts, focusedId, layout, openView, switchContext, toast } from "./store";
 import { addUserPack, setThemePack, themePackPref } from "./themePack";
 
@@ -89,8 +91,7 @@ const homes = (): Record<string, Home> => {
     return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Home>) : {};
   } catch { return {}; }
 };
-function noteHome(appId: unknown): void {
-  const at = activeContext.peek();
+export function noteHome(appId: unknown, at: Context | null = activeContext.peek()): void {
   if (typeof appId !== "string" || !APP_ID.test(appId) || !at?.workspace) return;
   const { [appId]: _was, ...rest } = homes();
   const kept = Object.entries(rest).slice(-(HOMES_KEPT - 1));
@@ -206,7 +207,7 @@ const fromBuilderFrame = (source: MessageEventSource | null): boolean => {
   const frame=[...document.querySelectorAll<HTMLIFrameElement>("iframe[data-item]")].find(frame=>frame.contentWindow===source);
   return !!frame && layout.peek().items.some(item=>item.id===frame.dataset.item&&item.appId===BUILDER_APP) && builderInstalled();
 };
-/** An app the Builder asks to copy to another workspace, and the workspace it is in: the shell's own window asks where (frame/CarryApp.tsx). */
+/** An app the Builder asks to take to another workspace, and the workspace it is in: the shell's own window asks where (frame/CarryApp.tsx). */
 export interface CarryRequest { parcel: CarryParcel; from: string }
 export const builderCarryRequest = signal<CarryRequest | null>(null);
 const THEME_MAX = 64*1024;
@@ -232,7 +233,15 @@ if (typeof window !== "undefined") window.addEventListener("message", (event:Mes
     const from = activeContext.peek()?.workspace;
     if (!fromBuilderFrame(event.source) || !from) return;
     const parcel = readParcel(value as Record<string, unknown>);
-    if (parcel) builderCarryRequest.value = { parcel, from }; else toast("This app could not be read, so it can't be copied from here.", { icon: "warn" });
+    if (parcel) builderCarryRequest.value = { parcel, from }; else toast("This app could not be read, so it can't go to another workspace.", { icon: "warn" });
+    return;
+  }
+  // Builder does not have the app that a link or a tab asked for. Mini knows where it is when it was moved from here (docs/design/builder-carry.md).
+  if (value.type==="mini.builder.where") {
+    const key="project" in value?value.project:undefined, tree=contexts.peek(), from=resolveContext(tree,{workspace:activeContext.peek()?.workspace??""});
+    if (!fromBuilderFrame(event.source)||typeof key!=="string"||!from) return;
+    const went=movedFrom(BUILDER_APP,from,{key}), to=went&&resolveContext(tree,went.to);
+    if (went&&to) toast(followedWords(went.title,copyPlaces(tree,to)?.from.name??"the other workspace"),{icon:"move",private:true,action:"Open it there",onAction:()=>{openAppIn(to,went.toKey);}});
     return;
   }
   if (value.type==="mini.builder.share") {
