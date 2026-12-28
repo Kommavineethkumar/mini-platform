@@ -84,6 +84,7 @@ export function office(d: Draft, on: { levels?: true; /** A Portal that keeps wh
         return json(200, {});
       }
       if (!canWrite) return json(403, { error: { code: "forbidden", message: "No." } });
+      if (m[3] === "/ops" && name.includes(".t-") && self.hold) { self.held++; await self.hold; }
       const ops = a.ops as { op: string; id: string; value: unknown; ifSeq?: number; base?: Record<string, unknown> }[], rejected: object[] = [];
       const theirs = (op: string) => { const v = room.entries[op]?.value as { addedById?: string } | undefined; return !!v && v.addedById !== id; };
       const may = (op: string) => !on.levels || (name.includes(".t-") ? level === "edit" || level === "manage" || (level === "add" && !theirs(op)) : !/^role/.test(op) || level === "manage");
@@ -127,6 +128,9 @@ export function office(d: Draft, on: { levels?: true; /** A Portal that keeps wh
       refuse: [] as number[],
       /** What becomes of the way to the Portal: it cannot be reached, or this person is not in the workspace any more. */
       portal: "up" as "up" | "down" | "gone",
+      /** Changes to records reach the Portal once this settles: what others do meanwhile comes first. */
+      hold: null as null | Promise<void>,
+      held: 0,
       list: () => el("#list").textContent, bar: () => el("[data-mini-team-bar]")?.textContent ?? "",
       add: (name: string) => { el("#name").value = name; el("#add").click(); },
       press: (label: string) => {
