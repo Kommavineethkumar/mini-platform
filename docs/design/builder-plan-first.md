@@ -35,16 +35,28 @@ different way, how to tell it works. The parts written for the builder (data key
 shown, and key and permission names are taken out of the lines that are (`planForPeople`). It is not an approval
 step: the app is made straight away and the next message corrects anything that is off.
 
-## One question, when it truly matters
+## A question first, when the request says too little
 
-The planner is told that guessing a sensible default is preferred. Only when a request could mean two quite different
-apps may it answer with one line, `@@ASK <question>`, in place of a brief (`clarify` on the request). Nothing is
-written then: the turn ends with `question` on the result and the ask handed back. The chat shows the question; what
-the person sends next is the answer, sent as their first words with the answer under them (`withAnswer`), with
-`answered` set. "Choose for me" sends the first words again with no question allowed. A request that carries an
-answer, or does not set `clarify`, may not be met with a question: the planner is told so, and a question that comes
-anyway is not a plan, so the app is written from the request alone. There is never a second question, and a
-small-memory model is never asked to plan, so it never asks.
+Guessing a sensible default is preferred, so most requests are built at once. `core/app/questions.ts` reads how much a
+request says (`howMuchItSays`), before any model is asked:
+
+| It says | For example | What happens |
+| --- | --- | --- |
+| Enough (`clear`): what the app keeps or does, a tool everybody pictures the same way, or it is made from a list | "CRM for a small shop: customers, orders and follow-ups", "a pomodoro timer" | The planner is told it may not ask. The app is built at once. |
+| In between (`open`), and every short request in another language | "meal planner for the week" | The planner decides, and asks only when a wrong guess would waste the build. |
+| Hardly more than a subject (`thin`) | "inventory", "an app for my shop" | The planner is told to ask, unless the words can only mean one app. |
+| Nothing (`bare`) | "Make me an app" | Builder asks what it is for and who will use it by itself, with no model. |
+
+The planner asks with one or two lines in place of a brief, `@@ASK <question> | <answer> | <answer>` (`clarify` on the
+request). Nothing is written then: the turn ends with `questions` on the result and the ask handed back. The chat shows
+each question with its answers to tap (`ui/FirstQuestions.tsx`). With one question a tap makes the app; with two, the tap
+that answers the last one does. What the person types and sends is the answer to what is still open. The answers go under
+their first words (`answerText`, `withAnswer`), with `answered` set. "Choose for me" sends the first words with only what
+was tapped, and no question allowed. A question with no answers worth tapping is still asked, and is typed.
+
+A request that carries an answer, or does not set `clarify`, may not be met with a question: the planner is told so, and
+a question that comes anyway is not a plan, so the app is written from the request alone. Nothing is ever asked twice, and
+a small-memory model is never asked to plan, so it never asks.
 
 ## Checking the app against the plan
 

@@ -20,7 +20,7 @@ export function FirstQuestions({ questions, picks, onPick, onSkip }: FirstQuesti
     <>
       {questions.map((q, i) => (
         <div key={q.question} class="bd-first-q">
-          <p class="bd-turn-say bd-turn-line"><span class="bd-turn-mark agent" aria-hidden="true">{i === 0 && <Icon name="agent" size={14} />}</span><span id={`${id}-${i}`}>{q.question}</span></p>
+          <p class={i === 0 ? "bd-turn-say bd-turn-line" : "bd-turn-say bd-turn-skip"}>{i === 0 && <span class="bd-turn-mark agent" aria-hidden="true"><Icon name="agent" size={14} /></span>}<span id={`${id}-${i}`}>{q.question}</span></p>
           {q.choices.length > 0 && (
             <ChipGroup class="bd-first-a" labelledBy={`${id}-${i}`}>
               {q.choices.map((c) => (

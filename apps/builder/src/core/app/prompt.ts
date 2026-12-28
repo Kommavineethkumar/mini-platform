@@ -345,7 +345,7 @@ export function briefMessages(request: string, notes?: Minded, ask: BriefAsk = {
   const rule = ask.answered
     ? `You asked the person: "${ask.answered}" Their answer is at the end of the request above. You may not ask another question: decide everything else yourself.\n\n`
     : ask.mayAsk
-      ? ask.thin ? "The request says very little. Unless everybody would picture the same app from it, reply with your one or two questions and nothing else.\n\n" : ""
+      ? ask.thin ? "The request says very little. Unless everybody would picture the same app from it, ask your one or two questions in place of the brief.\n\n" : ""
       : "You may not ask a question: decide yourself.\n\n";
   return [
     { role: "system", content: BRIEF_SYSTEM_PROMPT },
