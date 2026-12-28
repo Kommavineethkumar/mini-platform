@@ -122,16 +122,23 @@ describe("the dates, for Schedule", () => {
 });
 
 describe("what a shared record is called", () => {
+  it("to the Board, for the records on its tasks, and to no other app, and to the Board in nobody's run", async () => {
+    const a = answers(ROWS), ask = { keys: ["record:leads:a"] };
+    expect(await a.call("linked.items", ask, { kind: "app", appId: "dev.mini.teamboard" })).toMatchObject({ items: [{ title: "Acme", state: { label: "Talking" } }], live: true });
+    for (const appId of ["dev.mini.teamboard.x", "local.teamboard", "dev.mini.notes"]) await expect(a.call("linked.items", ask, { kind: "app", appId }), appId).rejects.toMatchObject({ code: "forbidden" });
+    await expect(a.call("linked.items", ask, { kind: "app", appId: "dev.mini.teamboard" }, "job1")).rejects.toMatchObject({ code: "forbidden" });
+  });
   it("by its key or by words, with how it stands; nothing of what is private", async () => {
     const a = answers(ROWS, { leads: { p: { company: "Private Ltd" } } });
     expect(await a.call("linked.items", { keys: ["record:leads:a", "record:leads:gone", "record:trips:t"] })).toEqual({ items: [
       { key: "record:leads:a", title: "Acme", kind: "Lead", state: { label: "Talking", tone: "progress" }, facts: [{ label: "Follow up", value: "2027-03-04" }] },
       { key: "record:trips:t", title: "Oslo", kind: "Trip", facts: [{ label: "Start", value: "2027-02-27" }] },
-    ] });
+    ], live: true });
     expect(await a.call("linked.items", { query: "bir" })).toMatchObject({ items: [{ key: "record:leads:b", state: { label: "Won", tone: "ok" } }] });
-    expect(await a.call("linked.items", { query: "private" })).toEqual({ items: [] });
+    expect(await a.call("linked.items", { query: "private" })).toEqual({ items: [], live: true });
     await expect(a.call("linked.items", {})).rejects.toMatchObject({ code: "invalid_input" });
     await expect(a.call("linked.items", { query: "bir" }, { kind: "app", appId: "local.other" })).rejects.toMatchObject({ code: "forbidden" });
-    expect(await answers(null, ROWS).call("linked.items", { query: "acme" })).toEqual({ items: [] });
+    // Not the workspace's own word: a key that is left out says nothing of the record.
+    expect(await answers(null, ROWS).call("linked.items", { query: "acme" })).toEqual({ items: [], live: false });
   });
 });
