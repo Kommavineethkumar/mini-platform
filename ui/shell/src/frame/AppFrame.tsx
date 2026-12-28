@@ -25,6 +25,7 @@ import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, 
 import { startGoalFor, startIdeaFor } from "./goalCommands";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
+import { openPollsFor } from "../state/pollsStore";
 import { openRulesFor } from "../state/teamRulesOpen";
 import { openFolderSetup } from "../state/workspaceFolder";
 import { openLedgerLinkInPane } from "./PaneTouch";
@@ -837,6 +838,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             else if (msg.view === "settings" && !msg.context && openFolderSetup(params)) break;
             // The rules of the team in front (`settings {section: "team-rules"}`, docs/design/team-rules.md), over the app too.
             else if (msg.view === "settings" && !msg.context && openRulesFor(params)) break;
+            // The polls of a team (`settings {section: "polls", at?}`), over the app too, in the place it names.
+            else if (msg.view === "settings" && openPollsFor(params, msg.context)) break;
             else open({ appId: "core", viewId: msg.view, params, ...routing, ...(otherPaneOf(layout.peek(), it.id) ? { placement: "beside" as const } : {}) });
           }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.

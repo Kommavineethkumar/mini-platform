@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MiniApiError } from "@mini/sdk";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { addDays, isoDay, type ProjectRow } from "./projects";
+import { forgetRoomReads } from "./teamRoom";
 
 const fx = vi.hoisted(() => ({ request: vi.fn(), appsAt: vi.fn(), invoke: vi.fn(), openView: vi.fn(), go: vi.fn(), active: new Set<(on: boolean) => void>(), seen: null as ((on: { isIntersecting: boolean }[]) => void) | null, workspaces: [] as unknown[] }));
 vi.stubGlobal("IntersectionObserver", class { constructor(f: typeof fx.seen) { fx.seen = f; } observe() {} disconnect() {} });
@@ -96,7 +97,7 @@ describe("on a project's Home", () => {
     fx.appsAt.mockClear();
     fx.workspaces = [];
     answers["/projects/p1/milestones"] = { milestones: [stone("Beta", day(1))] };
-    clearPortalGetCache();
+    clearPortalGetCache(); forgetRoomReads();
     await show(); await look();
     expect(rows()).toHaveLength(1);
     expect(fx.appsAt).not.toHaveBeenCalled();

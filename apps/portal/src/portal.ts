@@ -1709,6 +1709,10 @@ export const shelvedItems = (targetAccount: string, o: string, scope: { kind: "w
 export const changedInScope = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }) =>
   mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/core/activity`);
 
+/** A room that an app's team keeps in a workspace or project. Teammates write what is in it: whoever reads it checks each entry. */
+export const roomInScope = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }, app: string, room: string) =>
+  mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/${enc(app)}/${enc(room)}`);
+
 /** One page of the organisation's feed of changes after `since`: only what the caller may see, and only what this Portal still holds. */
 export const changeFeed = (targetAccount: string, o: string, since: number, limit: number) =>
   mini.portal.request<FeedPage>(targetAccount, "GET", `/orgs/${enc(o)}/events?since=${since}&limit=${limit}`);

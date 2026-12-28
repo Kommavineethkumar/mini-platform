@@ -10,7 +10,7 @@ import type { ProjectRow } from "./projects";
 const w = vi.hoisted(() => ({ milestones: vi.fn(), send: vi.fn(), instance: "v1", params: {} as Record<string, string> }));
 vi.mock("./host", async (orig) => ({ ...(await orig<typeof import("./host")>()), mini: { get view() { return { id: "main", instance: w.instance }; }, portal: { request: async () => ({}) }, intents: { send: w.send }, ui: {} } }));
 vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), milestones: w.milestones }));
-vi.mock("./sections/ProjectHome", () => ({ ProjectHome: () => <p>Project home</p> }));
+vi.mock("./sections/ProjectHome", () => ({ ProjectHome: () => <p>Project home</p>, LinkedWork: () => null }));
 vi.mock("./sections/SinceLooked", () => ({ SinceLooked: () => null, milestoneByMe: () => {} }));
 vi.mock("./sections/Memberships", () => ({ MembershipEditor: () => null }));
 vi.mock("./session", () => ({ useLive: () => {}, useSession: () => ({
@@ -154,6 +154,7 @@ it("says the target date under the project's name on every page of it, and that 
   const head = () => document.querySelector('[role="dialog"]')?.textContent ?? "";
   expect(head()).toMatch(/Eng · Target .*2026, 3 days ago · /);
   expect(head()).not.toContain("Active");
-  await open({ row: { targetDate: "2026-12-21", status: "paused" } });
+  // Its Home says the state itself, in "How it stands" (projectPage.test.ts).
+  await open({ tab: "overview", row: { targetDate: "2026-12-21", status: "paused" } });
   expect(head()).toContain("Paused");
 });
