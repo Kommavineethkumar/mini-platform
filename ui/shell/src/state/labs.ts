@@ -4280,13 +4280,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "core", key: "labs.widgetglance" },
     place: "commands",
   },
-  // Today across your workspaces (state/acrossDay.ts, state/acrossDayStore.ts, frame/HomeAcross.tsx): core, because it is on the
+  // Your work across workspaces (state/acrossDay.ts, state/acrossWork.ts and their stores, frame/HomeAcross.tsx): core, because it is on the
   // home page, which is the shell's. Off by default: it is the one part of that page that asks apps for something.
   {
     id: "acrossday",
-    name: "Today across your workspaces",
-    sentence: "The home page shows what is left of today in each of your workspaces on one line of hours, says when two events are at the same time, and counts your Board tasks that are due. Mini reads Schedule and Board as you while that page is in front, and keeps nothing.",
-    where: "The home page, when you have two or more workspaces",
+    name: "Your work across workspaces",
+    sentence: "The home page shows today's events in all your workspaces on one line of hours, and under it what waits on you, your open tasks and the dates from apps you or your team made, each with its workspace. Mini reads them as you while that page is in front, and keeps nothing.",
+    where: "The home page, when you have two or more workspaces, or the command bar: \"Show my work in every workspace\"",
     switch: { kind: "core", key: "labs.acrossDay" },
     place: "history",
   },

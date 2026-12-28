@@ -163,7 +163,7 @@ const lessons: ReadySpec = {
   },
   show: {
     students: { lead: js("(r) => face(r.name)"), sub: js("(r) => line(r.learning, r.level)"), side: js('(r) => { const next = nextOf(r); return next ? `${nearWords(day(next.starts))}, ${clock(next.starts)}` : "No lesson planned"; }') },
-    lessons: { lead: js('(r, from) => (from === "students" ? leaf(day(r.starts)) : face(nameOf("students", r.student)))'), title: js('(r, from) => (from === "students" ? r.topic || "Lesson" : nameOf("students", r.student))'), sub: js('(r, from) => line(from !== "students" && r.topic, r.practice && `Practise ${r.practice}`)'),
+    lessons: { lead: js('(r, from) => (from === "students" ? leaf(day(r.starts)) : face(nameOf("students", r.student)))'), title: js('(r, from) => (from === "students" ? r.topic || "Lesson" : nameOf("students", r.student) || "Removed student")'), sub: js('(r, from) => line(from !== "students" && r.topic, r.practice && `Practise ${r.practice}`)'),
       side: js('(r, from) => (from === "students" || r.taught ? dateWords(day(r.starts)) : clock(r.starts))'), done: js("(r) => r.taught"), tick: js("(r) => ({ taught: !r.taught })"), tickWord: "Taught" },
   },
   pages: {

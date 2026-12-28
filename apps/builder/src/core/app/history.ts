@@ -9,6 +9,7 @@
 // MAX_SNAPSHOTS sources and APP_BUDGET_BYTES of JSON as it is stored (core/app/pack.ts), and a single source over MAX_SOURCE_BYTES is
 // refused before it is ever stored. The first and the current sources are never pruned.
 // Pure apart from `commit`, which hashes with Web Crypto (in the worker, which has none, by itself). No DOM, no Preact.
+import { type Leftover, readLeftovers } from "./leftover";
 import { sha256Hex } from "@mini/sdk/sha256";
 import { readIcon } from "@mini/draw";
 import type { AppHeader, AppPermission } from "./format";
@@ -52,6 +53,8 @@ export interface TurnInput {
   status: TurnStatus;
   fixes?: number;
   added?: readonly string[];
+  /** What Builder found not to work by using the app, and could not put right. */
+  left?: readonly Leftover[];
   /** The model's raw reply, kept as `lastReply`. */
   reply?: string;
   /** Plan first: the brief (first turn) or the change plan (a large change) this turn was made from. Kept on the turn. */
@@ -120,6 +123,7 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
     status: input.status,
     fixes: input.fixes ?? 0,
     added: [...(input.added ?? [])],
+    ...(input.left?.length ? { left: [...input.left] } : {}),
     ...(input.plan?.trim() ? { plan: planOf(input.plan, kept.length === 0) } : {}),
     ...(input.naming ? { naming: input.naming } : {}),
     ...(input.took ? { took: input.took.from } : {}),
@@ -270,7 +274,7 @@ function reviveNaming(raw: unknown): Turn["naming"] {
 
 function reviveTurn(raw: unknown, index: number): Turn | undefined {
   if (!isRecord(raw) || !isString(raw.id) || !isString(raw.ask) || !isString(raw.sha) || !isString(raw.status) || !STATUSES.has(raw.status)) return undefined;
-  const naming = reviveNaming(raw.naming), took = readTook(raw.took), called = calledOf(raw.called);
+  const naming = reviveNaming(raw.naming), took = readTook(raw.took), called = calledOf(raw.called), left = readLeftovers(raw.left);
   return {
     id: raw.id,
     at: typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : 0,
@@ -282,6 +286,7 @@ function reviveTurn(raw: unknown, index: number): Turn | undefined {
     status: raw.status as TurnStatus,
     fixes: typeof raw.fixes === "number" && Number.isInteger(raw.fixes) && raw.fixes >= 0 ? raw.fixes : 0,
     added: Array.isArray(raw.added) ? raw.added.filter(isString) : [],
+    ...(left.length ? { left } : {}),
     ...(isString(raw.plan) && raw.plan.trim() ? { plan: planOf(raw.plan, index === 0) } : {}),
     ...(naming ? { naming } : {}),
     ...(took ? { took } : {}),

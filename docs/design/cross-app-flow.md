@@ -1902,6 +1902,18 @@ An app that calls `mini.shared.show` (CONTRACT § 5, "Shared items") names the i
 | what changed: `ui/shell/src/state/teamActivity.ts` `tell`, from `mini.shared.did` and from Keep, Hand over and Resolve | a change the person made to an item on show, once the app has saved it; at most one write a minute for each item | the item's app, view, key and title, the person, and at most two phrases of 60 characters that the app wrote | the people of the item's workspace or project (Portal room `core/activity`, stored until 200 newer ones push it out) | nothing from the item itself; nothing for a viewer, a personal workspace or copy, or with "Show teammates what I have open" off | `teamActivityLogic.test.ts`, `TeamActivity.ui.test.ts`, `sharedItems.ui.test.ts`, `collab.e2e.mjs` `team-activity` |
 | taken back: `ui/shell/src/state/takenBack.ts` `takeBack`, from `mini.shared.gone` | the person stopped sharing an item of theirs, once the app has saved it | that there was such an item, as a hash, and "stopped sharing it" about "Something from <app>", with the item's key | the people of the item's workspace or project (Portal rooms `core/activity`, `core/items`, `core/shelf`) | the item's title, which is taken out of all three; nothing for a viewer, a personal workspace or copy | `takenBack.ui.test.ts`, `shared.test.ts` |
 
+## Apps made in Builder to Tables: one view over several of them
+
+"See several apps together…" on Tables' start screen, in a team's workspace. A view is an entry of the team's room `apps-views`: its name and, for each app in it, the app's id, the table and the names of the fields shown as status, person and date. No record is in it.
+
+| Where | Who asks | What crosses |
+|---|---|---|
+| `apps/tables/src/appsSource.ts`, `mini.appRecords` (CONTRACT § 5) | the open view, for the kinds in it; the dialog, for all kinds | the records people already see in those apps, read by the shell with the person's own access and held in memory only |
+| the same, `change` | a press on a status, person or date | the one field, with the value it had: a teammate's newer value stays and the row shows it |
+| `mini.shared.openItem` | a press on a record | `{ app, key: "record:<table>:<id>" }`, the app's own shared item, so it opens as from a hand-over |
+
+An app that is not in someone's Mini, or whose records are not shared with them, is named in one line above the list and the rest is shown. Tested in `apps/tables/test/appsView.ui.test.tsx`, `appsModel.test.ts` and `ui/shell/src/state/appRecords.test.ts`.
+
 ## Browser, Tables and Notes: a log of a watched page
 
 "Keep a log" on a page the person watches ([page-watch.md](page-watch.md#a-log)). The Browser's worker sends a row after a check, with no

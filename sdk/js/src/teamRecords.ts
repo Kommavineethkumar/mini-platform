@@ -125,6 +125,8 @@ export interface TeamRecords {
   news(): TeamChange[];
   /** Brings back a record from `news` that someone removed, for everyone. Nothing happens when it is there again already. */
   putBack(table: string, id: string): Promise<void>;
+  /** The same for many of one table, in one go: a spreadsheet that someone took back. */
+  putAllBack(table: string, ids: readonly string[]): Promise<void>;
   /** What was said about the shared records that are there now, oldest first; about one record when it is named. */
   comments(table?: string, id?: string): TeamComment[];
   /** Say something about a shared record. Refused while the Portal is known to be away; when it goes at that moment, it waits like any change. */
@@ -177,7 +179,7 @@ const BEAT_MS = AWAY_MS / 3;
 /** What one room holds (crates/mini-portal/src/service/collab.rs `MAX_ROOM_ENTRIES`). */
 const ROOM_ROWS = 2000, ENTRY_BYTES = 64 * 1024, ROOM_BYTES = 4 * 1024 * 1024;
 /** How many changed or removed records are remembered as they were, and how much room they take on this device together. */
-const WAS_ROWS = 100, WAS_CHARS = 512 * 1024;
+const WAS_ROWS = ROOM_ROWS, WAS_CHARS = 512 * 1024;
 /** How long a record that this person removed is remembered, to say so when someone puts it back. */
 const OWN_MS = 7 * 24 * 60 * 60_000;
 /** The longest comment on a record. Within this many of a full room, the ones on records that are gone make place. */
@@ -778,6 +780,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     for (const { t, e } of waits) lost.push([t, e.id, e.value, why]);
   }
   const wanted = () => !!team && !removed && !barred() && known.sharing?.on === true && known.choice?.round === known.sharing.at && known.choice.using === "team";
+  /** What was last said of sharing that somebody else stopped. */
+  let stopped: string | undefined;
   async function settle() {
     const was = using, sharing = known.sharing;
     if (wanted()) {
@@ -798,7 +802,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (was === "team" && (removed || barred())) sayWaiting();
       using = "mine";
       closeRooms();
-      if (over !== null) notice = `${sharing?.stopped?.name || "Someone"} stopped sharing these records, so you see your own again.${over ? ` What you added and nobody got is with them.` : ""}`;
+      if (over !== null) notice = stopped = `${sharing?.stopped?.name || "Someone"} stopped sharing these records, so you see your own again.${over ? ` What you added and nobody got is with them.` : ""}`;
+      // Shared again: the way back to them is worth more than the news that they stopped.
+      else if (sharing?.on && notice === stopped) notice = undefined;
       if (team && known.cached && (removed || barred() || (known.seen && !sharing?.on))) await forget(team);
     }
     await mark();
@@ -1114,6 +1120,14 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       try { await room.update(id, w.value, { ifSeq: 0 }); }
       catch (e) { if (e instanceof CollabConflictError) return; throw plain(e); }
       finally { setTimeout(() => backing.delete(k), 0); }
+    },
+    async putAllBack(t, ids) {
+      const room = roomOf(t), self = team?.self?.id ?? "";
+      const gone = ids.flatMap((id) => { const w = was.get(`${t}/${id}`); return w?.gone && w.gone.by !== self && !room?.get(id) ? [{ id, w, by: w.gone.by }] : []; });
+      if (level() === "add" && gone.some(({ w, by }) => !isOwn(w.value, by, self))) throw new Error(OWN_ONLY);
+      for (const { id } of gone) backing.add(`${t}/${id}`);
+      try { if (gone.length || !room) await (this as TeamRecords).many(t, gone.map(({ id, w }) => ({ id, value: w.value })), () => undefined); }
+      finally { setTimeout(() => { for (const { id } of gone) backing.delete(`${t}/${id}`); }, 0); }
     },
     onLost(cb) { lostSubs.add(cb); queueMicrotask(tellLost); return () => { lostSubs.delete(cb); }; },
     onState(cb) { stateSubs.add(cb); return () => { stateSubs.delete(cb); }; },

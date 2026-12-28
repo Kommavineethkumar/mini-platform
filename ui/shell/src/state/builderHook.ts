@@ -89,8 +89,7 @@ const homes = (): Record<string, Home> => {
     return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Home>) : {};
   } catch { return {}; }
 };
-function noteHome(appId: unknown): void {
-  const at = activeContext.peek();
+export function noteHome(appId: unknown, at: Context | null | undefined = activeContext.peek()): void {
   if (typeof appId !== "string" || !APP_ID.test(appId) || !at?.workspace) return;
   const { [appId]: _was, ...rest } = homes();
   const kept = Object.entries(rest).slice(-(HOMES_KEPT - 1));
@@ -112,12 +111,27 @@ export const canChangeApp = (a: Parameters<typeof madeInBuilder>[0]): boolean =>
 /** Whether the installed package carries editable Builder source (`builder-source.json`) so the person can customise a copy in any workspace. */
 export const canCustomiseApp = (a: { customisable?: boolean }): boolean => builderInstalled() && a.customisable === true;
 /** Installed app the person asked to customise in Builder (frame/CustomiseApp.tsx). */
-export interface CustomiseRequest { appId: string; name: string }
+export interface CustomiseRequest {
+  appId: string; name: string;
+  /** Not a copy: the person looks after this very app now and goes on making it. `newest` is the version people can get. */
+  carryOn?: { newest: string };
+}
 export const builderCustomiseRequest = signal<CustomiseRequest | null>(null);
 /** Opens the Customise in Builder sheet for an installed app that carries editable source. */
 export function customiseAppInBuilder(a: { id: string; customisable?: boolean; manifest: { name: string } }): boolean {
   if (!canCustomiseApp(a)) return false;
   builderCustomiseRequest.value = { appId: a.id, name: a.manifest.name.trim() || "App" };
+  return true;
+}
+/** Whether whoever looks after this app can go on making it here: it is kept in one of their Builders, or its installed copy carries what it is made of. */
+export const canCarryOn = (appId: string): boolean => builderInstalled() && (homeOf(appId) !== undefined || appById.value.get(appId)?.customisable === true);
+/** Opens an app the person looks after now (docs/design/builder-share.md, "Who looks after an app"): where they make it already, or else the sheet that brings it into their Builder as the same app. */
+export function carryOnInBuilder(appId: string, name: string, newest: string): boolean {
+  if (!canCarryOn(appId)) return false;
+  // One they made here themselves. After another person made versions of it, the draft here is behind, and the sheet brings it up.
+  const own = appById.peek().get(appId);
+  if (homeOf(appId) && (!own?.customisable || (own.source === "file" && own.version === newest))) return changeAppInBuilder(appId);
+  builderCustomiseRequest.value = { appId, name, carryOn: { newest } };
   return true;
 }
 /** Name and icon for an app the Builder made (docs/design/builder-app-icons.md). They are part of the app, so the Builder changes them. */

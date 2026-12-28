@@ -167,7 +167,7 @@ const leave: ReadySpec = {
   },
   show: {
     people: { lead: js("(r) => face(r.name)"), sub: js("(r) => (r.daysAYear === null ? `${daysOff(r.id)} days booked this year` : `${r.daysAYear - daysOff(r.id)} of ${r.daysAYear} days left`)"), tag: js('(r) => (linked("leave", "person", r.id).some(isAway) ? "Away" : "")') },
-    leave: { lead: js('(r, from) => (from === "people" ? leaf(r.from) : face(nameOf("people", r.person)))'), title: js('(r, from) => (from === "people" ? r.what || "Time off" : nameOf("people", r.person))'), sub: js('(r, from) => line(spanWords(r), count(workdays(r), "day", "days"), from !== "people" && r.what)'), tag: js("(r) => r.answer") },
+    leave: { lead: js('(r, from) => (from === "people" ? leaf(r.from) : face(nameOf("people", r.person)))'), title: js('(r, from) => (from === "people" ? r.what || "Time off" : nameOf("people", r.person) || "Removed person")'), sub: js('(r, from) => line(spanWords(r), count(workdays(r), "day", "days"), from !== "people" && r.what)'), tag: js("(r) => r.answer") },
   },
   pages: {
     people: { figures: js(`(r) => [
@@ -414,7 +414,7 @@ const equipment: ReadySpec = {
   },
   show: {
     items: { lead: js("(r) => mark(r.kind)"), sub: js("(r) => line(r.kind, r.label, loanOf(r.id) && `with ${loanOf(r.id).who}`)"), tag: js('(r) => (loanOf(r.id) ? "Out" : "Here")') },
-    loans: { lead: js("(r) => face(r.who)"), title: js('(r, from) => (from === "items" ? r.who : nameOf("items", r.item))'), sub: js('(r, from) => line(from !== "items" && r.who, r.since && `since ${dateWords(r.since)}`, r.returned && `back ${dateWords(r.returned)}`)'),
+    loans: { lead: js("(r) => face(r.who)"), title: js('(r, from) => (from === "items" ? r.who : nameOf("items", r.item) || "Removed item")'), sub: js('(r, from) => line(from !== "items" && r.who, r.since && `since ${dateWords(r.since)}`, r.returned && `back ${dateWords(r.returned)}`)'),
       due: js("(r) => (r.returned ? null : r.dueBack)"), done: js("(r) => !!r.returned"), tick: js("(r) => ({ returned: r.returned ? null : today() })"), tickWord: "Back" },
   },
   pages: {

@@ -53,10 +53,12 @@ function makeCtx(modelReply?: string): { ctx: WorkerCtx; store: Map<string, unkn
 }
 
 describe("Builder manifest & Agent actions", () => {
-  it("ships a contract-valid manifest under 64 KB with zero forbidden action names", () => {
-    const text = readFileSync(MANIFEST_PATH, "utf8");
-    expect(new TextEncoder().encode(text).length).toBeLessThan(64 * 1024);
-    const manifest = JSON.parse(text) as { actions: { id: string }[] };
+  it("keeps its manifest under 64 KB", () => {
+    expect(new TextEncoder().encode(readFileSync(MANIFEST_PATH, "utf8")).length).toBeLessThan(64 * 1024);
+  });
+
+  it("ships a contract-valid manifest with zero forbidden action names", () => {
+    const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as { actions: { id: string }[] };
     expect(checkManifest(manifest)).toEqual([]);
     const ids = manifest.actions.map((a) => a.id);
     expect(ids).toEqual(

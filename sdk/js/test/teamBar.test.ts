@@ -252,6 +252,33 @@ describe("what teammates changed", () => {
     list.splice(0, 3, c("Call them", { owner: "Kim Park" })); to({ news: 1 }); await tick();
     expect(bar()?.textContent).toContain("1 new change, with your name");
   });
+  it("says a whole spreadsheet in one line, and puts all of it back at once when someone removed it", async () => {
+    const w = { ...words, deals: { one: "deal", many: "deals", title: "name" }, firms: { one: "firm", many: "firms", title: "name" } };
+    const came = (i: string, more = {}) => ({ broughtIn: { i, t: 1, ...more } });
+    const lead = (k: number, over: Partial<TeamChange> = {}, i = "x") => change({ id: `${i}${k}`, value: { name: `Lead ${k}`, ...came(i) }, ...over });
+    const had = { name: "Old", value: 1 };
+    let news: TeamChange[] = [
+      ...[1, 2, 3, 4, 5].map((k) => lead(k)), change({ table: "firms", id: "f", value: { name: "Harbor", ...came("x") } }),
+      change({ id: "old", added: false, was: had, value: { ...had, value: 2, ...came("x", { w: { value: [1, "s"] } }) } }),
+      // Another person's, one alone, and one that somebody else went on with: each its own line.
+      lead(6, { by: "Ben" }), lead(7, { also: ["Ben"] }), change({ id: "own" }),
+    ];
+    const { team, to } = fakeTeam({ ...on, news: news.length });
+    const putAllBack = vi.fn(async () => { news = []; to({ news: 0 }); });
+    Object.assign(team, { news: () => news, putAllBack });
+    off = mountTeamBar(team, document, undefined, { words: w, open: vi.fn() }); await tick();
+    await press("4 new changes");
+    const lines = () => [...(bar()?.querySelectorAll("li") ?? [])].map((l) => l.textContent ?? "");
+    expect(lines()).toHaveLength(4);
+    expect(lines()[0]).toContain("Asha brought in 5 deals and 1 firm from a spreadsheet and updated 1 deal");
+    expect(lines()[0]).toContain("Lead 1, Lead 2, Lead 3 and 3 more");
+    expect(lines().slice(1).join()).toMatch(/Ben added Lead 6.*Asha added Lead 7, Ben changed it.*Asha added Acme/);
+    news = [...[1, 2].map((k) => lead(k, { added: false, gone: true })), change({ id: "old", added: false, was: { ...had, ...came("x", { w: {} }) }, value: had })];
+    to({ news: 3 }); await tick();
+    expect(lines()).toEqual([expect.stringContaining("Asha removed 2 deals that came from a spreadsheet and put 1 deal back as it was")]);
+    await press("Put them back");
+    expect(putAllBack).toHaveBeenCalledWith("deals", ["x1", "x2"]);
+  });
   it("offers to put back what someone removed, beside it, and keeps the rest on screen", async () => {
     const gone = change({ id: "g", by: "Ben", added: false, gone: true }), other = change({ id: "b", value: { name: "Beta" } });
     let rows = [gone, other];
@@ -720,6 +747,18 @@ describe("opened at a record a teammate sent", () => {
     to({ opening: false }); await tick();
     expect(open).toHaveBeenCalledOnce();
   });
+  it("is not lost while Mini still looks whether the records are shared", async () => {
+    const f = fakeTeam({ available: false }), open = vi.fn();
+    let know: () => void = () => {}, to: (at: typeof sent) => void = () => {};
+    Object.assign(f.team, { say: vi.fn(), checked: new Promise<void>((done) => { know = done; }) });
+    off = mountTeamBar(f.team, document, undefined, { open, onSent: (cb) => { to = cb; } });
+    to(sent); await tick();
+    f.to({ available: false }); await tick();
+    f.to({ available: true, shared: true, sharedBy: "Asha", undecided: true }); know(); await tick();
+    expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
+    await press("Open the shared records");
+    expect(open).toHaveBeenCalledWith("deals", "a");
+  });
   it("asks someone with records of their own first, and comes up when they open the shared ones", async () => {
     const { open, team } = await at({ shared: true, sharedBy: "Asha", undecided: true });
     expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
@@ -762,7 +801,7 @@ describe("the bridge", () => {
     h.onScope((s) => scopes.push(s.kind));
     h.hostEvent?.("portal.collab.ops", (e) => events.push(e.type));
     h.hostEvent?.("hello", (e) => events.push(e.type));
-    expect(posts).toEqual([{ type: "events.sub", payload: { types: ["portal.collab.ops", "portal.collab.presence", "portal.resync", "events.lagged"] } }]);
+    expect(posts).toEqual([{ type: "events.sub", payload: { types: ["portal.collab.ops", "portal.collab.presence", "portal.resync", "portal.feed", "events.lagged"] } }]);
     send("collab.scope", { scope: personalScope("ws_1") });
     send("host.event", { event: { type: "portal.collab.ops" } });
     send("host.event", { event: { type: "something.else" } });

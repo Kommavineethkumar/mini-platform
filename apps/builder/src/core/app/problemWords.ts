@@ -30,6 +30,12 @@ const KINDS: readonly Kind[] = [
   [["use.dynamic", "use.unknown", "use.many"], /mini\.(?:use|watch)\b|actions of other apps/, "The app asks another app for something it can't have"],
   [["web.dynamic", "web.unknown", "web.many", "web.around"], /mini\.web(?:Read)?\b/, "The app asks for data from a website that it can't have"],
   [["site.dynamic", "site.unknown", "site.many", "site.job"], /mini\.webCall\b/, "The app asks a website for something it can't have"],
+  [["everyday.add"], /^Adding something does not work/, "Something new you add does not show up"],
+  [["everyday.keep"], /^What a person adds is lost/, "What you add is gone when the app is opened again"],
+  [["everyday.edit"], /^Changing an item does not work/, "A change to something you added is not kept"],
+  [["everyday.search"], /^The search box does not work/, "Searching does not find what it should"],
+  [["everyday.remove"], /^Removing an item does not work/, "Removing something does not work"],
+  [["everyday.undo"], /^Removing can't be taken back/, "Something removed can't be brought back"],
   [["app.uses"], /"uses"|does not declare/, "What the app asks to use does not match what it does"],
 ];
 

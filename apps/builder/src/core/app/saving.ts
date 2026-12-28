@@ -365,7 +365,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     if (v === null || v === undefined || v === "" || depth > 6) return "";
     if (Array.isArray(v)) return v.map((x) => lines(x, depth + 1)).filter(Boolean).join(v.some((x) => x && typeof x === "object") ? "\n\n" : ", ");
     if (typeof v !== "object") return String(v);
-    const own = ["id", "createdAt", "updatedAt", "addedById", "addedBy", "mine", "demo"];
+    const own = ["id", "createdAt", "updatedAt", "addedById", "addedBy", "mine", "demo", "broughtIn"];
     return Object.entries(v)
       .filter(([k]) => !own.includes(k))
       .map(([k, x]) => [k.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase(), lines(x, depth + 1)] as const)

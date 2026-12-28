@@ -404,6 +404,19 @@ describe("what is new since this person was last here", () => {
     await again.putBack("deals", "b"); await pass(10);
     expect(await rowsOf(s)).toHaveLength(1);
   });
+  it("puts many back in one go, and leaves the ones that are there again", async () => {
+    const { s, k } = await two(), ids = Array.from({ length: 150 }, (_, i) => `n${i}`);
+    await s.many("deals", ids.map((id) => ({ id, value: { name: id, createdAt: 1 } })), () => undefined); await pass(5000);
+    await k.readNews();
+    await s.many("deals", ids.map((id) => ({ id, value: null })), () => undefined); await pass(1000);
+    expect(k.news()).toHaveLength(150);
+    await s.store("deals").set("n0", { name: "Mine now", createdAt: 1 }); await pass(1000);
+    await k.putAllBack("deals", ids); await pass(1000);
+    const names = (await rowsOf(s)).map((r) => (r.value as { name: string }).name);
+    expect(names).toHaveLength(151);
+    expect(names).toContain("Mine now");
+    expect(names).not.toContain("n0");
+  });
   it("a record someone put back first is left as it is, and says who did", async () => {
     const o = office(), sam = o.person("sam"), kim = o.person("kim"), lee = o.person("lee");
     const s = await sam.open(), k = await kim.open(), l = await lee.open();
@@ -981,6 +994,7 @@ describe("turning it off", () => {
     await sam.share({ copy: false });
     await settle();
     expect(kim.state()).toMatchObject({ shared: true, using: "mine", undecided: true });
+    expect(kim.state().notice).toBeUndefined();
     expect(await rowsOf(sam)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
   });
 

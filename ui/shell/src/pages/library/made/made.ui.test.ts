@@ -50,6 +50,15 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; contexts.value = null; apps.value = []; vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
+describe("a newer version of an app one has", () => {
+  it("is offered, and the version they have still opens", async () => {
+    catalog = catalog.map((e) => (e.packageId === "com.me.trips" ? { ...e, version: "1.1.0", installedVersion: "1.0.2", updateAvailable: true } as RichEntry : e));
+    await open({ made: "com.me.trips" });
+    expect(button("Update Trip log").classList.contains("primary")).toBe(true);
+    expect(button("Open Trip log").classList.contains("primary")).toBe(false);
+  });
+});
+
 describe("the list", () => {
   it("has every app shared here, one's own and added ones too, and then those in the making", async () => {
     await open({ made: "all" });
@@ -65,6 +74,9 @@ describe("the list", () => {
     expect(text()).toContain("“Is it clear?”");
     await press("Try it: Rota");
     expect(hook.openTeam).toHaveBeenCalledExactlyOnceWith("app~rota~u1");
+    // Its card opens like the cards of the apps above it: anywhere on it.
+    await act(async () => { root.querySelector<HTMLElement>("[data-draft] button.made-card-n")?.click(); });
+    expect(hook.openTeam).toHaveBeenCalledTimes(2);
   });
   it("is read again when a teammate shows another", async () => {
     await open({ made: "all" });
@@ -114,6 +126,22 @@ describe("one app", () => {
     expect(root.querySelectorAll(".btn.primary")).toHaveLength(1);
     await press("Made in Sales");
     expect(document.activeElement?.textContent).toBe("Lunch picker");
+  });
+  it("says who looks after it, and offers to change that only to whoever may", async () => {
+    const says = (owner: object, can: object, offer?: object) => vi.spyOn(api, "portal").mockImplementation((async (_: string, __: string, path: string) => path === "health" ? { features: ["app.keeping"] } : path.includes("/keeping") ? { packageId: "com.asha.lunch", name: "Lunch picker", owner, isOwner: false, can, offer } : {}) as never);
+    says({ id: "u1", name: "Asha", here: true }, {});
+    await open({ made: "com.asha.lunch" });
+    const part = () => root.querySelector('[aria-labelledby="made-keeper-h"]');
+    expect(part()?.textContent).toBe("Looked after byAsha");
+    act(() => render(null, root));
+    says({ id: "u1", name: "Asha", here: false }, { handOver: true });
+    await open({ made: "com.asha.lunch" });
+    expect(part()?.textContent).toContain("Asha looked after this app, and has left");
+    expect(button("Change who looks after Lunch picker, or retire it")).toBeTruthy();
+    act(() => render(null, root));
+    says({ id: "u1", name: "Asha", here: true }, { answer: true }, { to: { id: "me", name: "Ravi" }, by: { id: "u1", name: "Asha" }, note: "", mine: false });
+    await open({ made: "com.asha.lunch" });
+    expect([...(part()?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual(["Answer"]);
   });
   it("lets the person try one before adding it, sealed off, and forgets it all when it starts again", async () => {
     const asked = vi.spyOn(api, "listedSource").mockResolvedValue({ source: SOURCE });

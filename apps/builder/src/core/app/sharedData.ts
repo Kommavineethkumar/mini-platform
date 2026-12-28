@@ -423,40 +423,73 @@ function sharedDataHost(cfg: SharedWorkerCfg) {
       const setId = input && typeof input === "object" ? String((input as { set?: unknown }).set ?? "") : "";
       const spec = cfg.sets.find((s) => s.id === setId);
       if (!spec) throw Object.assign(new Error("This app has no such data."), { code: "not_found" });
-      const recordsOf = async (table: string, max: number): Promise<Record<string, unknown>[]> => {
-        const out: Record<string, unknown>[] = [];
-        if (cfg.teamKey && ctx.context?.account) {
-          try {
-            const live = (await ctx.cap("collab.room", "read", { room: `${cfg.teamKey}.t-${table}`, scope: "workspace" })) as {
-              live?: unknown;
-              entries?: unknown;
-            } | null;
-            if (live && live.live === true && Array.isArray(live.entries)) {
-              for (const entry of live.entries) {
-                if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-                const val = (entry as { value?: unknown; tomb?: unknown }).tomb === true ? null : (entry as { value?: unknown }).value;
-                if (!val || typeof val !== "object" || Array.isArray(val)) continue;
-                const rec = val as Record<string, unknown>;
-                if (rec.demo === true) continue;
-                out.push(typeof rec.id === "string" ? rec : { ...rec, id: (entry as { id?: unknown }).id });
-              }
-              if (out.length > 0) return out;
-            }
-          } catch {
-            // Offline or host without collab.room: fall back to local records below.
-          }
-        }
-        const prefix = `${cfg.rec}${table}:`;
+      const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+      const kept = async (key: string): Promise<unknown> => ((await ctx.cap("storage.kv", "get", { key })) as { value?: unknown } | null)?.value;
+      const under = async (prefix: string, max: number): Promise<[string, unknown][]> => {
         const listed = (await ctx.cap("storage.kv", "list", { prefix })) as { keys?: unknown } | null;
         const keys = Array.isArray(listed?.keys) ? listed.keys.filter((k): k is string => typeof k === "string").slice(0, max) : [];
+        const out: [string, unknown][] = [];
         for (let i = 0; i < keys.length; i += 500) {
           const got = (await ctx.cap("storage.kv", "getMany", { keys: keys.slice(i, i + 500) })) as { values?: Record<string, unknown> } | null;
-          for (const [key, val] of Object.entries(got?.values ?? {})) {
-            if (!val || typeof val !== "object" || Array.isArray(val)) continue;
-            const rec = val as Record<string, unknown>;
-            if (rec.demo === true) continue;
-            out.push(typeof rec.id === "string" ? rec : { ...rec, id: key.slice(prefix.length) });
+          for (const [key, val] of Object.entries(got?.values ?? {})) out.push([key.slice(prefix.length), val]);
+        }
+        return out;
+      };
+      /** A room of the app. "away": the Portal can't be reached. "no": it lets this person see none of it. */
+      const room = async (name: string): Promise<Record<string, unknown>[] | "away" | "no"> => {
+        try {
+          const got = await ctx.cap("collab.room", "read", { room: name, scope: "workspace" });
+          return isObj(got) && got.live === true && Array.isArray(got.entries) ? got.entries.filter(isObj).filter((e) => e.tomb !== true) : "no";
+        } catch (e) {
+          const code = isObj(e) || e instanceof Error ? String((e as { code?: unknown }).code ?? "") : "";
+          return code === "forbidden" || code === "not_found" ? "no" : "away";
+        }
+      };
+      /**
+       * Where the shared copy is on this device, when shared records are what this person sees in the app itself: they joined, and
+       * nobody stopped sharing since. Null: their own records. The app keeps both marks (sdk/js/src/teamRecords.ts), but it may
+       * have been closed when somebody stopped, so the Portal is asked too.
+       */
+      const sharedAt = async (): Promise<string | null> => {
+        if (!cfg.teamKey || !ctx.context?.account) return null;
+        const mark = await kept("team/v1/in-use");
+        const at = isObj(mark) && typeof mark.at === "string" ? mark.at : "";
+        const start = "collab/v1/t/", end = `/${cfg.teamKey}.t-`;
+        if (!at.startsWith(start) || !at.endsWith(end)) return null;
+        const said = await room(`${cfg.teamKey}.sharing`);
+        if (said === "away") return at;
+        const now = said === "no" ? null : said.find((e) => e.id === "sharing")?.value;
+        if (!isObj(now) || now.on !== true) return null;
+        const known = await kept(`team/v1/${cfg.teamKey}/${at.slice(start.length, -end.length)}`);
+        const choice = isObj(known) && isObj(known.choice) ? known.choice : null;
+        return choice?.using === "team" && choice.round === now.at ? at : null;
+      };
+      let where: Promise<string | null> | undefined;
+      const recordsOf = async (table: string, max: number): Promise<Record<string, unknown>[]> => {
+        where ??= sharedAt();
+        const at = await where;
+        if (at) {
+          const out = new Map<string, Record<string, unknown>>();
+          const put = (id: unknown, value: unknown, time: unknown) => {
+            if (typeof id === "string" && isObj(value) && value.demo !== true) out.set(id, { ...value, id, updatedAt: time });
+          };
+          const [live, waiting] = await Promise.all([room(`${cfg.teamKey}.t-${table}`), under(`${at}${table}/q2/`, 5000)]);
+          if (live === "no") return [];
+          if (live !== "away") for (const e of live) put(e.id, e.value, e.at);
+          // No connection: the copy on this device, as the app itself shows it.
+          else for (const [id, e] of await under(`${at}${table}/e/`, 20000)) if (isObj(e) && e.tomb !== true) put(id, e.value, e.at);
+          // What this person changed and is still on its way.
+          for (const [, draft] of waiting.sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+            const op = isObj(draft) && isObj(draft.op) ? draft.op : null;
+            if (op?.op === "del") out.delete(String(op.id));
+            else if (op?.op === "set") put(op.id, op.value, Date.now());
           }
+          return [...out.values()];
+        }
+        const out: Record<string, unknown>[] = [];
+        for (const [id, val] of await under(`${cfg.rec}${table}:`, max)) {
+          if (!isObj(val) || val.demo === true) continue;
+          out.push(typeof val.id === "string" ? val : { ...val, id });
         }
         return out;
       };
@@ -770,6 +803,10 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
       if (!hidden()) void start();
     };
     doc.addEventListener("visibilitychange", onVis);
+    // Mini marks the page of an app in a tab that is not on screen, which raises no event of its own.
+    const Observer = (doc.defaultView as unknown as { MutationObserver?: typeof MutationObserver } | null)?.MutationObserver;
+    const seen = Observer ? new Observer(onVis) : null;
+    seen?.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-frame-hidden"] });
     const stop = () => {
       if (over) return;
       over = true;
@@ -777,6 +814,7 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
       clearTimeout(timer);
       offEv?.();
       doc.removeEventListener("visibilitychange", onVis);
+      seen?.disconnect();
       if (watchId !== null) void host.cap("shared.data", "unwatch", { watchId }).catch(() => undefined);
     };
     active.add(stop);

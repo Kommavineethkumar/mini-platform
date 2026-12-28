@@ -3,7 +3,8 @@
 // Presence comes from the host's `portal.collab.presence` events. All the rules live in `inboxLogic.ts`.
 
 import { computed, effect, signal } from "@preact/signals";
-import type { AppListingNotification, MiniEvent } from "@mini/types";
+import { isKeepingNotification, type AppListingNotification, type Context, type MiniEvent } from "@mini/types";
+import { keepRequest } from "./keepApp";
 import { api, explain } from "../api/client";
 import { announce } from "./announce";
 import { arrivalSentence, arrivals, applyPresence, hush, leadsTo, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, waiting, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
@@ -75,7 +76,7 @@ export async function refreshInbox(): Promise<void> {
   const seq = ++reading;
   inboxLoading.value = true;
   try {
-    const r = await api.portal<{ notifications?: InboxNote[] }>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/notifications?apps=1&news=1&away=1`);
+    const r = await api.portal<{ notifications?: InboxNote[] }>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/notifications?apps=1&news=1&away=1&keeping=1`);
     if (seq !== reading || inboxTeam.peek()?.org !== team.org) return;
     const incoming = hush(toItems(team.account, team.org, team.orgName, Array.isArray(r.notifications) ? r.notifications : []), noteWords.me?.(team.account));
     const merged = mergeOrg(inboxItems.peek(), team.account, team.org, incoming, locallyRead);
@@ -161,15 +162,25 @@ export function openInboxItem(key: string, how: { conversation?: boolean } = {})
   const it = inboxItems.peek().find((i) => i.key === key);
   if (it) openItem(it, how);
 }
-/** The same for something that is no notification, such as a question the reader asked. */
-export function openItem(it: InboxItem, { conversation = false }: { conversation?: boolean } = {}): void {
-  const { key } = it;
+/**
+ * The same for something that is no notification, such as a question the reader asked, or that is not in this inbox: `seen` marks it read in
+ * place of `markInboxRead`, and `from` is where what names no workspace opens.
+ */
+export function openItem(it: InboxItem, { conversation = false, from, seen }: { conversation?: boolean; from?: Context | undefined; seen?: (which?: (n: InboxNote) => boolean) => void } = {}): void {
+  const { key } = it, read = seen ?? ((which?: (n: InboxNote) => boolean) => void markInboxRead(key, undefined, which));
   // Letting someone share an app is one yes or no, asked where the person is.
-  if (it.note.kind === "app_review") { inboxOpen.value = false; appReview.value = { account: it.account, org: it.org, note: it.note }; void markInboxRead(key); return; }
+  if (it.note.kind === "app_review") { inboxOpen.value = false; appReview.value = { account: it.account, org: it.org, note: it.note }; read(); return; }
+  // Who looks after an app, or that it was retired: said and answered in a window of its own.
+  if (isKeepingNotification(it.note)) {
+    inboxOpen.value = false;
+    keepRequest.value = { account: it.account, org: bareId(it.org), packageId: it.note.packageId, name: it.note.title?.trim() || "this app", ...(it.note.kind === "app_alone" || it.note.kind === "app_declined" ? { start: "handOver" as const } : {}) };
+    read();
+    return;
+  }
   // Already added since: open it.
   if (it.note.kind === "app_shared") {
     const own = appById.peek().get(it.note.packageId);
-    if (own?.enabled) { inboxOpen.value = false; void markInboxRead(key); openView({ appId: own.id }); return; }
+    if (own?.enabled) { inboxOpen.value = false; read(); openView({ appId: own.id }); return; }
   }
   const t = targetOf(it);
   // A mention in an item's discussion: the item, with the discussion beside it. One that leads to no item is read in Portal.
@@ -180,7 +191,7 @@ export function openItem(it: InboxItem, { conversation = false }: { conversation
     if (at && (!projectId || at.project)) {
       inboxOpen.value = false;
       void openDiscussed(it.note.title ?? "", at).then((opened) => {
-        if (opened || openView({ appId: t.appId, viewId: t.viewId, params: t.params }) !== null) void markInboxRead(key);
+        if (opened || openView({ appId: t.appId, viewId: t.viewId, params: t.params, ...(from ? { context: from } : {}) }) !== null) read();
       });
       return;
     }
@@ -194,19 +205,19 @@ export function openItem(it: InboxItem, { conversation = false }: { conversation
       if (openShared(link.app, link.key, link.view, at) !== null || switching) {
         inboxOpen.value = false;
         // Only this place was seen: what the same conversation says of others stays unread.
-        void markInboxRead(key, undefined, (n) => { const l = leadsTo(n, noteWords); return l?.app === link.app && l.key === link.key && l.workspace === link.workspace; });
+        read((n) => { const l = leadsTo(n, noteWords); return l?.app === link.app && l.key === link.key && l.workspace === link.workspace; });
         return;
       }
     }
   }
   // a workspace the person no longer has resolves to nothing: that is not a switch, and the row stays as it is
-  const there = t.context ? resolveContext(contexts.peek(), t.context) : null;
+  const to = t.context ?? from, there = to ? resolveContext(contexts.peek(), to) : null;
   const switching = there !== null && !sameContext(there, contexts.peek()?.active);
-  const id = openView({ appId: t.appId, viewId: t.viewId, params: t.params, ...(t.context ? { context: t.context } : {}) });
+  const id = openView({ appId: t.appId, viewId: t.viewId, params: t.params, ...(to ? { context: to } : {}) });
   // without a switch, no id means the app or its view is not there, and `openView` has said so: the row stays unread
   if (id === null && !switching) return;
   inboxOpen.value = false;
-  void markInboxRead(key);
+  read();
 }
 
 /** The existing way to connect to a team: Settings → Accounts. */
