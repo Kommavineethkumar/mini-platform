@@ -71,7 +71,7 @@ describe("the page's store", () => {
   });
   it("says the same of each one changed together, and nothing of those that are new or removed", async () => {
     const after = vi.fn(), s = setup([{ id: "a", value: { name: "Acme", createdAt: 1 }, at: 1 }, { id: "b", value: { name: "Birch", createdAt: 1 }, at: 1 }], undefined, after);
-    Object.assign(s.team, { many: async (_t: string, all: unknown[], saved: (i: number) => void) => { all.forEach((_, i) => { saved(i); }); } });
+    Object.assign(s.team, { many: async (_t: string, all: unknown[], saved: (i: number) => void) => { all.forEach((_, i) => { saved(i); }); return []; } });
     s.use("team"); await s.page.load("leads");
     await s.page.saveAll?.([
       { table: "leads", from: lead("a", "Acme"), to: { ...lead("a", "Acme"), owner: "Ben" } },
@@ -191,7 +191,7 @@ describe("the page's store", () => {
     const why = "Someone else changed this first, so your change was not saved.", told: string[] = [];
     let notice: string | undefined = why;
     const own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {}, lost: (_t: string, _r: PageRecord, w: string) => { told.push(w); } } as unknown as PageStore;
-    const team = { state: () => ({ using: "team", notice }), dismiss: () => { notice = undefined; }, say: vi.fn(), me: () => ({ id: "usr_sam", name: "Sam" }), sent: () => true, store: () => ({ set: async () => { throw new Error(why); } }) } as unknown as TeamRecords;
+    const team = { state: () => ({ using: "team", notice }), dismiss: () => { notice = undefined; }, say: vi.fn(), me: () => ({ id: "usr_sam", name: "Sam" }), sent: () => true, records: () => [], store: () => ({ set: async () => { throw new Error(why); } }) } as unknown as TeamRecords;
     const page = pageStore(own, team, ["leads"]);
     page.put("leads", lead("a", "Acme")); await tick();
     expect(told).toEqual([why]);

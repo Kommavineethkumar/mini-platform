@@ -2494,11 +2494,11 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     return wire;
   }
 
-  /** What `seen` goes by. It takes the place of my own change that waits, so it is what that one was made from. Nothing there: it is new, and mine alone. */
+  /** What `seen` goes by. It takes the place of my own change that waits, so it is what that one was made from. One I just added goes by what becomes of that. */
   function asSeen(op: CollabOp<T, A> & { op: "del" }): CollabOp<T, A> {
     const mine = pending.get(`e:${op.id}`), at = (mine?.op === "set" && durableDrafts.has(mine) ? mine.ifSeq : undefined) ?? liveSeq(doc.entries[op.id]);
-    const del: CollabOp<T, A> = { op: "del", id: op.id, ...(at ? { ifSeq: at } : {}) };
-    if (at) roomRead.add(del);
+    const del: CollabOp<T, A> = { op: "del", id: op.id, ...(at || mine ? { ifSeq: at } : {}) };
+    if (at || mine) roomRead.add(del);
     return del;
   }
 

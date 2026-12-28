@@ -681,12 +681,13 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       room.subscribe("waiting", look);
       room.subscribe("unsent", (e) => { for (const w of e.writes) { const k = `${room.name}/${w.id}/${w.at}`; if (!stoodAt.has(k)) stoodAt.set(k, room.get(w.id)?.seq ?? 0); } });
       // The change on this device was not kept: what it said is not what the record was.
-      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); if (!backing.has(k) && !alike(e.mine, (e.theirs ?? there)?.value)) notice = wasFirst(there); call(stateSubs); });
+      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); if (!backing.has(k) && !alike(e.mine, (e.theirs ?? there)?.value) && !settled(k, there, e.mine)) notice = wasFirst(there); call(stateSubs); });
       // Changed with no connection, and not taken now: `set` settled long ago, so nobody else has the words any more.
       room.subscribe("refused", (e) => {
         for (const w of e.writes) {
           held.refused(t, w.id);
           if (w.code === "conflict" && w.op === "set" && alike(w.value, room.get(w.id)?.value)) continue;
+          if (w.code === "conflict" && w.op !== "arr" && !w.base && settled(`${t}/${w.id}`, room.get(w.id), w.op === "set" ? w.value : undefined)) continue;
           if (w.code === "conflict" && (w.op === "del" ? clashed(t, w.id) : w.op === "set" && isRecord(w.value) && isRecord(w.base) && clashed(t, w.id, w.value, w.base))) { if (notice?.endsWith(FIRST)) notice = undefined; continue; }
           const why = w.code === "conflict" ? wasFirst(room.get(w.id)) : w.code === "forbidden" ? `${READ_ONLY} What you changed while offline was not saved.` : w.code === "not_yours" ? `${notYours()} What you changed while offline was not saved.` : w.code === "too_large" ? "This record is too large to share." : "What you changed while offline was not saved.";
           if (w.code !== "conflict") notice = why;
@@ -768,6 +769,10 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     await clashesKept;
     host.post?.("collab.local", { room: CONTROL, scopeKey: s.key, payload: { k: "clash" } });
   }
+  /** A record as everyone had it when this person removed it. */
+  const stood = new Map<string, RecordValue>();
+  /** Somebody was first, and nothing of this person's is lost by it: both removed it, or it was removed here and put back as it was. */
+  const settled = (k: string, there: unknown, mine: unknown) => (mine === undefined ? !there : alike(mine, stood.get(k)));
   /** A change was not taken because somebody else changed the same record. True when it is looked after here, and nothing has to be given back. */
   function clashed(t: string, id: string, value?: RecordValue, base?: RecordValue): boolean {
     const room = rooms?.get(t), there = room?.get(id), k = `${t}/${id}`, self = team?.self?.id;
@@ -776,7 +781,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     if (!value || !base) {
       if (!there) return true;
       // Only this person changed it since, on another device: they wanted it gone.
-      if (by === self) { room.remove(id).catch(() => {}); return true; }
+      if (by === self) { room.remove(id, { seen: true }).catch(() => {}); return true; }
       void keepClashes(addClash(clashing, { table: t, id, op: "del", mine: gone.get(k) ?? there.value, fields: [], ...who }));
       return true;
     }
@@ -1211,15 +1216,16 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         if (theirs(t, id)) throw new Error(OWN_ONLY);
         const k = `${t}/${id}`, had = room.get(id);
         if (had) gone.set(k, had.value);
+        if (had && !had.pending) stood.set(k, had.value); else stood.delete(k);
         try {
           // As this person saw it: when it goes out later and somebody changed it meanwhile, they are asked.
-          try { await room.remove(id, { seen: true }); }
+          for (let times = 0; ; times++) try { await room.remove(id, { seen: true }); break; }
           catch (e) {
             const there = room.get(id);
-            if (!(e instanceof CollabConflictError) || (there && there.by !== team?.self?.id)) throw e;
-            // What stands in the way is their own last change. Or somebody else removed it too: it is gone, as this person wants it.
-            if (there) await room.remove(id);
-            else if (notice?.endsWith(FIRST)) { notice = undefined; call(stateSubs); }
+            if (!(e instanceof CollabConflictError) || (there && (times > 2 || there.by !== team?.self?.id))) throw e;
+            // What stands in the way is their own last change: as they see it now, then. Or somebody else removed it too: it is gone, as this person wants it.
+            if (notice?.endsWith(FIRST)) { notice = undefined; call(stateSubs); }
+            if (!there) break;
           }
         }
         // Not taken: it was never gone, so nobody put it back.
