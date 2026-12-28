@@ -53,6 +53,10 @@ as someone else's word.
 - **As the person.** A record is only ever changed as somebody who may change it, through `ui/shell/src/state/madeRecords.ts`: the table has
   to have the field, the value has to be of its kind, and a teammate's change in between is kept. A frame asks for it with `shared.set`,
   which is for Mini's own apps only.
+- **As the app would.** The app says beside its fields what fits them, what a new record starts with and what an option was called before
+  (`x-record.says`, read by `sdk/types/recordSays.ts`). Schedule, the Board, team rules and Tables are refused what the app's own form
+  refuses, in its words, and a record they add starts as the form does. An Undo may put back what no longer fits. Finishing repeating
+  work from any of them makes the next one.
 - **Once.** The Mini of whoever did something does the rest of it. Others only hear of the result.
 - **Never in a circle.** A side is changed only while the two do not `agree`. A team with more options than columns keeps its finer word.
 - **Who touched nothing changes nothing.** A phone, an agent or an older Mini sets one side and leaves the other, so the two can differ for a
@@ -72,8 +76,8 @@ as someone else's word.
   From a copy on this device, or with no answer, it shows as it was added.
 - **One task goes with a record.** A record can be on more tasks, and those only show it. When the first is deleted, or the record is taken
   off it, the next one goes with it.
-- **Two records made one.** The one that stays goes with the task of the other, unless it has its own, and a card or a link of the
-  other shows it. Undo gives each its own task again. An open ask for approval of the one that went is dropped.
+- **Two records made one.** The one that stays goes with the task of the other, unless it has its own, and that task, a card or a
+  link of the other shows it (the task: in an app published since it answers for both). Undo gives each its own task again. An open ask for approval of the one that went is dropped.
 - A task that was there before works the same: the record is linked, and from then on the two follow each other.
 - Someone who may only look sees and opens the record. A link they make is only theirs, and moves nothing.
 - A record that comes back (`builder-app-records.md`, "Work that comes back") and is finished by its task makes the next record, in the team's app only.
@@ -117,7 +121,7 @@ nobody, and Mini says so.
 
 **Approval** (`recordApproval.ts`) is Mini's "Ask for a look". Only the people asked count. One of them who wants changes comes first; it is approved once
 all of them said so, or when the ask is closed and those who answered did; ended with no answer, nothing is said of it any more. The words they wrote with
-it stand beside "Needs changes". A table with an option for it (`approvalValue`) gets that too, from the press and never from looking. Whoever asked hears
+it stand beside "Needs changes". "Needs changes…" in an inbox row asks what should change at once, which can be left empty. A table with an option for it (`approvalValue`) gets that too, from the press and never from looking. Whoever asked hears
 of the answer in the discussion, and so in their inbox. Someone who may only look can answer: the Mini of whoever asked writes that down.
 
 **Taken in the inbox.** "I have this" stands with the comments. A text field for who has the record (owner, assignee, taken by…) gets their name when it is empty
@@ -153,7 +157,7 @@ Somebody who has not opened the shared records in that app yet is asked to first
 
 - **A rule** hears of a record from the Portal's own message about the room, compares it with what the record was, and runs in the Mini of whoever
   changed it. It adds with `addRecord` and changes with `setRecord` (`ui/shell/src/state/madeRecords.ts`), so what a table refuses from a
-  person it refuses from a rule. Its writes carry a session of their own, which is how every Mini knows not to start from them
+  person it refuses from a rule. A rule written before a field or an option got another name goes on: it is read by the names of today (`ruleNow`). Its writes carry a session of their own, which is how every Mini knows not to start from them
   ([team-rules.md](team-rules.md)).
 - **The Agent** reads what the workspace has now, for a person who uses the shared records. It changes them with `<ns>.<table>.change-shared.v1`, or several
   with `change-many-shared.v1` ([builder-agent-records.md](builder-agent-records.md)), which the

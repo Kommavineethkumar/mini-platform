@@ -390,6 +390,7 @@ async fn a_lagged_reader_can_resume_after_a_failed_permission_check() {
         w.store
             .events()
             .publish_collab_ops(crate::events::CollabDraft {
+                only: None,
                 org_id: "o".into(),
                 actor_id: "u0".into(),
                 workspace_id: "ws".into(),

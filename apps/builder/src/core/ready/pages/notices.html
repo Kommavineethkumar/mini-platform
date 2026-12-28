@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notices</title>
+<style>
+/*together*/
+
+.notice { display: grid; gap: 14px; padding: 20px; }
+.notice > .button { justify-self: start; }
+.notice > .top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 4px 14px; }
+.notice > .top > .face { min-width: 40px; height: 40px; border-radius: 20px; font-size: 14px; }
+.notice h3 { font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
+.notice h3 .press { min-height: 0; font-weight: inherit; }
+/* One that somebody has not read yet: the place to look first. */
+.notice[data-new] { border-color: color-mix(in srgb, var(--accent) 18%, transparent); background: linear-gradient(var(--accent-soft), var(--card)); }
+.notice[data-new] h3 { font-size: 22px; letter-spacing: -.01em; }
+.tag { padding: 2px 10px; border-radius: 10px; background: var(--rest); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tag.new { background: var(--card); color: var(--accent); }
+.note { max-width: 68ch; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.acts .n { margin-inline-start: 8px; font-variant-numeric: tabular-nums; opacity: .75; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px; }
+.foot .press { color: var(--muted); }
+.who { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--border); }
+.names { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 6px 0 0; padding: 0; list-style: none; }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Notices</h1><p class="sub">What everybody should know, and who has read it</p></div><button class="button primary" type="button" id="new" data-mini-needs="add notices">New notice</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a notice of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="board">Up now</button>
+    <button type="button" role="tab" data-view="over">Taken down</button>
+  </nav>
+  <section class="view" data-tab="board">
+    <div class="head" id="fresh-head"><h2 class="grow" id="fresh-name"></h2><button class="button quiet" type="button" id="read-all">I have read all of these</button></div>
+    <div class="view" id="fresh"></div>
+    <div class="head" id="rest-head"><h2 class="grow" id="rest-name"></h2><input class="field" type="search" id="find" placeholder="Find a notice" aria-label="Find a notice"></div>
+    <div class="view" id="rest"></div>
+    <div class="panel empty" id="none" hidden><h2 id="none-name"></h2><p id="none-why"></p><button class="button primary" type="button" id="first" data-mini-needs="add notices">Write a notice</button></div>
+    <p class="sub">Everybody who uses this app can read every notice, and see who has read it and what they answered.<span id="hear" hidden> To hear of each new one in your inbox, right-click this app in the sidebar, press What it sends you, and choose Everything.</span></p>
+  </section>
+  <section class="view" data-tab="over" hidden>
+    <div class="panel" id="over-box"><ul class="list" id="over"></ul></div>
+    <div class="panel empty" id="over-none"><h2>Nothing is taken down yet</h2><p>A notice comes here after its last day, or when somebody takes it down. It can go up again.</p></div>
+  </section>
+</main>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"notices":{"one":"notice","many":"notices","title":"title","fields":{"title":"text!","words":"long","answers":"text","until":"text","pin":"yesno","by":"text","again":"yesno","round":"number","down":"yesno"},"labels":{"title":"what it is about","words":"what everybody should know","answers":"answers to choose from, with commas","until":"its last day here","pin":"keep it at the top","by":"written by","again":"ask everybody to read it again"}},
+ "readers":{"one":"reader","many":"readers","title":"who","fields":{"who":"text!","notes":"long"},"labels":{"notes":"what they have read"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { notices: mini.table("notices"), readers: mini.table("readers") };
+const PARTS = {};
+const WHO = { notices: ["by"], readers: ["who"] };
+const QUIET = { notices: ["by", "round", "down"], readers: ["notes"] };
+const MOMENTS = { notices: { until: "date" } };
+const CHECK = {
+  notices: (v) => {
+    const all = choices(v);
+    return v.answers && all.length < 2 ? "Write two answers or more, with commas between them. Leave it empty when nobody has to answer." : all.length > 8 ? "Eight answers are enough. Take some away." : v.until && v.until < today() ? "That day is over already. Leave it empty when the notice should stay." : "";
+  },
+};
+
+//together
+
+const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+const choices = (n) => [...new Set((n.answers || "").split(/[,;\n]/).map((x) => x.trim()).filter(Boolean))];
+const isOver = (n) => !!n.down || (!!n.until && n.until < today());
+/** What one wrote. Mini signs a shared record with who added it; before that everything here is one's own. */
+const isMine = (r) => !r.demo && r.mine !== false;
+const byOf = (n) => n.by || n.addedBy || "";
+const listed = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+// ---- Who has read what ----
+// Each person has one record: a line for each notice, with its round and what they answered. So nobody writes over anybody else, and
+// whoever may only add can say it too. A notice that is sent round again has a new round, so the clocks of two computers never matter.
+const LINE = /^(\S+) (\d+) ?(.*)$/;
+const lines = (r) => new Map((r?.notes || "").split("\n").map((x) => LINE.exec(x)).filter(Boolean).map((m) => [m[1], { round: Number(m[2]), answer: m[3] }]));
+const roundOf = (n) => n.round || 1;
+/** Everybody's lines. Somebody with two records (two computers, both offline) counts once, and the newer one holds. */
+const readers = () => once("who read", () => {
+  const people = new Map();
+  for (const r of rows("readers").sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0))) {
+    const who = (r.addedBy || r.who).trim(), key = who.toLowerCase(), was = people.get(key);
+    people.set(key, { who, notes: new Map([...(was?.notes || []), ...lines(r)]) });
+  }
+  return [...people.values()];
+});
+/** Whoever read this round of a notice, but for who wrote it. */
+const readBy = (n) => once(`read ${n.id}`, () => readers().filter((p) => p.notes.get(n.id)?.round >= roundOf(n) && !same(p.who, byOf(n))).map((p) => ({ who: p.who, answer: p.notes.get(n.id).answer })).sort((a, b) => a.who.localeCompare(b.who)));
+/** The teammates who have not. Mini knows them once the app is shared. */
+const notYet = (n) => teammates().filter((p) => !p.me || canSay()).map((p) => p.name).filter((who) => !same(who, byOf(n)) && !readBy(n).some((r) => same(r.who, who)));
+/** Somebody without a name yet, before the app is shared. */
+const myself = () => me() || "Me";
+const mineOf = () => rows("readers").filter((r) => (r.demo ? same(r.who, myself()) : isMine(r))).sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
+const myLines = () => once("my lines", () => new Map(mineOf().flatMap((r) => [...lines(r)])));
+const myLine = (n) => { const l = myLines().get(n.id); return l?.round >= roundOf(n) ? l : null; };
+const canSay = () => may("add", "readers");
+/** Whoever may only look keeps what they have read to themselves. */
+const quietly = () => load("read", {});
+const isFresh = (n) => !isOver(n) && !isMine(n) && !myLine(n) && !(quietly()[n.id] >= roundOf(n));
+/** Writes what one read, [[notice, answer], ...]. What is gone leaves the record. */
+function say(told, words) {
+  if (!canSay()) { save("read", { ...quietly(), ...Object.fromEntries(told.map(([n]) => [n.id, roundOf(n)])) }); return redraw(); }
+  const r = mineOf().at(-1), all = new Map(myLines()), known = new Set(rows("notices").map((n) => n.id));
+  for (const [n, answer] of told) all.set(n.id, { round: roundOf(n), answer: answer ?? all.get(n.id)?.answer ?? "" });
+  const notes = [...all].filter(([id]) => known.has(id)).map(([id, l]) => `${id} ${l.round} ${l.answer}`.trim()).join("\n");
+  if (r) return changeAll("readers", [[r.id, { notes }]], words);
+  if (told[0][0].demo) { TABLES.readers.examples([...rows("readers"), { id: "me", who: myself(), notes }]); return redraw(); }
+  const made = TABLES.readers.add({ who: myself(), notes });
+  undoToast(words, () => TABLES.readers.remove(made.id));
+}
+
+// ---- One notice ----
+/** Its comments. A notice is nobody's task, so it is not handed over. */
+function talkOf(n) {
+  const said = mini.comments?.("notices", n.id);
+  return said && named(button(said.count ? count(said.count, "comment") : "Comment", "quiet", said.open, `talk ${n.id}`), `Comments on ${n.title}`);
+}
+let opened = "";
+const wrote = (n) => { const d = dayOf(new Date(n.createdAt)); return d === today() ? `today, ${clock(n.createdAt)}` : nearly(d); };
+const stays = (n) => n.until && `up until ${nearly(n.until)}`;
+function answersOf(n, ...more) {
+  const all = choices(n), said = myLine(n)?.answer, mineToo = canSay();
+  if (!all.length) return [];
+  return [make("div", "acts", ...all.map((a) => {
+    const times = readBy(n).filter((r) => same(r.answer, a)).length, el = needs(button(a, "", () => say([[n, same(said, a) ? "" : a]], same(said, a) ? "Your answer is taken back" : `You said ${short(a)}`), `say ${n.id} ${a}`), "add", "readers");
+    if (times) el.append(make("span", "n", String(times)));
+    el.setAttribute("aria-pressed", String(same(said, a)));
+    return named(el, `${a}: ${n.title}${times ? `. ${count(times, "answer")}` : ""}`);
+  }), ...more), !mineToo && make("p", "sub", all.map((a) => `${a}: ${readBy(n).filter((r) => same(r.answer, a)).length}`).join(" \u00b7 "))];
+}
+const people = (words, names) => names.length > 0 && make("div", "", make("p", "sub", words), make("ul", "names", ...names.map((who) => make("li", "person", face(who), make("span", "", who)))));
+function whoPart(n) {
+  const read = readBy(n), left = notYet(n), all = choices(n), other = read.filter((r) => !all.some((a) => same(a, r.answer)));
+  return make("div", "who", ...all.map((a) => people(a, read.filter((r) => same(r.answer, a)).map((r) => r.who))), people(all.length ? "Read, and no answer yet" : "Have read it", other.map((r) => r.who)), people("Not yet", left),
+    !read.length && !left.length && make("p", "sub", teammates().length > 1 ? "Nobody has read it yet." : "Once this app is shared, you see here who has read it."),
+    teammates().length > 1 && make("p", "sub", "Somebody who has never opened these notices is not counted here yet."),
+    make("div", "acts", left.length > 0 && button("Copy a reminder", "", () => copyText("Remind them", asText(n, left)), `remind ${n.id}`), button("Copy as text", "quiet", () => copyText("Copy as text", asText(n)), `copy ${n.id}`), changer("Take it down", "quiet", "notices", n.id, () => changeAll("notices", [[n.id, { down: true }]], `Taken down: ${short(n.title)}`), `down ${n.id}`)));
+}
+/** For a chat or a mail, also for people who do not use this app. */
+const asText = (n, left) => [left && `${listed(left)}, please look at this in Notices${choices(n).length ? " and answer it" : ""}:`, n.title, n.words, choices(n).length && `Please answer: ${choices(n).join(", ")}`].filter(Boolean).join("\n\n");
+function card(n) {
+  const fresh = isFresh(n), read = readBy(n), left = notYet(n).length, isOpen = opened === n.id, said = myLine(n), asks = choices(n).length > 0, before = fresh && (myLines().has(n.id) || quietly()[n.id]);
+  const h = make("h3", "", nameOf("notices", n, n.title, changed)), all = read.length + left;
+  const more = button(all ? (teammates().length < 2 ? `Read by ${read.length}` : left ? `${read.length} of ${all} have read it` : all === 1 ? `${read[0].who} has read it` : `All ${all} have read it`) : "Who has read it", "press", () => { opened = isOpen ? "" : n.id; redraw(); }, `who ${n.id}`);
+  const done = named(button("I have read it", asks ? "quiet" : "primary", () => say([[n]], `Read: ${short(n.title)}`), `read ${n.id}`), `I have read it: ${n.title}`);
+  more.setAttribute("aria-expanded", String(isOpen));
+  const el = make("article", "panel notice", make("div", "top", face(byOf(n)), make("div", "", h, make("p", "sub", line(byOf(n), wrote(n), stays(n)))), fresh ? make("span", "tag new", before ? "Changed" : "New") : n.pin && make("span", "tag", "At the top")),
+    n.words && make("p", "note", n.words), ...answersOf(n, fresh && done), !asks && fresh && done,
+    make("div", "foot", more, !fresh && asks && !isMine(n) && canSay() && !said?.answer && make("span", "", "You have not answered yet"), talkOf(n)), isOpen && whoPart(n));
+  el.toggleAttribute("data-new", fresh);
+  el.dataset.notice = n.id;
+  return el;
+}
+
+// ---- Writing one ----
+/** After a change: a new round when everybody should read it again. */
+function changed(n) { if (n.again) TABLES.notices.update(n.id, { again: false, round: roundOf(n) + 1 }); }
+/** "Ask everybody to read it again" is about a change, so a new one is not asked. */
+function write() {
+  edit("notices", { given: { by: me(), round: 1, until: inDays(30) }, why: "Everybody who uses this app can read it.", then: (n) => { opened = n.id; show("board"); } });
+  const input = (name) => $("editor-fields").querySelector(`[name="${name}"]`);
+  input("again").closest(".label").hidden = true;
+  input("answers").placeholder = "Yes, No, Not sure yet";
+}
+$("new").addEventListener("click", write);
+$("first").addEventListener("click", write);
+/** One that was up before goes up as a new one for everybody. */
+function putUp(n) { changeAll("notices", [[n.id, { down: false, until: n.until && n.until < today() ? inDays(30) : n.until, round: roundOf(n) + 1 }]], `Up again: ${short(n.title)}`); }
+
+// ---- The board ----
+let find = "";
+const up = () => once("up", () => rows("notices").filter((n) => !isOver(n)).sort((a, b) => Number(!!b.pin) - Number(!!a.pin) || b.createdAt - a.createdAt));
+function drawBoard() {
+  const all = up(), first = all.filter(isFresh), rest = all.filter((n) => !isFresh(n)), found = rest.filter((n) => `${n.title} ${n.words} ${byOf(n)}`.toLowerCase().includes(find.trim().toLowerCase()));
+  $("hear").hidden = teammates().length < 2;
+  $("fresh-head").hidden = !first.length;
+  $("fresh-name").textContent = `${count(first.length, "notice")} for you to read`;
+  $("read-all").hidden = first.length < 3;
+  $("fresh").hidden = !first.length;
+  $("fresh").replaceChildren(...upTo("fresh", first, card));
+  $("rest-head").hidden = !rest.length;
+  $("rest-name").textContent = first.length ? "Read already" : "You have read everything";
+  $("find").hidden = rest.length < 6 && !find;
+  $("rest").hidden = !rest.length;
+  $("rest").replaceChildren(...(found.length ? upTo("rest", found, card) : [make("p", "sub", "No notice has these words.")]));
+  $("none").hidden = all.length > 0;
+  const some = rows("notices").length > 0;
+  $("none-name").textContent = some ? "Nothing is up now" : "What should everybody know?";
+  $("none-why").textContent = may("add", "notices") ? "Write it once here. Everybody sees it the next time they look, and you see who has read it." : "When somebody writes a notice, it stands here.";
+}
+$("find").addEventListener("input", (e) => { find = e.target.value; redraw(); });
+$("read-all").addEventListener("click", () => { const all = up().filter(isFresh); say(all.map((n) => [n]), `${count(all.length, "notice")} read`); });
+function drawOver() {
+  const all = rows("notices").filter(isOver).sort((a, b) => b.createdAt - a.createdAt);
+  $("over-box").hidden = !all.length;
+  $("over-none").hidden = all.length > 0;
+  $("over").replaceChildren(...upTo("over", all, (n) => {
+    const read = readBy(n), told = choices(n).map((a) => [a, read.filter((r) => same(r.answer, a)).length]).filter(([, x]) => x).map(([a, x]) => `${a}: ${x}`);
+    return make("li", "item", face(byOf(n)), make("div", "grow", nameOf("notices", n, n.title, changed), make("p", "sub", line(byOf(n), wrote(n), read.length && `read by ${read.length}`, ...told))), named(changer("Put it up again", "quiet", "notices", n.id, () => putUp(n), `up ${n.id}`), `Put it up again: ${n.title}`));
+  }));
+}
+function draw() { drawBoard(); drawOver(); }
+
+// ---- Opening, the widget and the reminders ----
+function openRecord(table, r) {
+  if (table !== "notices") return;
+  find = $("find").value = "";
+  show(isOver(r) ? "over" : "board");
+  document.querySelector(`[data-notice="${CSS.escape(r.id)}"]`)?.scrollIntoView({ block: "center" });
+}
+const widget = (own) => {
+  const all = own("notices").filter((n) => !isOver(n)).sort((a, b) => b.createdAt - a.createdAt), first = all.filter(isFresh);
+  return { label: "Notices", value: String(first.length), caption: first.length ? "for you to read" : all.length ? "You have read everything" : "Nothing is up now", items: (first.length ? first : all).slice(0, 5).map((n) => ({ title: n.title, subtitle: byOf(n), table: "notices", record: n.id })) };
+};
+/** On the last day of a question that one has not answered. */
+const reminders = (own) => own("notices").filter((n) => !isOver(n) && n.until && choices(n).length && !isMine(n) && canSay() && !myLine(n)?.answer).map((n) => ({ at: +new Date(`${n.until}T09:00`), text: `Today is the last day to answer: ${n.title}` }));
+// A page that stays open takes a notice down once its last day is over.
+let date = today();
+setInterval(() => { if (date !== today() && !document.querySelector("dialog[open]")) { date = today(); redraw(); } }, 60000);
+
+// ---- Examples ----
+TABLES.notices.examples([
+  { id: "n1", title: "The hall is closed on Thursday", words: "The floor is being painted. We meet in the library instead, at the usual time. The side door is open from half past five.", by: "Ana Costa", until: inDays(6), round: 1 },
+  { id: "n2", title: "Can you come to the summer party?", words: "Saturday in three weeks, from four o'clock. Families are welcome. We order the food by the number of people who say yes.", answers: "Yes, No, Not sure yet", by: "Tom Reed", until: inDays(12), round: 1 },
+  { id: "n3", title: "How we use the store room", words: "Put things back where the labels are. Take a photo when something is broken and tell Ana.", pin: true, by: "Ana Costa", round: 1 },
+  { id: "n4", title: "New keys are at the desk", words: "", by: "Ana Costa", until: inDays(-3), round: 1 },
+]);
+TABLES.readers.examples([
+  { id: "r1", who: "Mira Olsen", notes: "n1 1\nn2 1 Yes\nn3 1\nn4 1" },
+  { id: "r2", who: "Jonas Berg", notes: "n2 1 No\nn3 1\nn4 1" },
+  { id: "r3", who: "Noor Haddad", notes: "n1 1\nn2 1 Yes\nn3 1" },
+]);
+redraw();
+</script>
+</body>
+</html>
