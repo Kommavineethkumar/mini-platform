@@ -207,7 +207,8 @@ everybody on what to build). A vote is a record of its own, so two people who vo
 for open ideas do. A decision has a reason, and once something is out it says whom to tell: the people who asked for it.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
-what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once), **Daily numbers** (each branch enters its day, and everybody sees them together
+what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once,
+and says which lots to use first when an item has a use-by date; with one place, such as a supply cupboard, it leaves out what only compares places), **Daily numbers** (each branch enters its day, and everybody sees them together
 with what is still to enter) and **Branch shifts** (who works where and when, who cannot come, who can step in, and a swap of two shifts).
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
