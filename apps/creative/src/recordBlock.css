@@ -1,7 +1,7 @@
 /* A record of a team's own app on a card (RecordBlock.tsx): one quiet row under the card's words, softer than the card it is on. */
 .creative-app .card-record { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); box-sizing: border-box; max-width: 100%; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh-tight); text-align: start; }
 .creative-app .card-record > svg { flex: none; color: var(--muted); }
-.creative-app .card-record-words { display: flex; flex: 1 1 9em; flex-direction: column; min-width: 0; }
+.creative-app .card-record-words { display: flex; flex: 1 1 8em; flex-direction: column; min-width: 8em; }
 .creative-app .card-record-title { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .creative-app .card-record-under, .creative-app .card-record-said { color: var(--muted); overflow-wrap: anywhere; }
 .creative-app .card-record-said:not(.sr-only) { flex: 1 1 auto; }
