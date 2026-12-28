@@ -136,7 +136,8 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   const running = () => { const now = Date.now(); return all.filter((m) => isRunning(m, now)).sort((a, b) => b.moved - a.moved)[0] ?? null; };
   const on = () => { const s = team.state(); return s.using === "team" && s.talk && !s.opening && !s.removed; };
   const mayStart = () => on() && !team.state().readOnly && !team.state().offline && team.meets.may();
-  const mayDecide = () => on() && !team.state().readOnly && !team.state().offline;
+  const mayWrite = () => on() && !team.state().readOnly;
+  const mayDecide = () => mayWrite() && !team.state().offline;
   /** Said at the foot of the page while somebody is in it. One that everybody left without ending is only in the line above the app. */
   const asks = (m: Meeting) => on() && !later.has(m.id) && (leads(m) || team.meets.there(m.id).length > 0);
   const leads = (m: Meeting) => m.lead.id === me().id;
@@ -325,12 +326,12 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     box = b;
   }
   function over(m: Meeting): HTMLElement[] {
-    const some = decisions(m).length, has = there(m), id = mayDecide() ? m.ids.find((x) => has(x) && drafts.get(x)?.trim()) : undefined;
+    const some = decisions(m).length, has = there(m), id = mayWrite() ? m.ids.find((x) => has(x) && drafts.get(x)?.trim()) : undefined, off = busy || team.state().offline;
     // Somebody was still writing when the meeting ended: their words stay until they save them or close this.
     if (id !== undefined) {
       writeAbout(m, id);
       return [line(el("div", `${m.name} has ended`, "name grow")), el("p", `What you wrote about ${title(m.table, id)} is not saved yet.`, "note"), ...(box ? [box] : []),
-        line(el("span", "", "grow"), button("Leave it out", "drop", () => { drafts.delete(id); box = null; draw(); }, "low", busy), button("Save decision", "save", () => void attempt(() => keep(m, id)), "main", busy)), problem()];
+        line(el("span", "", "grow"), button("Leave it out", "drop", () => { drafts.delete(id); box = null; draw(); }, "low", busy), button("Save decision", "save", () => void attempt(() => keep(m, id)), "main", off)), problem()];
     }
     return [line(el("div", `${m.name} has ended`, "name grow"), button("Close", "close", leave), button(some ? "See what was decided" : "See what came of it", "sum", () => { leave(); summary(m); }, "main"))];
   }
@@ -380,12 +381,13 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
       }
       out.push(ul);
     }
-    if (mayDecide() && is) {
+    // What somebody was writing when the connection went stays in front of them, and so does the record it is about.
+    if (is && (mayDecide() || (mayWrite() && drafts.get(id)?.trim()))) {
       writeAbout(m, id);
       if (box) out.push(box);
-      if (writes && box?.value.trim()) out.push(line(el("span", `It stays with this ${w.one}, for everyone who can see it.`, "note grow"), button("Save decision", "save", () => void attempt(() => keep(m)), "", busy)));
+      if (writes && box?.value.trim()) out.push(line(el("span", `It stays with this ${w.one}, for everyone who can see it.`, "note grow"), button("Save decision", "save", () => void attempt(() => keep(m)), "", off)));
     } else box = null;
-    if (s.offline) out.push(el("div", "You are offline. The meeting goes on here when you are connected.", "note"));
+    if (s.offline) out.push(el("div", drafts.get(id)?.trim() ? "You are offline. What you wrote stays here, to save when you are connected." : "You are offline. The meeting goes on here when you are connected.", "note"));
     out.push(problem());
     return out;
   }
