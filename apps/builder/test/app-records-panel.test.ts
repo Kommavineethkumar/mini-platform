@@ -349,6 +349,11 @@ describe("saving and putting back", () => {
     await h.open();
     await h.title("Records");
     await h.press("Deals (2)");
+    await h.title("Print or save deals");
+    await h.press("Save as .csv instead");
+    await wait(() => expect(p.saved).toHaveLength(1));
+    await h.press("Back");
+    await h.title("Records");
     expect(await p.saved[0]?.text()).toContain("Name,Stage,Value,Firm\r\nAcme,Won,5,'=Harbor\r\nBirch,New,,\r\n");
     await h.press("Save a copy of everything");
     await wait(() => expect(p.saved).toHaveLength(2));
@@ -487,7 +492,7 @@ describe("while a workspace shares the records", () => {
     await wait(() => expect(sam.el("[data-mini-team-bar] .mt-row > [data-mini-records]")).toBeTruthy());
     sam.press("Manage"); await says(sam, "Stop sharing");
     await wait(() => expect(way()).toHaveLength(0));
-    sam.press("Cancel");
+    sam.press("Close");
     await wait(() => expect(sam.el("[data-mini-team-bar] .mt-row > [data-mini-records]")).toBeTruthy());
     expect(way()).toHaveLength(1);
   });
@@ -498,10 +503,17 @@ describe("while a workspace shares the records", () => {
     await h.press("Next");
     await h.title("Check before you bring them in");
     expect(h.text()).toContain("There is room for 2,000 deals, and this would make 2,001.");
+    sam.add("Cedar");
+    await wait(() => expect(o.portal.filter((c) => c.startsWith("Sam POST"))).not.toEqual([]));
     const eye = o.person("Vi", "viewer"), v = hand(eye);
     await says(eye, "Sam shares"); eye.press("Open the shared records"); await says(eye, "You can look but not change them.");
     await v.open();
     await wait(() => expect(v.text()).toContain("You can look at these records but not change them."));
+    // Taking a list along on paper or in a file changes nothing.
+    await v.press("Deals (");
+    await v.title("Print or save deals");
+    await v.press("Save as a spreadsheet");
+    await wait(() => expect(eye.saved).toHaveLength(1));
     expect(o.portal.filter((c) => c.startsWith("Vi POST"))).toEqual([]);
   });
 });

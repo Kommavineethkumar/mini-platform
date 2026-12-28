@@ -1,5 +1,5 @@
 // Many records at once, in and out (docs/design/builder-app-import.md): rows checked against a table as `mini.table` checks one,
-// a spreadsheet's cells made into values, a table written as a spreadsheet, and a copy of everything written and read back.
+// a spreadsheet's cells made into values, and a copy of everything written and read back.
 //
 // Each of these is one closed function, serialised with `toString()` like recordTools (records.ts): `rowTaker` into the page of a
 // made app and into its worker, the other two into the page. None may reference anything outside its own body.
@@ -350,7 +350,7 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
       const d = columns.date(s, how.order);
       if (d) return `${d.day}${d.time ? ` ${d.time}` : ""}`;
     }
-    // What `csvOf` puts in front so that a spreadsheet does not run it.
+    // What `sheetWriter` (takeOut.ts) puts in front so that a spreadsheet does not run it.
     return /^'[=+\-@]/.test(s) ? s.slice(1) : s;
   };
 
@@ -376,31 +376,6 @@ export interface RecordsCopy {
 }
 
 export function recordWriter(tools: Tools, kind: string) {
-  /** A table as a spreadsheet file: it opens right in Excel, and no text in it runs as a formula there. */
-  const csv = (tables: readonly TableSpec[], t: TableSpec, rowsOf: (table: string) => AppRecord[]): string => {
-    const names = new Map<string, Map<string, string>>();
-    for (const f of t.fields) {
-      const to = f.type === "link" ? tables.find((x) => x.name === f.table) : undefined;
-      if (to && !names.has(to.name)) names.set(to.name, new Map(rowsOf(to.name).map((r) => [r.id, tools.title(to, r)])));
-    }
-    const cell = (v: unknown, f?: TableField): string => {
-      let s = v === null || v === undefined ? "" : f?.type === "yesno" ? (v ? "Yes" : "No") : f?.type === "link" ? (names.get(String(f.table))?.get(String(v)) ?? "") : f?.type === "datetime" ? String(v).replace("T", " ") : "";
-      if (Array.isArray(v)) s = v.join(v.some((x) => String(x).includes(",")) ? "; " : ", ");
-      else if (f?.type === "file" || f?.type === "record") s = String((v as { name?: unknown } | null)?.name ?? "");
-      else if (!s && f?.type !== "link" && v !== null && v !== undefined) s = String(v);
-      // A phone number starts with a plus and is no formula.
-      if (typeof v !== "number" && /^[=+\-@\t\r]/.test(s) && !/^[+-]?[\d\s().,/-]*$/.test(s)) s = `'${s}`;
-      return /[",;\n\r\t]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-    const lines = [t.fields.map((f) => cell(capital(tools.say(f)))).join(",")];
-    for (const kept of rowsOf(t.name)) {
-      const r = tools.work(t, kept);
-      lines.push(t.fields.map((f) => cell(r[f.name], f)).join(","));
-    }
-    return `\ufeff${lines.join("\r\n")}\r\n`;
-  };
-
   const copy = (app: string, tables: readonly TableSpec[], rowsOf: (table: string) => AppRecord[], files: Record<string, string>): string => {
     const out: RecordsCopy = { kind, version: 1, app, savedAt: new Date().toISOString(), tables: Object.fromEntries(tables.map((t) => [t.name, rowsOf(t.name)])) };
     if (Object.keys(files).length > 0) out.files = files;
@@ -467,5 +442,5 @@ export function recordWriter(tools: Tools, kind: string) {
     };
   };
 
-  return { csv, copy, read };
+  return { copy, read };
 }

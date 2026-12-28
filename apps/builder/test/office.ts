@@ -70,11 +70,14 @@ export function office(d: Draft, on: { levels?: true } = {}) {
         return json(200, {});
       }
       if (!canWrite) return json(403, { error: { code: "forbidden", message: "No." } });
-      const ops = a.ops as { op: string; id: string; value: unknown }[], rejected: object[] = [];
+      const ops = a.ops as { op: string; id: string; value: unknown; ifSeq?: number }[], rejected: object[] = [];
       const theirs = (op: string) => { const v = room.entries[op]?.value as { addedById?: string } | undefined; return !!v && v.addedById !== id; };
       const may = (op: string) => !on.levels || (name.includes(".t-") ? level === "edit" || level === "manage" || (level === "add" && !theirs(op)) : !/^role/.test(op) || level === "manage");
       const applied = ops.flatMap((op, i) => {
         if (!may(op.id)) { rejected.push({ i, id: op.id, code: "not_yours" }); return []; }
+        // Two people at once: whoever comes second is told what is there now.
+        const had = room.entries[op.id];
+        if (op.ifSeq !== undefined && op.ifSeq !== (had && !had.tomb ? had.seq : 0)) { rejected.push({ i, code: "conflict", ...(had ? { current: { id: op.id, ...had } } : {}) }); return []; }
         room.entries[op.id] = { ...(op.op === "del" ? { tomb: true as const } : { value: op.value }), seq: ++room.head, at: Date.now(), by: id };
         return [{ i, seq: room.head, at: Date.now() }];
       });

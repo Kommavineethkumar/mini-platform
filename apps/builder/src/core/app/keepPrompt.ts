@@ -2,7 +2,7 @@
 // of every change's prompt that lists what is there, the one request that has what was lost put back, and, for "put it back",
 // what the page looked like before. Pure: no DOM.
 import { lostForModel, type Lost, partsNow } from "./kept";
-import { ACCENTS, DENSITIES, DISPLAYS, GROUNDS, SHAPES, type Style, styleLine } from "./look";
+import { ACCENTS, DENSITIES, DISPLAYS, type Style, styleLine } from "./look";
 import { andList } from "../words";
 import { REVIEW_OK } from "./plan";
 
@@ -19,7 +19,7 @@ export function keepText(html: string, style?: Style): string {
     "- Something new is made from what is there: the same classes, spacing, words and place for buttons as its nearest neighbour, and it is saved, edited, removed and undone the way the others are.",
     "- When the change takes a field or a list off the page, leave it in the tables, so what people saved is not lost. Take it out of the tables only when the person asks for the saved data to go too.",
     ...(style
-      ? [`- A new look is one line before the blocks, and Mini rewrites the whole app's colours, sizes and headings from it: @@STYLE ${styleLine({ ...style, of: undefined })} is how it is now; change only the words that are asked for (${ACCENTS.join(", ")} or one #rrggbb; ${DENSITIES.join(", ")}; ${[DISPLAYS, ...(style.ground ? [GROUNDS, SHAPES] : [])].map((t) => t.join(", ")).join("; ")}). It can be the whole reply. Never write those colours or sizes into the CSS yourself.`]
+      ? [`- A new look is one line before the blocks, and Mini rewrites the whole app's colours, sizes and headings from it: @@STYLE ${styleLine({ ...style, of: undefined })} is how it is now; change only the words that are asked for (${ACCENTS.join(", ")} or one #rrggbb; ${DENSITIES.join(", ")}; ${DISPLAYS.join(", ")}). It can be the whole reply. Never write those colours or sizes into the CSS yourself.`]
       : []),
   ].join("\n");
 }

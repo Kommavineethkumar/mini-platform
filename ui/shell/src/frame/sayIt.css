@@ -37,7 +37,7 @@
 .si-gate .mini-icon, .si-gate svg { flex: none; margin-top: var(--sp-05); }
 .si { --si-n: var(--sp-6); }
 .si-h { margin: 0; }
-.si-mic { width: var(--hit); height: var(--hit); transition: color var(--dur-ui) var(--ease), background var(--dur-ui) var(--ease); }
+.si-mic { width: var(--hit); height: var(--hit); transition: color var(--dur-base) var(--ease), background var(--dur-base) var(--ease); }
 .si-mic[data-work] { color: var(--accent-text); animation: si-breathe 0.9s var(--ease) infinite; } /* style-ok: quicker than listening, so it reads as working */
 .si-mic[data-error] { color: var(--warn-ink); }
 .si-mark { color: var(--accent-text); background: var(--sel); border-radius: var(--r-sm); padding: 0 var(--sp-05); }
@@ -61,7 +61,7 @@
 .si-step[data-state="now"] .si-n { color: var(--accent-text); background: var(--sel); }
 .si-asks { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--warn-ink); font-size: var(--fs-meta); }
 .si-choices, .si-help { display: flex; flex-direction: column; gap: var(--sp-15); }
-.si-choice { width: 100%; box-sizing: border-box; font: inherit; text-align: left; color: var(--ink); background: transparent; border: 1px solid var(--hair); cursor: pointer; transition: background var(--dur-ui) var(--ease); }
+.si-choice { width: 100%; box-sizing: border-box; font: inherit; text-align: left; color: var(--ink); background: transparent; border: 1px solid var(--hair); cursor: pointer; transition: background var(--dur-base) var(--ease); }
 .si-choice:hover { background: var(--hover); }
 .si .si-choice .si-n { color: var(--accent-text); background: var(--sel); }
 .si-examples { display: flex; flex-wrap: wrap; gap: var(--sp-15); }

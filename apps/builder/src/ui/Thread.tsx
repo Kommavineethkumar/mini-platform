@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago, useListMotion, useUnfold, shortcutTitle } from "@mini/kit";
+import { NextIdeas } from "./NextIdeas";
 import { EACH_HEAD, onOneLine, pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
 import { askWords, isReachAsk } from "../core/app/reach";
@@ -99,10 +100,12 @@ export interface ThreadProps {
   onNotNow?: () => void;
   /** The ask that keeps what people would no longer see, when the version on screen shows less of it than theirs. */
   keepTheirs?: string;
-  /** Asks offered under a finished turn; a press only fills the box. Defaults to FOLLOW_UPS; an empty list shows none. */
+  /** Asks offered under a finished turn while the lab below is off; a press only fills the box. Defaults to FOLLOW_UPS; an empty list shows none. */
   suggestions?: readonly string[];
-  /** Ideas from your app (Labs): asks read from the app, each with why it was offered. Given: shown in place of `suggestions`. */
+  /** Ideas for this app (Labs): what to improve next, each with why it fits. Given: shown in place of `suggestions`, and one press makes it. */
   ideas?: readonly Idea[];
+  /** Turns an idea down for this app, or takes that back. */
+  onPass?: (key: string, down: boolean) => void;
   /** Point at your app (Labs): what is pinned on the stage, in order. Absent: the lab is off. */
   pins?: readonly Pointed[];
   /** Takes one pin off (by its path). */
@@ -510,7 +513,7 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onFixLeft, onAllow, onNotNow, keepTheirs, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onPin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false, apart = false, told = false }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onFixLeft, onAllow, onNotNow, keepTheirs, suggestions = FOLLOW_UPS, ideas, onPass, pins, onUnpin, onPin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false, apart = false, told = false }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() || words?.kept || "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -557,7 +560,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const { replace, undo: putBack } = useReplace(text, setText, boxRef);
   // A button that goes once it is pressed (Allow, Undo, Go back, a pin or a line taken out) hands the keyboard to the box.
   const chat = useRef<HTMLElement>(null);
-  useKeepFocus(chat, () => chat.current?.querySelector<HTMLElement>(".bd-thread-composer textarea"), { only: ".bd-turn-foot, .bd-turn-acts, .bd-turn-problem, .bd-pins, .bd-notes-offer, .bd-line, .bd-thread-send" });
+  useKeepFocus(chat, () => chat.current?.querySelector<HTMLElement>(".bd-thread-composer textarea"), { only: ".bd-turn-foot, .bd-turn-acts, .bd-turn-problem, .bd-pins, .bd-notes-offer, .bd-line, .bd-next, .bd-thread-send" });
   // Up in an empty box brings back the last thing asked, to send again or tweak, the way a terminal recalls a command. Up again
   // goes to older ones and Down comes back, as far as the empty box. Once the words are changed they are the person's own, and
   // both keys only move in them.
@@ -617,15 +620,14 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const lastIndex = turns.length - 1;
   const last = turns[lastIndex];
   // Follow-ups only after a change that worked and is the one on show, and only while the box is empty; never one the person
-  // has already asked for here (ideas from the app leave those out themselves). A selected part has quick changes of its own.
-  const offerNow = !running && last !== undefined && head === lastIndex && last.status === "done" && !text.trim() && pinned.length === 0;
-  const offer: readonly Idea[] = offerNow
-    ? (ideas ?? freshFollowUps(suggestions, turns.map((t) => splitPointed(t.ask).said)).map((ask) => ({ id: "follow-up", ask, why: "" })))
-    : [];
+  // has already asked for here (ideas for the app leave those out themselves). A selected part has quick changes of its own, and
+  // what does not work yet comes before anything new.
+  const offerNow = !running && last !== undefined && head === lastIndex && last.status === "done" && !last.left?.length && !text.trim() && pinned.length === 0;
+  const chips = offerNow && !ideas && !unsent ? freshFollowUps(suggestions, turns.map((t) => splitPointed(t.ask).said)) : [];
   // The reason for the idea in the box, shown above it until the words are changed.
-  const [filled, setFilled] = useState<Idea | null>(null);
+  const [filled, setFilled] = useState<Pick<Idea, "ask" | "why"> | null>(null);
   const why = filled?.why && text === filled.ask ? filled.why : "";
-  const fill = (idea: Idea) => {
+  const fill = (idea: Pick<Idea, "ask" | "why">) => {
     replace(idea.ask);
     setFilled(idea);
   };
@@ -655,13 +657,13 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
       <TurnView key={turn.id} turn={turn} version={i + 1} last={i === lastIndex} current={i === head} undone={i > head} published={turn.id === published} problem={problem}
         running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix} onFixLeft={onFixLeft}
         onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
-        onReuse={() => fill({ id: "follow-up", ask: splitPointed(turn.ask).said, why: "" })}
+        onReuse={() => fill({ ask: splitPointed(turn.ask).said, why: "" })}
         {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})}
-        {...(turn.gone?.length && i === head ? { onPutBack: () => fill({ id: "follow-up", ask: putBackAsk(turn.gone ?? []), why: "" }) } : {})}
-        {...(keepTheirs && turn.said?.goes && i === head ? { onKeep: () => fill({ id: "follow-up", ask: keepTheirs, why: "" }) } : {})}
+        {...(turn.gone?.length && i === head ? { onPutBack: () => fill({ ask: putBackAsk(turn.gone ?? []), why: "" }) } : {})}
+        {...(keepTheirs && turn.said?.goes && i === head ? { onKeep: () => fill({ ask: keepTheirs, why: "" }) } : {})}
         {...(where && i === head && turn.sha === where.sha ? { where } : {})} />,
       ...(ask?.asked ?? []).map((a, k) => (a.after === i + 1 || (i === lastIndex && a.after > turns.length)
-        ? <AskedView key={`asked-${k}`} asked={a} busy={running !== undefined} onUse={(c) => fill({ id: "follow-up", ask: c, why: "" })} />
+        ? <AskedView key={`asked-${k}`} asked={a} busy={running !== undefined} onUse={(c) => fill({ ask: c, why: "" })} />
         : null)),
     ];
   };
@@ -703,7 +705,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         <DockedTurn turn={turns[head] ?? last} version={(turns[head] ? head : lastIndex) + 1} count={turns.length} newest={head === lastIndex} first={head <= 0} onShowChanges={onShowChanges}
           {...(where && turns[head]?.sha === where.sha ? { where } : {})} onClose={held ? undefined : close} />
       )}
-      {!failedNow && latest.slice(-1).map((a) => <AskedView key={a.q} asked={a} busy={running !== undefined} onUse={(c) => fill({ id: "follow-up", ask: c, why: "" })} />)}
+      {!failedNow && latest.slice(-1).map((a) => <AskedView key={a.q} asked={a} busy={running !== undefined} onUse={(c) => fill({ ask: c, why: "" })} />)}
     </>
   );
   return (
@@ -732,11 +734,12 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           </article>
         )}
         {ask?.problem && !ask.answering && <p class="bd-asked-problem" role="status">{ask.problem}</p>}
-        {offer.length > 0 && !unsent && (
-          <ChipGroup class="bd-turn-next" label={ideas ? "Ideas from your app" : "Ideas for a next change"}>
-            {offer.map((idea) => (
-              <Chip key={idea.ask} size="sm" {...(idea.why ? { title: idea.why } : {})} onClick={() => fill(idea)}>{idea.ask}</Chip>
-            ))}
+        {offerNow && ideas && !unsent && (
+          <NextIdeas key={last.id} ideas={ideas} short={docked} onMake={(idea) => sendNow(idea.ask)} onWords={fill} {...(onPass ? { onPass } : {})} />
+        )}
+        {chips.length > 0 && (
+          <ChipGroup class="bd-turn-next" label="Ideas for a next change">
+            {chips.map((ask) => <Chip key={ask} size="sm" onClick={() => fill({ ask, why: "" })}>{ask}</Chip>)}
           </ChipGroup>
         )}
         {running && (
@@ -797,7 +800,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
                 <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span><b>That change didn't go through.</b> {plainFailure(unsent.message)}</span></p>
                 <div class="bd-turn-foot">
                   <Button size="sm" onClick={unsent.onRetry}>Try again</Button>
-                  <Button kind="ghost" size="sm" onClick={() => fill({ id: "follow-up", ask: splitPointed(unsent.ask).said, why: "" })}>Change what I asked</Button>
+                  <Button kind="ghost" size="sm" onClick={() => fill({ ask: splitPointed(unsent.ask).said, why: "" })}>Change what I asked</Button>
                 </div>
               </div>
             ) : !docked && <p class="bd-turn-line muted"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>This didn't work, so there is no app yet.</span></p>}
