@@ -2,7 +2,7 @@
 // question with the answers "Looks good" and "Needs changes" that names people (sdk/types/itemQuestion.ts), so who answered is the
 // question's own count. What is added here is who has not, and whether the item was changed after somebody said it looks good.
 import type { Message } from "@mini/types";
-import { askedOf, isLook, parseQuestion, tallyOf, type Question, type Slot, type Tally } from "@mini/types/itemQuestion";
+import { askedOf, isLook, lookSaid, parseQuestion, settledLook, tallyOf, type Question, type Slot, type Tally } from "@mini/types/itemQuestion";
 import { DID_ITS_DISCUSSION, DID_SHELF, type ActivityEntry } from "@mini/types/teamActivity";
 import { namesOf } from "./itemQuestionLogic";
 
@@ -15,6 +15,8 @@ export interface Look {
   /** Of `good`: somebody else changed the item after they said so. */
   before: string[];
   via: Tally["via"];
+  /** One yes is enough. */
+  any: boolean;
 }
 
 /** The look asked for last. */
@@ -38,8 +40,8 @@ export function lookOf(m: Message, q: Question, slots: Iterable<Slot>, changes: 
   // An entry keeps only the time of the last thing done. When that was nothing to the item itself, what came before it is not known, and nothing is said.
   const real = changes.filter((c) => !leftAlone(c.did.at(-1)));
   return {
-    open: t.open, good, changes: needs, via: t.via,
-    left: askedOf(m).filter((id) => !good.includes(id) && !needs.includes(id)),
+    open: t.open, good, changes: needs, via: t.via, any: lookSaid(q.text).any,
+    left: settledLook(m, q, good) ? [] : askedOf(m).filter((id) => !good.includes(id) && !needs.includes(id)),
     before: good.filter((id) => real.some((c) => c.by.id !== id && c.at > (said.get(id) ?? Number.POSITIVE_INFINITY))),
   };
 }
@@ -52,6 +54,6 @@ export function lookWords(l: Look, me: string | undefined, nameOf: (address: str
     l.changes.length && `${upper(names(l.changes, l.via))} ${one(l.changes) ? "asks" : "ask"} for changes.`,
     l.good.length && `Looks good to ${names(l.good, l.via)}.`,
     l.before.length && `Changed since ${names(l.before)} looked.`,
-    l.left.length && (l.open ? `Waiting for ${names(l.left)}.` : `${upper(names(l.left))} ${one(l.left) ? "has" : "have"} not answered.`),
+    l.left.length && (l.open ? `Waiting for ${names(l.left)}.${l.any && l.left.length > 1 ? " One yes is enough." : ""}` : `${upper(names(l.left))} ${one(l.left) ? "has" : "have"} not answered.`),
   ].filter(Boolean).join(" ");
 }

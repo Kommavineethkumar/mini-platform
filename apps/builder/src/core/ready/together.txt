@@ -4,7 +4,7 @@ const $ = (id) => document.getElementById(id);
 function make(tag, name, ...inside) {
   const el = document.createElement(tag);
   if (name) el.className = name;
-  el.append(...inside.flat().filter((x) => x !== null && x !== undefined && x !== false && x !== ""));
+  el.append(...inside.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false && x !== ""));
   return el;
 }
 /** `key` keeps the keyboard on it when the screen is drawn again. */

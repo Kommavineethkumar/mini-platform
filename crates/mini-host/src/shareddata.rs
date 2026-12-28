@@ -164,7 +164,7 @@ async fn allowed(state: &S, call: &CapCall, reader: &InstalledApp, o: &Offered) 
         place: from.clone(),
         summary: format!("{} wants to read “{}” from {from}", reader.manifest.name, o.set.title),
         what: format!("Read “{}”", o.set.title),
-        where_sub: crate::made_access::where_words(reader),
+        where_sub: format!("{}{}", where_words(&o.set.id), crate::made_access::lists_words(reader)),
         // All of it: a manifest whose names do not fit here is not accepted (mini_contract::shared_data).
         what_sub: Some(names.join(", ")),
         sends: Vec::new(),
@@ -176,6 +176,15 @@ async fn allowed(state: &S, call: &CapCall, reader: &InstalledApp, o: &Offered) 
         refuse(state, no_key);
     }
     answer
+}
+/// Whose the rows are and how far the yes goes: it is for the app and the set, in each workspace the person opens the app in. A set
+/// that a team shares has an id that begins with `team-` (developer/shared-data.md).
+fn where_words(set: &str) -> &'static str {
+    if set == "team" || set.starts_with("team-") {
+        "What your team shares, in every workspace you use it in"
+    } else {
+        "On this computer, in every workspace you use it in"
+    }
 }
 fn refuse(state: &HostState, key: (String, String, String)) {
     let mut all = lock(&state.shareddata);
@@ -485,6 +494,23 @@ pub(crate) fn taken(state: &HostState, reader: &str) {
             end(state, &id, reader);
         }
     }
+}
+
+/// `provider` is no longer installed anywhere, or comes for the first time: what the person allowed others to read of an app with this
+/// id is over, and the next one is asked about by its own name.
+pub(crate) fn provider_gone(state: &HostState, provider: &str) -> MiniResult<()> {
+    let mut readers: Vec<String> = Vec::new();
+    for g in state.store.grant_list(None)?.into_iter().filter(|g| g.capability == SHARED && g.constraints["app"] == json!(provider)) {
+        state.store.grant_delete(&g.id)?;
+        if !readers.contains(&g.app_id) {
+            readers.push(g.app_id);
+        }
+    }
+    lock(&state.shareddata).refused.retain(|(_, app, _), _| app != provider);
+    for reader in readers {
+        taken(state, &reader);
+    }
+    Ok(())
 }
 
 /// An app wrote to its storage: what others watch of it is read again, a moment later. Cheap when nobody watches.

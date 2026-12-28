@@ -88,6 +88,21 @@ struct Found {
     name: String,
     site: String,
     sites: Vec<String>,
+    /// What the asker may fill in. It becomes part of the address that is asked for.
+    #[serde(default)]
+    inputs: Vec<Blank>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Blank {
+    name: String,
+}
+
+/// For the question: what is filled in goes to the sites the rows come from.
+fn fills_in(f: &Found) -> Option<String> {
+    let names: Vec<String> = f.inputs.iter().map(|i| i.name.chars().take(40).collect()).collect();
+    let sites = if f.sites.is_empty() { f.site.clone() } else { f.sites.join(", ") };
+    (!names.is_empty()).then(|| format!("What is filled in is sent to {sites}: {}", names.join(", ")))
 }
 
 #[derive(Clone)]
@@ -242,7 +257,7 @@ async fn allowed(state: &S, call: &CapCall, app: &InstalledApp, f: &Found) -> Mi
         place: from.clone(),
         summary: format!("{} wants to read “{}” from {from}", app.manifest.name, f.name),
         what: format!("Read “{}”", f.name),
-        what_sub: None,
+        what_sub: fills_in(f),
         sends: Vec::new(),
         where_sub: if others.is_empty() { "Mini fetches it, signed in nowhere".into() } else { format!("Its rows come from {}. Signed in nowhere", others.join(", ")) },
         undo_sub: "You can take this back at any time",

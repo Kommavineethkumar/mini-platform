@@ -56,6 +56,8 @@ adds what is missing or replaces everything; both can be undone. Every value in 
 
 - The same checks as `mini.table`: one key a record, 20,000 in a table, no two with the same value in a `unique` field (the rows of a
   spreadsheet are compared with each other too), examples end with the first real record.
+- A row is about a record that is here already when it has its name and, where the table has a needed link (`link!`), stands under the same record: two
+  customers on the "Team plan" stay two. A row that does not say whose it is means the only one of that name.
 - All or nothing. It goes out through the page's one save queue (`builder-saves.md`) as a `batch`: behind what waited, in parts Mini
   keeps whole, and never tried again by itself. When Mini stops halfway, what was saved, or may have been, is taken out again; if
   that fails too, it says how many are there.

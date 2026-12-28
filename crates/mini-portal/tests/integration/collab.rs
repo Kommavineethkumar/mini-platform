@@ -1587,6 +1587,16 @@ fn a_made_apps_levels_hold_for_every_writer() {
     assert_eq!(send(&talk, &vera, set("c-1", json!({"t": "leads", "r": "r1", "text": "Ours?"}))), took);
     assert_eq!(send(&control, &vera, set(&format!("role-{vera_id}"), json!({"can": "manage"}))), no);
 
+    // What somebody said stays in their words. Who changes every record clears away what was said about one that is gone.
+    assert_eq!(send(&control, &c.rahul, all("edit")), took);
+    let said = |record: &str, text: &str| json!({"t": "leads", "r": record, "text": text});
+    assert_eq!(send(&talk, &c.rahul, set("c-2", said("r1", "Yes"))), took);
+    assert_eq!(send(&talk, &c.rahul, set("c-3", said("r9", "Gone"))), took);
+    assert_eq!((send(&talk, &vera, set("c-2", said("r1", "No"))), send(&talk, &vera, del("c-2"))), (no.clone(), no.clone()));
+    assert_eq!((send(&talk, &vera, set("c-1", said("r1", "Ours, right?"))), send(&talk, &vera, del("c-3"))), (took.clone(), took.clone()));
+    assert_eq!((send(&talk, &c.rahul, set("c-1", said("r1", "Theirs"))), send(&talk, &c.priya, del("c-2"))), (no.clone(), took.clone()));
+    assert_eq!(p.ok(p.get(&talk, &c.rahul))["entries"]["c-1"]["value"]["text"], "Ours, right?");
+
     // Vera only looks, whatever everybody else may do, and then does not see them at all.
     let role = |level: &str| set(&format!("role-{vera_id}"), json!({"can": level, "name": "Vera"}));
     assert_eq!(send(&control, &c.rahul, role("view")), took);
@@ -1614,6 +1624,33 @@ fn a_made_apps_levels_hold_for_every_writer() {
     assert_eq!(send(&control, &vera, set("roles", json!({"all": "everything", "owner": {"id": c.rahul_id}}))), vec!["invalid".to_string()]);
     assert_eq!(send(&control, &c.priya, set("roles", json!({"all": "view", "owner": {"id": vera_id}}))), took);
     assert_eq!((can(&vera), can(&c.rahul)), ("manage".into(), "view".into()));
+}
+
+/// Being there counts as reading: it goes by the level somebody has, and by a change to it at once.
+#[test]
+fn being_in_a_made_apps_room_goes_by_the_level() {
+    let p = start();
+    let c = crew(&p);
+    let (vera, vera_id) = p.join(&c.w.op, &c.w.org, "vera@acme.test", "member", &[&c.w.eng]);
+    let at = |name: &str| format!("/orgs/{}/collab/workspace/{}/local.crm/ab12cd.{name}", c.w.org, c.w.eng);
+    let set = |id: &str, value: Value| p.ok(ops(&p, &at("sharing"), &c.rahul, json!([{"op": "set", "id": id, "value": value}])));
+    let here = |room: &str, t: &str| p.post(&format!("{}/presence", at(room)), t, json!({"session": "s_1"})).0;
+    set("sharing", json!({"on": true, "by": {"id": c.rahul_id}, "at": 1}));
+    assert_eq!((here("t-leads", &vera), here("sharing", &vera)), (200, 200));
+    set("roles", json!({"all": "none", "owner": {"id": c.rahul_id}}));
+    for _ in 0..2 {
+        assert_eq!((here("t-leads", &vera), here("comments", &vera), here("sharing", &vera)), (403, 403, 200));
+        assert_eq!((here("t-leads", &c.rahul), here("t-leads", &c.priya)), (200, 200));
+    }
+    for (level, status) in [("view", 200), ("none", 403), ("edit", 200)] {
+        set(&format!("role-{vera_id}"), json!({"can": level}));
+        assert_eq!((here("t-leads", &vera), here("t-leads", &vera)), (status, status), "{level}");
+    }
+    // While nothing changes, being there asks the database nothing.
+    let store = p.portal.as_ref().unwrap().state().store.clone();
+    let reads = store.read_count();
+    assert_eq!(here("t-leads", &vera), 200);
+    assert_eq!(store.read_count(), reads);
 }
 
 /// The notice of a change goes to the whole workspace, so once an app has levels it says that something changed and not what.

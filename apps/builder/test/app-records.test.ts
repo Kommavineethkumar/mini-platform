@@ -340,6 +340,7 @@ describe("the actions the Agent and other apps call", () => {
       ["com.acme.pipeline.leads.import.v1", "local"],
       ["com.acme.pipeline.records.undo.v1", "local"],
       ["com.acme.pipeline.dates.list.v1", "none"],
+      ["com.acme.pipeline.live.v1", "none"],
       ["com.acme.pipeline.launcher.records.v1", "none"],
     ]);
     expect(m.actions[6]?.title).toBe("Add a lead to Pipeline");
@@ -347,8 +348,14 @@ describe("the actions the Agent and other apps call", () => {
     expect(m.actions[6]?.input.properties.stage.enum).toEqual(["New", "Talking", "Won"]);
     expect(m.entry).toMatchObject({ worker: "worker.js" });
     expect(manifestProblems(m as never)).toEqual([]);
-    expect(surfaceNotes({ html: APP })).toEqual([...recordNotes(tablesOf(APP)), ...launcherNote(tablesOf(APP)), "Your other apps can use its contacts and leads. Mini asks you about each app first.", "It can open websites in your browser when you press a link."]);
-    expect(surfaceNotes({ html: APP })[0]).toBe("The Agent and your other apps can look up its contacts and leads. The Agent can also add, change and remove them, and asks you first.");
+    expect(surfaceNotes({ html: APP })).toEqual([
+      "It can show its contacts on your Dashboard, on Home or in the sidebar, kept up to date while it is closed.",
+      ...recordNotes(tablesOf(APP)),
+      ...launcherNote(tablesOf(APP)),
+      "Your other apps can use its contacts and leads. Mini asks you about each app first.",
+      "It can open websites in your browser when you press a link.",
+    ]);
+    expect(surfaceNotes({ html: APP })[1]).toBe("The Agent and your other apps can look up its contacts and leads. The Agent can also add, change and remove them, and asks you first.");
   });
 
   it("list: filters, words, sorting, pages, and the name of what a record links to", async () => {

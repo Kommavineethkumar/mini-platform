@@ -762,6 +762,25 @@ fn mapped_with_access(
     Ok(perm::can(tx, &u, perm, target)?.then_some(u.id))
 }
 
+/// A name from the file as it stands in a sentence of the importer's: one line, 80 characters at most.
+fn one_line(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let name: String = name
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(80)
+        .collect();
+    match name.trim() {
+        "" => "an unknown person".to_owned(),
+        name => name.to_owned(),
+    }
+}
+
 /// `POST /workspaces/{id}/project-imports`.
 pub fn import(
     tx: &mut Tx<'_>,
@@ -820,7 +839,8 @@ pub fn import(
         decision_people.extend(d.reviewed.iter().map(|r| r.created_by_user_id.as_str()));
     }
     let unmapped: Vec<&str> = decision_people
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|p| !matches!(input.identity_map.get(*p), Some(Some(_))))
         .collect();
     if !unmapped.is_empty() {
@@ -850,6 +870,30 @@ pub fn import(
 
     let src = &payload.project;
     let ws_target = Target::Workspace(ws.id.clone());
+    // A decision is recorded only in the name of people who are here to read it.
+    let mut named = BTreeMap::new();
+    let mut absent = Vec::new();
+    for id in decision_people {
+        let to = mapped_with_access(tx, &input.identity_map, id, Perm::ViewWorkspace, &ws_target)?;
+        let active = match &to {
+            Some(to) => tx
+                .org_member(&ws.org_id, to)?
+                .is_some_and(|m| m.status == MemberStatus::Active),
+            None => false,
+        };
+        match to {
+            Some(to) if active => {
+                named.insert(id.to_owned(), to);
+            }
+            _ => absent.push(id),
+        }
+    }
+    if !absent.is_empty() {
+        return Err(MiniError::invalid(
+            "Everyone named in a decision has to be active and able to open the workspace the project goes to. Add them there first, or choose somebody else for them.",
+        )
+        .with_detail(json!({"code": "identity_map", "decisionPeople": absent})));
+    }
     let lead = match &src.lead_user_id {
         Some(l) => mapped_with_access(tx, &input.identity_map, l, Perm::ViewWorkspace, &ws_target)?,
         None => None,
@@ -1024,20 +1068,14 @@ pub fn import(
 
     // Decision records keep their version numbers, statuses and history order: nothing is re-approved. Evidence and
     // reviewed work point at what was carried, or at a marker that never resolves.
-    let person = |id: &str| -> String {
-        input
-            .identity_map
-            .get(id)
-            .cloned()
-            .flatten()
-            .unwrap_or_default()
-    };
+    let person = |id: &str| -> String { named.get(id).cloned().unwrap_or_default() };
     let broken = || {
         invalid(
             "integrity",
             "A decision record in the bundle is inconsistent.",
         )
     };
+    let importer = one_line(&user.name);
     let mut decision_versions = 0;
     for d in &payload.decisions {
         let task_id = task_ids.get(&d.task_id).ok_or_else(broken)?;
@@ -1101,6 +1139,14 @@ pub fn import(
                 created_at: r.created_at,
             })?;
         }
+        tasks::add_comment(
+            tx,
+            user,
+            task_id,
+            from_json(json!({"body": format!(
+                "Imported from a project file by {importer}. Who owned, wrote, decided and reviewed it is as the file says."
+            )}))?,
+        )?;
     }
 
     for u in &payload.project_updates {
@@ -1108,9 +1154,11 @@ pub fn import(
             .identities
             .iter()
             .find(|i| i.source_user_id == u.author_user_id)
-            .map_or("an unknown person", |i| i.name.as_str());
+            .map_or("", |i| i.name.as_str());
         let body = format!(
-            "Imported check-in, first posted by {by}.\n\n{}",
+            "Imported by {importer} from a project file. The file says {} posted it on {}.\n\n{}",
+            one_line(by),
+            tasks::date_after(u.created_at, 0),
             resolve_markers(&u.body, &links, &mut unavailable)
         );
         project_management::create_project_update(
@@ -1166,7 +1214,7 @@ pub fn import(
         "project.import",
         "project",
         &project.id,
-        json!({"exportId": manifest.export_id, "source": manifest.source, "moved": receipt["moved"]}),
+        json!({"exportId": manifest.export_id, "source": manifest.source, "moved": receipt["moved"], "decisionPeople": named}),
     )?;
     let mut out = receipt;
     out["access"] = access(tx, &project.id)?;

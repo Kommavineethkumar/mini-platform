@@ -234,6 +234,7 @@ function row(table, r, from) {
     box.disabled = !mini.can("edit", table, r.id);
     box.dataset.key = `tick ${r.id}`;
     box.setAttribute("aria-label", `${show.tickWord}: ${titleOf(table, r, from)}`);
+    box.title = show.tickWord;
     box.addEventListener("change", () => tick(table, r));
     li.append(make("label", "tick-box", box));
   }

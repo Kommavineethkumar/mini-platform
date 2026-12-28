@@ -360,6 +360,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     ashaCall.forgetCall();
     await until("nothing to join at Ben's", () => (benCall.walksNow.value.length ? undefined : true), 20_000);
     theirs.close();
-    for (const p of [asha, ben, vic]) expect(p.teamWalks.value).toEqual([]);
+    // Each hears of it at their own time.
+    for (const p of [asha, ben, vic]) await until("nothing left at anybody's", () => (p.teamWalks.value.length ? undefined : true), 20_000);
   }, 120_000);
 });

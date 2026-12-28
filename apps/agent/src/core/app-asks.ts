@@ -9,7 +9,7 @@ import { K } from "./store";
 import type { ActionInfo, AgentPlatform, InvokeResponse, KvStore } from "./types";
 
 /** Private content whatever the app's manifest says: the host's own list (`BUILTIN_SEALED` in crates/mini-host/src/release.rs), and what quotes a chat. */
-const PRIVATE: ReadonlySet<string> = new Set(["agent.conversations.search.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.conversations.read.v1", "agent.chat.export.v1", "terminal.output.v1", "browser.history.search.v1"]);
+const PRIVATE: ReadonlySet<string> = new Set(["agent.conversations.search.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.conversations.read.v1", "agent.chat.export.v1", "terminal.output.v1", "browser.history.search.v1", "browser.widget.recent.v1"]);
 
 /** An app that is not Mini's own. The host keeps the `dev.mini.` ids for the apps that come with Mini (mini-contract namespace.rs). */
 export const isAnotherApp = (actor: { kind?: string; appId?: string } | undefined): boolean => actor?.kind === "app" && !(actor.appId ?? "").startsWith("dev.mini.");
