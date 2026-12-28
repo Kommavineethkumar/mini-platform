@@ -2050,12 +2050,13 @@ the record's discussion and the room of answers. All of it is written as the per
 | Way | What crosses | Where it is checked |
 |---|---|---|
 | A comment in the app names a teammate with "@", or the record has a discussion already (`ui/shell/src/state/recordTalk.ts`) | the comment's words, with the mention, into the record's discussion in the workspace, and so into the inbox | the record has to be in the shared room; one member of the workspace has to have that name; the comment's id is the message's `clientId`, so it goes once |
+| A note or other long text of a shared record names a teammate with "@" (`ui/shell/src/state/recordNames.ts`) | the line they are named in, with the mention, into the record's discussion, and so into the inbox; directly to them where some of the workspace cannot see the records | nobody named them there before; they can open the record; one member of the workspace has to have that name; it goes once for each change |
 | Something is said in that discussion, from the inbox too | the same words into `<key>.comments`, as that person's | only the workspace's own open channel, by its title; not what an agent wrote, nor a question; only by someone who may change the records |
 | "I have this" in the inbox | their name into the record's field for who has it | the field is empty or has the name of whoever handed it over; `setRecord` |
 | An ask for approval, its answers, its end (`recordApproval.ts`) | `approval:<table>:<id>` in `<key>.links`: how it stands, names and their words; and the table's own option for it | only the answers of the people asked; written with `ifSeq`, and only when it says something else. For somebody who may only look, the Mini of whoever asked writes it |
 | A record with a date is due (`ui/shell/src/state/recordDue.ts`, [made-app-due-dates.md](made-app-due-dates.md)) | the record's title and its app into the person's own reminders; `due-<userId>` in the workspace's `told` room, a mark with no words | in the Mini of whoever hears, after one of their devices wrote the mark (`ifSeq`); only that person writes their entry |
 
-Tests: `ui/shell/src/state/recordTalk.test.ts`, `recordApproval.test.ts`, `sdk/js/test/atNames.test.ts`, `teamBar.test.ts`.
+Tests: `ui/shell/src/state/recordTalk.test.ts`, `recordNames.test.ts`, `recordApproval.test.ts`, `sdk/js/test/atNames.test.ts`, `teamBar.test.ts`.
 
 ## Studio integration mesh: Agent, Canvas, Creative and Builder
 
