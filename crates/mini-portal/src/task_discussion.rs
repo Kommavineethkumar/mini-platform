@@ -81,7 +81,7 @@ pub fn react(
     )?;
     tx.discussion_meta(comment)
 }
-pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str, apps: bool, news: bool, away: bool) -> MiniResult<Value> {
+pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str, apps: bool, news: bool, away: bool, keeping: bool) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut visible = Vec::new();
@@ -143,6 +143,9 @@ pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str, apps: bool, news: bool, aw
     }
     if apps {
         visible.extend(crate::service::app_sharing::notices(tx, user, &org.id)?);
+    }
+    if keeping {
+        visible.extend(crate::service::app_keeping::notices(tx, user, &org.id)?);
     }
     // Reminders of messages they saved, and messages of theirs that could not go at their time.
     visible.extend(crate::service::message_saved::inbox_rows(tx, user, &org.id)?);

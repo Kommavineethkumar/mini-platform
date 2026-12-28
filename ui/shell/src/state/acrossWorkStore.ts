@@ -83,7 +83,7 @@ export async function readWork(places: readonly Place[], appsIn: (p: Place) => P
   const today = dayKey(t), to = dayKey(addDays(t, DAYS_AHEAD)), front = inboxTeam.peek(), frontKey = front ? orgKey(front) : "";
   const boards = places.filter((p) => isPersonalWorkspaceId(p.context.workspace));
   const [asked, given, own, made] = await Promise.all([
-    Promise.all(orgs.peek().filter((o) => o.key !== frontKey).map(async (o) => [o.key, await portal<InboxItem[]>(o.account, `orgs/${encodeURIComponent(o.org)}/notifications?apps=1&news=1&away=1`, (raw) => {
+    Promise.all(orgs.peek().filter((o) => o.key !== frontKey).map(async (o) => [o.key, await portal<InboxItem[]>(o.account, `orgs/${encodeURIComponent(o.org)}/notifications?apps=1&news=1&away=1&keeping=1`, (raw) => {
       const notes = (raw as { notifications?: InboxNote[] } | null)?.notifications;
       return Array.isArray(notes) ? hush(toItems(o.account, o.org, o.name, notes), noteWords.me?.(o.account)) : "failed";
     })] as const)),

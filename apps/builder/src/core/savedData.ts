@@ -111,7 +111,7 @@ export function fitMoves(tables: readonly TableSpec[], moves: readonly Move[], n
       continue;
     }
     const mine = fields.filter((f) => !alike(here[f.name], m.to?.[f.name]));
-    if (mine.length > 0) out.push({ table: t.name, from: here, to: { ...here, ...Object.fromEntries(mine.map((f) => [f.name, m.to?.[f.name]])), updatedAt: Date.now() } });
+    if (mine.length > 0) out.push({ table: t.name, from: here, to: { ...here, ...tools.along(t, Object.fromEntries(mine.map((f) => [f.name, m.to?.[f.name]])), here), updatedAt: Date.now() } });
   }
   return { moves: out, left };
 }
@@ -137,7 +137,7 @@ export function undoMoves(tables: readonly TableSpec[], done: readonly Move[], r
     else {
       const fields = changedFields(t, m);
       const mine = fields.filter((f) => alike(here[f.name], m.to?.[f.name]));
-      if (mine.length > 0) back.push({ table: t.name, from: here, to: { ...here, ...Object.fromEntries(mine.map((f) => [f.name, m.from?.[f.name]])), updatedAt: Date.now() } });
+      if (mine.length > 0) back.push({ table: t.name, from: here, to: { ...here, ...tools.along(t, Object.fromEntries(mine.map((f) => [f.name, m.from?.[f.name]])), here), updatedAt: Date.now() } });
       if (mine.length < fields.length) stays++;
     }
   }

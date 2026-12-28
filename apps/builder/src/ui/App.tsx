@@ -8,7 +8,7 @@ import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft, SentTo } from "../core/types";
 import { FIELDS_SAY, readFields } from "../core/fieldsEdit";
 import { readScreens } from "../core/screensRead";
-import { keptAfter, liveLine, livePage, liveVersion, markedOut, putBack } from "../core/published";
+import { givenVersion, keptAfter, liveLine, livePage, liveVersion, markedOut, putBack } from "../core/published";
 import { History, type KvLike, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
@@ -58,6 +58,8 @@ import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from 
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import { readCatalog, usesLine } from "../core/app/crossApp";
+import { readRecordSets } from "../core/app/recordsPrompt";
+import type { ListedSharedSet } from "../core/app/sharedData";
 import { readSiteCalls, type SiteCall } from "../core/app/siteCalls";
 import { readWebSources, webIdOk, type WebSource } from "../core/app/webData";
 import type { HostModel, ModelStatus } from "../core/app/model";
@@ -344,6 +346,8 @@ export interface Host extends TeamHost {
   readApp?: RealRead;
   /** Website data the person saved in the Browser (core/app/webData.ts): the list, and one's own description. No rows. Absent outside Mini. */
   webApi?: { list(): Promise<unknown> };
+  /** What other apps share: which kinds of record they keep, so that an app made here can use them. Names, never a record. */
+  sharedSets?: { list(): Promise<unknown> };
   webData?: { list(): Promise<unknown>; describe(id: string): Promise<Record<string, unknown>> };
   /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
   smoke?: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
@@ -546,6 +550,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const siteCalls = useCallback(async (): Promise<SiteCall[]> => {
     const late = new Promise<null>((done) => { setTimeout(() => done(null), WEB_LIST_MS); });
     return host.webApi ? readSiteCalls(await Promise.race([host.webApi.list(), late]).catch(() => null)) : [];
+  }, [host]);
+  /** Which kinds of record the person's other apps keep, the same way. */
+  const recordSets = useCallback(async (but: string): Promise<ListedSharedSet[]> => {
+    const late = new Promise<null>((done) => { setTimeout(() => done(null), WEB_LIST_MS); });
+    return host.sharedSets ? readRecordSets(await Promise.race([host.sharedSets.list(), late]).catch(() => null), but) : [];
   }, [host]);
   const [webAtStart, setWebAtStart] = useState<WebSource[]>([]);
   const [firstLook, setFirstLook] = useState(() => { try { return labs()?.labsFirstLook === true; } catch { return false; } });
@@ -1114,7 +1123,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setPlanAsk(null);
     outcome.current = null;
     declined.current = false;
-    const [engine, web, calls] = await Promise.all([loadEngine(), webSaved(), siteCalls()]);
+    const [engine, web, calls, sharedSets] = await Promise.all([loadEngine(), webSaved(), siteCalls(), recordSets(base.id)]);
     const catalog = readCatalog(loadedActions, base.id);
     // Make an app from this: what the app is made from goes along until its first version is there, also after a reload.
     const material = base.app ? undefined : (await origins.find(base.projectId))?.material;
@@ -1231,6 +1240,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // Website data the person saved, asked about the same way.
         ...(web.length ? { web } : {}),
         ...(calls.length ? { calls } : {}),
+        ...(sharedSets.length ? { sharedSets } : {}),
         ...(host.webData ? { webRecipe: host.webData.describe } : {}),
         // Apps that add to your other apps (Labs): the models hear about `mini.send` only with the switch on.
         sends: sendsOn(labs()),
@@ -2885,9 +2895,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), starter: Boolean(draft.app && draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }} {...(host.addToTask && draft.projectId ? { onToTask: () => { void appOnTask(); } } : {})}
           {...(draft.app && host.model ? { vibe: styles.button(draft) } : {})}
-          {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} go={shareGo} /> } : {})}
+          {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} onMove={(html, ask) => { void keepFields(html, ask); }} go={shareGo} /> } : {})}
           publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} {...(noCode && draft.app ? { pictures: pictures0, at: views.at, onShow: setPublishOpen } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
-            install={host.install && ((name, base64, how) => host.install?.(name, base64, { ...how, ...(draft.projectId ? { row: rowOf(draft.projectId) } : {}) }))} installed={host.installed} {...(host.settle ? { settle: host.settle } : {})} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}
+            install={host.install && ((name, base64, how) => host.install?.(name, base64, { ...how, ...(draft.projectId ? { row: rowOf(draft.projectId) } : {}) }))} installed={host.installed} {...(host.settle ? { settle: host.settle } : {})} onFix={send} onAsk={askInBox} onMove={(html, ask) => { void keepFields(html, ask); }} onPutBack={putBackVersion}
             onOut={(version, to) => { void keepOut(draft.id, version, to); if (to === "mini") void keptRows.bring(currentDraft.current ?? draft); }} onName={() => { void naming.open(); }} {...(host.share ? { onShare: () => shareGo.current?.() } : {})}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Build together (Labs, work.together 1.1): who made this app, when a Creative session finished it here. */}
@@ -3078,7 +3088,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {teamOpen && teamDialogMod && team && (
           <teamDialogMod.TeamDialog key={teamDialog} name={activeTitle} team={team.name} number={versionNow} waiting={draft.projectId ? team.waitingFor(draft.projectId) : []} {...(teamUi.card ? { shown: teamUi.card } : {})}
             behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} {...(teamUi.card ? { since: newSince(draft.app, teamUi.card) } : {})} {...(draft.app ? { app: draft.app } : {})} comments={teamUi.comments} answers={teamUi.answers} picks={teamUi.picks} onGoTo={(i) => { setTeamDialog(null); versionTo(i); }} suggested={teamUi.suggested} {...(teamUi.hand ? { hand: teamUi.hand } : {})} {...(teamUi.carries ? { carries: teamUi.carries } : {})}
-            onHand={handOver} onKeep={() => (teamUi.card ? team.keepHand(teamUi.card.key) : Promise.resolve())} {...(origin ? { origin: { app: origin, note: whatChanged(draft.app), ...(originNewer && originBase ? { behind: originBase.number } : {}) }, doing } : {})} onTry={(a) => { setTeamDialog(null); if (a.key !== teamUi.card?.key) setTeamKey(a.key); }} canWrite={team.canWrite()} busy={Boolean(running)}
+            onHand={handOver} given={Boolean(givenVersion(draft))} onKeep={() => (teamUi.card ? team.keepHand(teamUi.card.key) : Promise.resolve())} {...(origin ? { origin: { app: origin, note: whatChanged(draft.app), ...(originNewer && originBase ? { behind: originBase.number } : {}) }, doing } : {})} onTry={(a) => { setTeamDialog(null); if (a.key !== teamUi.card?.key) setTeamKey(a.key); }} canWrite={team.canWrite()} busy={Boolean(running)}
             onShow={showToTeam} {...(teamUi.tell ? { onTell: () => { setTeamDialog(null); teamUi.tell?.(); } } : {})} onSee={(together) => { const key = teamUi.card?.key ?? null; setTeamDialog(null); setTeamLook(key); setTeamWith(Boolean(together)); setTeamKey(key); }} onStop={() => (teamUi.card ? team.takeBack(teamUi.card.key) : Promise.resolve())}
             onChange={(list: TeamComment[]) => { setTeamDialog(null); askComments(list); }} onWords={wordsIn} worded={worded}
             onDone={(c, done) => team.setDone(c.id, done)} onReply={(c, text) => (teamUi.card ? team.reply(teamUi.card, c, text) : Promise.resolve())} onClose={() => setTeamDialog(null)} />

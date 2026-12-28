@@ -34,6 +34,8 @@ struct PortalState {
     bad_rollback_hash: Mutex<bool>,
     /// Versions the portal operator blocked, with `blockedAt`: left out of the catalogue's newest and named in `blockedVersions`.
     blocked: Mutex<Vec<(String, i64)>>,
+    /// What the newest version's own listing says, as a portal passes it on. Null: a portal that doesn't, or a version without words.
+    words: Mutex<Value>,
 }
 
 fn manifest(version: &str, caps: Value) -> Value {
@@ -117,6 +119,8 @@ async fn fake_portal(state: Arc<PortalState>) -> (String, tokio::sync::oneshot::
                     "sha256": hex::encode(Sha256::digest(&p.bytes)), "manifest": p.manifest,
                 });
                 if !rollout.is_null() { entry["rollout"] = rollout.clone(); }
+                let words = s.words.lock().unwrap().clone();
+                if !words.is_null() { entry["listing"] = words; }
                 if !blocked.is_empty() {
                     entry["blockedVersions"] = json!(blocked.iter().map(|(v, at)| json!({"version": v, "blockedAt": at})).collect::<Vec<_>>());
                 }
@@ -307,6 +311,22 @@ async fn nothing_installs_by_itself_and_one_click_updates_when_no_permission_is_
     // Another click with nothing to install says so.
     let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await;
     assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("no_update")), "{r}");
+}
+
+/// What a maker wrote about a version reaches the person before they take it, also from a portal, and only as text of the usual length.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_update_from_a_portal_says_what_its_maker_wrote() {
+    let t = T::start().await;
+    t.install("1.0.0").await;
+    t.publish(package("1.0.1", fetch_caps(), "export default {};", &[]));
+    let offered = || async { t.updates().await["updates"][0]["whatsNew"].clone() };
+    assert_eq!(offered().await, Value::Null, "a portal that passes no words on");
+    *t.portal.words.lock().unwrap() = json!({ "whatsNew": "The phone is called mobile now.", "screenshots": [{ "file": "a.png" }] });
+    assert_eq!(offered().await, "The phone is called mobile now.");
+    *t.portal.words.lock().unwrap() = json!({ "whatsNew": "x".repeat(9000) });
+    assert_eq!(offered().await.as_str().map(str::len), Some(600));
+    *t.portal.words.lock().unwrap() = json!({ "whatsNew": { "html": "<b>" } });
+    assert_eq!(offered().await, Value::Null);
 }
 
 /// The words an app says about its own actions decide what an agent asks about, so a version that softens them waits for the person,

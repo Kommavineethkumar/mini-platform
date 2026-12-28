@@ -252,6 +252,7 @@ async function boot() {
       installed: installedApps,
       readApp: (action, input) => mini.call(action, input),
       webApi: { list: () => mini.webApi.list() },
+      sharedSets: { list: () => mini.sharedData.list() },
       webData: { list: () => mini.webData.list(), describe: (id) => mini.webData.describe(id) },
       rows: { kv: mini.kv, call: (action: string, input: unknown) => mini.call(action, input) },
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },

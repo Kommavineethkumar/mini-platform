@@ -304,6 +304,8 @@ export type AppMessage =
   | { type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
   /** An app made in Builder: its page holds changes that Mini has not stored (`on`), or everything is stored again. */
   | { type: "unsaved"; on: boolean }
+  /** An app made in Builder: someone is in the middle of typing in it (`on`), or no more. Only a new version of the app waits for it. */
+  | { type: "typing"; on: boolean }
   /**
    * An app made in Builder before 1.8.0 could not save, or not read what it had saved (`reading`). Its page says so to nobody else and
    * does not try again. The one message without `mini: 1`: those pages are in people's Mini as they are.
@@ -1034,6 +1036,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "unsaved":
       return typeof d.on === "boolean" ? { type: "unsaved", on: d.on } : null;
+    case "typing":
+      return typeof d.on === "boolean" ? { type: "typing", on: d.on } : null;
     case "toolbar.state": {
       if (d.state === null) return { type: "toolbar.state", state: null };
       const state = parseToolbarState(d.state);

@@ -28,7 +28,7 @@ export function ownList(said: string, rows: readonly FieldRow[]): OwnApp {
     name: name.charAt(0).toUpperCase() + name.slice(1), one, many,
     fields: usedRows(rows).map((r) => ({
       label: r.label.trim(), type: r.type as OwnType, ...(r.type === "choice" ? { options: (r.options ?? []).map((o) => o.word.trim()).filter(Boolean) } : {}),
-      ...(r.required ? { required: true } : {}), ...(r.unique ? { unique: true } : {}),
+      ...(r.type === "record" && r.kind?.trim() ? { kind: r.kind.trim() } : {}), ...(r.required ? { required: true } : {}), ...(r.unique ? { unique: true } : {}),
     })),
   };
 }

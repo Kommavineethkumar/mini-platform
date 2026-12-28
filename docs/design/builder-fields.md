@@ -18,6 +18,9 @@ a list of one's own.
 - A new field can be **worked out** from others: "Price times Amount" ([builder-worked-out](builder-worked-out.md)).
 - What names a record, joins two lists, has a screen go by it, or must always be there for the app stays, and the menu says so.
 
+- **Your other apps can use these**: a switch under the fields of a list, with what another app would get of it. It is in the declaration alone
+  (`"shareData": false`), so it also works in an app whose script draws its fields itself ([made-app-records](made-app-records.md)).
+
 ## What happens to what people put in
 
 | Change | In the declaration (`data-mini-tables`) | Records |
