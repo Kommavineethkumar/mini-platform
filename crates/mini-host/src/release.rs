@@ -22,6 +22,7 @@ pub const BUILTIN_SEALED: &[&str] = &["agent.memory.recall.v1", "terminal.output
 pub const MINI_WINDOW_ONLY: &[&str] = &[
     "browser.tabs.receive.v1", "browser.tabs.receive.undo.v1",
     // One thing of an app's to another workspace (docs/design/move-work.md; `moveAction` in sdk/types/moveWork.ts).
+    "builder.app.move.v1",
     "canvas.move.give.v1", "canvas.move.take.v1", "canvas.move.leave.v1", "canvas.move.back.v1", "canvas.move.untake.v1",
     "notes.move.give.v1", "notes.move.take.v1", "notes.move.leave.v1", "notes.move.back.v1", "notes.move.untake.v1",
     "teamboard.move.give.v1", "teamboard.move.take.v1", "teamboard.move.leave.v1", "teamboard.move.back.v1", "teamboard.move.untake.v1",

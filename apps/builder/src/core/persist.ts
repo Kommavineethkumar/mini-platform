@@ -31,7 +31,12 @@ const PROJECTS = "builder:projects:v2";
 export const changeKey = (projectId: string) => `builder:change:${projectId}`;
 /** The rows of the spreadsheet an app was made from (core/keptRows.ts): beside the app, never in it. */
 export const ROWS_KEY = "builder:rows:";
-const CURRENT = "builder:current";
+export const CURRENT_KEY = "builder:current";
+const CURRENT = CURRENT_KEY;
+/** Apps that went to another workspace (core/carryMove.ts): each is out of the list, with everything it had still under its own keys. */
+export const AWAY_KEY = "builder:away:v1";
+/** Said instead of opening one: opened, the next save would put it in the list again. */
+export const AWAY_WORDS = "This app was moved to another workspace.";
 /** How old a project's `updatedAt` may get before a save refreshes it in the list. */
 const PROJECT_TOUCH_MS = 60_000;
 const draftKey = (bp: string) => `builder:draft:${bp}`;
@@ -60,6 +65,8 @@ function projectsToChange(raw: unknown): { list: ProjectInfo[]; rest: ProjectInf
   if (raw !== undefined && raw !== null && !Array.isArray(raw)) throw cannotRead("The list of your apps");
   return { list: parseProjects(raw), rest: Array.isArray(raw) ? raw.filter((row) => row !== null && !isProjectInfo(row)) : [] };
 }
+/** The ids of the apps that are away. */
+export const awayIds = (raw: unknown): string[] => (Array.isArray(raw) ? raw : []).flatMap((a: { app?: unknown; back?: unknown } | null) => (typeof a?.app === "string" && a.back === undefined ? [a.app] : []));
 /** A kept app, or nothing when there is one and it cannot be read: opened as an empty one, the next change would be saved over it. */
 function reviveKept(raw: unknown): Draft | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
@@ -306,6 +313,7 @@ export class Store {
     await this.saves;
     const raw = await this.readRaw(`project:${id}`);
     if (!raw) throw new Error("This project could not be found.");
+    if (awayIds(await this.readRaw(AWAY_KEY)).includes(id) && !(await this.readProjects()).some((p) => p.id === id)) throw new Error(AWAY_WORDS);
     const kept = reviveKept(raw);
     if (!kept) throw cannotRead("This app");
     return kept;
@@ -472,6 +480,12 @@ export function withRow(raw: unknown, d: Draft & { projectId: string }, now: num
   return [...rest, ...list.filter((entry) => entry !== known), {
     id: d.projectId, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(createdAt ? { createdAt } : {}), ...(d.copyOf ? { copyOf: d.copyOf } : {}), ...(d.app ? { mark: markOf(d) } : {}),
   }];
+}
+
+/** The list without an app, and the row it had. */
+export function withoutRow(raw: unknown, id: string): { list: ProjectInfo[]; row: ProjectInfo | undefined } {
+  const { list, rest } = projectsToChange(raw);
+  return { list: [...rest, ...list.filter((p) => p.id !== id)], row: list.find((p) => p.id === id) };
 }
 
 /**
