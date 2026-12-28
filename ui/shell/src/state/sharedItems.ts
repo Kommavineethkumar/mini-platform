@@ -71,10 +71,10 @@ export const sharedInfoOf = (v: Pick<SharedView, "scope" | "appId" | "key">): Sh
   sharedInfos.value.get(sharedRef(v.scope.key, v.appId, v.key)) ?? NO_SHARED_INFO;
 
 /** An app's `shared.ask`: who draws the discussion and the hand-over listens here. */
-export const sharedAsked = signal<{ view: SharedView; act: SharedAsk; to?: SharedTo } | null>(null);
-export function askShared(itemId: string, act: SharedAsk, to?: SharedTo): void {
+export const sharedAsked = signal<{ view: SharedView; act: SharedAsk; to?: SharedTo; note?: string } | null>(null);
+export function askShared(itemId: string, act: SharedAsk, to?: SharedTo, note?: string): void {
   const view = sharedViews.peek().get(itemId);
-  if (view && sharedInfoOf(view).available) sharedAsked.value = { view, act, ...(to ? { to } : {}) };
+  if (view && sharedInfoOf(view).available) sharedAsked.value = { view, act, ...(to ? { to } : {}), ...(note ? { note } : {}) };
 }
 
 /** An item somebody did something to. */

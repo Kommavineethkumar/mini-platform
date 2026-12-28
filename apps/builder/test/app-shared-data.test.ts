@@ -301,6 +301,14 @@ describe("Builder HTML apps live shared.data", () => {
       expect(names(await rows({ rooms: (r) => (r === "teamkey1.sharing" ? sharing(true) : r === "teamkey1.t-bills" ? live : null) }))).toEqual(["Newest", "Cloud hosting"]);
     });
 
+    it("have their times on this person's clock", async () => {
+      vi.stubEnv("TZ", "Europe/London");
+      try {
+        const entries = [{ id: "r1", value: { ...row("2026-12-29T02:30"), "~at:name": "2026-12-29T02:30+05:30" }, at: 1 }];
+        expect(names(await rows({ rooms: (r) => (r === "teamkey1.sharing" ? sharing(true) : { live: true, entries }) }))).toEqual(["2026-12-28T21:00"]);
+      } finally { vi.unstubAllEnvs(); }
+    });
+
     it("stay out of other apps for a person who has not joined, or keeps their own", async () => {
       const rooms = (r: string) => (r === "teamkey1.sharing" ? sharing(true) : live);
       expect(names(await rows({ rooms, kv: { "team/v1/in-use": null } }))).toEqual(["Mine"]);

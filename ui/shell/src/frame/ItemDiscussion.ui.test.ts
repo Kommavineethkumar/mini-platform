@@ -569,6 +569,16 @@ describe("resolving and handing over", () => {
     expect(gave.mock.calls.map(([item, to]) => [item.key, to])).toEqual([[view().key, "u_priya"]]);
   });
 
+  it("starts the note with what its app wrote, for the person to change, and sends what stands there", async () => {
+    await show();
+    await act(async () => { sharedAsked.value = { view: view(), act: "handOver", to: { id: "u_priya", name: "Priya" }, note: "Also yours now: Birch and Cedar." }; }); await flush(); await flush(200);
+    const note = must(sheet().querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]'));
+    expect(note.value).toBe("Also yours now: Birch and Cedar.");
+    expect(portal.convs).toHaveLength(0);
+    await click(button("Hand over", sheet()));
+    expect(sheet().textContent).toContain("Also yours now: Birch and Cedar.");
+  });
+
   it("chooses nobody for an id the team does not have under that name", async () => {
     await show();
     for (const to of [{ id: "u_other", name: "Priya" }, { id: "u_priya", name: "The boss" }]) {

@@ -9,6 +9,7 @@ import helpers from "../src/core/ready/pages/helpers";
 import incident from "../src/core/ready/pages/incident";
 import interviews from "../src/core/ready/pages/interviews";
 import launch from "../src/core/ready/pages/launch";
+import purchases from "../src/core/ready/pages/purchases";
 import runsheet from "../src/core/ready/pages/runsheet";
 import starters from "../src/core/ready/pages/starters";
 import support from "../src/core/ready/pages/support";
@@ -51,7 +52,7 @@ const hands = (win: Window) => {
 
 describe("the ready-made apps for a team", () => {
   it("are found by the words people use for them", () => {
-    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["scorecard", "interviews"], ["helpdesk", "support"], ["saved answers", "support"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
+    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["month end", "purchases"], ["scorecard", "interviews"], ["helpdesk", "support"], ["saved answers", "support"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
     expect(READY.filter((r) => TEAMS.includes(r))).toHaveLength(TEAMS.length);
   });
   it.each(TEAMS.map((t) => t.id))("%s keeps its records in tables a team can share, with a place for who uses it", async (id) => {
@@ -133,7 +134,7 @@ describe("the ready-made apps for a team", () => {
     }, seed);
   });
   it("offers nothing to change to somebody who may only look", { timeout: 60_000 }, async () => {
-    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [runsheet, ["All events", "The day"]], [access, ["Who has what", "Requests"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]]] as const) {
+    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [runsheet, ["All events", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]]] as const) {
       await use(page, async (by) => {
         (by.win as unknown as { can: unknown }).can = (what: string, table: string) => { expect(["add", "edit"]).toContain(what); expect(composePage(page).html).toContain(`"${table}":{"one"`); return false; };
         for (const tab of tabs) await by.press(tab);
@@ -386,6 +387,135 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#waiting")).toContain("Payroll for Mina Park");
       expect(by.text("#todo")).toBe("");
     }, saved);
+  });
+  it("takes a purchase from asking to the month it counts in, with a new yes for more money", { timeout: 60_000 }, async () => {
+    await use(purchases, async (by) => {
+      const budget = (n = 0) => by.win.document.querySelectorAll('dialog [name="budget"] option:not([value=""])')[n]?.getAttribute("value") ?? "";
+      await by.press("Spent");
+      await by.press("Add a budget");
+      await by.fill({ name: "Office", owner: "Tom Reed", monthly: "300" });
+      expect(by.text("#examples")).toBe("");
+      await by.press("Add a budget");
+      await by.fill({ name: "office ", owner: "Tom Reed" });
+      expect(by.text(".form-error")).toMatch(/There is a budget called office already/);
+      await by.press("Cancel");
+      // One's own: no button to approve, and it says that somebody else does.
+      await by.press("Ask to buy");
+      await by.fill({ what: "Desk lamp", cost: "40", askedBy: "Tom Reed" });
+      expect(by.text("#waiting")).toMatch(/Desk lamp.*Anybody but Tom/);
+      expect(by.text("#waiting")).not.toMatch(/Approve|Send back/);
+      await by.press("Ask to buy");
+      await by.fill({ what: "Label printer", cost: "260", askedBy: "Mina Park", budget: budget(), why: "The old one is broken" });
+      expect(by.text("#asks-name")).toBe("1 request waits for your yes");
+      expect(by.text("#waiting")).toMatch(/Office: \$300 left in .*, \$40 left after this/);
+      await by.press("Send back: Label printer");
+      await by.press("Send it back");
+      expect(by.text("#say-error")).toMatch(/Write a few words/);
+      by.type("say-text", "Is there a smaller one?"); await by.send("#say-form");
+      expect(by.text("#back")).toMatch(/Tom Reed said not yet.*Is there a smaller one\?/);
+      await by.press("Change Label printer");
+      await by.fill({ cost: "210" });
+      await by.press("Approve: Label printer");
+      expect(by.text("#buy")).toMatch(/Label printer.*Tom Reed said yes.*\$210/);
+      // More than was approved asks again; less does not.
+      await by.press("Change Label printer");
+      await by.fill({ cost: "200" });
+      expect(by.text("#buy")).toContain("$200");
+      await by.press("Change Label printer");
+      await by.fill({ cost: "320" });
+      expect(by.text("#buy")).toBe("");
+      expect(by.text("#waiting")).toMatch(/\$20 over after this/);
+      await by.press("Approve: Label printer");
+      await by.press("It is ordered: Label printer");
+      await by.fill({ paid: "325.5" });
+      expect(by.text("#way")).toMatch(/Label printer.*\$325\.50/);
+      await by.press("Undo");
+      expect(by.text("#buy")).toContain("Label printer");
+      await by.press("It is ordered: Label printer");
+      await by.fill({ paid: "325.5", none: "true" });
+      await by.press("It has arrived: Label printer");
+      await by.press("Spent");
+      expect(by.text("#all")).toBe("$325.50");
+      expect(by.text("#budgets")).toMatch(/\$325\.50 of \$300.*\$25\.50 over/);
+      expect(by.text("#bought")).toMatch(/Label printer.*\$5\.50 more than was approved/);
+      await by.press("Change Office");
+      expect(by.text("#editor-why")).toMatch(/not removed/);
+      expect(by.all("#editor button")).not.toContain("Remove");
+      await by.press("Cancel");
+    }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+  it("keeps a yes for a purchase that came while somebody wrote why not", { timeout: 60_000 }, async () => {
+    await use({ ...purchases, html: purchases.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      const { buys } = (by.win as unknown as { kept: { buys: { all(): { id: string; state: string }[]; update(id: string, v: object): void } } }).kept;
+      await by.press("Spent"); await by.press("Add a budget");
+      await by.fill({ name: "Office", owner: "Tom Reed", monthly: "300" });
+      await by.press("Ask to buy");
+      await by.fill({ what: "Desk lamp", cost: "40", askedBy: "Mina Park" });
+      await by.press("Send back: Desk lamp");
+      buys.update(buys.all()[0]?.id ?? "", { state: "Approved", answeredBy: "Tom Reed" });
+      by.type("say-text", "Not now"); by.type("say-who", "Jonas Berg");
+      await by.send("#say-form");
+      expect(by.text("#say-error")).toBe("Tom Reed answered this first: Approved.");
+      expect(buys.all()[0]?.state).toBe("Approved");
+    });
+  });
+
+  it("closes a month with its list, keeps what it adds up to, and starts the next one the same", { timeout: 60_000 }, async () => {
+    await use(purchases, async (by) => {
+      await by.press("Spent");
+      await by.press("Add something bought");
+      await by.fill({ paid: "12", what: "Tape", askedBy: "Tom Reed" });
+      await by.press("Month end");
+      // The month in the examples can be closed too. No month of one's own comes of it.
+      expect(by.text("#close-left")).toBe("0 of 4 done");
+      expect(by.text("#loose")).toMatch(/Label printers.*still waits for a yes/);
+      for (const step of by.all("#steps .press")) await by.press(`Done: ${step}`);
+      await by.press("Close the month");
+      expect(by.all("#past .what")).toHaveLength(1);
+      expect(by.text("#calm h2")).toBe("Close the month together");
+      expect(by.text("#examples")).not.toBe("");
+    }, { "app:me": JSON.stringify("Tom Reed") });
+    await use(purchases, async (by) => {
+      await by.press("Spent");
+      await by.press("Add a budget");
+      await by.fill({ name: "Office", owner: "Mina Park" });
+      await by.press("Add something bought");
+      expect(by.win.document.querySelector<never>('#editor [name="cost"]')).toBeTruthy();
+      await by.fill({ what: "Internet bill" });
+      expect(by.text(".form-error")).toMatch(/What it cost in the end/);
+      await by.fill({ paid: "45" });
+      const month = by.text("#month");
+      await by.press("Month end");
+      await by.press("Start a list");
+      expect(by.text("#close-name")).toBe(month);
+      expect(by.text("#loose")).toMatch(/Internet bill.*has no receipt/);
+      expect(by.win.document.querySelector<never>("#close-acts button")).toHaveProperty("disabled", true);
+      await by.press("I will do it: Send the numbers to whoever needs them. Nobody has it yet").catch(() => by.press("Take it: Send the numbers to whoever needs them. Nobody has it yet"));
+      const steps = by.all("#steps .press");
+      expect(steps).toHaveLength(4);
+      for (const step of steps) await by.press(`Done: ${step}`);
+      expect(by.text("#close-left")).toBe("Everything is done");
+      await by.press("Close the month");
+      expect(by.text("#past")).toMatch(new RegExp(`${month}Closed .*Tom Reed.*\\$45`));
+      expect(by.text("#close-name")).not.toBe(month);
+      expect(by.text("#close-left")).toBe("0 of 4 done");
+      expect(by.text("#steps")).toContain("Tom Reed");
+      // What is bought now counts in the month after, and a closed one keeps its amounts.
+      await by.press("Spent");
+      expect(by.text("#month")).not.toBe(month);
+      await by.press("The month before");
+      expect(by.text("#month-state")).toMatch(/^Closed .* by Tom Reed$/);
+      await by.press("Change Internet bill");
+      expect(by.all("#editor button")).not.toContain("Remove");
+      await by.fill({ paid: "50" });
+      expect(by.text(".form-error")).toMatch(new RegExp(`${month} is closed`));
+      await by.press("Cancel");
+      await by.press("Month end");
+      await by.press(`Open it again: ${month}`);
+      expect(by.text("#close-name")).toBe(month);
+      await by.press("Undo");
+      expect(by.text("#past")).toContain(month);
+    }, { "app:me": JSON.stringify("Tom Reed") });
   });
   it("goes through what everybody has in a review, and somebody else says it for one's own line", { timeout: 60_000 }, async () => {
     await use(access, async (by) => {
@@ -719,6 +849,46 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#one-line")).toContain("Ben Hall");
     } finally { await close(); }
   });
+  it("does not count what was finished long ago in another tool as finished this week", async () => {
+    const { win, close } = await openApp(composePage(support).html.replace("const WAITS =", "window.kept = TABLES;\nconst WAITS ="), { "app:me": JSON.stringify("Tom Reed") });
+    try {
+      const { requests } = (win as unknown as { kept: { requests: { add(v: object): object } } }).kept;
+      const came = (days: number) => `${new Date(Date.now() - days * 86400000).toLocaleDateString("sv")}T09:00`;
+      requests.add({ title: "Cannot sign in", from: "Ines Duarte", state: "Done", came: came(60) });
+      requests.add({ title: "Old invoice", from: "Omar Diaz", state: "Done", came: came(2) });
+      await drawn();
+      const by = hands(win);
+      await by.press("Trends");
+      expect(by.text("#sums")).toMatch(/Finished, last 7 days1Wait/);
+      await by.press("Requests");
+      await by.press("Finished");
+      await by.press("Cannot sign in · Ines Duarte · nobody has it yet");
+      expect(by.text("#one-line")).toMatch(/^Done(?! )/);
+    } finally { await close(); }
+  });
+  it("says what is asked often and has no saved answer, and starts one from the last reply", async () => {
+    const { win, close } = await openApp(composePage(support).html.replace("const WAITS =", "window.kept = TABLES;\nconst WAITS ="), { "app:me": JSON.stringify("Tom Reed") });
+    try {
+      const { requests, messages } = (win as unknown as { kept: Record<string, { add(v: object): { id: string } }> }).kept as { requests: { add(v: object): { id: string } }; messages: { add(v: object): object } };
+      const at = `${day(-1)}T09:00`, asks = (title: string, from: string) => requests.add({ title, from, state: "Waiting for them", came: at });
+      asks("Where can I find the guide?", "Ana Costa");
+      const second = asks("I cannot find the guide", "Mia Hart");
+      asks("The door is locked", "Ben Hall");
+      await drawn();
+      const by = hands(win), hidden = () => (win.document.getElementById("gaps") as unknown as HTMLElement).hidden;
+      await by.press("Trends");
+      expect(hidden()).toBe(true); // two people are not often
+      asks("Find the guide", "Leo Park");
+      messages.add({ request: second.id, side: "Us", text: "Hello Mia, it is under Help, at the top.", at });
+      await drawn();
+      expect(by.text("#often")).toMatch(/guide.*3 times in 4 weeks/s);
+      await by.press((win.document.querySelector("#often button") as unknown as HTMLElement).getAttribute("aria-label") as string);
+      expect((win.document.querySelector('#editor [name="text"]') as unknown as HTMLTextAreaElement).value).toBe("Hello {name}, it is under Help, at the top.");
+      await by.fill({ title: "Find the guide" });
+      await by.press("Trends");
+      expect(hidden()).toBe(true);
+    } finally { await close(); }
+  });
   it("says who has a request once it was handed over in Mini, and who had it when that is taken back", async () => {
     const page = composePage(support).html.replace("const WAITS =", "window.kept = TABLES;\nconst WAITS =").replace("mini.handed?.(", "((fn) => { window.give = fn; })(");
     const { win, close } = await openApp(page, {});
@@ -738,5 +908,24 @@ describe("the ready-made apps for a team", () => {
       give("answers", answer.id, "Priya Nair");
       expect((kept.answers as Kept).get(answer.id).who ?? "").toBe("");
     } finally { await close(); }
+  });
+  it("keeps whose answer or whose purchase it is, when what is handed over is past that", async () => {
+    type Kept = { add(v: object): { id: string }; get(id: string): Record<string, unknown>; all?(): { id: string }[] };
+    const run = async (page: Parameters<typeof composePage>[0], cases: (kept: Record<string, Kept>) => [table: string, id: string, field: string, after: string][]) => {
+      const { win, close } = await openApp(composePage(page).html.replace("const WHO =", "window.kept = TABLES;\nconst WHO =").replace("mini.handed?.(", "((fn) => { window.give = fn; })("), {});
+      try {
+        const { kept, give } = win as unknown as { kept: Record<string, Kept>; give(table: string, id: string, to: string | null): void };
+        for (const [table, id, field, after] of cases(kept)) { give(table, id, "Priya Nair"); expect(kept[table]?.get(id)[field] ?? "", `${table}.${field}`).toBe(after); }
+      } finally { await close(); }
+    };
+    await run(interviews, (kept) => {
+      const job = (kept.jobs as Kept).add({ job: "Designer" }).id, candidate = (kept.candidates as Kept).add({ name: "Ana Costa", job }).id, talk = (says: string) => (kept.talks as Kept).add({ candidate, about: "Portfolio", who: "Tom Reed", says }).id;
+      return [["jobs", job, "lead", "Priya Nair"], ["talks", talk("Not yet"), "who", "Priya Nair"], ["talks", talk("Yes"), "who", "Tom Reed"]];
+    });
+    await run(purchases, (kept) => {
+      const budget = (kept.budgets as Kept).all?.()[0]?.id ?? (kept.budgets as Kept).add({ name: "Office", amount: 1000 }).id, buy = (state: string) => (kept.buys as Kept).add({ what: "A lamp", budget, cost: 20, askedBy: "Tom Reed", state }).id;
+      return [["buys", buy("Waiting"), "who", ""], ["buys", buy("Approved"), "who", "Priya Nair"]];
+    });
+    await run(helpers, (kept) => [["jobs", (kept.jobs as Kept).add({ what: "Bake", at: `${day(3)}T09:00`, needed: 2 }).id, "lead", "Priya Nair"]]);
   });
 });
