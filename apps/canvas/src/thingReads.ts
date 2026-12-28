@@ -9,7 +9,7 @@ import { ago } from "@mini/kit";
 import { AGENT_OVERVIEW, OVERVIEW_LIMITS, readOverview, standWords, type AgentOverview } from "@mini/types/agentWork";
 import { mini } from "@mini/sdk";
 import { RECORD_LIMITS } from "@mini/types/recordCard";
-import { lookedState, recordNow, recordsHere } from "./recordMove";
+import { keptTitle, lookedState, recordNow, recordsHere } from "./recordMove";
 import { movesOf, UPDATE_TASK } from "./taskMove";
 import { setupNow, workNow } from "./workCards";
 import { codeOf, LIST_MAX, LIST_TASKS, READ_MS, readBoard, standing, type TaskPlace, type TaskState } from "./boardTasks";
@@ -456,7 +456,7 @@ const FINDERS: Record<ThingKind, Finder> = {
   async record(query, at) {
     const found = await mini.shared.find({ query, limit: query ? HITS : RECENT });
     if (!found) throw new Error("Mini gave no list.");
-    const rows = found.records.map((r) => ({ raw: { kind: "record", app: r.app, key: r.key, from: r.appName, title: oneTitle(r.title) }, sub: [`${r.kind} in ${r.appName}`, recordNow(r, at.now).state].filter(Boolean).join(" · ") }));
+    const rows = found.records.map((r) => ({ raw: { kind: "record", app: r.app, key: r.key, from: r.appName, title: keptTitle(r) }, sub: [r.limited ? r.title : "", `${r.kind} in ${r.appName}`, recordNow(r, at.now).state].filter(Boolean).join(" · ") }));
     return { rows, ...(!rows.length && found.missed ? { note: RECORDS_AWAY } : {}) };
   },
 };

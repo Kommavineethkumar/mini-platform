@@ -60,7 +60,7 @@ function Items({ label, items }: { label: string; items: { id: string; title: st
   return <div class="stack"><h4>{label} <span class="muted">({items.length})</span></h4>{items.length ? <ul>{items.map(i => <li key={i.id}>{i.title} <span class="muted">· {i.detail}</span></li>)}</ul> : <p class="muted">None.</p>}</div>;
 }
 function Gathered({ g }: { g: GatheredInputs }) {
-  return <div class="stack" aria-label="What was gathered"><Items label="Overdue test tasks" items={g.overdueTests} /><Items label="Stale reviews" items={g.staleReviews} /><p class="muted">{g.tasksRead} tasks read on {g.today}.</p></div>;
+  return <section class="stack" aria-label="What was gathered"><Items label="Overdue test tasks" items={g.overdueTests} /><Items label="Stale reviews" items={g.staleReviews} /><p class="muted">{g.tasksRead} tasks read on {g.today}.</p></section>;
 }
 
 export function CheckPanel({ ctx }: { ctx: Context }) {

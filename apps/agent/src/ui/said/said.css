@@ -21,7 +21,7 @@
 .sd-group { flex: none; display: flex; flex-direction: column; padding: var(--sp-1); border-radius: var(--c-card-r, var(--r-2xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .sd-group > header { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-15) var(--sp-25) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
 .sd-face { flex: none; display: grid; place-items: center; min-width: 20px; }
-.sd-name { min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-ui); font-weight: var(--fw-semibold); text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.sd-name { min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .sd-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .sd-name:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 .sd-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -56,7 +56,7 @@
 .sd-peek > header { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-3) var(--sp-25) var(--sp-4); border-bottom: 1px solid var(--hair-0); }
 .sd-peek-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .sd-peek-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sd-peek-name > strong { font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
+.sd-peek-name > strong { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .sd-peek-name > span { color: var(--muted); font-size: var(--fs-meta); }
 .sd-peek-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-4); }
 .sd-peek-body:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

@@ -49,7 +49,7 @@ export function takenOut(app: AppDraft | undefined, used: NonNullable<TeamApp["u
 export const keptPage = (draft: Pick<Draft, "fromTeam">, version: string): string | undefined => (draft.fromTeam?.version === version ? draft.fromTeam.page : undefined);
 
 /** What a copy's chat says where a newer version of the maker's app was taken in. That is not a change of the person's own. */
-const TAKEN = /^(?:Use|Add what is new in) version \d+ from /;
+const TAKEN = /^(?:(?:Use|Add what is new in) version \d+ from |Bring in what .+ added\.$)/;
 
 const NOTES: [RegExp, string][] = [[/^Change (“.+”) to (“.+”)$/, "$1 is now $2"], [/^Add what (.+) changed to my version$/, "What $1 changed"], [/^Use the version that (.+) suggested$/, "The version that $1 suggested"]];
 /** An ask that Builder worded itself, as others read it: what is in the app now. The person's own words stay as they are. */
@@ -88,7 +88,7 @@ export function asksMore(suggested: TeamPage, now: TeamPage): string {
 }
 
 /** The app with `page` as its next version. Its name, icon and what it says it is stay as they are. */
-async function withPage(draft: Draft, page: TeamPage, ask: string, say: string): Promise<Draft> {
+export async function withPage(draft: Draft, page: TeamPage, ask: string, say: string): Promise<Draft> {
   if (!draft.app) throw new Error("There is no app to put this version in.");
   const { name, description, icon, drawn } = draft.app.header, { drawn: _theirs, ...header } = page.header;
   return withApp(draft, await commit(draft.app, { html: page.html, header: { ...header, name, description, icon, ...(drawn ? { drawn } : {}) }, status: "done", ask, say }));

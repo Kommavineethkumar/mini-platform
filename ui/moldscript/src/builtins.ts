@@ -8,7 +8,7 @@ const namespace = <T extends object>(source: T, names: string[]): Readonly<Recor
   Object.freeze(Object.fromEntries(names.map((n) => [n, (source as Record<string, unknown>)[n]])));
 
 /** A frozen callable and constructible stand-in for a built-in, with only the named statics. `instanceof` still works. */
-function constructor<C extends Function>(real: C, statics: string[] = []): C {
+function exposed<C extends Function>(real: C, statics: string[] = []): C {
   const stand = function (this: unknown, ...args: unknown[]) { return new.target ? Reflect.construct(real, args) : real(...args); };
   for (const n of statics) Object.defineProperty(stand, n, { value: (real as unknown as Record<string, unknown>)[n] });
   Object.defineProperty(stand, "name", { value: real.name });
@@ -50,11 +50,11 @@ function globals(): Record<string, unknown> {
   return {
     undefined, NaN, Infinity, Object: ObjectFacade, Promise: PromiseFacade,
     Math: namespace(Math, Object.getOwnPropertyNames(Math)), JSON: namespace(JSON, ["parse", "stringify"]),
-    Number: constructor(Number, NUMBER_STATICS), String: constructor(String, ["fromCharCode", "fromCodePoint", "raw"]), Boolean: constructor(Boolean),
-    Array: constructor(Array, ["isArray", "from", "of"]), Date: constructor(Date, ["now", "parse", "UTC"]),
-    Map: constructor(Map), Set: constructor(Set), RegExp: constructor(RegExp),
-    Error: constructor(Error), TypeError: constructor(TypeError), RangeError: constructor(RangeError),
-    ReferenceError: constructor(ReferenceError), SyntaxError: constructor(SyntaxError),
+    Number: exposed(Number, NUMBER_STATICS), String: exposed(String, ["fromCharCode", "fromCodePoint", "raw"]), Boolean: exposed(Boolean),
+    Array: exposed(Array, ["isArray", "from", "of"]), Date: exposed(Date, ["now", "parse", "UTC"]),
+    Map: exposed(Map), Set: exposed(Set), RegExp: exposed(RegExp),
+    Error: exposed(Error), TypeError: exposed(TypeError), RangeError: exposed(RangeError),
+    ReferenceError: exposed(ReferenceError), SyntaxError: exposed(SyntaxError),
     parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent,
   };
 }

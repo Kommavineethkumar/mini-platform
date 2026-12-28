@@ -145,6 +145,12 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
     const words = tools.text(q.query ?? "", 200, false).toLowerCase().split(" ").filter(Boolean);
     if (!keys && !words.length) throw no("Give keys or a query.", "invalid_input");
     const read = await storeOf(ctx).shared(true), items: Record<string, unknown>[] = [], most = keys ? 100 : Math.min(20, typeof q.limit === "number" && q.limit > 0 ? q.limit : 20);
+    // What is found by its name is put where the whole workspace reads: not by that name while somebody there may not see it.
+    let limited = false;
+    if (!keys && read) {
+      const said = (await ctx.cap("collab.room", "read", { room: `${cfg.team}.sharing`, scope: "workspace" }).catch(() => null)) as { live?: unknown; entries?: { id?: unknown; tomb?: unknown; value?: { all?: unknown; can?: unknown } }[] } | null;
+      limited = said?.live !== true || !Array.isArray(said.entries) || said.entries.some((e) => e.tomb !== true && ((e.id === "roles" && e.value?.all === "none") || (String(e.id).startsWith("role-") && e.value?.can === "none")));
+    }
     for (const t of cfg.tables) {
       const start = `record:${t.name}:`;
       if (!read || items.length >= most || (keys && !keys.some((k) => k.startsWith(start)))) continue;
@@ -152,7 +158,7 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
         const key = `${start}${r.id}`, title = titled(t, r).slice(0, 120);
         if (keys ? !keys.includes(key) : !words.every((w) => `${title} ${t.one}`.toLowerCase().includes(w))) continue;
         const how = stands(t, r), facts = (cfg.dated[t.name] ?? []).flatMap((f) => (dayOf(r[f.day]) ? [{ label: f.label.slice(0, 24), value: dayOf(r[f.day]) }] : [])).slice(0, 4);
-        items.push({ key, title, kind: (t.one.charAt(0).toUpperCase() + t.one.slice(1)).slice(0, 24), ...(how ? { state: { label: how.label, tone: how.done ? "ok" : "progress" } } : {}), ...(facts.length ? { facts } : {}) });
+        items.push({ key, title, kind: (t.one.charAt(0).toUpperCase() + t.one.slice(1)).slice(0, 24), ...(how ? { state: { label: how.label, tone: how.done ? "ok" : "progress" } } : {}), ...(facts.length ? { facts } : {}), ...(limited ? { limited: true } : {}) });
         if (items.length >= most) break;
       }
     }

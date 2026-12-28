@@ -34,6 +34,15 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   **Manage** says which one, and that Mini's Library or Kim has it. Whoever has the newer one reads there who is still on an older one, before they
   take a field away. A maker often has the next version first, so with more than two people the line waits until a second person has it.
 
+- **With no connection** the app stays as it is and everything can be changed. The line counts what waits: "You are offline. 3 changes wait and
+  are sent when you are back." **3 waiting** lists them ("You changed Acme", "Stage: Won") with **Take back** beside each. Back online it says
+  how it went, for 20 seconds: "You are back. 3 changes were sent, and 2 from others came in."
+- **When a teammate changed the same record meanwhile**, what only one of them touched is joined by itself. Only what both of them changed is asked about,
+  and what the teammate did stays until then: "You and Asha both changed Acme." **Choose** shows both beside each other. For a field that is
+  **Use mine** or **Keep Asha's**, and for a long text also **Keep both**, one under the other. For a record that one of them removed and the other changed it is
+  **Keep it** or **Remove it anyway**, or **Bring it back** or **Leave it removed**. **Leave it** answers everything with what is there now. Closing the app does
+  not lose the question, and it goes by itself once somebody made the record what this person wanted.
+
 - **Comment** in the line (**4 comments** once there are some) opens the records, the ones people talked about first, with a box to find one by
   name. A press on one shows what was said about it, oldest first, and a box to answer. So the talk about a task stays with the task, in the
   app, whatever the app looks like. A change in the list above has **Comment** beside it too.
@@ -62,6 +71,7 @@ While records are shared, the one a person has open is a shared item of Mini's, 
 
 - Teammates see who has it open, in "Here now" and as faces in the view's header, and can go there. It can be kept on the team shelf and
   linked to: **Copy link** in the view's options, and it can be put in a message in any app.
+  Where not everyone may see the records ([who can do what](#who-can-do-what)), these places call it what it is, "A request", and not its name.
 - **Hand to a teammate…** is under a record's comments, on its page in a ready-made app, in the window Mini draws for a record, and in the
   view's options. Mini's own form opens: who gets it, and a note. They have it in their inbox, and a press there opens the app at that record.
 - Naming someone in a comment with an "@" puts it in their inbox in Mini, and an answer there stands with the comments (`made-app-links.md`). A name
@@ -111,8 +121,14 @@ ones Team board uses, always in the scope of the workspace, also when the app is
 - Undo of a change is `restore(was, saved)`: it puts the record back only while the fields that were changed still read as saved, and is null
   when a teammate changed one of them since or removed the record. The ready-made apps then say "What somebody changed since stays".
 - Offline, the shared records are still there, and changes go out when the Portal is back. Sharing, and stopping, need the Portal.
-  A change made offline that the Portal does not take then (a teammate changed the same field first, or the person may only look by now)
+  The Portal takes a change whole or not at all. So one it refuses because a teammate changed the same field is taken apart on this device
+  (`sdk/js/src/teamJoin.ts`): the fields nobody else touched are sent again from what is there now, and the rest is kept as a question,
+  in `team/v1/<key>/<scope>/clash`, for a hundred records at most. It is worked out against the record as it is each time, and is gone when sharing stops or
+  the person goes back to their own records. A removal waits together with the revision the person last saw, so it does not take a teammate's later change along unasked.
+  A change that is refused for another reason (the person may only look by now, or the record is too large)
   is said with why, and the person can copy what they wrote, as for one that is refused at once.
+- A change that waits can be taken back until it is on its way: `room.waiting()` lists them and `room.takeBack(id)` takes one out of the
+  queue. When the same record was changed several times offline, that is one change, and taking it back undoes all of it.
 - A change the Portal did not keep (it was restored from a backup, or an admin deleted the records meanwhile) stays on the
   device. The line says so and offers **Send again** and **Let them go**. Send again leaves a record alone when someone else
   changed it since.
@@ -246,6 +262,8 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 - What changed is told only of what a person did by hand: within a few seconds of a press or a key, and once the Portal has it. What the
   app does by itself, what its actions do for the Agent and what is changed offline is not. An app published before this tells nothing
   until it is published again.
+- With a connection, two people who change the same field in the same second are told at once, as before: the first one stands. Records are asked about only when
+  the change waited. An app published before this joins nothing by itself and drops the later change with a message, until it is published again.
 - An app published before this does not say its version, so nobody is told that someone has that one. Guests and viewers write nothing, so theirs is not known either.
 - An app published before this names no record to Mini, and one opened from a hand-over just opens. It is up to date once it is published again.
 - A comment can be taken back by whoever wrote it, not by an admin; an admin can delete the shared records with all of them.

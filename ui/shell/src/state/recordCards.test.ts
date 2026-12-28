@@ -95,7 +95,8 @@ describe("a record as a card", () => {
   it("two cards of one table are one read", async () => {
     lead("r1"); lead("r2");
     await lookFor(CANVAS, undefined, [{ app: APP, key: KEY }, { app: APP, key: "record:leads:r2" }]);
-    expect(portal.reads).toBe(1);
+    // The records, and once who may see them.
+    expect(portal.reads).toBe(2);
   });
 });
 
@@ -105,6 +106,20 @@ describe("finding records", () => {
     expect((await findFor(CANVAS, undefined, "acme", 8))?.records.map((r) => r.title)).toEqual(["Acmé", "Big Acme"]);
     expect((await findFor(CANVAS, undefined, "leads zeta", 8))?.records.map((r) => r.title)).toEqual(["Zeta"]);
     expect((await findFor(CANVAS, undefined, "", 2))?.records.map((r) => r.title)).toEqual(["Zeta", "Big Acme"]);
+  });
+  it("says which ones not everyone in the workspace may see, so that nobody else reads their names", async () => {
+    lead("a");
+    const with_ = async (roles: object) => {
+      portal.rooms[`workspace/ws ${APP} k3y9k3y9.sharing`] = Object.fromEntries(Object.entries({ sharing: { on: true }, ...roles }).map(([id, value]) => [id, { value, seq: 1, by: "u_ben", at: 1 }])) as never;
+      tell({ type: "apps.changed" });
+      return [(await findFor(CANVAS, undefined, "acme", 8))?.records[0]?.limited, ((await one()) as { record?: { limited?: true } } | undefined)?.record?.limited];
+    };
+    const owner = { id: "u_ben", name: "Ben" };
+    lead("r1");
+    expect(await with_({})).toEqual([undefined, undefined]);
+    expect(await with_({ roles: { all: "view", owner } })).toEqual([undefined, undefined]);
+    expect(await with_({ roles: { all: "none", owner } })).toEqual([true, true]);
+    expect(await with_({ roles: { all: "edit", owner }, "role-u_vic": { can: "none", name: "Vic" } })).toEqual([true, true]);
   });
   it("says when an app's records could not be read", async () => {
     portal.down = 503;

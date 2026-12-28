@@ -7,6 +7,7 @@ import type { RecordCard } from "@mini/types/recordCard";
 import { recordOfKey } from "@mini/types/recordLinks";
 import type { RowsInto, TakenRow } from "@mini/types/pageDrop";
 import { BOARD_APP, readBoard, type BoardRead } from "./boardTasks";
+import { keptTitle } from "./recordMove";
 import { oneTitle, readThing, thingOfRow, THINGS, thingWords, type RecordThing, type Thing, type ThingPlace } from "./things";
 
 /** The rows a board takes: any app's on the person's own, and on one other people can open only the Board's. */
@@ -59,7 +60,7 @@ export type Settled = { things: Thing[] } | { why: string };
  */
 export async function settleThings(given: readonly Thing[], o: { shared: boolean; team: boolean; ask: () => Promise<unknown>; names?: (records: readonly RecordThing[]) => Promise<ReadonlyMap<string, RecordCard>> }): Promise<Settled> {
   const records = given.filter((t): t is RecordThing => t.kind === "record"), names = records.length ? await o.names?.(records) : undefined;
-  const things = given.map((t): Thing => { const r = t.kind === "record" ? names?.get(`${t.app} ${t.key}`) : undefined; return r ? { ...t, title: oneTitle(r.title), from: r.appName } as Thing : t; });
+  const things = given.map((t): Thing => { const r = t.kind === "record" ? names?.get(`${t.app} ${t.key}`) : undefined; return r ? { ...t, title: keptTitle(r), from: r.appName } as Thing : t; });
   if (!things.some((t) => t.kind === "task")) return { things: [...things] };
   const read: BoardRead | null = await o.ask().then(readBoard, () => null);
   if (!read && o.shared) return { why: "Board can't be read now, so nothing was added. Try again in a moment." };

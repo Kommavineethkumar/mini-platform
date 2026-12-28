@@ -172,7 +172,7 @@ export interface CollabRoom<T, A> {
 
   // write (shared). Throw CollabPermissionError synchronously-in-promise when not allowed.
   update(id: string, value: T, o?: { ifSeq?: number }): Promise<CollabEntry<T>>;
-  remove(id: string, o?: { ifSeq?: number }): Promise<void>;
+  remove(id: string, o?: { ifSeq?: number; seen?: true }): Promise<void>;
   arrange(patch: Record<string, A | null>): Promise<void>;
   /** Several ops, applied in order, one round trip, all-or-nothing on permission. */
   batch(ops: CollabOp<T, A>[]): Promise<void>;
@@ -194,6 +194,10 @@ export interface CollabRoom<T, A> {
   /** Let kept unsent writes go (those, or all). Nothing is sent. A string is an entry id; an arrangement write is passed as
    *  the write itself or `{ op: "arr", id }`, since an entry and an arrangement key may share an id. */
   discardUnsent(writes?: (string | Pick<CollabUnsentWrite, "op" | "id">)[]): Promise<void>;
+  /** The changes to entries that wait on this device for the portal, oldest first; the `waiting` event says when that list changes. */
+  waiting(): CollabWaitingWrite[];
+  /** Take a waiting change back, as if it was never made. False when it went out, or is about to. */
+  takeBack(id: string): Promise<boolean>;
 
   // presence
   presence(): CollabPeer[];

@@ -8,7 +8,6 @@
 // discussion carries the message's id as its own (`m-…`), and neither is brought back.
 import type { Person } from "@mini/sdk/conversations";
 import { namedIn } from "@mini/sdk/atNames";
-import { recordName } from "@mini/sdk/madeRecords";
 import { parseConversation, parseMessage, type CollabScope, type Message, type MiniEvent } from "@mini/types";
 import { parseCoreDoc } from "@mini/types/coreRoom";
 import { discussionTitle, parseDiscussionTitle } from "@mini/types/itemDiscussion";
@@ -21,7 +20,7 @@ import { HAVE, plainWords } from "./inboxAnswerLogic";
 import { bareId, entryOf, indexOf, loadIndex, orgPath, teamOfRow } from "./itemDiscussions";
 import type { DiscussedItem } from "./itemDiscussionsLogic";
 import { sendKept } from "./itemThread";
-import { recordAt, readRecord, setRecord, type SharedTable, sharedTables } from "./madeRecords";
+import { nameForAll, recordAt, readRecord, setRecord, type SharedTable, sharedTables } from "./madeRecords";
 import { placePath } from "./starters";
 import { randomWord } from "./starterValues";
 import { toast } from "./store";
@@ -96,7 +95,7 @@ async function forward(scope: CollabScope, app: string, key: string, comment: { 
   if (!text || !table || !str(v.r) || !me || !scope.capabilities.canWrite) return;
   const record = await readRecord(scope, table, str(v.r));
   if (!record) return;
-  const item: DiscussedItem = { scope, appId: app, key: recordKeyOf({ table: table.table, id: str(v.r) }), title: recordName(table, record.value) };
+  const item: DiscussedItem = { scope, appId: app, key: recordKeyOf({ table: table.table, id: str(v.r) }), title: await nameForAll(scope, table, record.value) };
   const at = /(?:^|[^\p{L}\p{N}@])@[\p{L}\p{N}]/u.test(text), team = at ? await membersIn(scope, placePath(scope)).catch(() => null) : [];
   if (!team) { toast("Your comment is there, but Mini could not reach your team, so nobody it names was told.", { icon: "warn" }); return; }
   const people = team.map((m) => ({ id: m.userId, name: m.name }));

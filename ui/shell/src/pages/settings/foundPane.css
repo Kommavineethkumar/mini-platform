@@ -23,9 +23,9 @@
 .found-tx { flex: 1 1 200px; min-width: 0; }
 .found-t { display: flex; align-items: center; gap: var(--sp-15); }
 .found-open { min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); font-weight: var(--fw-medium); text-align: start; overflow-wrap: anywhere; cursor: default; }
-.found-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.found-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--c-row-r, var(--r-md)); }
 .found-open:focus-visible { outline: none; }
-.found-open:focus-visible::after { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--c-row-r, var(--r-md)); }
+.found-open:focus-visible::after { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .found-s { margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .found-m { margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 .found-m > span + span::before { content: "\00a0· "; }
@@ -39,8 +39,8 @@
 .found-more { padding: var(--sp-1) 0; }
 
 /* The setting and the value in one press. */
-.found-direct { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-35) var(--sp-4); border-radius: var(--c-group-r, var(--r-xl)); background: linear-gradient(color-mix(in srgb, var(--sys-accent) 8%, transparent), color-mix(in srgb, var(--sys-accent) 8%, transparent)), var(--c-group-c, var(--raised)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--sys-accent) 30%, transparent), var(--c-group-sh, var(--card-shadow)); }
-.found-direct[data-on] { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--c-group-sh, var(--card-shadow)); }
+.found-direct { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-35) var(--sp-4); border-radius: var(--c-group-r, var(--r-xl)); background-color: var(--c-group-c, var(--raised)); background-image: linear-gradient(color-mix(in srgb, var(--sys-accent) 8%, transparent), color-mix(in srgb, var(--sys-accent) 8%, transparent)); box-shadow: var(--c-group-sh, 0 0 0 1px color-mix(in srgb, var(--sys-accent) 30%, transparent), var(--card-shadow)); }
+.found-direct[data-on] { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--card-shadow); }
 .found-direct-i { flex: none; width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: var(--r-lg); background: color-mix(in srgb, var(--sys-accent) 16%, transparent); color: var(--accent-text); }
 .found-direct-tx { flex: 1 1 200px; min-width: 0; }
 .found-direct-t { font-size: var(--fs-title); font-weight: var(--fw-semibold); }

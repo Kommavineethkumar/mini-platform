@@ -9,11 +9,11 @@ import { parseCoreDoc, type CoreEntry } from "@mini/types/coreRoom";
 import { recordKeyOf, recordsRoom } from "@mini/types/recordLinks";
 import type { RecordWhen } from "@mini/types/ruleRecords";
 import type { Rule } from "@mini/types/teamRules";
-import { recordName, tableOf } from "@mini/sdk/madeRecords";
+import { tableOf } from "@mini/sdk/madeRecords";
 import { readTeamRoom } from "./coreRooms";
 import { heardOps } from "./heardOps";
 import { teamOfRow } from "./itemDiscussions";
-import { asNow, byRule, readRecord, recordAt, ruledHere, sharedTables } from "./madeRecords";
+import { asNow, byRule, nameForAll, readRecord, recordAt, ruledHere, sharedTables } from "./madeRecords";
 import { toast } from "./store";
 import { SETTLE_MAX_MS, SETTLE_MS, eachRule, rulesFor, runRule, see } from "./teamRulesRun";
 import { RECORD_RULES_KEY } from "./teamRulesOpen";
@@ -148,7 +148,7 @@ export async function lookRecord(it: NonNullable<Owed["record"]>): Promise<void>
   if (!scope || !may.length) return;
   const key = recordKeyOf({ table: it.table, id: it.id }), at = await recordAt(it.app, key), now = at && (await readRecord(scope, at.table, it.id));
   if (!now) return;
-  const title = recordName(at.table, now.value), about = { item: { app: it.app, key, title }, words: title, now: null };
+  const title = await nameForAll(scope, at.table, now.value), about = { item: { app: it.app, key, title }, words: title, now: null };
   // Added once for good; and it may become Won again next year.
   const what = ({ when }: RecordRule): string => ["record", when.is, it.app, it.table, it.id, ...(when.is === "becomes" ? [when.field, it.seq] : [])].join("\u0000");
   await eachRule(may.filter((r) => comes(r, it.was, now.value, it.ts)), (r) => runRule(scope, r, what(r as RecordRule), about));

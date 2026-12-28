@@ -68,6 +68,8 @@ export interface CollabEvents<T, A> {
    */
   /** `stored` is false when the copy on this device could not be written: the writes are then lost if the app closes. */
   unsent: { writes: CollabUnsentWrite[]; message: string; stored: boolean };
+  /** A change to an entry was put with those that wait for the portal (`waiting()`), or none is left of them. */
+  waiting: { count: number };
   /**
    * Changes made while offline that the portal has now refused: someone changed the entry since, or access was taken away. The
    * promise of such a write resolved long ago (`pending: true`), so nobody else says it. Not for a write whose promise is still
@@ -85,6 +87,20 @@ const REFUSED_WAIT_MS = 1500;
 export interface CollabRefusedWrite extends CollabUnsentWrite {
   /** With too_large: the change is not too long by itself, the room holds as much as it can. */
   full?: true;
+  /** What the change was made from, where the app said: with it, only what two people both changed has to be asked. */
+  base?: unknown;
+}
+
+/** One change that is kept on this device until the portal can be reached. */
+export interface CollabWaitingWrite {
+  id: string;
+  op: "set" | "del";
+  /** What the entry is to become (a set). */
+  value?: unknown;
+  /** What the portal is known to hold: undefined for an entry that is new. */
+  was?: unknown;
+  /** When it was made (ms). */
+  at: number;
 }
 
 /** A write kept on this device for review. Codes include room_changed, room_unverified, conflict and forbidden. */
@@ -126,7 +142,8 @@ export interface CollabRoom<T, A> {
   update(id: string, value: T, o?: { ifSeq?: number; base?: T }): Promise<CollabEntry<T>>;
   /** Merge independent field and line edits against the value the editor opened. */
   patch(id: string, fields: Partial<T>, base: T): Promise<CollabEntry<T>>;
-  remove(id: string, o?: { ifSeq?: number }): Promise<void>;
+  /** `seen`: only while the entry is as this person last saw it, also when the change waits for the portal: somebody's change since is a conflict. */
+  remove(id: string, o?: { ifSeq?: number; seen?: true }): Promise<void>;
   arrange(patch: Record<string, A | null>): Promise<void>;
   /** Several ops, applied in order, all-or-nothing on permission. Before settling, report each
    *  confirmed op by its original index, even if a later request failed. Offline drafts have no receipt. */
@@ -160,6 +177,10 @@ export interface CollabRoom<T, A> {
    * arrangement key may share an id.
    */
   discardUnsent(writes?: (string | Pick<CollabUnsentWrite, "op" | "id">)[]): Promise<void>;
+  /** The changes to entries that wait on this device for the portal, oldest first. */
+  waiting(): CollabWaitingWrite[];
+  /** Take a waiting change back, as if it was never made. False when it went out, or is about to: then it is a change like any other. */
+  takeBack(id: string): Promise<boolean>;
 
   presence(): CollabPeer[];
   /** Latest peers with locally expired heartbeats omitted, even while presence timers are paused. Read-only. */
@@ -309,6 +330,8 @@ export interface CollabDriver {
   setOrigin?(o: CollabOrigin): Promise<void>;
   /** Try the network again now (flush the queue, then reload). */
   reconnect?(): Promise<void>;
+  /** Take a change out of the offline queue. False when it is not there any more, or on its way. */
+  takeBack?(op: WireOp): Promise<boolean>;
   setReadable?(readable: boolean): void;
   setVisible?(visible: boolean): void;
 }
@@ -1673,6 +1696,14 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
       return closed ? Promise.resolve() : sync();
     },
+    async takeBack(op) {
+      // A run that is under way may just be sending it.
+      if (syncing) await syncing.catch(() => {});
+      const k = opKey(op), draft = shownDrafts.get(k);
+      if (online || syncing || closed || !draft || !(await outbox.drop(draft))) return false;
+      if (shownDrafts.get(k) === draft) shownDrafts.delete(k);
+      return true;
+    },
     setReadable(readable) {
       const changed = scopeReadable !== readable;
       if (scopeReadable && !readable && accessRemoved) accessVersion++;
@@ -1908,7 +1939,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       const value = op.op === "del" ? undefined : op.value ?? undefined;
       // What is there now is what was asked for: nothing was lost.
       if (canRead() && sameData(op.op === "arr" ? arrOf(op.key) : theirsOf(op.id).value, value)) continue;
-      refusedHeld.push({ words: mineIn(op), write: { id: op.op === "arr" ? op.key : op.id, op: op.op, ...(value === undefined ? {} : { value }), code, at: Date.now(), ...(full ? { full } : {}) } });
+      refusedHeld.push({ words: mineIn(op), write: { id: op.op === "arr" ? op.key : op.id, op: op.op, ...(value === undefined ? {} : { value }), code, at: Date.now(), ...(full ? { full } : {}), ...(op.op === "set" && op.base !== undefined ? { base: op.base } : {}) } });
     }
     tellRefused();
     // The queue of an earlier session goes out while the app is still starting: give it time to listen.
@@ -1973,7 +2004,13 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     return n;
   };
   let saidWaiting = 0;
-  const tellWaiting = () => { if (!closed && waiting() !== saidWaiting) postStatus(); };
+  let heardWaiting = 0;
+  const tellWaiting = () => {
+    const count = waiting();
+    if (closed) return;
+    if (count !== saidWaiting) postStatus();
+    if (count || heardWaiting) { heardWaiting = count; emit("waiting", { count }); }
+  };
   // The shell already hides its collaboration pill for a closed room.
   const statusPayload = () => ({ room: name, status: status === "access-removed" ? "closed" : status, readOnly: !roomCaps().canWrite, ...((saidWaiting = waiting()) ? { waiting: saidWaiting } : {}), peers: [...peers.values()].map((p) => ({ id: p.id, name: p.name, role: p.role, hue: p.hue, ...(p.editing ? { editing: p.editing } : {}) })) });
   function postStatus() {
@@ -2401,6 +2438,9 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       }
       if (op.op !== "del" || !validId(op.id)) throw new CollabError("collab_invalid", 'Each op is {op: "set" | "del" | "arr", …} with a string id or key.');
       const del: WireOp = { op: "del", id: op.id, ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+      // Read by the room (`remove` with `seen`) before my own change of the entry is stored: it goes by what that one becomes.
+      const before = roomRead.has(op) ? pending.get(`e:${op.id}`) : undefined;
+      if (before) readOver.set(del, before);
       takenAt.set(del, liveSeq(doc.entries[op.id]));
       return del;
     });
@@ -2498,7 +2538,15 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       // Expect what the room holds: `current.seq` is a placeholder while my own write of the entry is unstored.
       return write(id, merged.value as T, undefined, current.value);
     },
-    async remove(id, o) { await run([{ op: "del", id, ...(o?.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) }]); },
+    async remove(id, o) {
+      const op: CollabOp<T, A> = { op: "del", id, ...(o?.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) };
+      if (o?.seen) {
+        // It takes the place of my own change that waits, so it goes by what that one was made from. Nothing there: it is new, and mine alone.
+        const mine = pending.get(`e:${id}`), at = (mine?.op === "set" && durableDrafts.has(mine) ? mine.ifSeq : undefined) ?? liveSeq(doc.entries[id]);
+        if (at) { op.ifSeq = at; roomRead.add(op); }
+      }
+      await run([op]);
+    },
     async arrange(patch) {
       guardClosed();
       guardRead();
@@ -2581,6 +2629,21 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       return fork;
     },
     unsent() { return unsentList.map((w) => ({ ...w })); },
+    waiting() {
+      if (!canRead() || scope.kind === "personal") return [];
+      return [...pending.values()].flatMap((op): CollabWaitingWrite[] => {
+        if (op.op === "arr" || !durableDrafts.has(op)) return [];
+        const was = theirsOf(op.id).value as unknown;
+        return [{ id: op.id, op: op.op, ...(op.op === "set" ? { value: op.value } : {}), ...(was === undefined ? {} : { was }), at: op.at ?? 0 }];
+      }).sort((a, b) => a.at - b.at);
+    },
+    async takeBack(id) {
+      guardClosed();
+      const k = `e:${id}`, op = pending.get(k);
+      if (!op || !durableDrafts.has(op) || !driver.takeBack || !(await driver.takeBack(op))) return false;
+      if (pending.get(k) === op) { pending.delete(k); refresh([k], "local"); tellWaiting(); }
+      return true;
+    },
     async discardUnsent(writes) {
       // Matched on the unsent key, not the bare id (final review B-2); a plain string is an entry id.
       const drop = writes ? new Set(writes.map((w) => unsentId(typeof w === "string" ? { op: "set", id: w } : w))) : null;

@@ -33,7 +33,7 @@ function office() {
   const roomOf = (path: string) => {
     const name = decodeURIComponent(path.split("?")[0]?.split("/")[6] ?? "");
     let r = rooms.get(name);
-    if (!r) { r = fakePortal(); rooms.set(name, r); }
+    if (!r) { r = fakePortal(); r.merges = true; rooms.set(name, r); }
     return { name, room: r };
   };
   function person(id: string, role: CollabRole = "member", o: { project?: boolean; mine?: Record<string, RecordRow[]>; kv?: ReturnType<typeof fakeKv> } = {}) {
@@ -744,6 +744,17 @@ describe("working together", () => {
     expect(sam.state().notice).toBeUndefined();
   });
 
+  it("says who was first", async () => {
+    const { o, sam, kim } = await both();
+    await sam.store("deals").set("a", { owner: "" }); await settle();
+    await kim.store("deals").set("a", { owner: "Kim" }, { owner: "" }); await settle();
+    const theirs = o.room("t-deals")?.entries.a;
+    o.state.refuse = (room, op) => (room.endsWith("t-deals") && op.id === "a" ? { code: "conflict", current: theirs } : null);
+    const why = "Kim changed this first, so your change was not saved.";
+    await expect(sam.store("deals").set("a", { owner: "Sam" }, { owner: "" })).rejects.toThrow(why);
+    expect(sam.state().notice).toBe(why);
+  });
+
   it("offline: the records are still there, changes wait, and go out when the Portal is back", async () => {
     const { o, sam, kim, kimP } = await both();
     await sam.store("deals").set("a", { name: "Acme" });
@@ -763,29 +774,27 @@ describe("working together", () => {
     expect(again.state().offline).toBe(false);
   });
 
-  it("words written offline that do not hold go back to the person, with why", async () => {
-    for (const [code, why] of [["conflict", /changed this first/], ["forbidden", /look at these records but not change them/]] as const) {
-      const { o, sam, kim, kimP } = await both();
-      await sam.store("deals").set("a", { name: "Acme", note: "" });
-      await settle();
-      const lost = vi.fn(), own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {}, lost } as PageStore;
-      const page = pageStore(own, kim, ["deals"]);
-      page.watch(() => {});
-      await page.load("deals");
-      o.state.up = false;
-      page.put("deals", { id: "a", name: "Acme", note: "A long note from the train", createdAt: 1, updatedAt: 1 });
-      await settle();
-      expect(lost).not.toHaveBeenCalled();
-      const theirs = o.room("t-deals")?.set("a", { name: "Acme", note: "Sam was first" });
-      o.state.refuse = (room, op) => (room.endsWith("t-deals") && op.id === "a" ? { code, current: theirs } : null);
-      o.state.up = true;
-      kimP.host.hostEmit("portal.resync", { orgId: "org_1" });
-      await tick(900);
-      expect(lost.mock.calls).toEqual([["deals", expect.objectContaining({ id: "a", note: "A long note from the train" }), expect.stringMatching(why)]]);
-      expect(await page.load("deals")).toMatchObject([{ id: "a", note: "Sam was first" }]);
-      // The page says why, with the words, so the line above it does not say it a second time.
-      expect(kim.state().notice).toBeUndefined();
-    }
+  it("words written offline that may no longer be sent go back to the person, with why", async () => {
+    const { o, sam, kim, kimP } = await both();
+    await sam.store("deals").set("a", { name: "Acme", note: "" });
+    await settle();
+    const lost = vi.fn(), own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {}, lost } as PageStore;
+    const page = pageStore(own, kim, ["deals"]);
+    page.watch(() => {});
+    await page.load("deals");
+    o.state.up = false;
+    page.put("deals", { id: "a", name: "Acme", note: "A long note from the train", createdAt: 1, updatedAt: 1 });
+    await settle();
+    expect(lost).not.toHaveBeenCalled();
+    const theirs = o.room("t-deals")?.set("a", { name: "Acme", note: "Sam was first" });
+    o.state.refuse = (room, op) => (room.endsWith("t-deals") && op.id === "a" ? { code: "forbidden", current: theirs } : null);
+    o.state.up = true;
+    kimP.host.hostEmit("portal.resync", { orgId: "org_1" });
+    await tick(900);
+    expect(lost.mock.calls).toEqual([["deals", expect.objectContaining({ id: "a", note: "A long note from the train" }), expect.stringMatching(/look at these records but not change them/)]]);
+    expect(await page.load("deals")).toMatchObject([{ id: "a", note: "Sam was first" }]);
+    // The page says why, with the words, so the line above it does not say it a second time.
+    expect(kim.state().notice).toBeUndefined();
   });
 
   it("someone removed from the workspace loses the shared records, and keeps their own", async () => {
@@ -822,6 +831,115 @@ describe("working together", () => {
     await tick(60);
     expect(kim.state()).toMatchObject({ using: "mine", removed: true });
     expect(await rowsOf(kim)).toEqual([]);
+  });
+});
+
+describe("back from being offline, where someone changed the same record", () => {
+  const start = { name: "Acme", stage: "New", owner: "", note: "" };
+  /** Kim is offline and does `mine`; Sam does `theirs` meanwhile; then Kim is back. */
+  const apart = async (mine: (kim: TeamRecords) => Promise<unknown>, theirs: (set: (value: object) => void, drop: () => void) => void, roleB: CollabRole = "member") => {
+    const o = office(), sam = await o.person("sam").open(), kimP = o.person("kim", roleB), kim = await kimP.open();
+    await sam.share({ copy: false }); await settle(); await kim.join();
+    await sam.store("deals").set("a", start); await settle();
+    o.state.up = false;
+    await mine(kim); await settle();
+    const waited = kim.waiting();
+    const room = o.room("t-deals");
+    if (!room) throw new Error("no room");
+    theirs((value) => { room.set("a", { ...start, ...value }).by = "sam"; }, () => { room.entries.a = { tomb: true, value: null, seq: ++room.head, by: "sam", at: ++room.clock }; });
+    o.state.up = true;
+    const back = async () => { kimP.host.hostEmit("portal.resync", { orgId: "org_1" }); await tick(900); };
+    await back();
+    return { o, sam, kim, kimP, waited, back, now: () => (room.entries.a.tomb ? undefined : room.entries.a.value) };
+  };
+
+  it("says what waits, and one of them can be taken back while it does", async () => {
+    const o = office(), sam = await o.person("sam").open();
+    await sam.share({ copy: false });
+    await sam.store("deals").set("a", start); await sam.store("deals").set("b", { name: "Beta" }); await settle();
+    o.state.up = false;
+    await sam.store("deals").set("a", { ...start, stage: "Won" }, start);
+    await sam.store("deals").set("c", { name: "Cedar" });
+    await sam.store("deals").remove("b"); await settle();
+    expect(sam.waiting().map((w) => [w.what, w.id, w.value.name]).sort()).toEqual([["added", "c", "Cedar"], ["changed", "a", "Acme"], ["removed", "b", "Beta"]]);
+    expect(sam.state()).toMatchObject({ offline: true, waiting: 3 });
+    await sam.takeBack("deals", "a"); await sam.takeBack("deals", "b"); await sam.takeBack("deals", "c");
+    expect(sam.waiting()).toEqual([]);
+    expect(sam.state().waiting).toBeUndefined();
+    expect((await rowsOf(sam)).map((r) => [r.id, r.value.stage])).toEqual([["a", "New"], ["b", undefined]]);
+    o.state.up = true;
+    await tick(100);
+    expect(o.room("t-deals")?.entries.a.value).toMatchObject({ stage: "New" });
+    expect(o.room("t-deals")?.entries.c).toBeUndefined();
+  });
+
+  it("different fields join by themselves, and it says how it went", async () => {
+    const { kim, now } = await apart((k) => k.store("deals").set("a", { ...start, stage: "Won" }, start), (set) => set({ owner: "Lee" }));
+    expect(now()).toMatchObject({ stage: "Won", owner: "Lee" });
+    expect(kim.clashes()).toEqual([]);
+    expect(kim.state().back).toMatchObject({ sent: 1 });
+  });
+
+  it("only the field both changed is asked about, the rest goes in", async () => {
+    const { kim, now, waited } = await apart((k) => k.store("deals").set("a", { ...start, stage: "Won", owner: "Kim" }, start), (set) => set({ stage: "Lost", note: "They said no" }));
+    expect(waited).toHaveLength(1);
+    expect(now()).toMatchObject({ stage: "Lost", owner: "Kim", note: "They said no" });
+    expect(kim.clashes()).toMatchObject([{ kind: "field", field: "stage", mine: "Won", theirs: "Lost", id: "a" }]);
+    expect(kim.state()).toMatchObject({ clashes: 1 });
+    expect(kim.state().notice).toBeUndefined();
+    await kim.settleClash("deals/a/stage", "mine"); await settle();
+    expect(now()).toMatchObject({ stage: "Won", owner: "Kim", note: "They said no" });
+    expect(kim.state().clashes).toBeUndefined();
+  });
+
+  it("keeps what they did, or both of two texts, when the person says so", async () => {
+    for (const [keep, note] of [["theirs", "Theirs"], ["both", "Theirs\n\nMine"]] as const) {
+      const { kim, now } = await apart((k) => k.store("deals").set("a", { ...start, note: "Mine" }, start), (set) => set({ note: "Theirs" }));
+      await kim.settleClash("deals/a/note", keep); await settle();
+      expect(now()).toMatchObject({ note });
+      expect(kim.clashes()).toEqual([]);
+    }
+  });
+
+  it("asks before a removal takes a teammate's change along", async () => {
+    const { kim, now } = await apart((k) => k.store("deals").remove("a"), (set) => set({ stage: "Won" }));
+    expect(now()).toMatchObject({ stage: "Won" });
+    expect(kim.clashes()).toMatchObject([{ kind: "removed", changed: ["stage"] }]);
+    await kim.settleClash("deals/a", "mine"); await settle();
+    expect(now()).toBeUndefined();
+    expect(kim.clashes()).toEqual([]);
+  });
+
+  it("a removal nobody touched goes out without a question", async () => {
+    const { kim, now } = await apart((k) => k.store("deals").remove("a"), () => {});
+    expect(now()).toBeUndefined();
+    expect(kim.clashes()).toEqual([]);
+  });
+
+  it("brings back what a teammate removed, with what was changed", async () => {
+    const { kim, now } = await apart((k) => k.store("deals").set("a", { ...start, stage: "Won" }, start), (_set, drop) => drop());
+    expect(now()).toBeUndefined();
+    expect(kim.clashes()).toMatchObject([{ kind: "gone", changed: ["stage"] }]);
+    await kim.settleClash("deals/a", "mine"); await settle();
+    expect(now()).toMatchObject({ name: "Acme", stage: "Won" });
+    expect(kim.clashes()).toEqual([]);
+  });
+
+  it("the question is still there after the app was closed, and goes when somebody settles it", async () => {
+    const { sam, kim, kimP } = await apart((k) => k.store("deals").set("a", { ...start, stage: "Won" }, start), (set) => set({ stage: "Lost" }));
+    kim.close();
+    const again = await kimP.open(); await settle();
+    expect(again.clashes()).toMatchObject([{ field: "stage", mine: "Won", theirs: "Lost" }]);
+    await sam.store("deals").set("a", { ...start, stage: "Won" }, { ...start, stage: "Lost" }); await tick(100);
+    expect(again.clashes()).toEqual([]);
+    expect(again.state().clashes).toBeUndefined();
+  });
+
+  it("asks nothing about records this person no longer shares", async () => {
+    const { kim } = await apart((k) => k.store("deals").set("a", { ...start, stage: "Won" }, start), (set) => set({ stage: "Lost" }));
+    await kim.leave();
+    expect(kim.clashes()).toEqual([]);
+    expect(kim.state().clashes).toBeUndefined();
   });
 });
 

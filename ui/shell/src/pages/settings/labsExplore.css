@@ -16,7 +16,7 @@
 
 .lab-card { position: relative; display: flex; flex-direction: column; min-width: 0; border-radius: var(--c-group-r, var(--r-xl)); background: var(--c-group-c, var(--raised)); box-shadow: var(--c-group-sh, var(--card-shadow)); transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); content-visibility: auto; contain-intrinsic-size: auto 270px; }
 .lab-card-pic, .lab-hero-pic { position: relative; overflow: hidden; background: linear-gradient(150deg, color-mix(in srgb, var(--lab-c) 13%, var(--raised)), color-mix(in srgb, var(--lab-c) 26%, var(--raised))); }
-.lab-card-pic { aspect-ratio: 16 / 8.4; padding: var(--sp-3) var(--sp-4) 0; border-radius: var(--c-group-r, var(--r-xl)) var(--c-group-r, var(--r-xl)) 0 0; }
+.lab-card-pic { aspect-ratio: 16 / 8.4; padding: var(--sp-3) var(--sp-4) 0; border-top-left-radius: var(--c-group-r, var(--r-xl)); border-top-right-radius: var(--c-group-r, var(--r-xl)); }
 .lab-card[data-away] .lab-card-pic { filter: grayscale(1); opacity: .6; }
 .lab-new { position: absolute; top: var(--sp-2); inset-inline-end: var(--sp-2); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); box-shadow: var(--card-shadow); }
 .lab-card-b { flex: 1; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3) var(--sp-4) 0; }
@@ -32,10 +32,10 @@
 .lab-card-g { min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); }
 .lab-card-g .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (hover: hover) {
-  .lab-card:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--lab-c) 40%, transparent), var(--c-group-sh, var(--card-shadow)); transform: translateY(-1px); }
-  .lab-tile:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--lab-c) 40%, transparent), var(--c-group-sh, var(--card-shadow)); }
+  .lab-card:hover { box-shadow: var(--c-group-sh, 0 0 0 1px color-mix(in srgb, var(--lab-c) 40%, transparent), var(--card-shadow)); transform: translateY(-1px); }
+  .lab-tile:hover { box-shadow: var(--c-group-sh, 0 0 0 1px color-mix(in srgb, var(--lab-c) 40%, transparent), var(--card-shadow)); }
 }
-.lab-card[data-on] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--lab-c) 55%, transparent), var(--c-group-sh, var(--card-shadow)); }
+.lab-card[data-on] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--lab-c) 55%, transparent), var(--card-shadow); }
 
 /* An app or a part of Mini, to open its page. */
 .lab-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr)); gap: var(--sp-2); }

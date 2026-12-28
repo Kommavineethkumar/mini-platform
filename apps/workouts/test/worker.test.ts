@@ -346,7 +346,7 @@ describe("setup, the table, the launcher and the widget", () => {
     expect(checkLauncherScreen(s)).toBeNull();
     const items = (s as { sections: { title: string; items: LauncherItem[] }[] }).sections.flatMap((x) => x.items);
     expect(items.map((i) => [i.title, i.subtitle])).toEqual([["Bench press", "Exercise · Last 20 December"], ["Squat", "Exercise · Not done yet"], ["Legs", "Plan · Squat"], ["Push day", "Workout · 20 December"]]);
-    expect(items.map((i) => Object.keys((i.actions?.[0] as { params: object }).params)[0])).toEqual(["exercise", "exercise", "plans", "workout"]);
+    expect(items.map((i) => Object.keys((i.actions?.[0] as { params: object } | undefined)?.params ?? {})[0])).toEqual(["exercise", "exercise", "plans", "workout"]);
     expect(items[3]?.keywords).toEqual(["Shoulder felt fine"]);
     for (const i of items) for (const a of i.actions ?? []) expect(launcherActionAllowed(manifest, a)).toBe(true);
   });

@@ -6,7 +6,7 @@ export function NowRing({ part, size, stroke, children }: { part?: number; size:
   return (
     <span class="now-ring" style={{ width: size, height: size }} aria-hidden="true">
       {part !== undefined && (
-        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <svg aria-hidden="true" width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
           <circle class="now-ring-t" cx={size / 2} cy={size / 2} r={r} fill="none" stroke-width={stroke} />
           <circle class="now-ring-a" cx={size / 2} cy={size / 2} r={r} fill="none" stroke-width={stroke} stroke-linecap="round" stroke-dasharray={`${c} ${c}`} stroke-dashoffset={c * (1 - Math.min(1, Math.max(0, part)))} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
         </svg>

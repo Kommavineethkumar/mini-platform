@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The Journal in the Notes view: opening and making a past day, moods, the keyboard on the calendar, and what is left alone.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -42,7 +42,6 @@ const start = async (on = true) => { mocks.settings = on ? { labsToday: true } :
 const press = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await tick(); };
 const box = (): HTMLTextAreaElement => { const ta = host.querySelector<HTMLTextAreaElement>("textarea.body"); if (!ta) throw new Error("no note is open"); return ta; };
 const OLD = `Yesterday\n\n- [x] Post\n- [ ] Milk\n- [ ] Bread`;
-const T = `${dayTitle(TODAY)}\n\n`;
 
 beforeEach(() => {
   vi.clearAllMocks();

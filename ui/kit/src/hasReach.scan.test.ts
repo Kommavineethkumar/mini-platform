@@ -26,7 +26,7 @@ function split(s: string, seps: string): string[] {
 const COMMON = /^(?:div|span|button|svg|path|li|b|i|img)$/;
 
 /** The selectors of `css` with a `:has()` above a subject that any element could be. */
-export function reachAll(css: string): string[] {
+function reachAll(css: string): string[] {
   const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
   return [...plain.matchAll(/([^{};]+)\{/g)].flatMap((m) => split(m[1] ?? "", ",")).filter((sel) => {
     if (sel.startsWith("@")) return false;

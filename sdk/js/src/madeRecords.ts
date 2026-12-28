@@ -92,6 +92,8 @@ export const tableOf = (tables: readonly MadeTable[], appId: string, table: stri
 export function recordName(t: MadeTable, value: unknown): string {
   return (isRecord(value) ? appLine(value[t.title], 120) : "") || `${upper(t.one)} without a name`;
 }
+/** What any record of a table is called, where not everyone may see which one: "A request". */
+export const anyName = (t: Pick<MadeTable, "one">): string => `${/^[aeiou]/i.test(t.one) ? "An" : "A"} ${t.one}`;
 
 const FITS: Partial<Record<MadeType, (v: unknown, f: MadeField) => boolean>> = {
   text: (v) => typeof v === "string" && v.length <= 500 && !/[\p{Cc}]/u.test(v),
