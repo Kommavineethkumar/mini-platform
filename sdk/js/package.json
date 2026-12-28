@@ -176,6 +176,10 @@
       "types": "./src/madeRecords.ts",
       "default": "./src/madeRecords.ts"
     },
+    "./recordDue": {
+      "types": "./src/recordDue.ts",
+      "default": "./src/recordDue.ts"
+    },
     "./linked": {
       "types": "./src/linked.ts",
       "default": "./src/linked.ts"

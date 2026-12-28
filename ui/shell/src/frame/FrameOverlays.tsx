@@ -44,6 +44,7 @@ import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { wireTakenBack } from "../state/takenBack";
 import { activitySheet, wireActivity } from "../state/teamActivity";
 import { rulesSheet, wireRules } from "../state/teamRulesOpen";
+import { remindSheet, wireRecordDue } from "../state/recordDueOpen";
 import { wireRecordLinks } from "../state/recordLinksOpen";
 import { linkedSheet, wireLinkedItems } from "../state/linkedItems";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
@@ -138,6 +139,7 @@ const ItemPick = lazyComponent(() => import("./ItemPick").then((m) => m.ItemPick
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
 const FirstDayDialog = lazyComponent(() => import("./FirstDayDialog").then((m) => m.FirstDayDialog));
 const HandWorkDialog = lazyComponent(() => import("./HandWorkDialog").then((m) => m.HandWorkDialog));
+const RemindRecordDialog = lazyComponent(() => import("./RemindRecordDialog").then((m) => m.RemindRecordDialog));
 const MeetTeamDialog = lazyComponent(() => import("./MeetTeamDialog").then((m) => m.MeetTeamDialog));
 const TeamWordsDialog = lazyComponent(() => import("./TeamWordsDialog").then((m) => m.TeamWordsDialog));
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
@@ -223,7 +225,7 @@ function AppAsksMount() {
 
 /** The team's rules: heard in every window, and looked at in the one that asks. */
 function RulesMount() {
-  useEffect(() => whenIdle(() => { wireRules(); wireRecordLinks(); wireForms(); }), []);
+  useEffect(() => whenIdle(() => { wireRules(); wireRecordLinks(); wireForms(); wireRecordDue(); }), []);
   return rulesSheet.value ? <RulesDialog /> : null;
 }
 
@@ -281,6 +283,7 @@ export function Overlays() {
       {teamSheet.value && <MeetTeamDialog />}
       {wordsSheet.value && <TeamWordsDialog />}
       {handSheet.value && <HandWorkDialog />}
+      {remindSheet.value && <RemindRecordDialog />}
       {kickSheet.value && <KickOffDialog />}
       {wrapSheet.value && <WrapUpDialog />}
       {comingSheet.value && <ComingDialog />}

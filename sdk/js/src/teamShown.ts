@@ -31,8 +31,8 @@ export interface TeamShown {
   can(on: RecordAt): boolean;
   /** Opens Mini's "Hand to a teammate" for it. Who gets it is chosen there; `to` is chosen already and `note` stands there, and both can be changed. */
   hand(on: RecordAt, to?: SharedTo, note?: string): void;
-  /** Opens something else of Mini's for it: its task on the Board, or asking a teammate to approve it. */
-  ask(on: RecordAt, act: "board" | "approve"): void;
+  /** Opens something else of Mini's for it: its task on the Board, or asking a teammate to approve it, or when this person hears that it is due. */
+  ask(on: RecordAt, act: "board" | "approve" | "remind"): void;
   /** This person handed one of the records on, by any of Mini's ways (`to`: the teammate's id), or took it back (null). */
   onHanded(cb: (on: RecordAt, to: string | null) => void): void;
 }
