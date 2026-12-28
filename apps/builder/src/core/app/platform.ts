@@ -99,7 +99,7 @@ export const BUILT_IN: readonly PlatformCapability["prompt"][] = [
   },
   {
     label: "Files",
-    text: 'the person can bring a file in and save one out, with no permission. Import: <input type="file"> and FileReader (readAsText). Export: a Blob saved with <a download>. Only a file the person picks or saves; the app cannot open a file or folder by its path.',
+    text: 'the person can bring a file in and save one out, with no permission. Import: <input type="file"> and FileReader (readAsText). Export: a link with a.href = URL.createObjectURL(blob) and a.download its name, clicked. Only a file the person picks or saves; the app cannot open a file or folder by its path.',
   },
 ];
 
