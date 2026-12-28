@@ -6,6 +6,7 @@ import { recordBulk } from "../src/core/app/bulk";
 import { withApp } from "../src/core/app/history";
 import { type AppRecord, RECORD_LIMITS, recordTools, type TableField, type TableSpec, tablesOf } from "../src/core/app/records";
 import { draftOf } from "../src/core/blueprints";
+import { makeReady } from "../src/core/ready";
 import type { AppDraft, Draft } from "../src/core/types";
 import { office } from "./office";
 
@@ -463,6 +464,28 @@ describe("from the app's own list", () => {
     await h.press("Undo");
     await wait(() => expect(p.list()).toBe("Acme:New,Birch:New,Cedar:New,Dune:New"));
     await wait(() => expect(h.names()).toBe("Dune,Cedar,Birch,Acme"));
+  });
+  it("is in the ready-made apps, and follows their search", async () => {
+    const made = await makeReady("jobsearch");
+    const ready: Draft = { ...withApp(draftOf("focus"), { html: made.html, header: made.header, turns: [], head: -1, snapshots: {} }), name: made.header.name };
+    const job = (id: string, name: string, company: string, n: number): [string, unknown] => [`tb:applications:${id}`, { id, job: name, company, stage: "Applied", nextStep: "", nextDate: null, appliedOn: null, place: "", advert: "", about: "", createdAt: n, updatedAt: n }];
+    const p = office(ready).person("Me", "member", { team: false, kv: [job("a", "Baker", "Cedar", 1), job("b", "Cook", "Birch", 2), job("c", "Night baker", "Birch", 3), job("d", "Waiter", "Dune", 4)] });
+    const bar = await vi.waitFor(() => { const b = p.el("#all-bar"); if (!b?.querySelector("[data-k=several]")) throw new Error("not up yet"); return b; }, { timeout: 4000 });
+    const key = bar.querySelector("[data-k=several]") as HTMLButtonElement;
+    (p.el('[data-view="all"]') as HTMLElement).click();
+    await wait(() => expect(key.hidden).toBe(false));
+    const box = bar.querySelector("input") as HTMLInputElement;
+    box.value = "birch";
+    box.dispatchEvent(new p.win.Event("input", { bubbles: true }) as never);
+    key.click();
+    const h = hand(p);
+    await h.title("Select several jobs");
+    await wait(() => expect(h.names().split(",").sort()).toEqual(["Cook", "Night baker"]));
+    h.key("a", { ctrlKey: true });
+    await h.press("Change a field");
+    h.choose("Stage", "Closed");
+    await h.press("Change 2 jobs");
+    await wait(() => expect(h.stored("applications").filter((r) => r.stage === "Closed").map((r) => r.id).sort()).toEqual(["b", "c"]));
   });
   it("is not there for one record", async () => {
     const { key } = await start([FOUR[0] as [string, unknown]]);

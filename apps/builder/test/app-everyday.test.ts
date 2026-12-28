@@ -188,6 +188,22 @@ describe("finder", () => {
     expect(names(f)).toEqual(["Atlas"]);
   });
 
+  it("has Mini's button to select several, told what is shown and in what order; without it there is none", () => {
+    make();
+    expect($("#find [data-k=several]")).toBeNull();
+    const key = document.createElement("button"), look = vi.fn(), several = vi.fn(() => ({ key, look }));
+    document.body.insertAdjacentHTML("beforeend", '<div id="more"></div>');
+    Object.assign(t.mini, { several });
+    const f = b.finder($("#more"), "leads", {});
+    expect(several).toHaveBeenCalledWith("Leads");
+    expect($("#more").contains(key)).toBe(true);
+    const shown = names(f);
+    expect(look.mock.lastCall?.[0].map((r: { company: string }) => r.company)).toEqual(shown);
+    set($<HTMLInputElement>('#more input[type="search"]'), "cake");
+    names(f);
+    expect(look.mock.lastCall?.[0]).toHaveLength(1);
+  });
+
   it("says when nothing matches, and Clear shows everything again", () => {
     const f = make();
     set(box(), "nowhere");
