@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product roadmap</title>
+<style>
+/*together*/
+
+/* What somebody asked for, in their words. */
+.asked { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 16px 0; border-top: 1px solid var(--border); }
+.asked:first-child { border-top: 0; }
+.asked > .grow { flex-basis: 260px; }
+.asked .press { font-weight: 600; }
+.words { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sent { background: var(--accent-soft); }
+.sent > .asked:last-child, .panel > .list > .asked:last-child { padding-bottom: 0; }
+.sent > .asked:first-child { padding-top: 0; }
+
+/* Now, next and later, each a column. */
+.lane > header { display: flex; align-items: baseline; gap: 8px; padding: 2px 4px; }
+.lane h2 { font-size: 16px; }
+.card { gap: 8px; padding: 14px; background: var(--card); cursor: default; box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 7%, transparent); }
+.card .press { font-weight: 600; }
+.card .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.card .foot .button { min-height: 30px; padding: 0 8px; font-size: 13px; }
+.many { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.why { max-width: 65ch; margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.stages { display: flex; flex-wrap: wrap; gap: 6px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 14px 20px; align-items: start; }
+.facts > div > .sub:first-child { margin-bottom: 4px; }
+
+/* How far a release is. */
+.next { display: grid; gap: 14px; padding: 24px; }
+.next h2 { font-size: clamp(24px, 5vw, 32px); line-height: 1.15; overflow-wrap: anywhere; }
+.bar { height: 10px; overflow: hidden; border-radius: 5px; background: var(--rest); }
+.bar i { display: block; height: 100%; border-radius: 5px; background: var(--good); }
+.view-tabs [data-count]::after { content: attr(data-count); margin-inline-start: 7px; padding: 1px 7px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; }
+.button.fits { border-color: transparent; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.find { max-width: 320px; }
+@media (max-width: 480px) { .next { padding: 18px; } .find { max-width: none; } }
+</style>
+</head>
+<body>
+<main class="page wide">
+  <header class="toolbar"><div class="grow"><h1>Product roadmap</h1><p class="sub">From what a customer asks for to the day you tell them it is there</p></div><button class="button" type="button" id="new-item" data-mini-needs="add items">New idea</button><button class="button primary" type="button" id="new" data-mini-needs="add asks">Write down a request</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add something of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="asks">Requests</button>
+    <button type="button" role="tab" data-view="map">Roadmap</button>
+    <button type="button" role="tab" data-view="releases">Releases</button>
+    <button type="button" role="tab" data-view="tell">To tell</button>
+  </nav>
+
+  <section class="view" data-tab="asks">
+    <div class="panel sent" id="sent" hidden></div>
+    <section class="panel" id="sorting"><div class="head"><h2 class="grow" id="sort-name"></h2></div><ul class="list" id="sort"></ul><p class="sub" id="sort-none">Everything is sorted. What a customer asks for stands here until it belongs to an idea.</p></section>
+    <section class="panel" id="sorted"><div class="head"><h2 class="grow">Sorted</h2><input class="field find" id="find" type="search" placeholder="Find a customer or words" aria-label="Find a customer or words"></div><ul class="list" id="asks"></ul><p class="sub" id="asks-none"></p></section>
+    <p class="sub">Everybody you share this app with can read who asked for what.</p>
+  </section>
+
+  <section class="view" data-tab="map" hidden>
+    <div class="view" id="lanes">
+      <section class="panel" id="fresh"><h2 id="fresh-name"></h2><ul class="list" id="ideas"></ul></section>
+      <div class="head"><h2 class="grow">What we work on</h2><div class="whose" id="whose"></div><button class="button quiet" type="button" id="copy-map">Copy as text</button></div>
+      <div class="lanes" id="map"></div>
+      <section class="panel" id="off"><h2>Not now</h2><ul class="list" id="nots"></ul></section>
+    </div>
+    <div class="view" id="one" hidden></div>
+  </section>
+
+  <section class="view" data-tab="releases" hidden>
+    <div class="panel empty" id="none" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"></path><path d="M4 7.5l8 4.5 8-4.5M12 12v9"></path></svg>
+      <h2>No release yet</h2><p>Give the next one a name and a day, then put ideas from the roadmap in it.</p><button class="button primary" type="button" id="first" data-mini-needs="add releases">Plan a release</button>
+    </div>
+    <div class="view" id="release" hidden></div>
+    <section class="panel" id="past"><div class="head"><h2 class="grow">All releases</h2><button class="button" type="button" id="plan" data-mini-needs="add releases">Plan a release</button></div><ul class="list" id="all"></ul></section>
+  </section>
+
+  <section class="view" data-tab="tell" hidden>
+    <section class="panel"><h2 id="tell-name"></h2><ul class="list" id="tell"></ul><p class="sub" id="tell-none">Nobody waits for word from you. Who asked for something stands here when it is out, or when it is not for now.</p></section>
+    <p class="sub">This app sends nothing. Copy the message, send it as you usually do, then press Told.</p>
+  </section>
+</main>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"items":{"one":"idea","many":"ideas","title":"title","fields":{"title":"text!","why":"long","stage":"choice: New | Now | Next | Later | Out | Not now","who":"text","size":"choice: Not sized | Small | Medium | Large","release":"link: releases","note":"long","done":"yesno","reason":"long","outOn":"text"},"labels":{"title":"what we could do","why":"which problem it solves","who":"who looks after it","size":"how much work","note":"what customers read about it when it is out","done":"finished","reason":"why not now","outOn":"out since"}},
+ "asks":{"one":"request","many":"requests","title":"what","fields":{"what":"text!","customer":"text!","detail":"long","times":"number","item":"link: items","by":"text","on":"text","told":"text","toldBy":"text","from":"text"},"labels":{"what":"what they ask for","customer":"who asks","detail":"in their words","times":"how many ask for it","item":"goes with","by":"written down by","on":"written down on"}},
+ "releases":{"one":"release","many":"releases","title":"name","fields":{"name":"text!","day":"date!","about":"long","state":"choice: Planned | Out","outBy":"text","outOn":"text"},"labels":{"day":"when it goes out","about":"in a sentence or two, for customers"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { items: mini.table("items"), asks: mini.table("asks"), releases: mini.table("releases") };
+/** Nothing goes with a record that is removed: requests stay, and are sorted again. The fields with a name, and the ones the app sets itself. */
+const PARTS = {};
+const WHO = { items: ["who"], asks: ["by", "toldBy"], releases: ["outBy"] };
+const HOLDS = { items: "who" };
+// When something was said or went out is kept as text, so that Schedule shows only what is still to come.
+const QUIET = { items: ["stage", "done", "reason", "outOn"], asks: ["by", "on", "told", "toldBy", "from"], releases: ["state", "outBy", "outOn"] };
+const CHECK = { asks: (v) => (v.times !== null && v.times !== undefined && v.times !== "" && !(v.times >= 1) ? "How many ask for it is at least 1." : "") };
+const PLAN = ["Now", "Next", "Later"];
+const HINTS = { Now: "being worked on", Next: "when that is finished", Later: "good, but not soon" };
+
+//together
+
+// ---- Requests and ideas ----
+/** What a request belongs to. When that was removed, it is to sort again. */
+const itemOf = (a) => (a.item && get("items", a.item)) || null;
+const asksOf = (i) => partsOf("asks", "item", i.id);
+const howMany = (i) => asksOf(i).reduce((n, a) => n + Math.max(1, a.times || 1), 0);
+const releaseOf = (i) => (i.release && get("releases", i.release)) || null;
+const newest = (a, b) => b.createdAt - a.createdAt;
+/** What most people asked for first. */
+const mostAsked = (a, b) => howMany(b) - howMany(a) || a.createdAt - b.createdAt;
+const askedBy = (a) => line(a.customer, a.times > 1 && `asked ${a.times} times`, (a.by || a.on) && `written down${a.by ? ` by ${a.by}` : ""}${a.on ? ` ${daysTo(a.on) < -1 ? "on " : ""}${nearly(a.on)}` : ""}`);
+
+/** Words that say what something is about, by how they begin: "invoice" and "invoices" are the same. */
+const COMMON = new Set("about after also been before can could does each from have into just like make many more need only over please should some than that their them then there they this want what when where which with would your".split(" "));
+const stems = (text) => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter((w) => !COMMON.has(w)).map((w) => w.slice(0, 5)));
+/** The idea a request most likely goes with: two words both have, or most of its name. */
+function likely(a) {
+  const said = stems(`${a.what} ${a.detail}`);
+  let best = null, most = 0;
+  for (const i of rows("items")) {
+    if (!!i.demo !== !!a.demo) continue;
+    const name = stems(i.title), all = stems([i.title, i.why, ...asksOf(i).map((x) => x.what)].join(" "));
+    const both = [...said].filter((w) => all.has(w)), named = both.filter((w) => name.has(w)).length, n = both.length + named;
+    if (n > most && (both.length > 1 || named > name.size / 2)) { best = i; most = n; }
+  }
+  return best;
+}
+const goesWith = (a, i) => changeAll("asks", [[a.id, { item: i.id }]], `Goes with ${short(i.title)}`);
+function newIdea(a) {
+  edit("items", { title: "New idea", given: { title: a.what }, why: `${a.customer} asked for it. Others who ask for the same can go with it.`, then: (i) => TABLES.asks.update(a.id, { item: i.id }) });
+}
+function askRow(a) {
+  const i = itemOf(a), best = !i && likely(a), can = may("edit", "asks", a.id);
+  const pick = named(make("select", "field", new Option("Goes with\u2026", ""), ...rows("items").filter((x) => !!x.demo === !!a.demo).sort((x, y) => x.title.localeCompare(y.title)).map((x) => new Option(short(x.title), x.id))), `Goes with: ${a.what}`);
+  pick.dataset.key = `pick ${a.id}`;
+  pick.addEventListener("change", () => { const to = TABLES.items.get(pick.value); if (to) goesWith(a, to); });
+  return make("li", "asked",
+    make("div", "grow", nameOf("asks", a, a.what), a.detail && make("p", "words", a.detail), make("p", "sub", askedBy(a))),
+    i ? make("div", "toolbar", named(button(short(i.title), "", () => openItem(i.id), `goes ${a.id}`), `Open the idea ${i.title}`), stageOf(i))
+      : can && make("div", "toolbar", best && named(button(`Goes with ${short(best.title)}`, "fits", () => goesWith(a, best), `best ${a.id}`), `Goes with ${best.title}: ${a.what}`), rows("items").some((x) => !!x.demo === !!a.demo) && pick, may("add", "items") && named(button("New idea", best ? "quiet" : "", () => newIdea(a), `idea ${a.id}`), `New idea: ${a.what}`)),
+    talk("asks", a));
+}
+function drawAsks() {
+  const word = $("find").value.trim().toLowerCase(), all = rows("asks").sort(newest), open = all.filter((a) => !itemOf(a)).reverse(), put = all.filter(itemOf);
+  const some = word ? put.filter((a) => `${a.what} ${a.customer} ${a.detail} ${itemOf(a).title}`.toLowerCase().includes(word)) : put;
+  $("sort-name").textContent = open.length ? `${open.length} to sort` : "Nothing to sort";
+  $("sort-none").hidden = open.length > 0;
+  $("sort").replaceChildren(...upTo("sort", open, askRow));
+  $("sorted").hidden = !put.length;
+  $("asks").replaceChildren(...upTo("asks", some, askRow));
+  $("asks-none").hidden = some.length > 0;
+  $("asks-none").textContent = `No sorted request has \u201c${$("find").value.trim()}\u201d in it.`;
+  drawSent();
+}
+
+// ---- Told in another app ----
+/** What people reported in an app that keeps it, such as Bugs and feedback, comes over with one press. */
+const reports = mini.records("report");
+let reported = [], from = "";
+reports.watch((all, info) => {
+  reported = info.sample ? [] : all.filter((x) => { const v = Object.values(x.values); return v.includes("Idea") && !v.includes("Done") && !v.includes("Not now"); });
+  from = ["choose", "asks"].includes(info.state) ? [...new Set(info.sources.map((x) => x.appName))].join(" or ") : "";
+  drawSent();
+});
+function drawSent() {
+  const here = rows("asks").map((a) => a.from), out = load("out", []), can = may("add", "asks");
+  const leave = (ref, words, name) => named(button(words, "quiet", () => { save("out", [...load("out", []), ref]); drawSent(); }, `out ${ref}`), name);
+  const row = (title, sub, ...ends) => make("div", "asked", make("div", "grow", make("strong", "", title), make("p", "sub", sub)), make("div", "toolbar", ...ends));
+  const left = can ? reported.filter((x) => !here.includes(x.ref) && !out.includes(x.ref)) : [];
+  $("sent").replaceChildren(...(from && can && !out.includes("apps")
+    ? [row(`Do people tell you things in ${from}?`, "Ideas from there can then come here with one press.", button("Look there", "", () => reports.choose(), "look"), leave("apps", "No, thanks", "No, thanks"))]
+    : left.slice(0, 5).map((x) => row(x.name, line(x.values.from, x.values.timesAsked > 1 && `asked ${x.values.timesAsked} times`, x.appName), named(button("Take it over", "", () => takeOver(x), `take ${x.ref}`), `Take over: ${x.name}`), leave(x.ref, "Leave it", `Leave it: ${x.name}`)))));
+  if (left.length > 5) $("sent").append(make("p", "sub", `And ${left.length - 5} more after these.`));
+  $("sent").hidden = !$("sent").firstChild;
+}
+function takeOver(x) {
+  const a = TABLES.asks.add({ what: x.name, customer: x.values.from || x.appName, times: x.values.timesAsked > 1 ? x.values.timesAsked : null, by: me(), on: today(), from: x.ref });
+  undoToast(`${short(x.name)} is here to sort`, () => TABLES.asks.remove(a.id));
+}
+
+// ---- The roadmap ----
+const TONES = { Now: "good", Out: "good" };
+const stageOf = (i) => make("span", `state ${TONES[i.stage] || "none"}`, i.stage === "Out" && i.outOn ? `Out since ${nearly(i.outOn)}` : i.stage);
+const openItem = (id) => { save("item", id); show("map"); scrollTo(0, 0); $("one").querySelector("button")?.focus({ preventScroll: true }); };
+/** Another place on the roadmap. "Not now" asks why, because somebody will have to say so. */
+function move(i, stage) {
+  if (i.stage === stage) return;
+  if (stage !== "Not now") return changeAll("items", [[i.id, { stage, reason: "", outOn: stage === "Out" ? today() : "", done: stage === "Out" || (i.stage === "Out" ? false : i.done) }]], `${stage}: ${short(i.title)}`);
+  edit("items", { id: i.id, title: `Not now: ${short(i.title)}`, why: "Everybody here sees why. Who asked for it stands under To tell.", then: (r) => TABLES.items.update(r.id, { stage, outOn: "", release: null, done: false }) });
+  // Only the reason is asked for here.
+  const at = $("editor-fields").querySelector('[name="reason"]');
+  for (const el of $("editor-fields").querySelectorAll(".label")) el.hidden = !el.contains(at);
+  $("editor-remove").hidden = $("editor-board").hidden = true;
+  at.focus();
+}
+function moveButton(i, stage, words) { return changer(words, "", "items", i.id, () => move(TABLES.items.get(i.id) || i, stage), `${stage} ${i.id}`); }
+const takeIt = (i) => taker("items", i.id, i.who, i.title, () => changeAll("items", [[i.id, { who: me() }]], `Yours: ${short(i.title)}`), "I look after it", "Nobody looks after it", i.id);
+const asked = (i) => { const n = howMany(i); return n > 0 && make("span", "many", count(n, "asks for it", "ask for it")); };
+function cardOf(i) {
+  const n = PLAN.indexOf(i.stage), r = releaseOf(i);
+  const step = (to, sign, words) => to && named(moveButton(i, to, sign), `${words}, to ${to}: ${i.title}`);
+  return make("li", "tile card",
+    named(button(i.title, "press", () => openItem(i.id), `open ${i.id}`), `Open ${i.title}`),
+    make("div", "foot", asked(i), i.size !== "Not sized" && make("span", "sub", i.size), r && make("span", "sub", line(r.name, i.done && "finished"))),
+    make("div", "foot", takeIt(i), make("span", "grow"), step(PLAN[n - 1], "\u2190", "Sooner"), step(PLAN[n + 1], "\u2192", "Later")));
+}
+function drawMap() {
+  const all = rows("items"), one = load("item", "") && TABLES.items.get(load("item", ""));
+  $("lanes").hidden = !!one;
+  $("one").hidden = !one;
+  if (view === "map") mini.viewing?.(one ? "items" : undefined, one?.id);
+  if (one) return drawOne(one);
+  const fresh = all.filter((i) => i.stage === "New").sort(mostAsked), nots = all.filter((i) => i.stage === "Not now").sort(mostAsked);
+  $("fresh").hidden = !fresh.length && all.length > 0;
+  $("fresh-name").textContent = fresh.length ? count(fresh.length, "idea to decide", "ideas to decide") : "No ideas yet. Sort a request, or add an idea of your own.";
+  const row = (i, ...ends) => make("li", "asked", make("div", "grow", named(button(i.title, "press", () => openItem(i.id), `open ${i.id}`), `Open ${i.title}`), (i.stage === "Not now" ? i.reason : i.why) && make("p", "words", i.stage === "Not now" ? i.reason : i.why)), asked(i), ...ends);
+  $("ideas").replaceChildren(...upTo("ideas", fresh, (i) => row(i, make("div", "stages", [...PLAN, "Not now"].map((s) => named(moveButton(i, s, s), `${s}: ${i.title}`))))));
+  drawWhose($("whose"));
+  $("map").replaceChildren(...PLAN.map((stage) => {
+    const some = all.filter((i) => i.stage === stage && forMe(i.who)).sort(mostAsked);
+    const part = make("section", "lane", make("header", "", make("h2", "", stage), make("span", "sub", HINTS[stage])), make("ul", "list", ...upTo(stage, some, cardOf)), !some.length && make("p", "sub", mine ? "Nothing of yours here." : "Nothing here yet."));
+    part.setAttribute("aria-label", `${stage}, ${count(some.length, "idea")}`);
+    return part;
+  }));
+  $("off").hidden = !nots.length;
+  $("nots").replaceChildren(...upTo("nots", nots, (i) => row(i, named(moveButton(i, "Later", "Take it up again"), `Take it up again: ${i.title}`))));
+}
+function drawOne(i) {
+  const asks = asksOf(i).sort(newest), r = releaseOf(i), can = may("edit", "items", i.id);
+  const pick = named(make("select", "field", new Option("In no release", ""), ...rows("releases").filter((x) => !!x.demo === !!i.demo && (x.state === "Planned" || x.id === i.release)).sort(byDay).map((x) => new Option(`${x.name}, ${dateWords(x.day)}`, x.id))), "Release");
+  pick.value = r ? r.id : "";
+  pick.disabled = !can;
+  pick.dataset.key = "in";
+  pick.addEventListener("change", () => changeAll("items", [[i.id, { release: pick.value || null, ...(pick.value && ["New", "Later", "Not now"].includes(i.stage) ? { stage: "Next", reason: "" } : {}) }]], pick.value ? `In ${short(TABLES.releases.get(pick.value).name)}` : "In no release"));
+  const fact = (name, ...what) => make("div", "", make("p", "sub", name), ...what);
+  const stages = [...PLAN, "Not now", "Out"].map((s) => { const el = named(moveButton(i, s, s), `${s}: ${i.title}`); el.setAttribute("aria-pressed", String(i.stage === s)); return el; });
+  $("one").replaceChildren(
+    make("div", "", button("Back to the roadmap", "", () => { save("item", ""); redraw(); $("map").querySelector("button")?.focus({ preventScroll: true }); }, "back")),
+    make("section", "panel next", make("div", "", make("h2", "", i.title), i.why && make("p", "why", i.why)),
+      make("div", "stages", ...stages),
+      i.stage === "Not now" && i.reason && make("p", "words", i.reason),
+      make("div", "facts", fact("Who looks after it", takeIt(i)), fact("How much work", make("span", "", i.size)), fact("Release", pick), i.outOn && fact("Out since", make("span", "", dateWords(i.outOn))), fact("What customers read about it", make("span", i.note ? "words" : "sub", i.note || "Nothing yet. The release notes use its name."))),
+      make("div", "toolbar", make("span", "grow"), talk("items", i), changer("Change", "", "items", i.id, () => edit("items", { id: i.id }), "change"))),
+    make("section", "panel", make("div", "head", make("h2", "grow", asks.length ? `${count(howMany(i), "asks for it", "ask for it")}` : "Nobody asked for it yet"), adder("Somebody else asks for it", "", "asks", () => ask({ what: i.title, item: i.id }), "also")),
+      make("ul", "list", ...upTo("who", asks, (a) => make("li", "asked", make("div", "grow", nameOf("asks", a, a.what), a.detail && make("p", "words", a.detail), make("p", "sub", line(askedBy(a), a.told === i.stage && `told${a.toldBy ? ` by ${a.toldBy}` : ""}`))), changer("Not this", "quiet", "asks", a.id, () => changeAll("asks", [[a.id, { item: null, told: "", toldBy: "" }]], "Back to sort"), `not ${a.id}`))))));
+}
+/** Without who asked: what may be shown to customers too. */
+function mapText() {
+  return PLAN.flatMap((s) => { const some = rows("items").filter((i) => i.stage === s).sort(mostAsked); return some.length ? [s, ...some.map((i) => `- ${i.title}`), ""] : []; }).join("\n").trim();
+}
+
+// ---- Releases ----
+const byDay = (a, b) => (a.day || "").localeCompare(b.day || "") || a.createdAt - b.createdAt;
+/** The next ones first, then the ones that are out, the latest first. */
+const inOrder = () => rows("releases").sort((a, b) => (a.state === "Out") - (b.state === "Out") || (a.state === "Out" ? byDay(b, a) : byDay(a, b)));
+const current = () => TABLES.releases.get(load("open", "")) || inOrder()[0];
+const inIt = (r) => partsOf("items", "release", r.id).sort((a, b) => a.done - b.done || mostAsked(a, b));
+const isDone = (i) => i.done || i.stage === "Out";
+const farOf = (r) => { const all = inIt(r); return all.length ? `${all.filter(isDone).length} of ${all.length} finished` : "Nothing in it yet"; };
+function dayWords(r) {
+  if (r.state === "Out") return line(`Out since ${nearly(r.outOn || r.day)}`, r.outBy);
+  const n = daysTo(r.day);
+  return line(dateWords(r.day), n > 0 ? count(n, "day to go", "days to go") : n < 0 && `${count(-n, "day")} late`);
+}
+/** What is finished is out. What is not goes into the next release, or into none. */
+function goOut(r) {
+  const all = inIt(r), ready = all.filter(isDone), left = all.filter((i) => !isDone(i)), next = inOrder().find((x) => x.state === "Planned" && x.id !== r.id && !!x.demo === !!r.demo && x.day >= r.day);
+  const done = [];
+  const put = (table, one, values) => done.push([table, one, TABLES[table].update(one.id, values)]);
+  put("releases", r, { state: "Out", outBy: me(), outOn: today() });
+  for (const i of ready) put("items", i, { stage: "Out", done: true, outOn: today(), reason: "" });
+  for (const i of left) put("items", i, { release: next ? next.id : null });
+  save("open", r.id);
+  redraw();
+  undoToast(line(`${short(r.name)} is out`, left.length && `${left.length} not finished ${left.length === 1 ? "goes" : "go"} ${next ? `into ${short(next.name)}` : "back to the roadmap"}`), () => takeBack(done));
+}
+function notesOf(r) {
+  const all = inIt(r).filter((i) => r.state === "Out" ? i.stage === "Out" : true);
+  return [r.name, dateWords(r.state === "Out" ? r.outOn || r.day : r.day), ...(r.about ? ["", r.about] : []), "", ...all.map((i) => `- ${(i.note || i.title).replace(/\s*\n\s*/g, " ")}`)].join("\n").trim();
+}
+function drawReleases() {
+  const r = current(), all = inOrder();
+  $("none").hidden = !!r;
+  $("release").hidden = !r;
+  $("past").hidden = !r;
+  if (view === "releases") mini.viewing?.(r ? "releases" : undefined, r?.id);
+  if (!r) return;
+  const items = inIt(r), ready = items.filter(isDone).length, out = r.state === "Out", bar = make("div", "bar", make("i"));
+  bar.firstChild.style.width = `${items.length ? (ready / items.length) * 100 : 0}%`;
+  bar.setAttribute("aria-hidden", "true");
+  const free = rows("items").filter((i) => !!i.demo === !!r.demo && !releaseOf(i) && [...PLAN, "New"].includes(i.stage)).sort((a, b) => PLAN.indexOf(a.stage) - PLAN.indexOf(b.stage) || mostAsked(a, b));
+  const put = named(make("select", "field", new Option("Put in an idea\u2026", ""), ...free.map((i) => new Option(`${short(i.title)} (${i.stage})`, i.id))), "Put in an idea");
+  put.dataset.key = "put";
+  put.addEventListener("change", () => { const i = TABLES.items.get(put.value); if (i) changeAll("items", [[i.id, { release: r.id, ...(i.stage === "Now" ? {} : { stage: "Next" }) }]], `In ${short(r.name)}: ${short(i.title)}`); });
+  const wait = toTell().filter((a) => itemOf(a).release === r.id).length;
+  $("release").replaceChildren(
+    make("section", "panel next", make("div", "", make("h2", "", r.name), make("p", `sub${!out && daysTo(r.day) < 0 ? " bad" : ""}`, dayWords(r)), r.about && make("p", "why", r.about)),
+      !out && bar, !out && make("p", "", farOf(r)),
+      make("div", "toolbar", !out && ready > 0 && changer("It is out", "primary", "releases", r.id, () => goOut(TABLES.releases.get(r.id)), "out"), out && wait > 0 && button(`Tell ${count(wait, "customer")}`, "primary", () => show("tell"), "go tell"), items.length > 0 && button("Release notes", "", () => copyText(`Notes for ${r.name}`, notesOf(r)), "notes"), make("span", "grow"), talk("releases", r), changer("Change", "quiet", "releases", r.id, () => edit("releases", { id: r.id }), "change"))),
+    make("section", "panel", make("div", "head", make("h2", "grow", out ? "What was in it" : "What is in it"), !out && free.length > 0 && may("edit", "items", free[0].id) && put),
+      items.length ? make("ul", "list", ...upTo("in", items, (i) => make("li", "asked", !out && ticker("items", i, i.title), make("div", "grow", named(button(i.title, "press", () => openItem(i.id), `open ${i.id}`), `Open ${i.title}`), make("p", "sub", line(i.note ? short(i.note.replace(/\s+/g, " ")) : !out && "Nothing written for customers yet"))), asked(i), takeIt(i), !out && named(changer("Take out", "quiet", "items", i.id, () => changeAll("items", [[i.id, { release: null }]], `Not in ${short(r.name)}: ${short(i.title)}`), `off ${i.id}`), `Take out: ${i.title}`)))) : make("p", "sub", out ? "Nothing was written down for it." : "Put in what should go out that day.")));
+  $("all").replaceChildren(...upTo("all", all, (x) => { const li = make("li", "item", make("div", "grow", button(x.name, "press", () => { save("open", x.id); redraw(); scrollTo(0, 0); }, `release ${x.id}`), make("p", "sub", dayWords(x))), make("span", `state ${x.state === "Out" ? "good" : "none"}`, x.state === "Out" ? "Out" : farOf(x))); if (x.id === r.id) li.setAttribute("aria-current", "true"); return li; }));
+}
+const planRelease = () => edit("releases", { given: { day: inDays(14) }, then: (r) => { save("open", r.id); show("releases"); } });
+
+// ---- Who to tell ----
+/** Everybody who asked for something that is out, or that is not for now, and has not heard it. */
+const toTell = () => rows("asks").filter((a) => { const i = itemOf(a); return i && ["Out", "Not now"].includes(i.stage) && a.told !== i.stage; }).sort((a, b) => itemOf(b).stage.localeCompare(itemOf(a).stage) || itemOf(a).title.localeCompare(itemOf(b).title) || a.createdAt - b.createdAt);
+function message(a) {
+  const i = itemOf(a), out = i.stage === "Out";
+  return [`Hello ${a.customer},`, "", `You asked us for this: ${a.what}`, "", out ? `It is there now. ${i.note || i.title}` : "We looked at it, and we will not do it for now. We keep what you wrote, and tell you if that changes.", "", "Thank you for telling us.", me()].join("\n").trim();
+}
+function drawTell() {
+  const all = toTell();
+  $("tell-name").textContent = all.length ? `${count(all.length, "customer")} to tell` : "Nobody to tell";
+  $("tell-none").hidden = all.length > 0;
+  $("tell").replaceChildren(...upTo("tell", all, (a) => {
+    const i = itemOf(a);
+    return make("li", "asked", make("div", "grow", make("strong", "", a.customer), make("p", "words", a.what), make("p", "sub", line(i.stage === "Out" ? `Out since ${nearly(i.outOn || today())}` : `Not now: ${i.reason || "nobody wrote why"}`, a.what !== i.title && i.title))),
+      make("div", "toolbar", named(button("Copy a message", "", () => copyText(`To ${a.customer}`, message(a)), `say ${a.id}`), `Copy a message to ${a.customer}: ${a.what}`), named(changer("Told", "fits", "asks", a.id, () => changeAll("asks", [[a.id, { told: i.stage, toldBy: me() }]], `Told: ${short(a.customer)}`), `told ${a.id}`), `Told: ${a.customer}, ${a.what}`)));
+  }));
+}
+
+/** A request, with who wrote it down and when. */
+const ask = (given = {}) => edit("asks", { given: { by: me(), on: today(), ...given }, why: "One for each customer, so that each of them hears when it is there.", then: (a) => { if (!a.item) show("asks"); } });
+
+function openRecord(table, r) {
+  if (table === "items") return openItem(r.id);
+  if (table === "releases") { save("open", r.id); return show("releases"); }
+  const i = itemOf(r);
+  if (i) openItem(i.id); else show("asks");
+}
+/** How far the next release is, and what is still to finish. */
+const widget = (own) => {
+  const r = inOrder().find((x) => !x.demo && x.state === "Planned"), items = r ? inIt(r) : [], open = own("asks").filter((a) => !itemOf(a)).length;
+  if (!items.length) return { label: "To sort", value: String(open), caption: open ? "requests from customers" : "Every request is sorted" };
+  return { label: r.name, caption: line(dateWords(r.day), open && `${open} to sort`), progress: { value: items.filter(isDone).length, max: items.length }, items: items.filter((i) => !isDone(i)).map((i) => ({ title: i.title, subtitle: i.who || "Nobody looks after it", table: "items", record: i.id })) };
+};
+/** At nine on the day before a release: that it goes out, with what of one's own is not finished. */
+const reminders = (own) => own("releases").filter((r) => r.state === "Planned").map((r) => {
+  const left = inIt(r).filter((i) => !isDone(i)), my = left.filter((i) => isMe(i.who));
+  return { at: +new Date(`${addDays(r.day, -1)}T09:00`), text: `${r.name} goes out tomorrow. ${my.length ? `Still yours: ${my.map((i) => i.title).join(", ")}` : left.length ? `${left.length} not finished` : "Everything is finished"}` };
+});
+function draw() {
+  drawAsks(); drawMap(); drawReleases(); drawTell();
+  if (view === "asks" || view === "tell") mini.viewing?.();
+  for (const [name, n] of [["asks", rows("asks").filter((a) => !itemOf(a)).length], ["tell", toTell().length]]) { const tab = TABS.find((t) => t.dataset.view === name); if (n) tab.dataset.count = n; else delete tab.dataset.count; }
+}
+
+$("new").addEventListener("click", () => ask());
+$("new-item").addEventListener("click", () => edit("items", { then: (i) => openItem(i.id) }));
+$("first").addEventListener("click", planRelease);
+$("plan").addEventListener("click", planRelease);
+$("find").addEventListener("input", redraw);
+$("copy-map").addEventListener("click", () => copyText("Our roadmap", mapText() || "Nothing is planned yet."));
+
+// ---- Examples ----
+// They show until the person adds a first record of their own, and are never saved.
+TABLES.releases.examples([
+  { id: "r1", name: "Spring release", day: inDays(9), about: "Less typing for everybody who writes invoices on the road." },
+  { id: "r2", name: "Winter release", day: inDays(-34), state: "Out", outBy: "Mira Olsen", outOn: inDays(-34) },
+]);
+TABLES.items.examples([
+  { id: "i1", title: "Invoices from a phone", why: "Most people write their invoices in the van, and the page is made for a desk.", stage: "Now", who: "Jonas Berg", size: "Large", release: "r1", note: "Write and send an invoice from your phone." },
+  { id: "i2", title: "Remind late payers", why: "Our customers forget who still owes them.", stage: "Now", who: "Priya Nair", size: "Medium", release: "r1", done: true, note: "See who pays late, and remind them with one press." },
+  { id: "i3", title: "Prices in two currencies", stage: "Next", size: "Medium" },
+  { id: "i4", title: "A price list that several people edit", stage: "Later", size: "Large" },
+  { id: "i5", title: "Photos on a quote", why: "A picture of the job saves a call.", stage: "New" },
+  { id: "i6", title: "A dark look", stage: "Out", done: true, outOn: inDays(-34), release: "r2", note: "Everything now has a dark look for the evening." },
+  { id: "i7", title: "Our own card machine", stage: "Not now", reason: "Two good ones exist, and we would rather work with them." },
+]);
+TABLES.asks.examples([
+  { what: "Send the invoice before I drive off", customer: "Lund Plumbing", detail: "I am still in the driveway and want it to be gone.", item: "i1", by: "Tom Reed", on: inDays(-12) },
+  { what: "The invoice page is too small on my phone", customer: "Field & Fern", times: 3, item: "i1", by: "Ana Costa", on: inDays(-8) },
+  { what: "Tell me who has not paid", customer: "Harbor Bakery", item: "i2", by: "Tom Reed", on: inDays(-15) },
+  { what: "Euros and kroner on one price list", customer: "Nordlys Cycles", item: "i3", by: "Ana Costa", on: inDays(-5) },
+  { what: "White hurts my eyes at night", customer: "Lumen Dental", item: "i6", by: "Tom Reed", on: inDays(-50) },
+  { what: "Take cards at the door", customer: "Lund Plumbing", item: "i7", by: "Ana Costa", on: inDays(-20), told: "Not now", toldBy: "Ana Costa" },
+  { what: "Remind people who pay late for me", customer: "Oak Street Garage", by: "Tom Reed", on: inDays(-1) },
+  { what: "Send a quote in Spanish", customer: "Casa Verde", detail: "Half of my customers read no English.", by: "Ana Costa", on: today() },
+]);
+redraw();
+</script>
+</body>
+</html>
