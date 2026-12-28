@@ -2,10 +2,12 @@
 // and making, naming and removing a board. The pinned rows are usePins.ts's: it publishes through `sidebar()` here, so both are one list in the sidebar.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type SidebarEntry } from "@mini/sdk";
+import { MOVE_WORK_LABEL } from "@mini/kit";
 import type { CanvasOp, CanvasRoom } from "./collab";
 import { isChatBoard } from "./chatBoard";
 import { newBoardName } from "./duplicate";
-import { type Boards, COPY_TITLE, NONE, UNDO_MS, WHOSE, boardChanges, boardRows, cleanTitle, deleted, forgotten, isOwnBoard, lapsed, nextTitle, opened, renamed, restored, updateBoards, withBoard } from "./boards";
+import { type Boards, COPY_TITLE, NONE, UNDO_MS, WHOSE, boardChanges, boardRows, boardsKey, cleanTitle, deleted, forgotten, isOwnBoard, lapsed, nextTitle, opened, renamed, readBoards, restored, updateBoards, withBoard } from "./boards";
+import { followMoved } from "./move/away";
 import type { BoardEntry, BoardKind, PlacesKv } from "./place";
 import type { NewBoardAsk } from "./NewBoardDialog";
 import { TEAM_BOARD_MISSING, goneWords, isTeamBoard } from "./teamBoards";
@@ -47,6 +49,10 @@ export interface BoardsHost {
   explain(e: unknown): string;
   /** The person made this board here, with New board (projectBoard.ts tells Mini). */
   made?(board: string): void;
+  /** There is another workspace to take a board to. */
+  canMove?: boolean;
+  /** Ask Mini to move or copy this board of the list, once what was done on it is kept. */
+  move?(board: string, title: string): void;
   /** A deleted board was emptied: what is kept beside it goes too. */
   forget?(board: string): Promise<unknown>;
 }
@@ -79,6 +85,8 @@ export interface BoardsApi {
   asking: { ask: NewBoardAsk; busy: boolean; make(title: string, team: boolean): void; close(): void } | null;
   /** The team board on screen was taken off the list: what to say, and the way back for those who may. */
   removed: { text: string; putBack?: () => void } | null;
+  /** One of the person's own that went to another workspace: its shapes are kept here for a while, and it is no board to go to. */
+  away(board: string): Promise<boolean>;
   /** One with this name, opened: a new one, or the one `id` names while it is there. Null when there is no room for another, which was said. */
   make(title: string, id?: string): Promise<string | null>;
   rename(title: string): void;
@@ -115,7 +123,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
       const have = await sb.list();
       const open = h.current.copyBoard ?? shared.current?.key ?? null;
       const { team } = h.current;
-      const rows = boardRows({ have, shared: shared.current, team: team.known ? team : null, pins: pins.current ?? [], boards: listRef.current.boards, open, me: h.current.me() });
+      const rows = boardRows({ have, shared: shared.current, team: team.known ? team : null, pins: pins.current ?? [], boards: listRef.current.boards, open, me: h.current.me(), ...(h.current.canMove ? { move: MOVE_WORK_LABEL } : {}) });
       const { upsert, remove } = boardChanges(have, rows, pins.current !== null, team.known || !team.team);
       if (remove.length) await sb.remove(remove);
       if (upsert.length) await sb.upsert(upsert);
@@ -154,13 +162,40 @@ export function useBoards(host: BoardsHost): BoardsApi {
     change((b) => (copyBoard && isOwnBoard(copyBoard) && !b.gone.some((x) => x.id === copyBoard) ? opened(withBoard(b, { id: copyBoard, title: COPY_TITLE, at }), copyBoard, at) : b))
       .then(sweep).catch(() => { /* the list is read again when the next board opens */ });
   }, [room]);
+  // Mini's own window has this app's worker take a board away or bring one (move/steps.ts): the list is read again when it was written.
+  const reread = async (): Promise<void> => {
+    const kv = h.current.kvApi(), ws = h.current.workspaceNow();
+    if (!kv || !ws || !real()) return;
+    const now = await inTurn(async () => readBoards(await kv.get(boardsKey(ws), ws)));
+    if (h.current.workspaceNow() === ws && JSON.stringify(now) !== JSON.stringify(listRef.current)) keep(now);
+  };
+  useEffect(() => {
+    if (!real()) return;
+    return mini.on("storage.changed", (e) => {
+      const c = e as { workspace?: string; key?: string } | null, ws = h.current.workspaceNow();
+      if (ws && c?.key === boardsKey(ws) && (c.workspace === undefined || c.workspace === ws)) void reread().catch(() => { /* read again when the next board opens */ });
+    });
+  }, []);
+  useEffect(() => { void publish(); }, [host.canMove]);
   // A teammate made, named or removed a board: the rows say so here too.
   const teamRows = JSON.stringify([team.team, team.known, team.canWrite, team.boards.map((b) => [b.id, b.title])]);
   useEffect(() => { void publish(); }, [teamRows]);
   const theirs = isTeamBoard(copyBoard) ? team.find(copyBoard) : undefined;
   // A link or an old row can name a team board this place does not have: an empty room nobody else could find is no board.
   const missing = isTeamBoard(copyBoard) && team.live && !theirs;
-  useEffect(() => { if (missing) { h.current.openBoard(null); h.current.setToast(TEAM_BOARD_MISSING); } }, [missing]);
+  useEffect(() => {
+    if (!missing || !copyBoard) return;
+    h.current.openBoard(null);
+    void followMoved(copyBoard).then((went) => { if (!went) h.current.setToast(TEAM_BOARD_MISSING); });
+  }, [missing]);
+  // The board on screen went to another workspace: the first one shows in its place, and Undo brings it back on screen. A teammate who has
+  // it open keeps it, with the words of a board that was taken off the list.
+  const mover = !!theirs?.gone?.moved && theirs.gone.id === team.me, onScreen = useRef<string | null>(null), went = useRef<string | null>(null);
+  const left = isTeamBoard(copyBoard) ? mover && onScreen.current === copyBoard : !!copyBoard && boards.gone.some((b) => b.id === copyBoard && b.left);
+  useEffect(() => { if (!mover) onScreen.current = theirs ? copyBoard : null; }, [copyBoard, mover, !!theirs]);
+  useEffect(() => { if (left && copyBoard) { went.current = copyBoard; h.current.openBoard(null); } else if (copyBoard) went.current = null; }, [left, copyBoard]);
+  const again = went.current !== null && copyBoard === null && (boards.boards.some((b) => b.id === went.current) || team.boards.some((b) => b.id === went.current));
+  useEffect(() => { const id = went.current; if (again && id) { went.current = null; h.current.openBoard(id); } }, [again]);
   const title = !copyBoard ? null : isTeamBoard(copyBoard) ? theirs?.title ?? null : boards.boards.find((b) => b.id === copyBoard)?.title ?? null;
   useEffect(() => { if (title && room) try { mini.ui.setTitle("Canvas", title); } catch { /* a host without titles */ } }, [title, room]);
 
@@ -253,6 +288,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
       if (!board || board.gone) { void publish(); return { opened: false }; }
       if (command === "activate" || a.action === "rename") h.current.openBoard(a.id);
       if (a.action === "rename" && canTeam()) setNaming(a.id);
+      if (a.action === "move") h.current.move?.(a.id, board.title);
       if (a.action === "remove") await removeTeamBoard(a.id).catch((e) => h.current.setToast(h.current.explain(e)));
       return { opened: true };
     }
@@ -261,6 +297,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
       if (!listRef.current.boards.some((b) => b.id === a.id)) return { opened: false };
       if (command === "activate" || a.action === "rename") h.current.openBoard(a.id);
       if (a.action === "rename") setNaming(a.id);
+      if (a.action === "move") h.current.move?.(a.id, listRef.current.boards.find((b) => b.id === a.id)?.title ?? COPY_TITLE);
       if (a.action === "delete") await removeBoard(a.id);
       return { opened: true };
     }
@@ -301,6 +338,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
     asking: asking && { ask: asking, busy, make: (name, forTeam) => void made(asking, name, forTeam), close: () => setAsking(null) },
     removed: theirs?.gone ? { text: goneWords(theirs.gone, team.me), ...(team.canWrite ? { putBack: () => quietly(putBack(theirs.id)) } : {}) } : null,
     create: () => createHere().catch((e) => h.current.setToast(h.current.explain(e))),
+    away: async (board) => { if (!isOwnBoard(board)) return false; await reread().catch(() => {}); return listRef.current.gone.some((b) => b.id === board && b.left); },
     make,
     rename: (t) => { if (isTeamBoard(copyBoard)) quietly(team.rename(copyBoard, t)); else if (copyBoard) quietly(change((b) => renamed(b, copyBoard, t))); },
     remove: removeBoard, offerUndo: (words, back) => offerUndo(words, back),

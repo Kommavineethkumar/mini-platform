@@ -143,7 +143,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   };
   const words = () => picks.filter((p) => p.e.value).map((p) => p.e.selectedOptions[0].textContent), typed = () => box.value.trim();
   const views = savedViews({
-    table: s.key, show, draw: changed, clear: () => show({}),
+    table: s.key, show, keys: () => picks.map((p) => p.f.name), draw: changed, clear: () => show({}),
     now: () => {
       const by = picks.filter((p) => p.e.value).map((p) => [p.f.name, p.e.value]), also = own ? own.get() : undefined;
       return JSON.parse(JSON.stringify({ q: typed() || undefined, by: by.length ? Object.fromEntries(by) : undefined, sort, also: also ?? undefined }));
@@ -174,7 +174,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       const words = flat(box.value).split(/\s+/).filter(Boolean), out = records.filter((x) => {
         if (picks.some((p) => p.e.value && String(x[p.f.name] ?? (p.f.type === "yesno" ? false : "")) !== p.e.value)) return false;
         if (!words.length) return true;
-        const text = flat(s.fields.map((f) => f.type === "link" ? titleOf(f, x[f.name]) : f.type === "file" || f.type === "yesno" ? "" : Array.isArray(x[f.name]) ? x[f.name].join(" ") : miniPlain(x[f.name]) ?? "").join(" ") + " " + (o.words ? o.words(x) : ""));
+        const text = flat(s.fields.map((f) => f.type === "link" ? titleOf(f, x[f.name]) : /^(files?|yesno)$/.test(f.type) ? "" : Array.isArray(x[f.name]) ? x[f.name].join(" ") : miniPlain(x[f.name]) ?? "").join(" ") + " " + (o.words ? o.words(x) : ""));
         return words.every((w) => text.includes(w));
       });
       const down = sort.startsWith("-") ? -1 : 1;

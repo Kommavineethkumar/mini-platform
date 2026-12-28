@@ -82,6 +82,11 @@ describe("the copy", () => {
     const now = task("t1", { title: "Send the new report", column: "done", assignee: "user:ana" as Task["assignee"], due: "2026-03-20" });
     expect(copyFor(rule(), [now], from(board([]), "2026-03-11"))).toEqual({ title: "Send the new report", column: "todo", notes: "- [ ] Numbers", assignee: "user:ana", labels: ["Money"], due: "2026-03-11" });
   });
+  it("of a request is no request: nobody asked for this one", () => {
+    const now = task("t1", { notes: "- [x] Numbers\n\nAsked with the form “Report”." });
+    expect(copyFor(rule(), [now], from(board([]), "2026-03-11")).notes).toBe("- [ ] Numbers");
+    expect(copyFor(rule({ seed: seedOf(now) }), [], from(board([]), "2026-03-11")).notes).toBe("- [ ] Numbers");
+  });
   it("is made from what was kept when the last one is gone, also when its column is", () => {
     expect(copyFor(rule(), [], from(board([]), "2026-03-11"))).toMatchObject({ title: "Send the report", column: "doing", notes: "- [ ] Numbers" });
     expect(copyFor(rule({ seed: { ...seedOf(task("t1")), column: "gone" } }), [], from(board([]), "2026-03-11")).column).toBe("todo");

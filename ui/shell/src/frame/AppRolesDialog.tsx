@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Listbox, Skeleton, Waiting } from "@mini/kit";
 import type { TeamLevel } from "@mini/sdk/team-roles";
 import { SaidWhenSettled } from "../pages/common/said";
-import { LEVEL, LEVELS_FOR_ALL, LEVELS_FOR_ONE, LEVELS_TO_LOOK, forProject, maySay, mineSays, personRows, roleDone, type AppRoles, type ForProject, type PersonRow } from "../state/appRoles";
+import { LEVEL, LEVELS_FOR_ALL, LEVELS_FOR_ONE, LEVELS_TO_LOOK, forProject, maySay, mineSays, outOfReach, personRows, roleDone, type AppRoles, type ForProject, type PersonRow } from "../state/appRoles";
 import { closeWhoCanDo, readApp, readProject, rolesSheet, sayLevels, sayRole, type RolesSheet } from "../state/appRolesStore";
 import { connection, toast } from "../state/store";
 import { namesOf, type Lists } from "../state/whoCanSee";
@@ -28,7 +28,7 @@ const option = (l: TeamLevel) => ({ value: l, ...LEVEL[l] });
 
 function AppRolesFor({ it }: { it: RolesSheet }) {
   const { scope, name, project } = it, names = namesOf(scope), me = scope.self ?? null, offline = connection.value !== "online";
-  const [got, setGot] = useState<{ lists: Lists; app: AppRoles; inside: ReadonlySet<string> | null } | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0);
+  const [got, setGot] = useState<{ lists: Lists; app: AppRoles; inside: ReadonlyMap<string, string> | null } | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0);
   const [saving, setSaving] = useState<string | null>(null), [error, setError] = useState<string | null>(null), [q, setQ] = useState("");
   const live = useRef(true), busy = useRef(false);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -77,6 +77,7 @@ function AppRolesFor({ it }: { it: RolesSheet }) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean), found = rows.filter((p) => { const t = `${p.name} ${p.how}`.toLowerCase(); return words.every((w) => t.includes(w)); });
   const all = got?.app.roles?.all ?? "edit", keeper = got?.app.keeper;
   const kept = may && got?.inside ? forProject(rows, got.inside, all) : null;
+  const beyond = got?.inside ? outOfReach(rows, got.inside) : [];
   const old = got && got.app.can === null, shut = got?.app.can === "none";
   return (
     <Dialog class="who-can-do" title={`Who can do what in ${name}`} sub={`This is about the records this app shares in ${names.workspace}. What people keep for themselves stays theirs.`} width={560} onClose={closeWhoCanDo} footer={<Button onClick={closeWhoCanDo}>Done</Button>}>
@@ -101,6 +102,7 @@ function AppRolesFor({ it }: { it: RolesSheet }) {
             <small>{kept.without.length ? "Nothing is chosen for them yet" : `${andOf(kept.names)}. Whoever joins ${project.name} later is let in here`}</small></span>
           <Button onClick={() => void keepTo(got.app, kept)} disabled={!!saving || offline}>{kept.without.length ? "Let them see it" : `Only ${project.name}`}</Button>
         </div>}
+        {project && beyond.length > 0 && <p class="who-sees-note">{`${andOf(beyond)} ${beyond.length === 1 ? "is" : "are"} in ${project.name} but not in ${names.workspace}, so these records are not shown to them.`}</p>}
         {error && <ErrorNote error={error} />}
         {may && offline && <p class="who-sees-note">You are offline. You can change this when you are connected.</p>}
         {rows.length > LONG && <Field ariaLabel="Find a person" placeholder="Find a person" icon="search" value={q} onInput={setQ} />}

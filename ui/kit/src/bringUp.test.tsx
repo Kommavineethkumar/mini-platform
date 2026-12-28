@@ -24,6 +24,7 @@ function host() {
     on: (name: string, fn: (v: never) => void) => { heard[name] = [...(heard[name] ?? []), fn]; return () => { heard[name] = (heard[name] ?? []).filter((f) => f !== fn); }; },
     context: { account: "a", workspace: "ws1" } as { account?: string; workspace?: string },
     ui: { toast: vi.fn(), toastError: vi.fn(), openView: vi.fn() },
+    collab: undefined as BringUpHost["collab"],
   } satisfies BringUpHost;
 }
 let m: ReturnType<typeof host>;
@@ -163,6 +164,13 @@ describe("for everyone in the meeting", () => {
     expect(asked(SHARE_POINT_UNDO)).toEqual([{ id: "p~1~u1", version: 7, expectedWorkspace: "ws1" }]);
     expect(asked(BRING_UP_UNDO)).toEqual([]);
     expect(m.ui.toast).toHaveBeenLastCalledWith("Taken off the list");
+  });
+
+  it("offers somebody who may only look their own notes alone: the shared list is the team's", async () => {
+    m.collab = { teamScope: () => ({ capabilities: { canWrite: false } }) };
+    await show();
+    await press("Bring up in a meeting…");
+    expect(button("Everyone in the meeting")).toBeUndefined();
   });
 
   it("a double click on the choice shares nothing, wherever its second press lands", async () => {

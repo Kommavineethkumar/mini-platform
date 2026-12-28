@@ -488,6 +488,13 @@ describe("collab and announce messages", () => {
     expect(m("collab.who", { item: 7 })).toEqual({ type: "collab.who" });
   });
 
+  it("collab.away takes real days, one plain line of words and a cover with a name", () => {
+    const days = { from: "2026-12-28", to: "2027-01-02" };
+    expect(m("collab.away", { ...days, words: " On\nholiday ", cover: { id: "u_ben", name: "Ben", note: "no" }, more: 1 })).toEqual({ type: "collab.away", ...days, words: "On holiday", cover: { id: "u_ben", name: "Ben" } });
+    expect(m("collab.away", { ...days, words: 7, cover: { id: "u ben", name: "" } })).toEqual({ type: "collab.away", ...days });
+    for (const bad of [{}, { from: days.from }, { from: days.to, to: days.from }, { from: "2026-02-31", to: days.to }, { from: 1, to: 2 }]) expect(m("collab.away", bad)).toBeNull();
+  });
+
   it("announce takes up to 200 characters and a known priority", () => {
     expect(m("announce", { text: "Saved." })).toEqual({ type: "announce", text: "Saved.", priority: "polite" });
     expect(m("announce", { text: " Lost connection. ", priority: "assertive" })).toEqual({ type: "announce", text: "Lost connection.", priority: "assertive" });

@@ -50,6 +50,7 @@ import { commentsOf, type OneTask, oneTask } from "./oneTask";
 import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal";
 import { type ExportOut, type FileIn, type ImportOut, type PreviewOut, exportOut, previewImport, runImport, undoImport } from "./bringActions";
 import { dayStamp, fileTitle } from "@mini/bring/text";
+import { type MoveActions, moveActions } from "./moveSteps";
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
@@ -491,7 +492,9 @@ async function pickedNotes(ctx: WorkerCtx, day: string, picks: readonly Planned[
   return got === "none" ? null : got;
 }
 
-export default defineWorker<Actions>({
+export default defineWorker<Actions & MoveActions>({
+  ...moveActions({ isPersonal, portal: capClient, store: boardStore }),
+
   "teamboard.widget.due.v1"(input, ctx) {
     return widget(ctx, "Due soon", undefined, input, async (d, c) => {
       const now = Date.now(), ask = { days: input?.days, limit: input?.limit, ...c }, mine = await onItsProjects(ctx, d, c);

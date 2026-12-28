@@ -1613,6 +1613,10 @@ fn parse_catalog_items(acct_id: &str, resp: &Value) -> Option<Vec<Value>> {
         if let Some(rollout) = it.get("rollout") {
             entry["rollout"] = rollout.clone();
         }
+        // shared with chosen people, not with everyone there
+        if it["forPeople"] == true {
+            entry["forPeople"] = json!(true);
+        }
         // The maker's own words, for the offer of an update. Only text, and no longer than a package may write it.
         let said = |key: &str, max: usize| it["listing"][key].as_str().map(|t| t.chars().take(max).collect::<String>());
         let (summary, whats_new) = (said("summary", crate::listing::SUMMARY_MAX), said("whatsNew", crate::listing::WHATS_NEW_MAX));
@@ -2112,6 +2116,34 @@ impl OrgEvent {
             target_id: text("targetId").or_else(|| nested("target", "id")),
             detail,
         })
+    }
+
+    /// Names the workspace this person has the project in. A project two workspaces share is in the tree of the workspace
+    /// that takes part (`account_tree`), but its events say the one that owns it, and every reader compares both ids: without
+    /// this, people of the second workspace never hear who is here or what changed. The project id stays, and decides alone.
+    fn seen_from(mut self, me: &Value, org: &str) -> OrgEvent {
+        let Some(project) = self.project_id.as_deref() else {
+            return self;
+        };
+        let mut other = None;
+        for w in me["orgs"].as_array().into_iter().flatten()
+            .filter(|o| o["id"].as_str() == Some(org))
+            .flat_map(|o| o["workspaces"].as_array().into_iter().flatten())
+        {
+            let holds = w["projects"].as_array().into_iter().flatten()
+                .any(|p| p["id"].as_str() == Some(project));
+            if !holds {
+                continue;
+            }
+            if w["id"].as_str() == self.workspace_id.as_deref() {
+                return self;
+            }
+            other = other.or(w["id"].as_str());
+        }
+        if let Some(w) = other {
+            self.workspace_id = Some(w.into());
+        }
+        self
     }
 
     /// The payload of the host event `portal.event`.
@@ -2958,6 +2990,9 @@ async fn handle_sse_frame(
     ready_epoch: &mut Option<i64>,
 ) -> MiniResult<()> {
     let me_id = acct.user["id"].as_str();
+    // The stream outlives changes to the tree (a project shared since it opened), so each event goes by the newest one kept.
+    let accounts = state.cached_accounts().unwrap_or_default();
+    let tree = accounts.iter().find(|a| a.id == acct.id).map_or(&acct.me, |a| &a.me);
     // Fast path for ephemeral collab.presence: never touches SQLite cursor/live_apps on the async SSE loop.
     if frame.event == "collab.presence" {
         if let Ok(mut payload) = serde_json::from_str::<Value>(&frame.data) {
@@ -2966,7 +3001,7 @@ async fn handle_sse_frame(
                     object.insert("type".into(), json!("collab.presence"));
                 }
                 if let Some(event) = OrgEvent::parse(&payload) {
-                    emit_collab(state, &event, &acct.id, org, me_id);
+                    emit_collab(state, &event.seen_from(tree, org), &acct.id, org, me_id);
                 }
             }
         }
@@ -3016,7 +3051,7 @@ async fn handle_sse_frame(
             if !object.contains_key("type") && !object.contains_key("action") {
                 object.insert("type".into(), json!(event_type));
             }
-            let Some(mut event) = OrgEvent::parse(&payload) else {
+            let Some(mut event) = OrgEvent::parse(&payload).map(|e| e.seen_from(tree, org)) else {
                 return Ok(());
             };
             if let Some(id) = frame.id.as_deref().and_then(|s| s.parse::<u64>().ok()) {
@@ -3451,6 +3486,7 @@ pub async fn poll_org_events(
             .events
             .into_iter()
             .filter(|e| out.since.is_none() || e.seq > out.cursor)
+            .map(|e| e.seen_from(&acct.me, org_id))
             .collect();
         let top = fresh
             .last()
@@ -3704,6 +3740,19 @@ pub fn spawn_event_sync(state: &S) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_listing_says_when_it_is_for_chosen_people() {
+        let read = |extra: Value| {
+            let mut item = json!({ "packageId": "com.a.lunch", "version": "1.0.0", "scopeKind": "workspace", "scopeId": "ws_1" });
+            item.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            parse_catalog_items("acc", &json!({ "items": [item] })).unwrap().remove(0)
+        };
+        assert_eq!(read(json!({ "forPeople": true }))["forPeople"], true);
+        for other in [json!({}), json!({ "forPeople": false }), json!({ "forPeople": "yes" })] {
+            assert!(read(other).get("forPeople").is_none());
+        }
+    }
 
     #[tokio::test]
     async fn generic_portal_proxy_reserves_the_agent_progress_namespace() {
@@ -4248,6 +4297,32 @@ mod tests {
         drop(g);
         assert!(PollGuard::enter(&key).is_some());
         rt().lock().unwrap().remove(&key);
+    }
+
+    #[test]
+    fn an_event_of_a_shared_project_names_the_workspace_the_person_has_it_in() {
+        let event = |ws: Value, project: Value| OrgEvent::parse(&json!({"seq": 7, "type": "collab.presence", "actorId": "u_ben",
+            "scope": {"kind": "project", "workspaceId": ws, "projectId": project}, "target": {"kind": "collab", "id": "core/people"}, "data": {}})).unwrap();
+        let me = json!({"orgs": [
+            {"id": "org_2", "workspaces": [{"id": "ws_far", "projects": [{"id": "p_far"}]}]},
+            {"id": "org_1", "workspaces": [
+                {"id": "ws_north", "projects": [{"id": "p_own"}, {"id": "p_launch", "sharedFrom": "Studio"}]},
+                {"id": "ws_east", "projects": []},
+            ]},
+        ]});
+        let seen = |ws: Value, project: Value| event(ws, project).seen_from(&me, "org_1").workspace_id;
+        // Studio's project, which North takes part in: the person has it in North.
+        assert_eq!(seen(json!("ws_studio"), json!("p_launch")).as_deref(), Some("ws_north"));
+        // Their own project, a workspace's own event, another organisation's and an unknown project stay as the Portal said them.
+        assert_eq!(seen(json!("ws_north"), json!("p_own")).as_deref(), Some("ws_north"));
+        assert_eq!(seen(json!("ws_studio"), Value::Null).as_deref(), Some("ws_studio"));
+        assert_eq!(seen(json!("ws_studio"), json!("p_far")).as_deref(), Some("ws_studio"));
+        assert_eq!(seen(json!("ws_studio"), json!("p_other")).as_deref(), Some("ws_studio"));
+        // Whoever has the project in the workspace that owns it reads the event as before.
+        let both = json!({"orgs": [{"id": "org_1", "workspaces": [{"id": "ws_north", "projects": [{"id": "p_launch"}]}, {"id": "ws_studio", "projects": [{"id": "p_launch"}]}]}]});
+        assert_eq!(event(json!("ws_studio"), json!("p_launch")).seen_from(&both, "org_1").workspace_id.as_deref(), Some("ws_studio"));
+        let heard = event(json!("ws_studio"), json!("p_launch")).seen_from(&me, "org_1").collab_payload("acc", "org_1", None);
+        assert_eq!(heard["scope"], json!({"kind": "project", "workspaceId": "ws_north", "projectId": "p_launch"}));
     }
 
     #[test]

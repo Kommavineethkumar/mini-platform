@@ -26,7 +26,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, frameHidden, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, Kbd, MenuItem, PeerCursor, Pill, Popover, PresenceStack, Segmented, Toast, VersionsPrompt, markActed, reducedMotion, RollingTally, useAutoChunk, useLeaving as useExitPicture, useListMotion, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, MOVE_WORK_LABEL, Badge, Button, CollabStatusPill, EmptyState, Field, frameHidden, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, Kbd, MenuItem, PeerCursor, Pill, Popover, PresenceStack, Segmented, Toast, VersionsPrompt, markActed, reducedMotion, RollingTally, useAutoChunk, useLeaving as useExitPicture, useListMotion, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -146,7 +146,7 @@ export interface BoardViewProps {
   /** Quick reactions (Labs, Cheer.tsx): the reactions rising on the board, and the row that sends one. Absent: none. */
   cheer?: import("preact").ComponentChild;
   /** Tasks made from the board (MakeTask.tsx): the shape menu's row, and the dialog while it is open. */
-  tasks?: Pick<import("./MakeTask").BoardTasks, "row" | "dialog">;
+  tasks?: Pick<import("./MakeTask").BoardTasks, "row" | "dialog" | "threads">;
   /** A frame or the board kept as a note or a table (useCopies.tsx, Labs): its sheet, notice and quiet line, and the Export rows. */
   copies?: import("./useCopies").Copies;
   /** "Lay out a note or table…" (useLayOut.tsx, Labs): its row in More and its dialog. */
@@ -404,6 +404,8 @@ export interface BoardViewProps {
   newTeamBoard?: () => void;
   /** Give the team a copy of this board of the person's own. */
   shareBoard?: () => void;
+  /** Take this board to another workspace, in Mini's own window; absent where there is none to take it to. */
+  moveBoard?: () => void;
   /** This team board was taken off the team's list while it is open here. */
   removed?: { text: string; putBack?: () => void } | null;
   tool: Tool;
@@ -948,6 +950,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (p.newBoard) moreDaily.push({ label: p.newTeamBoard ? "New private board" : "New board", icon: "plus", run: p.newBoard });
   if (p.newTeamBoard) moreDaily.push({ label: "New team board", icon: "users", run: p.newTeamBoard });
   if (p.shareBoard) moreDaily.push({ label: "Share with the team", icon: "share", run: p.shareBoard });
+  if (p.moveBoard) moreDaily.push({ label: MOVE_WORK_LABEL, icon: "move", run: p.moveBoard });
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "present", run: nav.startPresent });
   // With something selected those rows come first, and the ones that start something new wait behind "More…" to keep the menu short.
   const starting: MoreRow[] = readOnly ? [] : [
@@ -1395,7 +1398,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {!unavailable && p.parts?.panel}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
-          closeRequest={chatCloseRequest} opens={p.asks?.opener} onClose={() => setChatOpen(false)} />}
+          closeRequest={chatCloseRequest} opens={(id) => { const comment = p.asks?.opener(id); if (comment) return { label: "Open the comment", act: comment }; const frame = p.stands?.opener(id); return frame ? { label: "Show the frame", act: frame } : null; }} onClose={() => setChatOpen(false)} />}
         {feedbackPane.mounted && room && feedbackMod && (
           <feedbackMod.FeedbackPanel key={feedbackOpenings.current} leaving={feedbackPane.leaving} room={feedback.room} state={fs} error={feedback.error} onRetryOpen={feedback.retry} views={views} focus={focus} frameName={commentFrameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
@@ -1403,7 +1406,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             {...(team && rs.status === "live" ? { reviewQueue: { board: room, current: reviewQueueCurrent,
               frameName: (id: ShapeId) => frameNo.has(id) ? commentFrameName(id) : undefined } } : {})}
             composeRequest={composeRequest} readRequest={readRequest} stands={p.stands?.list} focusFromRead={focusFromRead} focusFromComment={focusFromComment} onShow={(id) => { if (id) showComment(id); else setSelection([]); }} onClose={closeFeedback} closeRequest={feedbackCloseRequest}
-            {...(tagBots.on ? { tagBots } : {})} asks={p.asks ?? null}
+            {...(tagBots.on ? { tagBots } : {})} asks={p.asks ?? null} tasks={p.tasks?.threads ?? null}
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}
         {reviewOn && room && reviewMod && (

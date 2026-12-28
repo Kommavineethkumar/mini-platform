@@ -1,7 +1,7 @@
 // Polls of the workspace or project in front (docs/design/collaboration-framework.md, "A poll for everyone"): asking one, picking, closing,
 // and what Home says of them. What counts is sdk/types/teamPolls.ts; the room they are in is askedRoom.ts, which look backs share.
 import { computed, signal } from "@preact/signals";
-import type { CollabScope } from "@mini/types";
+import type { CollabScope, Context } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { cleanAnswer, myPicks, readyQuestion, winnerOf, withMine } from "@mini/types/itemQuestion";
 import { POLLS_MAX, canReopen, lateWith, madeKey, madeValue, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Counted, type Poll, type Polls } from "@mini/types/teamPolls";
@@ -9,6 +9,7 @@ import { RULE_VIA } from "@mini/types/teamRules";
 import { askedNews, askedRoom, closesWithPlace, entriesNow, justAsked, nameIn, pressedOn, withName, writeAsked, type AskedRoom } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
+import { resolveContext, sameContext } from "./contextSwitch";
 import { activeTeamScope } from "./itemDiscussions";
 import type { Actor } from "./itemDiscussionsLogic";
 import { outcomeWords } from "./itemQuestionLogic";
@@ -17,7 +18,7 @@ import { seenEnds } from "./seenEnds";
 import { now } from "./sidebar";
 import { randomWord } from "./starterValues";
 import { placeName } from "./starters";
-import { toast } from "./store";
+import { activeContext, contexts, isRuntimeWindow, switchContext, toast } from "./store";
 
 /** The answers this person pressed and the Portal has not taken yet, by poll. */
 const making = signal<ReadonlyMap<string, readonly number[]>>(new Map());
@@ -69,6 +70,17 @@ export function inFront(scope: CollabScope): boolean {
 /** Whose polls the dialog shows: at one of them, or with the form up. Null when it is closed. */
 export const pollsSheet = signal<{ scope: CollabScope; at?: string; ask?: boolean } | null>(null);
 export function openPolls(scope = activeTeamScope.peek(), how: { at?: string; ask?: boolean } = {}): void { if (scope?.self && inFront(scope)) pollsSheet.value = { scope, ...how }; }
+/** An app led here, as a project's page does: `settings {section: "polls", at?}`, in the place it names. An older shell opens Settings. False: not this, or no team there. */
+export function openPollsFor(params: unknown, context?: Context): boolean {
+  if (!params || typeof params !== "object" || (params as { section?: unknown }).section !== "polls") return false;
+  const at = (params as { at?: unknown }).at, show = (): void => openPolls(undefined, typeof at === "string" && at.length <= 200 ? { at } : {});
+  const to = context && resolveContext(contexts.peek(), context);
+  if (context && (!to || isRuntimeWindow)) return false;
+  if (to && !sameContext(to, activeContext.peek())) { void switchContext(to).then(() => { if (sameContext(to, activeContext.peek())) show(); }, () => undefined); return true; }
+  if (!activeTeamScope.peek()?.self) return false;
+  show();
+  return true;
+}
 export const closePolls = (): void => { pollsSheet.value = null; };
 
 export interface PollDraft { /** The id it gets: asking again after an answer that was lost makes no second one. */ id: string; text: string; answers: string[]; several: boolean; /** Which of `closeChoices` it closes at; "": when they close it. */ closes: string }

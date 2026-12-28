@@ -33,6 +33,7 @@ export function sheetWriter(tools: Tools, tables: readonly TableSpec[], rowsOf: 
     return (f: TableField, v: unknown): string => {
       if (v === null || v === undefined || v === "") return "";
       if (f.type === "link") return nameOf(f.table, v);
+      if (f.type === "file" && Array.isArray(v)) return v.map((k) => String((k as { name?: unknown } | null)?.name ?? "")).join("; ");
       if (Array.isArray(v)) {
         const comma = v.some((x) => String(x).includes(","));
         // The mark at the end says that the comma in the only one does not part it.

@@ -14,6 +14,7 @@
 
 import { REPEAT_OPTIONS } from "@mini/types/recordRepeat";
 import { EVERYDAY_BLOCKS, EVERYDAY_NEEDS, EVERYDAY_PARTS } from "./everyday";
+import { RECORD_LIMITS } from "./records";
 import { VIEWS_BLOCK, VIEWS_NEEDS } from "./views";
 
 const r = String.raw;
@@ -141,7 +142,7 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
 /** The rules each block needs beside the kit's, as a string literal for its source. They dress a made app, not Mini. */
 const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  fields: JSON.stringify('[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}.mk-far{overflow:hidden;white-space:nowrap;text-align:start;cursor:pointer}.mk-far.mk-none{color:var(--muted)}select.field,.field.mk-far{appearance:none;-webkit-appearance:none;padding-inline-end:32px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--card);text-overflow:ellipsis}select.field:dir(rtl),.field.mk-far:dir(rtl){background-position:left 13px center,left 18px center}.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;min-height:64px;color:var(--text);font-size:14px;overflow-wrap:anywhere}.mk-in{position:absolute;width:1px;height:1px;opacity:0}.mk-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 12px;border:1px dashed var(--muted);border-radius:var(--radius,8px);color:var(--muted);font-size:14px;text-align:center;cursor:pointer}.mk-drop:hover,.mk-over .mk-drop{border-color:var(--accent);color:var(--text)}.mk-over .mk-drop{background:var(--accent-soft)}.mk-drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}.mk-drop[hidden],.mk-file[hidden]{display:none}'),
+  fields: JSON.stringify('[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}.mk-far{overflow:hidden;white-space:nowrap;text-align:start;cursor:pointer}.mk-far.mk-none{color:var(--muted)}select.field,.field.mk-far{appearance:none;-webkit-appearance:none;padding-inline-end:32px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--card);text-overflow:ellipsis}select.field:dir(rtl),.field.mk-far:dir(rtl){background-position:left 13px center,left 18px center}.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;min-height:64px;color:var(--text);font-size:14px;overflow-wrap:anywhere}.mk-lot .mk-file,.mk-lot .mk-drop{min-height:52px}.mk-in{position:absolute;width:1px;height:1px;opacity:0}.mk-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 12px;border:1px dashed var(--muted);border-radius:var(--radius,8px);color:var(--muted);font-size:14px;text-align:center;cursor:pointer}.mk-drop:hover,.mk-over .mk-drop{border-color:var(--accent);color:var(--text)}.mk-over .mk-drop{background:var(--accent-soft)}.mk-drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}.mk-drop[hidden]{display:none}.mk-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   board: JSON.stringify('.mk-lanes *{text-wrap:wrap}.mk-lanes .list,.mk-card,.mk-open{display:block}.mk-card+.mk-card{margin-top:8px}.mk-card{user-select:none;-webkit-user-select:none}.mk-card:not([data-move]){cursor:default}.mk-open{width:100%;border-radius:6px;outline-offset:0;min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500;text-align:start;cursor:pointer;overflow-wrap:anywhere}.mk-open:hover{text-decoration:underline}span.mk-open{cursor:inherit;text-decoration:none}.mk-top{display:flex;align-items:center;gap:8px}.mk-top h2,.mk-foot .sub{flex:1;min-width:0;overflow-wrap:anywhere}.mk-foot{display:flex;align-items:center;gap:8px;min-height:28px}.mk-move{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:28px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-align-last:center;cursor:pointer}.mk-move:hover{color:var(--text);border-color:var(--muted)}.mk-move option{background:var(--card);color:var(--text)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2);list-style:none}.mk-lifted{opacity:.4}.lanes.mk-lanes{display:flex;gap:12px}.mk-lanes .lane{flex:1 0 78%}@media (min-width:761px){.lanes.mk-lanes{scroll-snap-type:none}.mk-lanes .lane{flex-basis:200px}}@media (prefers-reduced-motion:no-preference){.mk-card{transition:border-color 150ms,opacity 150ms}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
@@ -151,7 +152,7 @@ const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   picker: JSON.stringify('.mk-pick{display:inline-flex;flex-wrap:wrap;gap:2px;max-width:100%;padding:3px;border:1px solid var(--border);border-radius:10px;background:var(--card)}.mk-pick button{min-height:max(28px,calc(var(--control,36px) - 8px));padding:0 12px;border:0;border-radius:7px;background:none;color:var(--muted);font:inherit;font-weight:500;cursor:pointer;transition:background-color 150ms,color 150ms}.mk-pick button:hover{color:var(--text)}.mk-pick button[aria-checked=true]{background:var(--accent-soft);color:var(--accent)}@media (forced-colors:active){.mk-pick button[aria-checked=true]{outline:2px solid Highlight}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  file: JSON.stringify('.mk-see{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:28px;padding:0;border:0;border-radius:var(--radius,8px);background:none;color:inherit;font:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer}.mk-see:hover{text-decoration:underline}.mk-see.mk-doc{color:var(--accent)}.mk-see img{display:block;max-width:100%;max-height:240px;border-radius:var(--radius,8px)}.mk-see.mk-small img{flex:none;width:48px;height:48px;object-fit:cover}'),
+  file: JSON.stringify('.mk-see{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:28px;padding:0;border:0;border-radius:var(--radius,8px);background:none;color:inherit;font:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer}.mk-see:hover{text-decoration:underline}.mk-see.mk-doc{color:var(--accent)}.mk-see img{display:block;max-width:100%;max-height:240px;border-radius:var(--radius,8px)}.mk-files{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.mk-files .mk-see img{width:144px;height:144px;object-fit:cover}.mk-see.mk-small img{flex:none;width:48px;height:48px;object-fit:cover}'),
 };
 
 export const BLOCKS: Readonly<Record<string, string>> = {
@@ -176,11 +177,11 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   for (const name of Object.keys(t.fields)) {
     if (((t.hidden && t.hidden.includes(name)) || (skip && skip.includes(name))) && name !== t.title) continue;
     const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1").replace(/^repeat\b[\s\S]*/i, "choice: ${REPEAT_OPTIONS.join("|")}")) || [];
-    const type = String(m[1]).toLowerCase(), more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link", far = type === "record" && host && host.records ? host.records(more) : null;
+    const word = String(m[1]).toLowerCase(), many = word === "files", type = many ? "file" : word, more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link", far = type === "record" && host && host.records ? host.records(more) : null;
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
     if (type === "worked" || (type === "file" && !(host && host.keepFile))) continue;
     fields.count = (fields.count || 0) + 1;
-    const id = "mini-field-" + fields.count, f = { name, label, type, had, file: had || null, far: Boolean(far && far.pick) };
+    const id = "mini-field-" + fields.count, f = { name, label, type, had, file: many ? [].concat(had || []) : had || null, far: Boolean(far && far.pick) };
     const kind = { number: "number", date: "date", datetime: "datetime-local", yesno: "checkbox", email: "email", url: "url", file: "file" }[type] || "text";
     const input = f.input = far && far.pick ? miniEl("button", "field mk-far", null, { id, type: "button", "data-k": "f:" + name, "aria-haspopup": "dialog", "aria-describedby": id + "-e" }) : miniEl(pick ? "select" : type === "long" ? "textarea" : "input", type === "yesno" ? "" : "field", null, { id, name, type: pick || type === "long" ? null : kind, step: type === "number" ? "any" : null, "data-k": "f:" + name, "aria-required": need ? "true" : null, "aria-describedby": id + "-e", placeholder: type === "list" ? "Separate with commas" : null, autocomplete: "off" });
     let value = had === null || had === undefined ? "" : Array.isArray(had) ? had.join(", ") : type === "record" ? had.name : String(had);
@@ -200,7 +201,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     f.err = miniEl("span", "form-error", "", { id: id + "-e" });
     f.err.hidden = true;
     const text = label.charAt(0).toUpperCase() + label.slice(1);
-    const row = miniEl("div", "label" + (type === "long" ? " whole" : type === "yesno" ? " mk-yes" : ""));
+    const row = miniEl("div", "label" + (type === "long" ? " whole" : many ? " whole mk-lot" : type === "yesno" ? " mk-yes" : ""));
     if (type === "yesno") {
       const line = miniEl("label", "mk-check");
       line.append(input, miniEl("span", "", text));
@@ -227,33 +228,50 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       }
       if (type !== "file") row.append(input);
       else {
-        const drop = miniEl("label", "mk-drop"), line = miniEl("div", "mk-file"), what = miniEl("span", "grow", "", { role: "status" }), off = miniEl("button", "button quiet", "Remove", { type: "button", "aria-label": "Remove the " + label });
+        const drop = miniEl("label", "mk-drop"), held = miniEl("div"), said = miniEl("span", "mk-say", "", { role: "status" }), most = many ? ${RECORD_LIMITS.files} : 1;
         input.className = "mk-in";
-        drop.append(input, miniEl("span", "", "Choose a file or drop it here"));
+        input.multiple = many;
+        const ask = miniEl("span");
+        drop.append(input, ask);
+        const list = () => many ? f.file : f.file ? [f.file] : [];
+        const set = (kept) => { f.file = many ? kept : kept[0] || null; };
         const paint = () => {
-          drop.hidden = Boolean(f.busy || f.file);
-          line.hidden = !drop.hidden;
-          off.hidden = !f.file || f.busy;
-          what.replaceChildren(f.busy ? "Adding the file" : f.file ? miniFile(f.file, true) : "");
+          const kept = list(), full = kept.length >= most;
+          drop.hidden = Boolean(f.busy || full);
+          ask.textContent = many ? (kept.length ? "Add more" : "Choose files or drop them here") : "Choose a file or drop it here";
+          held.replaceChildren(...kept.map((k) => {
+            const line = miniEl("div", "mk-file"), what = miniEl("span", "grow"), off = miniEl("button", "button quiet", "Remove", { type: "button", "aria-label": "Remove the " + (many ? "file " + k.name : label) });
+            what.append(miniFile(k, true, many ? kept : undefined));
+            off.hidden = Boolean(f.busy);
+            off.addEventListener("click", () => { mark(f, ""); set(list().filter((o) => o !== k)); said.textContent = k.name + " removed"; paint(); input.focus(); });
+            line.append(what, off);
+            return line;
+          }));
+          if (f.busy) held.append(miniEl("div", "mk-file", f.busy));
         };
-        const take = async (chosen) => {
-          if (!chosen || f.busy) return;
+        const take = async (given) => {
+          const chosen = [...(given || [])], room = many ? most - list().length : 1;
+          if (!chosen.length || f.busy) return;
           mark(f, "");
-          f.busy = true;
+          let why = many && chosen.length > room ? "The " + label + " can hold up to " + most + " files, so not all of them were added." : "";
+          const now = chosen.slice(0, room);
+          for (const one of now) {
+            f.busy = now.length > 1 ? "Adding file " + (now.indexOf(one) + 1) + " of " + now.length : "Adding the file";
+            said.textContent = f.busy;
+            paint();
+            try { const k = await host.keepFile(one); set(list().concat(k)); said.textContent = k.name + " added"; } catch (err) { why = err.message; }
+          }
+          f.busy = "";
           paint();
-          try { f.file = await host.keepFile(chosen); } catch (err) { mark(f, err.message); }
-          f.busy = false;
-          paint();
+          if (why) mark(f, why);
         };
-        off.addEventListener("click", () => { f.file = null; paint(); input.focus(); });
-        input.addEventListener("change", () => { const chosen = input.files && input.files[0]; input.value = ""; take(chosen); });
+        input.addEventListener("change", () => { const chosen = [...input.files]; input.value = ""; take(chosen); });
         const over = (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); row.classList.toggle("mk-over", e.type === "dragover"); };
         row.addEventListener("dragover", over);
         row.addEventListener("dragleave", over);
-        row.addEventListener("drop", (e) => { over(e); if (e.dataTransfer) take(e.dataTransfer.files[0]); });
-        row.addEventListener("paste", (e) => { if (e.clipboardData && e.clipboardData.files[0]) { e.preventDefault(); take(e.clipboardData.files[0]); } });
-        line.append(what, off);
-        row.append(drop, line);
+        row.addEventListener("drop", (e) => { over(e); if (e.dataTransfer) take(e.dataTransfer.files); });
+        row.addEventListener("paste", (e) => { if (e.clipboardData && e.clipboardData.files[0]) { e.preventDefault(); take(e.clipboardData.files); } });
+        row.append(held, drop, said);
         paint();
       }
       row.append(f.err);
@@ -709,9 +727,15 @@ export const BLOCKS: Readonly<Record<string, string>> = {
  */
 export const COMPOSED: Readonly<Record<string, string>> = {
   savedViews: VIEWS_BLOCK,
-  /** A record's file: a picture small, or its name. A press opens it large in Mini's viewer (fileView.ts), which goes on to the others in `all`. */
+  /** A record's file: a picture small, or its name. A press opens it large in Mini's viewer (fileView.ts), which goes on to the others in `all`. Several of one field stand beside each other. */
   miniFile: r`function miniFile(v, small, all) {
   miniCss("file", ${css.file});
+  if (Array.isArray(v)) {
+    if (v.length < 2) return v[0] ? miniFile(v[0], small) : "";
+    const row = miniEl("div", "mk-files");
+    row.append(...v.map((x) => miniFile(x, small, all || v)));
+    return row;
+  }
   const host = typeof mini === "undefined" ? null : mini, el = miniEl("button", "mk-see" + (small ? " mk-small" : ""), v.name, { type: "button", "aria-label": "Open " + v.name });
   if (!host || !host.viewFile) return miniEl("span", "", v.name);
   el.addEventListener("click", (e) => { e.stopPropagation(); host.viewFile(v, all); });
@@ -731,7 +755,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   const has = (f) => f in t.fields && !(t.hidden && t.hidden.includes(f)), kind = (f) => /^[a-z]*/.exec(t.fields[f] || "")[0];
   const renamed = (f) => t.labels && t.labels[f], after = (f) => String(t.fields[f]).replace(/^[^:]*:/, "").split("|").map((w) => w.trim());
   const label = (f) => renamed(f) || (f.charAt(0).toUpperCase() + f.slice(1).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase());
-  const more = (t.added || []).filter(has), long = (f) => kind(f) === "long";
+  const more = (t.added || []).filter(has), long = (f) => /^(long|files?)$/.test(kind(f));
   const other = (of, v) => {
     const all = v.ref && host && host.records ? host.records(of) : null;
     if (!all || !all.show) return v.name;
@@ -749,7 +773,14 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     if (k === "worked" && typeof v === "number" && !plain) return v.toLocaleString(undefined, { maximumFractionDigits: 20 });
     if (k === "link") return say.name(after(f)[0], v);
     if (k === "list") return v.join(", ");
-    if (k === "file") return plain ? v.name : miniFile(v, false, Object.keys(t.fields).filter((x) => kind(x) === "file").map((x) => r[x]));
+    if (k === "file" || k === "files") {
+      const kept = [].concat(v), beside = Object.keys(t.fields).filter((x) => /^files?$/.test(kind(x))).flatMap((x) => r[x] || []);
+      if (plain || !kept.length) return kept.map((x) => x.name).join(", ");
+      if (k === "file") return miniFile(v, false, beside);
+      const row = miniEl("div", "mk-files");
+      row.append(...kept.map((x) => miniFile(x, false, beside)));
+      return row;
+    }
     if (k === "record") return plain ? v.name : other(after(f)[0], v);
     return k === "url" && !plain ? say.link(v) : String(v);
   };

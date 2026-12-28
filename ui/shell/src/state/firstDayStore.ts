@@ -9,7 +9,7 @@ import type { CollabScope, MiniEvent } from "@mini/types";
 import { HostError, api, explain, req } from "../api/client";
 import { readCoreRoom, readTeamRoom, startersIn, teamRoomPath, writeCoreRoom, type CoreEntry } from "./coreRooms";
 import { asHello, keptFor, mailKey, parseComing, waiting } from "./coming";
-import { HELLO_KEPT_MS, CREW_MAX, cleanWords, freeTasks, helloId, helloValue, isTold, lookAt, newcomers, noNews, parseCrews, parseHello, putCrew, type Crew, type CrewBook, type Hello } from "./firstDay";
+import { HELLO_KEPT_MS, CREW_MAX, cleanWords, freeTasks, helloId, helloValue, isTold, lookAt, mayTake, newcomers, noNews, parseCrews, parseHello, putCrew, type Crew, type CrewBook, type Hello } from "./firstDay";
 import { bare } from "./inboxLogic";
 import { activeTeamScope, eventIn } from "./itemDiscussions";
 import { CORE } from "./layout";
@@ -31,6 +31,13 @@ export const membersIn = async (scope: CollabScope, path: string): Promise<Membe
 export async function peopleOf(scope: CollabScope, me: string): Promise<Member[]> {
   const own = await membersIn(scope, placePath(scope));
   return scope.kind === "project" && !own.some((m) => m.userId !== me) ? membersIn(scope, `workspaces/${encodeURIComponent(bare(scope.workspaceId))}`) : own;
+}
+/** The guests of the organisation, by user id. A workspace lists them as its members, and they only look all the same. Nobody when it cannot be read. */
+const guestsOf = async (scope: CollabScope): Promise<ReadonlySet<string>> => { const path = `orgs/${encodeURIComponent(bare(scope.orgId ?? ""))}/members?role=guest`; return new Set((await sameRead(`guests ${scope.account} ${path}`, () => get(scope, path)).then(membersOf, () => [])).filter((m) => m.role === "guest").map((m) => m.userId)); };
+/** The others of `people` who may change things in a place, by name: who can be asked to take something on. */
+export async function whoCanTake(scope: CollabScope, me: string, people: readonly Member[]): Promise<{ id: string; name: string }[]> {
+  const guests = await guestsOf(scope);
+  return people.filter((m) => m.userId !== me && mayTake(m) && !guests.has(m.userId) && !!m.name.trim()).map((m) => ({ id: m.userId, name: m.name.trim() })).sort((a, b) => a.name.localeCompare(b.name));
 }
 /** Every hello left in a place, and what was kept for `people` before they were here (coming.ts). */
 export const readHellos = async (scope: CollabScope, people: readonly Pick<Member, "userId" | "mail">[] = []): Promise<Hello[]> => (await readLeft(scope, people)).hellos;

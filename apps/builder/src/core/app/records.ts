@@ -54,6 +54,8 @@ export const RECORD_LIMITS = {
   text: 500,
   long: 20_000,
   list: 100,
+  /** Pictures or files in one "files" field. */
+  files: 12,
   /** Records one list action answers with, unless the caller asks for fewer or more. */
   page: 50,
   pageMax: 200,
@@ -63,8 +65,12 @@ export const RECORD_LIMITS = {
 
 export const FIELD_TYPES = ["text", "long", "number", "date", "datetime", "yesno", "choice", "link", "email", "url", "list", "file", "record"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
+/** The words a declaration may use: "files" is a "file" field that holds several (`TableField.many`). */
+export const TYPE_WORDS: readonly string[] = [...FIELD_TYPES, "files"];
+/** A field's kind as a declaration writes it. */
+export const typeWord = (f: Pick<TableField, "type" | "many">): string => (f.type === "file" && f.many ? "files" : f.type);
 /** The kinds a model is told of in the list of them. `record` has its own line, where other apps' records are explained (sharedRecordLinks.ts). */
-export const PLAIN_TYPES: readonly FieldType[] = FIELD_TYPES.filter((t) => t !== "record");
+export const PLAIN_TYPES: readonly string[] = TYPE_WORDS.filter((t) => t !== "record");
 
 /** What a `record` field keeps: which record of another app, and its name when it was picked. `ref` is "" for a name nobody linked. */
 export interface OtherRecord {
@@ -81,6 +87,8 @@ export interface TableField {
   required: boolean;
   /** `choice`: the words it can be, in order. The first is what a new record gets when nothing is given. */
   options?: string[];
+  /** `file`: it holds several, as a list. */
+  many?: true;
   /** `link`: the table its value is a record of. */
   table?: string;
   /** `record`: what the record of another app is, in the one word such apps share ("customer"). Its value is an `OtherRecord`. */
@@ -340,8 +348,8 @@ export function readField(table: string, name: string, type: unknown, free = fal
     const [date = "", ...clear] = (m[3] ?? "").split("|").map((o) => plain(o, 40));
     return { name, type: "choice", required: false, options: [...REPEAT_OPTIONS], repeat: { ...(date ? { date } : {}), clear: clear.filter(Boolean) } };
   }
-  if (!m || !(FIELD_TYPES as readonly string[]).includes(kind ?? "")) return `${at} has the type "${plain(String(type), 60)}". Use one of ${FIELD_TYPES.join(", ")}, with "!" when it is required.`;
-  const field: TableField = { name, type: kind as FieldType, required: m[2] === "!" || m[4] === "!" };
+  if (!m || !TYPE_WORDS.includes(kind ?? "")) return `${at} has the type "${plain(String(type), 60)}". Use one of ${TYPE_WORDS.join(", ")}, with "!" when it is required.`;
+  const field: TableField = { name, type: (kind === "files" ? "file" : kind) as FieldType, ...(kind === "files" ? { many: true as const } : {}), required: m[2] === "!" || m[4] === "!" };
   const more = (m[3] ?? "").trim();
   if (only) {
     if (free) return `${at} is not kept in a table, so it cannot be unique.`;
@@ -349,7 +357,7 @@ export function readField(table: string, name: string, type: unknown, free = fal
     field.unique = true;
   }
   // The Agent, an import and a tool have no file to give, so a record is never refused for the lack of one.
-  if (kind === "file") {
+  if (field.type === "file") {
     if (free) return `${at} is a file. A tool takes and gives plain values only.`;
     field.required = false;
   }
@@ -395,7 +403,7 @@ Declare the tables once, before the app's script. A type is one of ${PLAIN_TYPES
  "leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Talking | Won","value":"number","followUp":"date","contact":"link: contacts","notes":"long"}}}
 </script>
 In the script (not async; Mini saves it):
-- const leads = mini.table("leads"); leads.all() -> copies, oldest first: id, createdAt, updatedAt and the fields. Empty is "" for text, null for a number, date or link, [] for a list. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
+- const leads = mini.table("leads"); leads.all() -> copies, oldest first: id, createdAt, updatedAt and the fields. Empty is "" for text, null for a number, date or link, [] for a list or files. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
 - leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), was from get() before and saved from update(); null: somebody changed it since, so say theirs stays. null or "" clears a field that is not required; a choice keeps its word. Links to a removed record stay: clear or remove those too (no Agent removes one a "link!" points at).
 - add and update throw an Error with a plain sentence when a value does not fit: show err.message beside it. A form of your own saves with leads.update(id, values, opened), opened being the record as the form opened, so nothing changed meanwhile is undone.
 - Work that comes back (a weekly clean, the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date field that moves on, then what the next one starts without. It is a choice of ${REPEAT_OPTIONS.map((o) => `"${o}"`).join(", ")}: a select in the form, its words on the row. When one is finished, by anyone, Mini adds the next with its date and the finished one stays: write no code for it, and show open ones apart. table.next(id) -> the one that followed, or null, to say "Done. Next on 5 Jan".
@@ -417,7 +425,7 @@ export function tableProblems(html: string, script: string): string[] {
   const out = [...read.problems];
   const known = new Set(read.tables.map((t) => t.name));
   const uses = TABLE_USE.test(script);
-  if (FILE_USE.test(script) && !hasFiles(read.tables)) out.push('The script uses mini.keepFile(), mini.fileUrl() or mini.viewFile(), but no table has a field of type "file". Declare one, like "receipt": "file".');
+  if (FILE_USE.test(script) && !hasFiles(read.tables)) out.push('The script uses mini.keepFile(), mini.fileUrl() or mini.viewFile(), but no table has a field of type "file" or "files". Declare one, like "receipt": "file".');
   if (uses && !read.declared) {
     out.push(`The script uses mini.table(), but the page declares no tables. Add <script type="application/json" ${TABLES_ATTR}>{ "<table>": { "one": "...", "title": "...", "fields": { ... } } }</script> before the app's script.`);
     return out;
@@ -460,7 +468,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   };
   const blank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
   const empty = (f: TableField): unknown =>
-    f.type === "choice" ? (f.options?.[0] ?? "") : f.type === "yesno" ? false : f.type === "list" ? [] : f.type === "number" || f.type === "date" || f.type === "datetime" || f.type === "link" || f.type === "file" || f.type === "record" ? null : "";
+    f.type === "choice" ? (f.options?.[0] ?? "") : f.type === "yesno" ? false : f.type === "list" || f.many ? [] : f.type === "number" || f.type === "date" || f.type === "datetime" || f.type === "link" || f.type === "file" || f.type === "record" ? null : "";
   const title = (t: TableSpec, r: Record<string, unknown>): string => {
     const v = r[t.title];
     // A record named after a record of another app says that one's name.
@@ -541,6 +549,12 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       const called = fits(text(k.name ?? "", Number.POSITIVE_INFINITY, false), 200);
       if (!ref && !called) throw new Error(`Say which ${name}.`);
       return { ref, name: called };
+    }
+    if (f.type === "file" && f.many) {
+      const all = (Array.isArray(v) ? v : [v]).map((k) => value(tables, { ...f, many: undefined }, k, rowsOf, whole) as { id: string });
+      const once = all.filter((k, i) => all.findIndex((o) => o.id === k.id) === i);
+      if (whole && once.length > limits.files) throw new Error(`The ${name} can hold up to ${limits.files}. This has ${once.length}.`);
+      return once.slice(0, limits.files);
     }
     if (f.type === "file") {
       const k = (typeof v === "object" ? v : {}) as { id?: unknown; name?: unknown; type?: unknown; size?: unknown };
@@ -636,13 +650,15 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** Whether `v` is kept the way the kind of `f` keeps a value. */
   const native = (f: TableField, v: unknown): boolean =>
     f.type === "number" ? typeof v === "number" : f.type === "yesno" ? typeof v === "boolean" : f.type === "list" ? Array.isArray(v)
-      : f.type === "file" || f.type === "record" ? !!v && typeof v === "object" && !Array.isArray(v) && far(v) === (f.type === "record")
+      : f.type === "file" || f.type === "record" ? !!v && typeof v === "object" && Array.isArray(v) === !!f.many && far(v) === (f.type === "record")
         : f.type === "date" ? /^\d{4}-\d\d-\d\d$/.test(typeof v === "string" ? v : "") : f.type === "datetime" ? /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(typeof v === "string" ? v : "")
           : typeof v === "string";
   /** `v`, put in as another kind, as a value of `f`. Undefined when it cannot be one: it is never guessed at. */
   const turn = (f: TableField, v: unknown): unknown => {
     if (v === undefined || native(f, v)) return v;
     if (blank(v)) return f.type === "choice" ? "" : empty(f);
+    // One file and several of them: the one is the first of several, and several show the first as the one.
+    if (f.type === "file" && typeof v === "object" && !far(v)) return f.many ? [v] : native({ ...f, many: true }, v) ? (v as unknown[])[0] : undefined;
     if (f.type === "file" || (typeof v === "object" && !Array.isArray(v) && !far(v))) return undefined;
     // A record of another app reads as its name, and a name can stand where one is looked for.
     if (f.type === "record" ? typeof v !== "string" : far(v) && f.type !== "text" && f.type !== "long" && f.type !== "list") return undefined;
@@ -693,6 +709,14 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       }
     }
     return out;
+  };
+
+  /** The files of a field that holds several, after two changes to `was`; undefined where there is nothing to join, or too many. */
+  const bothFiles = (f: TableField, was: unknown, mine: unknown, there: unknown): unknown[] | undefined => {
+    if (!f.many || !Array.isArray(was) || !Array.isArray(mine) || !Array.isArray(there) || equal(was, there)) return undefined;
+    const has = (list: unknown[], k: unknown) => list.some((o) => (o as { id?: unknown } | null)?.id === (k as { id?: unknown } | null)?.id);
+    const out = [...there.filter((k) => has(mine, k) || !has(was, k)), ...mine.filter((k) => !has(was, k) && !has(there, k))];
+    return out.length > limits.files ? undefined : out;
   };
 
   /** What stands in a record beside its fields, for Mini alone. */
@@ -874,7 +898,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, beside, over, holder, needed, make, id, order, read, roll, linked, nextId };
+  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, id, order, read, roll, linked, nextId };
 }
 /** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
 /** `kvRecordStore` for a page or a worker. */
@@ -1359,6 +1383,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const had = (opened && typeof opened === "object" ? opened : {}) as Record<string, unknown>;
           // Left alone, so not looked at either: what it points to may be gone by now. A form gives text, also for a number.
           for (const f of t.fields) if (had[f.name] !== undefined && (same(given[f.name]) === same(had[f.name]) || (f.type === "number" && String(given[f.name]) === String(had[f.name])))) delete given[f.name];
+          // Two people changed the files of one field: what each added and took away holds.
+          const joined = new Set<string>();
+          for (const f of t.fields) {
+            const both = tools.bothFiles(f, had[f.name], given[f.name], from[f.name]);
+            if (both) { given[f.name] = both; joined.add(f.name); }
+          }
           const next = tools.make(cfg.tables, t, given, from, rowsOf, true, real && !sample ? held.get(t.name)?.find : undefined);
           for (const f of t.fields) if (had[f.name] !== undefined && same(next[f.name]) === same(had[f.name])) next[f.name] = from[f.name];
           tools.along(t, next, from);
@@ -1366,7 +1396,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const over = t.fields.filter((f) => {
             const [mine, there, was] = [next[f.name], from[f.name], had[f.name]].map(same);
             const heard = `${t.name}/${from.id}/${f.name}/${there}`;
-            if (!real || sample || was === undefined || there === was || there === mine || heardOf.has(heard)) return false;
+            if (!real || sample || was === undefined || there === was || there === mine || joined.has(f.name) || heardOf.has(heard)) return false;
             heardOf.add(heard);
             return true;
           });
@@ -1690,7 +1720,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         marks(io);
       }
 
-      const views = makeViews(win, local, cfg.views, () => store?.views?.() ?? null, () => store?.sharing?.()?.workspace ?? null);
+      const views = makeViews(win, local, cfg.views, () => store?.views?.() ?? null, () => store?.sharing?.()?.workspace ?? null, (table) => byName(table)?.fields ?? []);
       return {
         table: (name: unknown) => {
           const t = byName(String(name));
@@ -1848,7 +1878,8 @@ function recordSchema(t: TableSpec): Record<string, unknown> {
   const properties: Record<string, unknown> = { id: { type: "string" }, createdAt: { type: "integer" }, updatedAt: { type: "integer" } };
   for (const f of t.fields) {
     if (f.type === "file") {
-      properties[f.name] = { type: ["object", "null"], properties: { name: { type: "string" }, type: { type: "string" }, size: { type: "number", description: "bytes" } } };
+      const one = { name: { type: "string" }, type: { type: "string" }, size: { type: "number", description: "bytes" } };
+      properties[f.name] = f.many ? { type: "array", items: { type: "object", properties: one } } : { type: ["object", "null"], properties: one };
       continue;
     }
     properties[f.name] = f.type === "number" ? { type: ["number", "null"] } : f.type === "yesno" ? { type: "boolean" } : f.type === "list" ? { type: "array", items: { type: "string" } } : f.type === "link" || f.type === "date" || f.type === "datetime" ? { type: ["string", "null"] } : { type: "string" };
@@ -1860,7 +1891,7 @@ function recordSchema(t: TableSpec): Record<string, unknown> {
 
 /** The table in the words of its declaration, for an app that offers it to the person: Recipes ("When a customer is added", apps/recipes/src/made.ts).
  *  `elsewhere`: the fields that hold a record of another app. They read as its name; only the app itself can choose another. */
-const recordWords = (t: TableSpec) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type === "record" ? "text" : f.type])), ...(t.fields.some((f) => f.type === "record") ? { elsewhere: t.fields.filter((f) => f.type === "record").map((f) => f.name) } : {}), ...(t.repeats ? { repeats: t.repeats } : {}), ...earlierNames(t) });
+const recordWords = (t: TableSpec) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type === "record" ? "text" : typeWord(f)])), ...(t.fields.some((f) => f.type === "record") ? { elsewhere: t.fields.filter((f) => f.type === "record").map((f) => f.name) } : {}), ...(t.repeats ? { repeats: t.repeats } : {}), ...earlierNames(t) });
 /**
  * The names its fields had before, the last one first, for Mini's own views that read the shared records themselves
  * (ui/shell/src/state/appRecordsModel.ts). None for a field that was of another kind too: only the app can tell what it holds now.
@@ -2135,9 +2166,9 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const out: Record<string, unknown> = { id: r.id, createdAt: kept.createdAt, updatedAt: kept.updatedAt };
       for (const f of t.fields) {
         const v = r[f.name];
-        const file = f.type === "file" ? (v as { name?: unknown; type?: unknown; size?: unknown } | null) : null;
         if (f.type === "file") {
-          out[f.name] = file ? { name: file.name, type: file.type, size: file.size } : null;
+          const said = (k: { name?: unknown; type?: unknown; size?: unknown } | null) => (k ? { name: k.name, type: k.type, size: k.size } : null);
+          out[f.name] = Array.isArray(v) ? v.map(said) : said(v as Parameters<typeof said>[0]);
           continue;
         }
         if (f.type === "record") {
@@ -2201,7 +2232,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
           const { id: _id, createdAt: _added, updatedAt: _changed, ...words } = show(r, linked, true); // times are numbers: "17" would be found in every one
           for (const f of t.fields) if (f.type === "link") delete words[f.name]; // an id has any letters in it, and the name of the record stands beside it
           for (const f of t.fields) if (f.type === "record") delete words[`${f.name}Ref`];
-          const said = Object.values(words).map((v) => (Array.isArray(v) ? v.join(" ") : v && typeof v === "object" ? String((v as { name?: unknown }).name ?? "") : String(v ?? ""))).join(" ").toLowerCase();
+          const said = Object.values(words).map((v) => [v].flat().map((x) => (x && typeof x === "object" ? String((x as { name?: unknown }).name ?? "") : String(x ?? ""))).join(" ")).join(" ").toLowerCase();
           return find.every((w) => said.includes(w));
         });
       const by = typeof q.sort === "string" && (q.sort === "createdAt" || q.sort === "updatedAt" || t.fields.some((f) => f.name === q.sort)) ? q.sort : "";

@@ -28,7 +28,7 @@ async function person(net: ReturnType<typeof relay>, me: { id: string; name: str
   const room = (await collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0, notifySetConfirmation: true })) as FeedbackRoom;
   const sent: Sent[] = [], went: (ShapeId | null)[] = [], host = document.createElement("div");
   document.body.append(host);
-  const people = vi.fn(o.people ?? (async () => MEMBERS));
+  const people = vi.fn(o.people ?? (async () => MEMBERS)), request = (_method: string, path: string) => (path.startsWith("/orgs/") ? Promise.resolve({ members: [] }) : people());
   let asks: Asks | null = null, setFocus: (f: ShapeId | null) => void = () => {}, setChat: (c: Partial<CanvasChat>) => void = () => {};
   function Panel() {
     const state = useCollabRoom<Note, never>(room), [focus, putFocus] = useState<ShapeId | null>(o.focus === undefined ? FRAME : o.focus);
@@ -40,7 +40,7 @@ async function person(net: ReturnType<typeof relay>, me: { id: string; name: str
       async send(body: string, id: string) { sent.push({ body, id }); setItems((l) => [...l, { id: `m${l.length}`, conversation: "cv", seq: l.length + 1, clientId: id, body, at: Date.now(), from: `user:${me.id}` } as never]); return "confirmed"; },
       async readSendReceipt() { return undefined; }, ...over,
     } as unknown as CanvasChat;
-    asks = useAsks({ room, scope: room.scope, views, me, chat, request: people as never, bots: o.bots ?? [], frameName: () => "Pricing", go: (f) => { went.push(f); putFocus(f); }, arrival: null });
+    asks = useAsks({ room, scope: room.scope, views, me, chat, request: request as never, bots: o.bots ?? [], frameName: () => "Pricing", go: (f) => { went.push(f); putFocus(f); }, arrival: null });
     return <FeedbackPanel room={room} state={state} error={null} views={views} focus={focus} frameName={() => "Pricing"} frameExists={() => true} framesReady me={me} composeRequest={0}
       onShow={putFocus} onClose={() => {}} asks={asks} {...(o.bots ? { tagBots: { on: true, bots: o.bots, status: new Map(), mine: null, mineError: null, listMine() {}, async add() { return null; }, async remove() {} } } : {})} />;
   }

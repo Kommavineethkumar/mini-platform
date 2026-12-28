@@ -19,7 +19,7 @@ import { peopleHere } from "./peopleHere";
 import { selfWindowId } from "./runtimeBus";
 import { contexts, eventTaps, toast } from "./store";
 import { reachable } from "./teamShelf";
-import { cleanStatus, isAway, isOver, parseStatus, statusEntryId, statusSays, statusValue, whoSees, type End, type TeamStatus } from "./teamStatusLogic";
+import { cleanStatus, isAway, isOver, othersWords, parseStatus, statusEntryId, statusSays, statusValue, whoSees, type End, type TeamStatus } from "./teamStatusLogic";
 import { visibleInterval } from "./visibleInterval";
 
 const enc = encodeURIComponent;
@@ -50,6 +50,8 @@ const others = computed<CollabScope[]>(() => {
   return (org?.workspaces ?? []).filter((w) => w.id !== a?.workspace && !!w.role).map((w) => workspaceScope(w.id))
     .filter((s): s is CollabScope => !!s?.capabilities.canWrite).slice(0, PLACES_MAX - 1);
 });
+/** Where else than in the workspace in front it is told: "" for nowhere. */
+export const toldAlso = computed(() => othersWords(others.value.map((o) => o.label.workspace), statusScope.value?.label.org));
 export const toldWho = computed(() => { const s = statusScope.value; return s ? whoSees(s.label.workspace, others.value.map((o) => o.label.workspace), s.label.org) : ""; });
 
 // ---------------------------------------------------------------- the room, live

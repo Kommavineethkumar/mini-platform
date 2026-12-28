@@ -27,7 +27,7 @@ import { ProjectAccess } from "./ProjectAccess";
 import { MembershipEditor } from "./Memberships";
 import { ExportProjectDialog } from "./ProjectMove";
 import { ExternalReviews } from "./ExternalReviews";
-import { ProjectHome } from "./ProjectHome";
+import { LinkedWork, ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { SharedWith } from "./ProjectShares";
 import { useLinkOnce } from "./linkOnce";
@@ -44,6 +44,7 @@ import { SinceLooked, milestoneByMe } from "./SinceLooked";
 type Tab = "home" | "overview" | "updates" | "milestones" | "search" | "reviews" | "access";
 const TABS: readonly Tab[] = ["home", "overview", "updates", "milestones", "search", "reviews"];
 const WORKSPACE_TABS: readonly Tab[] = ["home", "overview"];
+/** Reviews from outside, and who has access, are under More: their tab is there while they are open, and a link still leads to the first. */
 /** A project, and a workspace, opens on its shared home (Prompt 21) unless a link asks for another tab it has. */
 const tabFrom = (t: string | undefined, tabs: readonly Tab[]): Tab | null => (tabs as readonly string[]).includes(t ?? "") ? t as Tab : null;
 const day = (d: string) => fmtDate(Date.parse(`${d}T00:00:00`));
@@ -89,6 +90,7 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
           ...(item && maySend(s, item) ? [{ label: "Send to a teammate…", icon: "send", onClick: () => setSending(true) }] : []),
           ...(canEditProject(row) ? [{ label: "Edit project", icon: "edit", onClick: () => setEditing(true) }, { label: "Export…", icon: "download", onClick: () => setExporting(true) }] : []),
           ...(places.length ? [{ label: "Start another like this…", icon: "copy", onClick: () => setStarting(true) }] : []),
+          ...(isProject ? [{ label: "External reviews", icon: "eye", onClick: () => setTab("reviews") }] : []),
           ...(isProject && row.manages ? [{ label: "Who has access", icon: "user", onClick: () => setTab("access") }] : []),
         ]} />
         <span style={{ flex: 1 }} />
@@ -96,7 +98,8 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
         {/* The other pages have a first press of their own: one of the two is the main one. */}
         <Button kind={visibleTab === "home" || visibleTab === "overview" ? "primary" : undefined} icon="kanban" onClick={() => openBoard(s, row)}>Open board</Button>
       </>}>
-      {(isProject || row.total > 0) && <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+      {/* A project's Home begins with how it stands. */}
+      {(isProject ? visibleTab !== "home" : row.total > 0) && <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         {/* A workspace is linked to before its board has a task, and an empty board says nothing about health. */}
         {!isClosed(row) && (tasks !== undefined || row.countsFrom === "server" || row.healthFrom !== "tasks") && <>
           <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>
@@ -106,12 +109,12 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
         {row.status && row.status !== "active" && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
       </div>}
       {isProject && <SinceLooked row={row} tasks={tasks} onTab={setTab} />}
-      {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, { value: "reviews", label: "Reviews" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
+      {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(visibleTab === "reviews" ? [{ value: "reviews" as const, label: "Reviews" }] : []), ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
       {!isProject && <Tabs<Tab> label="Workspace" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }]} />}
       <Panel shows={visibleTab}>
       {visibleTab === "overview" ? <Overview row={row} tasks={tasks} today={today} onChanged={onChanged} />
         : !isProject ? <WorkspaceHome row={row} tasks={tasks} today={today} />
-        : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} onTab={setTab} />
+        : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} ready={ready} onTab={setTab} onCheckIn={() => { setCheckIn(true); setTab("updates"); }} onRetry={() => void onChanged()} />
         : visibleTab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
         : visibleTab === "reviews" && row.projectId ? <ExternalReviews projectId={row.projectId} projectName={row.name} manages={row.manages} />
         : visibleTab === "updates" ? <CheckIns row={row} tasks={tasks} today={today} start={checkIn} ready={ready} onStarted={() => setCheckIn(false)} onChanged={onChanged} />
@@ -181,6 +184,8 @@ function Overview({ row, tasks, today, onChanged }: { row: ProjectRow; tasks: Or
         )}
         {open.length > 10 && <div class="hint">{open.length - 10} more on the board.</div>}
       </Section>
+
+      {row.kind === "project" && <LinkedWork row={row} />}
 
       <Section title="Members" sub={row.manages ? "You can change who is here." : undefined}>
         {row.kind === "project" && row.projectId

@@ -49,8 +49,26 @@ export interface TeamClash {
 const tidy = (v: RecordValue): RecordValue => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined));
 const changedIn = (from: RecordValue, to: RecordValue): string[] => [...new Set([...Object.keys(from), ...Object.keys(to)])].filter((k) => !sameData(from[k] ?? null, to[k] ?? null));
 
+/** The most files one field of a record holds (Builder, `RECORD_LIMITS.files`). */
+const FILES = 12;
+/** Several files of one field (`FileNote`, teamFiles.ts); an empty list counts where the others have some. */
+const areFiles = (v: unknown): v is { id: string }[] => Array.isArray(v) && v.every((k) => isRecord(k) && typeof k.id === "string" && typeof k.name === "string" && typeof k.size === "number");
+/** The photos each of two people put on a record are both kept, and what either took away is gone. Undefined where that has to be asked. */
+function joinFiles(before: unknown, mine: unknown, theirs: unknown): { id: string }[] | undefined {
+  const was = before ?? []; // a record from before the field was there
+  if (!areFiles(was) || !areFiles(mine) || !areFiles(theirs) || sameData(was, mine) || sameData(was, theirs)) return undefined;
+  const has = (list: { id: string }[], k: { id: string }) => list.some((o) => o.id === k.id);
+  const all = [...theirs.filter((k) => has(mine, k) || !has(was, k)), ...mine.filter((k) => !has(was, k) && !has(theirs, k))];
+  return all.length > FILES ? undefined : all;
+}
+
 /** Take apart what two people made of one record: what can be sent as it is, if anything, and the fields to ask about. */
-export function takeApart(base: RecordValue, mine: RecordValue, theirs: RecordValue): { send?: RecordValue; fields: string[] } {
+export function takeApart(from: RecordValue, made: RecordValue, theirs: RecordValue): { send?: RecordValue; fields: string[] } {
+  const base = { ...from }, mine = { ...made };
+  for (const f of Object.keys(theirs)) {
+    const all = joinFiles(from[f], made[f], theirs[f]);
+    if (all) { mine[f] = all; base[f] = theirs[f]; }
+  }
   const whole = mergeFields(base, mine, theirs);
   const fields = whole.ok ? [] : whole.fields;
   // Where they disagree the other's stays for now: everybody has seen that one.

@@ -18,6 +18,10 @@ describe("a copy of a task", () => {
     expect(copyOf(task, from)).toEqual({ title: "Send the report", column: "todo", notes: "Use the sheet\n- [ ] Numbers\n- [ ] Send", assignee: "user:ana", labels: ["Money"], milestoneId: "m1", risk: "high", fields: { size: "M" } });
     expect(copyNote(task, copyOf(task, from))).toBe("Task duplicated. Give the copy a date if it needs one.");
   });
+  it("is no request, whoever asked for the first one", () => {
+    expect(copyOf({ ...task, notes: "Where?\nOn the site\n\nAsked with the form “Design request”." }, from).notes).toBe("Where?\nOn the site");
+    expect("notes" in copyOf({ ...task, notes: "Asked with the form “Design request”." }, from)).toBe(false);
+  });
   it("keeps a date still to come and the column of open work", () => {
     const copy = copyOf({ ...task, column: "doing", due: "2026-12-24" }, from);
     expect([copy.column, copy.due]).toEqual(["doing", "2026-12-24"]);

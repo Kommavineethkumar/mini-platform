@@ -89,6 +89,7 @@ button.idisc-dec:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 /* A question: its answers one under the other, each with a quiet bar behind its words, how many picked it, and a tick on one's own. */
 .idisc-q { display: flex; flex-direction: column; gap: var(--sp-1); }
 .idisc-decs > .btn { margin-inline-start: var(--sp-4); }
+.idisc-decs > .idisc-told { margin-inline-start: var(--sp-4); padding: var(--sp-05) var(--sp-2); }
 .idisc-q > .btn { align-self: flex-start; }
 .idisc-qb { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .idisc-qb:empty { display: none; }

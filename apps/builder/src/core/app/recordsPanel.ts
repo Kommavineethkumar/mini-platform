@@ -945,11 +945,11 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       for (const t of io.tables)
         for (const f of t.fields)
           if (f.type === "file" && io.file)
-            for (const r of io.rows(t.name)) {
-              const id = (r[f.name] as { id?: string } | null)?.id;
+            for (const k of [...io.rows(t.name)].flatMap((r) => r[f.name])) {
+              const id = (k as { id?: string } | null)?.id;
               if (!id || files[id]) continue;
               // 80 MB of them is as much as one file takes well.
-              const address = size < 80_000_000 ? await io.file.url(r[f.name]).catch(() => "") : "";
+              const address = size < 80_000_000 ? await io.file.url(k).catch(() => "") : "";
               size += address.length;
               if (address) files[id] = address;
               else left++;

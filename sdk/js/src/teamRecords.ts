@@ -212,6 +212,8 @@ export interface TeamRecordsOptions {
 const KEY_RE = /^[a-z0-9]{2,16}$/;
 const TABLE_RE = /^[a-z0-9][a-z0-9_-]{0,40}$/;
 const RETRY_MS = 30_000;
+/** One answer that failed is mostly a moment's trouble, and until it is read again nobody is told of the team's records: the first looks come sooner. */
+const SOON_MS = [2_000, 5_000, 15_000];
 /** Away for longer than this, and what changed meanwhile is new. Coming back sooner is the same visit. */
 const AWAY_MS = 30 * 60_000;
 /** The records have to be on screen this long to count as seen: an agent's look at them does not. */
@@ -235,6 +237,11 @@ const BARRED = "These records are shared, but not with you.";
 /** Two people changed the same words of a record. Who was first is what the other one wants to know. */
 const FIRST = " changed this first, so your change was not saved.";
 const changedFirst = (who: string) => `${who || "Someone else"}${FIRST}`;
+/** Two people did the same thing: finished one task and made the same next one, say. Who wrote it, and when, is not what they did. */
+const alike = (mine: unknown, theirs: unknown): boolean => {
+  const said = (v: unknown) => { const { createdAt: _at, updatedAt: _on, addedBy: _by, addedById: _id, ...rest } = v as RecordValue; return rest; };
+  return isRecord(mine) && isRecord(theirs) && sameData(said(mine), said(theirs));
+};
 const OFFLINE = "You are offline. Try again when you are connected.";
 /** How long the line says that the connection is back, and what that brought. */
 const BACK_MS = 20_000;
@@ -455,11 +462,11 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
 
   // ---- what the Portal says about sharing
 
-  let retry: ReturnType<typeof setTimeout> | null = null;
+  let retry: ReturnType<typeof setTimeout> | null = null, failed = 0;
   let visible = true;
   const later = () => {
     if (retry || closed || !visible) return;
-    retry = setTimeout(() => { retry = null; void check(); }, RETRY_MS);
+    retry = setTimeout(() => { retry = null; void check(); }, offline ? SOON_MS[failed++] ?? RETRY_MS : RETRY_MS);
   };
   /** The newest read wins; an older answer that arrives late changes nothing. */
   let reads = 0;
@@ -497,7 +504,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       canManage: caps ? caps.canManage === true : role === "owner" || role === "admin",
     }));
     if (mine !== reads || team !== s) return;
-    offline = false; removed = false;
+    offline = false; removed = false; failed = 0;
     stoppedAt = known.sharing?.on === false && isRecord(entry) && typeof entry.at === "number" ? entry.at : Number.POSITIVE_INFINITY;
     narrow(s);
     // An app may offer these names, and draws by who can do what, so it draws again when they change.
@@ -624,11 +631,12 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       room.subscribe("waiting", look);
       room.subscribe("unsent", (e) => { for (const w of e.writes) { const k = `${room.name}/${w.id}/${w.at}`; if (!stoodAt.has(k)) stoodAt.set(k, room.get(w.id)?.seq ?? 0); } });
       // The change on this device was not kept: what it said is not what the record was.
-      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); if (!backing.has(k)) notice = wasFirst(there); call(stateSubs); });
+      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); if (!backing.has(k) && !alike(e.mine, (e.theirs ?? there)?.value)) notice = wasFirst(there); call(stateSubs); });
       // Changed with no connection, and not taken now: `set` settled long ago, so nobody else has the words any more.
       room.subscribe("refused", (e) => {
         for (const w of e.writes) {
           held.refused(t, w.id);
+          if (w.code === "conflict" && w.op === "set" && alike(w.value, room.get(w.id)?.value)) continue;
           if (w.code === "conflict" && (w.op === "del" ? clashed(t, w.id) : w.op === "set" && isRecord(w.value) && isRecord(w.base) && clashed(t, w.id, w.value, w.base))) { if (notice?.endsWith(FIRST)) notice = undefined; continue; }
           const why = w.code === "conflict" ? wasFirst(room.get(w.id)) : w.code === "forbidden" ? `${READ_ONLY} What you changed while offline was not saved.` : w.code === "not_yours" ? `${notYours()} What you changed while offline was not saved.` : w.code === "too_large" ? "This record is too large to share." : "What you changed while offline was not saved.";
           if (w.code !== "conflict") notice = why;

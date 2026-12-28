@@ -1,7 +1,7 @@
 // More boards (boards.ts): the kept list and the rows it makes in Mini's sidebar.
 import { describe, expect, it } from "vitest";
 import type { SidebarEntry } from "@mini/sdk";
-import { type Boards, NONE, UNDO_MS, boardChanges, boardRows, boardsKey, deleted, forgotten, lapsed, nextTitle, opened, readBoards, renamed, restored, updateBoards, withBoard } from "../src/boards";
+import { type Boards, NONE, UNDO_MS, boardChanges, boardRows, boardsKey, cameBack, deleted, forgotten, lapsed, LEFT_MS, movedAway, nextTitle, opened, readBoards, renamed, restored, updateBoards, withBoard } from "../src/boards";
 import type { BoardEntry } from "../src/place";
 
 const A = "canvas.copy.a", B = "canvas.copy.b";
@@ -34,6 +34,16 @@ describe("the kept list", () => {
     expect(lapsed(d, 100 + UNDO_MS).map((b) => b.id)).toEqual([A]);
     expect(restored(d, two.boards[0], 0)).toEqual(two);
     expect(restored(forgotten(d, [A]), two.boards[0], 0).boards).toHaveLength(1); // emptied: it does not come back as a blank
+  });
+  it("a board that went to another workspace is kept for longer, and only that move's Undo brings it back", () => {
+    const m = movedAway(two, A, "tok_1", 100);
+    expect(m.boards.map((b) => b.id)).toEqual([B]);
+    expect(readBoards(JSON.parse(JSON.stringify(m)))).toEqual(m);
+    expect(lapsed(m, 100 + UNDO_MS)).toEqual([]);
+    expect(lapsed(m, 100 + LEFT_MS).map((b) => b.id)).toEqual([A]);
+    expect(cameBack(m, A, "tok_2")).toBe(m);
+    expect(cameBack(m, A, "tok_1")).toEqual(two);
+    expect(movedAway(two, "canvas.copy.none", "tok_1", 100)).toBe(two);
   });
   it("keeps a board another pane added meanwhile", async () => {
     const store = new Map<string, unknown>([[boardsKey("w"), two]]);

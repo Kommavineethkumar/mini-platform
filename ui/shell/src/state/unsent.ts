@@ -1,10 +1,11 @@
 // Team changes that were still waiting to be sent when the last view of their app closed
 // (docs/design/collaborative-sdk-and-accessibility.md, `collab.status`). An app keeps such changes itself and sends them when it is
-// open; this only remembers how many there were, so they are not forgotten. It says so once when the view closes and once when that place's account is back online.
+// open; this only remembers how many there were, so they are not forgotten. It says so once when the view closes, once when that place's account is back online, and once when the place is taken from its person.
 // An app with an action that ends in `.waiting.send.v1` (Board) is asked to send them then, without being opened.
 //
 // On this device only (localStorage): app id, scope key, room name and a count. No words of a change, and nothing leaves the computer.
 import { effect } from "@preact/signals";
+import { collabScopeKey, type ContextsTree } from "@mini/types";
 import { api } from "../api/client";
 import { framesOf } from "../frame/bridge";
 import type { CollabStatusReport } from "./bridgeMsg";
@@ -13,7 +14,7 @@ import { openApp } from "./launcher";
 import { appById, contexts, toast } from "./store";
 
 const KEY = "mini.unsentTeamChanges.v1";
-/** Past this the app was most likely removed, or the place left: nothing more is said. */
+/** Past this the app was most likely removed: nothing more is said. */
 const KEEP_MS = 30 * 86_400_000;
 /** A view that moves to another pane or window closes and opens again within this. */
 const SETTLE_MS = 1500;
@@ -111,13 +112,41 @@ async function sendHeld(appId: string, action: string): Promise<boolean> {
   return !heldBy(appId);
 }
 
+/** The place is not this person's any more, and its app went with it, so the app cannot say what it still holds. */
+export const goneWords = (n: number, app: string, place: string): string =>
+  `${changes(n, false)} you made offline in ${app} ${n === 1 ? "was" : "were"} not sent: ${place} is no longer open to you. ${n === 1 ? "It is" : "They are"} kept on this device and ${n === 1 ? "goes" : "go"} out if you get ${place} back.`;
+
+/** The name of each team place in the tree, by scope key. */
+function placesOf(tree: ContextsTree | null | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const a of tree?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) {
+    const ids = { account: a.id, orgId: o.id, workspaceId: w.id };
+    out.set(collabScopeKey("workspace", ids), w.name);
+    for (const p of w.projects) out.set(collabScopeKey("project", { ...ids, projectId: p.id }), p.name);
+  }
+  return out;
+}
+
+/** Says once what is held for a place that just left the tree. Only an account that is online lists every place its person is in. */
+function sayGone(before: ReadonlyMap<string, string>, now: ReadonlyMap<string, string>, tree: ContextsTree | null | undefined): void {
+  const lost = [...before].filter(([key]) => !now.has(key));
+  if (!lost.length) return;
+  const held = read(), online = new Set(tree?.accounts.filter((a) => a.status === "online").map((a) => a.id));
+  for (const [key, place] of lost) for (const u of held) {
+    const app = u.scopeKey === key && online.has(/^[wj]:([^/]*)/.exec(key)?.[1] ?? "") ? enabledApp(u.appId) : undefined;
+    if (app) toast(goneWords(countOf(u), app.manifest.name, place), { icon: "cloudoff", ttl: 15_000 });
+  }
+}
+
 let stop: (() => void) | null = null;
 /** Say what still waits when the active place's account comes online (the start of Mini and a switch of place count too), once each time. */
 export function wireUnsent(): () => void {
   if (stop) return stop;
-  let was = "", timer: ReturnType<typeof setTimeout> | undefined;
+  let was = "", places = placesOf(contexts.peek()), timer: ReturnType<typeof setTimeout> | undefined;
   const end = effect(() => {
-    const tree = contexts.value, act = tree?.active;
+    const tree = contexts.value, act = tree?.active, now = placesOf(tree);
+    sayGone(places, now, tree);
+    places = now;
     const online = !!act?.account && tree?.accounts.find((a) => a.id === act.account)?.status === "online";
     const place = online ? [act.account, act.org, act.workspace, act.project].join("/") : "";
     if (place === was) return;

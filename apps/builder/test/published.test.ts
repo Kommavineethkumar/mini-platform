@@ -163,6 +163,7 @@ describe("files of records", () => {
     const [a, b, c] = [old(1), old(2), old(3)];
     const rows = [{ id: "r1", company: "Acme", photo: { id: a }, receipt: { id: b } }];
     expect(await sweep(tables({ photo: "file" }), rows, [`fl:${a}:0`, `fl:${b}:0`, `fl:${c}:0`, "tb:leads:r1"])).toEqual([`fl:${c}:0`]);
+    expect(await sweep(tables({ photo: "files" }), [{ id: "r1", photo: [{ id: a }, { id: b }] }, { id: "r2", photo: [] }], [`fl:${a}:0`, `fl:${b}:0`, `fl:${c}:0`])).toEqual([`fl:${c}:0`]);
   });
   it("stay when a new version no longer has the list they are in", async () => {
     const a = old(1);

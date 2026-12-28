@@ -62,7 +62,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
       }
       return words;
     }
-    if (Array.isArray(v)) return v.map(String).join(", ");
+    if (Array.isArray(v)) return v.map((x) => (x && typeof x === "object" ? String((x as { name?: unknown }).name ?? "") : String(x))).join(", ");
     if (typeof v === "object") return typeof (v as { name?: unknown }).name === "string" ? (v as { name: string }).name : "";
     return typeof v === "boolean" ? (v ? "Yes" : "No") : String(v);
   };

@@ -25,7 +25,7 @@ const KNOWN = {
   "island.mode": true, "island.dock": true, "island.start": true, "island.state": true, "island.act": true, "island.hold": true,
   "link.hello": true, "link.bye": true, "link.ping": true, "link.publish": true, "link.call": true, "link.result": true,
   "link.status": true, "link.data": true,
-  "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, "collab.who": true, "collab.keeps": true, announce: true, "app.error": true, unsaved: true,
+  "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, "collab.who": true, "collab.away": true, "collab.keeps": true, announce: true, "app.error": true, unsaved: true,
   "toolbar.state": true, "toolbar.omnibox": true, "toolbar.page": true, "shell.key": true, "shell.hyper": true, "shell.keys": true, "shell.runkeys": true, "shell.appkeys": true, "shell.run": true, "shell.recents": true, "shell.labkey": true, "shell.chords": true, "shell.glide": true, "shell.dismiss": true, "calls.show": true, "calls.open": true, "calls.tile": true, "shell.chrome": true, "shell.busy": true, "shell.swipes": true, "shell.swipe": true, "ink.watch": true, "ink.stroke": true, "tail.watch": true, "tail.at": true,
   "point.at": true, "point.end": true, "point.part": true, "point.list": true, "point.parts": true, "point.hold": true, "point.held": true, "point.focus": true, "point.focused": true,
   "bar.preview": true, "bar.preview.end": true, "bar.preview.shown": true, "bar.fill": true, "bar.fill.shown": true,
@@ -36,7 +36,7 @@ const KNOWN = {
   "layoutEdit.sites": true, "layoutEdit.sitesWanted": true, "layoutEdit.siteRevert": true, "layoutEdit.siteEdit": true, "layoutEdit.page": true,
   "overlay.rects": true, "overlay.live": true, "webview.bounds": true, "webview.bounds.clear": true,
   "appRecords.kinds": true, "appRecords.kinds.result": true, "appRecords.read": true, "appRecords.read.result": true, "appRecords.change": true, "appRecords.change.result": true, "appRecords.changed": true,
-  "places.count": true, "places.count.result": true, "places.read": true, "places.read.result": true, "places.look": true, "places.look.result": true, "places.take": true, "places.take.result": true,
+  "places.count": true, "places.count.result": true, "places.read": true, "places.read.result": true, "places.look": true, "places.look.result": true, "places.take": true, "places.take.result": true, "work.move": true, "work.move.result": true,
   "beside.list": true, "beside.list.result": true, "beside.note": true, "beside.item": true, "pages.into": true, "files.into": true, "files.carry": true, "files.offer": true, "files.offer.result": true, pieces: true,
 } satisfies Record<BridgeMessage["type"], true>;
 const known = (t: string) => t in KNOWN;

@@ -303,6 +303,9 @@ describe("mini.collab", () => {
     const asked = shell.fromApp.filter((m) => m.type === "collab.who");
     expect(asked[0]).not.toHaveProperty("ask");
     expect(asked[1]).toMatchObject({ mini: 1, item: "Price list", ask: true });
+    mini.collab.away?.({ from: "2026-12-28", to: "2026-12-30", words: "", cover: { id: "u_ben", name: "Ben" } });
+    await tick();
+    expect(shell.fromApp.find((m) => m.type === "collab.away")).toEqual(expect.objectContaining({ mini: 1, from: "2026-12-28", to: "2026-12-30", cover: { id: "u_ben", name: "Ben" } }));
   });
 
   it("keeps explicit team rooms separate from personal mode and closes them when the actor changes", async () => {

@@ -71,6 +71,9 @@ describe("platform.team.status", () => {
     const alone = fakePortal({ projectOnly: "u_ben" });
     await expect(set(alone, { text: "Away", until, cover: "Ben" })).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/Ben is not in this workspace/) });
     expect(alone.sent).toEqual([]);
+    const guest = fakePortal({ guest: "u_ben" });
+    await expect(set(guest, { text: "Away", until, cover: "Ben" })).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/Ben is a guest here/) });
+    expect(guest.sent).toEqual([]);
     await expect(set(p, { text: "Away", until, cover: "Nobody" })).rejects.toMatchObject({ code: "not_found" });
     expect(p.sent).toEqual([]);
   });
