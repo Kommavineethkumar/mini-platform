@@ -23,7 +23,8 @@ device.
 1. **How the app is used.** The records in the person's Mini, or what they put in while trying the app: a list long enough to need
    a search, open records past their date, a field that nobody fills in. Records are only counted. A reason may hold a count, never
    what a record says, and the ask that is sent to the AI holds neither. Examples that came with the app don't count.
-2. **What a ready-made app brings** (`core/ready`): asks written for it.
+2. **What a ready-made app brings** (`core/ready`): asks written for it. What it has gained since a copy was taken comes before everything
+   else, also without the switch, and is made without the AI (`builder-ready.md`, "Apps people already use").
 3. **What the planner left for later.** The brief has a NEXT part: up to three changes this person will miss after a week, with why.
    It is kept with the app's plan. The model that writes the app and the planner of a later change never read it, or they would
    make it (`withoutNext`).

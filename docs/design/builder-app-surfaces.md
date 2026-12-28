@@ -59,6 +59,8 @@ The app's list stays the app's: neither side rewrites `app:reminders`. A reminde
   review says "Does nothing until you turn it on in Settings, Running". The window that says it was added offers the switch
   ([builder-settle-in.md](builder-settle-in.md)). Until then reminders show only while the app
   is open, and ones that came due meanwhile show when it is next opened.
+- **Shared records with a date** are Mini's to remind of ([made-app-due-dates](made-app-due-dates.md)). A reminder of the app's own for the
+  same day that names such a record is marked as shown, so nobody hears twice.
 - Background work runs in the workspace it was turned on in, and never while Mini itself is quit.
 
 Naming `"app:reminders"` in the script derives the `notify` permission, as `mini.notify` does.
@@ -83,7 +85,7 @@ model writes nothing for it, and none of its code runs. The code is `core/app/la
 - **Adding from one line.** "Ana Ruiz, call Friday, Talking" is read as a record and offered as one row: [builder-quick-add.md](builder-quick-add.md).
 - **Shared records** on the app's own screen are read from the workspace, and from the copy on this device while the workspace cannot be asked: then the row says
   how old they are. Changes go through the `-shared` actions, which ask. The "Add" command cannot know that they are shared when the app is packaged:
-  it is refused with where to go instead.
+  Mini looks when it is pressed (`sharedToAdd`, ui/shell/src/state/appRecords.ts), says in the form who will see the record, and lets `change-shared` add it. A person who may only look is told before the form.
 
 ### Opening a record
 

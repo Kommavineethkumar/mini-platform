@@ -6,7 +6,7 @@ const stock: ReadySpec = {
   id: "stock", name: "Shop stock", icon: "shop", style: STYLES.stock,
   description: "What you have, how many are left, and what is running low.",
   tables: {
-    items: { one: "item", many: "items", title: "item", fields: { item: "text!", kind: "text", inStock: "number!", lowAt: "number", price: "number", currency: "text", orderFrom: "text", place: "text", notes: "long" } },
+    items: { one: "item", many: "items", title: "item", fields: { item: "text!", kind: "text", inStock: "number!", lowAt: "number", price: "number", currency: "text", orderFrom: "text", place: "text", notes: "long", photos: "files" } },
   },
   main: "items",
   views: {
@@ -25,7 +25,7 @@ const stock: ReadySpec = {
   },
   show: { items: { lead: js("(r) => mark(r.kind)"), sub: js("(r) => line(r.place, r.price !== null && money(r.price))"), tag: js('(r) => (r.inStock <= 0 ? "None left" : isLow(r) ? "Low" : "")'), steps: { field: "inStock", less: "One less", more: "One more" } } },
   pages: {
-    items: { sub: js("(r) => r.kind"), figures: js('(r) => [["In stock", r.inStock, r.lowAt === null ? "" : `low at ${r.lowAt}`], ...(r.price === null ? [] : [["Worth", money(worth(r)), `${money(r.price)} each`]])]'), facts: ["orderFrom", "place"], texts: ["notes"] },
+    items: { sub: js("(r) => r.kind"), figures: js('(r) => [["In stock", r.inStock, r.lowAt === null ? "" : `low at ${r.lowAt}`], ...(r.price === null ? [] : [["Worth", money(worth(r)), `${money(r.price)} each`]])]'), facts: ["orderFrom", "place"], texts: ["notes", "photos"] },
   },
   hues: { "None left": HUE.red, Low: HUE.amber, Bath: HUE.teal, Home: HUE.orange, Kitchen: HUE.green, "For the shop": HUE.grey },
   marks: { Bath: "soap", Home: "home", Kitchen: "coffee", "For the shop": "shop", Food: "food", Drinks: "glass", Clothes: "bag", Books: "book", Toys: "game", Gifts: "gift", Tools: "tools", Garden: "plant" },
@@ -204,7 +204,7 @@ const contracts: ReadySpec = {
   description: "Who you buy from, what each contract costs, and the last day to cancel it.",
   tables: {
     suppliers: { one: "supplier", many: "suppliers", title: "name", fields: { name: "text!", whatFor: "text", contact: "text", email: "email", phone: "text", notes: "long" } },
-    contracts: { one: "contract", many: "contracts", title: "contract", fields: { contract: "text!", supplier: "link!: suppliers", yearlyCost: "number", currency: "text", renewsOn: "date!", daysOfNotice: "number", plan: "choice: Not decided | Keep | Cancel", signedPaper: "file", notes: "long" } },
+    contracts: { one: "contract", many: "contracts", title: "contract", labels: { signedPaper: "Signed papers" }, fields: { contract: "text!", supplier: "link!: suppliers", yearlyCost: "number", currency: "text", renewsOn: "date!", daysOfNotice: "number", plan: "choice: Not decided | Keep | Cancel", signedPaper: "files", notes: "long" } },
   },
   main: "contracts",
   views: {
@@ -222,7 +222,7 @@ const contracts: ReadySpec = {
   pages: {
     suppliers: { sub: js("(r) => r.whatFor"), facts: ["contact", "email", "phone"], texts: ["notes"], lists: [{ table: "contracts", by: "supplier", sort: js('byDate("renewsOn")'), empty: "No contract yet." }] },
     contracts: { sub: js('(r) => nameOf("suppliers", r.supplier)'), quick: ["plan"], figures: js('(r) => [["Last day to cancel", dateWords(cancelBy(r)), daysTo(cancelBy(r)) < 0 ? "has passed" : count(daysTo(cancelBy(r)), "day left", "days left")], ["Renews", dateWords(r.renewsOn), r.daysOfNotice ? `${count(r.daysOfNotice, "day", "days")} of notice` : "no notice needed"], ...(r.yearlyCost === null ? [] : [["Costs", money(r.yearlyCost), "a year"]])]'),
-      facts: ["signedPaper"], texts: ["notes"] },
+      facts: [], texts: ["signedPaper", "notes"] },
   },
   tones: { "Date has passed": "hot" },
   hues: { "Not decided": HUE.amber, Keep: HUE.green, Cancel: HUE.red },
@@ -266,7 +266,7 @@ function cancelBy(r) {
   },
   plan: {
     who: "Someone who looks after what a small business, club or home pays for on a contract.",
-    features: ["Add, edit and remove suppliers and contracts, with Undo", "See which contracts to keep or cancel soon, with the last day to cancel", "Open a contract to decide, read its dates and keep the signed paper with it", "Open a supplier for who to call and all their contracts", "Search everything, and filter by what was decided"],
+    features: ["Add, edit and remove suppliers and contracts, with Undo", "See which contracts to keep or cancel soon, with the last day to cancel", "Open a contract to decide, read its dates and keep the signed papers with it", "Open a supplier for who to call and all their contracts", "Search everything, and filter by what was decided"],
     rules: ["The last day to cancel: the day it renews less the days of notice", "To decide: not decided, with that day within 90 days", "The cost a year leaves out what will be cancelled"],
     widget: "the last days to cancel, soonest first", doneWhen: ["A contract that renews in 40 days with 30 days of notice says 10 days left to cancel"],
   },

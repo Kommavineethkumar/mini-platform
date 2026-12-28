@@ -1,8 +1,8 @@
 // Saved data (docs/design/builder-saved-data.md): what is changed, taken back and brought in, and what is never written over. The
 // app in Mini is the real worker's actions over a pretend storage.
 import { describe, expect, it } from "vitest";
-import { rowTaker } from "../src/core/app/bring";
-import { type AppRecord, kvRecordStore, type Move, RECORD_LIMITS, recordActions, recordTools, recordWorkerConfig, tablesOf } from "../src/core/app/records";
+import { askedActions } from "./asked-actions";
+import { type AppRecord, kvRecordStore, type Move, RECORD_LIMITS, recordTools, recordWorkerConfig, tablesOf } from "../src/core/app/records";
 import { applyToKv, groupsOf, type Kv, makeRecord, type PlainValue, readRows, readValues, savedAs, undoMoves, withLeaf } from "../src/core/savedData";
 import { layOut, mapped, planImport } from "../src/core/savedImport";
 import { MiniData } from "../src/core/savedMini";
@@ -104,7 +104,7 @@ describe("data in your Mini", () => {
       if (op === "getMany") return { values: Object.fromEntries((a.keys as string[]).map((k) => [k, kv.get(k)])) };
       return {};
     } };
-    const id = "local.jobs", actions = recordActions(recordWorkerConfig(id, tables, "Jobs"), recordTools(RECORD_LIMITS), kvRecordStore, rowTaker);
+    const id = "local.jobs", actions = askedActions(recordWorkerConfig(id, tables, "Jobs"));
     const called: string[] = [];
     const call = async (action: string, input: unknown) => { called.push(action); const h = actions[action]; if (!h) throw new Error(`no ${action}`); return h(input as never, ctx as never); };
     return { data: new MiniData(call, id, tables), kv, called };

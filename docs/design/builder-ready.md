@@ -87,6 +87,7 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 | `index.ts` | What Start and the list need: names, groups, words to find them by, icons, three lines each, and three asks to go on with. `makeReady(id)` loads the rest on a press. |
 | `spec.ts` | What an app is described with: tables, views (list, board, month, summary), record pages, widget, reminders, examples, plan. |
 | `compose.ts` | `composeApp(spec)`: one page in the format a model writes (`app/format.ts`), cleaned by the same sanitiser. |
+| `since.ts` | What a ready-made app has gained since a copy was taken (below). |
 | `app.txt`, `look.txt` | The script and the styles every ready-made app shares. Parts of both between `//#name` and `//#end` go only into apps that use them. |
 | `work.ts`, `home.ts`, `people.ts`, `trade.ts`, `upkeep.ts` | The specs of the lists; `specs.ts` puts them together. |
 | `tools.ts`, `pages/`, `made.ts` | The apps that are a tool or a game (below): their entries, their pages, and what makes an app of one. |
@@ -105,8 +106,8 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
   every app needs it.
 - The files that hold the apps load only when one is used or pictured.
 - **Parts an app may use,** written once in `app.txt` and there only for the apps that name them: `steps` (a number with − and + in the list and
-  on its page), `bar` (how far something is), `every` (one button for all that are left, "All invoiced"), a `file` field shown as a photo or a
-  link, and the helpers `money` (with a currency to pick at the foot of the app; each table with amounts has a field `currency`, so everybody who shares the app reads the same one), `total`, and `day`, `clock` and `dayGroup` for a date with a time.
+  on its page), `bar` (how far something is), `every` (one button for all that are left, "All invoiced"), a `files` field for several photos or
+  papers, a `repeat` field for work that comes back (`often` in a spec's words shows how often under a title), and the helpers `money` (with a currency to pick at the foot of the app; each table with amounts has a field `currency`, so everybody who shares the app reads the same one), `total`, and `day`, `clock` and `dayGroup` for a date with a time.
   Four of them are for work that goes from one person to another: `acts` on a page (buttons for the next step of a record, as "Fixed", then
   "Sign off" or "Send back"; one can go on to the comments for the reason), `own` (fields the app fills in itself, so the form does not ask),
   `stays` on a linked list (its records stay when the page's record is removed), and `fresh`, which is told what the form was opened with.
@@ -116,6 +117,26 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 - **Site visits is the base for people who look after places.** A visit can be planned for a day to come; what is found on it is a repair
   with photos that keeps its place and its visit. A repair goes To fix → To check → Done in an app that is shared, with Send back in between,
   and straight to Done for one person. Who signed it off is written down. It is a courtesy, not a lock: whoever fixed it can sign it off too.
+
+## Apps people already use
+
+An app made from a ready-made one is a copy, so it stays as it was when a later Mini brings a better one. Reports, printing, comments and
+the like are Mini's and reach it by themselves. The rest is found by `since.ts`, and offered first among the ideas under the latest change
+("Keep photos with each request, let a request come back every day, week or month, save a list's search and filters as a view and select
+several at once"). **Make it** puts it in at once as a step of its own, with Undo and without a model:
+
+- **Fields**, in the declaration: a `files` field where a list keeps no file, a single photo that can be several, and a `repeat` field where the
+  date and the status it goes by are still there. A field that is new in a spec is offered to earlier copies with no more work.
+- **What the shared script learned**, as the lines before and after (`SCRIPT_STEPS`): views, and selecting several. They go in only when each line
+  they take the place of is there once, as Mini wrote it. Add a step when a change of `app.txt` is one that earlier copies would miss.
+
+The records are not touched: a new field is empty, one photo becomes the first of several, and a teammate who has the earlier version still
+sees that one. Only an app whose page draws its fields from its declaration is offered this (the 24 lists, since December 25), and a photo
+stays single when its script reads the field by name. Nothing is offered that was hidden, taken off or undone before, or turned down.
+
+| Keeps photos, files or papers | Can come back |
+| --- | --- |
+| Request desk, Follow-ups, Customers, Decisions, Equipment, Hiring, Content plan, Job search, Stock, Contracts, Budget, Feedback, Plants, Site visits; of the team's apps Purchases, Interviews and Support | Project tracker, Request desk, Follow-ups, Content plan, Lesson planner, Site visits |
 
 ## Tools and games
 
@@ -150,7 +171,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The lists share the 
 
 ## Made for a team
 
-Most apps can be shared; sixteen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; eighteen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -171,9 +192,15 @@ answered, and after it is signed the last day to cancel and what was promised), 
 "Suppliers and contracts" (`trade.ts`) stays for whoever only wants a list of what is paid for and when it renews.
 The thirteenth is **Front desk** (what is done every day at opening, during the day and at closing, messages with who has read them, and what was
 left out in the last seven days), for a reception, a practice, a library or volunteers who take turns.
+The fourteenth is **Campaigns** (what goes out when and where, each piece from the first draft to a yes, the pictures with who made them and until
+when they may be used, and what it brought), for a marketing team. It publishes nothing: the words are copied to where they go out.
+
+The fifteenth is **Field jobs** (who goes to which customer, who is there now, what was done with its photos, what is left for the next shift,
+and the parts from the van), for a team that works at other people's places. "I am here", "Not finished" and "Done" are entries with their time,
+so whatever is written without a connection falls into its place later, and the last thing said holds.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
-what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together
+what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once), **Daily numbers** (each branch enters its day, and everybody sees them together
 with what is still to enter) and **Branch shifts** (who works where and when, who cannot come, who can step in, and a swap of two shifts).
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
@@ -225,6 +252,11 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   at once. For somebody who is not in the team whoever looks after contracts writes the answer down, and it says so. Mini signs and sends
   nothing. The page says that everybody who can open the app reads every contract in it, and that a second copy of it, shared with fewer people, is the
   place for the others.
+- **A yes is for exactly one draft.** In Campaigns each yes keeps a short mark of the words, the picture and the files it was given to. When
+  any of them changes, also by somebody who was offline or in the same moment, the piece asks for the yes again and says why. Every draft and
+  every answer stays, and a change that was wanted is worked into the next draft, which starts from the words of the last one. A yes
+  asked for in the inbox counts the same way, for the words the draft had when it was asked. Nobody is
+  offered a yes to their own piece unless they are the one who is asked, and a yes that somebody gave elsewhere is written down in their name.
 - **What people say is a record, so two at once both count.** In Branch stock nobody writes how many there are: what came in, went out, was
   sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
   take it" are answers of their own, so somebody who may only add can say them, and whoever plans gives the shift. A swap changes both

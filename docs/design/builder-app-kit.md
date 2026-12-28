@@ -99,6 +99,13 @@ only in the style element of an app whose STYLE line says `soft`; an app from be
 apps got a look each, with coloured bands, paper backgrounds and heavy or bookish titles. That was turned down as too loud. Those apps
 carry the words `plain`, `tint`, `paper`, `band`, `crisp` or `round`, which now all read as `soft`.
 
+**What twenty different apps showed.** A set of twenty requests (`tools/builder-eval`, `--set soft`: lists, forms, boards, charts, games and
+tools) was built and looked at in light, dark and a narrow window. Rules that came from it, all in `kitLook.ts`: figures of one width only
+where numbers stand under each other, since in words they make a hyphen and a colon as wide as a figure; every select has the kit's own
+arrow (`SELECT_CSS`, also in the form blocks); a big number is small enough for an amount to stay on one line in half a page; a picker is as
+wide as what is in it; in a narrow window the title goes to a second line before a button does, except beside a field; and no table or board
+pushes the page sideways.
+
 ## The design review
 
 A new app that works is looked at once before it is handed over (`core/app/designReview.ts`). A model that takes text cannot see a picture,

@@ -4,7 +4,7 @@ import type { Level } from "./inboxAppsLogic";
 export const APP_LEVELS: readonly { id: Level; label: string; sub: string }[] = [
   { id: "mine", label: "Only what is for you", sub: "When someone names you, answers you, hands you something or needs your yes." },
   { id: "all", label: "Everything", sub: "Also what your team adds, and every comment." },
-  { id: "none", label: "Nothing", sub: "It waits under Muted at the end of your inbox, without a count." },
+  { id: "none", label: "Nothing", sub: "It waits under Muted in your inbox, without a count. Reminders come only for records you asked to be reminded of." },
 ];
 /** What a person is told once they chose. */
 export const levelLine = (name: string, level: Level): string =>

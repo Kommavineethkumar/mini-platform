@@ -37,6 +37,8 @@ export interface LaunchDeps {
   steps: (job: StepJob, show: { icon: string; labels: StepLabel[]; again: () => void }) => string | null;
   /** A screen was opened: counted on this device, as a run action is (state/usage.ts). */
   used: (appId: string, action: string) => void;
+  /** Where the records an app's "Add" command adds to are shared with the workspace (state/appRecords.ts `sharedToAdd`). */
+  shared?: (appId: string, stem: string) => Promise<{ many: string; may: boolean } | null>;
   /** What a person's own word for a row is set with (palette/ownWords.ts). */
   words: () => WordMenu;
 }
@@ -67,6 +69,17 @@ export function launcher(d: LaunchDeps) {
     const a = c.mode === "open" ? null : await host.action(appId, c.action!);
     if (!d.live()) return;
     if (c.mode !== "open" && (!a || (c.mode === "screen" && !launcherActionAllowed(host.manifest(appId), { do: "screen", title: c.title, action: a.id })))) { d.notice(`${appName} no longer offers that.`); return; }
+    // Once an app's records are shared, its "Add" is refused where it is done: the one for everyone does it, after a form that says who sees it.
+    const stem = c.mode === "run" ? /^(.+)\.add\.v1$/.exec(a!.id)?.[1] : undefined, forAll = stem && d.actions.some((x) => x.appId === appId && x.id === `${stem}.change-shared.v1`) ? `${stem}.change-shared.v1` : "";
+    const team = forAll ? await d.shared?.(appId, stem!) : null, all = team ? await host.action(appId, forAll) : null;
+    if (!d.live()) return;
+    if (team && all) {
+      if (!team.may) { d.notice(`You can look at the ${team.many} of ${appName}, not add to them.`); return; }
+      const has = schemaToFields(a!.input), fields = c.arguments?.length ? argumentFields(c.arguments, has) : has, values = formOf(fields, c.input);
+      if (rest && c.arguments?.length) values[fields[0].key] = rest;
+      push({ kind: "form", title: c.title, icon: c.icon, appId, note: `Everyone who can see the ${team.many} of ${appName} will see it.`, fields, values, submit: c.title, done: (given) => { host.close(); void host.run(all, { ...unasked(c.input, fields), ...given }, true); } });
+      return;
+    }
     const fields = argumentFields(c.arguments ?? [], a ? schemaToFields(a.input) : []);
     const go = (given: Record<string, unknown>) => {
       const input = { ...unasked(c.input, fields), ...given };
