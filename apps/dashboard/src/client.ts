@@ -165,7 +165,9 @@ export function widgetsFromApps(json: unknown): WidgetDecl[] {
     if (!isObj(a) || a.enabled === false) continue;
     const m = isObj(a.manifest) ? a.manifest : {};
     const app = { id: String(a.id ?? m.id ?? ""), name: String(a.name ?? m.name ?? a.id ?? ""), icon: typeof a.id === "string" ? `/api/v1/apps/${a.id}/icon` : undefined };
-    for (const w of Array.isArray(m.widgets) ? m.widgets : []) { const d = parseDecl(w, app); if (d) out.push(d); }
+    // As the widgets endpoint has it: a widget's action is the app's own and changes nothing.
+    const reads = Array.isArray(m.actions) ? new Set(m.actions.filter((x) => isObj(x) && x.sideEffect === "none").map((x) => x.id)) : null;
+    for (const w of Array.isArray(m.widgets) ? m.widgets : []) { const d = parseDecl(w, app); if (d && (!d.action || !reads || reads.has(d.action))) out.push(d); }
   }
   return out;
 }
@@ -176,7 +178,7 @@ export function parseActions(json: unknown): ActionDef[] {
   for (const a of list) {
     if (!isObj(a) || typeof a.id !== "string") continue;
     const se = a.sideEffect;
-    out.push({ id: a.id, appId: String(a.appId ?? ""), title: str(a.title, 200) ?? a.id, description: str(a.description, 400), input: isObj(a.input) ? (a.input as JsonSchema) : undefined, output: isObj(a.output) ? (a.output as JsonSchema) : undefined, sideEffect: se === "local" || se === "external" || se === "destructive" ? se : "none", handler: str(a.handler, 20) });
+    out.push({ id: a.id, appId: String(a.appId ?? ""), title: str(a.title, 200) ?? a.id, description: str(a.description, 400), input: isObj(a.input) ? (a.input as JsonSchema) : undefined, output: isObj(a.output) ? (a.output as JsonSchema) : undefined, /* One the host does not say is taken as the kind that is asked about. */ sideEffect: se === "none" || se === "local" || se === "destructive" ? se : "external", handler: str(a.handler, 20) });
   }
   return out;
 }
