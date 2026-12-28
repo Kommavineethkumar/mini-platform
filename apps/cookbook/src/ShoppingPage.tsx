@@ -119,7 +119,7 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
 
   const menu: MoreItem[] = [
     ...(basics ? [{ label: "Always at home", icon: "book" as const, onSelect: () => setDialog("basics") }] : []), ...(more ?? []),
-    ...(placed ? [{ label: "By where you buy it", icon: "tag" as const, check: byShop, onSelect: () => { setByShop(!byShop); void keep(BY_PLACE, byShop ? null : { on: true }, here()); } }] : []),
+    ...(placed ? [{ label: "Group by where you buy it", icon: "tag" as const, check: byShop, onSelect: () => { setByShop(!byShop); void keep(BY_PLACE, byShop ? null : { on: true }, here()); } }] : []),
     ...(desk.toNote && list.left > 0 ? [{ label: "Put the list in a note", icon: "note" as const, onSelect: () => desk.toNote?.(listNote({ groups }, desk.today), "The list is in a note now.") }] : []),
     ...(basics && desk.everyWeek ? [{ label: "Put this in a note every week…", icon: "clock" as const, onSelect: desk.everyWeek }] : []),
     ...(items.length && mayWrite ? [{ label: "Empty the list", icon: "trash" as const, danger: true, onSelect: () => clear({ everything: true }) }] : []),
@@ -184,7 +184,7 @@ function ItemDialog({ item, items, shop, desk, basics, onClose }: { item: ItemOu
   // Written in what this thing was paid in, or else in what the rest of the list is.
   const code = item.currency ?? items.find((i) => i.currency)?.currency ?? homeCurrency(), cash = cashOf(code), was = item.cost === undefined ? "" : String(item.cost);
   const [from, setFrom] = useState(item.from ?? ""), [cost, setCost] = useState(was), [wrong, setWrong] = useState("");
-  const places = [...new Set(items.flatMap((i) => (i.from ? [i.from] : [])))].filter((p) => p !== from).slice(0, PLACES_SHOWN);
+  const places = [...new Set(items.flatMap((i) => (i.from ? [i.from] : [])))].filter((p) => p !== item.from).slice(0, PLACES_SHOWN);
   async function save(): Promise<void> {
     const read = cost.trim() && cost !== was ? readMoney(cost, cash) : null;
     if (read && "help" in read) { setWrong(read.help); return; }

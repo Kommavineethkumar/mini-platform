@@ -651,7 +651,7 @@ describe("shopping", () => {
   it("says where a thing is bought and what it costs, adds that up, and reads the list by place", async () => {
     await run("cookbook.shopping.add.v1", { text: "2 onions\nmilk\nbread" });
     await open({ tab: "shopping" });
-    await press("More"); expect(has("By where you buy it")).toBe(false); await press("More");
+    await press("More"); expect(has("Group by where you buy it")).toBe(false); await press("More");
     const change = async (name: string, from: string, cost = ""): Promise<void> => { await press(`What ${name} is for, and changes`); await press("Change"); await write("Where you buy it", from); if (cost) await write("Cost ($)", cost); };
     await change("Onions", "Metro", "a lot"); expect(document.querySelector("[role=dialog]")?.textContent).toContain("For 2. It follows when the amount changes."); await press("Save");
     expect(find("Cost ($)").getAttribute("aria-invalid")).toBe("true");
@@ -659,7 +659,7 @@ describe("shopping", () => {
     expect(items()).toEqual(["Onions, 2, Metro, $1.50", "Milk", "Bread"]); expect(text()).toContain("About $1.50 for 1 of 3 things");
     await change("Bread", ""); await press("Metro"); await write("Cost ($)", "3"); await press("Save");
     await press("Onions2Metro$1.50"); expect(text()).toContain("About $4.50 for 2 of 3 things, $3 of it still to buy"); await press("Onions2Metro$1.50");
-    await press("More"); await press("By where you buy it");
+    await press("More"); await press("Group by where you buy it");
     expect([...document.querySelectorAll(".groups h2")].map((e) => e.textContent)).toEqual(["Metro", "No place yet"]); expect(document.querySelector(".group-sum")?.textContent).toBe("$4.50");
     expect(items()).toEqual(["Onions, 2, $1.50", "Bread, $3", "Milk"]);
     await press("Copy what to buy at Metro"); expect(h.copied).toBe("Metro\n- Onions, 2\n- Bread"); expect(text()).toContain("Copied 2 things.");
