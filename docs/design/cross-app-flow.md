@@ -1991,3 +1991,12 @@ Agent (`dev.mini.agent`), Canvas (`dev.mini.canvas`), Creative (`dev.mini.creati
 | **Canvas live cards & Creative Bring in** | Canvas `AppThing` (`builder.apps.list.v1`) and `SessionThing` (`creative.sessions.cards.v1`), Creative `BringIn` sources `apps` (`builder.apps.list.v1`) and `boards` (`canvas.boards.cards.v1`) | Strictly personal boards/sessions only (`shared: false` on Canvas; team workspaces hide `Boards` tab quietly via `Refused`); UI-only actions (`canvas.boards.cards.v1`, `creative.sessions.cards.v1`) refuse agents and are listed in `NOT_FOR_AGENTS` | `apps/canvas/test/studio-live-cards.test.ts`, `apps/creative/test/bring-studio.test.ts` |
 | **Builder bot pack direct import & starter ideas** | `sendBotToAgent` invokes `agent.bot.import.v1` directly from Builder Export (`Ship.tsx`); 3 app-gated starter ideas in `sdk/types/agentIdeas.ts` (`Sketch and build`) | Validates locally first; triggers marked `app:dev.mini.builder`; existing bots protected (`owner_only`); degrades cleanly to `.bot.json` download when Agent is absent | `apps/builder/test/bot-import.test.ts`, `sdk/js/test/agentIdeas.test.ts`, `apps/agent/test/studio-loose-coupling.test.ts` |
 
+## Apps made in Builder: team rules and the Agent
+
+| Way | What crosses | Where it is checked |
+|---|---|---|
+| A record of a made app starts a team rule (`ui/shell/src/state/teamRulesRecords.ts`) | the app, table, field and value the rule names; the record's title in the run everybody reads | in the Mini of whoever changed it, once for a change (`ruleruns`); not for a rule's own writes, an example or more than ten at once |
+| A rule adds a record, or sets the one it is about (`teamRulesRecordSteps.ts`) | the values the rule says, as the person whose work set it off | `addRecord` and `setRecord` in `madeRecords.ts`: the table, its fields and options, the person's role; undone only while nobody changed it |
+| The Agent looks up and changes them: `<ns>.<table>.list.v1`, `<ns>.<table>.change-shared.v1` | the workspace's records; a change goes out under the person's name | the person is asked every time; the app's page checks the values, the Portal the role. `<ns>.dates.list.v1` is not offered to it |
+
+Tests: `ui/shell/src/state/teamRulesRecords.test.ts`, `ui/shell/src/frame/Rules.ui.test.ts`, `apps/builder/test/app-records.test.ts`, `app-team.test.ts`, `apps/agent/test/not-for-agents.test.ts`.

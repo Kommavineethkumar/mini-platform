@@ -38,3 +38,13 @@ as someone else's word.
 
 `apps/builder/src/core/app/madeLinks.ts` adds two actions that only read: `<ns>.dates.list.v1` (developer/dates-items.md) when a table has
 dates, with the way to move each, and `<ns>.linked.items.v1` (developer/linked-items.md) when the records can be shared.
+
+## Team rules and the Agent
+
+- **A rule** hears of a record from the Portal's own message about the room, compares it with what the record was, and runs in the Mini of whoever
+  changed it. It adds with `addRecord` and changes with `setRecord` (`ui/shell/src/state/madeRecords.ts`), so what a table refuses from a
+  person it refuses from a rule. Its writes carry a session of their own, which is how every Mini knows not to start from them
+  ([team-rules.md](team-rules.md)).
+- **The Agent** reads what the workspace has now, for a person who uses the shared records. It changes them with `<ns>.<table>.change-shared.v1`, which the
+  app's page answers, or one Mini opens out of sight, after the person says yes. The plain add and change say so in their description, so the
+  Agent does not ask for an OK to something that will be refused. It is not offered `<ns>.dates.list.v1`: dates are for Schedule and the person.
