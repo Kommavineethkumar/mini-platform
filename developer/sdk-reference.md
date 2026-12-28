@@ -134,6 +134,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `waitMs?` | `number` | How long the host waits for a decision before answering `pending`. |
 | `context?` | `Context` | Run in another context the person has. |
 | `stain?` | `TrustStain` | The input carries text from these sites (TRUST-HOST.md Part 2): the host always asks, and offers only Allow once and Don't allow. |
+| `onlyReads?` | `boolean` | Run it only if the action changes nothing (`sideEffect: "none"`). Any other is `denied` with `detail.reason: "only_reads"`. An older host ignores this. |
 <!-- sdk:end -->
 
 <!-- sdk:begin type:InvokeOrWaitOptions -->
@@ -147,6 +148,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `waitMs?` | `number` | How long each host call waits. |
 | `context?` | `Context` | Run in another context the person has. |
 | `stain?` | `TrustStain` | The input carries text from these sites (TRUST-HOST.md Part 2): the host always asks, and offers only Allow once and Don't allow. |
+| `onlyReads?` | `boolean` | Run it only if the action changes nothing (`sideEffect: "none"`). Any other is `denied` with `detail.reason: "only_reads"`. An older host ignores this. |
 <!-- sdk:end -->
 
 ### Events: mini.on

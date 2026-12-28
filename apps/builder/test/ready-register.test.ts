@@ -109,6 +109,32 @@ describe("the class register", () => {
       expect(said.join("").split("\n").sort()).toEqual([`${other} Away`, `${n} Late`].sort());
     });
   });
+  it("shows both marks and both notes of a day that two leaders wrote with no connection, until one of them chooses", { timeout: 60_000 }, async () => {
+    await open(async (at, kept) => {
+      await own(at, "Ana\nBo");
+      const [ana] = kept.people.all(), group = ana?.group, month = day(0).slice(0, 7), n = Number(day(0).slice(8)), other = n === 1 ? 2 : 1;
+      const marks = () => kept.months.all().filter((r) => r.person === ana?.id).map((r) => r.marks);
+      kept.months.add({ person: ana?.id, month, marks: `${other} Here\n${n} Late` });
+      kept.months.add({ person: ana?.id, month, marks: `${other} Away\n${n} Away` });
+      kept.days.add({ group, day: day(0), note: "Trip to the lake" });
+      kept.days.add({ group, day: day(0), note: "Substitute" });
+      await drawn();
+      const [shown, beside] = at.text(".line [aria-pressed=true]") === "Away" ? ["Away", "Late"] : ["Late", "Away"];
+      expect(at.text("[data-two]")).toBe(`Somebody else marked ${beside}. Press the one that is right.`);
+      expect(at.one("#day-note")?.value).toBe("Trip to the lake; Substitute");
+      // The mark that shows is right: a press keeps it and does not take it away. The other day is not settled by it.
+      await at.press(`Ana: ${shown}`);
+      expect(at.text(".line [aria-pressed=true]")).toBe(shown);
+      expect(at.all("[data-two]")).toEqual([]);
+      expect(marks().join("\n").split("\n").sort()).toEqual([`${other} Away`, `${other} Here`, `${n} ${shown}`].sort());
+      await at.type("#day-note", "Trip to the lake, with a substitute");
+      expect(kept.days.all()).toMatchObject([{ note: "Trip to the lake, with a substitute" }]);
+      await at.press("Clear the day");
+      await at.press("Undo");
+      expect(at.text(".line [aria-pressed=true]")).toBe(shown);
+      expect(at.one("#day-note")?.value).toBe("Trip to the lake, with a substitute");
+    });
+  });
   it("takes a person or a group away with everything about them, and Undo brings all of it back", { timeout: 60_000 }, async () => {
     await open(async (at, kept) => {
       await own(at, "Bo\nAna");

@@ -316,3 +316,41 @@ it("a bot sent it back: the window says so, and offers the fix for that version"
   await press("Fix it in Builder");
   expect(opened).toHaveBeenCalledExactlyOnceWith(pkg.appId);
 });
+
+// An app nobody else should see (docs/design/builder-share.md): the person's own account keeps it, for the other computers they sign in on.
+const mine = (over: object = {}) => ({ id: "l_me", version: "1.0.2", status: "approved", scopeKind: "user", scopeId: "me", requestedBy: { id: "me" }, requestedAt: 1, ...over });
+
+it("puts an app on the person's own other computers, for nobody else, and only at the press there", async () => {
+  await open();
+  await press("Put it on your other computers");
+  expect(text()).toContain("Team lunch on your other computers");
+  expect(text()).toContain("Sign in to Mini there as a@x, and the Library has it at the top. Nobody else finds it.");
+  expect(publish).not.toHaveBeenCalled();
+  versions = [];
+  publish.mockImplementation(async () => { versions = [{ version: "1.0.2", listings: [mine()] }]; return { listing: { status: "approved" } }; });
+  await press("Put it there"); await says("open the Library. It is at the top.");
+  expect(publish).toHaveBeenCalledExactlyOnceWith({ base64: pkg.base64, account: "acc", scope: { kind: "user", id: "me" } });
+  expect(text()).toContain("They can get this version.");
+  await press("Take it off"); await says("no longer find it");
+  expect(changes()).toEqual([["POST", "listings/l_me/withdraw", {}]]);
+});
+
+it("says when the other computers have an earlier version, and sends this one", async () => {
+  versions = [{ version: "1.0.1", listings: [mine({ version: "1.0.1" })] }];
+  await open(); await press("Put it on your other computers");
+  expect(text()).toContain("They have an earlier version. This one is not sent yet.");
+  await press("Send this version"); await says("offered this version as an update");
+});
+
+it("someone alone in their workspace can still have it on their own computers; what is shared here is there already; signed in nowhere, it is not offered", async () => {
+  members = PEOPLE.slice(0, 1);
+  await open();
+  expect(button("Put it on your other computers")).toBeDefined();
+  act(() => render(null, root)); members = PEOPLE; versions = [{ version: "1.0.2", listings: [listing("l1", "approved")] }];
+  await open();
+  expect(text()).toContain("Shared with everyone in Sales");
+  expect(button("Put it on your other computers")).toBeUndefined();
+  act(() => render(null, root));
+  await open(alone);
+  expect(button("Put it on your other computers")).toBeUndefined();
+});

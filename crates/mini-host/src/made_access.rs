@@ -107,12 +107,12 @@ fn capital(s: &str) -> String {
 fn is_for_a_team(m: &Manifest) -> bool {
     m.declares("collab.room").is_some() || m.actions.iter().any(|a| a.id.ends_with(".change-shared.v1"))
 }
-/// For the card: where what is read may go from here.
-pub(crate) fn where_words(reader: &InstalledApp) -> String {
+/// For the card, after where it is read: where what is read may go from here.
+pub(crate) fn lists_words(reader: &InstalledApp) -> &'static str {
     if is_made(reader) && is_for_a_team(&reader.manifest) {
-        "On this computer. It has lists your team can see".into()
+        ". It has lists your team can see"
     } else {
-        "On this computer".into()
+        ""
     }
 }
 

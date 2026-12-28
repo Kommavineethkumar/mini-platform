@@ -11,6 +11,7 @@ use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::service::{audit, find_org, orgs, packages, still_as_shown, vibe};
 use crate::store::Tx;
+use crate::team_widgets;
 use mini_contract::{new_id, now_ms, MiniError, MiniResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -257,30 +258,24 @@ fn dashboard_layout(v: Value) -> MiniResult<Value> {
     if items.len() > MAX_LAYOUT_ITEMS {
         return Err(bad(format!("at most {MAX_LAYOUT_ITEMS} widgets.")));
     }
-    const CUSTOM_TEMPLATES: [&str; 8] = ["metric", "list", "chart", "table", "markdown", "progress", "timeline", "empty"];
-    let raw_customs = v.get("customs").and_then(Value::as_object);
-    let mut valid_customs = serde_json::Map::new();
-    if let Some(map) = raw_customs {
-        if map.len() > 20 {
-            return Err(bad("at most 20 custom widgets.".into()));
+    let mut valid_customs = Map::new();
+    if let Some(map) = v.get("customs").and_then(Value::as_object) {
+        if map.len() > team_widgets::MAX {
+            return Err(bad(format!("at most {} custom widgets.", team_widgets::MAX)));
         }
         for (cid, def) in map {
-            if cid.is_empty() || cid.len() > 100 || !cid.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) {
-                return Err(bad(format!("custom widget id \"{cid}\" is not valid.")));
+            if !team_widgets::valid_id(cid) {
+                return Err(bad(format!("custom widget id \"{}\" is not valid.", cid.chars().take(60).collect::<String>())));
             }
-            let Some(obj) = def.as_object() else {
-                return Err(bad(format!("custom widget \"{cid}\" must be an object.")));
-            };
-            let action = obj.get("source").and_then(|s| s.get("action")).and_then(Value::as_str).unwrap_or_default();
-            let template = obj.get("template").and_then(Value::as_str).unwrap_or_default();
-            if action.is_empty() || action.len() > 200 || action.contains(char::is_whitespace) || !CUSTOM_TEMPLATES.contains(&template) {
-                return Err(bad(format!("custom widget \"{cid}\" needs a valid source.action and template.")));
+            let def = team_widgets::clean(cid, def).ok_or_else(|| bad(format!("custom widget \"{cid}\" needs a valid source.action and template.")))?;
+            if !team_widgets::reads(team_widgets::action(&def)) {
+                return Err(bad(format!("A custom widget can use only actions that read. \"{}\" uses {}.", def["title"].as_str().unwrap_or_default(), team_widgets::action(&def))));
             }
-            valid_customs.insert(cid.clone(), def.clone());
+            valid_customs.insert(cid.clone(), def);
         }
     }
     let mut out = Vec::new();
-    let mut used_customs = serde_json::Map::new();
+    let mut used_customs = Map::new();
     for (i, it) in items.iter().enumerate() {
         // A bare string is accepted as shorthand for {widget: "..."}.
         let (widget, size) = match it {
@@ -381,7 +376,13 @@ pub fn merge(defs: &[OrgSettingDef], layers: &Layers) -> Effective {
 }
 
 pub fn load_layer(tx: &mut Tx<'_>, org_id: &str, app_id: &str, level: Level, scope_id: &str) -> MiniResult<Option<Map<String, Value>>> {
-    Ok(tx.app_config(org_id, app_id, level.as_str(), scope_id)?.map(|r| r.values))
+    let mut values = tx.app_config(org_id, app_id, level.as_str(), scope_id)?.map(|r| r.values);
+    if app_id == DASHBOARD_ID {
+        if let Some(layout) = values.as_mut().and_then(|v| v.get_mut(DASHBOARD_LAYOUT_KEY)) {
+            team_widgets::served(layout);
+        }
+    }
+    Ok(values)
 }
 
 pub fn load_layers(tx: &mut Tx<'_>, org_id: &str, app_id: &str, workspace_id: Option<&str>, project_id: Option<&str>) -> MiniResult<Layers> {

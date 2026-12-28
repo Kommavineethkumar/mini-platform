@@ -14,7 +14,7 @@ import type { CoreEntry } from "@mini/types/coreRoom";
 import { discussionTitle, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { isRecordsKey, recordKeyOf } from "@mini/types/recordLinks";
 import { appLine, upper, type MadeTable } from "@mini/sdk/madeRecords";
-import { bare, isDiscussion, itemKey, leadsTo, madeOf, waitsOnMe, type InboxItem, type InboxNote, type NoteWords } from "./inboxLogic";
+import { bare, isDiscussion, itemKey, leadsTo, madeOf, waitsOnMe, type InboxItem, type InboxNote, type MadeRow, type NoteWords } from "./inboxLogic";
 
 /** The core settings the choices are kept in, and what was read of the rows made here. */
 export const APPS_KEY = "inbox.apps";
@@ -151,18 +151,22 @@ interface Added { table: FollowedTable; id: string; by: string; who: string; at:
 
 const nameOf = (t: FollowedTable, value: Record<string, unknown>): string => t.names.map((n) => appLine(value[n], 120)).find(Boolean) || `${upper(t.one)} without a name`;
 
+/** One row made here. Two that are about the same comment have the same id, whatever they were made for. */
+export function madeRow(f: Pick<MadeFrom, "account" | "org" | "orgName" | "workspace" | "app">, id: string, by: string, at: number, body: string, made: Omit<MadeRow, "app">): InboxItem {
+  const title = made.key ? discussionTitle(f.app, made.key) : null, noteId = `made:${f.workspace}:${f.app}:${id}`;
+  const note: InboxNote = {
+    id: noteId, kind: "message", conversationId: `made:${f.workspace}:${title ?? id}`, messageId: noteId, title, sender: by, body, workspaceId: f.workspace, projectId: null,
+    createdAt: at, readAt: null, made: { app: f.app, ...made },
+  };
+  return { key: itemKey(f.account, f.org, noteId), account: f.account, org: f.org, orgName: f.orgName, note };
+}
+export const whoIs = (people: ReadonlyMap<string, string>, id: string, said: unknown): string => appLine(people.get(id), 80) || appLine(said, 80) || "A teammate";
+
 export function rowsMade(f: MadeFrom, now: number): InboxItem[] {
   const since = Math.max(f.since, now - MADE_DAYS * 86_400_000), tables = new Map(f.from.tables.map((t) => [t.table, t]));
-  const row = (id: string, by: string, at: number, body: string, made: { what: "said" | "added"; key?: string; name: string }): InboxItem => {
-    const title = made.key ? discussionTitle(f.app, made.key) : null, noteId = `made:${f.workspace}:${f.app}:${id}`;
-    const note: InboxNote = {
-      id: noteId, kind: "message", conversationId: `made:${f.workspace}:${title ?? id}`, messageId: noteId, title, sender: by, body, workspaceId: f.workspace, projectId: null,
-      createdAt: at, readAt: null, made: { app: f.app, ...made },
-    };
-    return { key: itemKey(f.account, f.org, noteId), account: f.account, org: f.org, orgName: f.orgName, note };
-  };
+  const row = (id: string, by: string, at: number, body: string, made: Omit<MadeRow, "app">): InboxItem => madeRow(f, id, by, at, body, made);
   // A name comes from who is in the workspace; what an entry says of itself is somebody's word, and is for a person who has left.
-  const who = (id: string, said: unknown): string => appLine(f.people.get(id), 80) || appLine(said, 80) || "A teammate";
+  const who = (id: string, said: unknown): string => whoIs(f.people, id, said);
   const fieldsOf = (t: string, id: string): Record<string, unknown> | null => { const v = f.records.get(t)?.find((e) => e.id === id)?.value; return isObj(v) ? v : null; };
 
   const added: Added[] = [];

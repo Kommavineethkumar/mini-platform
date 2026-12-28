@@ -26,12 +26,13 @@ export interface InboxItem {
 }
 
 /**
- * On a row made on this computer: what a teammate did in a made app, for somebody who asked for everything it has (inboxAppsLogic.ts).
+ * On a row made on this computer: what a teammate did in a made app, for somebody who asked for everything it has (inboxAppsLogic.ts) or
+ * for what is new on one record (recordFollowLogic.ts).
  * The Portal does not know the row: it is marked read here, and there is nothing to answer.
  */
 export interface MadeRow {
   app: string;
-  what: "said" | "added";
+  what: "said" | "added" | "changed" | "removed" | "back";
   /** The record, as one of the team's items. Left out for several said at once. */
   key?: string;
   /** What it is about, in words: "Acme in Leads", "12 leads in Leads". */
@@ -282,8 +283,8 @@ const ASKS: Record<Asked["asks"], string> = { review: "wants you to look at", re
 const ended = (words: string): string => (/[.!?…]$/.test(words) ? words : `${words}.`);
 /** What the Board itself says of a task that moved. */
 const isMove = (n: InboxNote): boolean => !isAppNotification(n) && !!taskIn(n) && /^(?:@\{[^{}]+\}: )?(?:Finished: moved|Moved) from /.test("body" in n ? n.body : "");
-/** What a teammate did in an app the reader wants everything of: "Ana commented on Acme in Leads". */
-const MADE: Record<MadeRow["what"], string> = { said: "commented on", added: "added" };
+/** What a teammate did in an app the reader wants everything of, or to a record they asked to hear about: "Ana commented on Acme in Leads". */
+const MADE: Record<MadeRow["what"], string> = { said: "commented on", added: "added", changed: "changed", removed: "removed", back: "put back" };
 
 /** A row for the notifications about one piece of work (`all`, newest first, at least one). */
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number, words?: NoteWords): InboxView {

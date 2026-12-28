@@ -14,6 +14,7 @@ import { draftOf } from "../src/core/blueprints";
 import { keptAfter, markedOut } from "../src/core/published";
 import { sendingOf } from "../src/core/sending";
 import type { Draft, SentTo } from "../src/core/types";
+import { unzipStored } from "../src/core/zip";
 import { App, type Host } from "../src/ui/App";
 import { forLocalInstall } from "../src/ui/PublishMenu";
 import type { SharePackage } from "../src/ui/ShareButton";
@@ -129,7 +130,7 @@ describe("a published app that is worked on", () => {
     const go = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Share");
     await act(async () => { go?.click(); });
     await until(() => shared.length === 1, "the package");
-    expect(atob(shared[0]?.base64 ?? "")).toContain("Say what a lead is worth.");
+    expect(unzipStored(Uint8Array.from(atob(shared[0]?.base64 ?? ""), (c) => c.charCodeAt(0)))["listing/listing.json"]).toContain("Say what a lead is worth.");
     // The same version goes to someone else: its words are there to be read, and the package stays the same.
     await settle(); await press("Share");
     expect(text()?.value).toBe("Say what a lead is worth.");

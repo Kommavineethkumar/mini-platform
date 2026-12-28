@@ -675,9 +675,9 @@ fn a_guest_hears_only_the_org_wide_changes_a_reload_shows_them() {
         assert!(m.get("title").is_none() && m.get("managerUserId").is_none(), "{m}");
     }
     assert_eq!(person("", &c.rahul_id)["role"], "developer", "member.role");
-    assert_eq!(person("?status=removed", &erin_id)["status"], "removed", "member.remove");
+    assert!(people("").iter().all(|m| m["userId"] != erin_id.as_str()) && people("?status=removed").is_empty(), "member.remove");
     let dave = person("", &dave_id);
-    assert_eq!((dave["status"].as_str(), dave["offboardAt"].as_i64()), (Some("offboarding"), Some(leaves_at)), "member.offboard");
+    assert_eq!((dave["status"].as_str(), &dave["offboardAt"]), (Some("offboarding"), &Value::Null), "member.offboard");
     assert_eq!(person("", &zed_id)["role"], "member", "member.auto_join");
     person("", &dave_id); // invite.accept: dave (and erin, above) are in the list
     let shares = p.ok(p.get(&format!("/orgs/{org}/partner-shares"), &c.lena));

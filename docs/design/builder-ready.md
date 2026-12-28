@@ -171,7 +171,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The lists share the 
 
 ## Made for a team
 
-Most apps can be shared; twenty-one are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; twenty-two are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -205,6 +205,10 @@ The seventeenth is **User research** (whom the team talks to and what they said,
 everybody on what to build). A vote is a record of its own, so two people who vote at once, or offline, both count; each person's first three
 for open ideas do. A decision has a reason, and once something is out it says whom to tell: the people who asked for it.
 
+The eighteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
+product team. Bugs and feedback stays the place for what is broken and who mends it, and Launch check for whether everything is ready on the day.
+User research stays the place for conversations, findings and votes.
+
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once,
 and says which lots to use first when an item has a use-by date; with one place, such as a supply cupboard, it leaves out what only compares places), **Daily numbers** (each branch enters its day, and everybody sees them together
@@ -229,6 +233,8 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   top, and one press opens the form with the name and the job. It only reads: Interviews and the Hiring tracker stay as they are.
   Event day does the same with guests (`mini.records("guest")`): how many come stands with the event that is next, how many are here on its day,
   and that number can be written down in the look back.
+  Product roadmap does the same with ideas from Bugs and feedback (`mini.records("report")`): each comes over as a request in one press, and is
+  not offered again.
 - **What is over helps the next one.** A new event in Event day starts with the plan, the list and the suppliers of the last one, each on its new
   date and to be asked again, and shows what went wrong until somebody puts it on the list or leaves it. What is due after the day stands under After.
 - **They look soft, like the icons of apps.** White cards with round corners and a gentle shadow on Mini's own page, one pale shade where the
@@ -279,6 +285,11 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   who tick the same job at once count once, and somebody who was offline adds to the day instead of replacing it. Who is at the desk is read from the
   app that plans the shifts (`mini.records("shift")`) after one question; Front desk plans none itself. A message says who has read it, and the
   page says that everybody can read all of them, so nothing about a visitor's health or papers belongs there.
+- **Who asked hears the answer.** In Product roadmap a request and an idea are two records, so ten customers who ask for the same are ten people to
+  tell. "It is out" takes what is finished and moves the rest to the next release. After that, and after a "Not now", everybody who asked stands under
+  To tell with a message to copy; the app sends nothing, and why it is not now is never in that message. What was told is kept with the answer
+  it was, so an idea that comes out after a "Not now" puts its customers back there. An idea can be removed; what the customers said is
+  then to sort again.
 - **What is read is each person's own line.** In Notices a person has one record with a line for each notice: its round and what they answered. So
   people who may only add can say it, nobody writes over anybody else, and a notice that is sent round again gets a new round instead of a
   time, since the clocks of two computers differ. Who has not read it is worked out from `mini.people()`, and whoever may only look puts a
