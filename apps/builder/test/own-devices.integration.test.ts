@@ -57,12 +57,14 @@ async function open(p: Person) {
   };
 }
 
+const dealsApp = () => installPackage({ ...withApp(draftOf("focus"), { html: HTML, header: { name: "Deals", description: "Deals.", icon: "grid", permissions: [] } } as never), id: APP, name: "Deals", version: "1.0.0", teamKey: "k3y9" });
+
 it.skipIf(!process.env.MINI_E2E_BINARY)("Kim finds the records, views and layout of a made app on the other computer; both change something and nothing is lost; Lee sees none of it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mini-own-devices-")), pages: { close(): Promise<void> }[] = [];
   const t = await team({ people: ["Kim", "Lee"], apps: [] });
   try {
     const file = join(dir, `${APP}.minipkg`);
-    writeFileSync(file, installPackage({ ...withApp(draftOf("focus"), { html: HTML, header: { name: "Deals", description: "Deals.", icon: "grid", permissions: [] } } as never), id: APP, name: "Deals", version: "1.0.0", teamKey: "k3y9" }));
+    writeFileSync(file, dealsApp());
     const at = async (p: Person) => { const o = await open(p); pages.push(o); return o; };
     const desk = t.of("Kim"), lee = t.of("Lee"), laptop = await t.join({ name: "Laptop", sameAs: "Kim" });
     expect(laptop.id).toBe(desk.id);
@@ -132,5 +134,29 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Kim finds the records, views and layout
     await a.press("Stop everywhere and delete the copy");
     await until("that it is off on the laptop", () => b.bar().includes("What is here stays here."), 30_000);
     expect([a.list(), b.list()]).toEqual(["Acme Paid From the train|Cedar Lost -", "Acme Paid From the train|Cedar Lost -"]);
+  } finally { await Promise.all(pages.map((p) => p.close().catch(() => {}))); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+}, 300_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("records Kim shares with the workspace open on the other computer without being asked again; Lee is asked", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mini-own-devices-")), pages: { close(): Promise<void> }[] = [];
+  const t = await team({ people: ["Kim", "Lee"], apps: [] });
+  try {
+    const file = join(dir, `${APP}.minipkg`);
+    writeFileSync(file, dealsApp());
+    const at = async (p: Person) => { const o = await open(p); pages.push(o); return o; };
+    const desk = t.of("Kim"), lee = t.of("Lee"), laptop = await t.join({ name: "Laptop", sameAs: "Kim" });
+    for (const p of [desk, laptop, lee]) await p.install(file);
+    const a = await at(desk);
+    a.deals.add({ name: "Acme", stage: "New" });
+    await a.press("Share");
+    await a.press("Share with my 1 record");
+    await until("that they are shared", () => a.bar().includes("Shared with Studio"));
+
+    const b = await at(laptop);
+    await until("the shared record on the laptop", () => b.list() === "Acme New -");
+    expect(b.bar()).toContain("Shared with Studio");
+    const l = await at(lee);
+    await until("the question for Lee", () => l.bar().includes("Open the shared records"));
+    expect(l.list()).toBe("");
   } finally { await Promise.all(pages.map((p) => p.close().catch(() => {}))); await t.end(); rmSync(dir, { recursive: true, force: true }); }
 }, 300_000);
