@@ -4,6 +4,7 @@
 import type { CollabScope } from "@mini/types";
 import type { CoreAnswer } from "@mini/types/coreRoom";
 import { recordKeyOf, recordsRoom } from "@mini/types/recordLinks";
+import { recordTimes } from "@mini/types/recordTimes";
 import { besideList, madeTables, recordName, type MadeAction, type MadeTable } from "@mini/sdk/madeRecords";
 import type { Answers } from "@mini/types/requestForm";
 import { HostError, api, explain } from "../api/client";
@@ -96,7 +97,7 @@ async function addShared(scope: CollabScope | null, form: MadeForm, answers: Ans
     const now = await sharingFor(scope, into.appId, into.team);
     if (!now) return { ok: false, why: look };
     if (!now.on) return { ok: false, why: `${into.app} does not share its ${into.many} any more. Close this and start again, to add it to your own.` };
-    const value = freshRecord(into, answerFields(form, answers, me.name), me, Date.now()), name = recordName(into, value);
+    const value = recordTimes().sent(id, freshRecord(into, answerFields(form, answers, me.name), me, Date.now())), name = recordName(into, value);
     const r = await writeTeamRoom(scope, into.appId, room, session, [{ op: "set", id, value, ifSeq: 0 }]), seq = r?.applied[0]?.seq;
     if (seq !== undefined) return done(name, seq);
     if (barred(r)) return { ok: false, why: `In ${into.app}, you can't add ${into.many}. Whoever manages the app says who can.` };

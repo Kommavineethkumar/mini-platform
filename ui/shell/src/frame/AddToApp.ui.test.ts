@@ -182,6 +182,12 @@ describe("adding to a list the workspace keeps", () => {
     await press(true); await flush(); expect(loans()).toEqual([]);
     await press(false); await flush(); expect(loans()).toHaveLength(1);
   });
+  it("says which moment a time in it is, for a teammate whose clock is elsewhere", async () => {
+    portal.tables = [{ ...LOANS, fields: LOANS.fields.map((x) => (x.name === "back" ? { ...x, type: "datetime" } : x)) }];
+    await fill(); await type("Borrower", "Sam"); if (button("More to fill in")) await click(button("More to fill in"));
+    await type("Back", "2026-03-31T10:00"); await click(button("Add to Equipment"));
+    expect(loans()[0]).toMatchObject({ back: "2026-03-31T10:00", "~at:back": expect.stringMatching(/^2026-03-31T10:00[+-]\d\d:\d\d$/) });
+  });
   it("asks for what every record needs, and for the rest only when it is wanted", async () => {
     await at("u_priya"); await open({ app: APP, table: "loans" });
     expect(words()).not.toContain("Status"); await click(button("Add to Equipment"));
