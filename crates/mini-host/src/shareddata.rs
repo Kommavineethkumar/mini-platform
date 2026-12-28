@@ -4,7 +4,9 @@
 //!
 //! * **Nothing is shared until the person says so**, once for each reading app and set, by name (`net_ask::SHARED`). A set that has a
 //!   field more one day is asked about again. An agent acting through an app gets what the app was allowed and never raises the question.
-//! * **A reader gets the declared fields and nothing else.** Each value is held against its kind here, whatever the worker answered.
+//! * **A reader gets the declared fields and nothing else.** Each value is held against its kind here, whatever the worker answered. The rows
+//!   of a set that says what kind of record they are also carry the record's id ([`ROW_ID`]), so that two apps can mean the same one.
+//! * **An app finds others by the kind of record it named when it was installed** (`kinds`), and hears of no other set it may not read.
 //! * **Changes without polling.** A write to the offering app's storage makes the host read what is watched again, once for everybody,
 //!   and tell the readers when the rows are different (`app.event`, name [`EVENT`]). The event has no rows in it.
 //! * **Stopping works at once**: every read asks the grant again, and [`taken`] ends the watches when a grant goes.
@@ -20,7 +22,7 @@ use crate::{apps, dispatch};
 use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use mini_contract::shared_data::{FieldKind, SharedSet};
+use mini_contract::shared_data::{FieldKind, SharedSet, KINDS, ROW_ID};
 use mini_contract::{now_ms, ActionDef, Actor, CapCall, CapOutput, Context, ErrorCode, Event, Grant, Handler, InstalledApp, MiniError, MiniResult, RequestKind, RuleDecision, SideEffect};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -45,6 +47,7 @@ const WATCHES_PER_APP: usize = 32;
 const WATCHES: usize = 256;
 pub const MAX_ROWS: usize = 500;
 const MAX_TEXT: usize = 2_000;
+const MAX_ID: usize = 200;
 const MAX_BYTES: usize = 512 * 1024;
 /// After a no or a stop, the same question is not put again for this long.
 const NO_MS: i64 = 10 * 60_000;
@@ -209,6 +212,11 @@ fn checked(set: &SharedSet, said: &Value) -> MiniResult<Value> {
             };
             clean.insert(f.id.clone(), v);
         }
+        if set.record.is_some() {
+            // Whole or not at all: a cut id would be another record's.
+            let id = row.get(ROW_ID).and_then(Value::as_str).filter(|s| !s.is_empty() && s.len() <= MAX_ID && !s.chars().any(char::is_control));
+            clean.insert(ROW_ID.into(), id.map_or(Value::Null, |s| json!(s)));
+        }
         out.push(Value::Object(clean));
     }
     let out = Value::Array(out);
@@ -278,7 +286,7 @@ async fn read(state: &S, ctx: &Context, o: &Offered) -> MiniResult<(Arc<Value>, 
 }
 
 fn answer(o: &Offered, rows: &Value, changed_at: i64) -> Value {
-    json!({ "app": o.app.id, "appName": o.app.manifest.name, "set": o.set.id, "title": o.set.title, "fields": o.set.fields, "rows": rows, "at": now_ms(), "changedAt": changed_at })
+    json!({ "app": o.app.id, "appName": o.app.manifest.name, "set": o.set.id, "title": o.set.title, "fields": o.set.fields, "record": o.set.record, "rows": rows, "at": now_ms(), "changedAt": changed_at })
 }
 
 fn tell(state: &HostState, reader: &str, data: Value) {
@@ -301,23 +309,37 @@ fn yeses(state: &HostState) -> MiniResult<Vec<Grant>> {
     Ok(state.store.grant_list(None)?.into_iter().filter(|g| g.capability == SHARED && g.decision == RuleDecision::Allow && g.granted_by == dispatch::GRANTED_BY_REQUEST && live(g)).collect())
 }
 
+/// Every set another app here offers that `reader` may read, or `all` of them, with whether it may.
+fn sets_for(state: &S, reader: &InstalledApp, call: &CapCall, all: bool) -> MiniResult<Vec<(SharedSet, Value)>> {
+    let mut sets = Vec::new();
+    for app in apps::visible_apps(state, &call.context)?.into_iter().filter(|a| a.enabled && a.id != reader.id && !a.manifest.shared_data.is_empty()) {
+        let app = Arc::new(app);
+        for set in &app.manifest.shared_data {
+            let o = Offered { app: app.clone(), set: set.clone() };
+            let yes = yes_of(state, reader, &o)?.is_some();
+            if yes || all {
+                let line = json!({ "app": app.id, "appName": app.manifest.name, "set": set.id, "title": set.title, "description": set.description, "fields": set.fields, "record": set.record, "allowed": yes });
+                sets.push((o.set, line));
+            }
+        }
+    }
+    Ok(sets)
+}
+
 pub(crate) async fn call(state: &S, reader: &InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
     let out = match call.op.as_str() {
         // What this app may read. Mini's own apps also hear what there is to ask for, when a person uses them.
         "list" => {
             let all = apps::is_first_party(reader) && !call.actor.is_agentic();
-            let mut sets = Vec::new();
-            for app in apps::visible_apps(state, &call.context)?.into_iter().filter(|a| a.enabled && a.id != reader.id && !a.manifest.shared_data.is_empty()) {
-                let app = Arc::new(app);
-                for set in &app.manifest.shared_data {
-                    let o = Offered { app: app.clone(), set: set.clone() };
-                    let yes = yes_of(state, reader, &o)?.is_some();
-                    if yes || all {
-                        sets.push(json!({ "app": app.id, "appName": app.manifest.name, "set": set.id, "title": set.title, "description": set.description, "fields": set.fields, "allowed": yes }));
-                    }
-                }
-            }
-            json!({ "sets": sets })
+            json!({ "sets": sets_for(state, reader, &call, all)?.into_iter().map(|(_, line)| line).collect::<Vec<_>>() })
+        }
+        // The same, and every app that keeps records of the kinds this app was allowed to look for: the person, not an agent, can then be asked.
+        "find" => {
+            let limits = dispatch::grant_constraints(state, reader, CAPABILITY)?;
+            let kinds: Vec<&str> = limits[KINDS].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            let of_kind = |set: &SharedSet| set.record.as_ref().is_some_and(|r| kinds.contains(&r.kind.as_str()));
+            let sets = sets_for(state, reader, &call, !call.actor.is_agentic())?;
+            json!({ "sets": sets.into_iter().filter(|(set, _)| of_kind(set)).map(|(_, line)| line).collect::<Vec<_>>() })
         }
         "read" => {
             let o = may(state, reader, &call).await?;
@@ -604,7 +626,7 @@ fn overview(state: &S) -> MiniResult<Value> {
                 readers.push(json!({ "app": g.app_id, "name": n, "since": g.created_at, "lastReadAt": last,
                     "live": watched.iter().any(|w| w.0 == g.app_id && w.1 == app.id && w.2 == set.id) }));
             }
-            sets.push(json!({ "app": app.id, "appName": app.manifest.name, "set": set.id, "title": set.title, "description": set.description, "fields": set.fields, "readers": readers }));
+            sets.push(json!({ "app": app.id, "appName": app.manifest.name, "set": set.id, "title": set.title, "description": set.description, "fields": set.fields, "record": set.record, "readers": readers }));
         }
     }
     Ok(json!({ "sets": sets }))
@@ -652,6 +674,15 @@ mod tests {
         assert_eq!(rows, json!([{ "name": "a", "day": "2026-12-31", "n": 1.5, "at": 5, "on": true }, { "name": null, "day": null, "n": null, "at": null, "on": null }]));
         assert!(checked(&set, &json!({})).is_err());
         assert_eq!(checked(&set, &json!({ "rows": vec![json!({}); MAX_ROWS + 5] })).unwrap().as_array().unwrap().len(), MAX_ROWS);
+    }
+
+    #[test]
+    fn a_row_carries_its_records_id_only_when_the_set_says_what_it_is() {
+        let of = |record: Value| -> SharedSet { serde_json::from_value(json!({ "id": "s", "title": "S", "description": "d", "fields": [{ "id": "name", "name": "Name", "kind": "text" }], "record": record })).unwrap() };
+        let said = json!({ "rows": [{ "_id": "r1", "name": "a" }, { "_id": "x".repeat(MAX_ID + 1), "name": "b" }, { "name": "c" }] });
+        assert_eq!(checked(&of(Value::Null), &said).unwrap()[0], json!({ "name": "a" }));
+        let rows = checked(&of(json!({ "kind": "thing", "one": "thing", "name": "name" })), &said).unwrap();
+        assert_eq!(rows, json!([{ "_id": "r1", "name": "a" }, { "_id": null, "name": "b" }, { "_id": null, "name": "c" }]));
     }
 
     #[test]

@@ -267,6 +267,10 @@ builder-sources.api.e2e.mjs
 # shows a new note by itself and opens the right note, task, event and file, in 8 checks, about 20 seconds, no browser. Needs packed
 # Builder, Notes, Board, Schedule and Files.
 builder-shows-apps.api.e2e.mjs
+# Added 2026-12-28 with made apps that find each other's records (docs/design/made-app-records.md): two apps from Builder's own modules on
+# the real host, one keeps clients and the other looks for customers: found, asked once, read, opened again, and said when the first is
+# removed. 5 of 5 checks, three runs in a row. Needs node_modules, and no browser. About 5 seconds.
+made-app-records.api.e2e.mjs
 # Added 2026-12-24 with time for a shape on the board (Labs `labsBoardTime`, docs/design/cross-app-flow.md): Canvas and Schedule side by
 # side on the real host, each in a page of its own, then a project in a real Portal with Board's tasks. 13 of 13 checks, seven times in a
 # row against a debug binary. About 45 seconds. Needs packed apps (`pnpm build`).

@@ -37,6 +37,7 @@ import { SHOW_USE } from "./shows";
 import { WATCH_USE } from "./watch";
 import { pagelessSites } from "./siteCalls";
 import { pagelessWeb, WEB_USE } from "./webData";
+import { recordsNotes, usesRecords } from "./sharedRecords";
 import { sharedDataManifest, sharedDataNotes, sharedDataWorkerSource, usesSharedDataRead } from "./sharedData";
 import {
   kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
@@ -103,6 +104,8 @@ export interface AppSurfaces {
   sharedOffer?: true;
   /** The app reads live data shared by other Mini apps with `mini.shared` (`sharedData.ts`). Absent when it does not. */
   sharedRead?: true;
+  /** The app uses records of a kind that other apps keep, with `mini.records` (`sharedRecords.ts`). Absent when it does not. */
+  recordsRead?: true;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
@@ -155,6 +158,7 @@ export function surfacesOf(html: string): AppSurfaces {
     ...(WEB_USE.test(script) ? { web: true as const } : {}),
     ...(offersShared ? { sharedOffer: true as const } : {}),
     ...(readsShared ? { sharedRead: true as const } : {}),
+    ...(usesRecords(html) ? { recordsRead: true as const } : {}),
   };
 }
 
@@ -606,7 +610,7 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   out.push(...recordNotes(uses.tables ?? []), ...launcherNote(uses.tables ?? []));
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
   if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn them on: Mini offers it right after the app is added.");
-  out.push(...toolNotes(app.html), ...agentSetupNote(app.html), ...sharedDataNotes(uses.tables ?? [], app.html));
+  out.push(...toolNotes(app.html), ...agentSetupNote(app.html), ...sharedDataNotes(uses.tables ?? [], app.html), ...recordsNotes(app.html));
   if (uses.links) out.push("It can open websites in your browser when you press a link.");
   if (uses.sends) out.push("It can hand a task, a note or an event to another app. Mini asks you each time.");
   if (uses.shows) out.push("It can open a note, a task, an event or a file in its own app when you press it.");
