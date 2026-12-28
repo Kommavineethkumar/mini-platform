@@ -301,7 +301,7 @@ describe("the ready-made apps for a team", () => {
       await by.press("New draft");
       expect((by.win.document.querySelector("#editor [name=words]") as unknown as HTMLTextAreaElement).value).toBe("Soup is back.");
       await by.fill({ words: "Pumpkin soup is back." });
-      expect(by.text("#before")).toMatch(/Draft 1: First draft.*Ana Costa<\/strong> wants a change.*Say which soup/);
+      expect(by.text("#before")).toMatch(/Draft 1: First draft.*Ana Costa wants a change: Say which soup/);
       for (const who of ["Ana", "Lena Moss"]) { await by.press("It can go out"); await by.fill({ "say-who": who }); }
       expect(by.text("#one-stage")).toBe("Ready to go out \u00b7 Draft 2");
       // Another word in it, and the yes is asked for again.
