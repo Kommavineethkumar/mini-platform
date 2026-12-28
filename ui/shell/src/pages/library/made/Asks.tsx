@@ -13,7 +13,7 @@ export function Asks({ app, scope }: PartProps) {
   useEffect(() => {
     let up = true;
     setUse(null);
-    if (counts) void readUse(scope.account, app.id).then((u) => { if (up) setUse(u); }, () => { /* the page is as good without it */ });
+    if (counts && scope.account) void readUse(scope.account, app.id).then((u) => { if (up) setUse(u); }, () => { /* the page is as good without it */ });
     return () => { up = false; };
   }, [app.id, scope.account, counts]);
   if (!asks) return null;

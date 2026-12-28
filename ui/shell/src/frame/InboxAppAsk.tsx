@@ -4,7 +4,6 @@ import { useEffect, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { lastSaid, mayAskAccess } from "../state/accessAsked";
 import { appAskedAbout, openAppAsks } from "../state/appAsksOpen";
-import { inboxOpen } from "../state/inbox";
 import type { InboxItem } from "../state/inboxLogic";
 import { appById } from "../state/store";
 
