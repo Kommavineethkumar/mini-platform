@@ -44,6 +44,7 @@
 .when.bad { color: var(--danger); font-weight: 600; }
 .group h2 { padding: 14px 0 2px; font-size: 13px; }
 .group:first-child h2 { padding-top: 0; }
+.hired { display: grid; gap: 4px; background: var(--accent-soft); }
 .days { min-width: 104px; color: var(--muted); font-size: 13px; }
 @media (max-width: 480px) { .step .ends { flex-basis: 100%; justify-content: flex-start; padding-inline-start: 30px; } }
 </style>
@@ -60,6 +61,7 @@
   </nav>
 
   <section class="view" data-tab="people">
+    <div class="panel hired" id="hired" hidden></div>
     <div class="panel empty" id="none" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M19 8v6M22 11h-6"></path><circle cx="9" cy="7" r="4"></circle></svg>
       <h2>Nobody is arriving yet</h2><p>Add who is starting and their first day. The usual steps come with their dates.</p><button class="button primary" type="button" id="first" data-mini-needs="add starters">Add somebody</button>
@@ -185,6 +187,26 @@ function asText(s) {
     ...PHASES.flatMap(([name], i) => { const mine = stepsOf(s).filter((x) => phaseOf(between(s.start, x.due)) === i); return mine.length ? ["", name, ...mine.map((x) => `- ${x.done ? "Done: " : ""}${line(x.step, doer(x, s), dateWords(x.due))}`)] : []; })].filter((x, i) => x || i > 2).join("\n");
 }
 
+// ---- Hired in another app ----
+/** The candidates of an app that keeps them, such as Interviews. Whoever is hired there and is not here yet is one press away. */
+const candidates = mini.records("candidate");
+let hired = [], from = "";
+candidates.watch((all, info) => {
+  hired = info.sample ? [] : all.filter((x) => Object.values(x.values).includes("Hired"));
+  from = ["choose", "asks"].includes(info.state) ? [...new Set(info.sources.map((x) => x.appName))].join(" or ") : "";
+  drawHired();
+});
+function drawHired() {
+  const here = rows("starters").filter((s) => !s.demo).map((s) => s.name.trim().toLowerCase()), out = load("out", []);
+  const all = may("add", "starters") ? hired.filter((x) => !out.includes(x.ref) && !here.includes(x.name.toLowerCase())) : [];
+  const leave = (ref, words, name) => named(button(words, "quiet", () => { save("out", [...out, ref]); drawHired(); }, `out ${ref}`), name);
+  const row = (title, sub, ...ends) => make("div", "item", make("div", "grow", make("strong", "", title), make("p", "sub", sub)), ...ends);
+  $("hired").replaceChildren(...(from && may("add", "starters") && !out.includes("apps")
+    ? [row(`Do you hire with ${from}?`, "Whoever is hired there can then start here with one press.", button("Look there", "", () => candidates.choose(), "look"), leave("apps", "No, thanks", "No, thanks"))]
+    : all.map((x) => row(`${x.name} is hired`, line(x.values.job, x.appName), button("Plan their first weeks", "primary", () => newStarter({ name: x.name, role: x.values.job || "" }), `plan ${x.ref}`), leave(x.ref, "Leave out", `Leave out ${x.name}`)))));
+  $("hired").hidden = !$("hired").firstChild;
+}
+
 // ---- To do ----
 const GROUPS = [["Late", (n) => n < 0], ["Today", (n) => n === 0], ["Next 7 days", (n) => n > 0 && n <= 7], ["Later", (n) => n > 7]];
 function drawTodo() {
@@ -213,10 +235,10 @@ function keepUsual(was) { if (was.some((x) => x.demo)) for (const x of was) TABL
 // ---- Adding and changing ----
 /** The day a usual step is due. One whose day is over before somebody comes is for today, and not late from the start. */
 const dueOf = (s, days) => { const due = addDays(s.start, days); return due < today() && s.start > today() ? today() : due; };
-function newStarter() {
+function newStarter(given) {
   const usual = rows("usual").sort(inDaysOrder);
   edit("starters", {
-    given: { start: inDays(7) }, title: "Somebody new", why: usual.length ? `Comes with ${count(usual.length, "usual step")}, each with its date.` : "",
+    given: { start: inDays(7), ...given }, title: "Somebody new", why: usual.length ? `Comes with ${count(usual.length, "usual step")}, each with its date.` : "",
     then: (s) => {
       keepUsual(usual);
       for (const x of usual) TABLES.steps.add({ starter: s.id, step: x.step, by: x.by, who: x.who, due: dueOf(s, x.days) });
@@ -237,8 +259,7 @@ function openRecord(table, r) {
   openStarter(table === "steps" ? r.starter : r.id);
 }
 $("back").addEventListener("click", () => { delete $("panes").dataset.view; document.querySelector(`[data-key="open ${current().id}"]`)?.focus(); });
-$("new").addEventListener("click", newStarter);
-$("first").addEventListener("click", newStarter);
+for (const id of ["new", "first"]) $(id).addEventListener("click", () => newStarter());
 $("add-usual").addEventListener("click", () => { const was = rows("usual").sort(inDaysOrder); edit("usual", { given: { days: 0 }, then: () => keepUsual(was) }); });
 
 const soon = (own) => own("steps").filter((x) => !x.done && daysTo(x.due) <= 7).map((x) => [x, TABLES.starters.get(x.starter)]).filter(([, s]) => s).sort((a, b) => a[0].due.localeCompare(b[0].due));
@@ -250,7 +271,7 @@ const widget = (own) => {
 };
 /** At nine on the day a step of one's own is due, and of one nobody has. */
 const reminders = (own) => own("steps").filter((x) => !x.done).map((x) => [x, TABLES.starters.get(x.starter)]).filter(([x, s]) => s && (!doer(x, s) || isMe(doer(x, s)))).map(([x, s]) => ({ at: +new Date(`${x.due}T09:00`), text: `${x.step} (${s.name})` }));
-function draw() { drawPeople(); drawTodo(); drawUsual(); }
+function draw() { drawPeople(); drawHired(); drawTodo(); drawUsual(); }
 
 // ---- Examples ----
 // They show until the person adds somebody. The usual list is kept then, as it is on the screen.

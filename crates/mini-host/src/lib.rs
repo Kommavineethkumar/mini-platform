@@ -62,6 +62,7 @@ pub mod links; // `mini://` links clicked outside Mini, held for the shell
 pub mod listing;
 pub mod logfile;
 mod logs_api;
+mod made_access; // what one app made in Builder may read or change in another
 pub mod mcp_client;
 mod mcp_oauth;
 mod mcp_setup;
@@ -450,6 +451,7 @@ impl HostBuilder {
             webdata: Default::default(),
             access: Default::default(),
             shareddata: Default::default(),
+            made_refused: Default::default(),
             collab_subs: Default::default(),
             task_owners: Mutex::new(Default::default()),
             guest_sessions: Mutex::new(Default::default()),
@@ -685,6 +687,7 @@ impl Host {
             .merge(bgwork::router(state.clone()))
             .merge(usage::router(state.clone()))
             .merge(shareddata::router(state.clone()))
+            .merge(made_access::router(state.clone()))
             .merge(relay::router(state.clone()))
             .merge(channels::router(state.clone()))
             .merge(remote::router(state.clone()))

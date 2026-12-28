@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Plan first in the chat: the plan behind one quiet control, and the one question Builder may ask before it makes an app.
+// Plan first in the chat: the plan behind one quiet control, and the one or two questions Builder may ask before it makes an app.
 import type { ModelChunk } from "@mini/sdk";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -133,23 +133,23 @@ describe("Plan first in the chat", () => {
     // The third is the one retry without thinking after a reply that held no plan.
     const { model, seen } = fakeModel([`@@ASK ${QUESTION}`, `@@ASK ${QUESTION}`, `@@ASK ${QUESTION}`]);
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model }) }), root); });
-    await type("Describe your app", "A tally counter", "Make it");
+    await type("Describe your app", "An inventory", "Make it");
     await until(() => (log()?.textContent ?? "").includes(QUESTION), "the question");
 
     expect(seen.builds).toHaveLength(0);
-    expect(log()?.textContent).toContain("A tally counter");
+    expect(log()?.textContent).toContain("An inventory");
     expect(seen.plans[0]).not.toContain("may not ask");
 
     await type("Your answer", "Just me", "Send");
     await until(() => srcdoc().includes("<h1>Tally</h1>"), "the app in the preview");
     expect(seen.plans).toHaveLength(3);
     expect(seen.plans[2]).toBe(seen.plans[1]);
-    expect(seen.plans[1]).toContain("A tally counter\nJust me");
+    expect(seen.plans[1]).toContain("An inventory\nJust me");
     expect(seen.plans[1]).toContain(`You asked the person: "${QUESTION}"`);
     expect(seen.plans[1]).toContain("You may not ask another question");
     // The build gets the person's words and the default page structure, and no plan.
     expect(seen.builds).toHaveLength(1);
-    expect(seen.builds[0].startsWith("A tally counter\nJust me\n\nPAGE")).toBe(true);
+    expect(seen.builds[0].startsWith("An inventory\nJust me\n\nPAGE")).toBe(true);
     expect(seen.builds[0]).not.toContain("BUILD BRIEF");
     expect(seen.builds[0]).not.toContain("APP:");
     expect(log()?.textContent).not.toContain(QUESTION);
@@ -159,11 +159,64 @@ describe("Plan first in the chat", () => {
   it("Choose for me builds from the first ask and forbids a question", async () => {
     const { model, seen } = fakeModel([`@@ASK ${QUESTION}`, BRIEF]);
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model }) }), root); });
-    await type("Describe your app", "A tally counter", "Make it");
+    await type("Describe your app", "An inventory", "Make it");
     await until(() => Boolean(button("Choose for me")), "the question");
     await act(async () => { button("Choose for me")?.click(); });
     await until(() => srcdoc().includes("<h1>Tally</h1>"), "the app in the preview");
     expect(seen.plans[1]).toContain("You may not ask a question");
-    expect(seen.builds[0].startsWith("A tally counter\n\nBUILD BRIEF")).toBe(true);
+    expect(seen.builds[0].startsWith("An inventory\n\nBUILD BRIEF")).toBe(true);
+  });
+
+  const TWO = "@@ASK What do you keep track of? | Stock I sell | Tools people borrow | Things at home\n@@ASK Who will use it? | Just me | My team";
+  const start = async (plans: readonly string[]) => {
+    const { model, seen } = fakeModel(plans);
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model }) }), root); });
+    await type("Describe your app", "An inventory", "Make it");
+    await until(() => Boolean(button("Choose for me")), "the question");
+    return seen;
+  };
+  const press = (name: string) => act(async () => { button(name)?.click(); });
+  const made = () => until(() => srcdoc().includes("<h1>Tally</h1>"), "the app in the preview");
+
+  it("one question: a tap on an answer makes the app", async () => {
+    const seen = await start(["@@ASK Who will use it? | Just me | My team", BRIEF]);
+    const group = [...root.querySelectorAll('[role="log"] [role="group"]')].find((g) => g.textContent?.includes("My team"));
+    expect(root.querySelector(`[id="${group?.getAttribute("aria-labelledby")}"]`)?.textContent).toBe("Who will use it?");
+    expect(root.textContent).toContain("Builder has one question first.");
+    await press("My team");
+    await made();
+    expect(seen.builds[0].startsWith("An inventory\nMy team\n\nBUILD BRIEF")).toBe(true);
+    expect(seen.plans[1]).toContain('You asked the person: "Who will use it?"');
+  });
+
+  it("two questions: the first answer stays and can be changed, the second makes the app", async () => {
+    const seen = await start([TWO, BRIEF]);
+    expect(root.textContent).toContain("Builder has two questions first.");
+    await press("Stock I sell");
+    expect(button("Stock I sell")?.getAttribute("aria-pressed")).toBe("true");
+    await press("Tools people borrow");
+    expect(button("Stock I sell")?.getAttribute("aria-pressed")).toBe("false");
+    expect(seen.plans).toHaveLength(1);
+    await press("My team");
+    await made();
+    expect(seen.builds[0].startsWith("An inventory\nWhat do you keep track of? Tools people borrow\nWho will use it? My team\n\nBUILD BRIEF")).toBe(true);
+    expect(seen.plans[1]).toContain('You asked the person: "What do you keep track of? Who will use it?"');
+  });
+
+  it("two questions: one tapped, the other typed", async () => {
+    const seen = await start([TWO, BRIEF]);
+    await press("Just me");
+    await type("Your answer", "My record collection", "Send");
+    await made();
+    expect(seen.builds[0]).toContain("An inventory\nWhat do you keep track of? My record collection\nWho will use it? Just me\n");
+  });
+
+  it("two questions: one tapped, the other left to Builder", async () => {
+    const seen = await start([TWO, BRIEF]);
+    await press("Just me");
+    await press("Choose the rest for me");
+    await made();
+    expect(seen.builds[0].startsWith("An inventory\nWho will use it? Just me\n\nBUILD BRIEF")).toBe(true);
+    expect(seen.plans[1]).toContain("You may not ask another question");
   });
 });
