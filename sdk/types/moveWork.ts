@@ -27,7 +27,9 @@ export const moveAction = (app: string, step: MoveStep): string => `${MOVERS[app
 export interface RoomNeed { room: string; ids?: string[] }
 export interface RoomRow { id: string; value: unknown; seq: number }
 export type RoomRows = Record<string, RoomRow[]>;
-export type RoomOp = { op: "set"; id: string; value: unknown; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
+export type RoomOp = { op: "set"; id: string; value: unknown; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number }
+  /** What a room keeps beside its entries, by its name: a board's says how its shapes are measured. `key` is what the Portal calls that name (`readWrites`). */
+  | { op: "arr"; id: string; value: unknown; key?: string };
 export interface RoomWrite { room: string; ops: RoomOp[] }
 export interface Needs { need: RoomNeed[] }
 
@@ -99,7 +101,8 @@ export function readWrites(v: unknown): RoomWrite[] | null {
     for (const o of w.ops as unknown[]) {
       if (!isObj(o) || !isId(o.id) || (o.ifSeq !== undefined && typeof o.ifSeq !== "number")) return null;
       const ifSeq = o.ifSeq === undefined ? {} : { ifSeq: o.ifSeq };
-      if (o.op === "set" && o.value !== undefined) ops.push({ op: "set", id: o.id, value: o.value, ...ifSeq }); else if (o.op === "del") ops.push({ op: "del", id: o.id, ...ifSeq }); else return null;
+      if (o.op === "set" && o.value !== undefined) ops.push({ op: "set", id: o.id, value: o.value, ...ifSeq }); else if (o.op === "del") ops.push({ op: "del", id: o.id, ...ifSeq });
+      else if (o.op === "arr" && o.value !== undefined) ops.push({ op: "arr", id: o.id, key: o.id, value: o.value }); else return null;
     }
     out.push({ room: w.room, ops });
   }

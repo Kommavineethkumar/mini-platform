@@ -21,7 +21,13 @@ export interface OwnBoard {
   title: string;
   /** When it was last opened (ms). */
   at: number;
+  /** Only under `gone`: it moved to another workspace. */
+  left?: Left;
 }
+/** What brings back a board that moved away: which move it was, and where the board stood. Its shapes stay in its room until `until`. */
+export interface Left { token: string; until: number; at: number; index: number }
+/** How long a board that moved away is kept here: Undo is Mini's own then, and is asked for until its window is gone. */
+export const LEFT_MS = 86_400_000;
 export interface Boards { v: 1; boards: OwnBoard[]; gone: OwnBoard[] }
 export const NONE: Boards = { v: 1, boards: [], gone: [] };
 
@@ -30,11 +36,13 @@ export const isOwnBoard = (id: unknown): id is string => boardOf({ board: id }) 
 export const cleanTitle = (t: string): string => t.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX).replace(/[\uD800-\uDBFF]$/, "").trim();
 
 const isRow = (v: unknown): v is OwnBoard => { const b = v as Partial<OwnBoard> | null; return !!b && isOwnBoard(b.id) && typeof b.title === "string" && typeof b.at === "number" && Number.isFinite(b.at); };
+const readLeft = (v: unknown): Left | undefined => { const l = v as Partial<Left> | null | undefined; return l && typeof l === "object" && typeof l.token === "string" && [l.until, l.at, l.index].every(Number.isFinite) ? (l as Left) : undefined; };
 function readList(v: unknown): OwnBoard[] {
   const out: OwnBoard[] = [];
   for (const b of Array.isArray(v) ? (v as unknown[]) : []) {
     if (!isRow(b) || out.some((o) => o.id === b.id)) continue;
-    out.push({ id: b.id, title: cleanTitle(b.title) || "Board", at: b.at });
+    const left = readLeft(b.left);
+    out.push({ id: b.id, title: cleanTitle(b.title) || "Board", at: b.at, ...(left ? { left } : {}) });
   }
   return out.slice(0, MAX_BOARDS);
 }
@@ -69,7 +77,17 @@ export function restored(b: Boards, board: OwnBoard, index: number): Boards {
   return { ...b, boards, gone: b.gone.filter((x) => x.id !== board.id) };
 }
 /** The deleted boards whose time for Undo has passed: they can be emptied. */
-export const lapsed = (b: Boards, now: number): OwnBoard[] => b.gone.filter((x) => now - x.at >= UNDO_MS || x.at > now);
+export const lapsed = (b: Boards, now: number): OwnBoard[] => b.gone.filter((x) => (x.left ? now >= x.left.until || x.at > now + LEFT_MS : now - x.at >= UNDO_MS || x.at > now));
+/** It is in another workspace now: off the list, with its shapes kept here for a while. */
+export function movedAway(b: Boards, id: string, token: string, now: number): Boards {
+  const index = b.boards.findIndex((y) => y.id === id), x = b.boards[index];
+  return x ? { ...b, boards: b.boards.filter((y) => y !== x), gone: [...b.gone, { ...x, at: now, left: { token, until: now + LEFT_MS, at: x.at, index } }] } : b;
+}
+/** That move is undone: the same board again, in the place it had. */
+export function cameBack(b: Boards, id: string, token: string): Boards {
+  const x = b.gone.find((y) => y.id === id && y.left?.token === token);
+  return x?.left ? restored(b, { id: x.id, title: x.title, at: x.left.at }, x.left.index) : b;
+}
 export const forgotten = (b: Boards, ids: readonly string[]): Boards => (b.gone.some((x) => ids.includes(x.id)) ? { ...b, gone: b.gone.filter((x) => !ids.includes(x.id)) } : b);
 
 /** Change the kept list without writing over another Canvas pane's newer one. */
