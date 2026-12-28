@@ -348,9 +348,50 @@ describe("one table, several people", () => {
     await open(); await press("More"); await press("Take it off…");
     expect(dialog()).toContain("It goes away for everyone in Flat 4.");
     await press("Take it off"); await wait(40);
-    expect([team.all("tables"), team.all("table-lunch"), host.toasts.at(-1)]).toEqual([[], [], { text: "Took Lunch off", action: "Undo" }]);
-    expect(team.all("table-lunch-past")).toEqual([]);
+    expect([team.all("tables"), host.toasts.at(-1)]).toEqual([[], { text: "Took Lunch off", action: "Undo" }]);
     await act(async () => host.press()); await wait(40);
+    expect([team.all("tables").length, team.all("table-lunch").length, team.all("table-lunch-past").length, team.all("tables-past").length]).toEqual([1, 3, 1, 0]);
+  });
+
+  const mine = () => { lunch(); team.put("tables", "me1", "t:lunch", { ...LUNCH, by: { id: "me1", name: "Ben" } }); };
+  const takeOff = async () => { await open(); await press("More"); await press("Take it off…"); await press("Take it off"); await wait(40); };
+
+  it("comes back with its rows long after Undo is gone, from the list of deleted tables", async () => {
+    mine(); await mount(); await takeOff();
+    expect(team.all("tables")).toEqual([]);
+    await act(() => render(null, root)); await mount(); await wait(60); // Mini was closed since
+    await press("Recently deleted tables"); await wait(40);
+    expect(dialog()).toContain("Lunch");
+    expect(dialog()).toContain("Deleted by you");
+    await press("Bring back Lunch"); await wait(40);
+    expect([team.all("tables").length, team.all("tables-past").length]).toEqual([1, 0]);
+    await press("Close"); await open();
+    expect(rows().length).toBe(3);
+  });
+
+  it("goes for good with its rows when that is what is wanted, and never when a teammate brought it back first", async () => {
+    mine(); await mount(); await takeOff();
+    await press("Recently deleted tables"); await wait(40);
+    const was = team.all("tables-past")[0]?.value.value;
+    await press("Delete Lunch for good"); await act(async () => { team.put("tables", "asha", "t:lunch", was); all("[role=dialog] button").find((b) => name(b) === "Delete Lunch for good")?.click(); }); await wait(40);
+    expect([team.all("tables").length, team.all("table-lunch").length]).toEqual([1, 3]);
+  });
+
+  it("lets the rows go once a table can no longer be brought back", async () => {
+    mine(); team.put("tables", "me1", "t:old1", { ...LUNCH, name: "Old" }); team.put("table-old1", "me1", "r:aaaa", { o: "a", c0: "x" });
+    const { name: _n, ...rest } = LUNCH, DAY = 86_400_000;
+    team.drop("tables", "t:old1"); team.put("tables-past", "me1", "g.bbbbbbbb", { v: 1, kind: "gone", of: "t:old1", by: { id: "me1", name: "Ben" }, at: Date.now() - 31 * DAY, value: { ...rest, name: "Old" } });
+    await mount(); await takeOff();
+    expect([team.all("table-old1"), team.all("table-lunch").length]).toEqual([[], 3]);
+    expect(team.all("tables-past").map((e) => e.value.of)).toEqual(["t:lunch"]);
+  });
+
+  it("is not taken off when no copy could be kept to bring it back", async () => {
+    mine(); await mount(); await open(); await press("More"); await press("Take it off…");
+    team.state.unreachable = true;
+    await press("Take it off"); await wait(40);
+    expect(host.toasts.at(-1)?.text).toContain("The table was not taken off.");
+    team.state.unreachable = false;
     expect([team.all("tables").length, team.all("table-lunch").length]).toEqual([1, 3]);
   });
 
