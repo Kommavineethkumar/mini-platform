@@ -5,10 +5,10 @@
 // ADDING ONE: an entry in `STICKERS`, drawn by hand on the same grid and with the same few colours. No characters, logos or copied sets.
 import { oval, placed, roundRect, segsOf, type Seg } from "./segs";
 
-/** A sticker keeps its own colours in both themes, as one on a wall does. style-ok: art, not interface. */
+/** A sticker keeps its own colours in both themes, as one on a wall does. */
 const C = {
-  paper: "#ffffff", ink: "#2b2d36", sun: "#ffcb45", amber: "#f2a51f", red: "#ef5350", wine: "#c4383c", rose: "#ff8fa3", green: "#34b36a", leaf: "#1f8a4d", // style-ok
-  blue: "#4289f5", navy: "#2a62c2", violet: "#8f68f2", plum: "#6b45cc", snow: "#eef1f7", steel: "#b3bac9", brown: "#9a6640", // style-ok
+  paper: "#ffffff", ink: "#2b2d36", sun: "#ffcb45", amber: "#f2a51f", red: "#ef5350", wine: "#c4383c", rose: "#ff8fa3", green: "#34b36a", leaf: "#1f8a4d", // style-ok: art, not interface
+  blue: "#4289f5", navy: "#2a62c2", violet: "#8f68f2", plum: "#6b45cc", snow: "#eef1f7", steel: "#b3bac9", brown: "#9a6640", // style-ok: art, not interface
 } as const;
 type Tint = keyof typeof C;
 

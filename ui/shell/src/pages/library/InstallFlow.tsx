@@ -54,6 +54,8 @@ export interface InstallTarget {
   naming?: boolean;
   /** Someone here shared it (docs/design/builder-share.md): `by` is who. It is added for the person alone, with one press, and ends on Open. */
   shared?: { by: string };
+  /** The line that says who in the team shared it, for someone who chooses who it is for. */
+  team?: string;
   /** What the app says it is, in its own words. */
   about?: string;
 }
@@ -221,9 +223,11 @@ function InstallSteps(props: InstallFlowProps) {
     );
   }
 
-  const confirmable = (!fixed || alone) && !target.updating && !target.reviewed && Boolean(target.version);
+  // A teammate's app that is looked over next has its Install press there, so no window before it says the same.
+  const lookedOver = target.reviewed || (Boolean(target.team) && needsConsent(target.asks) === true);
+  const confirmable = (!fixed || alone) && !target.updating && Boolean(target.version) && !lookedOver;
   if (confirming && confirmable && target.version) {
-    const copy = confirmCopy({ name: target.name, version: target.version, where, asks: target.asks, alone });
+    const copy = confirmCopy({ where, asks: target.asks, alone });
     const final = copy.button !== "Continue";
     return (
       <Dialog title={`Install ${target.name}?`} sub={`Version ${target.version}`} width={480} onClose={close}
@@ -439,10 +443,10 @@ export function ReviewDialog(props: {
   // A local build of an app that is here. A change of name or icon is called that only when it asks for nothing more.
   const had = localBuild ? props.had : undefined;
   const renaming = Boolean(had && target.naming && !hasNew);
-  const title = replaces ? `Replace ${replaces.name}` : had ? (renaming ? LOCAL_BUILD.rename(had.manifest.name, review.app.name) : LOCAL_BUILD.update(review.app.name)) : localBuild ? LOCAL_BUILD.title(review.app.name) : needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : alone ? `Install ${review.app.name}?` : "Review install";
+  const title = replaces ? `Replace ${replaces.name}` : had ? (renaming ? LOCAL_BUILD.rename(had.manifest.name, review.app.name) : LOCAL_BUILD.update(review.app.name)) : localBuild ? LOCAL_BUILD.title(review.app.name) : needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : alone || target.team ? `Install ${review.app.name}?` : "Review install";
   const plainSub = had ? (hasNew ? "Added access is marked. Nothing changes until you accept." : LOCAL_BUILD.kept) : localBuild ? LOCAL_BUILD.sub : needsMore ? "Added access is marked. Nothing installs until you accept."
     : fromFile ? "From a file · publisher not verified. Nothing changes until you accept."
-    : props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : alone ? "Nothing changes until you press Install." : "Nothing changes until you accept.";
+    : props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : target.team ? `${target.team}. Nothing changes until you accept.` : alone ? "Nothing changes until you press Install." : "Nothing changes until you accept.";
   // Flow LIB-06: a review raised outside this window names that in its heading, unless a replace or added access is the headline.
   const away = props.elsewhere && !replaces && !needsMore && !localBuild
     ? elsewhereHeading({ name: review.app.name, version: review.app.version, source: review.source, updating: props.updating, where }) : undefined;
@@ -492,7 +496,7 @@ export function ReviewDialog(props: {
         </div>
       </div>
       {localBuild ? !had && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{LOCAL_BUILD.unchecked}</div>
-        : review.source && <div class="muted" data-testid="install-source" style={{ fontSize: "var(--fs-sm)" }}>Comes from {sourceText(review.source)}.</div>}
+        : review.source && !target.team && <div class="muted" data-testid="install-source" style={{ fontSize: "var(--fs-sm)" }}>Comes from {sourceText(review.source)}.</div>}
       {diff.length > 0 && <p data-testid="update-diff" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{diff.join(" ")}</p>}
       {lines.length > 0 && (
         <p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>

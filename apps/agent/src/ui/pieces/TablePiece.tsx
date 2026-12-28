@@ -43,7 +43,7 @@ export function TablePiece({ head, rows, aligns, title, live, inert }: TableGive
           <thead><tr>{head.map((h, c) => {
             const on = sort?.column === c ? (sort.down ? "descending" : "ascending") : undefined, called = plain.head[c] || `column ${c + 1}`;
             const next = on === "descending" ? "Back to the order of the answer" : `Sort by ${called}${on ? ", the other way round" : ""}`;
-            // The words stay words, to be selected and highlighted; the heading around them takes the press, as the button in it does for the keyboard.
+            // keys-ok: the button in the heading does the same. The words stay words, to be selected and highlighted.
             return (
               <th key={c} scope="col" aria-sort={on} class={`${h.raw.length <= 24 ? "short" : ""}${several ? " sorts" : ""}`} style={side(c)}
                 onClick={several ? (e) => { if (!(e.target as Element).closest("a,button") && !String(getSelection?.() ?? "")) by(c); } : undefined}>

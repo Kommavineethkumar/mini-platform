@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useRoomsSidebarEnv, paneItem as v, mockSidebarApp as app, must, pressKey as press, shownPanes as shown, shownCols, lastToast } from "./roomsSidebar.fixture";
+import { useRoomsSidebarEnv, paneItem as v, mockSidebarApp as app, must, pressKey as press, shownPanes as shown, shownCols } from "./roomsSidebar.fixture";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 

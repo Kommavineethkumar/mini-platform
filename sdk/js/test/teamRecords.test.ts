@@ -744,6 +744,17 @@ describe("working together", () => {
     expect(sam.state().notice).toBeUndefined();
   });
 
+  it("says who was first", async () => {
+    const { o, sam, kim } = await both();
+    await sam.store("deals").set("a", { owner: "" }); await settle();
+    await kim.store("deals").set("a", { owner: "Kim" }, { owner: "" }); await settle();
+    const theirs = o.room("t-deals")?.entries.a;
+    o.state.refuse = (room, op) => (room.endsWith("t-deals") && op.id === "a" ? { code: "conflict", current: theirs } : null);
+    const why = "Kim changed this first, so your change was not saved.";
+    await expect(sam.store("deals").set("a", { owner: "Sam" }, { owner: "" })).rejects.toThrow(why);
+    expect(sam.state().notice).toBe(why);
+  });
+
   it("offline: the records are still there, changes wait, and go out when the Portal is back", async () => {
     const { o, sam, kim, kimP } = await both();
     await sam.store("deals").set("a", { name: "Acme" });
@@ -879,6 +890,14 @@ describe("back from being offline, where someone changed the same record", () =>
     await kim.settleClash("deals/a/stage", "mine"); await settle();
     expect(now()).toMatchObject({ stage: "Won", owner: "Kim", note: "They said no" });
     expect(kim.state().clashes).toBeUndefined();
+  });
+
+  it("several fields of one record are answered in one change", async () => {
+    const { kim, now } = await apart((k) => k.store("deals").set("a", { ...start, stage: "Won", owner: "Kim" }, start), (set) => set({ stage: "Lost", owner: "Sam" }));
+    expect(now()).toMatchObject({ stage: "Lost", owner: "Sam" });
+    await kim.settleClash(kim.clashes().map((c) => c.key), "mine"); await settle();
+    expect(now()).toMatchObject({ stage: "Won", owner: "Kim" });
+    expect(kim.clashes()).toEqual([]);
   });
 
   it("keeps what they did, or both of two texts, when the person says so", async () => {

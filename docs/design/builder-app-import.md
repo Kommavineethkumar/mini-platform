@@ -8,8 +8,9 @@ every app that has tables: **Records**.
 | --- | --- |
 | A spreadsheet as rows of text: `.xlsx`, `.csv`, pasted cells | `apps/builder/src/core/sheet/read.ts` |
 | The row with the names, and what each column holds | `core/sheet/columns.ts` (API for Builder: `core/sheet/index.ts`) |
-| Rows into a table, columns to fields, the `.csv` and the copy | `core/app/bring.ts` |
+| Rows into a table, columns to fields, and the copy | `core/app/bring.ts` |
 | What a record says of its spreadsheet, and taking that back later | `core/app/broughtIn.ts` |
+| Records on paper and as a spreadsheet (`builder-app-take-out.md`) | `core/app/takeOut.ts`, `core/app/takeOutPanel.ts` |
 | One line for a spreadsheet in a team's list of what is new | `sdk/js/src/teamImports.ts` |
 | The button and the window | `core/app/recordsPanel.ts` |
 | All or nothing, one redraw | `apply` in `core/app/records.ts`, `saveAll` of a `RecordStore` |
@@ -48,8 +49,7 @@ shared or a copy is put back. The app never gets to see it. An app with a field 
 - A teammate who may change only what they added takes back only that. Such a person's import leaves the records of others as they are.
 - One step back: a record that two imports changed goes back through both, the one before those is forgotten.
 
-A table is saved as a `.csv` that opens right in Excel. A text that would run there as a formula gets a `'` in front, which reading it
-back takes off. A copy of everything is one `.json` with every table and the kept files. Putting it back first shows the numbers, then
+A table is printed or saved as a spreadsheet: `builder-app-take-out.md`. A copy of everything is one `.json` with every table and the kept files. Putting it back first shows the numbers, then
 adds what is missing or replaces everything; both can be undone. Every value in a copy is checked like a typed one.
 
 ## Rules it keeps

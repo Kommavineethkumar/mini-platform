@@ -34,7 +34,7 @@
 .wd-numbers { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-6, 24px); }
 .wd-numbers > div { display: flex; flex-direction: column; }
 .wp-list.wp-list.wd-list > li { display: flex; align-items: flex-start; gap: var(--sp-2); }
-.wd-mark { flex: none; box-sizing: border-box; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; background: var(--fill2); color: var(--ink); }
+.wd-mark { flex: none; box-sizing: border-box; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border-radius: var(--r-round); background: var(--fill2); color: var(--ink); }
 [data-state="yes"] > .wd-mark { background: var(--ok); color: var(--raised); }
 [data-state="partly"] > .wd-mark { background: var(--warn); color: var(--raised); }
 [data-state="no"] > .wd-mark { background: var(--danger); color: var(--raised); }
