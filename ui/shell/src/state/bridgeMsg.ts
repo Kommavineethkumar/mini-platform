@@ -30,6 +30,7 @@ import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_NAMED_BYTES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseRecordFields, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type RecordFields, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import { pickTitle } from "@mini/types/sharedPick";
+import { parseRecordRefs, RECORD_LIMITS, type RecordRef } from "@mini/types/recordCard";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
@@ -88,6 +89,9 @@ export type AppMessage =
   | { type: "shared.pick"; id: string; title?: string }
   /** One of Mini's own apps changes a record that a made app shares with the workspace (state/madeRecords.ts). */
   | { type: "shared.set"; id: string; app: string; key: string; fields: RecordFields; expect?: RecordFields }
+  /** One of Mini's own apps shows such records as cards, or looks for some (state/recordCards.ts). */
+  | { type: "shared.look"; id: string; items: RecordRef[] }
+  | { type: "shared.find"; id: string; query: string; limit: number }
   /** What this view shows takes Browser tabs dropped on it, as a board, a note or a chat, or nothing (state/pageTakers.ts). */
   | { type: "pages.into"; into: PagesInto | null; /** The sidebar's other rows it takes too. */ rows?: RowsInto }
   /** What this view shows takes files carried over from Files, and which, or nothing (state/fileCarry.ts). */
@@ -519,6 +523,14 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "shared.set": { // needs an id (the answer is `shared.set.result {re}`)
       const app = str(d.app, LIMITS.id), key = parseSharedKey(d.key), fields = parseRecordFields(d.fields), expect = d.expect === undefined ? undefined : parseRecordFields(d.expect);
       return id && app && key && fields && expect !== null ? { type: "shared.set", id, app, key, fields, ...(expect ? { expect } : {}) } : null;
+    }
+    case "shared.look": { // needs an id (the answer is `shared.looked {re}`)
+      const items = parseRecordRefs(d.items);
+      return id && items ? { type: "shared.look", id, items } : null;
+    }
+    case "shared.find": { // needs an id (the answer is `shared.found {re}`)
+      const limit = typeof d.limit === "number" && Number.isInteger(d.limit) ? Math.min(Math.max(1, d.limit), RECORD_LIMITS.found) : RECORD_LIMITS.found;
+      return id && typeof d.query === "string" && d.query.length <= RECORD_LIMITS.query ? { type: "shared.find", id, query: d.query, limit } : null;
     }
     case "shared.gone": {
       const key = parseSharedKey(d.key);

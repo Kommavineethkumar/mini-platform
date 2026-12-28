@@ -766,6 +766,14 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           void import("../state/madeRecords").then((m) => m.setFor(app, reg.ctx.context, msg), () => ({ ok: false as const, why: "Mini could not do this. Try again." }))
             .then((r) => { if (!gone) post(reg.ctx, { type: "shared.set.result", re: msg.id, ...r }); });
           break;
+        case "shared.look": // as above: only Mini's own apps, and what it reads is what the person may
+          void import("../state/recordCards").then((m) => m.lookFor(app, reg.ctx.context, msg.items, reg.ctx)).catch(() => null)
+            .then((looked) => { if (!gone) post(reg.ctx, { type: "shared.looked", re: msg.id, looked }); });
+          break;
+        case "shared.find":
+          void import("../state/recordCards").then((m) => m.findFor(app, reg.ctx.context, msg.query, msg.limit)).catch(() => null)
+            .then((found) => { if (!gone) post(reg.ctx, { type: "shared.found", re: msg.id, found }); });
+          break;
         case "phone.show": // a hidden view keeps its pad: it may present while the person shows something else
           phonePadSaid(it.id, a.id, msg.pad, (press) => post(reg.ctx, { type: "phone.press", press }));
           break;
