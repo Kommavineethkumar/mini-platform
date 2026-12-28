@@ -1,5 +1,5 @@
 // Request forms on screen (forms.ts, useForms.ts): the board's forms and what this person asked for, filling one in, and making one.
-// Opened from the board's More menu, or from "Make a request" beside the views once the board has a form. Loaded when first opened.
+// Opened from the board's More menu, or from "Make a request" beside "New task" once the board has a form. Loaded when first opened.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Checkbox, Chip, DateField, Dialog, Disclosure, Empty, ErrorNote, Field, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Select, TextArea, ago, useFieldId } from "@mini/kit";

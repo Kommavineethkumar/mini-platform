@@ -205,6 +205,18 @@ describe("finder", () => {
     expect(look.mock.lastCall?.[0]).toHaveLength(1);
   });
 
+  it("says what it shows and where, so that a meeting can go through just that", () => {
+    const listing = vi.fn();
+    Object.assign(t.mini, { listing });
+    const f = make();
+    const shown = names(f);
+    expect(listing).toHaveBeenLastCalledWith("Leads", expect.anything(), document.body);
+    expect(listing.mock.lastCall?.[1].map((r: { company: string }) => r.company)).toEqual(shown);
+    set(box(), "atlas");
+    names(f);
+    expect(listing.mock.lastCall?.[1].map((r: { company: string }) => r.company)).toEqual(["Atlas"]);
+  });
+
   it("says when nothing matches, with one button that shows everything again", () => {
     const f = make();
     set(box(), "nowhere");

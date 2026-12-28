@@ -345,7 +345,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       const now = f.raw(), moved = f.name in w && JSON.stringify(w[f.name]) !== JSON.stringify(f.was) && JSON.stringify(v[f.name]) !== JSON.stringify(f.was);
       f.set(v[f.name]);
       if (f.input.tagName === "SELECT" && f.input.value !== v[f.name]) f.set(now);
-      if (moved) f.err.after(f.note = miniEl("span", "sub", "Changed meanwhile" + (f.type === "yesno" || f.type === "link" ? "" : f.type === "file" || f.far ? (f.was && f.was.name ? ' to "' + f.was.name + '"' : "") : f.was ? ' to "' + String(f.was).slice(0, 80) + '"' : ". It is empty there") + ". Saving puts yours back."));
+      if (moved) f.err.after(f.note = miniEl("span", "sub", "Changed meanwhile" + (f.type === "yesno" || f.type === "link" ? "" : f.type === "file" || f.far ? (f.was && f.was.name ? " to " + '"' + f.was.name + '"' : "") : f.was ? " to " + '"' + String(f.was).slice(0, 80) + '"' : ". It is empty there") + ". Saving puts yours back."));
       f.typed = true;
     }
     if (!all.some((f) => JSON.stringify(f.raw()) !== JSON.stringify(f.was))) { draft.drop(); return; }

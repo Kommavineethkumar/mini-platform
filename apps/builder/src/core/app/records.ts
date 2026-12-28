@@ -486,6 +486,16 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   };
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+  /** Of records that come back, the newest of each row of them (`nextId`): what was finished before it goes by the same name and is another time. */
+  const newest = (t: TableSpec, rows: AppRecord[]): AppRecord[] => {
+    if (!rules || !t.repeats) return rows;
+    const last = new Map<string, { n: number; r: AppRecord }>();
+    for (const r of rows) {
+      const m = /^(.+)_r(\d{1,6})$/.exec(r.id), first = m?.[1] ?? r.id, n = Number(m?.[2] ?? 1);
+      if (n > (last.get(first)?.n ?? 0)) last.set(first, { n, r });
+    }
+    return Array.from(last.values(), (x) => x.r);
+  };
   /** The record `wanted` names: its id, or its title when only one record has it. */
   const pick = (t: TableSpec, rows: RowList, wanted: unknown): AppRecord => {
     const key = text(wanted ?? "", 200, false);
@@ -494,8 +504,9 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     if (direct) return direct;
     // Ids first: reading every title of a large table is what takes time.
     if (!rows.get) for (const r of rows) if (r.id === key) return r;
-    const named: AppRecord[] = [];
-    for (const r of rows) if (same(title(t, r), key)) named.push(r);
+    const all: AppRecord[] = [];
+    for (const r of rows) if (same(title(t, r), key)) all.push(r);
+    const named = newest(t, all);
     if (named.length > 1) throw new Error(`There are ${named.length} ${t.many} called "${key}". Use the id of the right one.`);
     const only = named[0];
     if (!only) throw new Error(`There is no ${t.one} called "${key}".`);
@@ -996,7 +1007,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, start, id, order, read, roll, linked, nextId };
+  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, start, id, order, read, roll, linked, nextId, newest };
 }
 /** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
 /** `kvRecordStore` for a page or a worker. */
@@ -1037,6 +1048,8 @@ export interface RecordStore {
   handed?(fn: (table: string, id: string, to: string | null) => void): void;
   /** The person has the page of this record open, or none any more: while records are shared, teammates see who has one open. */
   showing?(on: { table: string; id: string } | null, by: "page" | "sheet"): void;
+  /** A list of the page shows these records now, in this order: what a team can go through in a meeting (docs/design/builder-app-meetings.md). */
+  listing?(list: { table: string; ids: string[]; el?: Element | null }): void;
   /** The app was opened at a record that is not here. True: it may be in the records a teammate shares, and Mini's line above the app offers those. */
   missing?(on: { table: string; id: string }): boolean;
   changeShared?(table: string, id: string, record: AppRecord | null): Promise<void>;
@@ -1656,11 +1669,14 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             if (!r) throw new Error(`Give the ${t.one} that remove() returned.`);
             const after = saved === undefined ? null : tools.read(t, saved);
             if (after) {
-              const from = live(t.name).get(r.id);
+              const from = one(t.name, r.id);
               const is = (a: AppRecord, b: AppRecord, name: string) => JSON.stringify(a[name]) === JSON.stringify(b[name]);
               const mine = t.fields.filter((f) => !is(r, after, f.name));
               if (!from || mine.some((f) => !is(from, after, f.name))) return null;
-              return change(from.id, Object.fromEntries(mine.map((f) => [f.name, r[f.name]])));
+              const back = change(from.id, Object.fromEntries(mine.map((f) => [f.name, r[f.name]])));
+              // Set to come back and finished in one go: taking the finish back gives it the repeat of the next one, which it did not have.
+              const again = t.fields.filter((f) => f.repeat && !mine.includes(f) && !is(r, back, f.name));
+              return again.length ? change(from.id, Object.fromEntries(again.map((f) => [f.name, r[f.name]]))) : back;
             }
             // A teammate put it back already, and may have gone on with it: it stays as they have it.
             const there = removed.has(r.id) && live(t.name).get(r.id);
@@ -1963,6 +1979,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           return !!t && (store?.missing?.({ table: t.name, id: String(id) }) ?? false);
         },
         handed: (fn: unknown) => { if (typeof fn === "function") hands.push(fn as (table: string, id: string, to: string | null) => void); },
+        // For the finder and the ready-made lists: what is on screen now, so that a meeting can go through just that.
+        listing: (name: unknown, records: unknown, el?: unknown) => {
+          const t = byName(String(name));
+          if (t && Array.isArray(records)) store?.listing?.({ table: t.name, ids: records.flatMap((r: { id?: unknown } | null) => (r && typeof r.id === "string" && !isSample(t.name, r.id) ? [r.id] : [])), el: el instanceof Element ? el : null });
+        },
         // `sheet`: Mini's own window of a record (openRecord.ts), which can stand over the page of another one.
         viewing: (name?: unknown, id?: unknown, sheet?: unknown) => {
           const t = name === undefined || name === null ? null : byName(String(name));
@@ -2555,8 +2576,8 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
         row = i + 1;
         taker.take(row, item);
       });
-      const { added, updated, skipped, problems } = taker.done();
-      const save = [...updated.map((u) => u.to), ...added];
+      const { added, updated, after, skipped, problems } = taker.done();
+      const save = [...updated.map((u) => u.to), ...added, ...after];
       // A part at a time: one write takes 4 MB.
       for (let i = 0; i < save.length; ) {
         const part: Record<string, AppRecord> = {};

@@ -34,6 +34,9 @@ before this get it when they are published again; no line of the app is about it
 
 Records that change while the window is open change the report, for everyone who has it open.
 
+A field or a word of a choice that got another name is found by the one it had, so a report that was saved keeps its figures.
+Money is never added up across currencies: where records are in several, each has its own figure.
+
 ## Shared
 
 A report is only *what to show*, never a number out of a record. What anyone reads in it is worked out on their own Mini from the
