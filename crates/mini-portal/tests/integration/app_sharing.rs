@@ -4,13 +4,22 @@ use crate::common::*;
 use serde_json::{json, Value};
 
 fn app(id: &str, version: &str) -> Vec<u8> {
+    app_saying(id, version, None)
+}
+/// The same app with the maker's own words about this version in it.
+fn app_saying(id: &str, version: &str, news: Option<&str>) -> Vec<u8> {
     let manifest = json!({
         "schema": "mini.app/v1", "id": id, "name": "Equipment", "version": version,
         "publisher": {"id": "asha", "name": "Asha"}, "entry": {"ui": "ui/index.html"},
         "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
         "capabilities": [{"id": "storage.kv", "reason": "Keep the list"}],
     });
-    mini_portal::scan::build_package(&[("manifest.json", &serde_json::to_vec(&manifest).unwrap()), ("ui/index.html", b"<html></html>")]).unwrap()
+    let (manifest, listing) = (serde_json::to_vec(&manifest).unwrap(), serde_json::to_vec(&json!({ "whatsNew": news })).unwrap());
+    let mut files: Vec<(&str, &[u8])> = vec![("manifest.json", &manifest), ("ui/index.html", b"<html></html>")];
+    if news.is_some() {
+        files.push(("listing/listing.json", &listing));
+    }
+    mini_portal::scan::build_package(&files).unwrap()
 }
 
 struct Team {
@@ -59,6 +68,22 @@ fn kinds(p: &TestPortal, t: &Team, who: &str) -> Vec<String> {
 }
 fn stop(p: &TestPortal, t: &Team, who: &str) -> (u16, Value) {
     p.post(&format!("/packages/{ID}/unshare"), who, json!({"scopeKind": "workspace", "scopeId": t.w.eng}))
+}
+
+#[test]
+fn an_offered_version_says_what_its_maker_wrote_about_it() {
+    let p = start();
+    let t = team(&p);
+    let item = |who: &str| p.ok(p.get(&format!("/catalog?org={}&workspace={}", t.w.org, t.w.eng), who))["items"][0].clone();
+    let scope = [("scopeKind", "workspace"), ("scopeId", t.w.eng.as_str())];
+    p.ok(share(&p, &t, &t.asha.0, "1.0.1", None));
+    assert!(item(&t.ravi.0).get("listing").is_none(), "a version without words says nothing");
+    p.ok(p.upload(&t.asha.0, &app_saying(ID, "1.0.2", Some("The phone is called mobile now.")), &scope));
+    assert_eq!(item(&t.ravi.0)["version"], "1.0.2");
+    assert_eq!(item(&t.ravi.0)["listing"], json!({ "whatsNew": "The phone is called mobile now." }));
+    // the next version has nothing to say: the words of the one before are not repeated for it
+    p.ok(share(&p, &t, &t.asha.0, "1.0.3", None));
+    assert!(item(&t.ravi.0).get("listing").is_none());
 }
 
 #[test]

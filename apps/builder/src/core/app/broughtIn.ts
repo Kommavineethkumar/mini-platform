@@ -156,13 +156,21 @@ export function importBook(tools: ReturnType<typeof recordTools>, tables: readon
           continue;
         }
         const was = b.w;
-        const names = Object.keys(was).filter((n) => own(t).some((f) => f.name === n));
-        const same = names.filter((n) => sum(r[n]) === was[n]?.[1]);
+        // A field may have another name by now (records.ts, "A field that changed").
+        const at = (n: string) => own(t).find((f) => f.name === n) ?? own(t).find((f) => f.moved?.some((o) => o.name === n));
+        const names = Object.keys(was).filter(at);
+        const holds = (n: string) => r[at(n)?.name ?? n];
+        const same = names.filter((n) => sum(holds(n)) === was[n]?.[1]);
         if (same.length < names.length) later.push({ t, r });
         if (same.length === 0) continue;
         const rest = without(r) as Record<string, unknown>;
         const before = b === top ? top.p : undefined;
-        for (const n of same) rest[n] = was[n]?.[0] ?? tools.empty(own(t).find((f) => f.name === n) as TableSpec["fields"][number]);
+        const put: Record<string, unknown> = {};
+        for (const n of same) {
+          const f = at(n) as TableSpec["fields"][number];
+          put[f.name] = was[n]?.[0] ?? tools.empty(f);
+        }
+        Object.assign(rest, tools.along(t, put, r));
         // What it said before this import is what it says again.
         if (before) rest[field] = before;
         else if (b !== top) {

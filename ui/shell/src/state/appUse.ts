@@ -3,7 +3,7 @@
 // teammates what they have open (state/peopleHere.ts) is not counted, and nothing is sent before that choice is known.
 import { effect } from "@preact/signals";
 import { HostError, api } from "../api/client";
-import { madeWithBuilder } from "./builderHook";
+import { sharedFromBuilder } from "./builderHook";
 import { activeTeamScope } from "./itemDiscussions";
 import { showOpen } from "./peopleHere";
 import { appById, connection, layout } from "./store";
@@ -30,7 +30,7 @@ export function countOpen(): void {
   if (!account || showOpen.peek() !== true || connection.peek() !== "online" || document.visibilityState === "hidden") return;
   for (const id of new Set(layout.peek().items.map((i) => i.appId))) {
     const app = appById.peek().get(id), key = `${account} ${id}`;
-    if (!app?.enabled || !madeWithBuilder(app) || read().done.includes(key) || under.has(key)) continue;
+    if (!app?.enabled || !sharedFromBuilder(app) || read().done.includes(key) || under.has(key)) continue;
     under.add(key);
     const took = () => { read().done.push(key); keep(); };
     // Not shared there, or a Portal that does not count: there is nothing to tell it today.

@@ -37,6 +37,7 @@ pub mod network;
 pub mod idp;
 pub mod oidc;
 pub mod orgs;
+pub mod app_keeping;
 pub mod app_sharing;
 pub mod packages;
 pub mod people;

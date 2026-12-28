@@ -24,9 +24,11 @@ import { POLICY_OPTIONS, historyText, policyText, policyValue, type HistoryRow }
 import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
 import { TurnOnBackground } from "./TurnOnBackground";
+import { KeepBanner, KeeperValue } from "./KeepLine";
+import { keepPlace, useKeeping } from "./keepModel";
 import { HostAddOns } from "./AddOnLoad";
 import { asksLabel, canAskAbout, openAppAsks } from "../../state/appAsksOpen";
-import { canChangeApp, canCustomiseApp, changeAppInBuilder, customiseAppInBuilder, hasLocalHome, nameAppInBuilder } from "../../state/builderHook";
+import { canCarryOn, canChangeApp, canCustomiseApp, carryOnInBuilder, changeAppInBuilder, customiseAppInBuilder, hasLocalHome, nameAppInBuilder } from "../../state/builderHook";
 import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
@@ -99,6 +101,10 @@ export function AppSettings(props: {
   const [agentsRead, setAgentsRead] = useState(0);
 
   const a = app.data;
+  // An app that people here share has somebody who looks after it.
+  const keptAt = a ? keepPlace(props.tree, { packageId: a.id, source: a.source }) : undefined, keeping = useKeeping(keptAt);
+  // Handed to them, and not in one of their Builders yet: they go on with this very app.
+  const mine = Boolean(a && keeping?.isOwner && !keeping.retired && !canChangeApp(a) && canCarryOn(a.id));
   // What it really used, and yeses for one call that wait (access.rs). An older host has no answer: the page is as it was.
   // An app that asks for nothing has used nothing: nothing is read for it.
   const asksAny = !!a?.manifest.capabilities?.length;
@@ -369,15 +375,16 @@ export function AppSettings(props: {
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
           <div style={{ flex: "1 1 200px", minWidth: 0 }}>
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
-            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · {/^made /i.test(m.publisher.name) ? m.publisher.name : `Made by ${m.publisher.name}`} · Version {a.version}</div>
           </div>
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
           {!a.enabled && <Pill>Off</Pill>}
           {canChangeApp(a) && <Button onClick={() => { changeAppInBuilder(a.id); }}>Change in Builder</Button>}
+          {mine && keeping && <Button onClick={() => { carryOnInBuilder(a.id, keeping.name, keeping.newest ?? ""); }}>Change in Builder</Button>}
           {canChangeApp(a) && <Button onClick={() => { nameAppInBuilder(a.id); }}>Name and icon</Button>}
           {canCustomiseApp(a) && (!canChangeApp(a) || !hasLocalHome(a.id)) && (
             <Button onClick={() => { customiseAppInBuilder(a); }}>
-              {canChangeApp(a) ? "Customise a copy" : "Customise in Builder"}
+              {canChangeApp(a) || mine ? "Customise a copy" : "Customise in Builder"}
             </Button>
           )}
           {canAskAbout(a) && <Button onClick={() => { openAppAsks(a.id); }}>{asksLabel(a.id)}</Button>}
@@ -402,6 +409,7 @@ export function AppSettings(props: {
           </div>
         ) : <>
         {m.description && <div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: -6 }}>{m.description}</div>}
+        {keptAt && keeping && <KeepBanner at={keptAt} keeping={keeping} installed />}
         {m.background && a.enabled && <TurnOnBackground appId={a.id} />}
 
         {/* First what a person comes here to change, then what the app can reach. What it looks like and is made of comes last. */}
@@ -524,6 +532,7 @@ export function AppSettings(props: {
             <SettingRow first title="Stored on this computer" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
             <SettingRow title="Installed for" sub={scopeLabel(a.scope, props.tree)} />
             <SettingRow title="Comes from" sub={<span class="lib-cap1">{sourceText(a.source)}</span>} />
+            {keptAt && keeping && <SettingRow title="Looked after by" sub={<KeeperValue at={keptAt} keeping={keeping} />} />}
             <SettingRow title="Turned on" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
               control={a.required ? <Locked text="Managed" /> : <Toggle label={`Turn on ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
           </div>

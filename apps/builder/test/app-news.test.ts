@@ -119,6 +119,19 @@ async function changed(d: Draft, to: string, ask: string): Promise<Draft> {
 }
 
 describe("a version that is shared", () => {
+  it("says what is new where Mini offers the update, and only of the version itself", async () => {
+    const listing = (base64: string) => JSON.parse(unzipStored(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)))["listing/listing.json"] ?? "null") as { summary: string; whatsNew: string } | null;
+    const first = await sendingOf(await made(), { ...await made(), version: "1.0.1" });
+    expect(listing(first.base64)).toBeNull();
+    let d = out(first.draft);
+    d = await changed(d, TWO, "Add a due date");
+    d = { ...d, description: `Chores ${"for the whole house ".repeat(20)}` };
+    const next = await sendingOf(d, { ...d, version: "1.0.2" }, true, { text: "Due dates.", before: [] });
+    const says = listing(next.base64);
+    expect(says?.whatsNew).toBe("Due dates.");
+    expect(says?.summary.length).toBeLessThanOrEqual(140);
+    expect(says?.summary).toMatch(/^Chores for .*…$/);
+  });
   it("carries its note, keeps the version it was added here with, and stays the same package when it is shared again", async () => {
     const start = await made(), first = await sendingOf(start, { ...start, version: "1.0.1" });
     expect(newsToTell(first.draft, undefined)).toBeNull();

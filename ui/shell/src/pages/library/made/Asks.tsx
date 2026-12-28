@@ -3,13 +3,13 @@ import { useEffect, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { openAppAsks } from "../../../state/appAsksOpen";
 import { type AppUse, readUse, useWords } from "../../../state/appUse";
-import { madeWithBuilder } from "../../../state/builderHook";
+import { sharedFromBuilder } from "../../../state/builderHook";
 import type { PartProps } from "./parts";
 
 export function Asks({ app, scope }: PartProps) {
   const [use, setUse] = useState<AppUse | null | "old">(null);
   const manifest = app.member.app?.manifest ?? (app.entry as { manifest?: { publisher?: { id?: string } } }).manifest ?? {};
-  const asks = madeWithBuilder({ id: app.id, source: app.entry.source, manifest }), counts = asks && app.mine;
+  const asks = sharedFromBuilder({ id: app.id, source: app.entry.source, manifest }), counts = asks && app.mine;
   useEffect(() => {
     let up = true;
     setUse(null);
