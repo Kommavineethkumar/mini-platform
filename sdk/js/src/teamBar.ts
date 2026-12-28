@@ -7,7 +7,7 @@ import { namePicker, type NamePicker } from "./atNames";
 import { sameData } from "./protocol";
 import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
 
-type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk";
+type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk" | "files";
 /** Where the line is: the record whose comments are open and the list they were opened from, and what stands in the box now. */
 export interface BarAt { on?: { table: string; id: string }; from?: Panel; text?: () => string; /** Somebody sent this person a shared record while they use their own: puts that away. */ later?: () => void; /** The person's own comment after which they handed the record over. */ handed?: string;
   /** This person just put somebody's name on a shared record: which one, and what puts the offer to hand it over away. */ given?: { on: { table: string; id: string }; to: readonly Named[]; done(): void } }
@@ -180,7 +180,7 @@ function versionsOf(team: Pick<TeamRecords, "people" | "me">, version: string | 
 }
 
 /** What the line says and offers, as plain data. */
-export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack" | "comments" | "comment" | "uncomment" | "records" | "people">, app: BarApp = {}, now = Date.now(), most = ROWS, at: BarAt = {}): BarView | null {
+export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack" | "comments" | "comment" | "uncomment" | "records" | "people" | "files">, app: BarApp = {}, now = Date.now(), most = ROWS, at: BarAt = {}): BarView | null {
   const cancel: Choice = { label: "Cancel", go: "none" };
   const share = async (copy: boolean) => { await team.share({ copy }); app.did?.("shared", null); };
   const lost: Choice[] = s.unsent ? [{ label: "Send again", primary: true, run: () => team.resend() }, { label: "Let them go", danger: true, run: () => team.letGo() }] : [];
@@ -262,6 +262,12 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
         cancel,
       ],
     };
+    const held = team.files?.held() ?? 0, going = team.files?.going() ?? 0;
+    if (panel === "files" && held) return {
+      icon: "team", text: `Share ${n(held, "file")} with ${s.workspace}?`,
+      more: `${held === 1 ? "It is" : "They are"} in the shared records, but only this computer has ${held === 1 ? "it" : "them"}. Everyone who sees the records can open ${held === 1 ? "it" : "them"} then.`,
+      choices: [{ label: `Share ${n(held, "file")}`, primary: true, run: () => team.files?.shareHeld() ?? Promise.resolve() }, { label: held === 1 ? "Keep it here" : "Keep them here", run: () => team.files?.keepHeld() ?? Promise.resolve() }, cancel],
+    };
     if (panel === "manage") return {
       icon: "team", text: `Everyone in ${s.workspace} can see these records.`,
       more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them. Everyone here can see your name when you have the app open or change something.${versionsOf(team, app.version, s.readOnly).more}`,
@@ -283,8 +289,8 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     const said = s.talk ? team.comments().length : 0;
     const peers = s.here.length ? `${namesOf(s.here)} ${s.here.length === 1 ? "has" : "have"} it open too.` : "";
     const named = s.news ? team.news().filter((c) => namesMe(c, app.words, team.me().name, othersOf(team))).length : 0;
-    const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : [peers, versionsOf(team, app.version, s.readOnly).line].filter(Boolean).join(" ") || undefined;
-    return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: newOf(s.news, team.news().filter((c) => c.said).length) + (named ? `, ${s.news > 1 ? `${named} ` : ""}with your name` : ""), go: "news" as const }] : []), ...(s.talk && !s.opening && (!s.readOnly || said) ? [{ label: said ? n(said, "comment") : "Comment", go: "talks" as const }] : []), { label: "Manage", go: "manage" }] };
+    const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : going ? `${n(going, "file")} ${going === 1 ? "is" : "are"} on the way to the team.` : [peers, versionsOf(team, app.version, s.readOnly).line].filter(Boolean).join(" ") || undefined;
+    return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: newOf(s.news, team.news().filter((c) => c.said).length) + (named ? `, ${s.news > 1 ? `${named} ` : ""}with your name` : ""), go: "news" as const }] : []), ...(s.talk && !s.opening && (!s.readOnly || said) ? [{ label: said ? n(said, "comment") : "Comment", go: "talks" as const }] : []), ...(held ? [{ label: `Share ${n(held, "file")}`, go: "files" as const }] : []), { label: "Manage", go: "manage" }] };
   }
   if (s.shared && at.later) return {
     icon: "team", text: `What you opened is in the records ${s.sharedBy ?? "someone"} shares with ${s.workspace}.`,
@@ -298,7 +304,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
   };
   if (panel === "share" && s.canShare) return {
     icon: "team", text: `Share this app's records with ${s.workspace}?`,
-    more: `Everyone in the workspace can see and change them. Guests and viewers can only look.${s.kept ? " Records shared before come back too." : ""}`,
+    more: `Everyone in the workspace can see and change them${mine && team.files ? ", with the pictures and files in them" : ""}. Guests and viewers can only look.${s.kept ? " Records shared before come back too." : ""}`,
     choices: [
       ...(mine ? [{ label: `Share with my ${n(mine, "record")}`, primary: true as const, run: () => share(true) }, { label: "Share without them", run: () => share(false) }]
         : [{ label: `Share with ${s.workspace}`, primary: true as const, run: () => share(false) }]),

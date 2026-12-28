@@ -8,6 +8,7 @@ import { errorFrom } from "./http";
 import { MiniApiError } from "./errors";
 import { isRecord, sameData } from "./protocol";
 import { didWords, mountTeamBar, personOn, titleOf, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
+import type { OwnFiles } from "./teamFiles";
 import { offerNames } from "./teamNames";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 import { teamShown, type RecordAt, type TeamShown } from "./teamShown";
@@ -108,6 +109,10 @@ export interface PageStore {
   /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
   sharing?(): { workspace: string; rows: number; problem?: string } | null;
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
+  /** Where the page keeps the files of its records, for an app that has some. */
+  ownFiles?: OwnFiles;
+  /** The file of a shared record that is not on this device. Missing while the records are private. */
+  teamFile?(note: unknown): Promise<string> | null;
 }
 export interface PageMove { table: string; from: PageRecord | null; to: PageRecord | null }
 
@@ -188,6 +193,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       team.store(t).remove(id).then(() => { if (hand && team.sent(t, id)) did("removed", t); }, (e) => undo(e));
     },
     flush: () => own.flush(),
+    teamFile: (note) => (shared() && team.files ? team.files.url(note) : null),
     async saveAll(moves, saved) {
       if (!shared()) {
         if (!own.saveAll) throw new Error("Mini could not save them.");
@@ -241,10 +247,10 @@ const OPEN_WAIT_MS = 2500;
 
 /** Opens the app's shared records, draws the line that says who can see them, and answers with the store its page works over. */
 export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; open?(table: string, id: string): void; doc?: Document }): Promise<PageStore> {
-  const mine = new Map<string, RecordStore>();
+  const mine = new Map<string, RecordStore>(), fields = Object.fromEntries(o.tables.map((t) => [t, (o.words?.[t]?.fields ?? []).filter((f) => f.type === "file" || f.type === "files").map((f) => f.name)]));
   let who = () => ({ id: "", name: "" });
   const { version } = bridge.init();
-  const team = await openTeamRecords(pageHost(bridge), { key: o.key, ...(version ? { version } : {}), tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
+  const team = await openTeamRecords(pageHost(bridge), { key: o.key, ...(version ? { version } : {}), tables: o.tables, ...(o.store.ownFiles ? { files: { fields, own: o.store.ownFiles } } : {}), mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
   who = team.me;
   // The shared records are the whole workspace's, also where the app is open in a project: `whole` has Mini tell it there.
   // One line for a table and never which record: the list is for all the team's apps, and what it says stays there after sharing ends.
