@@ -319,13 +319,13 @@ const members: ReadySpec = {
   // `termBar`, above Fees: which term it is about, and how to write to whoever still has to pay.
   helpers: js(`let picked = null;
 const soon = () => inDays(30);
-const inOrder = () => once("terms in order", () => rows("terms").sort(byDate("starts")));
+const inOrder = () => once("inOrder", () => rows("terms").sort(byDate("starts")));
 const term = () => once("term", () => TABLES.terms.get(picked) || inOrder().filter((t) => t.starts <= soon()).pop() || inOrder()[0]);
 const names = (x, t) => x === t.id || x.toLowerCase() === t.name.toLowerCase();
 const isPaid = (r, t = term()) => !!t && (r.paid || []).some((x) => names(x, t));
 const feeOf = (r, t = term()) => r.ownFee ?? t.fee ?? 0;
 const owes = (r, t = term()) => {
-  const next = once("after " + t.id, () => inOrder().find((x) => x.starts > t.starts));
+  const next = once("to " + t.id, () => inOrder().find((x) => x.starts > t.starts));
   return r.state === "Member" && !isPaid(r, t) && r.ownFee !== 0 && !(next && (r.joined || "") >= next.starts);
 };
 const payers = (t) => rows("members").filter((r) => isPaid(r, t) || owes(r, t));
