@@ -1212,7 +1212,7 @@ impl Scheduler {
             let mut seen = now_ms();
             me.realign_all(seen);
             let changes = changes_for(&me.state);
-            let freed = Mutex::new(crate::give_back::GiveBack::default());
+            let freed = crate::give_back::from_the_start();
             let first = me.tick_for_loop(&changes, seen, &freed);
             let events = me.state.events.subscribe();
             // Wake just after each minute boundary (never more than once a minute), and when a pause ends (Resume): what

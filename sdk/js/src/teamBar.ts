@@ -591,9 +591,12 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     focusNext = false;
   }
 
+  // While the app starts, nothing says yet whether its records are shared: what was sent waits until that is known.
+  let known = false;
+  void Promise.resolve(team.checked).then(() => { known = true; });
   const bring = () => {
     const s = team.state();
-    if (gone || !toOpen || s.opening) return;
+    if (gone || !toOpen || s.opening || (!known && s.using !== "team")) return;
     if (s.using === "team") { const to = toOpen; toOpen = null; app.open?.(to.table, to.record); }
     else if (!s.shared && s.available) { toOpen = null; team.say("That record is not shared any more, so it cannot be opened here."); }
     else if (!s.available) toOpen = null;

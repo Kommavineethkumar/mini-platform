@@ -359,8 +359,15 @@ export type PresenceBook = ReadonlyMap<string, Teammate & { scope: string; accou
 export interface PresenceEvent {
   account?: unknown; orgId?: unknown; mine?: unknown;
   scope?: { kind?: unknown; workspaceId?: unknown; projectId?: unknown };
-  data?: { session?: unknown; bye?: unknown; peer?: { id?: unknown; name?: unknown } };
+  /** `ago`: how long (ms) before this it was heard, for who was here already when this window or its host began to listen. */
+  data?: { session?: unknown; bye?: unknown; ago?: unknown; peer?: { id?: unknown; name?: unknown } };
 }
+
+/** When a heartbeat was heard: now, or as long ago as it says. */
+export const heardAt = (ev: PresenceEvent, now: number): number => {
+  const ago = ev.data?.ago;
+  return typeof ago === "number" && ago > 0 ? now - Math.min(ago, PRESENCE_TTL_MS) : now;
+};
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -376,7 +383,9 @@ export function applyPresence(book: PresenceBook, ev: PresenceEvent, now: number
   const key = `${account}|${org}|${workspace}|${project}|${id}`;
   const next = new Map(book);
   if (ev.data?.bye === true) { next.delete(key); return next; }
-  next.set(key, { id, name: str(ev.data?.peer?.name).trim() || "A teammate", seenAt: now, scope: key, account, org, workspace, project });
+  const seenAt = heardAt(ev, now);
+  if ((book.get(key)?.seenAt ?? 0) > seenAt) return book;
+  next.set(key, { id, name: str(ev.data?.peer?.name).trim() || "A teammate", seenAt, scope: key, account, org, workspace, project });
   return next;
 }
 
