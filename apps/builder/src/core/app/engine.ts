@@ -303,6 +303,7 @@ const POLISH_WEIGHTS: Readonly<Record<string, number>> = {
   "layout.small": 1,
   "styles.color": 1,
   "layout.narrow": 2,
+  "layout.squeezed": 2,
 };
 const weight = (p: RepairProblem): number => POLISH_WEIGHTS[p.code] ?? 0;
 const polishScore = (ps: readonly RepairProblem[]): number => ps.reduce((n, p) => n + weight(p), 0);

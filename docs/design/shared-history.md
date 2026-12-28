@@ -60,6 +60,10 @@ The versions are in a second room beside the first, named `<room>-past`, as Canv
 
 The room allows 2,000 entries and 4 MB. This piece stays well inside: 20 versions of an item, 600 entries, 2 MB, 64 KB each, deleted items for 30 days. Past a limit the oldest versions go first, and deleted items last. An item larger than one entry allows has no versions, and the question before deleting it says that it cannot be brought back.
 
+## Apps made in Builder
+
+Their shared records have a history that the Portal keeps, with who changed what: [builder-team-data.md](builder-team-data.md), "What a record was before".
+
 ## Using it in another app
 
 ```ts

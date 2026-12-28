@@ -153,6 +153,8 @@ export function bootHand(win: Window, cfg: { channel: string; attr: string; bloc
     return c;
   };
   const px = (v: string) => Number.parseFloat(v) || 0;
+  // A size is given in the app's own px, whatever text size Mini is set to (app/textRoom.ts).
+  const textScale = () => Number.parseFloat(doc.documentElement.style.getPropertyValue("--text-scale")) || 1;
 
   const step: HandHere["step"] = (el, way, can) => {
     if (way === "up") { for (let p = el.parentElement; p && p !== doc.body; p = p.parentElement) if (can(p)) return p; return null; }
@@ -199,7 +201,7 @@ export function bootHand(win: Window, cfg: { channel: string; attr: string; bloc
     const row = near !== undefined && (after ? near.left >= r.right - 1 : near.right <= r.left + 1) && near.top < r.bottom && near.bottom > r.top;
     return {
       kind: said.kind, name: said.text, at, count: alike(el, at), texts, more, label: el.getAttribute("aria-label") || el.getAttribute("alt") || "",
-      now: { color: cs.color, background: cs.backgroundColor, size: px(cs.fontSize), weight: Number(cs.fontWeight) || 400, pad: px(cs.paddingLeft), around: px(cs.marginTop), corners: Math.min(999, px(cs.borderTopLeftRadius)), align: align === "center" ? "center" : align === "right" || align === "end" ? "end" : "start" },
+      now: { color: cs.color, background: cs.backgroundColor, size: px(String(Number.parseFloat(cs.fontSize) / textScale())), weight: Number(cs.fontWeight) || 400, pad: px(cs.paddingLeft), around: px(cs.marginTop), corners: Math.min(999, px(cs.borderTopLeftRadius)), align: align === "center" ? "center" : align === "right" || align === "end" ? "end" : "start" },
       flex: /flex/.test(cs.display) && !/column/.test(cs.flexDirection), inline: cs.display === "inline", up: up && upName ? `${upName.kind}${upName.text && upName.kind !== "area" ? `: ${upName.text}` : ""}`.slice(0, 60) : "", down: step(el, "down", can) !== null,
       prev: before ? tags.get(before) ?? null : null, next: after ? tags.get(after) ?? null : null, row,
       ...(field ? { field } : {}), box: { x: r.left, y: r.top, w: r.width, h: r.height }, palette: cfg.palette.map((p) => drawn(`var(${p})`)), key: how.key, typing: how.typing,
@@ -220,7 +222,7 @@ export function bootHand(win: Window, cfg: { channel: string; attr: string; bloc
       else { sheet = doc.createElement("style"); sheet.setAttribute(cfg.block, ""); (doc.head ?? doc.documentElement).append(sheet); kept = ""; }
     }
     if (typeof d.css !== "string") { sheet.textContent = kept; return; }
-    if (d.css.length <= 60_000 && !/[<@]/.test(d.css)) sheet.textContent = d.css;
+    if (d.css.length <= 60_000 && !/[<@]/.test(d.css)) sheet.textContent = d.css.replace(/(font-size:\s*)([\d.]+px)/g, "$1calc($2*var(--text-scale,1))");
     for (const m of list(d.marks)) {
       const el = els.get(m.src as number);
       if (!el || typeof m.mark !== "string" || !/^[A-Za-z][\w-]*$/.test(m.mark) || el.hasAttribute(cfg.mark)) continue;
