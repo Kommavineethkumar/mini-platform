@@ -250,6 +250,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   /** The way here: a press on a linked record goes one further, Back one less. */
   let trail: Array<{ t: TableSpec; id: string }> = [];
   let editing = false;
+  /** It was opened during a meeting, so it is no modal window. */
+  let beside = false;
   const meeting = () => doc.documentElement.getAttribute("data-mini-meeting") === "in";
   let stop: Array<() => void> = [];
   const nameOf = (table: string, id: string): string => {
@@ -281,8 +283,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   const put = (...parts: HTMLElement[]) => {
     dialog.replaceChildren(...parts);
     if (!holder.isConnected) doc.body.append(holder);
-    // In a meeting the bar at the foot of the page leads on from here, so this window leaves it in reach.
-    if (!dialog.open) { if (meeting()) dialog.show(); else dialog.showModal(); }
+    // In a meeting the bar at the foot of the page leads on from here, so this window leaves it in reach and the keyboard where it is.
+    if (!dialog.open) { beside = meeting(); if (beside) dialog.open = true; else dialog.showModal(); }
     holder.toggleAttribute("data-editing", editing);
   };
   const go = (t: TableSpec, id: string) => {
@@ -634,7 +636,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   for (const type of ["keydown", "keyup", "keypress", "input", "change", "submit", "click", "pointerdown", "mousedown", "paste"]) dialog.addEventListener(type, (e) => e.stopPropagation());
   // Beside a meeting it is no modal window, and Escape is then not the browser's to answer.
   dialog.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || e.defaultPrevented || !meeting()) return;
+    if (e.key !== "Escape" || e.defaultPrevented || !beside) return;
     e.preventDefault();
     if (editing) { editing = false; draw(); } else close();
   });

@@ -173,7 +173,7 @@ describe("a meeting, as people see it", () => {
     await asha.press("Next"); await asha.press("Next time"); await asha.press("End meeting");
     expect(at(hub).ended).toBeGreaterThan(0);
     const said = asha.dialog().textContent ?? "";
-    for (const x of ["2 requests of 3 gone through", "Decided", "Rent one", "For next time", "Chairs", "Heater"]) expect(said).toContain(x);
+    for (const x of ["2 of 3 requests gone through", "Decided", "Rent one", "For next time", "Chairs", "Heater"]) expect(said).toContain(x);
     expect(ben.text()).toContain("has ended");
     await ben.press("See what was decided");
     expect(ben.dialog().textContent).toContain("Rent one");
