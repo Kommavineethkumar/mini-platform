@@ -1,0 +1,64 @@
+# Builder: charts and reports on an app's records
+
+A made app shows its records one by one, the way its owner asked for. "How much this month, by whom, and is it more than last month?"
+is a different question, and until now the answer was to ask Builder for a chart, one at a time, or to copy the records into a
+spreadsheet. So Mini draws a **Reports** window, next to **Records**, the same in every app that keeps records. Apps published
+before this get it when they are published again; no line of the app is about it.
+
+| Part | Where |
+| --- | --- |
+| What a report comes to: figures, splits, time, the words, the file | `apps/builder/src/core/app/reports.ts` (no screen, no saving) |
+| The window, the charts, printing | `core/app/reportsPanel.ts` |
+| The button, the private reports, what the page hands over | `core/app/recordsPanel.ts`, `core/app/records.ts` |
+| The shared reports | `sdk/js/src/teamReports.ts`, opened by `teamRecords.ts` |
+
+## On the screen
+
+- **Overview** is there without asking: up to four figures and six charts, picked from the fields the app declares. A table with a
+  number (hours, a cost) is counted by it, a day field gives the chart over time, the first choice field ("Status") the split, a link
+  ("Client") and, where people share, who added it, the others.
+- **Time**: all, the last 7 or 30 days, this month, the last one, this year. A figure then says how it compares with the same stretch
+  before. A day field of the app decides when a record was ("Day" of a visit), else the day it was added.
+- **New report**: a name, the time it starts with, and up to 12 parts. A part is one sentence made of choices: about *visits*, count
+  *total cost*, split by *day*, one step is *a month*, shown as *bars*, only those with *status* that is *done*. The picture under the choices
+  is the real one, from the real records.
+- **A part shows as** one figure, bars, a line, shares of the whole, or a table. Offered are only those that say something true:
+  shares only for what adds up, a line only over time. After 8 names (6 in shares) the rest is one "Other", with how many there are.
+- What is left out is said under the figure or chart ("7 of 64 visits have no cost", "5 without a day are left out"), because a total that
+  quietly skips records is worse than none.
+- **Show the numbers** gives any chart as a table. A chart takes the keyboard as one stop: the arrows go along it, and it says each step.
+- **Print or save as PDF** puts the report on white paper with the app's name, the report's, the time it covers and when it was printed, in either
+  look of Mini. A chart is never cut between two pages. **Save the numbers** is one spreadsheet file (CSV) of all parts. No text in it runs as a
+  formula.
+
+Records that change while the window is open change the report, for everyone who has it open.
+
+## Shared
+
+A report is only *what to show*, never a number out of a record. What anyone reads in it is worked out on their own Mini from the
+records they may see.
+
+- While the records are private, so are the reports: `rp:<id>` in the app's own storage. While they are shared, whoever makes one says who sees it,
+  the workspace or only them. One that was private can be shared later, and taken back.
+- Shared ones are entries of one more room, `<key>.reports`. The Portal holds it to the app's levels like every other room of the app
+  (`builder-team-data.md`, "Who can do what"): who may only look reads them all, and still makes their own.
+- **Two people change the same one**: the later save is refused and says so, with what they made still in front of them.
+- **Offline** shared reports are there to look at and not to change. One that was being saved as the connection went says that only
+  this person sees it until it is back.
+- "Stop and delete them" takes the shared reports with the records. "Stop sharing" keeps them out of sight with the records.
+
+## Charts
+
+One colour, the accent, because a split by name has the names beside it: colour would only repeat them. Shares are up to six steps of that
+one hue with the name, the number and the percentage in a list under them. Bars start at 0. Numbers over 10,000 on the scale are short (10K), in the
+tables whole. Sizes follow the window's width; there is no picture to load and no library.
+
+## Size
+
+Its own file beside the page (`ui/reports.js`), fetched when somebody opens Reports. The app's page grows by the button.
+
+## Limits
+
+- 40 shared reports and 40 private ones an app, 12 parts each.
+- Reports count and add up what is in one table. There is no total over two tables and no formula ("cost per hour").
+- A report is not sent by itself every Monday. It can be printed, saved, or opened by anyone who has the shared app.

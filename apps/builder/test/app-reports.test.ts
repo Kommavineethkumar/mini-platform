@@ -1,0 +1,116 @@
+// What a report on an app's records says (core/app/reports.ts). docs/design/builder-app-reports.md
+import { describe, expect, it } from "vitest";
+import { type AppRecord, RECORD_LIMITS, recordTools, tablesOf } from "../src/core/app/records";
+import { type Report, REPORT_LIMITS, type ReportPart, reportTools } from "../src/core/app/reports";
+
+const HTML = '<script type="application/json" data-mini-tables>{"firms":{"one":"firm","fields":{"name":"text!"}},"visits":{"one":"visit","fields":{"title":"text!","day":"date","status":"choice: Planned | Done | Cancelled","hours":"number","rate":"number","rating":"number","tags":"list","paid":"yesno","firm":"link: firms","due":"date"}}}</script><script>mini.table("visits")</script>';
+const tables = tablesOf(HTML);
+const tools = recordTools(RECORD_LIMITS);
+const about = reportTools(tools, REPORT_LIMITS, tables);
+const NOW = new Date(2026, 11, 15, 10);
+const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 9).getTime();
+const visit = (id: string, more: Record<string, unknown> = {}, added = at(2026, 12, 10)): AppRecord => ({ id, createdAt: added, updatedAt: added, title: id, day: null, status: "Planned", hours: null, rate: null, rating: null, tags: [], paid: false, firm: null, due: null, ...more });
+const rows = (list: AppRecord[], firms: AppRecord[] = []) => (t: string) => (t === "visits" ? list : firms);
+const part = (more: Partial<ReportPart> = {}): ReportPart => ({ table: "visits", look: "figure", ...more });
+const said = (r: { rows: { label: string; value: number | null }[] }) => r.rows.map((x) => [x.label, x.value]);
+
+describe("working a report out", () => {
+  it("counts, adds up and averages, and says how many had no number", () => {
+    const from = rows([visit("a", { hours: 0.1 }), visit("b", { hours: 0.2 }), visit("c")]);
+    expect(about.result(part(), "all", from, NOW)).toMatchObject({ title: "Visits", total: 3, notes: [] });
+    expect(about.result(part({ of: "hours" }), "all", from, NOW)).toMatchObject({ title: "Total hours", total: 0.3, notes: ["1 of 3 visits has no hours."] });
+    expect(about.result(part({ of: "hours", average: true }), "all", from, NOW).total).toBeCloseTo(0.15);
+    expect(about.result(part({ of: "hours", average: true }), "all", rows([visit("c")]), NOW).total).toBeNull();
+  });
+
+  it("keeps the options in the app's order, also one nobody chose, and puts none last", () => {
+    const from = rows([visit("a", { status: "Done" }), visit("b", { status: "Done" }), visit("c")]);
+    expect(said(about.result(part({ by: "status", look: "bars" }), "all", from, NOW))).toEqual([["Planned", 1], ["Done", 2], ["Cancelled", 0]]);
+    const firms = [{ id: "f1", createdAt: 1, updatedAt: 1, name: "Harbor" }] as AppRecord[];
+    expect(said(about.result(part({ by: "firm", look: "bars" }), "all", rows([visit("a"), visit("b"), visit("c", { firm: "f1" }), visit("d", { firm: "gone" })], firms), NOW))).toEqual([["Harbor", 1], ["No firm", 3]]);
+  });
+
+  it("takes the same word in other letters as one, and counts a record with several in each", () => {
+    const r = about.result(part({ by: "tags", look: "bars" }), "all", rows([visit("a", { tags: ["Urgent", "home"] }), visit("b", { tags: ["urgent"] })]), NOW);
+    expect(said(r)).toEqual([["Urgent", 2], ["home", 1]]);
+    expect(r.notes).toEqual(["Visit with several counts in each."]);
+    expect(about.looks(part({ by: "tags" }))).not.toContain("split");
+  });
+
+  it("draws the largest ones and the rest as Other, and keeps all of them for the table", () => {
+    const list = Array.from({ length: 12 }, (_, i) => Array.from({ length: 12 - i }, (_, n) => visit(`${i}-${n}`, { title: `Kind ${i}` }))).flat();
+    const r = about.result(part({ by: "title", look: "bars" }), "all", rows(list), NOW);
+    expect(r.rows).toHaveLength(12);
+    expect(r.chart).toHaveLength(REPORT_LIMITS.groups);
+    expect(r.chart[r.chart.length - 1]).toEqual({ label: "Other (5)", value: 15, many: 15 });
+    expect(about.result(part({ by: "title", look: "split" }), "all", rows(list), NOW).chart).toHaveLength(REPORT_LIMITS.shares);
+  });
+
+  it("goes over time without a gap where nothing happened, in steps that fit", () => {
+    const from = rows([visit("a", { day: "2026-12-01", hours: 2 }), visit("b", { day: "2026-12-04", hours: 1 }), visit("c", { day: "2026-12-04", hours: 1 }), visit("d")]);
+    const r = about.result(part({ by: "day", of: "hours", look: "line" }), "all", from, NOW);
+    expect(r).toMatchObject({ title: "Total hours by day", split: "Day" });
+    expect(r.rows.map((x) => x.value)).toEqual([2, 0, 0, 2]);
+    expect(r.notes).toContain("1 without a day is left out.");
+    const year = rows([visit("a", { day: "2025-11-20" }), visit("b", { day: "2026-02-01" })]);
+    expect(about.result(part({ by: "day", look: "line" }), "all", year, NOW).rows.map((x) => x.value)).toHaveLength(11);
+    expect(about.result(part({ by: "day", per: "month", look: "line" }), "all", year, NOW).rows.map((x) => x.value)).toEqual([1, 0, 0, 1]);
+    // A week starts on Monday.
+    expect(about.result(part({ by: "day", per: "week", look: "bars" }), "all", rows([visit("a", { day: "2026-12-13" }), visit("b", { day: "2026-12-14" })]), NOW).rows.map((x) => x.value)).toEqual([1, 1]);
+  });
+
+  it("looks at one time by the day a record is about, and compares it with the time before", () => {
+    const from = rows([visit("a", { day: "2026-12-15" }), visit("b", { day: "2026-12-09" }), visit("c", { day: "2026-12-08" }), visit("d", { day: "2026-11-02" }), visit("e")]);
+    expect(about.result(part(), "week", from, NOW)).toMatchObject({ total: 2, change: "1 more than the 7 days before", notes: ["1 without a day is left out."] });
+    expect(about.result(part(), "month", from, NOW)).toMatchObject({ total: 3 });
+    expect(about.result(part(), "last", from, NOW)).toMatchObject({ total: 1, change: "1 more than the month before" });
+    expect(about.result(part(), "month", from, NOW).change).toBeUndefined();
+  });
+
+  it("counts only those with one value, and says so in the title", () => {
+    const from = rows([visit("a", { status: "Done", paid: true }), visit("b", { status: "Done" }), visit("c")]);
+    expect(about.result(part({ only: { field: "status", is: "done" } }), "all", from, NOW)).toMatchObject({ title: "Visits, Done", total: 2 });
+    expect(about.result(part({ only: { field: "paid", is: "no" } }), "all", from, NOW)).toMatchObject({ title: "Visits, not paid", total: 2 });
+    expect(about.valuesOf(tables[1] as never, "status", from).map((v) => v.is)).toEqual(["planned", "done", "cancelled"]);
+  });
+});
+
+describe("a report as it was saved", () => {
+  const saved = (parts: unknown[]) => about.read({ title: " My  report ", span: "week", parts });
+
+  it("leaves out what the app no longer keeps, and never a condition alone", () => {
+    expect(about.read(null)).toBeNull();
+    expect(about.read({ title: 1, parts: [] })).toBeNull();
+    expect(saved([{ table: "gone", look: "figure" }, { table: "visits", of: "price", look: "figure" }, { table: "visits", by: "colour", look: "bars" }, { table: "visits", look: "figure", only: { field: "colour", is: "red" } }, { table: "visits", by: "status", look: "pie" }]))
+      .toEqual({ title: "My report", span: "week", parts: [{ table: "visits", by: "status", look: "bars" }] });
+  });
+
+  it("reads back what it made", () => {
+    const report: Report = { title: "Week", span: "days", parts: [part({ of: "hours", average: true, by: "day", per: "week", look: "line", only: { field: "status", is: "done" } }), part({ by: "@who", look: "split" })] };
+    expect(about.read(JSON.parse(JSON.stringify(report)))).toEqual(report);
+  });
+});
+
+describe("the report every app starts with", () => {
+  it("has figures and charts of what the records hold, and nothing of an empty table", () => {
+    const list = Array.from({ length: 5 }, (_, i) => visit(`v${i}`, { day: `2026-12-0${i + 1}`, hours: i, due: "2027-01-01" }));
+    const r = about.starting(rows(list));
+    expect(r.title).toBe("Overview");
+    expect(r.parts[0]).toEqual({ table: "visits", look: "figure" });
+    expect(r.parts).toContainEqual({ table: "visits", of: "hours", look: "figure" });
+    expect(r.parts).toContainEqual({ table: "visits", of: "hours", by: "day", look: "line" });
+    expect(r.parts).toContainEqual({ table: "visits", by: "status", look: "bars" });
+    expect(r.parts.some((p) => p.table === "firms")).toBe(false);
+    expect(about.starting(rows(list), true).parts).toContainEqual({ table: "visits", by: "@who", look: "bars" });
+    expect(about.read(r)).toEqual(r);
+    expect(about.starting(rows([])).parts).toEqual([]);
+  });
+});
+
+describe("the numbers as a file", () => {
+  it("has every group, not only the drawn ones, and no text that runs as a formula", () => {
+    const list = [visit("a", { title: "=HYPERLINK(1)", hours: 1.234 }), visit("b", { title: 'Say "hi", twice', hours: 2 })];
+    const results = [about.result(part(), "all", rows(list), NOW), about.result(part({ of: "hours", by: "title", look: "bars" }), "all", rows(list), NOW)];
+    expect(about.csv("Visits: Week", results, "All time")).toBe('\ufeffVisits: Week\r\nAll time\r\n\r\nVisits,2\r\n\r\nTotal hours by title\r\nTitle,Total hours\r\n"Say ""hi"", twice",2\r\n\'=HYPERLINK(1),1.23\r\n'.replace("'=HYPERLINK(1)", "'=HYPERLINK(1)"));
+  });
+});
