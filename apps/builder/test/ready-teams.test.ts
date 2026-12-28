@@ -909,4 +909,23 @@ describe("the ready-made apps for a team", () => {
       expect((kept.answers as Kept).get(answer.id).who ?? "").toBe("");
     } finally { await close(); }
   });
+  it("keeps whose answer or whose purchase it is, when what is handed over is past that", async () => {
+    type Kept = { add(v: object): { id: string }; get(id: string): Record<string, unknown>; all?(): { id: string }[] };
+    const run = async (page: Parameters<typeof composePage>[0], cases: (kept: Record<string, Kept>) => [table: string, id: string, field: string, after: string][]) => {
+      const { win, close } = await openApp(composePage(page).html.replace("const WHO =", "window.kept = TABLES;\nconst WHO =").replace("mini.handed?.(", "((fn) => { window.give = fn; })("), {});
+      try {
+        const { kept, give } = win as unknown as { kept: Record<string, Kept>; give(table: string, id: string, to: string | null): void };
+        for (const [table, id, field, after] of cases(kept)) { give(table, id, "Priya Nair"); expect(kept[table]?.get(id)[field] ?? "", `${table}.${field}`).toBe(after); }
+      } finally { await close(); }
+    };
+    await run(interviews, (kept) => {
+      const job = (kept.jobs as Kept).add({ job: "Designer" }).id, candidate = (kept.candidates as Kept).add({ name: "Ana Costa", job }).id, talk = (says: string) => (kept.talks as Kept).add({ candidate, about: "Portfolio", who: "Tom Reed", says }).id;
+      return [["jobs", job, "lead", "Priya Nair"], ["talks", talk("Not yet"), "who", "Priya Nair"], ["talks", talk("Yes"), "who", "Tom Reed"]];
+    });
+    await run(purchases, (kept) => {
+      const budget = (kept.budgets as Kept).all?.()[0]?.id ?? (kept.budgets as Kept).add({ name: "Office", amount: 1000 }).id, buy = (state: string) => (kept.buys as Kept).add({ what: "A lamp", budget, cost: 20, askedBy: "Tom Reed", state }).id;
+      return [["buys", buy("Waiting"), "who", ""], ["buys", buy("Approved"), "who", "Priya Nair"]];
+    });
+    await run(helpers, (kept) => [["jobs", (kept.jobs as Kept).add({ what: "Bake", at: `${day(3)}T09:00`, needed: 2 }).id, "lead", "Priya Nair"]]);
+  });
 });

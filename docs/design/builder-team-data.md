@@ -82,7 +82,7 @@ While records are shared, the one a person has open is a shared item of Mini's, 
   Mini the name and id it knows; Mini chooses only somebody the team has under both, and nothing is sent before **Hand over** is pressed.
 - The other way round, a record handed over gets the name of whoever has it now, where the app says which field that is: `mini.handed((table, id, name) => …)`
   runs for the person who handed it over, by any of the ways there are, and with `null` when they take it back. The team apps put it into the field
-  in their `HOLDS` ("With", "Who"), and taking it back puts back who had it before, unless somebody changed it meanwhile. An app that says nothing changes nothing:
+  in their `HOLDS` ("With", "Who"; a function where it depends on the record: whoever answered an interview stays its interviewer), and taking it back puts back who had it before, unless somebody changed it meanwhile. An app that says nothing changes nothing:
   who *has* a laptop is not who looks after its record. When the app is not open in that window, the field stays as it was.
 - So that the name is the one the team has, a box for a person ("Taken by", "Owner", or a field that holds a teammate's name already) offers the
   teammates' names under it while the records are shared (`teamNames.ts`). Anything else can still be typed, and an app's own list for a box stays.
