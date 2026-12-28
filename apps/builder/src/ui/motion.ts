@@ -8,6 +8,9 @@ import type { RefCallback, RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import "./motion.css";
 
+/** Whether a made app that Builder shows may move (buildAppDoc's `motion`): Mini's own setting, and the computer's where Mini follows it. */
+export const motionNow = (): "full" | "reduced" => (motionLevel() === "full" ? "full" : "reduced");
+
 /**
  * `useSettle` for something that can also change by itself (a change ends, the next one in line starts): it settles when the
  * change answers a press, and is simply there when it does not. Nothing plays on the first render.

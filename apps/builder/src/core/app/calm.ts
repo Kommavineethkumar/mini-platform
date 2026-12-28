@@ -31,6 +31,8 @@ export const CALM = {
   /** What counts as a row of a list. */
   rows: ".item,.tile,.mk-card,tbody>tr,:is(li,div,article)[data-id]",
   ticks: 'input[type="checkbox"],[role="checkbox"],[role="switch"],[aria-pressed]',
+  /** A share that is done, as a line: `--v` from 0 to 1, or a width in %. */
+  bars: ".meter-bar,.bar-track>i",
   /** Pressing one of these shows other rows: nothing in them is new. */
   views: '[role="tab"],[role="radio"],[role="option"],[role="menuitemradio"],[aria-haspopup],[aria-expanded],nav,summary,input:not([type="checkbox"],[type="submit"],[type="button"]),.view-tabs,.mk-pick,.pager',
   /** More rows than this on the page, or more of them that differ after a press, and nothing moves. */
@@ -48,7 +50,7 @@ export const CALM = {
 export const calmBootSource = (): string => `(${bootCalm.toString()})(window,${JSON.stringify(CALM)});\n`;
 
 interface Row { el: HTMLElement; key: string; text: string; list: Element | null; x: number; y: number; h: number }
-interface Look { where: string; rows: Row[]; byKey: Map<string, Row>; on: Set<string>; bars: Map<string, { el: HTMLElement; v: string }> }
+interface Look { where: string; rows: Row[]; byKey: Map<string, Row>; on: Set<string>; bars: Map<string, { el: HTMLElement; v: number }> }
 
 /** `theirs`: whether an event is the person's own (what a script presses in a try-out is not). */
 export function bootCalm(win: Window & typeof globalThis, c: typeof CALM, theirs: (e: Event) => boolean = (e) => e.isTrusted): void {
@@ -100,10 +102,11 @@ export function bootCalm(win: Window & typeof globalThis, c: typeof CALM, theirs
       if (chosen(el)) on.add(key);
     }
     const nth = new Map<string, number>();
-    for (const el of doc.querySelectorAll<HTMLElement>(".meter-bar")) {
-      const name = el.getAttribute("aria-label")?.replace(/[\d.,%]+/g, "") ?? "", n = nth.get(name) ?? 0;
+    for (const el of doc.querySelectorAll<HTMLElement>(c.bars)) {
+      // By the words of its row, without the numbers, which move with the bar.
+      const name = (el.closest(c.rows)?.textContent ?? el.getAttribute("aria-label") ?? "").replace(/[\d.,%\s]+/g, " ").slice(0, 200), n = nth.get(name) ?? 0;
       nth.set(name, n + 1);
-      bars.set(`${name} ${n}`, { el, v: el.style.getPropertyValue("--v") });
+      bars.set(`${name} ${n}`, { el, v: Number.parseFloat(el.style.getPropertyValue("--v")) || Number.parseFloat(el.style.width) / 100 || 0 });
     }
     // The view and the record that are open: with another one open, everything is other content and nothing in it is new.
     const where = [...doc.querySelectorAll<HTMLElement>("section[data-tab],.page>section,.panes")].map((el) => (el.hidden ? "" : `${el.dataset.tab ?? el.id} ${el.dataset.view ?? ""}`)).join("|");
@@ -137,7 +140,13 @@ export function bootCalm(win: Window & typeof globalThis, c: typeof CALM, theirs
     }
     for (const [name, bar] of now.bars) {
       const old = before.bars.get(name);
-      if (old && old.el !== bar.el && old.v !== bar.v && before.bars.size === now.bars.size) play(bar.el, [{ transform: `scaleX(clamp(0,${Number(old.v) || 0},1))` }, {}], 400, since(`bar ${name}`), { pseudoElement: "::before" });
+      // A bar that is still the same element moves by itself (kitLook.ts).
+      if (!old || old.el === bar.el || old.v === bar.v || before.bars.size !== now.bars.size) continue;
+      if (bar.el.matches(".meter-bar")) play(bar.el, [{ transform: `scaleX(${Math.min(1, Math.max(0, old.v))})` }, {}], 400, since(`bar ${name}`), { pseudoElement: "::before" });
+      else if (bar.v) {
+        const transformOrigin = win.getComputedStyle(bar.el).direction === "rtl" ? "right" : "left";
+        play(bar.el, [{ transform: `scaleX(${old.v / bar.v})`, transformOrigin }, { transform: "none", transformOrigin }], 400, since(`bar ${name}`));
+      }
     }
 
     let came = now.rows.filter((r) => !before.byKey.has(r.key));
