@@ -301,7 +301,7 @@ const accounts: ReadySpec = {
   pages: {
     accounts: { sub: js("(r) => line(r.owner, stays(r) && spoken(r))"), quick: ["health"], figures: js('(r) => { const next = nextOf(r), value = worth(r); return [...(next ? [["Renews", dateWords(next.renewsOn), next.status]] : []), ...(value ? [["Worth", money(value), "a year"]] : [])]; }'), facts: ["why", "contact"], texts: ["about"],
       lists: [{ table: "followups", by: "account", sort: js('(a, b) => a.done - b.done || byDate("due")(a, b)'), empty: "Nothing to do for them." }, { table: "meetings", by: "account", sort: js('newestFirst("date")'), empty: "No meeting yet." }, { table: "renewals", by: "account", sort: js('newestFirst("renewsOn")'), empty: "Add what they buy, and when it renews." }] },
-    meetings: { sub: js('(r) => line(nameOf("accounts", r.account), dateWords(r.date))'), facts: ["who"], texts: ["said"], lists: [{ table: "followups", by: "meeting", given: js("(r) => ({ account: r.account })"), sort: js('(a, b) => a.done - b.done || byDate("due")(a, b)'), empty: "Nothing agreed yet." }] },
+    meetings: { sub: js('(r) => line(nameOf("accounts", r.account), dateWords(r.date))'), facts: ["who"], texts: ["said"], lists: [{ table: "followups", by: "meeting", sort: js('(a, b) => a.done - b.done || byDate("due")(a, b)'), empty: "Nothing agreed yet." }] },
   },
   tones: { "At risk": "hot", Left: "calm" },
   hues: { Good: HUE.green, Watch: HUE.amber, "At risk": HUE.red, Left: HUE.grey },
@@ -323,7 +323,7 @@ const ownerOf = (r) => (r.account && TABLES.accounts.get(r.account)?.owner) || "
 const lastMet = (account) => linked("meetings", "account", account.id).filter((m) => daysTo(m.date) <= 0).sort(newestFirst("date"))[0]?.date;
 const quiet = (account) => -daysTo(lastMet(account) || dayOf(new Date(account.createdAt)));
 const spoken = (account) => { const date = lastMet(account); return date ? \`last spoken \${dateWords(date)}\` : "not spoken yet"; };`),
-  fresh: { meetings: js("() => ({ date: today() })"), renewals: js('() => ({ comesBack: "Every year" })') },
+  fresh: { meetings: js("() => ({ date: today() })"), followups: js("(given) => ({ account: TABLES.meetings.get(given.meeting)?.account })"), renewals: js('() => ({ comesBack: "Every year" })') },
   check: { renewals: js('(v) => (v.yearlyValue < 0 ? "What it is worth cannot be below zero." : "")') },
   widget: js(`(own) => {
   const open = own("followups").filter((r) => !r.done).sort(byDate("due"));

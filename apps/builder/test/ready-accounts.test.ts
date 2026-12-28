@@ -50,7 +50,6 @@ it("adds next year's renewal once one is renewed, and keeps one the customer sai
   expect(p.list()).toHaveLength(4);
   expect(p.list()[3]).toMatch(/Cedar Bakery.*Not started/);
   await p.press("Northside School");
-  await p.press("Edit");
   p.type("status", "Not renewing");
   await p.save();
   expect(p.list().join("|")).toContain("Northside School");

@@ -533,7 +533,7 @@ function drawRecord() {
   $("record-lists").replaceChildren(...(about.lists || []).filter((l) => !l.notes).map((l, i) => {
     const all = linked(l.table, l.by, id).sort(l.sort);
     const words = WORDS[l.table];
-    const add = button(`Add ${words.one}`, i || beside() ? "" : "primary", () => edit(l.table, null, { ...l.given?.(r), [l.by]: id }));
+    const add = button(`Add ${words.one}`, i || beside() ? "" : "primary", () => edit(l.table, null, { [l.by]: id }));
     add.dataset.key = `add ${l.table}`;
     add.hidden = !mini.can("add", l.table);
     const head = make("div", "toolbar", make("h2", "grow", capital(words.many)), add);

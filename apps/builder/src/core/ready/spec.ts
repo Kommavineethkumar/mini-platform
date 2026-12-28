@@ -105,8 +105,6 @@ export interface ReadyLinked {
   by: string;
   sort: Js;
   empty?: string;
-  /** What one added here starts with, beside the record it stands on: a follow-up of a meeting is for the meeting's account. */
-  given?: Js;
   /** One button that changes all of those `keep` picks ("Mark all as invoiced"). */
   every?: { words: string; keep: Js; makes: Js };
   /** Dated notes, written on the page itself. */
