@@ -145,13 +145,13 @@ describe("a team's records", () => {
   });
   it("someone who may not see them any more gets nothing, not even from the copy on their device", async () => {
     const d = await live({ joined: true, refuse: "forbidden", copy: { leads: { a: { company: "Acme", stage: "New" } } } }).read();
-    expect([d.kind, d.items, d.empty?.text]).toEqual(["empty", undefined, "These leads are not shared with you any more."]);
+    expect([d.kind, d.items, d.empty?.text]).toEqual(["empty", undefined, "The team's leads are not shared with you. Open Crm to add your own."]);
     expect(JSON.stringify(d)).not.toContain("Acme");
     // Their own are still there, as in the app.
     const own = await live({ joined: true, refuse: "forbidden", mine: LEADS, copy: { leads: { t: { company: "Team lead", stage: "New" } } } }).read();
     expect([own.value, own.items?.map((i) => i.title)]).toEqual([3, ["Cedar", "Acme", "Dune"]]);
     const never = await live({ refuse: "forbidden" }).read();
-    expect(never.empty?.text).toBe("No leads yet. Open Crm to add one.");
+    expect(never.empty?.text).toBe("The team's leads are not shared with you. Open Crm to add your own.");
   });
   it("a time a teammate wrote in another time zone is that moment on this person's clock", async () => {
     const at = new Date(2027, 2, 10, 16, 0), away = new Date(at.getTime() + (at.getTimezoneOffset() + 330) * 60_000), two = (n: number) => String(n).padStart(2, "0");

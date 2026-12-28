@@ -143,19 +143,21 @@ export function liveAnswers(cfg: LiveWorkerConfig, tools: ReturnType<typeof reco
       const taken = (list: unknown[]) => list.filter((r): r is Row => r !== null);
 
       // The workspace's records while those are what the person uses; their own otherwise, and the workspace's for someone who has none.
-      let shared = await store.shared(), rows: Row[], away = false;
+      let shared = await store.shared(), rows: Row[], away = false, closed = false;
       // Someone may have stopped sharing since the app was last open here: then it is each person's own again, as in the app.
       if (shared && !(await shared.on())) shared = null;
       if (shared) {
         rows = taken((await shared(spec.name)).map(slim));
         // Somebody the team's records are closed to keeps their own, as in the app.
-        if (shared.closed() && (rows = taken((await store.load(spec.name, slim)) as unknown[])).length) shared = null;
+        closed = shared.closed();
+        if (closed && (rows = taken((await store.load(spec.name, slim)) as unknown[])).length) shared = null;
       } else {
         rows = taken((await store.load(spec.name, slim)) as unknown[]);
         if (!rows.length && cfg.team) {
           const asked = await store.shared(true), team = asked && (await asked.on()) ? asked : null, theirs = team ? taken((await team(spec.name)).map(slim)) : [];
           if (team?.live() && theirs.length) { shared = team; rows = theirs; }
           away = team?.away() === true;
+          closed = team?.closed() === true;
         }
       }
 
@@ -204,10 +206,9 @@ export function liveAnswers(cfg: LiveWorkerConfig, tools: ReturnType<typeof reco
       };
       const kind = picked?.kind ?? (t.status ? "open" : t.dates.length && upcoming().length ? "next" : "new");
       const title = cfg.views.find((v) => v.table === spec.name && v.kind === kind)?.label ?? up(spec.many);
-      const closed = shared?.closed() === true;
       const head = { title, chosen: { text: title, ...(gone ? { gone: "show" } : {}) } };
       const nothing = (text: string, icon?: string) => ({ kind: "empty", ...head, empty: { text, ...(icon ? { icon } : {}) } });
-      if (closed) return nothing(`These ${spec.many} are not shared with you any more.`, "lock");
+      if (closed && !rows.length) return nothing(`The team's ${spec.many} are not shared with you. Open ${cfg.name} to add your own.`, "lock");
       // The workspace could not be asked: what this device has is shown as what it is, a copy.
       const old = shared && !shared.live() ? { footer: { text: "Offline. This is how it was last time." } } : {};
       if (!rows.length) return away || "footer" in old ? nothing(`${cfg.name} cannot reach your workspace right now.`) : nothing(`No ${spec.many} yet. Open ${cfg.name} to add one.`);
