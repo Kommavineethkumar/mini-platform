@@ -5,6 +5,7 @@ import { agentActions, reachedActions } from "./app/crossApp";
 import { jobsOf } from "./app/jobs";
 import { NEWS_KEY, type NewsConfig, newsLine } from "./app/news";
 import { appKitStyle } from "./app/kit";
+import { daysSource } from "./app/days";
 import { languageBoot, pageLanguage, wordsFor } from "./app/language";
 import { PANEL_FILE, recordsPanelSource, recordsWaySource } from "./app/recordsPanel";
 import { REPORTS_FILE } from "./app/reports";
@@ -20,7 +21,7 @@ import { sourcesBootSource } from "./app/sources";
 import { effectiveUses } from "./app/uses";
 import { withoutCalls } from "./app/siteCalls";
 import { withoutWeb } from "./app/webData";
-import { appWorkerSource, surfacesOf } from "./app/surfaces";
+import { appWorkerSource, scriptText, surfacesOf } from "./app/surfaces";
 import { addonPackageFiles } from "./addonApp";
 import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
@@ -95,7 +96,7 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const tour: TourWayConfig | null = draft.tour?.off ? null : { file: TOUR_FILE, name: TOUR_NAME, key: TOUR_KEY, kept: caps.includes("storage.kv") };
   const worker = appWorkerSource(draft, app, reach.sites);
   const source = builderSourceJson(draft, app, page);
-  const boot = `${MB_BOOT}\n${languageBoot(page)}\n${miniKeysSource()}\n${textRoomSource()}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page, surfaces.tables ? recordsWaySource() : "")}${sourcesBootSource(app.html)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)},${tour ? `(${tourWay.toString()}),${JSON.stringify(tour)}` : "undefined,undefined"}${notes.length ? `,(${newsLine.toString()}),${JSON.stringify(news)}` : ""});`;
+  const boot = `${MB_BOOT}\n${languageBoot(page)}\n${daysSource(scriptText(page), Boolean(surfaces.tables))}\n${miniKeysSource()}\n${textRoomSource()}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page, surfaces.tables ? recordsWaySource() : "")}${sourcesBootSource(app.html)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)},${tour ? `(${tourWay.toString()}),${JSON.stringify(tour)}` : "undefined,undefined"}${notes.length ? `,(${newsLine.toString()}),${JSON.stringify(news)}` : ""});`;
   // The same words where Mini offers the update, before anyone takes it (docs/CONTRACT.md "Listing material").
   // Only this version's: what came before it is told inside the app, to those who missed it.
   const isNew = told.find((n) => n.version === draft.version)?.text;

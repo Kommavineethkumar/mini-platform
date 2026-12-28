@@ -111,17 +111,18 @@ const low = (words) => (words || "").trim().toLowerCase();
 const same = (a, b) => low(a) === low(b);
 const CHECK = {
   courses: (v) => (v.months !== null && v.months !== "" && !(v.months > 0 && v.months <= 240) ? "Say for how many months it is good, or leave it empty." : rows("courses").some((c) => !c.demo && c.id !== editing.id && same(c.course, v.course)) ? "There is a course with this name already." : ""),
-  sessions: (v) => (!(v.places >= 1 && v.places <= 500) || v.places % 1 ? "Say how many can come, from 1 to 500." : v.until && v.until <= v.at.slice(11) ? "It ends before it starts." : ""),
+  sessions: (v) => (!(v.places >= 1 && v.places <= 500) || v.places % 1 ? "Say how many can come, from 1 to 500." : v.until && v.until <= v.at.slice(11) && endOf(v) - ms(v.at) > 43200000 ? "It ends before it starts." : ""),
   signups: (v) => (onIt((editing.opened || editing.given).session, v.who, editing.id) ? `${v.who.trim()} is on the list already.` : ""),
 };
 
 //together
+TABLES.sessions = mini.ends?.("sessions", "until", "at") ?? TABLES.sessions;
 
 // ---- One date of a course ----
 const ms = (at) => +new Date(at);
 const dayIn = (s) => s.at.slice(0, 10);
 /** Without an end it is taken to be over after two hours. */
-const endOf = (s) => (s.until ? ms(`${dayIn(s)}T${s.until}`) : ms(s.at) + 7200000);
+const endOf = (s) => (s.until ? ms(`${s.until <= s.at.slice(11) ? addDays(dayIn(s), 1) : dayIn(s)}T${s.until}`) : ms(s.at) + 7200000);
 const isOver = (s) => endOf(s) < Date.now();
 const times = (s) => `${clock(s.at)}${s.until ? ` to ${clock(`${dayIn(s)}T${s.until}`)}` : ""}`;
 const inTime = (a, b) => a.at.localeCompare(b.at) || a.createdAt - b.createdAt;
@@ -144,7 +145,9 @@ const placesOf = (s) => once(`places ${s.id}`, () => {
 const goes = (s) => { const p = placesOf(s); return [...p.in, ...p.waits]; };
 const onIt = (session, who, but) => { const s = TABLES.sessions.get(session); return !!s && goes(s).some((n) => n.id !== but && same(n.who, who)); };
 const said = (s) => goes(s).some((n) => isMe(n.who));
-const asked = (s) => [s.at, s.until || "", (s.where || "").trim()].join("|");
+/** The same moment for everybody, wherever they read it. */
+const moment = (t) => new Date(t).toJSON();
+const asked = (s) => [moment(s.at), s.until ? moment(endOf(s)) : "", (s.where || "").trim()].join("|");
 const moved = (n, s) => !!n && n.state === "Coming" && !!n.agreed && n.agreed !== asked(s) && !isOver(s) && !s.off;
 const askAgain = (s) => goes(s).filter((n) => moved(n, s));
 const list = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
@@ -230,7 +233,7 @@ let which = load("which", "");
 const leave = (s) => (may("add", "signups") || may("edit", "signups", goes(s).find((n) => isMe(n.who))?.id)) && named(button("I can't come", "", () => cannot(s), `off ${s.id}`), `I can't come: ${dated(s)}`);
 const inWords = (s) => line(nearWords(dayIn(s)), times(s), s.where);
 const mineOf = (s) => goes(s).find((n) => isMe(n.who));
-const atFirst = (n) => { const [at, until, where] = n.agreed.split("|"); return inWords({ at, until, where }); };
+const atFirst = (n) => { const [at, until, where] = n.agreed.split("|"); return inWords({ at: timeOf(new Date(at)), until: until && timeOf(new Date(until)).slice(11), where }); };
 const changed = (s) => { const n = mineOf(s); return moved(n, s) && make("div", "changed", make("p", "", `This has moved. You signed up for ${atFirst(n)}.`), (may("add", "signups") || may("edit", "signups", n.id)) && named(button("That suits me too", "", () => stillFine(n, s), `fine ${s.id}`), `That suits me too: ${dated(s)}`)); };
 const newTime = (s) => `${called(s)} has moved. It is now ${inWords(s)}. Can you still come? Please say so in Courses${s.trainer ? `, or tell ${s.trainer}` : ""}.\n\nFor: ${list(askAgain(s).map((n) => n.who))}`;
 function drawYours() {

@@ -23,7 +23,7 @@ Heading|Numbered list|Link|Name a teammate|Paste a web address|Add|Text style|
 Add more|Choose files or drop them here|file | added|The | can hold up to | files, so not all of them were added.|Adding file |
 Finish the |, or clear it.|Changed meanwhile|. It is empty there|. Saving puts yours back.| to |Start over|Your draft from |yesterday, | is back. Only you see it.|The draft is gone.|Look at the | fields marked above.|Your draft is kept until you come back|
 Show | more of |Board|Calendar|Total | empty|
-Does not repeat|Every day|Every weekday|Every week|Every 2 weeks|Every month|Every 3 months|Every year|
+Does not repeat|Every day|Every weekday|Every week|Every 2 weeks|Every month|Every 3 months|Every year|In your own time|
 Start from|Blank|Fills in: |What it fills in|Save as template|Edit template|Fill in something first.|Tick at least one field.|Everyone who can add records here can start from it.|Nobody else can start from it then.|Nobody else sees this template.|Saved. A new one can start from it.|
 Some of this does not fit what is asked for now. It can stay as it is.| It was “|” before.|
 By hand|Pin|Pinned|Unpin|Pin to the top|Move up|Move down|Move to the top|Move to the bottom|Drag to move, or press| pinned| unpinned| moved, |. Everyone in | sees this order.`.split(/\|\n?/);
@@ -66,7 +66,7 @@ Liste|Anzeigen als|Zu |Ohne Datum:|
 Weitere hinzufügen|Dateien auswählen oder hierher ziehen|| hinzugefügt||: höchstens | Dateien, deshalb wurden nicht alle hinzugefügt.|Datei wird hinzugefügt: |
 Bitte zu Ende ausfüllen oder leeren: |.|Inzwischen geändert|. Dort ist es jetzt leer|. Beim Speichern gilt wieder Ihre Angabe.| in |Von vorn beginnen|Ihr Entwurf (|gestern, |) ist wieder da. Nur Sie sehen ihn.|Der Entwurf ist gelöscht.|Bitte ansehen: | oben markierte Felder.|Ihr Entwurf bleibt gespeichert, bis Sie wiederkommen|
 Mehr anzeigen: | von |Tafel|Kalender|Summe: | leer|
-Wiederholt sich nicht|Jeden Tag|Jeden Werktag|Jede Woche|Alle 2 Wochen|Jeden Monat|Alle 3 Monate|Jedes Jahr|
+Wiederholt sich nicht|Jeden Tag|Jeden Werktag|Jede Woche|Alle 2 Wochen|Jeden Monat|Alle 3 Monate|Jedes Jahr|In Ihrer eigenen Zeit|
 Beginnen mit|Leer|Füllt aus: |Was sie ausfüllt|Als Vorlage speichern|Vorlage bearbeiten|Bitte zuerst etwas ausfüllen.|Bitte mindestens ein Feld ankreuzen.|Alle, die hier Einträge hinzufügen können, können damit beginnen.|Für alle anderen gibt es sie dann nicht mehr.|Sonst sieht niemand diese Vorlage.|Gespeichert. Ein neuer Eintrag kann damit beginnen.|
 Einiges davon passt nicht zu dem, was jetzt verlangt wird. Es kann so bleiben.| Vorher: „|“.|
 Von Hand|Anheften|Angeheftet|Lösen|Oben anheften|Nach oben|Nach unten|Ganz nach oben|Ganz nach unten|Zum Verschieben ziehen oder drücken| angeheftet| gelöst| verschoben, |. Alle in | sehen diese Reihenfolge.|
@@ -89,7 +89,7 @@ Titre|Liste numérotée|Lien|Mentionner un collègue|Collez une adresse web|Ajou
 En ajouter|Choisir des fichiers ou les déposer ici|| : ajouté|| : | fichiers au plus, ils n’ont donc pas tous été ajoutés.|Ajout du fichier |
 À terminer ou à effacer : |.|Modifié entre-temps|. Ce champ est maintenant vide|. Enregistrer remet votre valeur.| en |Recommencer|Votre brouillon (|hier, |) est de retour. Vous seul le voyez.|Le brouillon est supprimé.|À vérifier : | champs signalés ci-dessus.|Votre brouillon est conservé jusqu’à votre retour|
 Afficher la suite : | sur |Tableau|Calendrier|Total : | sans valeur|
-Ne se répète pas|Tous les jours|Du lundi au vendredi|Toutes les semaines|Toutes les 2 semaines|Tous les mois|Tous les 3 mois|Tous les ans|
+Ne se répète pas|Tous les jours|Du lundi au vendredi|Toutes les semaines|Toutes les 2 semaines|Tous les mois|Tous les 3 mois|Tous les ans|À votre heure|
 Partir de|Vide|Remplit : |Ce qu’il remplit|Enregistrer comme modèle|Modifier le modèle|Remplissez d’abord quelque chose.|Cochez au moins un champ.|Toute personne qui peut ajouter ici peut partir de ce modèle.|Les autres ne pourront plus s’en servir.|Personne d’autre ne voit ce modèle.|Enregistré. Un nouvel élément peut partir de ce modèle.|
 Une partie ne correspond pas à ce qui est demandé maintenant. Vous pouvez la laisser ainsi.| Avant : « | ».|
 À la main|Épingler|Épinglé|Détacher|Épingler en haut|Monter|Descendre|Tout en haut|Tout en bas|Faites glisser pour déplacer, ou appuyez| : épinglé| : détaché| : déplacé, |. Tout le monde dans | voit cet ordre.|
@@ -112,7 +112,7 @@ Título|Lista numerada|Enlace|Mencionar a un compañero|Pega una dirección web|
 Añadir más|Elija archivos o suéltelos aquí||: añadido||: como máximo | archivos, por eso no se añadieron todos.|Añadiendo el archivo |
 Complete o borre: |.|Cambiado mientras tanto|. Ahora está vacío|. Al guardar vuelve a valer lo suyo.| a |Empezar de nuevo|Su borrador (|ayer, |) está de vuelta. Solo usted lo ve.|El borrador se ha eliminado.|Revise | campos marcados arriba.|Su borrador se conserva hasta que vuelva|
 Mostrar más: | de |Tablero|Calendario|Total: | sin valor|
-No se repite|Todos los días|De lunes a viernes|Todas las semanas|Cada 2 semanas|Todos los meses|Cada 3 meses|Todos los años|
+No se repite|Todos los días|De lunes a viernes|Todas las semanas|Cada 2 semanas|Todos los meses|Cada 3 meses|Todos los años|En tu hora local|
 Empezar con|En blanco|Rellena: |Lo que rellena|Guardar como plantilla|Editar plantilla|Rellena algo primero.|Marca al menos un campo.|Quien pueda añadir registros aquí puede empezar con ella.|Los demás ya no podrán usarla.|Nadie más ve esta plantilla.|Guardada. Un registro nuevo puede empezar con ella.|
 Algo de esto no se ajusta a lo que se pide ahora. Puede quedarse así.| Antes: «|».|
 A mano|Fijar|Fijado|Quitar la fijación|Fijar arriba|Subir|Bajar|Mover al principio|Mover al final|Arrastra para mover o pulsa|: fijado|: ya no está fijado|: movido, |. Todos en | ven este orden.|
@@ -135,7 +135,7 @@ Título|Lista numerada|Link|Mencionar um colega|Cole um endereço da web|Adicion
 Adicionar mais|Escolha arquivos ou solte-os aqui||: adicionado||: no máximo | arquivos, por isso nem todos foram adicionados.|Adicionando o arquivo |
 Complete ou limpe: |.|Alterado enquanto isso|. Agora está vazio|. Ao salvar, volta a valer o seu.| para |Começar de novo|Seu rascunho (|ontem, |) está de volta. Só você o vê.|O rascunho foi apagado.|Verifique | campos marcados acima.|Seu rascunho fica guardado até você voltar|
 Mostrar mais: | de |Quadro|Calendário|Total: | sem valor|
-Não se repete|Todos os dias|De segunda a sexta|Toda semana|A cada 2 semanas|Todo mês|A cada 3 meses|Todo ano|
+Não se repete|Todos os dias|De segunda a sexta|Toda semana|A cada 2 semanas|Todo mês|A cada 3 meses|Todo ano|No seu horário|
 Começar com|Em branco|Preenche: |O que preenche|Salvar como modelo|Editar modelo|Preencha algo primeiro.|Marque pelo menos um campo.|Quem pode adicionar registros aqui pode começar com ele.|As outras pessoas não poderão mais usá-lo.|Ninguém mais vê este modelo.|Salvo. Um novo registro pode começar com ele.|
 Parte disto não corresponde ao que é pedido agora. Pode ficar assim.| Antes: “|”.|
 À mão|Fixar|Fixado|Desafixar|Fixar no topo|Mover para cima|Mover para baixo|Mover para o início|Mover para o fim|Arraste para mover ou pressione|: fixado|: desafixado|: movido, |. Todos em | veem esta ordem.|
@@ -158,7 +158,7 @@ Titolo|Elenco numerato|Link|Menziona un collega|Incolla un indirizzo web|Aggiung
 Aggiungi altri|Scegli i file o trascinali qui||: aggiunto||: al massimo | file, quindi non sono stati aggiunti tutti.|Aggiunta del file |
 Completa o svuota: |.|Modificato nel frattempo|. Ora è vuoto|. Salvando torna il tuo valore.| in |Ricomincia|La tua bozza (|ieri, |) è di nuovo qui. La vedi solo tu.|La bozza è stata eliminata.|Controlla | campi segnalati sopra.|La tua bozza resta salvata finché non torni|
 Mostra altri: | di |Bacheca|Calendario|Totale: | senza valore|
-Non si ripete|Ogni giorno|Dal lunedì al venerdì|Ogni settimana|Ogni 2 settimane|Ogni mese|Ogni 3 mesi|Ogni anno|
+Non si ripete|Ogni giorno|Dal lunedì al venerdì|Ogni settimana|Ogni 2 settimane|Ogni mese|Ogni 3 mesi|Ogni anno|Nel tuo orario|
 Parti da|Vuoto|Compila: |Cosa compila|Salva come modello|Modifica modello|Prima compila qualcosa.|Seleziona almeno un campo.|Chi può aggiungere elementi qui può partire da questo modello.|Gli altri non potranno più usarlo.|Nessun altro vede questo modello.|Salvato. Un nuovo elemento può partire da qui.|
 Qualcosa qui non corrisponde a ciò che viene chiesto ora. Può restare così.| Prima: «|».|
 A mano|Fissa|Fissato|Non fissare più|Fissa in alto|Sposta su|Sposta giù|Sposta in cima|Sposta in fondo|Trascina per spostare o premi|: fissato|: non più fissato|: spostato, |. Tutti in | vedono questo ordine.|
@@ -181,7 +181,7 @@ Kop|Genummerde lijst|Link|Een teamlid noemen|Plak een webadres|Toevoegen|Tekstst
 Meer toevoegen|Kies bestanden of sleep ze hierheen|| toegevoegd||: hoogstens | bestanden, dus niet alles is toegevoegd.|Bestand toevoegen: |
 Maak af of maak leeg: |.|Intussen gewijzigd|. Daar is het nu leeg|. Bij opslaan geldt weer jouw invoer.| in |Opnieuw beginnen|Je concept (|gisteren, |) is terug. Alleen jij ziet het.|Het concept is verwijderd.|Kijk naar | velden die hierboven gemarkeerd zijn.|Je concept blijft bewaard tot je terugkomt|
 Meer tonen: | van |Bord|Kalender|Totaal: | leeg|
-Herhaalt niet|Elke dag|Elke werkdag|Elke week|Elke 2 weken|Elke maand|Elke 3 maanden|Elk jaar|
+Herhaalt niet|Elke dag|Elke werkdag|Elke week|Elke 2 weken|Elke maand|Elke 3 maanden|Elk jaar|In je eigen tijd|
 Beginnen met|Leeg|Vult in: |Wat het invult|Opslaan als sjabloon|Sjabloon bewerken|Vul eerst iets in.|Vink minstens één veld aan.|Iedereen die hier items kan toevoegen, kan ermee beginnen.|Anderen kunnen er dan niet meer mee beginnen.|Niemand anders ziet dit sjabloon.|Opgeslagen. Een nieuw item kan ermee beginnen.|
 Een deel hiervan past niet bij wat nu wordt gevraagd. Het mag zo blijven.| Eerst: “|”.|
 Met de hand|Vastzetten|Vastgezet|Losmaken|Bovenaan vastzetten|Omhoog|Omlaag|Helemaal naar boven|Helemaal naar onder|Sleep om te verplaatsen of druk| vastgezet| losgemaakt| verplaatst, |. Iedereen in | ziet deze volgorde.|
@@ -204,7 +204,7 @@ Rubrik|Numrerad lista|Länk|Nämn en kollega|Klistra in en webbadress|Lägg till
 Lägg till fler|Välj filer eller dra dem hit|| har lagts till||: högst | filer, så alla lades inte till.|Lägger till fil |
 Fyll i klart eller töm: |.|Ändrat under tiden|. Där är det nu tomt|. När du sparar gäller ditt igen.| till |Börja om|Ditt utkast (|i går, |) är tillbaka. Bara du ser det.|Utkastet är borta.|Titta på | fält som är markerade ovan.|Ditt utkast finns kvar tills du kommer tillbaka|
 Visa fler: | av |Tavla|Kalender|Summa: | utan värde|
-Upprepas inte|Varje dag|Varje vardag|Varje vecka|Varannan vecka|Varje månad|Var tredje månad|Varje år|
+Upprepas inte|Varje dag|Varje vardag|Varje vecka|Varannan vecka|Varje månad|Var tredje månad|Varje år|I din egen tid|
 Börja med|Tom|Fyller i: |Vad den fyller i|Spara som mall|Redigera mall|Fyll i något först.|Markera minst ett fält.|Alla som kan lägga till poster här kan börja med den.|Då kan ingen annan börja med den längre.|Ingen annan ser den här mallen.|Sparad. En ny post kan börja med den.|
 En del av detta stämmer inte med det som efterfrågas nu. Det kan vara kvar som det är.| Tidigare: ”|”.|
 För hand|Fäst|Fäst överst i listan|Lossa|Fäst överst|Flytta upp|Flytta ned|Flytta överst|Flytta nederst|Dra för att flytta, eller tryck| fästes| lossades| flyttades, |. Alla i | ser den här ordningen.|
@@ -227,7 +227,7 @@ Nagłówek|Lista numerowana|Link|Wspomnij osobę z zespołu|Wklej adres strony|D
 Dodaj więcej|Wybierz pliki lub upuść je tutaj||: dodano||: najwyżej | plików, więc nie dodano wszystkich.|Dodawanie pliku |
 Dokończ lub wyczyść: |.|W międzyczasie zmieniono|. Teraz jest tam pusto|. Zapisanie przywróci Twoją wartość.| na |Zacznij od nowa|Twój szkic (|wczoraj, |) wrócił. Widzisz go tylko Ty.|Szkic usunięto.|Sprawdź zaznaczone wyżej pola: |.|Twój szkic poczeka, aż wrócisz|
 Pokaż więcej: | z |Tablica|Kalendarz|Suma: | bez wartości|
-Nie powtarza się|Codziennie|W dni robocze|Co tydzień|Co 2 tygodnie|Co miesiąc|Co 3 miesiące|Co rok|
+Nie powtarza się|Codziennie|W dni robocze|Co tydzień|Co 2 tygodnie|Co miesiąc|Co 3 miesiące|Co rok|Według Twojego czasu|
 Zacznij od|Puste|Wypełnia: |Co wypełnia|Zapisz jako szablon|Edytuj szablon|Najpierw coś wypełnij.|Zaznacz co najmniej jedno pole.|Każdy, kto może tu dodawać wpisy, może od niego zacząć.|Inni nie będą już mogli z niego korzystać.|Nikt inny nie widzi tego szablonu.|Zapisano. Nowy wpis może się od niego zaczynać.|
 Część z tego nie pasuje do tego, co jest teraz wymagane. Może tak zostać.| Wcześniej: „|”.|
 Ręcznie|Przypnij|Przypięte|Odepnij|Przypnij na górze|W górę|W dół|Na samą górę|Na sam dół|Przeciągnij, aby przenieść, lub naciśnij|: przypięto|: odpięto|: przeniesiono, |. Wszyscy w | widzą tę kolejność.|
@@ -250,7 +250,7 @@ Başlık|Numaralı liste|Bağlantı|Bir ekip arkadaşından bahset|Web adresi ya
 Daha fazla ekle|Dosyaları seçin veya buraya bırakın|| eklendi||: en fazla | dosya, bu yüzden hepsi eklenmedi.|Dosya ekleniyor: |
 Tamamlayın veya temizleyin: |.|Bu arada değişti|. Orada şimdi boş|. Kaydederseniz sizinki geçerli olur.|: |Baştan başla|Taslağınız (|dün, |) geri geldi. Yalnızca siz görürsünüz.|Taslak silindi.|Yukarıda işaretli | alana bakın.|Taslağınız siz dönene kadar saklanır|
 Daha fazla göster: | / |Pano|Takvim|Toplam: | boş|
-Yinelenmez|Her gün|Hafta içi her gün|Her hafta|2 haftada bir|Her ay|3 ayda bir|Her yıl|
+Yinelenmez|Her gün|Hafta içi her gün|Her hafta|2 haftada bir|Her ay|3 ayda bir|Her yıl|Kendi saatinize göre|
 Şununla başla|Boş|Doldurduğu alanlar: |Neleri doldurur|Şablon olarak kaydet|Şablonu düzenle|Önce bir şey doldurun.|En az bir alan işaretleyin.|Buraya kayıt ekleyebilen herkes bununla başlayabilir.|Diğer herkes için kaldırılır.|Bu şablonu başka kimse görmez.|Kaydedildi. Yeni bir kayıt bununla başlayabilir.|
 Bunun bir kısmı şimdi istenenlere uymuyor. Olduğu gibi kalabilir.| Önceden: “|”.|
 Elle|Sabitle|Sabitlendi|Sabitlemeyi kaldır|En üste sabitle|Yukarı taşı|Aşağı taşı|En üste taşı|En alta taşı|Taşımak için sürükleyin veya basın|: sabitlendi|: sabitleme kaldırıldı|: taşındı, |. Şu çalışma alanındaki herkes: |. Hepsi bu sırayı görür.|
@@ -273,7 +273,7 @@ $2: “$1” seçenekler arasında yok.|$1: evet ya da hayır olmalı.|$1: “$2
 Добавить ещё|Выберите файлы или перетащите их сюда||: добавлено||: файлов не больше |, поэтому добавлены не все.|Добавляется файл |
 Заполните до конца или очистите: |.|За это время изменилось|. Теперь там пусто|. При сохранении вернётся ваше значение.| на |Начать заново|Ваш черновик (|вчера, |) восстановлен. Его видите только вы.|Черновик удалён.|Проверьте отмеченные выше поля: |.|Черновик сохранится до вашего возвращения|
 Показать ещё: | из |Доска|Календарь|Итого: | без значения|
-Не повторяется|Каждый день|По будням|Каждую неделю|Каждые 2 недели|Каждый месяц|Каждые 3 месяца|Каждый год|
+Не повторяется|Каждый день|По будням|Каждую неделю|Каждые 2 недели|Каждый месяц|Каждые 3 месяца|Каждый год|По вашему времени|
 Начать с|Пусто|Заполняет: |Что заполняется|Сохранить как шаблон|Изменить шаблон|Сначала заполните что-нибудь.|Отметьте хотя бы одно поле.|Все, кто может добавлять здесь записи, смогут начать с него.|Другие больше не смогут им пользоваться.|Этот шаблон больше никто не видит.|Сохранено. Новую запись можно начать с этого шаблона.|
 Часть этого не соответствует тому, что требуется сейчас. Можно оставить как есть.| Раньше: «|».|
 Вручную|Закрепить|Закреплено|Открепить|Закрепить вверху|Выше|Ниже|В самый верх|В самый низ|Перетащите или нажмите| – закреплено| – откреплено| – перемещено, |. Все в | видят этот порядок.|
@@ -296,7 +296,7 @@ Judul|Daftar bernomor|Tautan|Sebut rekan tim|Tempel alamat web|Tambah|Gaya teks|
 Tambah lagi|Pilih file atau letakkan di sini|| ditambahkan||: paling banyak | file, jadi tidak semuanya ditambahkan.|Menambahkan file |
 Lengkapi atau kosongkan: |.|Berubah sementara itu|. Sekarang kosong di sana|. Menyimpan akan mengembalikan isian Anda.| menjadi |Mulai lagi|Draf Anda (|kemarin, |) kembali. Hanya Anda yang melihatnya.|Draf sudah dihapus.|Periksa | kolom yang ditandai di atas.|Draf Anda disimpan sampai Anda kembali|
 Tampilkan lagi: | dari |Papan|Kalender|Total: | kosong|
-Tidak berulang|Setiap hari|Setiap hari kerja|Setiap minggu|Setiap 2 minggu|Setiap bulan|Setiap 3 bulan|Setiap tahun|
+Tidak berulang|Setiap hari|Setiap hari kerja|Setiap minggu|Setiap 2 minggu|Setiap bulan|Setiap 3 bulan|Setiap tahun|Menurut waktu Anda|
 Mulai dari|Kosong|Mengisi: |Yang diisi|Simpan sebagai templat|Ubah templat|Isi sesuatu dulu.|Centang setidaknya satu kolom.|Semua yang bisa menambah catatan di sini bisa memulai darinya.|Orang lain tidak bisa lagi memakainya.|Tidak ada orang lain yang melihat templat ini.|Tersimpan. Catatan baru bisa dimulai darinya.|
 Sebagian dari ini tidak sesuai dengan yang diminta sekarang. Boleh dibiarkan seperti ini.| Sebelumnya: “|”.|
 Manual|Sematkan|Disematkan|Lepas sematan|Sematkan di atas|Naikkan|Turunkan|Pindahkan ke paling atas|Pindahkan ke paling bawah|Seret untuk memindahkan, atau tekan| disematkan| dilepas dari sematan| dipindahkan, |. Semua orang di | melihat urutan ini.|
@@ -319,7 +319,7 @@ Tiêu đề|Danh sách đánh số|Liên kết|Nhắc đến đồng nghiệp|D�
 Thêm nữa|Chọn các tệp hoặc thả vào đây||: đã thêm||: tối đa | tệp, nên chưa thêm hết.|Đang thêm tệp |
 Hãy điền xong hoặc xóa: |.|Đã thay đổi trong lúc đó|. Hiện đang trống|. Lưu sẽ dùng lại nội dung của bạn.| thành |Làm lại từ đầu|Bản nháp của bạn (|hôm qua, |) đã trở lại. Chỉ bạn thấy.|Đã xóa bản nháp.|Hãy xem | ô được đánh dấu ở trên.|Bản nháp được giữ đến khi bạn quay lại|
 Hiện thêm: | / |Bảng|Lịch|Tổng: | trống|
-Không lặp lại|Hằng ngày|Các ngày trong tuần|Hằng tuần|2 tuần một lần|Hằng tháng|3 tháng một lần|Hằng năm|
+Không lặp lại|Hằng ngày|Các ngày trong tuần|Hằng tuần|2 tuần một lần|Hằng tháng|3 tháng một lần|Hằng năm|Theo giờ của bạn|
 Bắt đầu từ|Trống|Điền sẵn: |Những gì được điền sẵn|Lưu làm mẫu|Sửa mẫu|Hãy điền gì đó trước.|Chọn ít nhất một trường.|Ai thêm được mục ở đây đều có thể bắt đầu từ mẫu này.|Người khác sẽ không dùng được mẫu này nữa.|Không ai khác thấy mẫu này.|Đã lưu. Mục mới có thể bắt đầu từ mẫu này.|
 Một số phần ở đây không khớp với yêu cầu hiện tại. Có thể để nguyên như vậy.| Trước đây: “|”.|
 Sắp xếp bằng tay|Ghim|Đã ghim|Bỏ ghim|Ghim lên đầu|Chuyển lên|Chuyển xuống|Chuyển lên đầu|Chuyển xuống cuối|Kéo để di chuyển, hoặc nhấn|: đã ghim|: đã bỏ ghim|: đã di chuyển, |. Mọi người trong | đều thấy thứ tự này.|
@@ -342,7 +342,7 @@ $2: “$1” không có trong các lựa chọn.|$1: hãy chọn có hoặc khô
 और जोड़ें|फ़ाइलें चुनें या यहाँ छोड़ें|| जोड़ा गया||: अधिक से अधिक | फ़ाइलें, इसलिए सभी नहीं जोड़ी गईं।|फ़ाइल जोड़ी जा रही है: |
 पूरा करें या खाली करें: |।|इस बीच बदला गया|. वहाँ अब खाली है|. सहेजने पर आपका मान लौट आएगा।|: |फिर से शुरू करें|आपका ड्राफ़्ट (|कल, |) वापस आ गया है। इसे केवल आप देखते हैं।|ड्राफ़्ट हटा दिया गया।|ऊपर चिह्नित | फ़ील्ड देखें।|आपके लौटने तक ड्राफ़्ट सुरक्षित रहेगा|
 और दिखाएँ: | / |बोर्ड|कैलेंडर|कुल: | खाली|
-दोहराया नहीं जाता|हर दिन|सोमवार से शुक्रवार|हर हफ़्ते|हर 2 हफ़्ते|हर महीने|हर 3 महीने|हर साल|
+दोहराया नहीं जाता|हर दिन|सोमवार से शुक्रवार|हर हफ़्ते|हर 2 हफ़्ते|हर महीने|हर 3 महीने|हर साल|आपके अपने समय में|
 इससे शुरू करें|खाली|भरता है: |यह क्या भरता है|टेम्पलेट के रूप में सहेजें|टेम्पलेट बदलें|पहले कुछ भरें।|कम से कम एक फ़ील्ड चुनें।|यहाँ रिकॉर्ड जोड़ सकने वाला हर व्यक्ति इससे शुरू कर सकता है।|बाकी लोग फिर इसका उपयोग नहीं कर सकेंगे।|यह टेम्पलेट किसी और को नहीं दिखता।|सहेजा गया। नया रिकॉर्ड इससे शुरू हो सकता है।|
 इसमें से कुछ अभी माँगी गई बातों से मेल नहीं खाता। इसे ऐसे ही रहने दे सकते हैं।| पहले: “|”।|
 अपने क्रम में|पिन करें|पिन किया हुआ|पिन हटाएं|सबसे ऊपर पिन करें|ऊपर ले जाएं|नीचे ले जाएं|सबसे ऊपर ले जाएं|सबसे नीचे ले जाएं|ले जाने के लिए खींचें या दबाएं| को पिन किया गया| का पिन हटाया गया| को ले जाया गया, |. | में सभी को यही क्रम दिखता है.|
@@ -365,7 +365,7 @@ $2: “$1” विकल्पों में नहीं है।|$1: ह�
 மேலும் சேர்|கோப்புகளைத் தேர்ந்தெடுக்கவும் அல்லது இங்கே விடவும்|| சேர்க்கப்பட்டது||: அதிகபட்சம் | கோப்புகள், எனவே எல்லாம் சேர்க்கப்படவில்லை.|கோப்பு சேர்க்கப்படுகிறது: |
 முழுமையாக நிரப்பவும் அல்லது அழிக்கவும்: |.|இதற்கிடையில் மாற்றப்பட்டது|. அங்கே இப்போது காலியாக உள்ளது|. சேமித்தால் உங்கள் மதிப்பு திரும்பும்.|: |மீண்டும் தொடங்கு|உங்கள் வரைவு (|நேற்று, |) திரும்ப வந்துள்ளது. நீங்கள் மட்டுமே காண்பீர்கள்.|வரைவு நீக்கப்பட்டது.|மேலே குறிக்கப்பட்ட | புலங்களைப் பார்க்கவும்.|நீங்கள் திரும்பும் வரை வரைவு இருக்கும்|
 மேலும் காட்டு: | / |பலகை|நாட்காட்டி|மொத்தம்: | காலி|
-மீண்டும் வராது|தினமும்|திங்கள் முதல் வெள்ளி வரை|வாரந்தோறும்|2 வாரங்களுக்கு ஒருமுறை|மாதந்தோறும்|3 மாதங்களுக்கு ஒருமுறை|ஆண்டுதோறும்|
+மீண்டும் வராது|தினமும்|திங்கள் முதல் வெள்ளி வரை|வாரந்தோறும்|2 வாரங்களுக்கு ஒருமுறை|மாதந்தோறும்|3 மாதங்களுக்கு ஒருமுறை|ஆண்டுதோறும்|உங்கள் நேரப்படி|
 இதிலிருந்து தொடங்கு|வெற்று|நிரப்புவது: |இது நிரப்புபவை|வார்ப்புருவாகச் சேமி|வார்ப்புருவைத் திருத்து|முதலில் எதையாவது நிரப்பவும்.|குறைந்தது ஒரு புலத்தைத் தேர்ந்தெடுக்கவும்.|இங்கே பதிவுகளைச் சேர்க்கக்கூடிய அனைவரும் இதிலிருந்து தொடங்கலாம்.|மற்றவர்கள் இனி இதைப் பயன்படுத்த முடியாது.|இந்த வார்ப்புருவை வேறு யாரும் பார்க்க முடியாது.|சேமிக்கப்பட்டது. புதிய பதிவை இதிலிருந்து தொடங்கலாம்.|
 இதில் சில இப்போது கேட்கப்படுவதற்குப் பொருந்தவில்லை. இப்படியே இருக்கலாம்.| முன்பு: “|”.|
 கைமுறை வரிசை|பின் செய்|பின் செய்யப்பட்டது|பின்னை நீக்கு|மேலே பின் செய்|மேலே நகர்த்து|கீழே நகர்த்து|முதலிடத்திற்கு நகர்த்து|கடைசிக்கு நகர்த்து|நகர்த்த இழுக்கவும் அல்லது அழுத்தவும்| பின் செய்யப்பட்டது| பின் நீக்கப்பட்டது| நகர்த்தப்பட்டது, |. | இல் உள்ள அனைவரும் இந்த வரிசையைப் பார்க்கிறார்கள்.|
@@ -388,7 +388,7 @@ $2: “$1” தேர்வுகளில் இல்லை.|$1: ஆம் �
 మరిన్ని జోడించండి|ఫైల్‌లను ఎంచుకోండి లేదా ఇక్కడ వదలండి|| జోడించబడింది||: గరిష్ఠంగా | ఫైల్‌లు, కాబట్టి అన్నీ జోడించబడలేదు.|ఫైల్ జోడించబడుతోంది: |
 పూర్తి చేయండి లేదా ఖాళీ చేయండి: |.|ఈలోగా మారింది|. అక్కడ ఇప్పుడు ఖాళీగా ఉంది|. సేవ్ చేస్తే మీ విలువ తిరిగి వస్తుంది.|: |మళ్ళీ మొదలుపెట్టండి|మీ డ్రాఫ్ట్ (|నిన్న, |) తిరిగి వచ్చింది. దీన్ని మీరు మాత్రమే చూస్తారు.|డ్రాఫ్ట్ తొలగించబడింది.|పైన గుర్తించిన | ఫీల్డ్‌లను చూడండి.|మీరు తిరిగి వచ్చే వరకు డ్రాఫ్ట్ ఉంటుంది|
 మరిన్ని చూపించు: | / |బోర్డు|క్యాలెండర్|మొత్తం: | ఖాళీ|
-పునరావృతం కాదు|ప్రతి రోజు|సోమవారం నుండి శుక్రవారం వరకు|ప్రతి వారం|2 వారాలకు ఒకసారి|ప్రతి నెల|3 నెలలకు ఒకసారి|ప్రతి సంవత్సరం|
+పునరావృతం కాదు|ప్రతి రోజు|సోమవారం నుండి శుక్రవారం వరకు|ప్రతి వారం|2 వారాలకు ఒకసారి|ప్రతి నెల|3 నెలలకు ఒకసారి|ప్రతి సంవత్సరం|మీ సమయం ప్రకారం|
 దీనితో ప్రారంభించు|ఖాళీ|నింపేవి: |ఇది నింపేవి|టెంప్లేట్‌గా సేవ్ చేయి|టెంప్లేట్‌ను సవరించు|ముందు ఏదైనా నింపండి.|కనీసం ఒక ఫీల్డ్‌ను ఎంచుకోండి.|ఇక్కడ రికార్డులు జోడించగల వారందరూ దీనితో ప్రారంభించవచ్చు.|ఇతరులు ఇకపై దీన్ని ఉపయోగించలేరు.|ఈ టెంప్లేట్‌ను మరెవరూ చూడలేరు.|సేవ్ అయింది. కొత్త రికార్డును దీనితో ప్రారంభించవచ్చు.|
 ఇందులో కొన్ని ఇప్పుడు అడిగేదానికి సరిపోవడం లేదు. ఇలాగే ఉంచవచ్చు.| ఇంతకుముందు: “|”.|
 చేతితో అమర్చిన క్రమం|పిన్ చేయండి|పిన్ చేయబడింది|పిన్ తీసివేయండి|పైన పిన్ చేయండి|పైకి తరలించండి|కిందికి తరలించండి|మొదటికి తరలించండి|చివరికి తరలించండి|తరలించడానికి లాగండి లేదా నొక్కండి| పిన్ చేయబడింది| పిన్ తీసివేయబడింది| తరలించబడింది, |. | లోని అందరికీ ఈ క్రమం కనిపిస్తుంది.|
@@ -411,7 +411,7 @@ $2: “$1” ఎంపికలలో లేదు.|$1: అవును లే�
 إضافة المزيد|اختر ملفات أو أفلتها هنا||: تمت الإضافة||: الحد الأقصى للملفات هو |، لذلك لم تُضف كلها.|جارٍ إضافة الملف |
 أكمل أو امسح: |.|تغيّر في هذه الأثناء|. إنه فارغ هناك الآن|. الحفظ يعيد قيمتك.| إلى |البدء من جديد|عادت مسودتك (|أمس، |). أنت وحدك تراها.|حُذفت المسودة.|راجع الحقول المحددة أعلاه: |.|ستبقى مسودتك محفوظة حتى تعود|
 عرض المزيد: | من |لوحة|التقويم|المجموع: | بلا قيمة|
-لا يتكرر|كل يوم|كل يوم عمل|كل أسبوع|كل أسبوعين|كل شهر|كل 3 أشهر|كل سنة|
+لا يتكرر|كل يوم|كل يوم عمل|كل أسبوع|كل أسبوعين|كل شهر|كل 3 أشهر|كل سنة|بتوقيتك|
 ابدأ من|فارغ|يملأ: |ما الذي يملؤه|حفظ كقالب|تعديل القالب|املأ شيئًا أولًا.|حدّد حقلًا واحدًا على الأقل.|كل من يمكنه إضافة سجلات هنا يمكنه البدء منه.|لن يتمكن الآخرون من استخدامه بعد ذلك.|لا يرى هذا القالب أحد غيرك.|تم الحفظ. يمكن بدء سجل جديد منه.|
 بعض ما هنا لا يطابق المطلوب الآن. يمكن أن يبقى كما هو.| سابقًا: “|”.|
 ترتيب يدوي|تثبيت|مثبّت|إلغاء التثبيت|تثبيت في الأعلى|نقل لأعلى|نقل لأسفل|نقل إلى البداية|نقل إلى النهاية|اسحب للنقل أو اضغط|: تم التثبيت|: أُلغي التثبيت|: تم النقل، |. كل من في | يرى هذا الترتيب.|
@@ -434,7 +434,7 @@ $2: “$1” ليس ضمن الخيارات.|$1: اختر نعم أو لا.|$1: 
 さらに追加|ファイルを選ぶか、ここにドロップ||を追加しました||：最大|件のため、すべては追加されませんでした。|ファイルを追加中：|
 最後まで入力するか、消してください：|。|その間に変更されました|。現在は空です|。保存するとあなたの内容に戻ります。|：|最初からやり直す|下書き（|昨日 |）を復元しました。あなただけに表示されます。|下書きを削除しました。|上の印の付いた |件の項目を確認してください。|下書きは戻ってくるまで残ります|
 さらに表示: | / |ボード|カレンダー|合計: |件は未入力|
-繰り返さない|毎日|平日|毎週|2 週間ごと|毎月|3 か月ごと|毎年|
+繰り返さない|毎日|平日|毎週|2 週間ごと|毎月|3 か月ごと|毎年|自分の時刻で表示|
 ひな形|空白|入力される項目：|入力する内容|ひな形として保存|ひな形を編集|先に何か入力してください。|1 つ以上の項目を選んでください。|ここに追加できる人は全員、このひな形から始められます。|ほかの人は使えなくなります。|このひな形はほかの人には見えません。|保存しました。新しく追加するときに使えます。|
 現在の入力条件に合わない項目があります。このままでもかまいません。| 以前の値:「|」|
 手動の順序|ピン留め|ピン留め済み|ピン留めを外す|一番上にピン留め|上へ移動|下へ移動|先頭へ移動|末尾へ移動|ドラッグで移動、または押す|をピン留めしました|のピン留めを外しました|を移動しました、|。| の全員にこの順序で表示されます。|
@@ -457,7 +457,7 @@ $2:「$1」は選択肢にありません。|$1:「はい」か「いいえ」�
 더 추가|파일을 선택하거나 여기에 놓으세요|| 추가됨||: 최대 |개까지여서 모두 추가되지는 않았습니다.|파일 추가 중: |
 끝까지 입력하거나 지우세요: |.|그사이 변경됨|. 지금은 비어 있음|. 저장하면 내 값으로 돌아갑니다.|: |처음부터 다시|초안(|어제 |)을 다시 불러왔습니다. 나만 볼 수 있습니다.|초안을 삭제했습니다.|위에 표시된 |개 항목을 확인하세요.|돌아올 때까지 초안이 보관됩니다|
 더 보기: | / |보드|캘린더|합계: |개 비어 있음|
-반복 안 함|매일|평일마다|매주|2주마다|매월|3개월마다|매년|
+반복 안 함|매일|평일마다|매주|2주마다|매월|3개월마다|매년|내 시간대 기준|
 시작 템플릿|빈 양식|채워지는 항목: |채울 내용|템플릿으로 저장|템플릿 수정|먼저 내용을 입력하세요.|항목을 하나 이상 선택하세요.|여기에 추가할 수 있는 모든 사람이 이 템플릿으로 시작할 수 있습니다.|다른 사람은 더 이상 사용할 수 없습니다.|이 템플릿은 다른 사람에게 보이지 않습니다.|저장했습니다. 새로 추가할 때 사용할 수 있습니다.|
 지금 요구하는 조건에 맞지 않는 항목이 있습니다. 그대로 두어도 됩니다.| 이전 값: “|”.|
 직접 정한 순서|고정|고정됨|고정 해제|맨 위에 고정|위로 이동|아래로 이동|맨 위로 이동|맨 아래로 이동|끌어서 옮기거나 누르세요|: 고정함|: 고정 해제함|: 옮김, |. | 의 모든 사람이 이 순서로 봅니다.|
@@ -480,7 +480,7 @@ $2: “$1”은(는) 선택할 수 있는 항목이 아닙니다.|$1: 예 또는
 继续添加|选择文件或拖到这里|| 已添加||：最多 | 个文件，因此未全部添加。|正在添加文件：|
 请填写完整或清空：|。|期间已被更改|。那里现在为空|。保存后将恢复为你的内容。|：|重新开始|你的草稿（|昨天 |）已恢复。只有你能看到。|草稿已删除。|请查看上方标出的 | 个字段。|草稿会保留到你回来|
 显示更多：| / |看板|日历|合计：|条未填|
-不重复|每天|每个工作日|每周|每 2 周|每月|每 3 个月|每年|
+不重复|每天|每个工作日|每周|每 2 周|每月|每 3 个月|每年|按您所在地的时间|
 从模板开始|空白|将填入：|填入的内容|存为模板|编辑模板|请先填写一些内容。|请至少勾选一个字段。|能在此添加记录的人都可以使用它。|其他人将无法再使用它。|其他人看不到此模板。|已保存。新建记录时可以使用它。|
 部分内容不符合现在的要求，可以保持原样。|原来的内容：“|”。|
 手动排序|置顶|已置顶|取消置顶|置顶显示|上移|下移|移到最前|移到最后|拖动可移动，或按下| 已置顶| 已取消置顶| 已移动，|。| 中的所有人都会看到此顺序。|

@@ -24,6 +24,12 @@ export function timesHere(value: Values): Values {
   return out;
 }
 
+/** The times of a shared record that were written on a clock that shows something else than this one, each as its writer had it: "2026-03-31T10:00+05:30". Null when there are none. */
+export function writtenElsewhere(value: Values): Record<string, string> | null {
+  const here = timesHere(value), out = Object.keys(here).flatMap((name) => (here[name] === value[name] ? [] : [[name, String(value[`~at:${name}`])] as const]));
+  return out.length ? Object.fromEntries(out) : null;
+}
+
 /** A time of this device's clock with its zone, as it was or will be on that day. Undefined for what is no time here: also the hour a clock leaves out in spring. */
 function withZone(text: string): string | undefined {
   const d = new Date(text);

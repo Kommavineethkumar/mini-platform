@@ -257,8 +257,13 @@ export const BLOCKS: Readonly<Record<string, string>> = {
         f.paint = paint;
         paint();
       }
-      if (type !== "file") row.append(input);
-      else {
+      if (type !== "file") {
+        row.append(input);
+        if (type === "datetime" && host && host.written && host.written(tableName)) {
+          row.append(miniEl("span", "sub", "In your own time", { id: id + "-t" }));
+          input.setAttribute("aria-describedby", id + "-e " + id + "-t");
+        }
+      } else {
         const drop = miniEl("label", "mk-drop"), held = miniEl("div"), said = miniEl("span", "mk-say", "", { role: "status" }), most = many ? ${RECORD_LIMITS.files} : 1;
         input.className = "mk-in";
         input.multiple = many;

@@ -128,8 +128,7 @@ export async function sayOnRequest(scope: CollabScope, m: MyRequest, text: strin
 export async function picksFrom(scope: CollabScope, form: MadeForm, ask: string): Promise<{ id: string; name: string }[]> {
   const from = form.asks.find((a) => a.id === ask)?.from, { appId, team } = form.into;
   if (!from) return [];
-  const t = { title: from.title, one: from.one } as SharedTable;
-  return ((await seen(scope, appId, recordsRoom(team, from.table))) ?? []).filter((e) => isObj(e.value)).map((e) => ({ id: e.id, name: recordName(t, e.value) })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return ((await seen(scope, appId, recordsRoom(team, from.table))) ?? []).filter((e) => isObj(e.value)).map((e) => ({ id: e.id, name: recordName(from, e.value) })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
 /** Only the first write counts: what is written along with it may be somebody else's already. */

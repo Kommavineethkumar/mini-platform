@@ -621,6 +621,9 @@ const ADDED_RULES: readonly string[] = [
   '.mini-sh[data-tone="attention"]{color: var(--agent-ink);}',
   ':root[data-motion="reduced"] .mini-sh-chev{transition: none;}',
   '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) .mini-sh-chev{transition: none;}}',
+  // An empty tick box or round button on Linux, where the system draws it white in the dark too (#3406).
+  '@supports (-webkit-nbsp-mode: space){:where(:root[data-platform="linux"]) :where(input[type="checkbox"]:not(:checked, :indeterminate)){appearance: none;width: 12px;height: 12px;border: 1px solid var(--muted);border-radius: var(--r-xs);background: var(--field);}}',
+  '@supports (-webkit-nbsp-mode: space){:where(:root[data-platform="linux"]) :where(input[type="radio"]:not(:checked)){appearance: none;width: 12px;height: 12px;border: 1px solid var(--muted);border-radius: var(--r-round);background: var(--field);}}',
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

@@ -241,10 +241,12 @@ function linkWindows(doc: Document, io: {
   const cap = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
   const said = (kind: string, v: unknown): string => {
     if (v === null || v === undefined || v === "") return "";
+    // Where an app keeps which record of another app one came from, as `ref` has it: a name for programs, nothing to read.
+    if (kind === "text" && /^[a-z][\w-]*(\.[\w-]+)+\/[\w-]+\/[\w-]+$/i.test(String(v))) return "";
     if (kind === "flag") return v === true ? "Yes" : "No";
     if (kind === "number" && typeof v === "number") return v.toLocaleString(undefined, { maximumFractionDigits: 10 });
     if (kind === "time" && typeof v === "number") return new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-    const day = kind === "date" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v)) : null;
+    const day = kind === "date" || kind === "text" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v)) : null;
     return day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).toLocaleDateString(undefined, { dateStyle: "medium" }) : String(v);
   };
 
@@ -413,7 +415,7 @@ function linkWindows(doc: Document, io: {
         const facts = el("dl");
         for (const f of is.row.fields) {
           const v = said(f.kind, f.value);
-          if (v && v !== is.name) facts.append(el("dt", f.name), el("dd", v));
+          if (v && v !== is.name) facts.append(el("dt", cap(f.name)), el("dd", v));
         }
         body.append(facts.childElementCount ? facts : el("p", "Nothing else is filled in there yet.", "quiet"));
       } else {
