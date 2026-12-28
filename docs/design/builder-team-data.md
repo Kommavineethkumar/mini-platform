@@ -11,7 +11,8 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - The question also opens when someone chooses "The app and its records" in Mini's Share window (`builder-share.md`).
 - After Share: "Everyone in the workspace can see and change them. Guests and viewers can only look." The person chooses
   whether their own records go along. Where the app is open in a project it says so first: "Everyone in the workspace, not only the people of Hiring, can see…".
-- Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Nobody's private records are
+- Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Somebody with nothing of their own
+  sees the app's examples until then, so the question says "You don't see them yet": a name put on an example would tell nobody. Nobody's private records are
   sent, moved or deleted by someone else's choice.
 - **Manage**: report a problem or ask for a change, use only my own records again, or, for the person who shared and for admins, stop
   sharing for everyone. **Report a problem or ask for a change…** opens Mini's own window for it, also for someone who may only look
@@ -181,7 +182,8 @@ two moments, so a shared record also says which one was meant.
 - **What is written.** A time that nobody changed goes back exactly as it came, so saving a record never looks like a change to its times.
   A new or changed one is this device's.
 - **Before this.** A time without the words beside it is shown as it was written, as before. A Mini from before this ignores them, and when it
-  changes the field they no longer match it and count for nothing.
+  changes the field they no longer match it and count for nothing. They still go along with every save as they are, because the Portal
+  compares the whole record: the time can be changed again, and the next one who does puts their own words there.
 - A `date` is a day and not a moment: it reads the same everywhere. Private records keep no zone.
 
 ## Files
@@ -240,6 +242,8 @@ Where people meet it:
   others is taken back, all with one Undo. It is a list and no link to the project: whoever joins the project later is named in the window ("Dee is
   in Hiring and cannot see it") with **Let them see it**, and whoever leaves it is taken out by hand. Whoever runs the workspace sees the records all
   the same. The question before sharing points there. The rooms stay the workspace's (`forProject` in `ui/shell/src/state/appRoles.ts`).
+- **Handing a record over**: in Mini's window, a person at `none` can't be chosen and it says why; one at `view` can, and it says that they can't finish it.
+  Mini reads the levels itself (`readReach` in `ui/shell/src/state/appRolesStore.ts`), so an app published earlier has it too.
 - **The line above the app** says what this person can do where that is less than changing everything, and whether everybody sees the records.
 - **The app's own controls**: `mini.can("add" | "edit" | "remove" | "manage", table?, recordOrId?)` for code, and two marks for the page:
   `data-mini-needs="add leads"` on New and its form, `data-mini-needs="edit leads" data-mini-record="<id>"` on what changes one record.
@@ -247,6 +251,16 @@ Where people meet it:
   one's own everything is there. The ready-made apps do this; Builder's instructions tell the model to.
 - **Mini's window for a record and the one for several** (`openRecord.ts`, `bulkPanel.ts`) leave out Edit, or say which ones are not theirs.
 - A change an app tries all the same is refused by the Portal, taken back in the page and said, with the words to copy.
+
+## When somebody leaves
+
+Records hold a person by name, so nothing in the app changes when that person leaves the workspace: a repair stays "taken by Cal", its
+reminder waits for somebody who will not see it, and the next one of what repeats is Cal's again. Mini shows this to whoever may change the
+records, on Home and in **Who can do what**, and a person chooses who gets them. Nothing moves by itself. How it works is in
+[project-starters.md](project-starters.md) under "Records of the apps the team made".
+
+For an app this asks only what makes it readable anyway: a field for who has a record is called what people call it (Owner, Assignee,
+Taken by) and is listed in the action's `output`. Then its records can be handed over with nothing written for it.
 
 ## What a record was before
 

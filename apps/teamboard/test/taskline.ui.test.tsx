@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// One line as a task (Labs) in the box a new task is typed in, against a Schedule that answers like the real one: off it leaves
-// no trace; on, chips say what was understood, Enter makes one create call and one event, and one Undo takes both back.
+// One line as a task (Labs) in the box a new task is typed in, against a Schedule that answers like the real one: off, only
+// the day and the name are read; on, chips say what was understood, Enter makes one create call and one event, and one Undo takes both back.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -81,16 +81,16 @@ const chips = () => [...root.querySelectorAll(".line-chips li")].map((x) => x.te
 const named = (label: string) => [...document.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
 const asked = (action: string) => h.calls.filter((c) => c.action === action).map((c) => c.input);
 const bar = () => root.querySelector(".tb-undo");
-const LINE = "Write the launch post, 2 hours tomorrow at 3, due Friday @Asha";
+const LINE = "Write the launch post, 2 hours tomorrow at 3, due Friday @Asha", PLAIN = "Write the launch post, 2 hours tomorrow at 3, due Friday";
 const review = { title: "Design review", start: "2026-03-12T15:00", end: "2026-03-12T16:00", yours: true };
 
-it("leaves no trace when it is off, and adds the line as it was typed", async () => {
+it("reads only a certain day and the name when it is off, as every new task does, and asks Schedule nothing", async () => {
   h.settings = {};
   await start(); await type(LINE); await pause();
   expect(root.querySelector(".line-read, .quick [role=status]")).toBeNull();
   await enter();
-  expect(made).toEqual([expect.objectContaining({ title: LINE })]);
-  expect(made[0]).not.toHaveProperty("due");
+  expect(made).toEqual([expect.objectContaining({ title: PLAIN, assignee: "user:asha" })]);
+  expect(made[0]).not.toHaveProperty("due"); // Two days in it: which one is meant is not certain.
   expect([h.lists, h.calls, bar()]).toEqual([0, [], null]);
   await type("Call the dentist tomorrow");
   expect([root.querySelectorAll(".due-read").length, chips()]).toEqual([1, []]);
@@ -223,5 +223,5 @@ it("goes with its switch while a line is being typed", async () => {
   await act(async () => { for (const fn of h.on.get("settings") ?? []) fn({}); }); await settle();
   expect(root.querySelector(".line-read")).toBeNull();
   await enter();
-  expect(made[0]?.title).toBe(LINE);
+  expect(made[0]?.title).toBe(PLAIN);
 });

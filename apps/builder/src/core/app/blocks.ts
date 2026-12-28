@@ -450,7 +450,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     s.width = el.clientWidth;
     const first = s.at + "-01", now = miniDay(new Date()), slim = s.slim = s.width > 0 && s.width < (s.slim ? 580 : 560) * miniText(), title = say(first, { month: "long", year: "numeric" });
     const loc = new Intl.Locale(new Intl.DateTimeFormat().resolvedOptions().locale), week = loc.getWeekInfo ? loc.getWeekInfo() : loc.weekInfo;
-    const starts = week ? week.firstDay % 7 : /^(en(?!-(GB|IE|AU|NZ))|ja|ko|he|hi|pt-BR|zh-TW)/.test(String(loc)) ? 0 : 1;
+    const starts = window.miniHome ? window.miniHome.first % 7 : week ? week.firstDay % 7 : /^(en(?!-(GB|IE|AU|NZ))|ja|ko|he|hi|pt-BR|zh-TW)/.test(String(loc)) ? 0 : 1;
     const from = add(first, -((date(first).getDay() - starts + 7) % 7)), last = add(add(first, 32).slice(0, 7) + "-01", -1), days = s.days = new Map();
     let until = from;
     while (until <= last) until = add(until, 7);

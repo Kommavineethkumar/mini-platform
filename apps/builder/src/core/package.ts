@@ -5,6 +5,7 @@ import { agentActions, reachedActions } from "./app/crossApp";
 import { jobsOf } from "./app/jobs";
 import { NEWS_KEY, type NewsConfig, newsLine } from "./app/news";
 import { appKitStyle } from "./app/kit";
+import { languageBoot } from "./app/language";
 import { PANEL_FILE, recordsPanelSource, recordsWaySource } from "./app/recordsPanel";
 import { REPORTS_FILE } from "./app/reports";
 import { miniKeysSource } from "./app/miniKeys";
@@ -91,7 +92,7 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const news: NewsConfig = { version: draft.version, notes, key: NEWS_KEY, own: [KV_PREFIX, RECORD_PREFIX] };
   const worker = appWorkerSource(draft, app, reach.sites);
   const source = builderSourceJson(draft, app, page);
-  const boot = `${MB_BOOT}\n${miniKeysSource()}\n${textRoomSource()}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page, surfaces.tables ? recordsWaySource() : "")}${sourcesBootSource(app.html)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)}${notes.length ? `,(${newsLine.toString()}),${JSON.stringify(news)}` : ""});`;
+  const boot = `${MB_BOOT}\n${languageBoot(page)}\n${miniKeysSource()}\n${textRoomSource()}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page, surfaces.tables ? recordsWaySource() : "")}${sourcesBootSource(app.html)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)}${notes.length ? `,(${newsLine.toString()}),${JSON.stringify(news)}` : ""});`;
   // The same words where Mini offers the update, before anyone takes it (docs/CONTRACT.md "Listing material").
   // Only this version's: what came before it is told inside the app, to those who missed it.
   const isNew = told.find((n) => n.version === draft.version)?.text;
