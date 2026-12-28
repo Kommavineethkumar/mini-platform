@@ -5,7 +5,7 @@ import { type Past, PAST_LIMITS, type PastValue, pastProblem, usePast } from "@m
 import type { CollabScope } from "@mini/sdk";
 import { useMemo } from "preact/hooks";
 import { badRow, badTable, idOf, LIST_ROOM, type Listed, mayTakeOff, nameFor, pastOf, type Ready, roomOf, rowKey, tableKey, TAKEN_ROOM, type TeamRow, type TeamTable } from "./teamTables";
-import { inRoom, placeName, roomWords, useTeamRoom } from "./useTeamRoom";
+import { inRoom, notReached, placeName, roomWords, useTeamRoom } from "./useTeamRoom";
 
 export interface TeamTables {
   /** The workspace's or project's name. */
@@ -55,7 +55,7 @@ export function useTeamTables(team: CollabScope | undefined): TeamTables | undef
   if (!team?.self) return undefined;
   const { self, role } = team;
   const list = async (table: Listed): Promise<void> => {
-    if (!room) throw Object.assign(new Error("not reached"), { code: "collab_offline" });
+    if (!room) throw notReached();
     const { id, ...value } = table;
     await room.update(tableKey(id), value);
   };
@@ -68,7 +68,7 @@ export function useTeamTables(team: CollabScope | undefined): TeamTables | undef
       try { await putRows(id, rows); await list({ id, ...table }); } catch (e) { await clear(roomOf(id)).catch(() => { /* nobody sees rows without a name */ }); throw e; }
     },
     async rename({ id }, words) {
-      if (!room) throw Object.assign(new Error("not reached"), { code: "collab_offline" });
+      if (!room) throw notReached();
       const now = room.get(tableKey(id))?.value, name = nameFor(words);
       if (!now) throw new Error("gone");
       // With what it was before: a table somebody takes off meanwhile does not come back by its name.
@@ -76,7 +76,7 @@ export function useTeamTables(team: CollabScope | undefined): TeamTables | undef
     },
     async takeOff(t) {
       // Now or not at all: a removal that waited here would take it off later, after the person was told that it was not.
-      if (room?.status !== "live") throw Object.assign(new Error("not reached"), { code: "collab_offline" });
+      if (room?.status !== "live") throw notReached();
       const { id, ...value } = t, key = tableKey(id);
       if (kept) { await clearOld(there); await kept.keep(key, value); }
       try { await room.remove(key); } catch (e) { await kept?.back(key); throw e; }
