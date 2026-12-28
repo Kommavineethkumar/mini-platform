@@ -51,5 +51,5 @@ export function RequestChip({ asked, tasks, pending }: { asked: RequestMarks; ta
 export function CameInButton({ came: { waiting }, onClick }: { came: CameIn; onClick: () => void }) {
   if (!waiting.length) return null;
   const words = waitingWords(waiting, Date.now());
-  return <Button size="sm" kind="ghost" icon="clock" class="tb-came" haspopup="dialog" title={words} label={`What came in: ${words}`} onClick={onClick}>What came in · {waiting.length}</Button>;
+  return <Button size="sm" kind="ghost" icon="clock" class="tb-came" haspopup="dialog" title={words} label={`What came in: ${words}`} onClick={onClick}><span class="tb-word">What came in · </span>{waiting.length}</Button>;
 }

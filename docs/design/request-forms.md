@@ -7,7 +7,7 @@ task on that board and follows it until it is done.
 ## What a person does
 
 1. **Board's More menu, "Request forms"** lists the board's forms and has "New form". Once a board has a form, **"Make a request"** stands beside
-   the views, so nobody has to know the menu.
+   "New task", so nobody has to know the menu.
 2. **Making a form** takes a name and at least one question. The first is always a short answer that everyone gives: it becomes the task's title.
    The others are a short or a long answer, one of a few choices, a date, yes or no, or the day it is needed by, which becomes the task's due date.
    "Where requests go" picks the column, the person and a label; left alone, requests go to the first column and to nobody.
