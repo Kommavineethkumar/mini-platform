@@ -469,7 +469,7 @@ export function installedHost(): InstalledHost {
           if (["collab.local", "collab.status", "shared.did", "shared.show", "shared.ask", "shared.roles", "toast"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
         },
         raw: async (method, path, body) => {
-          if (!init || !/^\/api\/v1\/collab\/workspace\/[^/?#]+\/[^/?#]+(?:\/ops|\/presence|\/past)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");
+          if (!init || !/^\/api\/v1\/collab\/(?:workspace|person)\/[^/?#]+\/[^/?#]+(?:\/ops|\/presence|\/past)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");
           const response = await send(init.hostUrl + path, {
             method,
             headers: { Authorization: `Bearer ${init.token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
@@ -565,7 +565,10 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
               const team = (window as Window & { __mbTeam?: MiniTeamGlobal }).__mbTeam;
               await fence();
               const bridge = team ? await host.bridge() : null;
-              return team && bridge ? team.open(bridge, { key: String(caps.team), tables, store: own, ...(words ? { words } : {}), open: (table, record) => host.openAt({ table, record }) }) : own;
+              // The person's own records and what the page remembers for them (runtime.ts), which can go along to their other computers.
+              // The widget, the reminders and the mark of a first start only mean something on this one.
+              const kept = { records: "tb:", settings: "ls:", stays: ["app:widget", "app:seeded", "app:reminders"], lists: "app:views:", ...(caps.watch ? { watch } : {}), stored: async () => own.stored?.() };
+              return team && bridge ? team.open(bridge, { key: String(caps.team), tables, store: own, kept, ...(words ? { words } : {}), open: (table, record) => host.openAt({ table, record }) }) : own;
             },
             onCommand: host.commands,
           }
