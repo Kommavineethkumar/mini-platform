@@ -37,7 +37,7 @@ describe("what a person may run here", () => {
   it("is everything for a member, in a workspace of their own, and before a place is known", () => {
     expect(runnable(all)).toBe(all);
     // What is only kept in a workspace of their own is refused to everybody in a team's.
-    const own = ["canvas.notes.add.v1", "creative.card.change.v1", "creative.card.edit.v1", "creative.cards.add.v1", "creative.idea.add.v1", "creative.session.start.v1", "teamboard.import.v1"];
+    const own = ["canvas.notes.add.v1", "checkin.goal.say.v1", "checkin.highlight.set.v1", "creative.card.change.v1", "creative.card.edit.v1", "creative.cards.add.v1", "creative.idea.add.v1", "creative.session.start.v1", "teamboard.import.v1"];
     at({ ws: "member" }); expect(gone().sort()).toEqual(own);
     at({ ws: "member", prj: "member" }, true); expect(gone().sort()).toEqual(own);
     at({ org: "guest" }, false, true); expect(runnable(all)).toBe(all);

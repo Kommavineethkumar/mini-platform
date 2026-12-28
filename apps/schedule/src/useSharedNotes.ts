@@ -8,14 +8,15 @@ import { findShared, sharedNotesView } from "./sharedNotes";
 import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
 
 /** What the team's Schedules know of shared notes that were begun (begun.ts). */
-export interface BegunMarks { has: (key: string) => boolean; leave: (key: string) => void }
+/** `may`: false for somebody who can only view this place: they open notes a teammate began, and begin none. */
+export interface BegunMarks { may: boolean; has: (key: string) => boolean; leave: (key: string) => void }
 
 /**
  * `use`: the meeting, or null where nobody else sees the event. `points`: the open ones under What to talk about, read at the press.
  * `marks`: told when notes are begun here, and asked whether a teammate began them, which Notes may not have heard yet.
  */
 export function useSharedNotes(use: MeetingNotesUse | null, me: Person | undefined, points: () => string[], marks?: BegunMarks): {
-  found: { started: boolean } | null; /** Notes has answered, or is not asked. */ asked: boolean; failure: string | null; press: () => void;
+  found: { started: boolean; /** Opened or begun by this person; false while there is nothing they could open. */ can: boolean } | null; /** Notes has answered, or is not asked. */ asked: boolean; failure: string | null; press: () => void;
 } {
   const [state, setState] = useState<{ found: { started: boolean } | null } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -36,7 +37,7 @@ export function useSharedNotes(use: MeetingNotesUse | null, me: Person | undefin
 
   const found = use ? state?.found ?? null : null, started = !!found && (found.started || (key !== undefined && !!marks?.has(key)));
   const press = () => {
-    if (!use?.current() || !me) return;
+    if (!use?.current() || !me || (!started && marks?.may === false)) return;
     const f = use.facts();
     if (!f) { setFailure(DAY_GONE); return; }
     setFailure(null);
@@ -44,5 +45,5 @@ export function useSharedNotes(use: MeetingNotesUse | null, me: Person | undefin
     try { mini.ui.openView(sharedNotesView(f, me, points(), { workspace: mini.context?.workspace, project: mini.context?.project }, Date.now())); }
     catch { setFailure("Notes could not be opened. Try again in a moment."); }
   };
-  return { found: found && { started }, asked: !use || state !== null, failure, press };
+  return { found: found && { started, can: started || marks?.may !== false }, asked: !use || state !== null, failure, press };
 }

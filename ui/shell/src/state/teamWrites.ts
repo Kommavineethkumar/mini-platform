@@ -30,8 +30,8 @@ const TEAM = /^platform\.team\.(discussion\.(join|reply|decide|undecide|resolve)
 const APPS_FOR_TEAM = /^(chores\.team\.(add|change)|sharedcosts\.team\.(cost\.(add|update)|payment\.add)|browser\.(page\.(sendTeammate|teamAdd|teamWatch|teamLink|pointOut|outOfDate)|site\.teamNote)|schedule\.meeting\.point\.(add|undo)|capital\.promote\.teamboard)\.v/;
 /** A page for the whole organisation: anybody in it, also with view only, and not its guests. */
 const PAGE = /^portal\.page\.(publish|takeDown)\.v/;
-/** Kept only in a workspace of the person's own, and refused to everybody in a team's: the sessions and boards on this device. */
-const OWN_PLACE = /^(creative\.(idea\.add|session\.start|cards\.add|card\.(change|edit))|canvas\.notes\.add|teamboard\.import)\.v/;
+/** Kept only in a workspace of the person's own, and refused to everybody in a team's: the sessions, boards and goals on this device. */
+const OWN_PLACE = /^(creative\.(idea\.add|session\.start|cards\.add|card\.(change|edit))|canvas\.notes\.add|checkin\.(goal\.say|highlight\.set)|teamboard\.import)\.v/;
 
 /** What Notes begins in its view. `notes.create.v1` saves a note of the person's own, whatever the view shows. */
 const NEW_NOTE = /^notes\.new\.v/;

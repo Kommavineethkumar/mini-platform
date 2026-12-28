@@ -3279,6 +3279,7 @@ export function App() {
   };
   /** The shared notes that were begun, for every Schedule of the team (begun.ts). */
   const begun: BegunMarks = {
+    may: !rs.readOnly,
     has: (key) => isBegun(talk.kept.entries, key),
     leave: (key) => {
       if (talk.readOnly) return;
