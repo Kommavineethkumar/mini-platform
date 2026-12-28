@@ -129,7 +129,7 @@ describe("Mini's own words in a made app", () => {
   it("are there in full for every language, with what goes before and after a name kept apart from it", () => {
     for (const code of WORD_LANGUAGES) {
       const { words, errors } = wordsOf(code) ?? { words: new Map<string, string>(), errors: [] };
-      expect([code, words.size, errors.length]).toEqual([code, KIT_WORDS.length, 33]);
+      expect([code, words.size, errors.length]).toEqual([code, KIT_WORDS.length, 34]);
       expect(words.get("Save")).toBeTruthy();
       expect(actionWords(code).map(([, list]) => list.length > 0 && list.every(Boolean))).toEqual([true, true, true, true, true, true, true]);
       const out = translate(source, code);

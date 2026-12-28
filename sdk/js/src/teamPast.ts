@@ -2,6 +2,7 @@
 // what and when, and what goes back. The Portal keeps it (crates/mini-portal/src/service/collab_past.rs); a Portal from before that
 // says nothing of it, and then the app offers none. Putting something back is an ordinary change to the record as it is now, so a
 // teammate's newer change to another field stays, and one to the same field is never written over without a word.
+import { stepsTold } from "@mini/types/recordSteps";
 import { timesHere } from "@mini/types/recordTimes";
 import { isRecord, sameData } from "./protocol";
 import type { RecordValue } from "./teamRecords";
@@ -20,6 +21,8 @@ export interface PastChange {
   before: RecordValue | null; after: RecordValue | null;
   /** The record before it as it is kept, where the app reads it another way: an update gave a field another name. */
   kept?: RecordValue | null;
+  /** What was done of the steps before it is finished, in words: they are no field of the app. */
+  steps?: string[];
 }
 export interface PastPage { changes: PastChange[]; /** There is more: ask again for what was before this one. */ before?: number; /** How long it is kept. */ days: number }
 /** What goes back: `value` is the whole record, `base` the record as it is now, or null for one that is gone. */
@@ -59,10 +62,12 @@ export function teamPast(of: PastOf): TeamPast {
       const changes = (Array.isArray(said.changes) ? said.changes : []).flatMap((c): PastChange[] => {
         if (!isRecord(c) || typeof c.id !== "string" || !KINDS.includes(String(c.kind))) return [];
         const by = typeof c.by === "string" ? c.by : "", name = names[by];
+        const steps = isRecord(c.before) && isRecord(c.after) ? stepsTold(c.before, c.after) : [];
         return [{
           table, id: c.id, seq: num(c.seq), kind: c.kind as PastKind, mine: by !== "" && by === of.me(),
           by: { id: by, name: (typeof name === "string" && name.trim()) || of.nameOf(by) || "Someone" }, began: num(c.began), at: num(c.at),
           before: isRecord(c.before) ? timesHere(c.before) : null, after: isRecord(c.after) ? timesHere(c.after) : null,
+          ...(steps.length ? { steps } : {}),
         }];
       });
       return { changes, days: num(said.days) || 90, ...(num(said.before) ? { before: num(said.before) } : {}) };

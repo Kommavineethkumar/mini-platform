@@ -184,7 +184,8 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
     const now = current(c.table, c.id), row = line(c, el("span", `${who(c)} ${c.kind === "back" && c.before ? "put back what it was" : `${DID[c.kind]} it`}`, "who"));
     if (c.before && c.after) {
       const moved = changedFields(c.before, c.after, fields(c.table));
-      row.append(...(moved.length ? moved.map((f) => move(f, c.before?.[f.name], c.after?.[f.name])) : [el("div", "Something changed that the app does not show here.", "note wide")]));
+      row.append(...(c.steps ?? []).map((t) => el("div", t, "f wide")));
+      if (moved.length || !c.steps) row.append(...(moved.length ? moved.map((f) => move(f, c.before?.[f.name], c.after?.[f.name])) : [el("div", "Something changed that the app does not show here.", "note wide")]));
     } else row.append(...facts(c.table, c.after ?? c.before));
     if (!mayPut(c)) return row;
     const key = keyOf(c);
@@ -231,8 +232,9 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
     const row = line(c, button(text, `open ${keyOf(c)}`, () => { listAt = body?.scrollTop ?? 0; fromList = true; show({ table: c.table, id: c.id }); }, "name who"));
     if (c.before && c.after) {
       const moved = changedFields(c.before, c.after, fields(c.table));
-      row.append(...moved.slice(0, 2).map((f) => move(f, c.before?.[f.name], c.after?.[f.name])));
-      if (moved.length > 2) row.append(el("div", `and ${moved.length - 2} more`, "note wide"));
+      const all = [...(c.steps ?? []).map((t) => el("div", t, "f wide")), ...moved.map((f) => move(f, c.before?.[f.name], c.after?.[f.name]))];
+      row.append(...all.slice(0, 2));
+      if (all.length > 2) row.append(el("div", `and ${all.length - 2} more`, "note wide"));
     }
     if (c.kind === "gone" && !now && heading && mayPut(c)) { const d = el("div", "", "do wide"), b = button("Put it back", `put ${keyOf(c)}`, () => void put(c.table, [c], whole)); b.setAttribute("aria-label", `Put ${title} back`); d.append(b); row.append(d); }
     return row;

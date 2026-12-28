@@ -16,6 +16,7 @@
 // Pure: no DOM at module level, no Preact.
 import { timesHere } from "@mini/types/recordTimes";
 import { REPEAT_OPTIONS, type RepeatPlan, repeatPlanOf, type RepeatRules, repeatRules, type Rolled } from "@mini/types/recordRepeat";
+import { readSteps, type Step, STEP_KEY, type StepNote, stepPlanOf, type StepNow, type StepRules, stepRules } from "@mini/types/recordSteps";
 import { IMPORT_ROWS, type rowTaker } from "./bring";
 import type { PageSaving } from "./runtime";
 import type { SaveQueue } from "./saving";
@@ -135,6 +136,8 @@ export interface TableSpec {
   hidden?: TableField[];
   /** How its records come back when they are finished (sdk/types/recordRepeat.ts). Absent: they do not. */
   repeats?: RepeatPlan;
+  /** What is to be done before one of its records is finished (sdk/types/recordSteps.ts). Absent: only what people add to a record. */
+  steps?: Step[];
   /** Who sees the records. Absent: this Mini only. Reserved for shared tables; nothing reads another value yet. */
   share?: string;
   /**
@@ -250,6 +253,11 @@ export function readTables(html: string): TablesRead {
       // Without a field that somebody took away by hand the records just stop coming back.
       else if (![got.field, got.date, got.status].some((name) => hidden.some((f) => f.name === name))) repeats = got;
     }
+    const steps = readSteps(def.steps);
+    if (def.steps !== undefined) {
+      if (!steps.length) problems.push(`"steps" of the table "${given}" must be a list of short texts: ["Photos taken", "Client told"].`);
+      else if (!stepPlanOf(fields)) problems.push(`The table "${given}" has "steps" but no way to say that one is finished: give it a choice "status" with an option "Done" that is not its first, or a yesno "done".`);
+    }
     fields.splice(0, fields.length, ...seen);
     // A field that was taken away by hand no longer says anything about another one.
     for (const f of fields) if (f.rules?.all.some((o) => "field" in o.to && away.has(o.to.field))) delete f.rules;
@@ -279,6 +287,7 @@ export function readTables(html: string): TablesRead {
       fields,
       ...(hidden.length ? { hidden } : {}),
       ...(repeats ? { repeats } : {}),
+      ...(steps.length && stepPlanOf(fields) ? { steps } : {}),
       ...(share ? { share } : {}),
       ...(shareData !== undefined ? { shareData } : {}),
     });
@@ -466,7 +475,7 @@ type Held = (f: TableField, value: unknown, but?: string) => AppRecord | undefin
  * What both sides do with a record, so the page and the Agent keep the same rules. Everything that does not fit is an
  * Error whose message is a plain sentence for the person. Serialised into both.
  */
-export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null) {
+export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null, steps: StepRules | null = null) {
   /** A field as a person reads it: its label, else its name in words. */
   const say = (f: string | Pick<TableField, "name" | "label">) =>
     typeof f !== "string" && f.label ? f.label : (typeof f === "string" ? f : f.name).replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase();
@@ -996,7 +1005,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
    * `out`, what `make` made, held against the table's "checks" (fieldRules.ts). Only what is new: a record that has been as it is
    * for long, or a day that has passed since, is not in the way of changing something else on it.
    */
-  const fits = <R extends Record<string, unknown>>(t: TableSpec, out: R, from: AppRecord | null, tell?: (name: string, why: string) => void): R => {
+  const fits = <R extends Record<string, unknown>>(t: TableSpec, out: R, from: AppRecord | null, tell?: (name: string, why: string, step?: true) => void): R => {
     const heard = new Set<string>();
     for (const f of t.fields)
       for (const { op, to, length } of f.rules?.all ?? []) {
@@ -1024,6 +1033,13 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         if (!tell) throw Object.assign(new Error(why), { check: f.name });
         tell(f.name, why);
       }
+    const open = steps?.left(t.name, from, out) ?? [];
+    if (steps && open.length > 0) {
+      const at = steps.plan(t.name)?.status ?? "", why = steps.why(t.one, open);
+      // Last, so that a window with the steps (steps.ts) comes when nothing else is in the way.
+      if (!tell) throw Object.assign(new Error(why), { check: at, steps: true });
+      tell(at, why, true);
+    }
     return out;
   };
   /**
@@ -1101,9 +1117,12 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** What a change of a record comes to in a table whose records come back (sdk/types/recordRepeat.ts): the next one with it, or that one gone again. */
   const roll = (t: TableSpec, from: AppRecord, to: AppRecord, there: (id: string) => AppRecord | undefined): Rolled<AppRecord> => {
     if (!rules) return { to };
-    const got = rules.roll(t.repeats, names(t), from, to, there);
     /** What it set goes under the names those fields had before as well. */
     const set = (r: AppRecord): AppRecord => (r === to ? r : { ...r, ...along(t, Object.fromEntries(t.fields.filter((f) => !f.works && !equal(r[f.name], to[f.name])).map((f) => [f.name, r[f.name]])), to) });
+    const got = rules.roll(t.repeats, names(t), from, to, there);
+    // The next one has the same steps to do, and one where somebody has begun with them stays.
+    if (steps && got.next) got.next = { ...got.next, ...steps.again(to) };
+    if (steps && got.drop && steps.of(t.name, there(got.drop) ?? null)?.some((s) => s.at !== null)) return { to: set(got.stays ?? to) };
     return { ...got, to: set(got.to), ...(got.next ? { next: set(got.next) } : {}), ...(got.stays ? { stays: set(got.stays) } : {}) };
   };
   /** Whether a record of any table points at this one. */
@@ -1116,12 +1135,16 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, start, id, order, read, roll, linked, nextId, newest };
+  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, start, id, order, read, roll, linked, nextId, newest, steps };
 }
-/** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
+/** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back, or are never finished, bring no rules for it. */
 /** `kvRecordStore` for a page or a worker. */
 export const recordStoreSource = (): string => `((h,p,q,t)=>(${kvRecordStore.toString()})(h,p,q,t,(${timesHere.toString()})))`;
-export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}${tables.some((t) => t.repeats) ? `,(${repeatRules.toString()})()` : ""})`;
+export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}${tables.some((t) => t.repeats) ? `,(${repeatRules.toString()})()` : ",null"}${stepsSource(tables)})`;
+function stepsSource(tables: readonly TableSpec[]): string {
+  const plans = Object.fromEntries(tables.flatMap((t) => { const plan = stepPlanOf(t.fields, t.steps); return plan ? [[t.name, plan]] : []; }));
+  return Object.keys(plans).length ? `,(${stepRules.toString()})((t)=>(${inScript(plans)})[t],${JSON.stringify(STEP_KEY)})` : "";
+}
 
 // ---- where records are kept --------------------------------------------------------------------------
 
@@ -1425,6 +1448,19 @@ function inScript(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 }
 
+/** What a page is told of the steps of one record: `mini.steps(table, id)`. */
+export interface StepsHere {
+  list: StepNow[];
+  /** How many are still to do. */
+  left: number;
+  finished: boolean;
+  /** This person may change the record, and so tick and add. */
+  can: boolean;
+  set(id: string, on: boolean): void;
+  add(text: string): void;
+  /** Takes away one that was added to this record. */
+  drop(id: string): void;
+}
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
 function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => (table: string) => Several | null) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void, makeDrafts: (host: CapHost, queue: SaveQueue) => ReturnType<typeof draftKeeper>, yours: (io: YoursIo) => YoursPage) {
   const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>) => void; saving: PageSaving } | undefined;
@@ -1684,7 +1720,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         if (from) for (const f of t.fields) if (JSON.stringify(given[f.name]) === JSON.stringify(from[f.name])) delete given[f.name];
         const tell = (name: string, why: string) => void (out[name] ??= why);
         const made = tools.make(cfg.tables, t, given, from, rowsOf, true, (real || !from) && !(from && isSample(t.name, id)) ? held.get(t.name)?.find : undefined, tell);
-        tools.rules(t, made, from, tell);
+        // Steps that are left are told when it is saved, with the steps themselves (steps.ts).
+        tools.rules(t, made, from, (name, why, step) => { if (!step || !from) tell(name, why); });
         return out;
       };
 
@@ -1773,9 +1810,15 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             return copy(r, t);
           }),
           update: asked((id: unknown, patch: unknown, opened?: unknown) => {
-            const r = change(id, patch, opened);
-            drafts?.saved(t.name, r.id);
-            return r;
+            try {
+              const r = change(id, patch, opened);
+              drafts?.saved(t.name, r.id);
+              return r;
+            } catch (err) {
+              // Only its steps are in the way of what the person just pressed: they come up, to be done there and then (steps.ts).
+              if ((err as { steps?: true }).steps && win.navigator?.userActivation?.isActive) (err as { shown?: boolean }).shown = (mini() as { stepsFirst?(table: string, id: string, patch: unknown, opened: unknown): boolean }).stepsFirst?.(t.name, String(id), patch, opened) === true;
+              throw err;
+            }
           }),
           check: (values: unknown, id?: unknown) => check(t, values, id),
           /** The least and the most a number or a day can be, for the field itself: the arrows and the calendar stop there. */
@@ -2149,6 +2192,37 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
           return store?.links?.(t.name, nowId(t.name, id)) ?? null;
         },
+        // What is to be done before a record is finished, and who did what (steps.ts). Null: one of these is never finished, or it is not there.
+        steps: (name: unknown, id: unknown): StepsHere | null => {
+          const t = byName(String(name)), rules = tools.steps, r = t && one(t.name, nowId(t.name, id)), list = t && r && rules?.of(t.name, r);
+          if (!t || !r || !rules || !list) return null;
+          const set = asked((key: string, note: StepNote | null) => {
+            const from = one(t.name, r.id);
+            if (!from) throw new Error(`This ${t.one} is not there any more.`);
+            const to = { ...from, [rules.key(key)]: note, updatedAt: Date.now() } as AppRecord;
+            if (isSample(t.name, from.id)) samples.put(t.name, to);
+            else if (real) save(t, to, from);
+            else {
+              examples.get(t.name)?.set(to.id, to);
+              tell(t.name);
+            }
+          });
+          return {
+            list,
+            left: list.filter((s) => s.at === null).length,
+            finished: rules.finished(t.name, r),
+            can: may("edit", t, r.id),
+            set: (key, on) => {
+              const s = list.find((x) => x.id === key);
+              if (s && (s.at !== null) !== on) set(key, { t: s.text, ...(s.added ? { x: 1 as const } : {}), ...(on ? { by: me(), at: Date.now() } : {}) });
+            },
+            add: (text) => {
+              const t = tools.text(text, 100, false);
+              if (t && list.filter((s) => s.added).length < 20) set(tools.id(), { t, x: 1 });
+            },
+            drop: (key) => set(key, null),
+          };
+        },
         // For Mini's own part that opens records (openRecord.ts).
         missing: (name: unknown, id: unknown) => {
           const t = byName(String(name));
@@ -2306,7 +2380,7 @@ function recordSchema(t: TableSpec): Record<string, unknown> {
  * is added", a card of a customer in Canvas. `team`: the key its shared records are kept under, for Mini's own window. `elsewhere`: the
  * fields that hold a record of another app. They read as its name; only the app itself can choose another.
  */
-const recordWords = (t: TableSpec, team?: string) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type === "record" ? "text" : typeWord(f)])), ...(t.fields.some((f) => f.type === "record") ? { elsewhere: t.fields.filter((f) => f.type === "record").map((f) => f.name) } : {}), ...(team ? { team } : {}), ...(t.repeats ? { repeats: t.repeats } : {}), ...earlierNames(t) });
+const recordWords = (t: TableSpec, team?: string) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type === "record" ? "text" : typeWord(f)])), ...(t.fields.some((f) => f.type === "record") ? { elsewhere: t.fields.filter((f) => f.type === "record").map((f) => f.name) } : {}), ...(team ? { team } : {}), ...(t.repeats ? { repeats: t.repeats } : {}), ...(t.steps ? { steps: Object.fromEntries(t.steps.map((s) => [s.id, s.text])) } : {}), ...earlierNames(t) });
 /**
  * The names its fields had before, the last one first, for Mini's own views that read the shared records themselves
  * (ui/shell/src/state/appRecordsModel.ts). None for a field that was of another kind too: only the app can tell what it holds now.

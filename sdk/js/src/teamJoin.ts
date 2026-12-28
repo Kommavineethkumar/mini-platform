@@ -1,6 +1,7 @@
 // What becomes of a change to a shared record that was made with no connection, when somebody changed the same record meanwhile
 // (docs/design/builder-team-data.md). The Portal takes a change whole or not at all. So the part nobody else touched is sent again
 // by itself, and only what both of them changed is kept here until this person says which of the two stays.
+import { STEP_KEY } from "@mini/types/recordSteps";
 import { mergeFields } from "./collab";
 import { isRecord, sameData } from "./protocol";
 import type { RecordValue } from "./teamRecords";
@@ -68,6 +69,8 @@ export function takeApart(from: RecordValue, made: RecordValue, theirs: RecordVa
   for (const f of Object.keys(theirs)) {
     const all = joinFiles(from[f], made[f], theirs[f]);
     if (all) { mine[f] = all; base[f] = theirs[f]; }
+    // Both did the same step before the record is finished (sdk/types/recordSteps.ts): it is done, by whoever was first.
+    else if (f.startsWith(STEP_KEY) && !sameData(from[f] ?? null, made[f] ?? null) && !sameData(from[f] ?? null, theirs[f] ?? null)) mine[f] = base[f] = theirs[f];
   }
   const whole = mergeFields(base, mine, theirs);
   const fields = whole.ok ? [] : whole.fields;
@@ -112,7 +115,7 @@ export const wantedIn = (base: RecordValue | undefined, mine: RecordValue): stri
  * as they wanted.
  */
 export function asksOf(c: Clash, now: RecordValue | undefined, name: string, as: TeamReads = AS_STORED): TeamClash[] {
-  const shown = (names: readonly string[]) => [...new Set(names.map(as.field))];
+  const shown = (names: readonly string[]) => [...new Set(names.map((n) => (n.startsWith(STEP_KEY) ? "steps" : as.field(n))))];
   const at = { table: c.table, id: c.id, by: name || c.name, at: c.at };
   if (c.op === "del") return now ? [{ ...at, key: keyOf(c), kind: "removed", value: now, changed: shown(changedIn(c.mine, now)) }] : [];
   if (!now) return c.fields.length ? [{ ...at, key: keyOf(c), kind: "gone", value: c.mine, mine: c.mine, changed: shown(c.fields) }] : [];

@@ -597,6 +597,8 @@ $("editor-form").addEventListener("submit", (e) => {
     $("editor").close();
     if (then) edit(then.table, null, { ...then.given, [then.by]: added.id });
   } catch (err) {
+    // Mini shows what is still to do first, and saves this once that is done.
+    if (err.shown) return $("editor").close();
     form.error(err.message);
   }
 });

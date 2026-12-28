@@ -494,7 +494,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
     return err;
   };
   const unsaid = (err: unknown) => {
-    if (err && typeof err === "object" && noes.has(err)) notice?.say(describe(err));
+    if (err && typeof err === "object" && noes.has(err) && !(err as { shown?: boolean }).shown) notice?.say(describe(err));
   };
 
   const add = win.addEventListener.bind(win);
