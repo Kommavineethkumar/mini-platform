@@ -84,9 +84,10 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 | `index.ts` | What Start and the list need: names, groups, words to find them by, icons, three lines each, and three asks to go on with. `makeReady(id)` loads the rest on a press. |
 | `spec.ts` | What an app is described with: tables, views (list, board, month, summary), record pages, widget, reminders, examples, plan. |
 | `compose.ts` | `composeApp(spec)`: one page in the format a model writes (`app/format.ts`), cleaned by the same sanitiser. |
-| `app.txt`, `look.txt` | The script and the styles every ready-made app shares. Parts of the script between `//#name` and `//#end` go only into apps that use them. |
+| `app.txt`, `look.txt` | The script and the styles every ready-made app shares. Parts of both between `//#name` and `//#end` go only into apps that use them. |
 | `work.ts`, `home.ts`, `people.ts`, `trade.ts`, `upkeep.ts` | The 24 specs; `specs.ts` puts them together. |
 | `tools.ts`, `pages/`, `made.ts` | The apps that are a tool or a game (below): their entries, their pages, and what makes an app of one. |
+| `picture.ts` | The line pictures of kinds of things, and the larger one on an empty screen, drawn for these apps. |
 | `launcher.ts` | What Mini's launcher shows of them. |
 | `use.ts` | What the Agent can do with them: find one, and make an app from it. |
 
@@ -95,7 +96,8 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
   can be changed by hand (`builder-fields.md`). A model asked for a change edits those constants first; the
   plan kept on the first turn (`planOf`) says so, and says what the app is for.
 - **Forms, boards, calendars, charts and Undo are the kit's blocks** (`app/blocks.ts`), so a ready-made app gets better with them.
-- **30 to 39 KB each,** well under the 48 KB from which Builder warns about an app's size.
+- **41 to 48 KB each,** under the 48 KB (49,152 bytes) from which Builder warns about an app's size. `test/ready.test.ts` holds them to it, so a
+  new part of the shared script or styles goes between `//#name` and `//#end` when not every app needs it.
 - The files that hold the apps load only when one is used or pictured.
 - **Parts an app may use,** written once in `app.txt` and there only for the apps that name them: `steps` (a number with − and + in the list and
   on its page), `bar` (how far something is), `every` (one button for all that are left, "All invoiced"), a `file` field shown as a photo or a
@@ -109,6 +111,24 @@ colour palettes, an invoice maker (it prints with `mini.print`), shared costs an
 its plan and header in `pages/<id>.ts`. They are held to the same checks (`test/ready-pages.test.ts`, and `test/ready-pages-use.test.ts` uses some as a person does), keep what a person puts in, and save a
 widget from the person's own use. One that is used brings no other: each page is a file of its own. Name, colour and headings can be chosen
 before use; the rest is changed by asking.
+
+## How they look
+
+`STYLES` in `spec.ts` gives each of the 41 a colour, a heading, a ground and corners (`app/look.ts`), and no two have the same set. The 24 lists
+share the rest, so one that is changed is changed in all of them:
+
+- **Colour means something.** A spec names the colour of each status or kind in `hues`, as a place on the colour wheel (`null` is grey). The same
+  word has the same colour in a list, on the board, over a group and on its own page. A word that stands for no kind keeps the accent.
+- **Each record has a picture in front** (`lead` in `show`): initials for a person (`face`), a picture for a kind of thing (`mark`), a leaf of a
+  calendar for a date (`leaf`), a ring for how far something is (`ring`), a cover for a book (`cover`). They are hidden from screen readers,
+  since the words beside them say the same.
+- **People and things can be cards** (`cards` on a view), a week can show who is on each day (`weekStrip`), and a summary can show the parts of a
+  whole (`mixBar`).
+- **A wide window keeps the list** and opens a record beside it. A narrow one opens it in place of the list, with a way back.
+- **An empty screen** has a picture, one line on what goes there, and the button that adds the first one.
+- A person's own list, made from a sheet or in words (`own.ts`), gets the same: colours for the words of its choices, and a picture from its fields.
+
+`test/ready-look.test.ts` checks that these colours can be read all around the wheel, in light and dark and on each app's own ground.
 
 ## What every one does
 
