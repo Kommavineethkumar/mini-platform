@@ -1,7 +1,7 @@
 // The import window for highlights: what is new by book, what is here already, what is left out and why, then one button. The order of
 // things is the shared one (@mini/bring/importWindow); taking it back is the notes' own (ui/NoteFiles.tsx).
 import { ImportWindow } from "@mini/bring/importWindow";
-import { ago } from "@mini/kit";
+import { agoInline } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { api, explain } from "../api";
 import type { ImportNotesProps } from "../bring/ImportNotes";
@@ -20,6 +20,6 @@ export default function ImportHighlights({ workspace, brought, onAdded, onTakeBa
       label="File of highlights" accept={ACCEPT_HIGHLIGHTS} multiple hint="“My Clippings.txt” from a Kindle, or an export from Readwise, Instapaper or Hypothesis."
       read={readHighlights} look={look} addLabel={(n) => `Add ${highlightsWord(n)}`} explain={explain}
       add={async (shelf) => { onAdded(await addPlan(await look(shelf), api, workspace)); onClose(); }}
-      last={last && `${notesWord(last.count)} from ${TOOLS[last.from]}, ${ago(last.at).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}`} onTakeBack={last && (() => { onClose(); onTakeBack(last); })} onClose={onClose} />
+      last={last && `${notesWord(last.count)} from ${TOOLS[last.from]}, ${agoInline(last.at)}`} onTakeBack={last && (() => { onClose(); onTakeBack(last); })} onClose={onClose} />
   );
 }

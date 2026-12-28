@@ -1,7 +1,7 @@
 // The person's own rules, at the top of "Your rules" (Hooks.tsx): a box to write one in plain words, what Mini will do about it
 // before it is saved, and each rule with its switch and when it was last used. The parts Mini checks can be set by hand too,
 // which is how a rule in any language gets a check (docs/dev/SIMPLE_FIRST.md: closed until somebody wants it).
-import { Button, Checkbox, Chip, ErrorNote, Field, Icon, IconButton, Segmented, Select, SettingRow, TextArea, Toggle, ago, textPx, useFieldId } from "@mini/kit";
+import { Button, Checkbox, Chip, ErrorNote, Field, Icon, IconButton, Segmented, Select, SettingRow, TextArea, Toggle, agoInline, textPx, useFieldId } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AGENT_APP_ID } from "../core/types";
 import { isAddress, withoutAddress } from "../core/person-rule-people";
@@ -30,7 +30,7 @@ export function ruleApps(actions: UiState["actions"]): AppName[] {
 }
 
 /** "Used 3 times, last 2 h ago: stopped a step." */
-export const useWords = (u: RuleUse | undefined): string => (u ? `Used ${u.times === 1 ? "once" : `${u.times} times`}, last ${ago(u.at).replace("Just", "just")}: ${LAST[u.outcome]}` : "Not used yet");
+export const useWords = (u: RuleUse | undefined): string => (u ? `Used ${u.times === 1 ? "once" : `${u.times} times`}, last ${agoInline(u.at)}: ${LAST[u.outcome]}` : "Not used yet");
 
 
 /** The parts of a check, by hand. `value` undefined: the agent only reads the rule. */

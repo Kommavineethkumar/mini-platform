@@ -2,7 +2,7 @@
 // name it, delete it, go to its original. On top, when a copy is selected, what that copy has of its own and how to give it back.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ago, Badge, Button, Dialog, EmptyState, Field, IconButton, MenuItem, Popover, Skeleton } from "@mini/kit";
+import { agoInline, Badge, Button, Dialog, EmptyState, Field, IconButton, MenuItem, Popover, Skeleton } from "@mini/kit";
 import { cleanTitle, TITLE_MAX } from "./boards";
 import { hintText } from "./CommandMenu";
 import type { ShapeId } from "./model";
@@ -92,7 +92,7 @@ function Pane(p: PartsPanelProps & { leaving: boolean }) {
   };
   const sub = (part: Part): string => {
     const n = p.counts(part.key), mine = part.home?.board === p.board;
-    return n ? `${n} on this board` : !mine && part.home ? p.boardName(part.home.board) ?? "Another board" : `Changed ${ago(part.at)}`;
+    return n ? `${n} on this board` : !mine && part.home ? p.boardName(part.home.board) ?? "Another board" : `Changed ${agoInline(part.at)}`;
   };
   return (
     <section ref={root} class="layers-pane parts-pane" aria-label="Parts" tabIndex={-1} {...leavingProps(p.leaving)} onKeyDown={(e) => {

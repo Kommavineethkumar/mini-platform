@@ -38,11 +38,13 @@ describe("personSub", () => {
 });
 
 describe("inviteDates", () => {
-  it("says when an invitation was sent and when it expires on one line", () => {
+  it("says when an invitation was sent and when it expires, the way a sentence is written", () => {
     const now = Date.UTC(2026, 2, 10, 12);
-    const line = inviteDates({ id: "i", email: "a@x.test", role: "member", workspaceIds: [], state: "pending", createdAt: now - 2 * 86_400_000, expiresAt: now + 5 * 86_400_000 }, now);
-    expect(line).toMatch(/^Sent .+ · Expires \S/);
-    expect(inviteDates({ id: "i", email: "a@x.test", role: "member", workspaceIds: [], state: "expired", expiresAt: 1 }, now)).toBe("Expired");
+    const [sent, ends] = inviteDates({ id: "i", email: "a@x.test", role: "member", workspaceIds: [], state: "pending", createdAt: now - 2 * 86_400_000, expiresAt: now + 5 * 86_400_000 }, now);
+    expect(sent).toMatch(/^Sent \S/);
+    expect(ends).toMatch(/^Expires \S/);
+    expect(inviteDates({ id: "i", email: "a@x.test", role: "member", workspaceIds: [], state: "pending", createdAt: now - 1000, expiresAt: now + 5 * 86_400_000 }, now)[0]).toBe("Sent just now");
+    expect(inviteDates({ id: "i", email: "a@x.test", role: "member", workspaceIds: [], state: "expired", expiresAt: 1 }, now)).toEqual(["Expired"]);
   });
 });
 
