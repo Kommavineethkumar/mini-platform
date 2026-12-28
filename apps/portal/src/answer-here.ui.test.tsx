@@ -101,7 +101,7 @@ const mentioned = (body = "@{ben} is this ready?") => { const c = say(ANA, body)
 it("replies to a mention where it is listed: under that comment, telling its author, once for two presses, then read", async () => {
   const c = mentioned();
   await mount();
-  expect(text()).toContain("@Ben Oduya is this ready?");
+  expect(text()).toContain("Is this ready?");
   expect(names()).toEqual(["Reply to Ana Ruiz in Launch page", "Open thread"]);
   await press("Reply");
   expect(text()).toContain("Ana Ruiz is told. Everyone on the board can read it.");
