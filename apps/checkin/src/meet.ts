@@ -25,7 +25,7 @@ export const AHEAD_DAYS = 27, MOST = 5;
 export interface Meeting { event: string; day: string; title: string; start: number; end: number }
 /** The line on the meeting's own list. `added`: this put it there, so taking it back takes the line off too. */
 export interface OnList { id: string; version?: number; added?: true }
-/** `point`: it is on the meeting's list. Versions before 0.26 leave it out. */
+/** `point`: it is on the meeting's list. Older versions leave it out. */
 export interface MeetValue extends Meeting { kind: "meet"; who: string; words: string; name: string; point?: OnList }
 /** `until`: the end of the last meeting this was said after. */
 export interface StillValue { kind: "still"; who: string; words: string; name: string; until: number }
