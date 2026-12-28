@@ -255,7 +255,7 @@ describe("a record from before a rule", () => {
     expect(visits.restore(was, saved)).toMatchObject({ what: "Shed roof", phone: "", weight: null, mail: "asha at home", rating: 9, stage: "Lost", code: "A1" });
     expect(visits.older("v1").phone).toEqual({ message: "Give the phone of the visit.", was: "" });
     // Anything new is held to the rules as before.
-    for (const [patch, why] of [[{ mail: "ben at home" }, "email address"], [{ rating: 8 }, "from 1 to 5"], [{ stage: "Gone" }, "is not a stage"], [{ what: "" }, "Give the what"]] as const) expect(() => visits.update("v1", patch)).toThrow(why);
+    for (const [patch, why] of [[{ mail: "ben at home" }, "email address"], [{ rating: 8 }, "from 1 to 5"], [{ stage: "Gone" }, "is not a stage"], [{ what: "" }, "Say what"]] as const) expect(() => visits.update("v1", patch)).toThrow(why);
     expect(visits.older("nobody")).toEqual({});
   });
 
