@@ -45,6 +45,8 @@ export interface RepairProblem {
 export type Repair =
   | { kind: "edit-miss"; failures: readonly EditFailure[] }
   | { kind: "problems"; problems: readonly RepairProblem[]; unused?: string }
+  /** What the change lost on the way, in `lostText`'s words (keepPrompt.ts). */
+  | { kind: "lost"; text: string }
   | { kind: "truncated" };
 
 /** The edit-block format, restated in every repair request: after a long build reply the model stops following it. */
@@ -397,7 +399,7 @@ export function editMessages(history: PromptHistory, current: string, change: st
   const size = sizeText(current, plan.limit ?? SMALLER_SOURCE_BYTES);
   const file = `@@APP\n${JSON.stringify({ ...history.header, drawn: undefined })}\n@@END\n${current}`;
   // A change of layout brings the new page structure (`pageText`); the style itself is code's, so STYLE lines stay out.
-  const asked = EDIT_INSTRUCTION + change + notesText(notes) + (hasHand(current) ? `\n\n${HAND_TEXT}` : "") + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "") + (size ? `\n\n${size}` : "");
+  const asked = (plan.keep ? EDIT_INSTRUCTION.replace(/Change: $/, () => `${plan.keep}\n\nChange: `) : EDIT_INSTRUCTION) + change + notesText(notes) + (hasHand(current) ? `\n\n${HAND_TEXT}` : "") + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "") + (size ? `\n\n${size}` : "");
   // The plan rides inside the same token budget: the change's own plan is fitted first, then the app's brief takes what is
   // left. A file so large that nothing is left gets neither, and the request is what it always was.
   let used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(first) + estimateTokens(file) + estimateTokens(asked);
@@ -422,6 +424,8 @@ export interface EditPlan {
   page?: string;
   /** The other apps' actions the change's words name (`catalogText`), so it can add a `mini.use` that works, and `mini.send` (`sendsText`). */
   others?: string;
+  /** What the change leaves alone (keepPrompt.ts `keepText`), and what an earlier change took out when that is asked back. */
+  keep?: string;
 }
 
 /** How the app's plan is introduced on a later change, under the person's first request. */
@@ -513,6 +517,8 @@ function repairText(repair: Repair): string {
           : "Keep everything else unchanged.",
         REPAIR_FORMAT,
       ].join("\n");
+    case "lost":
+      return `${repair.text}\n${REPAIR_FORMAT}`;
     case "truncated":
       return `Your reply was cut off. Reply again with the whole file, shorter, well under ${FILE_LIMIT_KB} KB: remove extra comments and repeated styles, keep every feature.`;
   }

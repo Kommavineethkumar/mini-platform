@@ -37,7 +37,7 @@ export type FormatCode = "no-html" | "truncated" | "bad-header" | "no-blocks";
 
 export type ParsedReply =
   | { kind: "full"; say?: string; header: AppHeader; html: string; fixes: string[]; useProblems?: string[] }
-  | { kind: "edits"; say?: string; blocks: EditBlock[]; uses?: AppUse[]; useProblems?: string[]; name?: string; icon?: string; description?: string; draws?: DrawAsk[] }
+  | { kind: "edits"; say?: string; blocks: EditBlock[]; uses?: AppUse[]; useProblems?: string[]; name?: string; icon?: string; description?: string; style?: string; draws?: DrawAsk[] }
   | { kind: "error"; code: FormatCode; detail: string };
 
 /** Names small models reach for that the kit spells differently. */
@@ -63,6 +63,7 @@ const NAME_MAX = 40;
 /** The most a description holds, in the header and on an `@@ABOUT` line. */
 export const DESCRIPTION_MAX = 120;
 const SAY_MAX = 280;
+const STYLE_MAX = 120;
 const DRAW_MAX = 400;
 const DEFAULT_NAME = "My app";
 
@@ -94,7 +95,7 @@ export function parseReply(reply: string): ParsedReply {
   text = text.replace(/^[ \t]*@@DRAW\b[ \t]*#?(icon|art-[a-z][a-z0-9-]{0,30})[ \t]*[:,-]?[ \t]*(.*)$\n?/gim, (_, what: string, wish: string) => { draws.push({ what: what.toLowerCase(), wish: cap(wish.trim(), DRAW_MAX) }); return ""; });
   const naming = namingLines(text);
   text = naming.rest;
-  const named = naming.name !== undefined || naming.icon !== undefined || naming.description !== undefined;
+  const named = naming.name !== undefined || naming.icon !== undefined || naming.description !== undefined || naming.style !== undefined;
 
   const docStart = documentStart(text);
   const search = SEARCH_ANYWHERE.exec(text);
@@ -102,7 +103,7 @@ export function parseReply(reply: string): ParsedReply {
   if ((search && (docStart < 0 || search.index < docStart)) || (named && docStart < 0)) {
     const parsed = search ? parseBlocks(text) : { blocks: [] };
     if ("code" in parsed) return { kind: "error", ...parsed };
-    return { kind: "edits", ...(say ? { say } : {}), ...(naming.name !== undefined ? { name: naming.name } : {}), ...(naming.icon !== undefined ? { icon: naming.icon } : {}), ...(naming.description !== undefined ? { description: naming.description } : {}), ...(draws.length ? { draws } : {}), blocks: parsed.blocks, ...(line ? { uses: line.uses } : {}), ...(line?.problems.length ? { useProblems: line.problems } : {}) };
+    return { kind: "edits", ...(say ? { say } : {}), ...(naming.name !== undefined ? { name: naming.name } : {}), ...(naming.icon !== undefined ? { icon: naming.icon } : {}), ...(naming.description !== undefined ? { description: naming.description } : {}), ...(naming.style !== undefined ? { style: naming.style } : {}), ...(draws.length ? { draws } : {}), blocks: parsed.blocks, ...(line ? { uses: line.uses } : {}), ...(line?.problems.length ? { useProblems: line.problems } : {}) };
   }
 
   if (docStart < 0 && draws.length) return { kind: "edits", ...(say ? { say } : {}), draws, blocks: [] };
@@ -125,11 +126,11 @@ export function parseReply(reply: string): ParsedReply {
 }
 
 /**
- * `@@NAME New name`, `@@ICON cal` and `@@ABOUT What it is for`: how a change renames the app, gives it another icon or says anew what
- * it is, since an edit never carries the header. Read only above the first edit block, so a line of the app that looks like one is
+ * `@@NAME New name`, `@@ICON cal`, `@@ABOUT What it is for` and `@@STYLE focus teal regular sans`: how a change renames the app, gives it
+ * another icon, says anew what it is or gives it another look (look.ts writes it), since an edit never carries the header. Read only above the first edit block, so a line of the app that looks like one is
  * left alone. A name or description that is empty, or an icon nobody draws, counts as no line at all. `rest` is the reply without the lines.
  */
-export function namingLines(reply: string): { name?: string; icon?: string; description?: string; rest: string } {
+export function namingLines(reply: string): { name?: string; icon?: string; description?: string; style?: string; rest: string } {
   const at = SEARCH_ANYWHERE.exec(reply)?.index ?? reply.length;
   const doc = documentStart(reply);
   const end = doc >= 0 ? Math.min(at, doc) : at;
@@ -144,7 +145,8 @@ export function namingLines(reply: string): { name?: string; icon?: string; desc
   const asked = (take(/^[ \t]*@@ICON\b[ \t]*(.*)$/m) ?? "").toLowerCase();
   const icon = Object.hasOwn(ICON_ALIASES, asked) ? ICON_ALIASES[asked] : asked;
   const description = capWords(take(/^[ \t]*@@ABOUT\b[ \t]*(.*)$/m) ?? "", DESCRIPTION_MAX);
-  return { ...(name ? { name } : {}), ...(isGlyph(icon) ? { icon } : {}), ...(description ? { description } : {}), rest: top + reply.slice(end) };
+  const style = take(/^[ \t]*@@STYLE\b[ \t]*(.*)$/m)?.slice(0, STYLE_MAX);
+  return { ...(name ? { name } : {}), ...(isGlyph(icon) ? { icon } : {}), ...(description ? { description } : {}), ...(style ? { style } : {}), rest: top + reply.slice(end) };
 }
 
 /** The html document of a reply so far, or "" when it holds none (edits, or only a header). */

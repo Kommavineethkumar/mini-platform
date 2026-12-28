@@ -8,7 +8,9 @@ import { askWords, isReachAsk } from "../core/app/reach";
 import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
 import type { Idea } from "../core/ideas";
 import type { Asked } from "../core/askabout";
+import { andList } from "../core/touch";
 import { planForPeople } from "../core/app/planread";
+import { putBackAsk } from "../core/app/keepPrompt";
 import { problemWords } from "../core/app/problemWords";
 import { holdLine, type LineHold, type LinedUp, MAX_LINED_UP } from "../core/lineUp";
 import type { CapDraft, Turn } from "../core/types";
@@ -296,9 +298,11 @@ function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
   );
 }
 
-function TurnView({ turn, version, last, current, undone, published, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, where }: {
+function TurnView({ turn, version, last, current, undone, published, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, onPutBack, where }: {
   turn: Turn; version: number; last: boolean; current: boolean; undone: boolean; published?: boolean; problem?: string; running: boolean; onReuse?: () => void;
   onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void; onAnother?: () => void;
+  /** Writes an ask for what the change took away into the box. Nothing is sent. */
+  onPutBack?: () => void;
   where?: ThreadWhere;
 }) {
   const reply = turn.say || (turn.status === "stopped" ? "Stopped." : "Updated your app.");
@@ -322,6 +326,13 @@ function TurnView({ turn, version, last, current, undone, published, problem, ru
           <Button kind="ghost" size="sm" onClick={where.onShow} disabled={running} title="Builder's pointer shows each place in your app again">Show me</Button>
         </p>
       )}
+      {/* A change that took away more than it was asked to says so, once it is there to be seen. */}
+      {turn.gone?.length && !undone ? (
+        <p class="bd-turn-where muted small">
+          <span>This change also took away {andList(turn.gone)}.</span>
+          {onPutBack && <Button kind="ghost" size="sm" onClick={onPutBack} disabled={running} title="Writes the ask in the box for you to send">Put it back</Button>}
+        </p>
+      ) : null}
       <PlanView plan={turn.plan} />
       {failed && (
         <div class="bd-turn-problem">
@@ -615,6 +626,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
         onReuse={() => fill({ id: "follow-up", ask: splitPointed(turn.ask).said, why: "" })}
         {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})}
+        {...(turn.gone?.length && i === head ? { onPutBack: () => fill({ id: "follow-up", ask: putBackAsk(turn.gone ?? []), why: "" }) } : {})}
         {...(where && i === head && turn.sha === where.sha ? { where } : {})} />,
       ...(ask?.asked ?? []).map((a, k) => (a.after === i + 1 || (i === lastIndex && a.after > turns.length)
         ? <AskedView key={`asked-${k}`} asked={a} busy={running !== undefined} onUse={(c) => fill({ id: "follow-up", ask: c, why: "" })} />
