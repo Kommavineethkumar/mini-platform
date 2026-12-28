@@ -21,7 +21,7 @@ that. In a team it stands in the line that says who sees the records, and is awa
 of the app, and it comes back when the app draws its page again. A preview, the smoke run and screen pictures do not have it.
 
 1. **Choose a file, drop it or paste.** A spreadsheet can be dropped anywhere on the app, where the app does not take what is dropped itself. The sheet, the table and the row with the names are found; each can be changed.
-2. **Match the columns.** Guessed by name, by words that mean the same, and by what is in them. Several columns can make one text (a
+2. **Match the columns.** Guessed by name, by words that mean the same, and by what is in them: a column that holds only words of one of the app's lists goes to that list. Columns that go nowhere are named again on the next screen. Several columns can make one text (a
    first and a last name). Where the person sent a column is kept on their device per table, by the column's name, and is the guess the next
    time; the window says so. When no date says whether the day or the month comes first, the person is asked.
 3. **Check.** How many are added, updated, skipped and left out; words that are no choice of the field, each with an answer; names that
