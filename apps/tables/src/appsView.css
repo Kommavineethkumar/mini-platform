@@ -10,7 +10,7 @@
 .ap-open { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: max(34px, var(--row)); padding: 0 var(--sp-2); border: 0; background: none; color: inherit; font: inherit; text-align: start; }
 .ap-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
 .ap-row[data-done] .ap-title { color: var(--muted); }
-.ap-app { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.ap-app { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .ap-cell { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit); padding: 0 var(--sp-15); box-sizing: border-box; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: start; }
 button.ap-cell:hover, button.ap-cell[aria-expanded="true"] { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hair2); }
 .ap-open:focus-visible, .ap-cell:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }

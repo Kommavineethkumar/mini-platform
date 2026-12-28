@@ -1,6 +1,6 @@
 // One view over several apps: what is a view, which field says what, and how the records stand in it.
 import { describe, expect, it } from "vitest";
-import { badView, dayAfter, dayValue, dayWords, fieldsFor, fromKind, type FromApp, groupsOf, guess, itemKey, LOOK, type MadeKind, namesFor, newView, rolesOf, type Row, shownRows, statusChoices, suggestName, toRow } from "../src/appsModel";
+import { badView, dayAfter, dayValue, dayWords, fieldsFor, fromKind, type FromApp, groupsOf, guess, isWork, itemKey, LOOK, type MadeKind, namesFor, newView, rolesOf, type Row, shownRows, statusChoices, suggestName, toRow } from "../src/appsModel";
 
 const repairs: MadeKind = { app: "local.repairs", appName: "Repairs", table: "repairs", one: "repair", many: "repairs", title: "name", fields: [
   { name: "name", words: "name", type: "text", required: true }, { name: "status", words: "status", type: "choice", options: ["New", "In progress", "Fixed"] },
@@ -32,6 +32,16 @@ describe("which field says what", () => {
     expect([guess("status", repairs), guess("who", repairs), guess("date", repairs)]).toEqual(["status", "takenBy", "due"]);
     expect([guess("status", tools), guess("who", tools), guess("date", tools)]).toEqual(["returned", "who", "back"]);
     expect([guess("status", plain), guess("who", plain), guess("date", plain)]).toEqual(["", "", ""]);
+  });
+  it("takes the day something came back for its end, and a record called by a person for theirs", () => {
+    const loans: MadeKind = { ...tools, app: "local.log", title: "who", fields: [{ name: "who", words: "who", type: "text", required: true }, { name: "since", words: "since", type: "date" }, { name: "dueBack", words: "due back", type: "date" }, { name: "returned", words: "returned", type: "date" }] };
+    expect([guess("status", loans), guess("who", loans), guess("date", loans)]).toEqual(["returned", "", "dueBack"]);
+    const out = row(loans, "a", { who: "Asha", dueBack: "2026-12-30", returned: "" }), back = row(loans, "b", { who: "Ben", returned: "2026-12-20" });
+    expect([out.status, out.who, back.status.done, back.status.label]).toEqual([{ label: "Not returned", key: "not returned", done: false }, "Asha", true, "Returned"]);
+    expect(statusChoices(loans.fields[3], DAY)).toEqual([{ label: "Not returned", value: "" }, { label: "Returned", value: DAY }]);
+    expect(shownRows([out, back], { ...LOOK, mine: true }, "asha").map((r) => r.id)).toEqual(["a"]);
+    const notes: MadeKind = { ...plain, table: "notes", fields: [{ name: "name", words: "text", type: "text" }, { name: "date", words: "date", type: "date" }] };
+    expect([repairs, tools, loans, notes, plain].map(isWork)).toEqual([true, true, true, false, false]);
   });
   it("can be said by a person, also that there is none, and is found anew when the app has it no more", () => {
     const from = fromKind(repairs), names = (f: FromApp) => { const r = rolesOf(f, repairs); return [r.status?.name, r.who?.name, r.date?.name]; };

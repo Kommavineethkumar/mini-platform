@@ -76,18 +76,24 @@ const DUE = new Set(["due", "deadline", "until", "by", "ends", "end", "return", 
 const has = (set: ReadonlySet<string>) => (f: KindField): boolean => parts(f).some((w) => set.has(w));
 
 const first = (fields: readonly KindField[], ...tests: ((f: KindField) => boolean)[]): string => { for (const t of tests) { const f = fields.find(t); if (f) return f.name; } return ""; };
+/** The day something ended, "returned" or "paid on": with a day in it, it is over. */
+const isEnd = (f: KindField): boolean => f.type === "date" && has(DONE_FIELD)(f);
 /** The fields that can play a role, for the person to choose from. */
 export function fieldsFor(role: Role, k: MadeKind): KindField[] {
-  const fits: Record<Role, (f: KindField) => boolean> = { status: (f) => f.type === "choice" || f.type === "yesno", who: (f) => f.type === "text", date: (f) => f.type === "date" || f.type === "datetime" };
+  const fits: Record<Role, (f: KindField) => boolean> = { status: (f) => f.type === "choice" || f.type === "yesno" || isEnd(f), who: (f) => f.type === "text", date: (f) => f.type === "date" || f.type === "datetime" };
   return k.fields.filter((f) => f.name !== k.title && fits[role](f));
 }
 /** The field a kind most likely means by a role, "" when it has none. */
 export function guess(role: Role, k: MadeKind): string {
   const some = fieldsFor(role, k);
-  if (role === "status") return first(some, (f) => f.type === "choice" && has(STATUS)(f), (f) => f.type === "choice" && isScale(f.options), (f) => f.type === "yesno" && has(DONE_FIELD)(f), (f) => f.type === "choice", (f) => has(STATUS)(f));
+  if (role === "status") return first(some, (f) => f.type === "choice" && has(STATUS)(f), (f) => f.type === "choice" && isScale(f.options), (f) => f.type === "yesno" && has(DONE_FIELD)(f), isEnd, (f) => f.type === "choice", (f) => has(STATUS)(f));
   if (role === "who") return first(some, has(DOES), has(WHO));
-  return first(some, has(DUE), () => true);
+  return first(some.filter((f) => !isEnd(f)), has(DUE), () => true);
 }
+/** The record is called by a person's name, like a loan by who has it. */
+const namesOne = (k: MadeKind): boolean => { const f = k.fields.find((x) => x.name === k.title); return f?.type === "text" && has(new Set([...DOES, ...WHO]))(f); };
+/** Records that somebody does or has, or that move on: what a view is for. The notes kept beside them are not. */
+export const isWork = (k: MadeKind): boolean => !!guess("status", k) || !!guess("who", k) || namesOne(k);
 export type Roles = Readonly<Record<Role, KindField | undefined>>;
 /** The fields that play the roles in this view. One the app does not have any more is found anew. */
 export function rolesOf(from: FromApp, k: MadeKind): Roles {
@@ -108,12 +114,13 @@ const YES = (f: KindField): string => upper(f.words), NO = (f: KindField): strin
 export interface Status { /** As it reads. */ label: string; /** The same words in another app are the same step: this is what they are gathered by. */ key: string; done: boolean }
 const plain = (v: unknown): string => (typeof v === "string" ? text(v, 400).replace(/\s+/g, " ").trim() : "");
 export function statusOf(f: KindField | undefined, value: unknown): Status {
-  const label = !f ? "" : f.type === "yesno" ? (value === true ? YES(f) : NO(f)) : plain(value);
-  return { label, key: label.toLowerCase(), done: f?.type === "yesno" ? value === true && (has(DONE_FIELD)(f) || has(STATUS)(f)) : OVER.test(label) };
+  const label = !f ? "" : f.type === "yesno" ? (value === true ? YES(f) : NO(f)) : isEnd(f) ? (plain(value) ? YES(f) : NO(f)) : plain(value);
+  return { label, key: label.toLowerCase(), done: f?.type === "yesno" ? value === true && (has(DONE_FIELD)(f) || has(STATUS)(f)) : f && isEnd(f) ? !!plain(value) : OVER.test(label) };
 }
 /** What a person can set it to, with the value the app keeps for each. */
-export function statusChoices(f: KindField | undefined): { label: string; value: AppFieldValue }[] {
+export function statusChoices(f: KindField | undefined, day = today(new Date())): { label: string; value: AppFieldValue }[] {
   if (!f) return [];
+  if (isEnd(f)) return [...(f.required ? [] : [{ label: NO(f), value: "" }]), { label: YES(f), value: day }];
   return f.type === "yesno" ? [{ label: NO(f), value: false }, { label: YES(f), value: true }] : (f.options ?? []).map((o) => ({ label: o, value: o }));
 }
 
@@ -134,7 +141,7 @@ export function toRow(k: MadeKind, roles: Roles, r: MadeRecord): Row {
   const v = r.fields, when = DAY.exec(roles.date ? plain(v[roles.date.name]) : "");
   return {
     key: rowKeyOf(k, r.id), kind: k, roles, id: r.id, title: plain(v[k.title]).slice(0, 200) || `${upper(k.one)} without a name`,
-    status: statusOf(roles.status, roles.status ? v[roles.status.name] : undefined), who: roles.who ? plain(v[roles.who.name]).slice(0, 80) : "",
+    status: statusOf(roles.status, roles.status ? v[roles.status.name] : undefined), who: roles.who ? plain(v[roles.who.name]).slice(0, 80) : namesOne(k) ? plain(v[k.title]).slice(0, 80) : "",
     day: when?.[1] ?? "", time: when?.[2] ?? "", ...(r.locked ? { locked: true } : {}),
   };
 }

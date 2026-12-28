@@ -44,7 +44,7 @@ export function Change({ asked, day, names, me, onSet, onClose }: { asked: Asked
   if (!f) return null;
   const set = (value: AppFieldValue, says: string) => { onClose(); onSet({ [f.name]: value }, says); };
   if (role === "status") {
-    const many = statusChoices(f);
+    const many = statusChoices(f, day);
     return <Popover x={at.x} y={at.y} width={WIDTH.status} from={from} label={`${upper(f.words)} of ${row.title}`} onClose={onClose}>
       {many.map((c) => <MenuItem key={c.label} check={c.label === row.status.label} onClick={() => (c.label === row.status.label ? onClose() : set(c.value, `“${row.title}” is ${c.label} now`))}>{c.label}</MenuItem>)}
     </Popover>;

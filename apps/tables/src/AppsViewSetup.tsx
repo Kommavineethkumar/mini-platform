@@ -3,22 +3,23 @@
 import { AppIcon, BusyButton, Button, Checkbox, Dialog, Field, Select } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { appIcon } from "./AppsRow";
-import { fieldsFor, fromKind, type FromApp, kindId, type ListedView, type MadeKind, MOST_KINDS, newView, type Role, ROLES, rolesOf, suggestName, upper, viewName } from "./appsModel";
+import { fieldsFor, fromKind, type FromApp, isWork, kindId, type ListedView, type MadeKind, MOST_KINDS, newView, type Role, ROLES, rolesOf, suggestName, upper, viewName } from "./appsModel";
 import type { TeamViews } from "./useTeamViews";
 import { roomWords } from "./useTeamRoom";
 
 const ROLE: Record<Role, { name: string; none: string }> = { status: { name: "Status", none: "No status" }, who: { name: "Person", none: "No person" }, date: { name: "Date", none: "No date" } };
-/** With this many kinds or fewer a new view begins with all of them. */
-const ALL = 5;
+/** With this many of them or fewer, a new view begins with all the records that somebody does or has. */
+const ALL = 6;
 
 export function AppsViewSetup({ views, view, kinds, onDone, onClose }: { views: TeamViews; /** The view that is changed; without it, a new one. */ view?: ListedView; kinds: readonly MadeKind[]; onDone: (v: ListedView) => void; onClose: () => void }) {
   // Records of an app that is not in this Mini stay in the view: a teammate has it.
   const [away] = useState<FromApp[]>(() => (view?.from ?? []).filter((f) => !kinds.some((k) => kindId(k) === kindId(f))));
-  const [chosen, setChosen] = useState<ReadonlyMap<string, FromApp>>(() => new Map((view ? view.from : kinds.length <= ALL ? kinds.map((k) => fromKind(k)) : []).map((f) => [kindId(f), f])));
+  const work = kinds.filter(isWork), begin = work.length ? work : kinds;
+  const [chosen, setChosen] = useState<ReadonlyMap<string, FromApp>>(() => new Map((view ? view.from : begin.length <= ALL ? begin.map((k) => fromKind(k)) : []).map((f) => [kindId(f), f])));
   const [name, setName] = useState(view?.name ?? ""), [named, setNamed] = useState(!!view), [open, setOpen] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState<{ name?: string; all?: string }>({});
   const from = [...away.filter((f) => chosen.has(kindId(f))), ...kinds.flatMap((k) => { const f = chosen.get(kindId(k)); return f ? [fromKind(k, f)] : []; })];
   const shown = named ? name : from.length ? suggestName(from) : "";
-  const apps = [...new Set(kinds.map((k) => k.app))].map((app) => kinds.filter((k) => k.app === app));
+  const apps = [...new Set(kinds.map((k) => k.app))].map((app) => kinds.filter((k) => k.app === app).sort((a, b) => Number(isWork(b)) - Number(isWork(a))));
   const put = (id: string, f: FromApp | null) => { setError({}); setChosen((was) => { const next = new Map(was); if (f) next.set(id, f); else next.delete(id); return next; }); };
   const go = async () => {
     if (busy) return;

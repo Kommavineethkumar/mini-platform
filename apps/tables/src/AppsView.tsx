@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Asked, AppsRow, Change } from "./AppsRow";
 import { AppsViewSetup } from "./AppsViewSetup";
 import type { AppsSource, Fields } from "./appsSource";
-import { type By, groupsOf, isBy, itemKey, type ListedView, LOOK, type Look, type MadeKind, namesFor, plainName, type Row, shownRows, today, upper } from "./appsModel";
+import { type By, groupsOf, isBy, itemKey, type ListedView, LOOK, type Look, type MadeKind, namesFor, plainName, rolesOf, type Row, shownRows, statusChoices, today, upper } from "./appsModel";
 import { huesAmong } from "./hues";
 import type { Store } from "./keep";
 import { told, useOnShow } from "./told";
@@ -49,7 +49,9 @@ export function AppsView({ views, view, source, kinds, keep, onHome, onTakeOff, 
   useRowStops(box);
 
   const shown = useMemo(() => shownRows(rows, look, me), [rows, look, me]), groups = useMemo(() => groupsOf(shown, look.by, day), [shown, look.by, day]);
-  const hue = useMemo(() => huesAmong([...new Set(rows.map((r) => r.status.key).filter(Boolean))]), [rows]);
+  // From what the apps offer, not from what is there now: a status keeps its colour when a record moves on.
+  const offered = parts.map((p) => (p.kind ? statusChoices(rolesOf(p.from, p.kind).status, "").map((c) => c.label.toLowerCase()).join("\n") : "")).join("\n");
+  const hue = useMemo(() => huesAmong([...new Set(offered.split("\n").filter(Boolean))]), [offered]);
   const names = useMemo(() => namesFor(people, rows), [people, rows]);
   const drawn = groups.map((g) => ({ ...g, some: g.rows.slice(0, more[`${look.by}:${g.key}`] ?? SOME) }));
   useListMotion(box, drawn.flatMap((g) => g.some.map((r) => r.key)), { view: `${look.by}${look.mine}${look.done}${look.words}`, ready: !loading });

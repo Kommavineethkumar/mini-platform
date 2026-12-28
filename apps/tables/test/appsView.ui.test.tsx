@@ -157,6 +157,14 @@ describe("what somebody may, and what is missing", () => {
     await press("More");
     expect([button("Change this view…"), button("Take it off…")]).toEqual([undefined, undefined]);
   });
+  it("offers a change on one's own record only, where the app's people chose that", async () => {
+    share(REPAIRS, [{ id: "r1", fields: { name: "Tap drips", status: "New", takenBy: "", due: "" }, locked: true }, { id: "r2", fields: { name: "Door", status: "New", takenBy: "", due: "" } }]);
+    host.made = [REPAIRS]; ours([REPAIRS]); await mount(); await open();
+    expect(line()).toBe("");
+    const cells = (title: string) => all(".ap-row").find((r) => r.textContent?.includes(title))?.querySelectorAll("button.ap-cell").length;
+    expect([cells("Tap drips"), cells("Door")]).toEqual([0, 3]);
+    expect(all(".ap-cell[title*='you added']").length).toBeGreaterThan(0);
+  });
   it("shows the rest when an app is not here or shares no more", async () => {
     host.made = [REPAIRS]; ours(); await mount(); await open();
     expect(list().join()).toContain("Tap drips");
