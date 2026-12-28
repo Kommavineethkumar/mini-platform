@@ -1605,7 +1605,7 @@ function drawPyramidCells(
       const idx = bucket[i];
       const x = minX[idx], y = minY[idx];
       const w = maxX[idx] - x, h = maxY[idx] - y;
-      g.fillRect(x, y, w > minDim ? w : minDim, h > minDim ? h : minDim);
+      g.fillRect(x, y, Math.max(w, minDim), Math.max(h, minDim));
     }
   }
 
@@ -1916,7 +1916,7 @@ export function draw(
           // Ultra-fast SoA Tiny-LOD path: unrotated, unclipped simple box < 16px on screen (zero doc.get, zero allocations).
           if (!hasExtraEffects && (fl & (FLAG_SIMPLE_BOX | FLAG_FRAME)) === FLAG_SIMPLE_BOX) {
             const w = bw[slot], h = bh[slot];
-            const maxPx = (w > h ? w : h) * zoom;
+            const maxPx = Math.max(w, h) * zoom;
             if (maxPx < 16) {
               if (editing === null || layout.index.idOf(slot) !== editing) {
                 if (under.length) { cutTo(NO_CLIP); lastFill = ""; lastStroke = ""; lastLineW = -1; }

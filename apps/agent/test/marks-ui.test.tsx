@@ -122,7 +122,7 @@ describe("the Highlights page", () => {
     const x = stub(kept); await onPage(x);
     await press("Send or copy all"); await press("Save to Notes");
     expect(x.sent[0]).toMatchObject({ intent: "share.text", to: "dev.mini.notes", data: { title: "Highlights from Agent" } });
-    expect((x.sent[0]?.data as { text: string }).text).toContain("## Garden\n\n> water a little\n\nMy note: every other day");
+    expect((x.sent[0]?.data as { text: string } | undefined)?.text).toContain("## Garden\n\n> water a little\n\nMy note: every other day");
     await press("Send or copy all"); await press("Make flashcards");
     expect(x.c.newChat).toHaveBeenCalled();
     expect(x.c.usePrompt.mock.calls[0]?.[0]).toContain("> a window seat");

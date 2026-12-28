@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { personalCollabScope, type CollabRole, type CollabScope } from "@mini/types";
+import type { CollabRole } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(), commands: [] as ((c: { name: string; args?: unknown }) => void)[] }));
 vi.mock("@mini/sdk", async (actual) => {

@@ -61,3 +61,12 @@ it("asks who it is for when there is more than one answer", async () => {
   expect(text()).toContain("Back");
   expect(install).not.toHaveBeenCalled();
 });
+
+it("goes from who it is for to the review of a teammate's app that has one whatever it asks for, with no step that says it installs", async () => {
+  const install = vi.spyOn(api, "install").mockResolvedValue(review);
+  await show({ ...bills([]), reviewed: true }, tree("Home", "Studio"));
+  await press("Continue");
+  await vi.waitFor(() => expect(text()).toContain("Review install"));
+  expect(install).toHaveBeenCalledExactlyOnceWith(source, { kind: "user" }, false);
+  expect(text()).not.toContain("installs when you press Install");
+});

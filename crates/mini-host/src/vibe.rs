@@ -12,7 +12,7 @@ use mini_store::AccountRow;
 use serde_json::{json, Value};
 use std::io::Read;
 
-pub const BUILDER_APP: &str = "dev.mini.builder";
+pub const BUILDER_APP: &str = mini_contract::app_ids::BUILDER;
 pub const CHECK_ACTION: &str = "builder.vibe.check.v1";
 /// A page larger than this is not one that Builder makes, and is not read.
 const PAGE_MAX: u64 = 2_000_000;

@@ -12,7 +12,7 @@ use crate::store::vibe::VibeCheck;
 use mini_contract::ScopeKind;
 use serde_json::Map;
 
-pub const BUILDER_ID: &str = "dev.mini.builder";
+pub const BUILDER_ID: &str = mini_contract::app_ids::BUILDER;
 pub const BUILDER_NAME: &str = "Builder";
 const STYLES: &str = "styles";
 const DEFAULT_STYLE: &str = "defaultStyle";

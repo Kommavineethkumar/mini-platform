@@ -3,7 +3,6 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import type { Address } from "@mini/types";
 import type { Session } from "./session";
 
 const world = vi.hoisted(() => ({ sent: [] as Record<string, unknown>[], refuse: false, members: ["user:amy", "user:bea"], mine: true, asked: [] as unknown[],

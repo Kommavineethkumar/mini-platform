@@ -9,7 +9,7 @@ import { dayOf } from "../todayGlanceModel";
 import { firstWeekday } from "../weekPlan";
 import { ProjectMark } from "./parts";
 import { ProgressBar, Weeks } from "./Progress";
-import { dateWord, dueWords, hoursWord, isOpen, paceWords, progressOf, type Project, projectFacts, projectText, restWords, spentWords, whenWords } from "./projectModel";
+import { dateWord, dueWords, isOpen, paceWords, progressOf, type Project, projectFacts, projectText, restWords, spentWords, whenWords } from "./projectModel";
 import type { PlaceProps } from "./ProjectsPage";
 import { useProjectItems } from "./useProjects";
 

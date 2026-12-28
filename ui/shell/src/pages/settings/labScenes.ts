@@ -1,6 +1,7 @@
 // The small picture on a lab's card: which part of Mini it draws, and where on it the lab shows. Read from the lab's group and from its
 // "where" words, so a new lab has a picture without anybody drawing one. Pure; LabPicture.tsx draws it.
 import { labPlaceOf, type Lab } from "../../state/labs";
+import { labTold } from "../../state/labsTold";
 
 /** What the main part of the picture looks like. */
 export type LabScene = "mini" | "home" | "list" | "grid" | "chat" | "page" | "board" | "canvas" | "code" | "terminal" | "week" | "paper" | "cards" | "chart" | "sound" | "dial";
@@ -32,6 +33,7 @@ const lastWord = (place: string) => place.slice(place.lastIndexOf(".") + 1);
 export function labPicture(lab: Lab): { scene: LabScene; spot: LabSpot; way: number } {
   const place = labPlaceOf(lab) ?? "";
   const part = PART[place], way = [...lab.id].reduce((n, c) => (n * 7 + c.charCodeAt(0)) % 997, 0);
-  const at = SPOTS.map(([re, spot]) => ({ spot, i: lab.where.search(re) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i)[0]?.spot;
+  const { where } = labTold(lab);
+  const at = SPOTS.map(([re, spot]) => ({ spot, i: where.search(re) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i)[0]?.spot;
   return part ? { scene: part[0], spot: part[1] === "all" ? "all" : at ?? part[1], way } : { scene: SCENE[lastWord(place)] ?? "list", spot: at ?? "main", way };
 }
