@@ -10,7 +10,7 @@
 //
 // `key` is made once per app and travels in its package, so two apps that happen to have the same id never share a room.
 import { COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, type CollabEntry, type CollabRole, type CollabScope, type MiniEvent } from "@mini/types";
-import { NO_LINKS, linksOf, linksRoom, type RecordLinks } from "@mini/types/recordLinks";
+import { NO_LINKS, RECORD, linksOf, linksRoom, type RecordLinks } from "@mini/types/recordLinks";
 import { timesHere } from "@mini/types/recordTimes";
 import { createCollabRoom, type CollabHost, type CollabRoom } from "./collab";
 import { readKvPrefix } from "./collabOutbox";
@@ -26,7 +26,6 @@ import { addClash, asksOf, readClashes, takeApart, wantedIn, withMine, type Clas
 import { teamPast, type TeamPast } from "./teamPast";
 import { teamReports, type TeamReports } from "./teamReports";
 import { atLeast, everyoneSees, isLevel, isOwn, levelOf, readRoles, ROLE, ROLES, type TeamLevel, type TeamRoles } from "./teamRoles";
-import { RECORD } from "./teamShown";
 import { onThisClock, type TimedRoom } from "./teamTimes";
 
 export type RecordValue = Record<string, unknown>;
