@@ -148,7 +148,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a frame goes from the first ask to agre
     await pb.press("Say it needs changes", () => second);
     await until("Asha to see that", () => pa.says() === "Needs changes");
     await pb.press("Take back", () => second);
-    await until("nothing of Ben's", () => pa.says() === "0 of 2 looked" && second.textContent?.includes("0 of 2 looked"));
+    await until("nothing of Ben's", () => pa.says() === "Changed since they looked" && second.textContent?.includes("1 of 2 looked at an earlier version"));
     await pb.press("Looks good", () => second);
     await reply((await looks(chen)).at(-1), "Looks good");
     await until("everyone", () => pa.says() === "Looks good to all");
