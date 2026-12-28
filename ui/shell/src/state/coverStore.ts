@@ -13,6 +13,7 @@ import { peopleOf, whoCanTake } from "./firstDayStore";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { bare } from "./inboxLogic";
 import { eventIn } from "./itemDiscussions";
+import { keepListHere, listHere } from "./listHere";
 import { CORE } from "./layout";
 import { openTaskItem } from "./sharedItems";
 import { randomWord } from "./starterValues";
@@ -72,10 +73,7 @@ export async function amBack(): Promise<boolean> {
 
 // ------------------------------------------------------------------ on Home
 
-const ls = typeof localStorage === "undefined" ? undefined : localStorage, KEPT = 40;
-/** A list of words kept on this computer; `held` is what this window has when it cannot be read. */
-function stored(key: string, held: string[] = []): string[] { try { const v: unknown = JSON.parse(ls?.getItem(key) ?? "[]"); if (Array.isArray(v)) return v.filter((i): i is string => typeof i === "string"); } catch { /* what this window holds */ } return held; }
-const storeList = (key: string, list: readonly string[]): void => { try { ls?.setItem(key, JSON.stringify(list)); } catch { /* kept for this window */ } };
+const KEPT = 40;
 
 const placeOf = (s: CollabScope | null): string | null => (s?.self && s.account ? JSON.stringify([s.account, s.self.id, s.key]) : null);
 const read = signal<{ place: string; scope: CollabScope; /** They were not away when it was read. */ back: boolean; /** The room `starters`. */ room: readonly CoreEntry[]; /** Written for this person. */ backs: Back[]; /** Written by them, by whom it is for. */ mine: ReadonlyMap<string, Back>; /** By whom it is and until when (`absence`). */ due: ReadonlyMap<string, DueTask[]>; extra: ReadonlyMap<string, readonly Extra[]>; yes: readonly Yes[]; /** Where each task of `came` stands; null for one that cannot be opened any more. */ stands: ReadonlyMap<string, Stands | null>; came: Returned | null } | null>(null);
@@ -86,7 +84,7 @@ const here = computed(() => { const r = read.value; return r && r.place === plac
 /** This person's own absence, while somebody covers it. */
 export const awayNow = computed(() => { const s = myStatus.value; return s?.cover ? { ...s, cover: s.cover } : null; });
 /** Notes this person has read that the Portal would not let them take out: an older one leaves that to whoever wrote it. They stay away on this computer. */
-const HAD = "mini.cover.read.v1", readHere = signal<string[]>(stored(HAD));
+const HAD = "mini.cover.read.v1", readHere = signal<string[]>(listHere(HAD));
 const readKey = (b: Back): string => `${b.id} ${b.seq}`;
 /** What was written for this person while they were away, the newest first, until they say "Got it". */
 export const backs = computed(() => { const h = here.value, all = h?.backs.filter((b) => !readHere.value.includes(readKey(b))) ?? []; return h && all.length ? { scope: h.scope, backs: all } : null; });
@@ -231,7 +229,7 @@ export async function gotBack(scope: CollabScope, b: Back): Promise<boolean> {
   try {
     const r = await writeCoreRoom(scope, "starters", session, [{ op: "del", id: b.id, ifSeq: b.seq }]);
     await lookRoom();
-    if (r?.rejected.some((x) => x.code === "not_yours")) { readHere.value = [...readHere.peek(), readKey(b)].slice(-KEPT); storeList(HAD, readHere.peek()); return true; }
+    if (r?.rejected.some((x) => x.code === "not_yours")) { readHere.value = [...readHere.peek(), readKey(b)].slice(-KEPT); keepListHere(HAD, readHere.peek()); return true; }
     // More was written since this was read: that is shown first.
     return !!r?.applied.length;
   } catch (e) { toast(whyNotKept(e, scope).message, { icon: "warn" }); return false; }
@@ -272,10 +270,10 @@ export function wireCover(): () => void {
     const now = coveringFor.value, place = placeOf(statusScope.value);
     if (!place || !now.length) return;
     untracked(() => {
-      const known = stored(KEY, held), fresh = now.map((a) => ({ a, key: JSON.stringify([place, a.id, a.status.day ?? ""]) })).filter((f) => !known.includes(f.key));
+      const known = listHere(KEY, held), fresh = now.map((a) => ({ a, key: JSON.stringify([place, a.id, a.status.day ?? ""]) })).filter((f) => !known.includes(f.key));
       if (!fresh.length) return;
       held = [...known, ...fresh.map((f) => f.key)].slice(-KEPT);
-      storeList(KEY, held);
+      keepListHere(KEY, held);
       for (const { a } of fresh) toast(coverTitle(a, Date.now()), { icon: "users", action: "Show", onAction: () => { goHome(); }, ttl: 10_000 });
       void lookCover();
     });
