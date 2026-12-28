@@ -109,7 +109,7 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   `id` (the entry's own) and `updatedAt` (the time of the entry).
 - A shared record also says who added it: the app reads `addedBy` (a name) and `mine`. The name is the one the workspace knows
   the person by when they add it. It is there to show, not as proof: someone with their own program could write another name.
-- `mini.people()` gives the app the names of those who joined and may change records, to suggest when work is given to someone.
+- `mini.people()` gives the app the names of those who joined and may change records, to suggest when work is given to someone. Someone who may only look finds only their own name added, so the app can still say what is theirs.
   Each person's own app writes their entry (`p-<id>` beside `sharing`) when they join and takes it off when they go back to their
   own records; stopping clears them all. The entry also says which version of the app they have, as Mini told the page; for someone with two devices, the newer. It is not the workspace's member list, which an app does not get. Someone taken out of
   the workspace stays named until sharing stops.
