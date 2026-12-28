@@ -241,6 +241,13 @@ User research stays the place for conversations, findings and votes.
 For a small construction firm there is **Site diary** (which crews were on each building site, what they did with photos, what held them up, and
 the materials a site still needs). Faults to put right stay in Site visits, and crews are planned in Branch shifts.
 
+For the team of a small hotel, a guest house or a hostel there is **Guest rooms** (which rooms are ready, what guests asked for or found broken,
+and lost property). The desk says once a day who leaves, who stays and who arrives; each room then has one next step, from "They have left" to a look
+by a second person before the next guest. The plan is for one day: on the next one a room with a guest is to clean again and any other is empty until
+the desk says more. A room can't be used while something open says so. Who works today is read from an app that plans shifts, and never written there.
+It takes no bookings and no payments, and it asks for room numbers instead of guests' names. Rooms stays the place for meeting rooms, Homes for rented
+homes, and Front desk for what a desk does every day.
+
 For people who plan trips for others there is **Client trips** (each trip with its bookings, which one is on hold until when, the papers of the
 travellers, and the changes the client must hear of). Mini's own Trips app is for people who go together; here the client and the travellers are
 not in the app. It books, pays and sends nothing: the plan and each change are copied for the client, without prices and notes.
