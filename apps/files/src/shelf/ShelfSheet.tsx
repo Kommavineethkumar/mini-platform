@@ -169,13 +169,13 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
                 {(both || !detail) && <div ref={side} class="shelf-side">
                   <div class="shelf-top">
                     {wantsFilter && <SearchField label="Filter shared files" value={query} onInput={setQuery} placeholder={sorted.length ? "Filter by name, group or person" : "Filter by name, person or why"} />}
-                    {askFor && <Button size="sm" kind="ghost" icon={askFor.icon} haspopup="dialog" onClick={askFor.onClick}>{askFor.label}</Button>}
+                    {askFor && <Button size="sm" icon={askFor.icon} haspopup="dialog" onClick={askFor.onClick}>{askFor.label}</Button>}
                     {host.news.length >= MARK_ALL_FROM && <Button size="sm" kind="ghost" icon="check" onClick={() => { host.look(host.news); setQuiet("All files marked as seen"); }}>Mark all as seen</Button>}
                   </div>
                   {asks.state === "failed" && <p class="shelf-quiet">Requests can't be opened right now. <button type="button" class="shelf-link" onClick={asks.retry}>Try again</button></p>}
                   {groups.state === "failed" && rows.length > 0 && <p class="shelf-quiet">Groups can't be opened right now. <button type="button" class="shelf-link" onClick={groups.retry}>Try again</button></p>}
                   <Needed host={host.needed} needs={needs} now={now} onOpen={(f) => choose(f.id)} />
-                  {needs.length > 0 && <h4 class="shelf-files">Files</h4>}
+                  {needs.length > 0 && rows.length > 0 && <h4 class="shelf-files">Files</h4>}
                   <ul ref={list} tabIndex={-1} class="shelf-rows" aria-label="Shared files" {...keys}>
                     {loose.map(line)}
                     {parts.map(({ group, files }) => <li key={group.id} class="shelf-group">
@@ -186,7 +186,7 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
                   </ul>
                   {apart && <p class="shelf-quiet">{apartWords(apart)} <button ref={undo} type="button" class="shelf-link" disabled={busy || !groups.online} onClick={() => void change(apart.name, async () => { await groups.putBack(apart); setApart(undefined); setQuiet(`“${apart.name}” is back`); })}>Undo</button></p>}
                   {trouble && <Banner tone="danger" role="alert" onDismiss={() => setTrouble("")}>{trouble}</Banner>}
-                  {!rows.length && <p class="shelf-quiet">Nothing shared yet.</p>}
+                  {!rows.length && !both && <p class="shelf-quiet">Nothing shared yet.</p>}
                   {!found.size && !!rows.length && query && <p class="shelf-quiet">No shared file matches “{query.trim()}”.</p>}
                 </div>}
                 {(both || detail) && <section ref={pane} tabIndex={-1} class="shelf-pane" aria-label={file ? file.name : "Shared file"}>

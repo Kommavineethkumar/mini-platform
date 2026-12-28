@@ -918,7 +918,7 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 32px 24px; box-sizing: border-box; max-width: 100%; min-width: 0; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 /* An empty state's icon sits on a small stack of blank sheets: the tile in front, two behind it, a little turned. The sheets are the
    kit's own raised surface and shadow, drawn under the tile (the stacking context is the empty state's, so they stay inside it). */
-.mini-empty { isolation: isolate; }
+.mini-empty { isolation: isolate; text-wrap: balance; }
 .mini-empty > .mini-tile:first-child, .mini-empty-panel[data-size="full"] > .mini-empty-panel-art[data-icon] { position: relative; margin: var(--sp-2) 0 var(--sp-15); box-shadow: var(--card-lift); }
 .mini-empty > .mini-tile:first-child::before, .mini-empty > .mini-tile:first-child::after, .mini-empty-panel[data-size="full"] > .mini-empty-panel-art[data-icon]::before, .mini-empty-panel[data-size="full"] > .mini-empty-panel-art[data-icon]::after {
   content: ""; position: absolute; inset: 3px; z-index: -1; border-radius: inherit; background: var(--raised); box-shadow: var(--card-shadow); transform: translate(-13px, 2px) rotate(-11deg); }

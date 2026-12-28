@@ -1,7 +1,7 @@
 // Up next: the texts read after the one that is open. In the reader it is one line ("Next: …") that opens into the list; on the start
 // screen the list stands open with a way to begin. Order is changed by the handle of a row: dragged, or with the up and down keys on it.
 import { useEffect, useRef, useState, useLayoutEffect } from "preact/hooks";
-import { ago, Button, Icon, IconButton, LinkButton, TextArea, useListMotion, personActed, SETTLE_SM, settle, useMakesRoom } from "@mini/kit";
+import { agoInline, Button, Icon, IconButton, LinkButton, TextArea, useListMotion, personActed, SETTLE_SM, settle, useMakesRoom } from "@mini/kit";
 import { appLabel, isOnlyAddress, ONLY_ADDRESS, readPasted } from "../core/readAloud";
 import { KEPT_DAYS, type NextUp } from "../core/readKept";
 import { isGo } from "./goKey";
@@ -127,7 +127,7 @@ function NextList({ reader, next, onSaid, onEmpty }: { reader: Reader; next: rea
       {next.map((row, i) => (
         <li key={row.id} data-flip-key={row.id} class="un-row" data-held={held === row.id ? "" : undefined}>
           {next.length > 1 && <button type="button" class="un-grip" aria-label={`Move “${row.title}”, ${i + 1} of ${next.length}`} title="Drag, or press the up and down keys" onPointerDown={(e) => take(e, row)} onKeyDown={(e) => key(e, row)}><Icon name="grip" size={16} /></button>}
-          <button type="button" class="un-t" aria-label={`Read “${row.title}” now`} title={`Read it now. Added ${ago(row.when)}`} onClick={() => void reader.readNow(row.id)}>
+          <button type="button" class="un-t" aria-label={`Read “${row.title}” now`} title={`Read it now. Added ${agoInline(row.when)}`} onClick={() => void reader.readNow(row.id)}>
             <span>{row.title}</span><span class="faint num">{row.from ? `${appLabel(row.from)} · ` : ""}{minutes(row.min)}</span>
           </button>
           <IconButton icon="x" label={`Remove “${row.title}”`} onClick={() => remove(row)} />

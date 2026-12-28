@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SECTION_FRESH_MAX, buildArc, buildDay, buildInbox, buildStacks, dateLabel, domainOf, flatten, foldCutoff, holdsOpen, hourLabel, isLayout, nowLabel, pileSubtitle, present, prettySite,
-  snoozeChoices, snoozeLabel, splitEarlierEntries, splitEarlierNodes, tidyPrompt, tree,
+  snoozeChoices, snoozeLabel, spineLabel, splitEarlierEntries, splitEarlierNodes, tidyPrompt, tree,
   type SbEntry,
 } from "./sidebarModel";
 
@@ -12,6 +12,10 @@ let n = 0;
 const tab = (title: string, o: Partial<SbEntry> = {}): SbEntry => ({ appId: "dev.mini.browser", id: `t${++n}`, kind: "tab", title, ...o });
 
 describe("time helpers", () => {
+  it("names the day of a stack on the spine that is not of today", () => {
+    expect([t(9), t(23), t(22, 0, 23)].map((x) => spineLabel(x, x === t(22, 0, 23) ? t(0, 5) : NOW))).toEqual(["9 AM", "11 PM", "10 PM"]);
+    expect([t(12, 0, 22), t(12, 0, 25), t(12, 0, 2)].map((x) => spineLabel(x, NOW))).toEqual(["Thu", "Sun", "Oct 2"]);
+  });
   it("labels hours, the Now line and the date like Calendar", () => {
     expect(hourLabel(t(9))).toBe("9 AM");
     expect(hourLabel(t(13))).toBe("1 PM");

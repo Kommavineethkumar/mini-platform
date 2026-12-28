@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, Button, ConnectionPill, Icon, Spinner, ago, useBump, useExit, useFocusScope } from "@mini/kit";
+import { AppIcon, Banner, Button, ConnectionPill, Icon, Spinner, agoInline, useBump, useExit, useFocusScope } from "@mini/kit";
 import type { ConnState, Via } from "../client";
 import type { RemoteAppDescriptor } from "../protocol";
 import { connExplain, iconDataUrl, pillState } from "../model";
@@ -147,6 +147,6 @@ export function stripKeys(e: JSX.TargetedKeyboardEvent<HTMLElement>) {
 export const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** `ago` in the middle of a line: "seen just now". */
-export const agoWithin = (at: number) => ago(at).replace(/^Just/, "just");
+export const agoWithin = (at: number) => agoInline(at);
 
 export const riskKind = (r: string) => (r === "high" ? "danger" : r === "medium" ? "warn" : "neutral") as "danger" | "warn" | "neutral";

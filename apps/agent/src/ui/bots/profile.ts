@@ -1,7 +1,7 @@
 // A bot's profile in words: who it is, what it can do, what makes it run and how it is doing. Every line is read from
 // the bot's own record (its settings, its triggers, its health) or from the routines Recipes lists for it; nothing here
 // guesses. Pure, so it is tested without a DOM.
-import { ago } from "@mini/kit";
+import { agoInline } from "@mini/kit";
 import type { BotTrigger, Conversation } from "../../core/types";
 import { type BotActivityView, type BotRoutine, botStanding, botStateLine, configOf, failuresInARow, scopeLabel } from "../bot";
 
@@ -68,7 +68,7 @@ function health(conv: Conversation, now: number): string[] {
   if (!h || h.totalRuns <= 0) return [];
   const out = [`${h.totalRuns} ${h.totalRuns === 1 ? "run" : "runs"} so far: ${h.successRuns} finished, ${h.failedRuns} failed.`];
   if (h.consecutiveFailures > 0) out.push(`${failuresInARow(h.consecutiveFailures)}.`);
-  if (h.lastRunAt) out.push(`Last ran ${ago(h.lastRunAt, now).toLowerCase()}.`);
+  if (h.lastRunAt) out.push(`Last ran ${agoInline(h.lastRunAt, now)}.`);
   return out;
 }
 

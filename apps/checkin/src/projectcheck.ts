@@ -195,7 +195,7 @@ export function describeSchedule(c: ProjectCheck, now: number): { rule: string; 
 export function validateSchedule(s: Partial<CheckSchedule>): CheckSchedule {
   if (!Number.isInteger(s.weekday) || s.weekday! < 0 || s.weekday! > 6) throw new Error("Choose a weekday.");
   hhmm(s.time ?? "");
-  if (!isTimeZone(s.timeZone)) throw new Error("Time zone must be an IANA name such as Europe/Berlin.");
+  if (!isTimeZone(s.timeZone)) throw new Error("That city or time zone isn't known. Try a large city near you, such as Berlin.");
   return { weekday: s.weekday!, time: s.time!, timeZone: s.timeZone.trim() };
 }
 export function normalizeFilters(f: Partial<CheckFilters> = {}): CheckFilters {

@@ -1,7 +1,7 @@
 // The Bots page's roster, in words: one card per bot with the state its avatar draws, a status line (what it is
 // working on, what it needs, when it runs next, or when it was last active), the last thing it said, and the order the
 // cards come in. Every line is read from the bot's own record; nothing here guesses. Pure, so it is tested without a DOM.
-import { type BotAvatarState, ago } from "@mini/kit";
+import { type BotAvatarState, agoInline } from "@mini/kit";
 import { botLastActiveAt, previewScheduleRuns } from "../../core/bot-engine";
 import { lastSaid } from "../../core/bot-said";
 import type { Conversation, ConversationSummary } from "../../core/types";
@@ -47,7 +47,7 @@ function statusLine(st: BotStanding, conv: Conversation, activeAt: number | unde
   if (st.state !== "idle") return botStateLine(st);
   const next = nextRunAt(conv, now);
   if (next !== undefined) return `Next run ${whenText(next, now)}`;
-  if (activeAt !== undefined) return `Last active ${ago(activeAt, now).toLowerCase()}`;
+  if (activeAt !== undefined) return `Last active ${agoInline(activeAt, now)}`;
   return botStateLine(st);
 }
 
