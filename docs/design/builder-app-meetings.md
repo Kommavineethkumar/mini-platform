@@ -21,7 +21,8 @@ working through a list.
   to. Someone who opened something else on purpose stays there, and **Show it** brings them back.
 - **Lead from here.** Anyone who may write can take over. There is no asking, as in a room. Whoever stayed at a record to write there brings the
   others back to it.
-- Somebody who was still writing when it ended keeps their words, to save or to leave out.
+- Somebody who was still writing when it ended keeps their words, to save or to leave out. Somebody who was writing when the connection went
+  keeps them too, on the record they are about, and saves them when they are connected.
 - **End meeting** shows what was decided, what is for next time, and what was talked about with no decision. **Copy** takes it as text.
 
 A decision stands in the discussion of its record as "Decided in a meeting", with who wrote it and when. The next meeting that comes to
