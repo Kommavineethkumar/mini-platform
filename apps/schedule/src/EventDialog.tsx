@@ -184,7 +184,7 @@ export interface Doing {
   next?: { said: string; press: string; run: () => void } | undefined;
   /** Once it is over: the form for one that goes on from it, and sending what came of it ("After a meeting", Labs). */
   followUp?: (() => void) | undefined;
-  /** Its next steps as tasks on the Board, when there is more than one that is none yet. */
+  /** Its next steps as tasks on the Board, when there is one that is none yet. */
   makeTasks?: { count: number; busy: boolean; run: () => void } | undefined;
   sendLeft?: (() => void) | undefined;
   /** A focus block for it. `offered`: in the row too, and not only in the menu. */
@@ -591,7 +591,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
     ...(onToProject ? { toProject: { icon: "folder", label: ADD_TO_PROJECT, run: onToProject } } : {}),
     ...(doing?.focus ? { focus: { icon: "clock", label: "Focus on this", sub: doing.focus.hint, off: doing.focus.off, run: () => void startFocus() } } : {}),
     ...(doing?.followUp ? { followUp: { icon: "cal", label: "Plan a follow-up", title: "Opens the New event form with the same people", run: doing.followUp } } : {}),
-    ...(doing?.makeTasks ? { makeTasks: { icon: "kanban", label: `Make ${doing.makeTasks.count} tasks`, title: "Everyone here can see the Board", busy: doing.makeTasks.busy, run: doing.makeTasks.run } } : {}),
+    ...(doing?.makeTasks ? { makeTasks: { icon: "kanban", label: `Put ${doing.makeTasks.count} next ${doing.makeTasks.count === 1 ? "step" : "steps"} on the Board`, title: "Each becomes a task for whoever does it", busy: doing.makeTasks.busy, run: doing.makeTasks.run } } : {}),
     ...(doing?.sendLeft ? { sendLeft: { icon: "send", label: "Send what came of it…", run: doing.sendLeft } } : {}),
     ...(links && links.urls.length > 0 ? { links: { icon: "link", waits: opening, asking: !!asking, run: askLinks,
       label: opening ? "Opening…" : linksTogether && links.urls.length > 1 ? openLinksLabel(links.urls.length) : `Open ${links.urls.length} ${links.urls.length === 1 ? "link" : "links"} in a new group` } } : {}),

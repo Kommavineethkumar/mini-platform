@@ -2855,15 +2855,15 @@ export const LABS: readonly Lab[] = [
   {
     id: "earliertimes",
     name: "Earlier times of a meeting",
-    sentence: "A repeating meeting keeps its thread: what was decided on earlier dates, what was to happen next and what nobody got to. One press talks about something again this time.",
-    where: "Schedule, in a repeating event: \"Earlier\"",
+    sentence: "A repeating meeting, or a follow-up, keeps its thread: what was decided at earlier times, what was to happen next and what nobody got to. One press talks about something again this time.",
+    where: "Schedule, in a repeating event or a follow-up: \"Earlier\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsEarlier" },
   },
   {
     id: "afterwards",
     name: "After a meeting",
-    sentence: "Once a meeting is over, plan a follow-up with the same people in one press. Its notes start with the next steps and what was not reached. You can also send what came of it to Notes or another app you pick.",
-    where: "Schedule, in an event that is over: \"Plan a follow-up\"",
+    sentence: "Once a meeting is over, send what came of it to Notes or another app you pick. You can also plan a follow-up of one time of a repeating meeting.",
+    where: "Schedule, in an event that is over: \"Send what came of it\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAfterwards" },
   },
   {
