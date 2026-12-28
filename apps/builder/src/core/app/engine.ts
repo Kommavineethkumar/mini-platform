@@ -38,7 +38,7 @@ import {
 } from "./plan";
 import { type HouseStyle, restyled, STANDARD, styleFor } from "../vibe/styles";
 import { BARE_QUESTIONS, howMuchItSays, type PlanQuestion } from "./questions";
-import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines } from "./planread";
+import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines, withoutNext } from "./planread";
 import { armTries } from "./tries";
 import type { EaseFinding, EaseReport } from "./ease";
 import { asksColour, EASE_MAX_TOKENS, EASE_MIN_SCORE, easeByCode, easeMessages, easeScore, newFindings } from "./easeFix";
@@ -49,6 +49,7 @@ import { type Accent, drawIcon, drawPicture } from "../draw/draw";
 import { type Art, applyArt, artIn, artWanted, EMPTY_ART, withoutArt } from "../draw/pictureArt";
 import { ACCESS_CODES, hueOf } from "@mini/draw";
 import { splitPointed } from "../point";
+import { addedChanges, briefedChanges, changeProblems, changeText } from "./crossChange";
 import { type AskedUse, type CatalogAction, addedUses as addedCrossApp, catalogText, useProblems } from "./crossApp";
 import {
   BRIEF_MAX_TOKENS,
@@ -179,6 +180,8 @@ export interface TurnRequest {
    * and an app may `mini.use` only these. Absent: every `mini.use` is a problem the model is asked to take out.
    */
   actions?: readonly CatalogAction[];
+  /** The records of other apps made here that an app may change with `mini.change` (core/app/crossChange.ts). Absent: every use is a problem. */
+  changes?: readonly CatalogAction[];
   /**
    * Website data the person saved in Mini's Browser (core/app/webData.ts): the models are told of what fits, and an app may name only
    * these with `mini.web`. Absent or empty: nothing is said of it, and every use is a problem.
@@ -431,6 +434,8 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     const newPage = Boolean(app && previous && style && style.layout !== previous.layout);
     /** What this turn keeps as its plan: the brief of a new app, or the plan of a large change. */
     const plan = app ? changePlan : brief;
+    // What the planner leaves for later is kept with the app, and is no part of making it.
+    if (brief) brief = withoutNext(brief);
     // The brief's worked example is run on the first launch of each candidate of a new app.
     if (!app && brief) triesOf.set(request, tryLines(brief));
     // A change is held to it too, when the app as it is now still passes it. That is tried while the change is written.
@@ -439,7 +444,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // A new app's icon and first picture need only the plan, so they are drawn while the app is written and hold nothing up.
     const early = request.draw && !small && !app ? drawNew(request, brief, style ?? DEFAULT_STYLE) : undefined;
     // What a change may read from other apps, told only when its words name some of it, and how an app hands things to them.
-    const others = app ? otherApps(request) : [watchText(brief), webText(brief, webOf(request)), siteText(brief, callsOf(request)), sendsText(request.sends), showsText(request.shows), agentSetupText(`${request.ask}\n${brief ?? ""}`), sharedDataPromptText(`${request.ask}\n${brief ?? ""}`, request.sharedSets), recordsText(`${request.ask}\n${brief ?? ""}`, request.sharedSets)].filter(Boolean).join("\n\n");
+    const others = app ? otherApps(request) : [watchText(brief), briefedChanges(brief, request.changes), webText(brief, webOf(request)), siteText(brief, callsOf(request)), sendsText(request.sends), showsText(request.shows), agentSetupText(`${request.ask}\n${brief ?? ""}`), sharedDataPromptText(`${request.ask}\n${brief ?? ""}`, request.sharedSets), recordsText(`${request.ask}\n${brief ?? ""}`, request.sharedSets)].filter(Boolean).join("\n\n");
     let sent = app
       ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes, {
           limit: sourceLimit(request.contextWindow),
@@ -480,10 +485,10 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
 
     const draws = read.candidate.draws ?? [];
     // A new look keeps the layout: another one needs another page, which only a plan brings (`pageText`). An app made before
-    // grounds and shapes gets none here either.
+    // the soft look does not get it here either.
     if (previous && style) {
       const next = read.candidate.look ? parseStyle(read.candidate.look, style) : !newPage && ABOUT_LOOK.test(ask) ? styleWritten(read.candidate.html, style) : style;
-      style = { ...next, layout: style.layout, ...(style.ground ? {} : { ground: undefined, shape: undefined }) };
+      style = { ...next, layout: style.layout, soft: style.soft };
     }
     if (passed && (await passed)) triesOf.set(request, tryLines(brief ?? ""));
 
@@ -614,7 +619,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // Cross-app data: an app that still names an action it may not read from is never kept, because the ids in its code
     // become its manifest. Checked before anything is asked, so the person never allows a turn that is then dropped.
     // An action the app already read from stays allowed while the list of actions cannot be read.
-    const refused = [...useProblems(candidate.html, request.actions, app?.html), ...webProblems(candidate.html, webOf(request), app?.html), ...siteProblems(candidate.html, callsOf(request), app?.html)];
+    const refused = [...useProblems(candidate.html, request.actions, app?.html), ...changeProblems(candidate.html, request.changes, app?.html), ...webProblems(candidate.html, webOf(request), app?.html), ...siteProblems(candidate.html, callsOf(request), app?.html)];
     if (refused.length > 0) return unchanged("failed", refused);
     // What the app declares in its header and really calls (core/app/uses.ts): the manifest keeps only the uses both
     // halves agree on, and each one new since the app's current file is asked about with its reason and hosts.
@@ -625,7 +630,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     const told = new Set(reachAsks.flatMap((c) => (c.id === "net.fetch" ? (c.hosts ?? []).map((host) => `net.fetch:${host}`) : [c.id])));
     const asks = [...approvalAsks(caps, Boolean(app)).filter((ask) => !told.has(ask)), ...reachAsks.map((c) => c.id)];
     if (asks.length > 0 && request.approve && !(await request.approve(asks, reachAsks))) return unchanged("stopped");
-    const uses = [...addedCrossApp(app?.html, candidate.html, request.actions), ...addedWeb(app?.html, candidate.html, webOf(request)), ...addedCalls(app?.html, candidate.html, callsOf(request))];
+    const uses = [...addedCrossApp(app?.html, candidate.html, request.actions), ...addedChanges(app?.html, candidate.html, request.changes), ...addedWeb(app?.html, candidate.html, webOf(request)), ...addedCalls(app?.html, candidate.html, callsOf(request))];
     if (uses.length > 0 && request.approveUses && !(await request.approveUses(uses))) return unchanged("stopped");
     check(signal);
 
@@ -728,7 +733,7 @@ function materialFor(request: TurnRequest): string | undefined {
 function otherApps(request: TurnRequest): string {
   const app = request.draft.app;
   const reads = catalogText(request.actions, request.ask, Boolean(app), !app);
-  return [knownFaultsText(app?.turns[app.head]?.left), reads || watchText(app?.html), webCatalog(webOf(request), request.ask, app ? usedWeb(app.html).ids : [], !app), siteCatalog(callsOf(request), request.ask, app ? usedCalls(app.html).ids : [], !app), sendsText(request.sends, app?.html), showsText(request.shows, app?.html), agentSetupText(request.ask, app?.html), sharedDataPromptText(request.ask, request.sharedSets, app?.html), recordsPlanText(request.ask, request.sharedSets, app?.html)].filter(Boolean).join("\n\n");
+  return [knownFaultsText(app?.turns[app.head]?.left), reads || watchText(app?.html), changeText(request.changes, request.ask, app?.html, !app), webCatalog(webOf(request), request.ask, app ? usedWeb(app.html).ids : [], !app), siteCatalog(callsOf(request), request.ask, app ? usedCalls(app.html).ids : [], !app), sendsText(request.sends, app?.html), showsText(request.shows, app?.html), agentSetupText(request.ask, app?.html), sharedDataPromptText(request.ask, request.sharedSets, app?.html), recordsPlanText(request.ask, request.sharedSets, app?.html)].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -1326,7 +1331,7 @@ async function inspect(request: TurnRequest, candidate: Candidate): Promise<Insp
 async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<Inspection> {
   const checked = checkApp(candidate.html, candidate.header, candidate.fixes, sourceLimit(request.contextWindow));
   const errors: RepairProblem[] = checked.filter((problem) => problem.severity === "error").map(({ severity: _severity, ...problem }) => problem);
-  errors.push(...useProblems(candidate.html, request.actions, request.draft.app?.html));
+  errors.push(...useProblems(candidate.html, request.actions, request.draft.app?.html), ...changeProblems(candidate.html, request.changes, request.draft.app?.html));
   errors.push(...webProblems(candidate.html, webOf(request), request.draft.app?.html), ...siteProblems(candidate.html, callsOf(request), request.draft.app?.html));
   if (request.sharedSets?.length) {
     errors.push(...sharedDataProblems(candidate.html, tablesOf(candidate.html), request.sharedSets, request.draft.app?.html));

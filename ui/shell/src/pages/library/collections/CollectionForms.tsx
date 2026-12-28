@@ -1,6 +1,7 @@
 // The forms of the person's own collections: make one, change its name and look, choose its apps, and paste one that was copied as text.
 import { useMemo, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, HOME_TONES, Icon, KindTile, RadioGroup, TextArea, toneOf, type HomeTone } from "@mini/kit";
+import * as MINI from "@mini/types/appIds";
 import { changeCollections, myCollections } from "../../../state/collections";
 import { COLLECTION_APPS_MAX, COLLECTION_NAME_MAX, PASTE_MAX, cleanName, looking, readCollectionText, sameName, type CollectionIcon, type MyCollection } from "../../../state/collectionsModel";
 import { READY_COLLECTIONS } from "../../../state/collectionsReady";
@@ -113,7 +114,7 @@ function PasteForm({ around, onClose, onOpen }: { around: CollectionsHere; onClo
   return (
     <Dialog title="Paste a collection" sub="Someone sent you one as text? Paste it here. Nothing is installed." width={520} onClose={onClose} typed={text}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ok?.found.length || busy} onClick={() => void save()}>Save collection</Button></>}>
-      <TextArea label="The text" value={text} onInput={(v) => { setText(v.slice(0, PASTE_MAX + 1)); setNamed(undefined); }} rows={5} error={read.kind === "bad" ? read.why : undefined} placeholder={"Study\n- Notes (dev.mini.notes)\n- Flashcards (dev.mini.flashcards)"} />
+      <TextArea label="The text" value={text} onInput={(v) => { setText(v.slice(0, PASTE_MAX + 1)); setNamed(undefined); }} rows={5} error={read.kind === "bad" ? read.why : undefined} placeholder={`Study\n- Notes (${MINI.notes})\n- Flashcards (${MINI.flashcards})`} />
       {ok && <div class="col-stack" data-testid="paste-read">
         {ok.found.length > 0 && <>
           <div class="col-preview mini-tone" data-tone={look.tone}><CoverArt c={look} around={around} /><span class="col-tile-t"><b class="col-b">{name || ok.name}</b></span></div>

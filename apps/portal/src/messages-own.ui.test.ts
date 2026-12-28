@@ -108,7 +108,7 @@ it("takes any time a person picks, and says when it has passed", async () => {
   const y = new Date(Date.now() + 5 * 24 * HOUR), day = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, "0")}-${String(y.getDate()).padStart(2, "0")}`;
   await type(dialog().querySelector("input"), `${day}T07:30`);
   await press(button("Send later", dialog()));
-  expect((world.calls[0]?.[2] as { sendAt: number }).sendAt).toBe(new Date(`${day}T07:30`).getTime());
+  expect((world.calls[0]?.[2] as { sendAt: number } | undefined)?.sendAt).toBe(new Date(`${day}T07:30`).getTime());
 });
 
 it("lists what waits in every conversation, changes its words, sends it now and cancels it with a way back", async () => {

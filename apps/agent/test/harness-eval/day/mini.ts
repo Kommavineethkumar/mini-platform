@@ -204,7 +204,7 @@ export class Day extends WholeMini {
   }
 }
 
-// biome-ignore lint/correctness/useYield: it never answers
+// It never answers
 async function* never(): AsyncGenerator<ModelChunk> { await new Promise(() => {}); }
 const sorted = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Obj).sort(([p], [q]) => (p < q ? -1 : 1))) : x));
 

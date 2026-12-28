@@ -8214,7 +8214,7 @@ export class Controller {
       await this.editConv((c) => {
         const to = c.branches?.find((b) => b.id === branchId);
         const from = c.activeBranchId;
-        const whole = new Map([c.items, ...(c.branches ?? []).map((b) => b.items)].flatMap((l) => l).flatMap((it) => (it.kind === "user" ? [[it.id, it.text] as const] : [])).sort((a, b) => a[1].length - b[1].length));
+        const whole = new Map([c.items, ...(c.branches ?? []).map((b) => b.items)].flat().flatMap((it) => (it.kind === "user" ? [[it.id, it.text] as const] : [])).sort((a, b) => a[1].length - b[1].length));
         const rebuilt = to && !to.history.length && runIds.length ? historyFromThread(to.items.map((it) => (it.kind === "user" ? { ...it, text: whole.get(it.id) ?? it.text } : it)), (id) => (runs[id] ? replyText(runs[id]!) : undefined)) : undefined;
         ok = switchBranch(c, branchId);
         if (!ok) return false;

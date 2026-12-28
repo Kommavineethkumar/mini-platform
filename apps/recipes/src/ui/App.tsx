@@ -7,7 +7,7 @@ import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, devi
 import { followersOf, goneWords } from "../chain";
 import { FINISHED, eventPast, fillFor, needsEvent, suggestedFill } from "../events";
 import { waitWords, waitsOn } from "../when";
-import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain, openLibrary } from "./api";
+import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
 import { type DeletedItem, UNDO } from "../recentlyDeleted";
 import { newDraftKey, openAnother, useDrafts } from "./drafts";
@@ -72,7 +72,6 @@ import { howItWent, ownWords, pausedByFailing } from "../whyStopped";
 import { FIX_ICON, type FixButton, type Fixing, OwnWords, doFix as goFix } from "./FixIt";
 import { canUndo } from "../runDid";
 import { type Begin, RoutineOffers, StartsFold, StartsFound } from "./RoutineOffers";
-import { openSwitch } from "./AskToRead";
 import { Away, useAway } from "./Away";
 import { SkipRuns } from "./SkipRuns";
 import { PausedLine, usePauseAll } from "./PauseAll";

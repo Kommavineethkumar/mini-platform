@@ -117,7 +117,7 @@ li[data-on] .lane-of i { background: var(--accent); }
       <form class="first" id="add" novalidate>
         <label class="label">What is it for<input class="field" id="name" maxlength="40" autocomplete="off" placeholder="Pasta"></label>
         <label class="label">Minutes<input class="field" id="long" autocomplete="off" inputmode="text" placeholder="10 or 1:30"></label>
-        <button class="button primary">Start</button>
+        <button type="submit" class="button primary">Start</button>
       </form>
       <p class="form-error" id="add-error" role="alert" hidden></p>
       <ul class="chips" id="quick" aria-label="Start a timer of"></ul>
@@ -136,7 +136,7 @@ li[data-on] .lane-of i { background: var(--accent); }
       <form class="dish" id="add-dish" novalidate>
         <label class="label">Dish<input class="field" id="d-name" maxlength="40" autocomplete="off" placeholder="Rice"></label>
         <label class="label">Minutes it takes<input class="field" id="d-long" autocomplete="off" placeholder="12"></label>
-        <button class="button primary">Add dish</button>
+        <button type="submit" class="button primary">Add dish</button>
       </form>
       <p class="form-error" id="d-error" role="alert" hidden></p>
     </div>
@@ -151,7 +151,7 @@ li[data-on] .lane-of i { background: var(--accent); }
     <ul class="rows" id="rows"></ul>
     <button class="button" type="button" id="more">Add one</button>
     <p class="form-error" id="f-error" role="alert"></p>
-    <div class="toolbar"><span class="grow"></span><button class="button quiet" type="button" id="cancel">Cancel</button><button class="button primary">Save</button></div>
+    <div class="toolbar"><span class="grow"></span><button class="button quiet" type="button" id="cancel">Cancel</button><button type="submit" class="button primary">Save</button></div>
   </form>
 </dialog>
 

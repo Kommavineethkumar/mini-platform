@@ -9,7 +9,7 @@ import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, IconButton, MenuItem, MenuSep, PageHead, Segmented, formatShortcut, useDelayed, useListMotion, useMakesRoom } from "@mini/kit";
 import { minutesLeftOf } from "../core/laterCopy";
-import { LATER_COPIES_MAX, isWaiting, laterOrderOf, midSentence, minutesWords, orderLater, removeLater, restoreLater, savedWords, setLaterRead, type LaterItem, type LaterList, type LaterOrder } from "../core/readLater";
+import { LATER_COPIES_MAX, isWaiting, midSentence, minutesWords, orderLater, removeLater, restoreLater, savedWords, setLaterRead, type LaterItem, type LaterList } from "../core/readLater";
 import { SAVE_LATER_KEY } from "../core/tabMenuKeys";
 import { laterReady, readyRows } from "../laterReady";
 import { mini } from "../mini";

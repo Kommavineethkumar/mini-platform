@@ -1,6 +1,6 @@
 // "What it can touch" (design hub top ten #8): the capabilities an app asks for, laid out as fixed tiles grouped by
 // the area of Mini or the computer they reach. Pure data over capabilityInfo; CapabilityMap.tsx draws it.
-import type { CapabilityRequest, Grant } from "@mini/types";
+import { actionInApp, type CapabilityRequest, type Grant } from "@mini/types";
 import { capabilityInfo, constraintsOf, type CapInfo } from "./capabilities";
 import { clock, dayHeading } from "./format";
 import { mini } from "../../state/mini";
@@ -93,7 +93,7 @@ export function actionsByApp(ids: readonly string[]): AppActions[] {
   const add = (app: string, id: string, words: string) => byApp.set(app, [...(byApp.get(app) ?? []), { id, words }]);
   for (const id of ids) {
     const n = known[id];
-    if (n) { add(n.app, id, /^\p{Lu}(?!\p{Lu})/u.test(n.title) ? n.title.charAt(0).toLowerCase() + n.title.slice(1) : n.title); continue; }
+    if (n) { add(n.app, id, actionInApp(n)); continue; }
     const [app = "", ...rest] = id.replace(/\.v\d+$/, "").split(".");
     const name = app.includes("*") ? "any app" : appNameFromId(`dev.mini.${app}`);
     add(name, id, rest.join(" ").replace(/[-_*]+/g, " ").replace(/\s+/g, " ").trim() || "any");
@@ -172,7 +172,7 @@ export function heldLines(asked: readonly CapabilityRequest[], grants: readonly 
     const c = asked.find((x) => x.id === id);
     const g = held.find((x) => x.capability === id);
     // Several yeses the manifest does not name (one address or saved key each) share a tile, which then names none of them.
-    const several = (id === "net.fetch.local" || id === "vault.send" || id === "web.data.source" || id === "shared.data.set" || id === "web.api.read" || id === "web.api.change") && held.filter((x) => x.capability === id).length > 1;
+    const several = (id === "net.fetch.local" || id === "vault.send" || id === "web.data.source" || id === "shared.data.set" || id === "apps.records.change" || id === "web.api.read" || id === "web.api.change") && held.filter((x) => x.capability === id).length > 1;
     return { id, constraints: c ? constraintsOf(c) : several ? {} : g?.constraints, reason: c?.reason, on: true };
   });
   // The host grants these without a review and keeps no grant row for them, so an app that declares one can reach it

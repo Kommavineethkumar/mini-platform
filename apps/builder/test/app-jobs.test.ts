@@ -391,6 +391,20 @@ describe("a run while the app is closed", () => {
     expect(m.invoke).toHaveBeenCalledWith("notes.list.v1", { limit: 5 });
   });
 
+  it("does not count the person's own no, or an app that is off or gone, as a job that failed", async () => {
+    const code = 'await mini.use("notes.list.v1", {}); return "ok";';
+    for (const reason of ["not_let", "said_no", "app_off", "app_missing"]) {
+      const m = mini();
+      m.invoke.mockRejectedValueOnce(Object.assign(new Error("CRM is turned off."), { code: "forbidden", detail: { reason } }));
+      expect(await jobOf(draft(page(block(code))))({ why: "time" }, m)).toEqual({ ok: false, text: "CRM is turned off." });
+      expect((m.kv.get(`${JOB_PREFIX}daily-summary`) as Json).runs[0]).toMatchObject({ ok: false, text: "CRM is turned off." });
+    }
+    // What only a change to the app can put right is a fault.
+    const m = mini();
+    m.invoke.mockRejectedValueOnce(Object.assign(new Error("CRM works in another way now."), { code: "not_found", detail: { reason: "changed" } }));
+    await expect(jobOf(draft(page(block(code))))({ why: "time" }, m)).rejects.toThrow("works in another way");
+  });
+
   it("says in plain words that a site could not be reached", async () => {
     const m = mini();
     m.cap.mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ ok: true })).mockImplementationOnce(async () => ({ entries: [] })).mockImplementationOnce(async () => {

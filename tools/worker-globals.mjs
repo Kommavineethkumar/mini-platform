@@ -28,6 +28,8 @@ export const ALLOWED = {
   // They ask first (`typeof performance`) and have another way.
   "apps/moldable/src/core/clock.ts": ["performance"],
   "ui/tables/src/file/plain.ts": ["performance"],
+  // Without a page it counts a middling width for each letter.
+  "ui/boardkit/src/still.ts": ["document"],
   "ui/tables/src/file/work.ts": ["MessageChannel"],
   // Reached only where there is a `DecompressionStream`, which a worker has not (plain.ts unpacks there).
   "ui/tables/src/file/zip.ts": ["ReadableStream"],

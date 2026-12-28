@@ -1,5 +1,5 @@
 // Drawings: what the tools do to a page, how it is kept inside its picture, and its line in the note.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { COLOURS, Hand, begun, boundsOf, frameOf, itemAt, itemsIn, moved, packed, redone, rubbed, sayAll, scaled, shapeFrom, stepped, undone, unpacked, withLook, type Drawing, type Item, type Stroke } from "../src/pictures/draw/model";
 import { DARK, LIGHT, shadeOf } from "../src/pictures/draw/paint";
 import { drawingIn, drawnWidth, withDrawing } from "../src/pictures/draw/png";
@@ -76,6 +76,9 @@ describe("kept in its picture", () => {
     const data = `data:image/png;base64,${Buffer.from(withDrawing(png, { drawing: packed(page(box)), w: 300, h: 200 })).toString("base64")}`;
     const made = new Map([["Pictures/Drawing.png", data]]), text = "# A\n\n![Plan](Pictures/Drawing.png)\n\n- in a list ![Plan](Pictures/Drawing.png)";
     expect(drawnWidth(data)).toBe(300);
+    // A worker, which makes the file of a note, has no `atob`.
+    vi.stubGlobal("atob", undefined);
+    try { expect(drawnWidth(data)).toBe(300); } finally { vi.unstubAllGlobals(); }
     expect(drawnWidth(`data:image/png;base64,${Buffer.from(png).toString("base64")}`)).toBeNull();
     expect(clipboardHtml(text, undefined, made).match(/<img src="data:image\/png;base64,[^"]+" alt="Plan" width="300">/g)).toHaveLength(2);
     expect(markdownHtml(text, made)).toContain('alt="Plan" width="300"');

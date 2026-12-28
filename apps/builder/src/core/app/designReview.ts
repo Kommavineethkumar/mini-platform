@@ -29,7 +29,7 @@ export function designFindings(seen: SeenScreens): string[] {
     const body = bodySize(wide);
     const drawn = wide.boxes.some((b) => b.name.startsWith("drawing") && b.w >= 120 && b.h >= 80);
     if (wide.fields >= 5) out.push(`${wide.fields} fields stand open on the first screen. Show what the app holds first, and move adding and changing into a dialog.`);
-    if (!drawn && body > 0 && (sizes[0] ?? 0) < body * 1.7) out.push(`Nothing stands out: the largest text is ${sizes[0]}px and most of it is ${body}px. Give the main value or the signature element real size.`);
+    if (!drawn && body > 0 && (sizes[0] ?? 0) < body * 1.7) out.push(`Nothing stands out: the largest text is ${sizes[0]}px and most of it is ${body}px. Give the main value real size.`);
     // The kit's own are five (title, heading, body, label, tag), and the main value and a drawing's numbers may each add one.
     if (sizes.length > 7) out.push(`${sizes.length} text sizes are in use (${sizes.join(", ")}px). Give your own parts the size of the title, a heading, the body or a .sub line instead of one more.`);
     if (wide.nested > 0) out.push(`${wide.nested} ${wide.nested === 1 ? "panel sits" : "panels sit"} inside another panel. Take the inner frame away.`);
@@ -68,9 +68,9 @@ export function outlineText(seen: SeenScreens): string {
 export const DESIGN_REVIEW_TEXT = `The app works. Now look at it as its designer would, before the person sees it. You cannot see a picture, so its first screen was measured: each line below is top, left, size and what is there, in px.
 Judge these in order, from the outline, the CSS and the markup:
 1. Is the first thing LOOK names really the largest and seen at once?
-2. Is the signature element there, drawn from the app's own data and big enough to matter? If it is missing or a token, build it now.
-3. Do rows and cards say something with a mark, a tag or a meter, or are they plain grey text?
-4. Does colour carry meaning, with the same kind always in the same tone, or is everything grey, or everything the accent?
+2. If LOOK names a picture of the app's data, is it there, drawn from that data, simple and round, in the soft tones?
+3. Is it calm? White cards on a light page, one colour, no band, frame, texture or strong fill besides the main button, and nothing that is there only to decorate.
+4. Do rows say something with a mark, a tag or a meter, and does the same kind always have the same tone?
 5. Do things that belong together sit together, on one left edge, with more space between parts than inside them?
 6. Is each empty, waiting and failed state worth seeing, with a way to go on?
 7. In the narrow window, does the content start near the top, and does nothing wrap badly?

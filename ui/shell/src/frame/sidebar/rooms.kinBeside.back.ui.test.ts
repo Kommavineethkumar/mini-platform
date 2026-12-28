@@ -15,7 +15,7 @@ import { STACK_APART_BACK, STACK_PANES_BACK, openKinBeside, openThreeBeside, thr
 import { KIN_STACK_ACTION, KIN_UNSTACK_ACTION, makeKinStack } from "./kinStack";
 import { act } from "preact/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useRoomsSidebarEnv, paneItem as v, mockSidebarApp as app, must, pressKey as press, lastToast } from "./roomsSidebar.fixture";
+import { useRoomsSidebarEnv, paneItem as v, mockSidebarApp as app, pressKey as press } from "./roomsSidebar.fixture";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => null) }));
 vi.mock("../bridge", async (orig) => ({ ...(await orig<typeof import("../bridge")>()), frameById: vi.fn(() => ({})) }));

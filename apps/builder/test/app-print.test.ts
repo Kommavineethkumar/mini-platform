@@ -44,6 +44,25 @@ describe("mini.print", () => {
     expect(answer).toBe("printed");
   });
 
+  it("leaves the paper's margin to the print window in WebKit on Linux, which would cut rows in two at the foot of a page", async () => {
+    const css = async (computer: string) => {
+      const { win, mini, $ } = await open();
+      Object.defineProperty(win.navigator, "userAgent", { value: computer });
+      let seen = "";
+      (win as unknown as { print(): void }).print = () => {
+        win.dispatchEvent(new win.Event("beforeprint"));
+        seen = Array.from(win.document.querySelectorAll("style")).map((s) => s.textContent).join("");
+        win.dispatchEvent(new win.Event("afterprint"));
+      };
+      await mini.print?.($("#invoice"));
+      expect(seen).toContain("@media print{");
+      return seen.includes("@page{margin");
+    };
+    expect(await css("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15")).toBe(false);
+    expect(await css("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")).toBe(true);
+    expect(await css("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toBe(true);
+  });
+
   it("answers at the next press or key where the browser never says that its window closed", async () => {
     const { win, mini, $ } = await open();
     (win as unknown as { print(): void }).print = () => void win.dispatchEvent(new win.Event("beforeprint"));

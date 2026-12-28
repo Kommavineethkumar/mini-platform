@@ -31,7 +31,7 @@ const { OFFER_ACTION: LEFT, OFFER_CHANGE, OFFER_KEEP, OFFER_NO, OFFER_OFF } = aw
 
 const NOW = new Date(2026, 11, 24, 15).getTime();
 let now = NOW;
-const look = async (n = 1, may = true, ms = 6_000) => { let out; for (let i = 0; i < n; i++) { now += 60_000; words++; out = (await offerWord(LEFT, "t", ms, may, now)).offer; } return out; };
+const look = async (n = 1, may = true, ms = 6_000) => { let out: Awaited<ReturnType<typeof offerWord>>["offer"] | undefined; for (let i = 0; i < n; i++) { now += 60_000; words++; out = (await offerWord(LEFT, "t", ms, may, now)).offer; } return out; };
 beforeEach(() => {
   vi.clearAllMocks(); forgetNoticed(); store = {}; now = NOW; words = 1; never = []; read = {}; picks = null; history.value = []; owners.value = {}; siteCardsOn.value = true; context.workspace = "w1";
   siteCards.value = { v: 1, cards: [], off: [] }; cardEditAsked.value = null;

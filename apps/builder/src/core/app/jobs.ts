@@ -20,7 +20,7 @@
 // Pure: no DOM at module level, no Preact.
 import { attrsOf } from "./look";
 import type { PageSaving } from "./runtime";
-import { type AppRecord, kvRecordStore, RECORD_LIMITS, RECORD_PREFIX, recordTools, TABLE_USE, type TableSpec, tablesOf } from "./records";
+import { type AppRecord, kvRecordStore, RECORD_LIMITS, RECORD_PREFIX, type recordTools, recordToolsSource, TABLE_USE, type TableSpec, tablesOf } from "./records";
 
 /** The `type` of a job's script block. */
 export const JOB_TYPE = "text/mini-job";
@@ -136,7 +136,7 @@ export const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w$.])(?:document|window|self|globalThis|navigator|parent|top)\s*[.[]/, "the page (document, window)"],
   [/(?<![\w$.])(?:sessionStorage|indexedDB)(?![\w$])/, "any storage but localStorage"],
   [/(?<![\w$.])(?:setInterval|requestAnimationFrame|alert|confirm|prompt)\s*\(/, "setInterval or a dialog"],
-  [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|send|show|watch|onOpen|people|comments|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
+  [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|send|show|watch|change|onOpen|people|comments|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
   [/(?<![\w$.])mini\s*\.\s*web(?![\w$])/, 'mini.web, which keeps a page up to date (read it once with await mini.webRead("<id>", {}))'],
   [/(?<![\w$.])(?:new\s+)?Intl\s*\.\s*(?:RelativeTimeFormat|ListFormat|PluralRules|Segmenter|DisplayNames)|\b(?:dateStyle|timeStyle)\s*:/, 'dateStyle, timeStyle or Intl.RelativeTimeFormat (name the parts instead, like { weekday: "long", month: "short", day: "numeric" })'],
   // What the worker's own `Intl` (crates/mini-runtime/src/intl.js) refuses. The preview's browser has all of it, so only this says so.
@@ -521,10 +521,20 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
       update: (id: unknown, patch: unknown) => {
         const from = own.get(String(id));
         if (!from) throw new Error(`This ${t.one} is not there any more.`);
-        const r = { ...from, ...tools.make(tables, t, patch, from, rowsOf, false, held.get(t.name)?.find), updatedAt: Date.now() } as AppRecord;
-        own.set(r.id, r);
-        held.get(t.name)?.note(r);
-        note(t, r.id, r);
+        const to = { ...from, ...tools.make(tables, t, patch, from, rowsOf, false, held.get(t.name)?.find), updatedAt: Date.now() } as AppRecord;
+        const got = tools.roll(t, from, to, (k) => own.get(k));
+        if (got.next && own.size >= max) throw new Error(`This app can keep ${max} ${t.many}. Remove some first.`);
+        const early = got.drop && !tools.linked(tables, t, got.drop, rowsOf) ? got.drop : undefined;
+        const r = got.drop && !early ? (got.stays ?? to) : got.to;
+        for (const x of got.next ? [r, got.next] : [r]) {
+          own.set(x.id, x);
+          held.get(t.name)?.note(x);
+          note(t, x.id, x, x === got.next);
+        }
+        if (early) {
+          own.delete(early);
+          note(t, early, null);
+        }
         return copy(r);
       },
       remove: (id: unknown) => {
@@ -570,7 +580,7 @@ export interface TableKit {
 }
 const tablesFor = (jobs: readonly AppJob[], html: string): TableSpec[] => (jobs.some((j) => TABLE_USE.test(j.body)) ? tablesOf(html) : []);
 export const tableKitSource = (tables: readonly TableSpec[]): string =>
-  tables.length === 0 ? "null" : `{tools:(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),over:(${jobTables.toString()}),store:(${kvRecordStore.toString()})}`;
+  tables.length === 0 ? "null" : `{tools:${recordToolsSource(tables)},over:(${jobTables.toString()}),store:(${kvRecordStore.toString()})}`;
 
 export interface WorkerCtx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -715,9 +725,11 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
         await ctx.cap("storage.kv", "set", { key, value: kit.addRun(state, { at: now, ok: false, text, ...asked }) });
         // Once for each time it stops working, not at every try until it works again.
         if (cfg.tell && why && state.runs[0]?.ok !== false) await ctx.cap("notify", "toast", { text: `${cfg.name}: "${job.title}" did not work. ${text}`, deliver: true }).catch(() => undefined);
-        // Waiting for a person is no fault, and neither is what they chose the app may read (sources.ts): five of those in a row
-        // would have Mini pause the app's other jobs too.
-        if ((held || (err as { chosen?: unknown } | null)?.chosen === true) && why) return { ok: false, text };
+        // Waiting for a person is no fault, and neither is what they chose the app may read (sources.ts, or Mini's own page), nor another
+        // app they turned off or removed: five of those in a row would have Mini pause the app's other jobs too.
+        const said = err as { chosen?: unknown; detail?: { reason?: unknown } | null } | null;
+        const theirs = said?.chosen === true || ["not_let", "said_no", "not_allowed_yet", "app_off", "app_missing"].includes(String(said?.detail?.reason));
+        if ((held || theirs) && why) return { ok: false, text };
         throw err instanceof Error ? err : new Error(text);
       }
     };
