@@ -949,7 +949,8 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
       const naming = field.kind === "say" ? namePicker(made, () => ({ all: team.people(), me: team.me().id }), (text) => write(field.key, text), listen) : null;
       names = naming;
       if (naming) { for (const what of ["input", "click", "keyup"]) listen.call(made, what, (e) => { if ((e as KeyboardEvent).key !== "Escape") naming.look(); }); listen.call(made, "blur", () => naming.hide()); }
-      listen.call(made, "input", () => { drafts.set(field.key, made.value); if (field.kind === "find") { most = ROWS; draw(); } });
+      // "Write your comment first." is answered by the first letter.
+      listen.call(made, "input", () => { if (error && made.value.trim()) { error = ""; bar.querySelector(".mt-error")?.remove(); } drafts.set(field.key, made.value); if (field.kind === "find") { most = ROWS; draw(); } });
       listen.call(made, "keydown", (e) => {
         const k = e as KeyboardEvent;
         // While a word is being composed these keys belong to that.
