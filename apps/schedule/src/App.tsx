@@ -1737,10 +1737,10 @@ export function App() {
     setOpen({ mode: "many", key, sent, many: { ...many, rows }, page: true, ...(page.url ? { keep: (now: ManyRow[]) => { keptTicks.current = { page: place, was: found, rows: now }; } } : {}) });
   };
   /** What was pasted here (pasted.ts): several events as the list, one as the filled form. */
-  const openPasted = ({ sent, many }: Pasted) => {
+  const openPasted = ({ sent, many, list }: Pasted) => {
     const key = `paste/${crypto.randomUUID()}`;
     setNotice(null);
-    if (!isMany(many)) { openSent(key, sent, many); return; }
+    if (!list) { openSent(key, sent, many); return; }
     setAnchor(dayFromKey(many.rows[0]?.date ?? "") ?? startOfDay(Date.now()));
     setOpen({ mode: "many", key, sent, many, pasted: true });
   };
