@@ -6,9 +6,21 @@ import { installPackage } from "../src/core/package";
 import type { Draft } from "../src/core/types";
 import { unzipStored } from "../src/core/zip";
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Both changes of one record, or null where the two changed the same field. */
+function together(base: Record<string, unknown>, mine: Record<string, unknown>, theirs: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  for (const k of new Set([...Object.keys(base), ...Object.keys(mine), ...Object.keys(theirs)])) {
+    if (!same(mine[k], theirs[k]) && !same(theirs[k], base[k]) && !same(mine[k], base[k])) return null;
+    const v = same(mine[k], base[k]) ? theirs[k] : mine[k];
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
 /** `levels`: a Portal that holds each person to what was said they can do (crates/mini-portal/src/service/collab_roles.rs), and says so. */
 /** One Portal room per name, and each person's own Mini: storage, a shell that sends the handshake, and the way to the Portal. */
-export function office(d: Draft, on: { levels?: true; /** A Portal that keeps what records were before. */ past?: boolean } = {}) {
+export function office(d: Draft, on: { levels?: true; /** A Portal that keeps what records were before. */ past?: boolean; /** A Portal that puts two people's changes of different fields together, as crates/mini-portal/src/service/collab_merge.rs does. */ merges?: true } = {}) {
   const was: Record<string, { id: string; seq: number; kind: string; by: string; began: number; at: number; before?: unknown; after?: unknown }[]> = {};
   const rooms = new Map<string, { head: number; entries: Record<string, { value?: unknown; tomb?: true; seq: number; at: number; by: string }> }>();
   const people: { send(data: Record<string, unknown>): void }[] = [];
@@ -72,18 +84,20 @@ export function office(d: Draft, on: { levels?: true; /** A Portal that keeps wh
         return json(200, {});
       }
       if (!canWrite) return json(403, { error: { code: "forbidden", message: "No." } });
-      const ops = a.ops as { op: string; id: string; value: unknown; ifSeq?: number }[], rejected: object[] = [];
+      const ops = a.ops as { op: string; id: string; value: unknown; ifSeq?: number; base?: Record<string, unknown> }[], rejected: object[] = [];
       const theirs = (op: string) => { const v = room.entries[op]?.value as { addedById?: string } | undefined; return !!v && v.addedById !== id; };
       const may = (op: string) => !on.levels || (name.includes(".t-") ? level === "edit" || level === "manage" || (level === "add" && !theirs(op)) : !/^role/.test(op) || level === "manage");
       const applied = ops.flatMap((op, i) => {
         if (!may(op.id)) { rejected.push({ i, id: op.id, code: "not_yours" }); return []; }
         // Two people at once: whoever comes second is told what is there now.
         const had = room.entries[op.id];
+        const joined = on.merges && op.base && had?.value && had.seq !== op.ifSeq ? together(op.base, op.value as Record<string, unknown>, had.value as Record<string, unknown>) : null;
+        if (joined) { op.value = joined; delete op.ifSeq; }
         if (op.ifSeq !== undefined && op.ifSeq !== (had && !had.tomb ? had.seq : 0)) { rejected.push({ i, code: "conflict", ...(had ? { current: { id: op.id, ...had } } : {}) }); return []; }
         const before = room.entries[op.id]?.value;
         room.entries[op.id] = { ...(op.op === "del" ? { tomb: true as const } : { value: op.value }), seq: ++room.head, at: Date.now(), by: id };
         (was[name] ??= []).push({ id: op.id, seq: room.head, kind: op.op === "del" ? "gone" : before ? "edit" : "add", by: id, began: Date.now(), at: Date.now(), before, after: op.value });
-        return [{ i, seq: room.head, at: Date.now() }];
+        return [{ i, seq: room.head, at: Date.now(), ...(joined ? { value: joined } : {}) }];
       });
       changed(name, room.head, a.session);
       return json(200, { head: room.head, roomGeneration: "initial", applied, rejected });

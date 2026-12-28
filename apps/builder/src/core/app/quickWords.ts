@@ -221,7 +221,7 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
     if (!words) pieces.unshift(first);
     const values: Record<string, unknown> = {};
     const said: { f: TableField; label: string; value: string }[] = [];
-    const free = (test: (f: TableField) => boolean) => t.fields.filter((f) => (f !== head || !words) && f.type !== "file" && !Object.hasOwn(values, f.name) && test(f));
+    const free = (test: (f: TableField) => boolean) => t.fields.filter((f) => (f !== head || !words) && f.type !== "file" && !f.works && !Object.hasOwn(values, f.name) && test(f));
     const label = (f: TableField) => tools.say(f).replace(/^./, (c) => c.toUpperCase());
     const put = (f: TableField, v: unknown) => {
       values[f.name] = v;
