@@ -8,7 +8,10 @@ import { styleOf } from "../app/planread";
 import { sanitize } from "../app/sanitize";
 import { deriveCaps } from "../app/permissions";
 import { readTables, type TableField, TABLES_ATTR, type TableSpec } from "../app/records";
+import { glyphBody } from "../appIcon";
+import { applyArt, EMPTY_ART } from "../draw/pictureArt";
 import { tablesText, WEBSITE } from "./declare";
+import { emptyPicture, THINGS } from "./picture";
 import script from "./app.txt?raw";
 import look from "./look.txt?raw";
 import type { Js, ListView, ReadySpec, ReadyView } from "./spec";
@@ -40,15 +43,16 @@ export function partsOf(source: string, uses: ReadonlySet<string>): string {
     .replace(/\/\*#(\w+)\*\/(.*?)\/\*#end\*\//g, (_, name: string, body: string) => (uses.has(name) ? body : ""));
 }
 
-const EMPTY_ART = '<svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg>';
+const ART = `<svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#${EMPTY_ART}"></use></svg>`;
 
 export function viewMarkup(name: string, v: ReadyView, first: boolean, many: boolean): string {
   const open = many ? `  <section data-tab="${name}" id="${name}"${first ? "" : " hidden"}>` : `  <section data-tab="${name}" id="${name}">`;
   const [title, help] = v.empty ?? ["", ""];
-  const empty = `    <div class="panel empty" id="${name}-empty" hidden>${EMPTY_ART}<h2>${text(title)}</h2><p>${text(help)}</p></div>`;
+  const empty = `    <div class="panel empty" id="${name}-empty" hidden>${ART}<h2>${text(title)}</h2><p>${text(help)}</p><button class="button primary" type="button" data-add hidden></button></div>`;
+  const top = v.top ? [`    <div id="${name}-top"></div>`] : [];
   if (v.kind === "summary") return `${open}</section>`;
-  if (v.kind === "month") return [open, `    <div class="panel" id="${name}-month"></div>`, "  </section>"].join("\n");
-  if (v.kind === "board") return [open, `    <div id="${name}-board"></div>`, empty, "  </section>"].join("\n");
+  if (v.kind === "month") return [open, ...top, `    <div class="panel" id="${name}-month"></div>`, "  </section>"].join("\n");
+  if (v.kind === "board") return [open, ...top, `    <div id="${name}-board"></div>`, empty, "  </section>"].join("\n");
   return [
     open,
     ...(v.quick ? [
@@ -57,6 +61,7 @@ export function viewMarkup(name: string, v: ReadyView, first: boolean, many: boo
       '      <button class="button primary">Add</button>',
       "    </form>",
     ] : []),
+    ...top,
     ...(v.whose ? [`    <label class="toolbar">Whose list is this?<select class="field" id="${name}-whose" aria-label="Your name"></select></label>`] : []),
     `    <div class="toolbar bar" id="${name}-bar">`,
     `      <input class="field grow" type="search" aria-label="Search" placeholder="Search">`,
@@ -76,6 +81,7 @@ const RECORD = `
   <section id="record" hidden>
     <button class="button quiet" type="button" id="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg><span id="back-to">Back</span></button>
     <header class="toolbar">
+      <span id="record-lead"></span>
       <div class="grow"><h2 id="record-name"></h2><p class="sub" id="record-sub"></p></div>
       <div class="toolbar"><div class="toolbar" id="record-quick"></div>
       <button class="button" type="button" id="record-open"></button><button class="button" type="button" id="record-hand">Hand over…</button>
@@ -156,9 +162,10 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
   const first = firstOf(spec, tables);
   const quick = Object.values(spec.views).find((v): v is ListView => v.kind === "list" && !!v.quick)?.quick;
   const cash = tables.filter((t) => t.fields.some((f) => f.name === "currency")).map((t) => t.name);
-  const part = (comment: string, name: string, value: unknown) => `// ${comment}\nconst ${name} = ${print(value)};`;
+  // An empty one needs no words.
+  const part = (comment: string, name: string, value: unknown) => `${value && typeof value === "object" && !Object.keys(value).length ? "" : `// ${comment}\n`}const ${name} = ${print(value)};`;
   return [
-    "// ---- What this app keeps, and how each thing looks --------------------------------------",
+    "// ---- What this app keeps, and how each thing looks ----",
     `// The tables and their fields are declared above (${declared}). Keep "labels", "hidden", "was" and "added" there: the person's own changes`,
     '// to the fields. A name in "hidden" is taken. A new field goes there and in PAGES.',
     `const TABLES = {\n${Object.keys(spec.tables).map((t) => `  ${t}: mini.table(${JSON.stringify(t)}),\n`).join("")}};`,
@@ -167,8 +174,10 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
     part("One and many of each, and the field that names it.", "WORDS", Object.fromEntries(Object.entries(spec.tables).map(([t, d]) => [t, { one: d.one, ...(Object.values(first).some((f) => f.table === t) ? { a: `${/^[aeiou]/i.test(d.one) ? "an" : "a"} ${d.one}` } : {}), many: d.many, title: d.title }]))),
     ...(spec.helpers ? [`// What this app works out.\n${spec.helpers.js.trim()}`] : []),
     ...(tables.some((t) => t.fields.some((f) => f.type === "url")) ? [WEBSITE] : []),
-    part("How a record looks in a list: its second line, its label, the date it is due, and what ticking it changes.", "SHOW", spec.show),
+    part("How a record looks in a list: its picture (lead), its second line, its label, the date it is due, and what ticking it changes.", "SHOW", spec.show),
     part('Labels that are not in the accent: "hot" needs attention, "wait" is held up, "calm" is over.', "TONES", spec.tones ?? {}),
+    part("The colour of a word, from 0 to 359 on the colour wheel; null is grey. One that is not here is in the accent, or as TONES says.", "HUES", spec.hues ?? {}),
+    ...(spec.marks ? [part('The picture of a kind of thing: the symbols "mark-…" at the end of the page.', "MARKS", spec.marks)] : []),
     part("The views, in the order of their tabs.", "VIEWS", views),
     part("The page a record opens on. A table that is not here opens in the form.", "PAGES", pages),
     part("What a new record starts with, what cannot be right, and what else changes with a change, by table.", "FRESH", spec.fresh ?? {}),
@@ -182,11 +191,14 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
   ].join("\n\n");
 }
 
+/** Without the empty fields: the runtime (app/records.ts) puts those in by itself. */
+const said = (r: object) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== "" && v !== null && v !== false));
+
 /** Examples come in the order of the tables, so one that a link points at is there first. */
 const examples = (spec: ReadySpec) => [
-  "// ---- Examples ------------------------------------------------------------------------------",
+  "// ---- Examples ----",
   "// They show until the person adds a first record of their own, and are never saved.",
-  ...Object.entries(spec.examples).map(([t, all]) => `TABLES.${t}.examples(${print(all)});`),
+  ...Object.entries(spec.examples).map(([t, all]) => `TABLES.${t}.examples(${print(all.map(said))});`),
 ].join("\n");
 
 /** The parts of app.txt and of the markup this app uses. */
@@ -198,10 +210,15 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set
   }
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.notes))) uses.add("notes");
   if (spec.reminders) uses.add("remind");
-  for (const show of Object.values(spec.show)) for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k);
+  for (const show of Object.values(spec.show)) { if (show.tick || show.done) uses.add("tick"); for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k); }
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.every))) uses.add("every");
   // Helpers an app's own words call.
-  for (const [part, call] of [["money", /\bCASH\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/], ["often", /\boften\(/]] as const) if (call.test(own)) uses.add(part);
+  for (const [part, call] of [["money", /\bCASH\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/], ["few", /\bfew\(/], ["often", /\boften\(/],
+    ["face", /\b(?:face|faces|weekStrip)\(/], ["faces", /\b(?:faces|weekStrip)\(/], ["week", /\bweekStrip\(/], ["mark", /\bmark\(/], ["leaf", /\bleaf\(/], ["ring", /\bring\(/], ["cover", /\bcover\(/], ["mix", /\bmixBar\(/]] as const) if (call.test(own)) uses.add(part);
+  if (Object.values(spec.views).some((v) => v.top && v.kind !== "summary")) uses.add("top");
+  if (spec.marks) uses.add("mark").add("marks");
+  if ((spec.hues || spec.marks) && Object.values(spec.views).some((v) => v.kind === "list" && v.group)) uses.add("sign");
+  if (Object.values(spec.views).some((v) => v.kind === "list" && v.cards)) uses.add("cards");
   return uses;
 }
 
@@ -214,6 +231,18 @@ function tablesBlock(spec: ReadySpec): string {
 function scriptOf(spec: ReadySpec, own: string, uses: ReadonlySet<string>): string {
   const [parts, rest] = partsOf(script, uses).split("\n// ---- Records ") as [string, string];
   return [parts, own, `// ---- Records ${rest}`.replace("// ---- Views -", `${Object.keys(spec.examples).length ? `${examples(spec)}\n\n` : ""}// ---- Views -`)].map((t) => t.trim()).join("\n\n");
+}
+
+/** The pictures of the kinds of things, as symbols the script shows with mark(). */
+function marksOf(spec: ReadySpec): string {
+  const names = [...new Set(Object.values(spec.marks ?? {}))];
+  if (!names.length) return "";
+  const symbol = (name: string) => {
+    const body = THINGS[name] ?? glyphBody(name);
+    if (!body) throw new Error(`${spec.id}: there is no symbol ${name}`);
+    return `<symbol id="mark-${name}" viewBox="0 0 24 24">${body}</symbol>`;
+  };
+  return `<svg width="0" height="0" style="position:absolute" aria-hidden="true">\n${names.map((n) => `  ${symbol(n)}\n`).join("")}</svg>\n`;
 }
 
 /** A whole app from a spec: its page, cleaned as every made app's page is, and its header. */
@@ -247,14 +276,14 @@ ${views.map(([name, v], i) => viewMarkup(name, v, i === 0, many)).join("\n")}
 ${partsOf(RECORD.slice(1), uses)}
 ${uses.has("money") ? '  <div class="sub" id="currency"></div>\n' : ""}</main>
 ${EDITOR.slice(1)}
-${block}
+${marksOf(spec)}${block}
 <script>
 ${scriptOf(spec, own, uses)}
 </script>
 </body>
 </html>`;
   const plan = planOf(spec);
-  const html = sanitize(applyStyle(page, styleOf(plan))).html;
+  const html = sanitize(applyArt(applyStyle(page, styleOf(plan)), [{ id: EMPTY_ART, shapes: emptyPicture(spec.icon, views[0][1].kind) }])).html;
   return { html, header: { name: spec.name, description: spec.description, icon: spec.icon, permissions: deriveCaps(html, [], []).caps } };
 }
 
