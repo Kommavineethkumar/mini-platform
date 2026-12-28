@@ -600,7 +600,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-keys dt { color: var(--ink); }
 .canvas-keys dd { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-05); margin: 0; }
 /* The box stays at the top while the rows go by under it. */
-.canvas-keys .canvas-keys-find { position: sticky; top: -14px; z-index: 1; margin: -14px 0 calc(-1 * var(--sp-2)); padding: 14px 0 var(--sp-2); background: var(--sheet); }
+.canvas-keys .canvas-keys-find { position: sticky; top: calc(-1 * var(--sp-35)); z-index: 1; /* style-ok: over the keys that scroll under it */ margin: calc(-1 * var(--sp-35)) 0 calc(-1 * var(--sp-2)); padding: var(--sp-35) 0 var(--sp-2); background: var(--sheet); }
 .canvas-keys .canvas-keys-none { margin: 0; color: var(--muted); }
 .canvas-keys .canvas-keys-or { margin: 0 var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
 /* ---------------------------------------------------------------- touch

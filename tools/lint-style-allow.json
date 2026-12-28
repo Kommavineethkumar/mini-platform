@@ -44,6 +44,26 @@
     {
       "path": "apps/checkin/src/sharePaper.ts",
       "reason": "The page that is saved, printed and pasted outside Mini, where none of Mini's tokens are: it stands alone, on white paper in every theme, so it brings its own colours."
+    },
+    {
+      "path": "apps/builder/src/core/agentHarnessApp.ts",
+      "reason": "Writes a whole html app for an Agent setup: its CSS is for that app's own page, with the names and sizes the app kit teaches, not styles Builder itself uses."
+    },
+    {
+      "path": "apps/builder/src/core/moldableExport.ts",
+      "reason": "Writes a Moldable script or view out as a whole html app: its CSS is for that app's own page, with the names and sizes the app kit teaches, not styles Builder itself uses."
+    },
+    {
+      "path": "apps/trips/src/storyFile.ts",
+      "reason": "The page of a trip that is kept as one file and opened outside Mini, where none of Mini's tokens are: it brings its own colours and sizes, light and dark."
+    },
+    {
+      "path": "apps/editor/src/codelook/model.ts",
+      "reason": "The colour themes for code that a person picks from: the colours are the thing itself, each checked for contrast on its own ground by test/codelook.test.ts. The Mini theme follows the tokens."
+    },
+    {
+      "path": "apps/notes/src/pictures/draw/paint.ts",
+      "reason": "The pens of a drawing and the paper they are on: the picture that is kept has to look the same whatever Mini looks like. test/drawing.test.ts measures each of them on its paper."
     }
   ]
 }

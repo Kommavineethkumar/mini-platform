@@ -137,7 +137,7 @@
 }
 
 /* Over the words that are selected, or over a highlight. */
-.voice .rc-pass { position: absolute; z-index: 5; /* style-ok: over the words of this page only */ translate: -50% -100%; max-width: calc(100% - 16px); box-sizing: border-box; padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-15); border-radius: var(--r-xl); background: var(--cover, var(--raised)); background-color: var(--raised2); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+.voice .rc-pass { position: absolute; z-index: 5; /* style-ok: over the words of this page only */ translate: -50% -100%; max-width: calc(100% - 16px); box-sizing: border-box; padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-15); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--cover, var(--raised)); background-color: var(--raised2); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
 .voice .rc-pass[data-under] { translate: -50% 0; }
 .voice .rc-pass-row { display: flex; align-items: center; gap: var(--sp-05); }
 .voice .rc-bar { flex: none; width: 1px; height: 18px; margin: 0 var(--sp-1); background: var(--hair2); }
