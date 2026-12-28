@@ -407,7 +407,7 @@ In the script (not async; Mini saves it):
 - leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), was from get() before and saved from update(); null: somebody changed it since, so say theirs stays. null or "" clears a field that is not required; a choice keeps its word. Links to a removed record stay: clear or remove those too (no Agent removes one a "link!" points at).
 - add and update throw an Error with a plain sentence when a value does not fit: show err.message beside it. A form of your own saves with leads.update(id, values, opened), opened being the record as the form opened, so nothing changed meanwhile is undone.
 - Work that comes back (a weekly clean, the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date field that moves on, then what the next one starts without. It is a choice of ${REPEAT_OPTIONS.map((o) => `"${o}"`).join(", ")}: a select in the form, its words on the row. When one is finished, by anyone, Mini adds the next with its date and the finished one stays: write no code for it, and show open ones apart. table.next(id) -> the one that followed, or null, to say "Done. Next on 5 Jan".
-- leads.onChange(render): called after every change, also by the Agent or a teammate, so never call render() yourself after one. A form in use survives it. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: draw some 100 rows, then a button for more.
+- leads.onChange(render): called after every change, also by the Agent or a teammate, so never call render() yourself after one. A form in use survives it. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: call all() once a redraw, not once a row.
 - leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own in any table; they have demo: true and are never saved. Give 4 to 8 that differ, linked tables first, with ids to link to; log lines too, never with add().
 ${FILES_BUILD_TEXT}
 - Mini's Records button imports, exports, backs up and fills the app with marked sample records: write none of that.
@@ -725,16 +725,28 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     return out.length > limits.files ? undefined : out;
   };
 
+  const oldNames = new WeakMap<object, Set<string>>();
   /** What stands in a record beside its fields, for Mini alone. */
   const aside = (r: Record<string, unknown>, t?: Pick<TableSpec, "fields">): string[] => {
-    const olds = new Set((t?.fields ?? []).flatMap((f) => (f.moved ?? []).map((o) => o.name)));
-    return Object.keys(r).filter((k) => k.startsWith("~") || olds.has(k));
+    // Asked for every record at each redraw: which names are old ones is worked out once for each table.
+    let olds = t && oldNames.get(t.fields);
+    if (!olds) {
+      olds = new Set((t?.fields ?? []).flatMap((f) => (f.moved ?? []).map((o) => o.name)));
+      if (t) oldNames.set(t.fields, olds);
+    }
+    const old = olds;
+    return Object.keys(r).filter((k) => k.startsWith("~") || old.has(k));
   };
   /** A record of its own for whoever asks: nothing they do to it reaches the one that is kept. With `t`, what works itself out is in it. */
   const copy = (r: AppRecord, t?: TableSpec): AppRecord => {
     const out: Record<string, unknown> = { ...(t ? work(t, r) : r) };
     if (t) for (const k of aside(out, t)) delete out[k];
-    for (const k of Object.keys(out)) if (out[k] && typeof out[k] === "object") out[k] = JSON.parse(JSON.stringify(out[k]));
+    for (const k in out) {
+      const v = out[k];
+      if (v === null || typeof v !== "object") continue;
+      // Most are lists of words. An app asks for every record at each redraw, and going through JSON for them is most of that.
+      out[k] = Array.isArray(v) && v.every((x) => x === null || typeof x !== "object") ? v.slice() : JSON.parse(JSON.stringify(v));
+    }
     // A record of another app put straight into a page's words reads as its name.
     for (const f of t?.fields ?? []) if (f.type === "record" && out[f.name]) Object.defineProperty(out[f.name], "toString", { value: function (this: { name?: unknown }) { return String(this.name ?? ""); } });
     return out as AppRecord;
@@ -1300,7 +1312,20 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       };
       /** Where a record came from is Mini's to know, unless the app has a field of that name. */
       const aside = (t: TableSpec) => !t.fields.some((f) => f.name === cfg.brought);
-      const all = (t: TableSpec) => [...Array.from(live(t.name).values()), ...(real ? Array.from(samples.of(t.name).values()) : [])].sort(tools.order).map((r) => copy(r, t));
+      /** Each table in order, put in order again only after a change (`tell`): an app reads a table many times as it draws once. */
+      const ordered = new Map<string, { of: Map<string, AppRecord>; list: AppRecord[] }>();
+      const inOrder = (name: string) => {
+        const of = live(name);
+        const had = ordered.get(name);
+        if (had && had.of === of) return had.list;
+        const list = Array.from(of.values()).sort(tools.order);
+        ordered.set(name, { of, list });
+        return list;
+      };
+      const all = (t: TableSpec) => {
+        const some = real ? Array.from(samples.of(t.name).values()) : [];
+        return (some.length ? [...Array.from(live(t.name).values()), ...some].sort(tools.order) : inOrder(t.name)).map((r) => copy(r, t));
+      };
       /** What removed records held that the app's own copy, which Undo puts back, does not have: fields taken away, and old names. */
       const away = new Map<string, Record<string, unknown>>();
       /** The records that this page removed, for as long as an Undo can bring them back. */
@@ -1337,6 +1362,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       /** Every app open in the window works on one thread with the one on screen, so an app out of sight must not draw again for each change made elsewhere. */
       const unseen = () => win.document.visibilityState === "hidden" || win.document.documentElement.hasAttribute("data-frame-hidden");
       const tell = (name: string, elsewhere = false) => {
+        ordered.delete(name);
         changed.add(name);
         if (wanted) return;
         const wait = elsewhere && unseen() ? free - Date.now() : 0;
