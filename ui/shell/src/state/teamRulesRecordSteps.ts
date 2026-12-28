@@ -8,7 +8,7 @@ import { fieldNow } from "@mini/types/ruleRenamed";
 import { TITLE_MAX, madeTitle, type Actor, type Back, type RunItem, type StepDone } from "@mini/types/teamRules";
 import type { RecordFields } from "@mini/types/sharedItem";
 import { tableOf, type MadeField } from "@mini/sdk/madeRecords";
-import { type MadeWork, addRecord, dropRecord, recordAt, recordScope, setRecord, sharedTables } from "./madeRecords";
+import { type MadeWork, addRecord, dropRecord, everyoneMaySee, recordAt, recordScope, setRecord, type SharedTable, sharedTables } from "./madeRecords";
 import { dayKey } from "./starterSets";
 
 const NAME_MAX = TITLE_MAX + 40;
@@ -50,6 +50,8 @@ export async function setOn(scope: CollabScope, s: Extract<RecordStep, { do: "se
   if (value === null) return not("there is nothing to put there yet");
   const r = await setRecord(at, s.app.id, key, { [s.field]: value }, undefined, { rule: true });
   if (!r.ok) return not(lower(r.why, t.app));
+  // As in teamRulesAmounts.ts: the whole team reads what a rule did, so there it says no more of a record than everybody may see.
+  if (!(await everyoneMaySee(scope, t as SharedTable))) return { ok: true, words: `Changed its ${s.words}` };
   const was = r.was[s.field] ?? null, yes = typeof value === "boolean";
   if (was === value) return { ok: true, words: yes ? `“${s.words}” was ${value ? "ticked" : "unticked"} already` : `Its ${s.words} was ${said(value, f)} already` };
   return { ok: true, words: yes ? `${value ? "Ticked" : "Unticked"} “${s.words}”` : `Set its ${s.words} to ${said(value, f)}`, back: { kind: "set", app: s.app.id, key, field: s.field, was, to: value } };
