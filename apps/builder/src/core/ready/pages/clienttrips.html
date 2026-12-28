@@ -114,7 +114,7 @@ const isOver = (t) => t.state === "Cancelled" || (!!lastDay(t) && lastDay(t) < t
 const away = (t) => t.state !== "Cancelled" && !!t.start && t.start <= today() && lastDay(t) >= today();
 /** So many days before a day, and never a day that is gone: nobody is late for a trip that was added today. */
 const by = (day, n) => [addDays(day, -n), today()].sort()[1];
-const client = (t) => t.client?.name || "the client";
+const client = (t, none = "the client") => t.client?.name || none;
 const ends = (b) => b.until || b.day;
 const goes = (b) => b.state !== "Cancelled";
 /** "Sat, 2 Jan, 09:10 to 12:30" */
@@ -143,10 +143,10 @@ const openOf = (t) => once(`open ${t.id}`, () => {
     return out;
   }
   if (isOver(t)) return out;
-  for (const c of changesOf(t).filter((x) => !x.done)) put(c.id, c.kind === "Wanted" ? `${client(t)} asks: ${c.what}` : `Tell ${client(t)}: ${c.what}`, (c.on || "").slice(0, 10) || today(), () => [
+  for (const c of changesOf(t).filter((x) => !x.done)) put(c.id, c.kind === "Wanted" ? `${client(t, "The client")} asks: ${c.what}` : `Tell ${client(t)}: ${c.what}`, (c.on || "").slice(0, 10) || today(), () => [
     c.kind === "Moved" && named(button("Copy the message", "", () => copyText("A change to the trip", tellWords(t, [c])), `say ${c.id}`), `Copy the message: ${c.what}`),
     act(c.kind === "Wanted" ? "Done" : "They know", "changes", c, () => changeAll("changes", [[c.id, { done: true }]], `${c.kind === "Wanted" ? "Done" : "They know"}: ${short(c.what)}`, c))]);
-  if (t.state === "Planning" && t.start && daysTo(t.start) <= 14) put("agree", `${client(t)} has not said yes yet`, t.start, () => [act("They said yes", "trips", t, () => changeAll("trips", [[t.id, { state: "Agreed" }]], `Agreed: ${short(t.trip)}`, t))]);
+  if (t.state === "Planning" && t.start && daysTo(t.start) <= 14) put("agree", `${client(t, "The client")} has not said yes yet`, t.start, () => [act("They said yes", "trips", t, () => changeAll("trips", [[t.id, { state: "Agreed" }]], `Agreed: ${short(t.trip)}`, t))]);
   for (const b of bookingsOf(t).filter(goes)) {
     const who = b.who || t.who, change = () => changer("Change", "", "bookings", b.id, () => editBooking(b), `see ${b.id}`);
     if (b.state === "On hold") put(b.id, `Book it or let it go: ${b.what}`, b.expires, () => [booked(b), setTo(b, "Cancelled", "Let it go", "quiet")], { who });
