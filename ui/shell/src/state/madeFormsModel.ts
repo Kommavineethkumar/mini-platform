@@ -14,6 +14,7 @@ import {
 } from "@mini/types/requestForm";
 import { misfit, readSays, startsWith } from "@mini/types/recordSays";
 import { upper, type MadeField, type MadeTable, type MadeType } from "@mini/sdk/madeRecords";
+import { joinedFrom } from "@mini/sdk/joinedRecords";
 import type { SharedTable } from "./madeRecords";
 
 export const formsRoom = (key: string): string => `${key}.forms`;
@@ -249,7 +250,7 @@ export interface Standing { words: string; done: boolean; who?: string; /** What
 export const statusOf = (t: Pick<MadeTable, "fields">): StatusField | null => statusFieldOf(t.fields);
 export function standing(t: SharedTable, value: Record<string, unknown> | null, link: (id: string) => unknown, on: RecordAt): Standing {
   if (!value) return { words: "Removed", done: true, gone: true };
-  const field = statusOf(t), who = whoFieldOf(t.fields, t.title), has = who && oneLine(value[who.name], 80), { task, approval } = linksOf(link, on);
+  const field = statusOf(t), who = whoFieldOf(t.fields, t.title), has = who && oneLine(value[who.name], 80), { task, approval } = linksOf(link, on, joinedFrom(value));
   const said = field?.kind === "choice" && typeof value[field.name] === "string" ? oneLine(value[field.name], 60) : field?.kind === "yesno" ? (value[field.name] === true ? "Done" : "Not done yet") : "";
   const answer = approval && (approval.state === "approved" ? `Approved${approval.by ? ` by ${approval.by}` : ""}` : approval.state === "changes" ? `${approval.by || "Somebody"} asks for changes${approval.note ? `: “${approval.note}”` : ""}` : "Waits for approval");
   const of = said ? { words: said, done: field?.kind === "choice" ? saysDone(said) : value[field?.name ?? ""] === true } : task ? { words: task.column, done: task.done } : approval ? { words: approval.state === "approved" ? "Approved" : approval.state === "changes" ? "Changes asked for" : "Waits for approval", done: approval.state === "approved" } : { words: "Received", done: false };
