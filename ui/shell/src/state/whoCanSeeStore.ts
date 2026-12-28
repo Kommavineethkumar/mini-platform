@@ -29,12 +29,12 @@ export function whyLookHere(scope: CollabScope): string {
 const enc = encodeURIComponent;
 const members = async (scope: CollabScope, path: string) => membersOf(await api.portal<unknown>(scope.account ?? "", "GET", path));
 
-/** Read the lists. A guest of one project may not read its workspace: that list is null then. Any other failure is thrown. */
+/** Read the lists. The members of a workspace that only takes part do not see the project, so that list is not read. A guest of one project may not read its workspace: that list is null then. Any other failure is thrown. */
 export async function readLists(scope: CollabScope): Promise<Lists> {
   const org = `orgs/${enc(bare(scope.orgId ?? ""))}/members`, ws = `workspaces/${enc(bare(scope.workspaceId))}/members`;
   const [owners, admins, guests, leaving, workspace, project] = await Promise.all([
     members(scope, `${org}?role=owner`), members(scope, `${org}?role=admin`), members(scope, `${org}?role=guest`), members(scope, `${org}?status=offboarding`),
-    members(scope, ws).catch((e: unknown) => { if (scope.kind === "project" && e instanceof HostError && (e.status === 403 || e.status === 404)) return null; throw e; }),
+    scope.sharedFrom ? null : members(scope, ws).catch((e: unknown) => { if (scope.kind === "project" && e instanceof HostError && (e.status === 403 || e.status === 404)) return null; throw e; }),
     scope.kind === "project" ? members(scope, `${placePath(scope)}/members`) : null,
   ]);
   const ids = (list: { userId: string }[]) => new Set(list.map((m) => m.userId));
