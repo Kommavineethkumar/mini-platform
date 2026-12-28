@@ -92,11 +92,11 @@ export function linksOf(get: (id: string) => unknown, on: RecordAt): RecordLinks
  * `label`: what the person called it, where that is not its name.
  */
 export interface StatusFieldFrom { name: string; type: string; options?: readonly string[]; was?: Readonly<Record<string, string>>; label?: string }
-export type StatusField = { name: string; kind: "choice"; options: readonly string[] } | { name: string; kind: "yesno" };
+export type StatusField = { name: string; kind: "choice"; options: readonly string[]; was?: Readonly<Record<string, string>> } | { name: string; kind: "yesno" };
 /** What a status field can hold. */
 export type StatusValue = string | boolean;
 
-const plain = (s: string): string => s.normalize("NFC").replace(/[\s_-]+/g, " ").trim().toLowerCase();
+const plain = (s: string): string => s.normalize("NFC").replace(/[\s_-]+/g, " ").trim().toLowerCase().replace(/i\u0307/g, "i");
 const DONE = /^(?:all )?(?:done|complete|completed|finished|closed|resolved|solved|fixed|shipped|delivered|released|published|paid|returned|received|sorted|won|hired|taught|over)$/;
 /** The same in the languages that Mini's own words in a made app come in (apps/builder/src/core/app/words.ts), with their endings. */
 const DONE_ELSEWHERE = new RegExp(
@@ -131,9 +131,38 @@ export const saysDone = (option: string): boolean => {
   const said = plain(option);
   return DONE.test(said) || DONE_ELSEWHERE.test(said);
 };
-/** The options of a choice that say so. One that was called "Done" still does under the word a person gave it. */
-export const doneOptions = (f: StatusFieldFrom | undefined): string[] =>
-  (f?.options ?? []).filter((o) => saysDone(o) || Object.entries(f?.was ?? {}).some(([old, now]) => now === o && saysDone(old)));
+/** Whether a choice says so with this word. One that was called "Done" still does under the word a person gave it. */
+export const doneIn = (f: Pick<StatusFieldFrom, "was"> | null | undefined, v: unknown): boolean =>
+  typeof v === "string" && (saysDone(v) || Object.entries(f?.was ?? {}).some(([old, now]) => now === v && saysDone(old)));
+/** The options of a choice that say so. */
+export const doneOptions = (f: Pick<StatusFieldFrom, "options" | "was"> | undefined): string[] => (f?.options ?? []).filter((o) => doneIn(f, o));
+
+/** A word that says nothing is left to do though nobody finished it, in the same languages. */
+const DROPPED = new RegExp(
+  `^(?:${[
+    "cancell?ed|called off|archived|lost|rejected|declined|skipped|dropped|not needed|no longer needed",
+    "storniert|abgesagt|abgebrochen|archiviert|verloren|abgelehnt|übersprungen|entfällt|entfallen",
+    "(?:annulé|archivé|perdu|refusé|rejeté|abandonné)e?s?",
+    "(?:cancelad|anulad|archivad|arquivad|perdid|rechazad|rejeitad|recusad|descartad)[oa]s?",
+    "(?:annullat|archiviat|rifiutat|respint|scartat)[oaie]|pers[oaie]",
+    "geannuleerd|gearchiveerd|afgewezen|vervallen|overgeslagen",
+    "avbru[tl]en|avbokad|inställd|arkivera[dt]|förlorad|avvisad|annulleret|aflyst|afvist|avlyst|avvist|arkivert|tapt|tabt",
+    "(?:anulowan|zarchiwizowan|odrzucon|stracon|pominięt)[eya]",
+    "iptal|iptal edildi|arşivlendi|reddedildi|kaybedildi",
+    "(?:отменен|отменён|отклонен|отклонён|потерян|пропущен)[оаы]?|в архиве",
+    "dibatalkan|batal|diarsipkan|ditolak|dilewati",
+    "(?:đã )?(?:hủy|huỷ|lưu trữ|từ chối|bỏ qua)",
+    "रद्द|रद्द किया गया|अस्वीकृत",
+    "ரத்து|ரத்து செய்யப்பட்டது|நிராகரிக்கப்பட்டது",
+    "రద్దు|రద్దు చేయబడింది|తిరస్కరించబడింది",
+    "ملغى|ملغي|ملغاة|تم الإلغاء|مؤرشفة?|مرفوضة?",
+    "キャンセル|キャンセル済み|中止|却下|見送り",
+    "취소|취소됨|거절|거절됨|보관됨",
+    "已?(?:取消|拒绝|拒絕|归档|歸檔|作废|作廢)",
+  ].join("|")})$`,
+  "u",
+);
+export const saysDropped = (option: string): boolean => DROPPED.test(plain(option));
 
 /**
  * The field of a table that says how far its work is, as a Board's columns do: a choice called status or stage with an option that
@@ -142,12 +171,14 @@ export const doneOptions = (f: StatusFieldFrom | undefined): string[] =>
 export function statusFieldOf(fields: readonly StatusFieldFrom[]): StatusField | null {
   const choices = fields.filter((f) => f.type === "choice" && (f.options?.length ?? 0) >= 2 && doneOptions(f).length > 0);
   const choice = choices.find((f) => STATUS.test(plain(f.name))) ?? choices[0];
-  if (choice?.options) return { name: choice.name, kind: "choice", options: choice.options };
+  if (choice?.options) return { name: choice.name, kind: "choice", options: choice.options, ...(choice.was && Object.keys(choice.was).length ? { was: choice.was } : {}) };
   const yes = fields.find((f) => f.type === "yesno" && (saysDone(f.name) || saysDone(f.label ?? "")));
   return yes ? { name: yes.name, kind: "yesno" } : null;
 }
 
 const WHO = /^(?:owner|assignee|assigned|assigned to|who|person|responsible|in charge|taken by|handled by|lead|done by|with|verantwortlich|zuständig|bearbeiter(?:in)?|wer|responsable|qui|attribué à|assigné à|asignado a|encargad[oa]|quién|responsável|atribuído a|quem|responsabile|assegnato a|chi|verantwoordelijke?|toegewezen aan|wie|ansvarig|vem|odpowiedzialn[ya]|kto|sorumlu|ответственный|исполнитель|penanggung jawab|người phụ trách|担当者?|담당자?|负责人|負責人|المسؤول|जिम्मेदार|பொறுப்பாளர்|బాధ్యులు)$/;
+/** A field of this name says whose work something is. */
+export const saysWhose = (words: string): boolean => WHO.test(plain(words));
 /** The field that says whose a record is: a text called "Owner", "Taken by" or the like, other than the one that names the record. */
 export function whoFieldOf<F extends { name: string; type: string; words: string }>(fields: readonly F[], title: string): F | null {
   return fields.find((f) => f.type === "text" && f.name !== title && WHO.test(f.words.trim().toLowerCase())) ?? null;
@@ -162,10 +193,10 @@ export function statusFor(field: StatusField, board: BoardColumns, column: strin
   if (!here) return null;
   const same = field.options.find((o) => plain(o) === plain(here.name));
   if (same !== undefined) return same;
-  if (column === board.done) return field.options.find(saysDone) ?? null;
-  if (at === 0) return field.options.find((o) => !saysDone(o)) ?? null;
+  if (column === board.done) return doneOptions(field)[0] ?? null;
+  if (at === 0) return field.options.find((o) => !doneIn(field, o)) ?? null;
   // An answer is somebody's to give: a task that is begun does not approve what it is about.
-  const open = field.options.filter((o) => !saysDone(o) && !ANSWER.test(plain(o)));
+  const open = field.options.filter((o) => !doneIn(field, o) && !ANSWER.test(plain(o)));
   return open[1] ?? open[0] ?? null;
 }
 /** Which column a task is in for a record that says this. Null when the Board has none for it. */
@@ -175,8 +206,8 @@ export function columnFor(field: StatusField, board: BoardColumns, value: unknow
   if (typeof value !== "string" || !field.options.includes(value)) return null;
   const same = board.columns.find((c) => plain(c.name) === plain(value));
   if (same) return same.id;
-  if (saysDone(value)) return done;
-  return (value === field.options.find((o) => !saysDone(o)) ? open[0] : (open[1] ?? open[0]))?.id ?? null;
+  if (doneIn(field, value)) return done;
+  return (value === field.options.find((o) => !doneIn(field, o)) ? open[0] : (open[1] ?? open[0]))?.id ?? null;
 }
 /**
  * The record and the task already say the same, by either's own words. A team with three open options and two open columns would

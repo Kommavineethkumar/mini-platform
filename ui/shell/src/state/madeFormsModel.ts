@@ -7,7 +7,7 @@
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { LINK_APP_ID } from "@mini/types/itemLink";
 import { oneLine } from "@mini/types/oneLine";
-import { isRecordsKey, linksOf, recordKeyOf, recordOfKey, saysDone, statusFieldOf, whoFieldOf, type RecordAt, type StatusField } from "@mini/types/recordLinks";
+import { isRecordsKey, linksOf, recordKeyOf, recordOfKey, doneIn, statusFieldOf, whoFieldOf, type RecordAt, type StatusField } from "@mini/types/recordLinks";
 import {
   ABOUT_MAX, LABEL_MAX, LONG_MAX, MAX_ASKS, YES, answerProblems, answerTo, cleanName, formLine, formOfKey, formOrder, formText, headProblem, isFormTime, isNamed, nameTaken,
   type Answers, type AskOf, type Named,
@@ -252,7 +252,7 @@ export function standing(t: SharedTable, value: Record<string, unknown> | null, 
   const field = statusOf(t), who = whoFieldOf(t.fields, t.title), has = who && oneLine(value[who.name], 80), { task, approval } = linksOf(link, on);
   const said = field?.kind === "choice" && typeof value[field.name] === "string" ? oneLine(value[field.name], 60) : field?.kind === "yesno" ? (value[field.name] === true ? "Done" : "Not done yet") : "";
   const answer = approval && (approval.state === "approved" ? `Approved${approval.by ? ` by ${approval.by}` : ""}` : approval.state === "changes" ? `${approval.by || "Somebody"} asks for changes${approval.note ? `: “${approval.note}”` : ""}` : "Waits for approval");
-  const of = said ? { words: said, done: field?.kind === "choice" ? saysDone(said) : value[field?.name ?? ""] === true } : task ? { words: task.column, done: task.done } : approval ? { words: approval.state === "approved" ? "Approved" : approval.state === "changes" ? "Changes asked for" : "Waits for approval", done: approval.state === "approved" } : { words: "Received", done: false };
+  const of = said ? { words: said, done: field?.kind === "choice" ? doneIn(field, value[field.name]) : value[field?.name ?? ""] === true } : task ? { words: task.column, done: task.done } : approval ? { words: approval.state === "approved" ? "Approved" : approval.state === "changes" ? "Changes asked for" : "Waits for approval", done: approval.state === "approved" } : { words: "Received", done: false };
   const person = has || task?.who;
   return { ...of, ...(person ? { who: person } : {}), ...(answer ? { approval: answer } : {}) };
 }

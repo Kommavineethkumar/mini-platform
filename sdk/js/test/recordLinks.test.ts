@@ -1,6 +1,6 @@
 // Which column of the Board and which status of a made app's record say the same, and what is read out of the room of links.
 import { describe, expect, it } from "vitest";
-import { agree, approvalValue, columnFor, keptLink, linkEntryOf, linksOf, readRecordApproval, readRecordTask, recordKeyOf, recordOfKey, saysDone, statusFieldOf, statusFor, taskEntry, type BoardColumns } from "@mini/types/recordLinks";
+import { agree, approvalValue, columnFor, keptLink, linkEntryOf, linksOf, readRecordApproval, readRecordTask, recordKeyOf, recordOfKey, saysDone, saysDropped, statusFieldOf, statusFor, taskEntry, type BoardColumns } from "@mini/types/recordLinks";
 
 const board: BoardColumns = { columns: [{ id: "a", name: "To do" }, { id: "b", name: "In progress" }, { id: "c", name: "In review" }, { id: "d", name: "Done" }], done: "d" };
 const status = { name: "status", type: "choice", options: ["New", "Doing", "Waiting", "Fixed"] };
@@ -86,4 +86,18 @@ it("an approval goes to a choice that has the words for it", () => {
   expect(approvalValue(f, "changes")).toEqual({ field: "decision", value: "Needs changes" });
   expect(approvalValue([{ name: "decision", type: "choice", options: ["Waiting", "Approved"] }], "changes")).toBeNull();
   expect(approvalValue([status], "approved")).toBeNull();
+});
+
+describe("a status whose finished option has a person's own word", () => {
+  const f = statusFieldOf([{ name: "status", type: "choice", options: ["New", "Doing", "Wrapped up"], was: { Done: "Wrapped up" } }]);
+  it("still ends with it, and the Board's Done column and it stay one", () => {
+    if (!f) throw new Error("no field");
+    expect(["a", "b", "d"].map((c) => statusFor(f, board, c))).toEqual(["New", "Doing", "Wrapped up"]);
+    expect(columnFor(f, board, "Wrapped up")).toBe("d");
+    expect(agree(f, board, "Wrapped up", "b")).toBe(false);
+  });
+  it("knows what was called off in other languages, and never takes it for open or for something it is not", () => {
+    for (const w of ["Cancelled", "Storniert", "Annulée", "Cancelada", "Geannuleerd", "İptal", "Отменено", "रद्द", "キャンセル", "已取消", "Not needed"]) expect([w, saysDropped(w)]).toEqual([w, true]);
+    for (const w of ["Open", "Offen", "En cours", "Lost property", "Pendiente", "进行中"]) expect([w, saysDropped(w)]).toEqual([w, false]);
+  });
 });

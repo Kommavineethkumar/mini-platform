@@ -205,3 +205,27 @@ describe("shared records, by how far this person goes with them", () => {
     expect(await m.run("deals.list")).toMatchObject({ total: 0, items: [], note: expect.stringContaining("not shared with this person any more") });
   });
 });
+
+describe("amounts in several currencies", () => {
+  const COSTS = { costs: { one: "cost", title: "name", fields: { name: "text!", amount: "number", currency: "choice: EUR | INR", trip: "choice: Goa | Oslo", km: "number" } } };
+  it("are never one sum: each currency has its own, in a group too, and what is no money still adds up", async () => {
+    const m = mini(COSTS);
+    await m.run("costs.import", { records: [
+      { name: "Hotel", amount: 100, currency: "EUR", trip: "Oslo", km: 5 }, { name: "Taxi", amount: 900, currency: "INR", trip: "Goa", km: 7 }, { name: "Lunch", amount: 20.5, currency: "EUR", trip: "Goa" },
+    ] });
+    const all = await m.run("costs.list", { groupBy: "trip", totalOf: "amount" });
+    const eur = { currency: "EUR", count: 2, sum: 120.5, average: 60.25, smallest: 20.5, largest: 100 }, inr = { currency: "INR", count: 1, sum: 900, average: 900, smallest: 900, largest: 900 };
+    expect(all.numbers).toEqual({ count: 3, currencies: [eur, inr] });
+    expect(all.groups).toEqual([
+      { value: "Goa", records: 2, count: 2, currencies: [{ ...eur, count: 1, sum: 20.5, average: 20.5, largest: 20.5 }, inr] },
+      { value: "Oslo", records: 1, count: 1, sum: 100, average: 100, smallest: 100, largest: 100, currency: "EUR" },
+    ]);
+    expect((await m.run("costs.list", { totalOf: "km" })).numbers).toMatchObject({ sum: 12 });
+    expect((await m.run("costs.list", { totalOf: "amount", currency: "INR" })).numbers).toMatchObject({ sum: 900, currency: "INR" });
+  });
+  it("are told of in the app's description only where there are any", () => {
+    const said = (t: unknown) => JSON.stringify(recordManifestActions("local.x", "X", tablesOf(html(t))));
+    expect(said(COSTS)).toContain("currencies");
+    expect(said(DECLARED)).not.toContain("currencies");
+  });
+});

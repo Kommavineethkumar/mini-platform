@@ -3,7 +3,7 @@
 // `x-record` beside its list (apps/builder/src/core/app/records.ts `recordWords`). An app's words are text to show, nothing more:
 // they are cut to one short line, and a table that does not say itself in the expected shape is not offered. Pure.
 import { type RepeatPlan, readRepeatPlan } from "@mini/types/recordRepeat";
-import { readSays, type Says } from "@mini/types/recordSays";
+import { readSays, type Says, withWas } from "@mini/types/recordSays";
 
 /** `tabId`, `created_at`, `HTMLText` → its words, lower case. */
 export function keyWords(key: string): string[] {
@@ -22,7 +22,7 @@ export { saysWho } from "./whoWords";
 /** An action as the host lists it. */
 export interface MadeAction { id: string; appId?: unknown; appName?: unknown; sideEffect?: unknown; input?: unknown; output?: unknown }
 export type MadeType = "text" | "long" | "number" | "date" | "datetime" | "yesno" | "choice" | "link" | "email" | "url" | "list";
-export interface MadeField { name: string; /** "next contact" */ words: string; type: MadeType; options?: string[]; /** What a link leads to, as its table calls one: "customer". */ to?: string; /** It holds a record of another app, and reads as its name: only the app itself can choose another. */ fixed?: true }
+export interface MadeField { name: string; /** "next contact" */ words: string; type: MadeType; options?: string[]; /** What its options were called before. */ was?: Record<string, string>; /** What a link leads to, as its table calls one: "customer". */ to?: string; /** It holds a record of another app, and reads as its name: only the app itself can choose another. */ fixed?: true }
 export interface MadeTable {
   appId: string; app: string; table: string;
   /** "customer", "customers". */
@@ -85,7 +85,7 @@ export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
     const earlier = Object.entries(isRecord(said.moved) ? said.moved : {}).flatMap(([f, olds]) => (fields.some((x) => x.name === f) && Array.isArray(olds) ? [[f, olds.filter((o): o is string => typeof o === "string" && NAME.test(o)).slice(0, 8)] as const] : []));
     const repeats = readRepeatPlan(said.repeats, (n) => fields.some((f) => f.name === n));
     const says = readSays(said.says, fields);
-    out.push({ appId: a.appId, app: appLine(a.appName) || upper(a.appId.split(".").pop() ?? a.appId), table: m[1].split(".").pop() ?? "", one, many, title, list: a.id, fields, ...(typeof said.team === "string" && TEAM.test(said.team) ? { team: said.team } : {}), ...(needs.length ? { required: needs } : {}), ...(earlier.length ? { moved: Object.fromEntries(earlier) } : {}), ...(repeats ? { repeats } : {}), ...(says ? { says } : {}) });
+    out.push({ appId: a.appId, app: appLine(a.appName) || upper(a.appId.split(".").pop() ?? a.appId), table: m[1].split(".").pop() ?? "", one, many, title, list: a.id, fields: withWas(fields, says), ...(typeof said.team === "string" && TEAM.test(said.team) ? { team: said.team } : {}), ...(needs.length ? { required: needs } : {}), ...(earlier.length ? { moved: Object.fromEntries(earlier) } : {}), ...(repeats ? { repeats } : {}), ...(says ? { says } : {}) });
   }
   return out.sort((a, b) => a.app.localeCompare(b.app));
 }

@@ -2264,7 +2264,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       store = own;
       // Without a way to share, or when it fails, the app keeps its records here as it always did.
       // A shared record is stored without its id, which stands beside it: `read` takes none without one.
-      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type, ...(f.table ? { table: f.table } : {}), also: tools.beside(f), ...(f.moved?.length ? { was: f.moved.map((x) => x.name) } : {}) })), read: (saved: unknown) => tools.read(t, saved && typeof saved === "object" ? { id: "-", ...saved } : saved) }]))).catch(() => own);
+      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type, ...(f.table ? { table: f.table } : {}), also: tools.beside(f), ...(f.moved?.length ? { was: f.moved.map((x) => x.name) } : {}), ...(f.was ? { renamed: f.was } : {}) })), read: (saved: unknown) => tools.read(t, saved && typeof saved === "object" ? { id: "-", ...saved } : saved) }]))).catch(() => own);
       store.handed?.((table, id, to) => { for (const fn of hands) fn(table, id, to); });
       // Not waited for: the app starts without it.
       if (await read(load)) {
@@ -2479,6 +2479,10 @@ const UNDOABLE = { card: { undo: { state: "undoable", note: "For a day", windowM
 /** For shared ones the answer has the old values, so that they can be set again. It costs nothing, which Mini can't see by itself. */
 const SETS_BACK = { card: { undo: { state: "partly", note: "The old values can be set again" }, cost: { free: true } } };
 
+const asTold = recordTools(RECORD_LIMITS);
+/** Whether its amounts can be in several currencies, each record saying which. */
+const manyMoneys = (t: TableSpec): boolean => !!asTold.moneyIn(t) && t.fields.some((f) => f.type === "number" && asTold.isMoney(t, f));
+
 /** The actions the tables of an app add to its manifest: `ActionDef` in crates/mini-contract/src/lib.rs. */
 export function recordManifestActions(ns: string, app: string, tables: readonly TableSpec[], team?: string): Record<string, unknown>[] {
   return [...tables.flatMap((t) => {
@@ -2495,7 +2499,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         title: `List ${t.many} in ${app}`,
         description: `The ${t.many} kept in ${app}, with ${t.fields.map(named).join(", ")}. Narrow them with the filters; "total" says how many match. For how many, how much or which most, ask with groupBy${sumFields(t).length ? " or totalOf" : ""}: it adds up all of them.${team ? ` When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.` : ""}`,
         input: listInput(tables, t, !!team),
-        output: { type: "object", "x-record": recordWords(t, team), properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace: whether they may be older ones, and what this person may not change" }, ...askedOutput(t) } },
+        output: { type: "object", "x-record": recordWords(t, team), properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace: whether they may be older ones, and what this person may not change" }, ...askedOutput(t, manyMoneys(t)) } },
         sideEffect: "none",
         handler: "worker",
       },
@@ -2847,7 +2851,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const group = ask("groupBy");
       if (total || group !== undefined) {
         const says = {
-          ...(total ? { numbers: asked.sums.numbersOf(out, total) } : {}),
+          ...(total ? { numbers: asked.sums.amounts(t, out, total) } : {}),
           ...(group === undefined ? {} : asked.sums.groupsOf(t, out, String(group), ask("per"), total, (f, id) => { const to = cfg.tables.find((o) => o.name === f.table), r = linked.get(String(f.table))?.get(id); return to && r ? tools.title(to, r) : ""; })),
         };
         // The sums are the answer: the records themselves only when they are asked for too.
