@@ -453,8 +453,8 @@ describe("comments on a record", () => {
 
   it("tells Mini which record's comments are open, and hands it to a teammate where that is possible", async () => {
     const { team } = talkTeam({ here: ["Lee"] }, [ben("Who calls them?")]), hand = vi.fn(), shows: unknown[] = [];
-    let may = false;
-    off = mountTeamBar(team, document, undefined, { words, onShow: (on) => { if (JSON.stringify(shows.at(-1)) !== JSON.stringify(on)) shows.push(on); }, can: () => may, hand }); await tick();
+    let may = false, handed: ((on: { table: string; id: string }) => void) | undefined;
+    off = mountTeamBar(team, document, undefined, { words, onShow: (on) => { if (JSON.stringify(shows.at(-1)) !== JSON.stringify(on)) shows.push(on); }, can: () => may, hand, onHand: (cb) => { handed = cb; } }); await tick();
     await press("1 comment");
     expect(shows).toEqual([null]);
     await press("Acme");
@@ -466,6 +466,11 @@ describe("comments on a record", () => {
     expect(bar()?.textContent).toContain("Ben will see this in the app. Hand it to them, and it is in their inbox too.");
     await press("Hand to a teammate…");
     expect(hand).toHaveBeenCalledWith({ table: "deals", id: "a" }, { id: "b", name: "Ben Ode" });
+    // Handed over: it is not suggested again. Naming them in another comment does.
+    handed?.({ table: "deals", id: "b" }); expect(bar()?.textContent).toContain("in their inbox too");
+    handed?.({ table: "deals", id: "a" }); expect(bar()?.textContent).not.toContain("in their inbox too");
+    await type("@Ben Ode and this?"); await press("Comment");
+    expect(bar()?.textContent).toContain("in their inbox too");
     // Named in an earlier one, or here now: the usual words.
     await type("Thanks"); await press("Comment");
     expect(bar()?.textContent).not.toContain("in their inbox too");

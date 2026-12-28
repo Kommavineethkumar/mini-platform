@@ -9,7 +9,7 @@ import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type Te
 
 type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk";
 /** Where the line is: the record whose comments are open and the list they were opened from, and what stands in the box now. */
-export interface BarAt { on?: { table: string; id: string }; from?: Panel; text?: () => string; /** Somebody sent this person a shared record while they use their own: puts that away. */ later?: () => void;
+export interface BarAt { on?: { table: string; id: string }; from?: Panel; text?: () => string; /** Somebody sent this person a shared record while they use their own: puts that away. */ later?: () => void; /** The person's own comment after which they handed the record over. */ handed?: string;
   /** This person just put somebody's name on a shared record: which one, and what puts the offer to hand it over away. */ given?: { on: { table: string; id: string }; to: readonly Named[]; done(): void } }
 /** Somebody of the team by name. No id: two of them have that name, so Mini lets the person choose. */
 type Named = { name: string; id?: string };
@@ -235,7 +235,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
       const other = team.people().find((p) => p.id !== team.me().id && firstName(p.name)), { hand } = app, can = !!hand && !!app.can?.(on);
       // Naming somebody tells them here. Whoever is not in the app now hears of it sooner when the record is handed to them.
       const last = said.at(-1), names = othersOf(team);
-      const away = can && last?.mine && !last.waiting ? team.people().filter((p) => p.id !== team.me().id && !s.here.includes(p.name) && saysMe(last.text, p.name, names.filter((x) => x !== p.name))) : [];
+      const away = can && last?.mine && !last.waiting && at.handed !== last.key ? team.people().filter((p) => p.id !== team.me().id && !s.here.includes(p.name) && saysMe(last.text, p.name, names.filter((x) => x !== p.name))) : [];
       return {
         icon: "team", text: `Comments on ${title}`, more: s.notice ? s.notice : s.offline ? "You are offline. You can comment when you are back." : away.length ? `${namesOf(away.map((p) => firstName(p.name)))} will see this in the app. Hand it to ${away.length === 1 ? "them" : "one of them"}, and it is in their inbox too.` : `${everyone}${other && !s.readOnly ? ` Type @ to name someone, and it stands first for them.` : ""}`,
         rows: said.slice(-most).map((c) => ({
@@ -597,7 +597,12 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     draw();
   });
   app.onMine?.(() => { if (!gone && panel === "share" && !busy) void count().then(draw); });
-  app.onHand?.((on) => { if (gone || given?.on.table !== on.table || given.on.id !== on.id) return; give(null); draw(); });
+  app.onHand?.((on) => {
+    // Handed over since they wrote it: the comments do not suggest it again until they write another.
+    if (!gone && at.on?.table === on.table && at.on.id === on.id) { const last = team.comments(on.table, on.id).at(-1); at = { ...at, ...(last ? { handed: last.key } : {}) }; draw(); }
+    if (gone || given?.on.table !== on.table || given.on.id !== on.id) return;
+    give(null); draw();
+  });
   app.onSent?.((to) => {
     toOpen = to;
     if (team.state().using === "team") bring();
