@@ -234,6 +234,8 @@ the last move-in), for whoever looks after rented homes. "Site visits" (`upkeep.
 The nineteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
 product team. Bugs and feedback stays the place for what is broken and who mends it, and Launch check for whether everything is ready on the day.
 User research stays the place for conversations, findings and votes.
+For a small construction firm there is **Site diary** (which crews were on each building site, what they did with photos, what held them up, and
+the materials a site still needs). Faults to put right stay in Site visits, and crews are planned in Branch shifts.
 
 For people who plan trips for others there is **Client trips** (each trip with its bookings, which one is on hold until when, the papers of the
 travellers, and the changes the client must hear of). Mini's own Trips app is for people who go together; here the client and the travellers are
@@ -338,6 +340,8 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   so, and go when the records do. Whoever changes a day or a time that was booked writes the change down by saving it. Times are those of the
   place, as on a ticket, so they are text and the same for everybody, and a flight may land before it left. Whoever has the form for a booking
   open while somebody else books it reads that there before saving.
+- **A crew has one entry a day on a site.** In Site diary the form says who already wrote it. When two people wrote it at once, or offline, both
+  stay to read, the hours of the first count, and it says so. A working day without an entry shows as a gap once the diary has begun.
 - **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
