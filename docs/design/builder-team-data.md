@@ -40,7 +40,7 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - **With no connection** the app stays as it is and everything can be changed. The line counts what waits: "You are offline. 3 changes wait and
   are sent when you are back." **3 waiting** lists them ("You changed Acme", "Stage: Won") with **Take back** beside each. Back online it says
   how it went, for 20 seconds: "You are back. 3 changes were sent, and 2 from others came in."
-- **When a teammate changed the same record meanwhile**, what only one of them touched is joined by itself, and so are the photos both put in one field of it. Only what both of them changed is asked about,
+- **When a teammate changed the same record meanwhile**, what only one of them touched is joined by itself, and so are the photos both put in one field of it, and the entries both put in one list (two labels, two terms somebody paid). Only what both of them changed is asked about,
   and what the teammate did stays until then: "You and Asha both changed Acme." **Choose** shows both beside each other. The fields of one record are
   one question, so "Approved" never ends up under the name of the one who sent it back; a long text is asked about by itself. For a field that is
   **Use mine** or **Keep Asha's**, and for a long text also **Keep both**, one under the other. For a record that one of them removed and the other changed it is
@@ -146,6 +146,11 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   leaves `opened` out can still put an older value back; the model is told to give it.
 - Undo of a change is `restore(was, saved)`: it puts the record back only while the fields that were changed still read as saved, and is null
   when a teammate changed one of them since or removed the record. The ready-made apps then say "What somebody changed since stays".
+- An act on many records (an import, a change of the ticked ones, taking one back, an Undo) names for each record what it was when the act was
+  worked out, and the Portal refuses only the ones a teammate changed since. Those stay as the teammate has them, the rest is done, the
+  page says how many stayed, and Undo leaves them alone. An act that only makes sense whole (joining two records, deleting one and emptying
+  the links to it) is taken back instead, with "Nothing was changed". `store.many()` answers with the places that were refused.
+  No removal goes out without the revision the person last saw. `apps/builder/test/app-at-once.test.ts` plays two people in any order.
 - Offline, the shared records are still there, and changes go out when the Portal is back. Sharing, and stopping, need the Portal.
   The Portal takes a change whole or not at all. So one it refuses because a teammate changed the same field is taken apart on this device
   (`sdk/js/src/teamJoin.ts`): the fields nobody else touched are sent again from what is there now, and the rest is kept as a question,

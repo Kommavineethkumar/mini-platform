@@ -1,0 +1,1 @@
+patch: In a made app, what two people put in one list of a record with no connection, as two terms somebody paid or two labels, is both kept without a question; in the ready-made Campaigns a yes is asked for again when another file with the same name takes the place of the one that was seen

@@ -19,7 +19,7 @@ export { fieldName, fieldValue, short };
 
 type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk" | "files" | "waiting" | "clash" | "asks" | "devices" | "devicesClash";
 /** Where the line is: the record whose comments are open and the list they were opened from, and what stands in the box now. */
-export interface BarAt { on?: { table: string; id: string }; from?: Panel; text?: () => string; /** This person opened a shared record while they use their own: puts that away. `unsure`: it was not among their own, so it may be a shared one. */ later?: () => void; unsure?: boolean; /** The person's own comment after which they handed the record over. */ handed?: string;
+export interface BarAt { on?: { table: string; id: string }; from?: Panel; text?: () => string; /** This person opened a shared record while they use their own: puts that away. `unsure`: it was not among their own, so it may be a shared one. */ later?: () => void; unsure?: boolean; /** The app shows this record on a page of its own now: no button to open it. */ shown?: { table: string; id: string } | null; /** The person's own comment after which they handed the record over. */ handed?: string;
   /** What is being written: an answer in a talk (`key` is its first comment), or other words for one's own comment. None: a comment that begins a talk. */ mode?: Mode; /** The settled talks are shown too. */ settled?: boolean;
   /** This person just put teammates' names on shared records: which ones, and what puts the offer to hand these over away. */ given?: { rows: readonly Given[]; done(rows: readonly Given[]): void } }
 /** A record, and the teammates whose names were just put on it. */
@@ -361,6 +361,7 @@ function talksShown(talks: readonly TeamComment[][], team: Pick<TeamRecords, "pe
     });
   });
 }
+const same = (a: Given["on"], b: Given["on"]): boolean => a.table === b.table && a.id === b.id;
 /** What the line says and offers, as plain data. */
 export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack" | "putAllBack" | "comments" | "comment" | "recomment" | "uncomment" | "settle" | "records" | "people" | "files" | "roles" | "may" | "waiting" | "takeBack" | "clashes" | "settleClash" | "links" | "approvals">, app: BarApp = {}, now = Date.now(), most = ROWS, at: BarAt = {}): BarView | null {
   const cancel: Choice = { label: "Cancel", go: "none" };
@@ -489,7 +490,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
           ...(ask && !s.offline && dueOf(on.table, record.value, app.words).length ? [{ label: "Reminders…", leaves: true as const, run: async () => ask(on, "remind") }] : []),
           ...(ask && !s.offline ? [{ label: "Tell me what is new", leaves: true as const, run: async () => ask(on, "follow") }] : []),
           ...past(on),
-          ...(open && at.from !== "none" ? [{ label: `Open ${title}`, leaves: true as const, run: async () => open(on.table, on.id) }] : []),
+          ...(open && at.from !== "none" && !(at.shown && same(at.shown, on)) ? [{ label: `Open ${title}`, leaves: true as const, run: async () => open(on.table, on.id) }] : []),
           back,
         ],
       };
@@ -668,7 +669,6 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   let toOpen: { table: string; record: string; unsure?: boolean } | null = null;
   /** Whom this person just put on which records, for a while: the offer to hand them over. */
   let given: Given[] = [], fades: ReturnType<typeof setTimeout> | undefined;
-  const same = (a: Given["on"], b: Given["on"]) => a.table === b.table && a.id === b.id;
   const give = (next: Given[]) => { given = next; clearTimeout(fades); if (next.length) fades = setTimeout(() => { given = []; draw(); }, GIVEN_MS); };
   /** These are handed over or let go, and what was written down about them with them. */
   const settled = (all: readonly Given["on"][]) => give(given.filter((g) => !all.some((on) => same(g.on, on) || isAbout(team.records(), app.words, g.on, on))));
@@ -701,7 +701,9 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     if (gone || busy || (next.on && was.on ? same(next.on, was.on) : next.on === was.on)) return;
     if (panel === "talk" && box && doc.activeElement === box && box.value.trim()) return;
     along = next;
-    if (panel !== "talk" || !at.on || (next.on && same(next.on, at.on))) return;
+    if (panel !== "talk" || !at.on) return;
+    // Only its button to open that record goes, or comes back.
+    if (next.on && same(next.on, at.on)) { draw(); return; }
     const here = (on: NonNullable<BarAt["on"]>) => team.records().some((r) => r.table === on.table && r.id === on.id);
     if (next.on && here(next.on)) about(next.on, at.from);
     // Mini's window makes way for the comments, so its end says nothing. Leaving a record's page does.
@@ -880,7 +882,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     if (panel !== "none" || Date.now() > newsBy) newsBy = 0;
     if (newsBy && s.using === "team" && s.news) { panel = "news"; most = ROWS; newsBy = 0; focusNext = true; }
     const writing = panel === "talk" ? sayKey(at) : "find";
-    const v = barView(s, panel, mine, team, app, Date.now(), most, { ...at, text: () => drafts.get(writing) ?? "", ...(toOpen ? { later: () => { toOpen = null; }, unsure: !!toOpen.unsure } : {}), ...(given.length ? { given: { rows: given, done: (rows) => settled(rows.map((r) => r.on)) } } : {}) });
+    const v = barView(s, panel, mine, team, app, Date.now(), most, { ...at, shown: opened.page, text: () => drafts.get(writing) ?? "", ...(toOpen ? { later: () => { toOpen = null; }, unsure: !!toOpen.unsure } : {}), ...(given.length ? { given: { rows: given, done: (rows) => settled(rows.map((r) => r.on)) } } : {}) });
     app.onShow?.(panel === "talk" && s.using === "team" && at.on ? at.on : null);
     const on = doc.activeElement, hadFocus = !!on && bar.contains(on), held = hadFocus ? on.getAttribute("data-key") : null;
     // The box stays where it is while everything around it is drawn again: what someone is writing is not touched.

@@ -44,7 +44,7 @@ h3 { font-size: 16px; }
       <section class="panel pane-detail" id="one" aria-labelledby="one-name">
         <button class="button quiet back" type="button" id="back">Back</button>
         <div><h2 id="one-name"></h2><p id="one-stage"></p><p class="sub" id="one-where"></p></div>
-        <p class="words" id="one-brief"></p>
+        <div class="words" id="one-brief"></div>
         <div class="toolbar" id="one-acts"></div>
         <div class="verdict" id="verdict"></div>
         <div id="yes"></div>
@@ -180,7 +180,7 @@ function drawOne(c) {
   $("one-name").textContent = c.contract;
   $("one-stage").textContent = line(isSigned(c) ? lifeOf(c) : stage, d && !c.signedOn && `Draft ${n}`);
   $("one-where").textContent = line(c.other, c.kind, c.worth, needed(c), c.askedBy && `${c.askedBy} asks`);
-  $("one-brief").textContent = c.brief;
+  $("one-brief").replaceChildren(c.brief ? mini.long(c.brief) : "");
   $("one-brief").hidden = !c.brief;
   $("one-acts").replaceChildren(keeper(c), ...[...talk("contracts", c), changer("Change", "quiet", "contracts", c.id, () => ask("contracts", c.signedOn ? [...FIRST, ...AFTER] : FIRST, { id: c.id }), "change"),
     button("Copy", "quiet", () => copyText(c.contract, record(c)), "copy"),
@@ -262,7 +262,7 @@ function answer(c, a, yes) {
 }
 function askRow(c, a, inTodo) {
   const x = answerOf(a), mine = mayAnswer(a) && !c.signedOn, name = `${a.who}, ${c.contract}`;
-  return make("li", "item row", make("div", "grow", inTodo ? button(c.contract, "press", () => open(c), `go ${a.id}`) : person(a.who), make("p", "sub", line(inTodo && c.other, a.about, !x && lastAnswer(a) && "said yes before the text changed", x && nearly(x.day), x && !isMe(a.who) && !like(x.who, a.who) && `written down by ${x.who}`)), x && !x.yes && make("p", "words", x.said)),
+  return make("li", "item row", make("div", "grow", inTodo ? button(c.contract, "press", () => open(c), `go ${a.id}`) : person(a.who), make("p", "sub", line(inTodo && c.other, a.about, !x && lastAnswer(a) && "said yes before the text changed", x && nearly(x.day), x && !isMe(a.who) && !like(x.who, a.who) && `written down by ${x.who}`)), x && !x.yes && make("div", "words", mini.long(x.said))),
     !x && !mine && make("span", "state none", "Not answered"), x && !inTodo && make("span", `state ${x.yes ? "good" : "bad"}`, x.yes ? "Yes" : "Not yet"),
     inTodo && docOf(TABLES.drafts.get(a.draft)).filter(Boolean),
     mine && [(!x || !x.yes) && named(button(x ? "Yes after all" : "Yes", x ? "quiet" : "primary", () => answer(c, a, true), `yes ${a.id}`), `${x ? "Yes after all" : "Yes"}: ${name}`), (!x || x.yes) && named(button(x ? "Not after all" : "Not yet", "quiet", () => answer(c, a, false), `no ${a.id}`), `${x ? "Not after all" : "Not yet"}: ${name}`)].filter(Boolean),
