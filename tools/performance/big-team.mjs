@@ -27,7 +27,7 @@ if (o.check) Object.assign(o, { people: "8", tasks: "200", items: "40", records:
 const PEOPLE = Number(o.people), TASKS = Number(o.tasks), ITEMS = Number(o.items), RECORDS = Number(o.records), ROUNDS = Number(o.rounds), parts = new Set(o.only.split(","));
 process.env.MINI_E2E_BINARY ??= join(ROOT, "target/release/mini");
 process.env.MINI_PORTAL_RATE_LIMIT ??= "off"; // everybody signs up from one address here
-const BOARD = "dev.mini.teamboard", NOTES = "dev.mini.notes", MADE = "com.example.desk";
+const BOARD = "dev.mini.teamboard", NOTES = "dev.mini.notes", HOME = "dev.mini.dashboard", MADE = "com.example.desk";
 const MANY = ["notes", "schedule", "canvas", "tables", "checkin", "files", "editor", "people", "countdowns", "habits", "chores", "dashboard"].map((a) => `dev.mini.${a}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mid = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
@@ -69,7 +69,7 @@ const APPS = [NOTES, "dev.mini.canvas", "dev.mini.tables", "dev.mini.schedule", 
 
 async function bigTeam() {
   const [{ team, until }, { discussionEntryId, discussionTitle }, { activityId }] = await Promise.all(["tools/e2e/two-people.ts", "sdk/types/itemDiscussion.ts", "sdk/types/teamActivity.ts"].map(loadTs));
-  const need = [...new Set([BOARD, NOTES, ...(parts.has("memory") ? MANY : [])])];
+  const need = [...new Set([BOARD, NOTES, HOME, ...(parts.has("memory") ? MANY : [])])];
   const t = await team({ people: ["Asha", "Ben"], apps: need }), asha = t.of("Asha");
   await asha.call("PUT", "/settings", { onboarding: { done: true } });
   const portal = `${JSON.parse(JSON.stringify((await asha.call("GET", "/contexts")).accounts.find((a) => a.id === asha.account))).portalUrl}/portal/v1`;
@@ -193,6 +193,13 @@ try {
   if (parts.has("home")) say("home", middle(home));
   await shot(w.page, "home");
   await sleep(3000);
+  if (parts.has("home")) {
+    // Teammates change tasks one after another while Home is open.
+    const tasks = (await team.t.admin("GET", `/workspaces/${team.t.workspace}/board`)).tasks, b = w.cpu(), s1 = performance.now();
+    for (let i = 0; i < 10; i++) { await team.t.admin("PATCH", `/tasks/${tasks[(i * 7) % tasks.length].id}`, { title: `Home sees ${i}` }); await sleep(500); }
+    await sleep(2500);
+    say("homeBusy", { changes: 10, ...spent(b, w.cpu()), apiRequests: apiOf(w.asked, s1).length, asked: byPath(apiOf(w.asked, s1)) });
+  }
   if (parts.has("idle")) {
     const before = w.cpu(), since = performance.now(), m = await w.metrics();
     await sleep(20_000);
