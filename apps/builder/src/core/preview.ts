@@ -3,6 +3,7 @@
 // instead, by `buildAppDoc` (build plan §1.9).
 import type { Home } from "@mini/types/homeBoot";
 import { deriveCaps } from "./app/permissions";
+import { daysSource, ownDate, ownDays } from "./app/days";
 import { hasFiles } from "./app/files";
 import { readTables } from "./app/records";
 import { languageBoot, pageLanguage, wordsFor } from "./app/language";
@@ -18,7 +19,7 @@ import { toolPageScripts } from "./app/tools";
 import { appBootSource } from "./app/runtime";
 import { SAMPLES_KEY, samplesAtStartSource } from "./app/sampleRecords";
 import { runnableScript, sanitize } from "./app/sanitize";
-import { surfacesOf } from "./app/surfaces";
+import { scriptText, surfacesOf } from "./app/surfaces";
 import { bootTour, tourKit, type TourConfig } from "./app/tour";
 import { calledUses } from "./app/uses";
 import { blueprint, partsOf } from "./blueprints";
@@ -302,7 +303,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const test = o.test && !o.smoke ? `\n(${inScript(bootTest.toString())})(window, ${asJson({ ...screens, ...o.test })}, ${inScript(screenTabs.toString())}, ${asJson(TEXT_VARS)});` : "";
   const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
   const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, ...(o.shots === "first" ? { settle: 40, wait: 60 } : { settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS }) })}, ${inScript(screenTabs.toString())});` : "";
-  const boot = `${room}\n${inScript(languageBoot(page, (!o.smoke && (globalThis as { miniHome?: Home }).miniHome) || null))}\n${inScript(appBootSource(surfacesOf(page), page, o.kv?.[SAMPLES_KEY] ? samplesAtStartSource() : ""))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${tour}${test}${views}${shots}`;
+  const boot = `${room}\n${inScript(languageBoot(page, (!o.smoke && (globalThis as { miniHome?: Home }).miniHome) || null))}\n${inScript(daysSource(scriptText(page), Boolean(surfacesOf(page).tables)))}\n${inScript(appBootSource(surfacesOf(page), page, o.kv?.[SAMPLES_KEY] ? samplesAtStartSource() : ""))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${tour}${test}${views}${shots}`;
   // Changed by hand, each part of the page says which tag of it it is (core/hand.ts).
   const doc = appPage(pointer && o.hand ? markSource(page) : page, `\n${documents ? CSP_DOCUMENTS : CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
   return real ? lockPage(doc, CSP_META) : doc;
@@ -329,12 +330,14 @@ export function appPage(source: string, head: string): string {
   head += toolPageScripts(page, page.slice(0, cut) + head);
   head += jobPageScripts(page, page.slice(0, cut) + head);
   if (!script) return page.slice(0, cut) + head + page.slice(cut);
-  const before = `${page.slice(0, cut)}${head}${page.slice(cut, script.start)}<script${script.module ? ' type="module"' : ""}>__mb.start(function(localStorage,sessionStorage,mini){\n`;
+  // Its `Date` is one whose days are the same for everybody (app/days.ts).
+  const [own, ownEnd] = ownDate(script.body);
+  const before = `${page.slice(0, cut)}${head}${page.slice(cut, script.start)}<script${script.module ? ' type="module"' : ""}>__mb.start(${own}function(localStorage,sessionStorage,mini){\n`;
   // The model's script sat inside a <script> already, so it holds no closing tag of its own.
   const map = `{at:${lineAt(before, before.length)},from:${lineAt(page, script.bodyStart)}}`;
   // The blocks it calls (an edit form, a board, a calendar; app/blocks.ts), after its own lines so those keep their numbers.
   const blocks = sizesByText(translate(blocksFor(script.body), wordsFor(pageLanguage(page))));
-  return `${before}${script.body}\n${blocks ? `${blocks}\n` : ""}},${map})</script>${page.slice(script.end)}`;
+  return `${before}${ownDays(script.body)}\n${blocks ? `${blocks}\n` : ""}}${ownEnd},${map})</script>${page.slice(script.end)}`;
 }
 
 /** 1-based line of offset `i` in `text`. */

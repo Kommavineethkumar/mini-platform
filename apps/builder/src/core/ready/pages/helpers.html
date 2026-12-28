@@ -94,16 +94,18 @@ const QUIET = { names: ["title", "job", "since", "agreed"] };
 const MOMENTS = { jobs: { until: "time" } };
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 const CHECK = {
-  jobs: (v) => (!(v.needed >= 1 && v.needed <= 200) || v.needed % 1 ? "Say how many people are needed, from 1 to 200." : v.until && v.until <= v.at.slice(11) ? "It ends before it starts. Leave the end empty when it goes past midnight." : ""),
+  jobs: (v) => (!(v.needed >= 1 && v.needed <= 200) || v.needed % 1 ? "Say how many people are needed, from 1 to 200." : v.until && v.until <= v.at.slice(11) && endOf(v) - ms(v.at) > 43200000 ? "It ends before it starts." : ""),
   names: (v) => (onIt((editing.opened || editing.given).job, v.who, editing.id) ? `${v.who.trim()} is on the list already.` : ""),
 };
 
 //together
+TABLES.jobs = mini.ends?.("jobs", "until", "at") ?? TABLES.jobs;
 
 // ---- One job ----
 const ms = (at) => +new Date(at);
 /** Without an end it is taken to be over after two hours. */
-const endOf = (j) => (j.until ? ms(`${j.at.slice(0, 11)}${j.until}`) : ms(j.at) + 7200000);
+/** One that ends before it starts goes on into the next day. */
+const endOf = (j) => (j.until ? ms(`${j.until <= j.at.slice(11) ? addDays(dayIn(j), 1) : dayIn(j)}T${j.until}`) : ms(j.at) + 7200000);
 const isOver = (j) => endOf(j) < Date.now();
 const times = (j) => `${clock(j.at)}${j.until ? ` to ${clock(`${j.at.slice(0, 11)}${j.until}`)}` : ""}`;
 const dayIn = (j) => j.at.slice(0, 10);
@@ -127,9 +129,11 @@ const said = (j) => mineIn(j).length > 0;
 /** Something else one said yes to at the same time. */
 const clashOf = (j) => once("said", () => coming().filter(said)).find((x) => x.id !== j.id && ms(x.at) < endOf(j) && ms(j.at) < endOf(x));
 /** The time and the place of a job, as one said yes to them, and whether they are others now. */
-const asked = (j) => [j.at, j.until || "", (j.where || "").trim()].join("|");
+/** The same moment for everybody, wherever they read it. */
+const moment = (t) => new Date(t).toJSON();
+const asked = (j) => [moment(j.at), j.until ? moment(endOf(j)) : "", (j.where || "").trim()].join("|");
 const moved = (n, j) => !!n && n.state === "Coming" && !!n.agreed && n.agreed !== asked(j);
-const atFirst = (n) => { const [at, until, where] = n.agreed.split("|"); return inWords({ at, until, where }); };
+const atFirst = (n) => { const [at, until, where] = n.agreed.split("|"); return inWords({ at: timeOf(new Date(at)), until: until && timeOf(new Date(until)).slice(11), where }); };
 const list = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 function help(j) {

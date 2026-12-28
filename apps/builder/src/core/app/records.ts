@@ -1268,6 +1268,8 @@ export interface RecordStore {
   comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null;
   /** What Mini's own apps have on one shared record: its task on the Board, and whether it was approved. Null while the records are private. */
   links?(table: string, id: string): RecordLinksHere | null;
+  /** The times of a shared record that a teammate wrote on another clock, as they had them ("2026-03-31T10:00+05:30"). Without `id`: not null when any record has one. */
+  written?(table: string, id?: string): Record<string, string> | null;
   /** This person handed a shared record on, by the teammate's name, or took it back (null). */
   handed?(fn: (table: string, id: string, to: string | null) => void): void;
   /** When one shared record is due, and a way to choose when to hear. Null for a private one, and where nothing is due. */
@@ -2444,6 +2446,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
           return store?.links?.(t.name, nowId(t.name, id)) ?? null;
         },
+        // For Mini's own parts that show a record or a form (openRecord.ts, blocks.ts): whose time is whose.
+        written: (name: unknown, id: unknown) => { const t = byName(String(name)); return (t && store?.written?.(t.name, id === undefined ? undefined : nowId(t.name, id))) || null; },
         // For Mini's own part that opens records (openRecord.ts).
         missing: (name: unknown, id: unknown) => {
           const t = byName(String(name));
