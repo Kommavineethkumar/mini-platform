@@ -114,6 +114,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
         .route("/apps/{id}/rollback", post(roll_back_app))
+        .route("/packages/source", post(listed_app_source))
         .route("/vibe/check", post(vibe_check).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/publish", post(publish).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/inspect", post(inspect_package))
@@ -1762,6 +1763,17 @@ async fn inspect_package(State(_s): State<S>, c: Caller, JsonBody(b): JsonBody<V
         "appId": m.id, "name": m.name, "version": m.version, "publisher": m.publisher.name, "sha256": pkg.sha256,
         "capabilities": apps::capability_lines(m, "file"),
     })))
+}
+
+/// `POST /api/v1/packages/source {account, packageId, version}`: the page of an app made in Builder that is listed but not added, for
+/// Mini's own window to show sealed before the person decides (ui/shell/src/pages/library/made). The Portal hands the package only to
+/// someone who may add it. Nothing is installed or kept, and no app, agent or other program can ask.
+async fn listed_app_source(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let field = |k: &str| b[k].as_str().filter(|v| !v.is_empty()).ok_or_else(|| err(ErrorCode::InvalidInput, format!("{k} is required")));
+    let (account, app, version) = (field("account")?, field("packageId")?, field("version")?);
+    let bytes = portal::download(&s, account, app, Some(version)).await?;
+    ok(off_worker(move || Ok(json!({ "source": apps::builder_source_in(bytes)? }))).await?)
 }
 
 /// `POST /api/v1/vibe/check {account?, scope: {kind, id}, pkg | listing: {packageId, version}}`: reads an app against the style of the

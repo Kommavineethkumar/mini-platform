@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OrgNotification } from "@mini/types";
-import { applyFilter, filterCounts, inboxKind, mentionToast, newMentions, visibleFilters } from "./inboxFilter";
+import { applyFilter, filterCounts, inboxKind, mentionToast, newMentions, rowWords, visibleFilters } from "./inboxFilter";
 import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { SessionProvider, type Session } from "./session";
 import { setAccount } from "./portal";
@@ -319,4 +319,21 @@ it("names each message notice action by its visible sender and conversation with
   ]);
   expect(go).not.toHaveBeenCalled();
   expect(inboxCalls()).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+});
+
+describe("what a row says somebody wrote", () => {
+  const said = (body: string, question?: true) => rowWords({ kind: "message", ...(question ? { question } : {}) }, body, "asha");
+  it("leaves out the people it starts with when the reader is one of them: the row says that they were mentioned", () => {
+    expect(said("@{user:asha} the photo is in the folder now.").text).toBe("The photo is in the folder now.");
+    expect(said("@{user:cal} @{user:asha}, can you both look?").text).toBe("Can you both look?");
+  });
+  it("keeps the words as they were written otherwise", () => {
+    expect(said("@{user:cal} has the keys").text).toBe("@{user:cal} has the keys");
+    expect(said("ask @{user:asha} about it").text).toBe("ask @{user:asha} about it");
+    expect(said("@{user:asha}").text).toBe("@{user:asha}");
+  });
+  it("sets the answers of a question apart, and never those of a list somebody typed", () => {
+    expect(said("@{user:asha} Which green?\n1. Moss\n2. Sea glass", true)).toEqual({ text: "Which green?", answers: ["Moss", "Sea glass"] });
+    expect(said("Which green?\n1. Moss\n2. Sea glass")).toEqual({ text: "Which green?\n1. Moss\n2. Sea glass", answers: [] });
+  });
 });

@@ -85,14 +85,18 @@ A person who has just been added to a workspace or project gets one card on Home
 product tour (`state/welcomeTour.ts`), which shows Mini itself.
 
 * **What it says.** The place and what it is for, who started it and with which set. Up to six people: who leads it first, then who is
-  here now, then who looks after it. Up to three things: a task that is already theirs, then what the team keeps on its shelf, then a
-  task nobody has. The first of them is marked "Start here" and has the button. Opening it moves the mark to the next, and after the
+  here now, then who looks after it, each with what they are on now ("What the team is on", below). A name opens what is known about
+  that person. Up to three things: a task that is already theirs, then what the team keeps on its shelf, then a
+  task nobody has. Under them stand the apps teammates made or added for this place that the person does not have yet, in one row
+  (`state/teamMade.ts`). It comes from the catalogue, which lists for each person only what they may add, and pressing it goes to the Library's page for what the team made,
+  where everything the app may do is said first. The first thing is marked "Start here" and has the button. Opening it moves the mark to the next, and after the
   last the card goes. With nothing to open it offers to go to what a teammate has open. In a place with nothing to open, read or ask
   about yet, it offers "See what your team can do" (below), the one place that list is mentioned unasked.
 * **Who gets it.** Mini keeps, on this computer and for each account, which places the person knows. The first time it looks, somebody
   who joined the organisation in the last two weeks is new in all of them, and everybody else in none. A place added later is new.
   Whoever made the place is not welcomed to it, nor is somebody alone in it.
 * **How long.** Until "Got it", or three days from when it first showed. The page's other suggestions wait while it is up.
+  Mini starts on Home for that time, where it would start with the Dashboard. A page the person or the organisation chose stays.
 * **What a teammate left** for them (see "Someone joined" below) comes first.
 * **A guest or a viewer** is told on the same card what they can do here: open and read everything that is shared, but not change it,
   and for a guest that they cannot write messages either. "Ask for access…" is next to it ("Who can see this" in
@@ -260,6 +264,21 @@ team writes it once, for a workspace or a project (`frame/WhoToAskDialog.tsx`).
 The rules are in `sdk/types/whoToAsk.ts` (pure), what is read and written in `state/whoToAskStore.ts`. The list is read when the command bar opens
 in a team's place, when somebody is welcomed, and by its dialog. Agents read it with the team's words (below).
 
+## What the team is on
+
+A new teammate asks "what is everybody working on?" before anything else. Mini answers from the work, not from a status somebody has to
+keep up to date (`state/onNow.ts`, pure; what is read in `state/onNowStore.ts`).
+
+* **What counts.** For each person, at most three things: tasks of theirs that have begun, then what they changed in the last two weeks,
+  then the task they have next. A task has begun once it has left its board's first column. Moving a card or giving a task away is not
+  work on it, so the board's own changes do not count. What somebody took back does not either.
+* **Where it shows.** One line beside a name on the welcome and in "Meet your team", such as "Working on “Final copy”". Opening a person
+  in "Meet your team" lists all of it, and each row opens the thing. The find field there looks through it too, so "budget" finds whoever
+  is on the budget. "The story so far" begins with it, under "Under way now".
+* **What is already said is not said again.** When a row on the welcome is the thing somebody worked on, their line says the next one.
+* **Only what the reader may open.** Tasks come from the Portal's list for this reader, changes from the rooms this reader is in, and an
+  app they cannot have is left out. Nothing is written, and nobody is told who looked. With no answer the line is simply not there.
+
 ## Meet your team
 
 A new teammate sees names. This says who the people are: each person writes a few words about themselves, once for a workspace, and
@@ -267,17 +286,19 @@ everybody in it reads them (`frame/MeetTeamDialog.tsx`).
 
 * **What somebody can say.** What they do here, the best way to reach them, their usual hours, and one thing that is good to know. All
   of it is optional, and nothing is filled in for them: Mini does not suggest a job, and does not guess hours from when they are here.
+  What they are on now is the one thing Mini says itself (above).
 * **Reading it.** Whoever is here now comes first, then who wrote something, then the rest by name, each with "Write a message". Hours
   stand in the reader's own time, with the person's own under them where the two clocks differ, and with "outside their usual hours"
   when that is so. What the team asks somebody about (above) is shown with them.
-* **Finding somebody.** By name, or by what they do: "About Asha" in the command bar, and a find field in the list from seven people on.
+* **Finding somebody.** By name, by what they do, or by what they are on: "About Asha" in the command bar, and a find field in the list from seven people on.
 * **Finding a time.** "Find a time" beside somebody, where the workspace has Schedule (`frame/FindTimeDialog.tsx`). It offers the next times
   when neither is busy, by Schedule's own rules, in the usual hours of both where they wrote them, with what time that is for the other
   where the clocks differ. When the two days do not meet it says so, and offers what is early or late for the reader, never the other
   way round without saying it. "Invite" puts an event in the workspace's Schedule after looking once more that the time is still open;
   Undo takes it out, unless somebody changed it. The hello on a first day goes by the same hours.
 * **Where it opens.** "Meet your team…" in the command bar and in "Here now" behind More, and the welcome card, which also says what each
-  person does. "Introduce yourself" is there too, and on the first steps card, until something is written.
+  person does. The list begins with "Introduce yourself". It has a button of its own on the first steps card, and on the welcome while
+  there is nobody to read about yet, until something is written.
 * **Writing it.** Only the person, for themselves. An entry counts only when its author is the person it is about, so words that somebody
   else puts under a name are never shown. "Undo" and "Take it away" work as for every list here. In the next workspace the form starts
   from what they wrote in the last one, on this computer, and nothing is shared there until they press "Save".
@@ -373,7 +394,7 @@ For somebody who joins halfway, or comes back: one page about what happened in a
 (`frame/StoryDialog.tsx`). It opens from the welcome card, when the place is older than a day, and from the command bar for anybody in
 the place, viewers too ("Read the story so far…").
 
-* **What it says.** The latest project update from the Portal, with its health. How many tasks are finished and open. What is next: open
+* **What it says.** The latest project update from the Portal, with its health. How many tasks are finished and open. What is under way now: the tasks people have begun, with who has each. What is next: open
   milestones, and the tasks and events of the coming three weeks, with what is late marked. Then week by week, the newest first:
   milestones closed, tasks finished, notes written, events, Creative sessions, earlier updates, and what was put on the team
   shelf. It ends with who started the place and with which set. A year is told, four weeks at first.

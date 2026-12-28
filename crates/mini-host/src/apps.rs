@@ -758,10 +758,25 @@ pub fn read_builder_source(app: &InstalledApp) -> MiniResult<Value> {
     }
     let bytes = std::fs::read(&canon)
         .map_err(|e| MiniError::internal(format!("Could not read app source: {e}")))?;
+    checked_builder_source(&bytes)
+}
+
+/// The same page out of a package that is not installed: looked at in the archive in memory, so nothing is unpacked, kept or run.
+/// The package goes through every check that an install does first.
+pub fn builder_source_in(bytes: Vec<u8>) -> MiniResult<Value> {
+    let pkg = parse_package(bytes)?;
+    let mut zip = zip::ZipArchive::new(Cursor::new(&pkg.bytes)).map_err(|e| MiniError::invalid(format!("Not a valid .minipkg archive: {e}")))?;
+    let file = zip.by_name(BUILDER_SOURCE_FILE).map_err(|_| MiniError::not_found("This app has no page to try before it is added."))?;
+    let mut raw = Vec::new();
+    file.take(MAX_BUILDER_SOURCE_BYTES + 1).read_to_end(&mut raw).map_err(|e| MiniError::invalid(format!("This app's page can't be read: {e}")))?;
+    checked_builder_source(&raw)
+}
+
+fn checked_builder_source(bytes: &[u8]) -> MiniResult<Value> {
     if bytes.len() as u64 > MAX_BUILDER_SOURCE_BYTES {
         return Err(MiniError::invalid("App source exceeds the 256 KiB limit."));
     }
-    let v: Value = serde_json::from_slice(&bytes)
+    let v: Value = serde_json::from_slice(bytes)
         .map_err(|_| MiniError::invalid("App source is not valid JSON."))?;
     let format_ok = v.get("format").and_then(Value::as_str) == Some(BUILDER_SOURCE_FORMAT);
     let version_ok = v.get("version").and_then(Value::as_u64) == Some(1);

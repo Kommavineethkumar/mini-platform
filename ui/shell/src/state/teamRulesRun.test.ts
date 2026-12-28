@@ -849,6 +849,15 @@ describe("a row that is written in a table", () => {
     expect([wrote, heardOf("dev.mini.tables/table-other1"), heardOf(`dev.mini.notes/table-${T}`)].map(mayRow)).toEqual([true, false, false]);
     row("bbbb", { c1: "Lin" }); rowsHeard(wrote); await wait(ROW_REST_MS + 3000);
     expect(made()).toEqual([["Pack it: Lin", "user:u_ben"]]);
+    // A row from a phone while this computer slept: no word of it came, only that some may be missing.
+    const back = (account: string) => ({ type: "portal.resync", account }) as never;
+    row("cccc", { c1: "Cy" }, "u_priya"); await wait(200_000); rowsHeard(back("other")); await wait(6000);
+    expect(made()).toHaveLength(1);
+    rowsHeard(back("acc")); await wait(6000);
+    expect(made()).toEqual([["Pack it: Lin", "user:u_ben"], ["Pack it: Cy", "user:u_priya"]]);
+    expect(mayRow(back("acc"))).toBe(true);
+    localStorage.removeItem(ROWS_KEY);
+    expect(mayRow(back("acc"))).toBe(false);
   });
 });
 

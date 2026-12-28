@@ -18,6 +18,7 @@ import { notReached, offlineBoard, onlyHere, type Refusal } from "./offlineBoard
 import type { TaskTalk } from "./TaskTalk";
 import { OfflineNote, RefusedNote, WaitingHere, WaitingMark, useOfflineNow } from "./OfflineNotes";
 import { tellRecipes } from "./tellRecipes";
+import { takeAway, waitingKey } from "./sendAway";
 import { telling } from "./tellRoutines";
 import { useSavedElsewhere } from "./savedElsewhere";
 import { viewStore } from "./viewStore";
@@ -350,12 +351,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const stepStarts = useRef<(h: Happened) => void>(() => {}), [stepMarks] = useState<Marks>(() => new Set());
   /** What waited here is sent. */
   const wentOut = useRef<() => void>(() => {});
+  /** Tasks made here that Mini sent while no board was open (sendAway.ts). */
+  const sentAway = useRef<Readonly<Record<string, string>>>({});
   /** A team's board also works without a connection (offlineBoard.ts). Around the rest, so that followers and Recipes hear of what was sent, not of what waits. */
   const kept = useMemo(() => {
     if (local) return null;
     const knownTask = (id: string) => board.known(id) ?? latestBoard.current?.tasks.find((t) => t.id === id);
     const board = offlineBoard(noticing(hearing(telling(apiFor(ctx), tellRecipes), (id) => knownTask(id), (h) => hear.current(h)), (id) => knownTask(id), stepMarks, (h) => stepStarts.current(h)), {
-      store: viewStore(ctx.workspace), key: `teamboard.offline.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, me: () => whoAmI(ctx.account ?? ""),
+      store: viewStore(ctx.workspace), key: waitingKey(bare(ctx.account), bare(ctx.project)), me: () => whoAmI(ctx.account ?? ""),
       hold: () => { const d = openTaskDraft.current; return d && d.taskId === openIdNow.current && d.read() ? d.taskId : undefined; },
       onSent: (n) => { mini.ui.toast(`Back online. ${n === 1 ? "The change you made offline is" : `The ${n} changes you made offline are`} sent.`); wentOut.current(); },
       wake: () => void loadNow.current?.(),
@@ -1189,7 +1192,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const covers = useCoverUi({ on: !!data, ctx, personal, canWrite: can.write, tasks, isGone, look });
   hear.current = follows.hear;
   const forms = useForms({ on: !personal && !!data, ctx, meId, canWrite: can.write, tasks, isGone }), asked = useRequestMarks(tasks, forms.requests, columns, doneColumn);
-  const later = useAskedLater({ store: prefs, key: `teamboard.asked.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, sentAs: (id) => kept?.sentAs(id), ready: forms.mayAsk && follows.open,
+  const later = useAskedLater({ store: prefs, key: `teamboard.asked.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, sentAs: (id) => kept?.sentAs(id) ?? sentAway.current[id], ready: forms.mayAsk && follows.open,
     mark: async (task, form) => { const done = await forms.asked(task, form); if (done) follows.follow(task, true); return done; } });
   wentOut.current = later.look;
   /** The request forms are open: on their list, or on the form a link named. */
@@ -1598,6 +1601,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
     onEnd: (changed, failed, counts) => { if (changed) void sync(true); if (failed) void load(true); else flush(); finishedNow.current = []; if (counts) void reloadMilestones(); },
   } });
   stepStarts.current = auto.happened;
+  // What went out while no board was open has its followers told and its steps done now that one is.
+  useEffect(() => {
+    if (!kept || !follows.open) return;
+    void takeAway(viewStore(ctx.workspace), waitingKey(bare(ctx.account), bare(ctx.project))).then((a) => {
+      if (!a) return;
+      sentAway.current = { ...sentAway.current, ...a.sentAs };
+      wentOut.current();
+      for (const h of a.heard) hear.current(h);
+      for (const h of a.steps) stepStarts.current(h);
+    }).catch(() => { /* the changes themselves are sent */ });
+  }, [kept, follows.open]);
   const afterStepComment = (id: string) => setData((d) => (d ? { ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, commentCount: t.commentCount + 1 } : t)) } : d));
   // Time still to come on the person's Schedule for what they mark done
   const doneTime = useDoneTime({ active: activeUndo, show: setUndo, today, say, done: (ids) => ids.every((id) => { const now = latestBoard.current; return !!now && now.tasks.some((t) => t.id === id && t.column === boardDoneColumn(now.board)); }) });

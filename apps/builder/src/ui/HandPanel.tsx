@@ -4,10 +4,12 @@
 // for in words, about just that part. What a change is and where it goes in the page is core/hand.ts.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, formatShortcut, Icon, IconButton, MenuItem, Popover, Segmented, Select } from "@mini/kit";
-import { type Pointed, pinLabel, pointedName, tweaksFor } from "../core/point";
+import { contrast, hexRgb, readsOn, rgbOf } from "../core/contrast";
+import { listFull, type Pointed, pinLabel, pointedName, tweaksFor } from "../core/point";
+import { sayHand } from "../core/sayHand";
 import { type Part, type PartText, readPart } from "../core/handFrame";
 import {
-  applyHand, type AttrName, type HandLook, type HandOp, handMade, sameTag, handSays, lookAt, MAX_HAND_WORDS, moveOps, opKey, pageOf, paletteOf, type PaletteName, type Press, putBack, putOp, readPress, startsWith, webAddress, writerOf,
+  applyHand, type AttrName, type HandLook, type HandOp, handMade, sameTag, handSays, isSoft, lookAt, MAX_HAND_WORDS, moveOps, opKey, pageOf, paletteOf, type PaletteName, type Press, putBack, putOp, readPress, startsWith, webAddress, writerOf,
 } from "../core/hand";
 import { isHex } from "../core/app/look";
 import { arrange, NEW_PARTS, type NewPart, whyFixed } from "../core/arrange";
@@ -19,6 +21,8 @@ export interface StageHand {
   onKeep: (from: string, html: string, ask: string, say: string) => Promise<boolean>;
   /** Asks for a change in words about one part. */
   onAsk: (ask: string, about: Pointed) => void;
+  /** Puts what is asked for about one part in the list, to go as one change with others. Absent: a part is asked about at once. */
+  onList?: (ask: string, about: Pointed) => void;
   /** A change is running: nothing is changed by hand until it is done. */
   busy: boolean;
   /** Holds the changes not kept yet, for App's Undo and before a change is asked for. */
@@ -220,6 +224,8 @@ export function useHand({ html, hand, screens, screen, command, onPage }: { html
     repick: () => { const p = now.current.part?.part; if (p && !now.current.waiting) command("pick", { path: p.path }); }, note, screens, screen, busy: hand?.busy === true,
     pick, change, undo, undoAll, close, setAim: (on: boolean) => { setAim(on); setNote(""); }, step: (way: string) => command("step", { way }), command,
     ask: (words: string) => { const a = part?.about; if (!a || !hand) return; setPart(null); void keep().then(() => hand.onAsk(words, a)); },
+    /** Waits in the list with the other parts; the next part can be pressed right away. */
+    list: hand?.onList ? (words: string) => { const a = now.current.part?.about; if (!a || now.current.waiting) return; close(true); hand.onList?.(words, a); } : undefined,
     /** The frame loaded again and forgot everything: what is in hand is shown again, and the part is picked anew, for its place may be another. */
     sync: () => { show(now.current.ops); if (again.current) command("pick", { ...again.current }); else if (now.current.part && !now.current.waiting) command("pick", { path: now.current.part.part.path }); },
     paths: part && !waiting ? [part.part.path] : [],
@@ -257,7 +263,8 @@ export function placePanel(view: { w: number; h: number }, box: { x: number; y: 
   return { left: max.left, top: box.y + box.h / 2 > view.h / 2 ? 8 : max.top };
 }
 
-export function HandPanel({ hand, frame, onFields, onStyle }: { hand: HandState; frame: { current: HTMLIFrameElement | null }; /** Opens what the app keeps, for a field that is drawn from it. */ onFields?: () => void; /** Opens the style of the whole app. */ onStyle?: () => void }) {
+const NO_PINS: readonly Pointed[] = [];
+export function HandPanel({ hand, frame, listed = NO_PINS, onFields, onStyle }: { hand: HandState; frame: { current: HTMLIFrameElement | null }; /** What is pointed at by the chat box, those with words of their own among them. */ listed?: readonly Pointed[]; /** Opens what the app keeps, for a field that is drawn from it. */ onFields?: () => void; /** Opens the style of the whole app. */ onStyle?: () => void }) {
   const part = hand.part as Part;
   const el = useRef<HTMLElement>(null);
   const [tab, setTab] = useState<TabName | null>(null);
@@ -353,7 +360,7 @@ export function HandPanel({ hand, frame, onFields, onStyle }: { hand: HandState;
         {on === "look" && <Look hand={hand} part={part} {...(onStyle ? { onStyle: () => { hand.close(); onStyle(); } } : {})} />}
         {on === "behavior" && (FIELDS.includes(part.kind) ? <FieldBehavior hand={hand} part={part} {...(onFields ? { onFields: () => { hand.close(); onFields(); } } : {})} /> : <PressBehavior hand={hand} part={part} />)}
       </div>
-      {!hand.aim && <Ask kind={part.kind} onAsk={hand.ask} busy={hand.busy} />}
+      {!hand.aim && <Ask hand={hand} part={part} words={words} listed={listed} onListed={() => frame.current?.focus()} />}
       <div class="bd-hand-foot">
         {hand.steps.length > 0 && <>
           <Button size="sm" kind="ghost" icon="undo" title={`Undo the last change (${formatShortcut("Mod+Z")})`} disabled={hand.busy} onClick={() => hand.undo()}>Undo</Button>
@@ -480,20 +487,8 @@ function WordBox({ item }: { item: WordItem }) {
 
 // ---- look ---------------------------------------------------------------------------------------------
 
-const parts = (c: string): number[] | null => { const m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?/.exec(c); return m && (m[4] === undefined || Number.parseFloat(m[4]) >= 1) ? [Number(m[1]), Number(m[2]), Number(m[3])] : null; };
-const light = (c: readonly number[]) => c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((n, v, i) => n + v * ([0.2126, 0.7152, 0.0722][i] as number), 0);
-/** How far apart two plain colours are, 1 to 21; undefined when either is not plain. */
-function contrast(one: string, two: string): number | undefined {
-  const a = parts(one), b = parts(two);
-  if (!a || !b) return undefined;
-  const [x, y] = [light(a), light(b)].sort((p, q) => q - p) as [number, number];
-  return (x + 0.05) / (y + 0.05);
-}
-/** Whether the words can be read on that background, when both are plain colours. */
-const readsOn = (ink: string, ground: string) => (contrast(ink, ground) ?? 21) >= 4.5;
-const hexRgb = (h: string) => `rgb(${[1, 3, 5].map((i) => Number.parseInt(h.slice(i, i + 2), 16)).join(", ")})`; // style-ok: the person's own color, as the page says it back
-
-function Look({ hand, part, onStyle }: { hand: HandState; part: Part; onStyle?: () => void }) {
+/** The look a part has by hand and the way to give it another, for the controls below and for what is asked for in words. */
+function useLook(hand: HandState, part: Part) {
   const kept = useMemo(() => lookAt(hand.page, part.at), [hand.page, part]);
   const op = hand.ops.find((o) => o.k === "look" && opKey(o) === `look ${part.at.src ?? ""}${part.at.rel}`) as { look: HandLook } | undefined;
   const look = op?.look ?? kept;
@@ -508,6 +503,11 @@ function Look({ hand, part, onStyle }: { hand: HandState; part: Part; onStyle?: 
   };
   const drawnAs = (v: string | undefined, or: string) => (!v ? or : isHex(v) ? hexRgb(v) : palette.find((p) => v === `var(${p.name})`)?.drawn ?? or);
   const texty = part.texts.length > 0 || FIELDS.includes(part.kind);
+  return { look, palette, put, drawnAs, texty };
+}
+
+function Look({ hand, part, onStyle }: { hand: HandState; part: Part; onStyle?: () => void }) {
+  const { look, palette, put, drawnAs, texty } = useLook(hand, part);
   const hard = Boolean(look.color && look.background) && !readsOn(drawnAs(look.color, part.now.color), drawnAs(look.background, part.now.background));
   const more = look.pad !== undefined || look.around !== undefined || look.align !== undefined || look.width !== undefined;
   const size = look.size ?? part.now.size;
@@ -547,7 +547,7 @@ function Look({ hand, part, onStyle }: { hand: HandState; part: Part; onStyle?: 
 const near = (n: number) => (n < 4 ? "0" : n < 12 ? "8" : n < 40 ? "16" : "999");
 
 function Colours({ label, value, now, palette, none = false, onPick }: { label: string; value: string | undefined; now: string; palette: readonly (PaletteName & { drawn: string })[]; none?: boolean; onPick: (v: string | undefined) => void }) {
-  const own = value !== undefined && isHex(value), named = palette.find((p) => value === `var(${p.name})`);
+  const own = value !== undefined && (isHex(value) || isSoft(value)), named = palette.find((p) => value === `var(${p.name})`);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a row of colors, each of which can be taken back, not a form's set of fields
     <div class="bd-hand-row bd-hand-colours" role="group" aria-label={label}>
@@ -560,13 +560,13 @@ function Colours({ label, value, now, palette, none = false, onPick }: { label: 
         ))}
         <label class="bd-hand-swatch bd-hand-own" title="Any color" data-on={own ? "" : undefined} style={{ "--swatch": own ? value : "var(--fill2)" }}>
           {!own && <Icon name="plus" size={14} />}
-          <input type="color" aria-label={`${label}: any color`} value={own ? value : toHex(now)} onInput={(e) => { const v = e.currentTarget.value.toLowerCase(); if (isHex(v)) onPick(v); }} />
+          <input type="color" aria-label={`${label}: any color`} value={own ? value.slice(0, 7) : toHex(now)} onInput={(e) => { const v = e.currentTarget.value.toLowerCase(); if (isHex(v)) onPick(v); }} />
         </label>
       </div>
     </div>
   );
 }
-const toHex = (c: string) => { const v = parts(c); return v ? `#${v.map((n) => Math.round(n).toString(16).padStart(2, "0")).join("")}` : "#808080"; }; // style-ok: where the color picker starts when the page's color is not a plain one
+const toHex = (c: string) => { const v = rgbOf(c); return v ? `#${v.map((n) => Math.round(n).toString(16).padStart(2, "0")).join("")}` : "#808080"; }; // style-ok: where the color picker starts when the page's color is not a plain one
 
 function Stepper({ label, value, set, min, max, step, onChange }: { label: string; value: number; set: boolean; min: number; max: number; step: number; onChange: (v: number | undefined) => void }) {
   const to = (v: number) => onChange(Math.min(max, Math.max(min, v)));
@@ -696,20 +696,65 @@ function FieldBehavior({ hand, part, onFields }: { hand: HandState; part: Part; 
 
 // ---- asking, and what was changed ---------------------------------------------------------------------------
 
-function Ask({ kind, onAsk, busy }: { kind: string; onAsk: (words: string) => void; busy: boolean }) {
-  const [words, setWords] = useState("");
+/**
+ * What should change about this part, in words. A plain ask ("make it red") is done here at once, as its own controls would do it
+ * (core/sayHand.ts); anything else goes to the model, by itself or in a list with other parts. What Enter will do is said first.
+ */
+function Ask({ hand, part, words: items, listed, onListed }: { hand: HandState; part: Part; words: readonly WordItem[]; listed: readonly Pointed[]; onListed: () => void }) {
+  const kept = listed.find((p) => p.path === part.path)?.said ?? "", list = listed.filter((p) => p.said);
+  const [words, setWords] = useState(kept);
   const [open, setOpen] = useState(false);
-  const send = () => { const t = words.trim(); if (t) onAsk(t); };
+  const [done, setDone] = useState(false);
+  const { look, palette, put, texty } = useLook(hand, part);
+  const src = part.at.src, drawn = part.at.rel !== "";
+  const canPlace = useMemo(() => !drawn && src !== null && whyFixed(hand.page, src) === null, [hand.page, src, drawn]);
+  // Another part is in hand: what is typed goes with it, unless it is what waits in the list for the one before.
+  const was = useRef(kept);
+  useEffect(() => { setWords((w) => (!w.trim() || w === was.current ? kept : w)); was.current = kept; setDone(false); }, [part.path]);
+  const own = items.filter((i) => i.put && !i.label.startsWith("Hint")), one = own.length === 1 && !part.more && items.length === 1 ? own[0] : undefined;
+  const text = words.trim(), stop = hand.busy || hand.waiting;
+  const can = !text || stop ? null : sayHand(text, {
+    kind: part.kind, drawn, texty, inline: part.inline, row: part.row, look, now: part.now, palette, canPlace,
+    before: part.prev !== null, after: part.next !== null, ...(one ? { words: one.value } : {}),
+  });
+  const full = !kept && listFull(listed);
+  const now = () => {
+    if (!can) return;
+    if (can.look) put(can.look);
+    if (can.words !== undefined) one?.put?.(can.words);
+    setWords(""); setDone(true);
+    if (can.place) hand.place(can.place);
+  };
+  const add = () => { if (!text || full || !hand.list) return; onListed(); hand.list(text); };
+  const send = () => { if (text) hand.ask(text); };
+  const go = () => { if (can) now(); else if (list.length > 0 && hand.list) add(); else send(); };
+  const others = list.filter((p) => p.path !== part.path).length, changes = `${others + 1} changes`;
+  const all = formatShortcut("Mod+Enter");
+  const does = can ? `Enter ${can.says}, right away.`
+    : !hand.list ? "" : full ? `Your list is full. ${all} sends all ${others + 1}.`
+    : list.length > 0 ? `Enter ${kept ? "keeps this in" : "adds this to"} your list. ${others ? `${all} sends all ${changes}.` : `${all} sends it.`}`
+    : hand.busy ? "Enter asks for this next, once the change that is running is done." : "Enter asks Builder's AI for this now.";
   return (
     <div class="bd-hand-ask" data-open={open || words ? "" : undefined} onFocusIn={() => setOpen(true)}>
       <div class="bd-hand-askbox">
-        <Icon name="chat" size={14} />
-        <input value={words} aria-label="Ask for another change to this part" placeholder="Or ask for something else" autocomplete="off" onInput={(e) => setWords(e.currentTarget.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(); } }} />
-        {words.trim() && <IconButton icon="send" size={14} label={busy ? "Ask next, after this change" : "Ask"} onClick={send} />}
+        <Icon name={can ? "check" : "chat"} size={14} />
+        <input value={words} aria-label="Say what to change about this part" placeholder="Or say it: make it red, move it up" autocomplete="off" onInput={(e) => { setWords(e.currentTarget.value); setDone(false); }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.isComposing) return;
+            e.preventDefault();
+            if (e.metaKey || e.ctrlKey) send(); else if (e.shiftKey && hand.list) add(); else go();
+          }} />
+        {text && <IconButton icon={can ? "check" : list.length > 0 && hand.list ? "plus" : "send"} size={14} label={can ? "Do it now" : list.length > 0 && hand.list ? "Add to your list" : hand.busy ? "Ask next, after this change" : "Ask"} disabled={!can && list.length > 0 && full} onClick={go} />}
       </div>
-      {(open || words) && !words.trim() && (
-        <div class="bd-hand-quick">{tweaksFor(kind).filter((t) => t.label !== "Remove" && t.label !== "Bigger").slice(0, 3).map((t) => <button key={t.label} type="button" onClick={() => onAsk(t.ask)}>{t.label}</button>)}</div>
+      <p class="bd-hand-does" role="status">{text ? does : done ? "Done. Undo takes it back." : ""}</p>
+      {text && hand.list && (
+        <div class="bd-hand-quick">
+          {can && <button type="button" onClick={send}>Ask Builder's AI instead</button>}
+          {(can || list.length === 0) && !full && <button type="button" title="Shift+Enter" onClick={add}>Add to a list, send later</button>}
+        </div>
+      )}
+      {(open || words) && !text && (
+        <div class="bd-hand-quick">{tweaksFor(part.kind).filter((t) => t.label !== "Remove" && t.label !== "Bigger").slice(0, 3).map((t) => <button key={t.label} type="button" onClick={() => hand.ask(t.ask)}>{t.label}</button>)}</div>
       )}
     </div>
   );

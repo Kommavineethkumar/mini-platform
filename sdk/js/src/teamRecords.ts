@@ -760,6 +760,15 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     }
     return kept;
   }
+  /**
+   * The records are not this person's to see any more, and changes of theirs still wait. They stay on the device and go out if
+   * the records are shared with them again, but no screen shows them until then: the words are given back now.
+   */
+  function sayWaiting() {
+    const say = (what: string) => `These records are not shared with you any more, so your ${what} was not sent. It goes out if you can see them again.`, why = say("change");
+    if (talk?.entries().some((e) => e.pending)) notice = say("comment");
+    for (const [t, room] of rooms ?? []) for (const e of room.entries()) if (e.pending) lost.push([t, e.id, e.value, why]);
+  }
   const wanted = () => !!team && !removed && !barred() && known.sharing?.on === true && known.choice?.round === known.sharing.at && known.choice.using === "team";
   async function settle() {
     const was = using, sharing = known.sharing;
@@ -778,6 +787,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       using = "team";
     } else {
       const over = was === "team" && !removed && known.seen && sharing?.on === false && sharing.stopped?.id !== team?.self?.id ? await takeBack() : null;
+      if (was === "team" && (removed || barred())) sayWaiting();
       using = "mine";
       closeRooms();
       if (over !== null) notice = `${sharing?.stopped?.name || "Someone"} stopped sharing these records, so you see your own again.${over ? ` What you added and nobody got is with them.` : ""}`;

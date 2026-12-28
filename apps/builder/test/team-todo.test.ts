@@ -1,6 +1,7 @@
 // What the maker makes of the team's comments: the words for the box, and which comments a new version answers.
 import { describe, expect, it } from "vitest";
 import { commit, undo } from "../src/core/app/history";
+import { notePin, pinOfComment, withPointed } from "../src/core/point";
 import { newSince } from "../src/core/teamSuggest";
 import type { TeamComment } from "../src/core/teamApps";
 import { askedSince, askLineOf, changeAsk, openComments } from "../src/core/teamTodo";
@@ -37,6 +38,14 @@ describe("changing what the team asked for", () => {
     // Version 2 was undone, and what is version 2 now was asked for after it.
     const again = app && await commit({ ...app, head: 0 }, { html: "<!doctype html><html><body>again</body></html>", ask: "Add a due date", status: "done", at: 9 });
     expect([...askedSince(again, at(app, 2), all)]).toEqual(["c"]);
+  });
+  it("knows a comment that went as a part in the list by the chat box, alone or with others", async () => {
+    const pins = [pinOfComment({ text: title.text, by: "Ben", part: { label: "Heading", path: "h1" } })], two = notePin(pins, { kind: "button", text: "Go", path: "#go", html: "" }, "make it green");
+    for (const [list, line] of [[pins, "On the heading: Bigger title"], [two, "On the heading: Bigger title; On the button “Go”: make it green"]] as const) {
+      const app = await made("A list", withPointed("", list));
+      expect([...askedSince(app, at(app, 1), [title, sort])]).toEqual(["a"]);
+      expect(askLineOf(withPointed("", list))).toBe(line);
+    }
   });
   it("says what is new without the line that starts a list", async () => {
     expect(askLineOf(changeAsk([title, sort]))).toBe("On “Heading”: Bigger title; Sort it by name");

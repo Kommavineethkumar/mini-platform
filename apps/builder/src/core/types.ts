@@ -157,6 +157,8 @@ export interface Turn {
   mine?: true;
   /** What the person calls this version in History (core/versionHistory.ts). A named one is the last to go when space runs short. */
   called?: string;
+  /** What went with this change though its ask did not name it, in a few words each (core/app/kept.ts). Said under the change. */
+  gone?: string[];
 }
 
 /** A version that a new change took the place of, after an undo. `n` is the number it had. */

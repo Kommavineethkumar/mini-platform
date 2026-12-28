@@ -4,6 +4,7 @@ import type { ScheduleEvent } from "../../../../apps/schedule/src/model";
 import type { Thing } from "./newHere";
 import { STARTER_APPS } from "./starterApps";
 import type { ChangedItem } from "./teamActivityLogic";
+import type { SharedApp } from "./teamMade";
 
 /** Rows on the card, with everything. */
 export const ROWS_MAX = 4;
@@ -35,3 +36,15 @@ export function moreThings(have: readonly Thing[], meetings: readonly Meeting[],
   return [...meets, ...worked].slice(0, Math.max(0, ROWS_MAX - have.length));
 }
 const lower = (s: string): string => s.replace(/^(Today|Tomorrow)/, (w) => w.toLowerCase());
+
+/**
+ * What teammates made and shared that this person does not have: one row, whatever their number, which has a place of its own under the
+ * others. Somebody who joins after an app was shared was never told of it. `used`: who changed something in it last.
+ */
+export function madeThing(apps: readonly SharedApp[], used: (app: string) => { name: string; did: string } | null): Thing[] {
+  const [a, b] = apps;
+  if (!a) return [];
+  if (b) return [{ kind: "app", key: "apps", title: apps.length === 2 ? `${a.name} and ${b.name}` : `${a.name}, ${b.name} and ${apps.length - 2} more`, sub: "Apps your team shared. Add those you need" }];
+  const u = used(a.id), who = a.by || "A teammate";
+  return [{ kind: "app", key: `app:${a.id}`, app: a.id, title: a.name, sub: u ? `An app ${who} shared. ${u.name} ${u.did}` : `An app ${who} shared with the team` }];
+}

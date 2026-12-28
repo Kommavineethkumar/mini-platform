@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContextsTree } from "@mini/types";
 import { resetCollab, setAppCollabMode } from "./collabScope";
 import { apps, contexts, toasts } from "./store";
-import { MESSAGES, afterReport, backWords, closedWords, noteUnsent, parseUnsent, unsentClosed, wireUnsent, type Unsent } from "./unsent";
+import { MESSAGES, afterReport, backWords, closedWords, noteUnsent, parseUnsent, refusedWords, sentWords, unsentClosed, wireUnsent, type Unsent } from "./unsent";
 
 const open = vi.hoisted(() => ({ apps: new Set<string>(), launched: [] as string[] }));
+const host = vi.hoisted(() => ({ invoke: vi.fn() }));
+vi.mock("../api/client", async (orig) => { const real = await orig<{ api: object }>(); return { ...real, api: { ...real.api, invoke: host.invoke } }; });
 vi.mock("../frame/bridge", async (orig) => ({ ...(await orig<object>()), framesOf: (id: string) => (open.apps.has(id) ? [{}] : []) }));
 vi.mock("./launcher", async (orig) => ({ ...(await orig<object>()), openApp: (a: { id: string }) => { open.launched.push(a.id); } }));
 
@@ -141,6 +143,33 @@ describe("what is said", () => {
     setAppCollabMode("dev.mini.notes", "personal");
     stop = wireUnsent(); vi.advanceTimersByTime(10_000);
     expect(said()).toEqual([backWords(1, "Notes")]);
+  });
+  describe("an app that can send without being opened", () => {
+    const BOARD = "dev.mini.teamboard", SEND = "teamboard.waiting.send.v1";
+    beforeEach(() => {
+      host.invoke.mockReset();
+      apps.value = [{ id: BOARD, enabled: true, manifest: { id: BOARD, name: "Team Board", views: [{ id: "main" }], actions: [{ id: SEND }] } }] as never;
+    });
+    const back = async (output: unknown) => { host.invoke.mockResolvedValue({ status: "ok", output, invocation: "i" }); stop = wireUnsent(); await vi.advanceTimersByTimeAsync(10_000); return said(); };
+    it("is asked to once, in the place in front, and what went out is not waited for any more", async () => {
+      noteUnsent(BOARD, TEAM, offline(3, "~tasks"));
+      expect(await back({ room: "tasks", sent: 3, refused: 0, left: 0 })).toEqual([sentWords(3, "Team Board")]);
+      expect(host.invoke).toHaveBeenCalledExactlyOnceWith({ action: SEND, input: {}, context: tree().active });
+      expect(localStorage.length).toBe(0);
+    });
+    it("says what is left, and what was not taken", async () => {
+      noteUnsent(BOARD, TEAM, offline(3, "~tasks"));
+      expect(await back({ room: "tasks", sent: 1, refused: 1, left: 1 })).toEqual([refusedWords(1, "Team Board"), backWords(1, "Team Board")]);
+    });
+    it("leaves it to an open view, and says what waits as before when it did not answer", async () => {
+      noteUnsent(BOARD, TEAM, offline(2, "~tasks"));
+      open.apps.add(BOARD);
+      expect(await back({ room: "tasks", sent: 2, refused: 0, left: 0 })).toEqual([]);
+      expect(host.invoke).not.toHaveBeenCalled();
+      open.apps.clear(); stop?.();
+      host.invoke.mockRejectedValue(new Error("no")); stop = wireUnsent(); await vi.advanceTimersByTimeAsync(10_000);
+      expect(said()).toEqual([backWords(2, "Team Board")]);
+    });
   });
   it("leaves an app that is gone alone", () => {
     noteUnsent(CHORES, TEAM, offline(2));
