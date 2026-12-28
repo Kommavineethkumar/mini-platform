@@ -32,6 +32,10 @@ export const BULK_CSS = [
   '.line[aria-selected="true"],.rows .line[aria-selected="true"]:hover{background:linear-gradient(var(--accent-soft,transparent),var(--accent-soft,transparent)),var(--card,Canvas)}',
   ".sheet:focus-visible .at{outline:2px solid var(--accent,currentColor);outline-offset:-2px}",
   ".head{position:sticky;top:0;z-index:2;border-bottom:1px solid var(--border,currentColor)}", // style-ok: over the rows of its own list
+  ".foot{position:sticky;bottom:0;z-index:2;height:auto;min-height:44px;border-top:1px solid var(--border,currentColor);font-weight:500}", // style-ok: under the rows of its own list
+  ".foot>.n{flex-direction:column;align-items:flex-end;justify-content:center}",
+  ".foot .sub{font-weight:400;font-size:var(--fs-xs,.85em)}",
+  ".foot select{width:auto;max-width:100%;min-height:32px;padding-left:0;border-color:transparent;background-color:transparent;font-weight:500}",
   ".line>*{display:flex;align-items:center;min-width:0;padding:0 var(--sp-3) 0 0;background:inherit}",
   ".line>*>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
   ".line>.n{justify-content:flex-end;padding-right:var(--sp-6)}",
@@ -125,6 +129,8 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
   let form: "" | "change" | "hand" | "delete" = "";
   /** Opened from the app's own list (`mini.several`): these records in that order, until all of the table are asked for. */
   let picked: { ids: string[]; all: boolean } | null = null;
+  /** What the line under the numbers says: 0 adds them up. */
+  let how = 0;
   const table = (word = "", bad = false) => {
     if (!io.any(t.name) && !picked) t = full()[0] ?? t;
     if (!io.any(t.name) && !picked) return ui.home();
@@ -134,6 +140,20 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
     const cols = `grid-template-columns:40px ${fields.map((f) => `minmax(${wide(f)}px,${wide(f)}fr)`).join(" ")}`;
     const least = 40 + fields.reduce((n, f) => n + wide(f), 0);
     const high = win.matchMedia?.("(pointer:coarse)").matches ? 44 : 36;
+
+    // Fields that work themselves out are in no kept record: each is filled in once, for as long as it is the same record.
+    const works = fields.some((f) => f.works);
+    const filled = new WeakMap<AppRecord, AppRecord>();
+    const whole = (r: AppRecord): AppRecord => {
+      if (!works) return r;
+      let out = filled.get(r);
+      if (!out) {
+        out = tools.work(t, r);
+        filled.set(r, out);
+      }
+      return out;
+    };
+    const filledIn = () => io.rows(t.name).map(whole);
 
     let shown: AppRecord[] = [];
     let at = -1;
@@ -154,7 +174,8 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
     const head = el("div", { class: "line head", role: "row", style: `${cols};min-width:${least}px` }, el("div", { class: "t", role: "columnheader" }, every), ...heads);
     const rows = el("div", { class: "rows", role: "rowgroup" });
     const none = el("p", { class: "none sub", hidden: true });
-    const sheet = el("div", { class: "sheet", role: "grid", tabindex: "0", "aria-multiselectable": "true", "aria-label": ui.capital(t.many) }, head, rows, none);
+    const foot = el("div", { class: "line foot", role: "row", hidden: true, style: `${cols};min-width:${least}px` });
+    const sheet = el("div", { class: "sheet", role: "grid", tabindex: "0", "aria-multiselectable": "true", "aria-label": ui.capital(t.many) }, head, rows, none, foot);
 
     // ---- drawing: only the rows that are in sight
 
@@ -163,8 +184,10 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       return el("div", { class: `line${n === at ? " at" : ""}`, role: "row", id: `r${n}`, "data-n": n, "aria-rowindex": n + 2, "aria-selected": String(on), style: `${cols};top:${n * high}px` },
         el("div", { class: "t", role: "gridcell" }, el("input", { type: "checkbox", tabindex: "-1", "aria-hidden": "true", checked: on })),
         ...fields.map((f) => {
-          const text = bulk.show(f, bulk.value(t, r, f)).slice(0, 200);
-          return el("div", { role: "gridcell", class: `${f.name === t.title ? "f" : ""}${f.type === "number" ? " n" : ""}` }, el("span", text.length > 14 ? { title: text } : {}, text));
+          const said = bulk.show(f, bulk.value(t, r, f)).slice(0, 200);
+          // One that cannot be worked out says what is in the way.
+          const text = said || (f.works ? tools.unworked(t, r, f.name) : "");
+          return el("div", { role: "gridcell", class: `${f.name === t.title ? "f" : ""}${f.type === "number" ? " n" : ""}` }, el("span", { ...(text.length > 14 ? { title: text } : {}), ...(said ? {} : { class: "sub" }) }, text));
         }));
     };
     let from = -1;
@@ -196,13 +219,36 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
 
     /** What there is to search: the table's records, or the ones the app's list showed. */
     const base = () => {
-      const all = io.rows(t.name);
+      const all = filledIn();
       if (!picked || picked.all) return all;
       const now = new Map(all.map((r) => [r.id, r]));
       return picked.ids.flatMap((id) => now.get(id) ?? []);
     };
     /** The ticked ones this person may do that to: of shared records, some may be only their own. */
     const mine = (what: "edit" | "remove") => [...ticked].filter((id) => io.may(what, t.name, id));
+    /** What the numbers of the ticked ones come to, or of all that are shown. Only of records that are here: nobody reads a total of others in it. */
+    const HOW = ["Total", "Average", "Lowest", "Highest"];
+    const totals = () => {
+      const list = ticked.size > 0 ? filledIn().filter((r) => ticked.has(r.id)) : shown;
+      const sums = new Map(fields.flatMap((f) => { const kind = tools.adding(t, f); return kind ? [[f, kind] as const] : []; }));
+      foot.hidden = list.length < 2 || sums.size === 0;
+      if (foot.hidden) return;
+      foot.replaceChildren(el("div", { class: "t", role: "gridcell" }), ...fields.map((f) => {
+        if (f.name === t.title) return el("div", { class: "f", role: "gridcell" }, choose("What the line under the numbers says", HOW.map((o, i) => ({ label: `${o} of ${num(list.length)}`, value: i })), how, (v) => {
+          how = v;
+          totals();
+          foot.querySelector("select")?.focus();
+        }));
+        const kind = sums.get(f);
+        if (!kind) return el("div", { role: "gridcell" });
+        const got = tools.total(f.name, list);
+        const mean = how === 1 || (how === 0 && kind === "average");
+        const v = mean ? got.average : how === 0 ? got.sum : how === 2 ? got.lowest : got.highest;
+        const lacks = got.missing > 0 ? `${num(got.missing)} empty` : "";
+        const text = got.count === 0 ? "" : v === null ? "Too large" : bulk.show(f, v);
+        return el("div", { class: "n", role: "gridcell" }, el("span", text.length > 12 ? { title: text } : {}, text), (lacks || (mean && how === 0)) && text ? el("span", { class: "sub" }, [mean && how === 0 && "average", lacks].filter(Boolean).join(", ")) : null);
+      }));
+    };
     /** What the search and the ticks come to, in words, and what can be done with the ticked ones. */
     const ticks = () => {
       const all = io.rows(t.name).length;
@@ -230,6 +276,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         ...(ticked.size > 0 && !problem && others > 0 ? [el("p", { class: "sub" }, `${num(others)} of them ${are(others, "is not yours, so it stays as it is", "are not yours, so they stay as they are")}.`)] : []));
       if (ticked.size === 0 || problem) form = "";
       draw(true);
+      totals();
       fill();
     };
     const open = (what: typeof form) => {
@@ -240,7 +287,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
     /** The ticked ones as they stand here, the ones that match, and all: whichever there are. */
     const takeOut = () => {
       const inOrder = (list: AppRecord[]) => (by ? bulk.sort(list, by.f, by.down) : list).map((r) => r.id);
-      const all = io.rows(t.name);
+      const all = filledIn();
       const find = words.trim();
       onChange = null;
       ui.takeOut({ t, back: () => table(), choices: [
@@ -535,7 +582,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       const all = io.rows(t.name);
       for (let i = 0; i < all.length && sheet.isConnected; i++) {
         if (i % 1000 === 999) await ui.breathe();
-        bulk.text(t, all[i] as AppRecord);
+        bulk.text(t, whole(all[i] as AppRecord));
       }
     })();
   };
@@ -608,7 +655,6 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
     }
     const all = g.ids.length;
     const n = group.length - 1;
-    const others = () => group.filter((r) => r !== kept);
     const added = (r: AppRecord) => (r.createdAt > 0 ? `Added ${new Date(r.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })}` : "");
     const fate = el("p", { class: "sub", role: "status" });
     const trouble = el("p", { class: "bad", role: "alert", hidden: true });

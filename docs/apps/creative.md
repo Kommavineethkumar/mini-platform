@@ -338,6 +338,21 @@ project's other apps have, for anyone who can write on the board.
 - **In a session other people can open** the sheet says at the top that everyone there will see what is brought in. A page's address and a Board
   task go on the card for all; where a note is stays on this device (see `Where a card came from` above).
 
+### A record from an app your team made
+
+In a workspace's session, `Records` in `Bring in from other apps…` lists the records of the apps the team made in Builder: customers, requests,
+whatever they keep. A search looks through all of them. The link to a record (`Copy link` in its app), pasted into an add field on its own, makes the
+same card.
+
+- **What the card shows.** The record's name, what kind it is with its dates and people, its status, and `Open` (O), as they are now: a
+  change in the app is on the card moments later. The same shows on screen, in Full view, in `Card details` and in `Present a board`.
+- **Who sees it.** Each person sees what the app shows them. For anyone else the card says `A record in Sales` and `Not shared with you now`, and
+  nothing more. The session keeps no name, date or status of the record.
+- **Its status** can be changed on the card by whoever may change it in the app, with `Undo`.
+- **Your own words.** Edit the card and your words show, for everyone, with the record's name under them for whoever may see it.
+- **When it can't be read.** Offline, what was read last stays and says so. A record that was removed, or an app that is off here, says that.
+- A personal session has no records to bring in: they are the team's.
+
 ### Labs: Cards light up with votes
 
 Off by default. Turn it on in Settings › Advanced › Labs (`Cards light up with votes`) or in Creative's own settings. Cards then glow in the session's colour as they gather votes, in four steps against the most-voted card on the board, which is always the brightest; the count stays in words on the vote button. A vote that lands flicks the card once. The first three people who voted show as small faces on the card's top edge, in the colour they have in the header (a steady colour of their own if they are not here), with `+N` for the rest; the faces are pictures only, since the vote button and the card's menu already say the names. While any card has a vote, `More` adds `Dim cards without votes`: on your screen only, the cards nobody voted for fade back so the lit ones stand out; a dim card comes back under the pointer or the keyboard, and the card on screen is never dimmed. While a session's votes are hidden the lights stay off and the faces are not shown, since either would tell what the counts hide; they come on when the votes are shown. Under reduced motion there is no flick and the faces simply appear; under forced colours a lit card keeps an edge that thickens with its light.
@@ -1055,6 +1070,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Several panes of Creative | `apps/creative/src/panes.ts` (which pane has a session open, and handing it what was sent), `App.tsx` |
 | Into a session from any app | `apps/creative/src/arrivals.ts` (what a send puts on the sheet, which cards are new, words) over the kit's `ui/kit/src/sentIn.ts` (reading words and pages from any app), `sessionChoices.ts` (which sessions, a look into one), `AddToSession.tsx`, `addToSession.css`, `cardsSent.ts` (onto the board), `App.tsx`; the senders' side in `sdk/js/src/sessionCards.ts` |
 | Bring in, from inside a session | `apps/creative/src/bringSources.ts` (which apps, what is asked and kept of the answer, words), `BringIn.tsx` (the sheet, B), `bringIn.css`; the cards go on through `cardsSent.ts` |
+| A record of a made app on a card | `apps/creative/src/cardRecord.ts` (what the card keeps, a pasted link), `useCardRecords.ts` (reading them, with `@mini/sdk/recordWatch`), `RecordBlock.tsx` (drawing one), `recordBlock.css` |
 | Where a card came from | `apps/creative/src/cardSource.ts` (reading one, what a team may have, words, opening it, what is kept on this device), `SourceChip.tsx`, `sourceChip.css` |
 | Session commands (Labs) | `apps/creative/src/commands.ts` (what is listed), `CommandBar.tsx`, `commands.css` |
 | Save as file | `apps/creative/src/saveFile.ts` |

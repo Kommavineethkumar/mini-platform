@@ -130,7 +130,7 @@ try {
   report.commit = execFileSync("git", ["-C", ROOT, "rev-parse", "--short=10", "HEAD"], { encoding: "utf8" }).trim();
   const from = performance.now();
   team = await bigTeam();
-  const { asha } = team, call = asha.call, host = find(["serve", asha.home]) ?? find(["serve", join(asha.home, "profile")]), portal = find(["portal", "--data"]);
+  const { asha } = team, call = asha.call, host = find(["serve", asha.home]) ?? find(["serve", join(asha.home, "profile")]), portal = find(["/portal\0--listen"]); // the team's own: everybody's Mini also starts one for their personal space
   if (parts.has("made")) {
     const r = await call("POST", "/apps/install", { source: { kind: "file", path: await madeApp(dir) } });
     if (r.status === "review") await call("POST", "/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
@@ -236,7 +236,7 @@ try {
   };
   /** Turns the wheel over the view for two seconds and says how even the frames were. */
   const scrolled = async (frame, name, box) => {
-    await frame.evaluate(() => { window.__f = []; let was = performance.now(); const step = (t) => { window.__f.push(t - was); was = t; if (window.__f) requestAnimationFrame(step); }; requestAnimationFrame(step); });
+    await frame.evaluate(() => { window.__f = []; let was = performance.now(); const step = (t) => { if (!window.__f) return; window.__f.push(t - was); was = t; requestAnimationFrame(step); }; requestAnimationFrame(step); });
     await w.page.mouse.move(...box);
     const a = w.cpu(), t0 = performance.now();
     while (performance.now() - t0 < 2000) { await w.page.mouse.wheel(0, 240); await sleep(16); }

@@ -15,13 +15,13 @@ export const NOTE_LOOK = { words: true, sub: js("(r) => line(dateWords(r.date), 
 
 /** Each app's STYLE line (core/app/look.ts): a layout, its colour, a density and a heading face. The colour is that of its picture on Start, where it has one. */
 // style-ok: the colours of the apps that are made, not Builder's look
-export const STYLES = { tracker: "board #6d4fd8 regular sans soft", desk: "list-detail #c2410c regular sans soft", leave: "board #0e7490 regular sans soft", follow: "focus #a21caf regular sans soft", customers: "list-detail #15803d regular sans soft", decisions: "focus #1d63d8 regular rounded soft", equipment: "list-detail teal regular sans soft", hiring: "board #4338ca regular sans soft", content: "board #c2410c regular rounded soft", shopping: "focus #15803d regular rounded soft", budget: "dashboard #0b7069 regular sans soft", reading: "board rust regular rounded soft", jobsearch: "board #0369a1 regular sans soft", rota: "list-detail #7c3aed regular sans soft", lessons: "focus #b45309 regular rounded soft", guests: "list-detail #be185d regular rounded soft", stock: "list-detail #0f766e regular sans soft", orders: "board #9a3412 regular sans soft", hours: "dashboard #1e40af regular sans soft", contracts: "list-detail #475569 regular sans soft", feedback: "list-detail #4d7c0f regular sans soft", visits: "list-detail #155e75 regular sans soft", plants: "focus #166534 regular rounded soft", goals: "focus #6d28d9 regular sans soft",
+export const STYLES = { tracker: "board #6d4fd8 regular sans soft", desk: "list-detail #c2410c regular sans soft", leave: "board #0e7490 regular sans soft", follow: "focus #a21caf regular sans soft", customers: "list-detail #15803d regular sans soft", decisions: "focus #1d63d8 regular rounded soft", equipment: "list-detail teal regular sans soft", hiring: "board #4338ca regular sans soft", content: "board #c2410c regular rounded soft", shopping: "focus #15803d regular rounded soft", budget: "dashboard #0b7069 regular sans soft", reading: "board rust regular rounded soft", jobsearch: "board #0369a1 regular sans soft", rota: "list-detail #7c3aed regular sans soft", lessons: "focus #b45309 regular rounded soft", guests: "list-detail #be185d regular rounded soft", stock: "list-detail #0f766e regular sans soft", orders: "board #9a3412 regular sans soft", hours: "dashboard #1e40af regular sans soft", contracts: "list-detail #475569 regular sans soft", feedback: "list-detail #4d7c0f regular sans soft", visits: "list-detail #155e75 regular sans soft", plants: "focus #166534 regular rounded soft", goals: "focus #6d28d9 regular sans soft", members: "list-detail #2b6777 regular rounded soft",
   // style-ok: the tools and games (pages/), as above
   meeting: "list-detail #2f4fb5 regular sans soft", retro: "board #a63d64 regular rounded soft", price: "list-detail #9a4a14 regular rounded soft", quiz: "focus #6a3bd1 regular rounded soft", workout: "focus #c2410c regular rounded soft", score: "dashboard #0f6b4f regular rounded soft", wheel: "focus #a21caf regular rounded soft", mood: "dashboard #1f6f8b regular rounded soft", till: "list-detail #8a6600 regular sans soft", register: "list-detail #a11d33 regular rounded soft", sums: "focus #7b2d72 regular rounded soft", room: "canvas #7b5132 regular sans soft", kitchen: "focus #b5333b regular rounded soft", palette: "canvas #6b3f69 regular sans soft",
   // style-ok: as above
   invoice: "list-detail #24507a regular rounded soft", split: "dashboard #0e6d78 regular rounded soft", habits: "focus #35713b regular rounded soft",
   // style-ok: the apps for a team (together.ts), as above
-  launch: "dashboard #4560c4 regular sans soft", starters: "list-detail #127d58 regular sans soft", incident: "focus #52678c regular sans soft", runsheet: "list-detail #95479f regular sans soft", access: "list-detail #22728a regular sans soft", interviews: "list-detail #1a7386 regular sans soft", support: "list-detail #b83a66 regular sans soft", helpers: "focus #a34a1c regular sans soft", purchases: "list-detail #8c5a1f regular sans soft", signoffs: "list-detail #6a55c9 regular sans soft", branches: "dashboard #3f7a4a regular sans soft", daily: "dashboard #8a5a14 regular sans soft", shifts: "dashboard #3d62a8 regular sans soft", oncall: "focus #5a6b16 regular sans soft" } as const;
+  launch: "dashboard #4560c4 regular sans soft", campaigns: "list-detail #a5456a regular sans soft", starters: "list-detail #127d58 regular sans soft", incident: "focus #52678c regular sans soft", runsheet: "list-detail #95479f regular sans soft", access: "list-detail #22728a regular sans soft", interviews: "list-detail #1a7386 regular sans soft", support: "list-detail #b83a66 regular sans soft", helpers: "focus #a34a1c regular sans soft", purchases: "list-detail #8c5a1f regular sans soft", signoffs: "list-detail #6a55c9 regular sans soft", legal: "list-detail #3f6476 regular sans soft", branches: "dashboard #3f7a4a regular sans soft", daily: "dashboard #8a5a14 regular sans soft", shifts: "dashboard #3d62a8 regular sans soft", oncall: "focus #5a6b16 regular sans soft", frontdesk: "dashboard #8a4f7d regular sans soft", jobs: "list-detail #a8501a regular sans soft" } as const;
 
 /** Places on the colour wheel, by what they are for. Status words use the same ones in every app: grey is not begun, blue is under way, amber waits, green is done. */
 export const HUE = { grey: null, red: 25, orange: 50, amber: 75, lime: 125, green: 150, teal: 190, blue: 250, indigo: 275, violet: 300, pink: 350 } as const;
@@ -109,6 +109,8 @@ export interface ReadyLinked {
   every?: { words: string; keep: Js; makes: Js };
   /** Dated notes, written on the page itself. */
   notes?: boolean;
+  /** They are there without the record too: removing it leaves them. */
+  stays?: boolean;
 }
 export interface ReadyPage {
   sub?: Js;
@@ -119,6 +121,8 @@ export interface ReadyPage {
   facts: readonly (string | readonly [string, Js])[];
   /** Fields with longer words. */
   texts: ReadyPage["facts"];
+  /** The next steps as buttons, the likely one first: [words, what it changes, whether it goes on to the comments to say why]. */
+  acts?: Js;
   lists?: readonly ReadyLinked[];
 }
 
@@ -152,6 +156,8 @@ export interface ReadySpec {
   check?: Readonly<Record<string, Js>>;
   /** What else changes with a change, by table. */
   after?: Readonly<Record<string, Js>>;
+  /** Fields the form leaves out, by table, since the app fills them in itself (`after`). */
+  own?: Readonly<Record<string, readonly string[]>>;
   widget: Js;
   /** Each reminder: { date, set, text }. */
   reminders?: Js;

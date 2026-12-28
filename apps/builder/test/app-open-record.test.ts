@@ -45,6 +45,7 @@ async function open(script: string, seed: Record<string, unknown> = {}, first?: 
       if (op === "setMany") for (const [k, v] of Object.entries(args.entries)) kv.set(k, v);
       return { ok: true };
     },
+    ...host,
   });
   await mb.start(new Function("localStorage", "sessionStorage", "mini", "window", `return (function(){${script}}).call(null)`).bind(null) as never);
   await settle();
@@ -64,6 +65,20 @@ const SEED = {
   "tb:timeentries:t1": rec("t1", { what: "Garden plan", customer: "c1", hours: 3 }),
 };
 const SILENT = 'mini.table("customers"); mini.table("timeEntries");';
+
+describe("a shared record that is due", () => {
+  it("says so in the window Mini draws, with the way to choose when to hear", async () => {
+    const asked = vi.fn();
+    const due = (table: string, id: string) => (table === "customers" ? { line: "Due today.", remind: () => asked(table, id) } : null);
+    const p = await open(SILENT, SEED, { table: "customers", record: "c1" }, undefined, { share: async (own: object) => ({ ...own, due }) });
+    expect(p.shown()).toContain("Due today.");
+    p.press("Reminders…");
+    expect(asked).toHaveBeenCalledWith("customers", "c1");
+    await p.at("timeEntries", "t1");
+    expect(p.shown()).toContain("Garden plan");
+    expect(p.shown()).not.toContain("Reminders…");
+  });
+});
 
 describe("an app with mini.onOpen", () => {
   it("gets the record and the table's name as it wrote it: when Mini opens it there, and while it is open", async () => {
@@ -141,6 +156,20 @@ describe("an app without it", () => {
     expect([editing(), p.shown()?.includes("Bo Lind")]).toEqual([false, true]);
     escape();
     expect(p.shown()).toBeNull();
+  });
+
+  it("says why a sum has no answer, and what the records that belong to it come to", async () => {
+    const tables = { jobs: { one: "job", title: "name", fields: { name: "text!", sent: "date", days: "number", due: "worked: days days after sent" } }, parts: { one: "part", title: "what", fields: { what: "text!", job: "link: jobs", price: "number", amount: "number", cost: "worked: price times amount" } } };
+    const html = page('mini.table("jobs"); mini.table("parts");').replace(JSON.stringify(TABLES), JSON.stringify(tables));
+    const p = await open('mini.table("jobs"); mini.table("parts");', {
+      "tb:jobs:j1": rec("j1", { name: "Roof", sent: "2026-01-31", days: null }),
+      "tb:parts:p1": rec("p1", { what: "Tiles", job: "j1", price: 2.5, amount: 100 }), "tb:parts:p2": rec("p2", { what: "Nails", job: "j1", price: 0.1, amount: 3 }), "tb:parts:p3": rec("p3", { what: "Paint", job: "j1", price: 9 }),
+    }, { table: "jobs", record: "j1" }, html);
+    expect(p.shown()).toContain("DueDays is empty");
+    expect(p.shown()).toContain(`Cost: ${(250.3).toLocaleString()} (1 has no cost) \u00b7 Amount: 103 (1 has no amount)`);
+    p.write("tb:jobs:j1", rec("j1", { name: "Roof", sent: "2026-01-31", days: 30, updatedAt: 2 }));
+    await settle();
+    expect(p.shown()).toMatch(/Due(?!Days).*2026/);
   });
 
   it("Edit changes only what was changed, and says what does not fit", async () => {

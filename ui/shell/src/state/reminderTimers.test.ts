@@ -277,6 +277,15 @@ describe("the entry in the top bar", () => {
     expect(timerKeys()).toEqual([]);
   });
 
+  it("says that a record is due without counting down to it", async () => {
+    list = [t("due-abc", Date.now() + 1_000, "Acme, due today (Leads)")];
+    await readReminderTimers();
+    expect(timerKeys()).toEqual([]);
+    await wait(1_500);
+    expect(calls).toContainEqual({ action: "platform.reminder.fire.v1", input: { id: "due-abc", due: true } });
+    expect(timerKeys()).toEqual([]);
+  });
+
   it("one that ended just before this window opened comes at once, and an old one is left to Mini's own timer", async () => {
     list = [t("just", T0 - 20_000, "Tea"), t("old", T0 - 10 * MIN, "Old")];
     calls.length = 0;

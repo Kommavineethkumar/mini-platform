@@ -26,7 +26,7 @@ const LINKS_CALL = /(?<![\w$.])mini\s*\.\s*records\s*\([^)]*\)\s*\.\s*(?:pick|at
 export const usesRecordLinks = (html: string, tables: readonly TableSpec[]): boolean => linkedKinds(tables).length > 0 || LINKS_CALL.test(html);
 
 /** For the models: one line, at the end of what they are told of other apps' records. */
-export const RECORD_LINK_TEXT = `- To point at a record that another of the person's apps keeps (a customer, a supplier), declare "customer": "record: customer". It holds { ref, name } or null. On a press, await mini.records("customer").pick(job.customer) lets the person look one up: { ref, name }, null when taken off, undefined when closed. Show job.customer.name as a button that calls mini.records("customer").show(job.customer): Mini draws the details. Copy no other field of it.`;
+export const RECORD_LINK_TEXT = `- To point at a record that another of the person's apps keeps (a customer), declare "customer": "record: customer". It holds { ref, name } or null. On a press, await mini.records("customer").pick(job.customer) looks one up: { ref, name }, null when taken off, undefined when closed. Show job.customer.name as a button that calls mini.records("customer").show(job.customer). Copy no other field of it.`;
 
 export type RecordStanding = { state: "here" | "looking" | "away" | "gone" | "asks" | "name"; name: string; appName: string; row?: SharedRecordRow; says: string };
 /** What this file adds to the handle of a kind. */
@@ -338,6 +338,8 @@ function linkWindows(doc: Document, io: {
       const typed = input.value.replace(/\s+/g, " ").trim();
       const words = typed.toLowerCase().split(" ").filter(Boolean);
       const others = (r: SharedRecordRow) => r.fields.map((f) => said(f.kind, f.value)).filter((v) => v && v !== r.name);
+      // A number, and a yes or a no, say nothing without what they are.
+      const told = (r: SharedRecordRow) => r.fields.filter((f) => said(f.kind, f.value) && f.value !== r.name).slice(0, 2).map((f) => (f.kind === "number" || f.kind === "flag" ? `${f.name}: ` : "") + said(f.kind, f.value));
       const apps = info.sources.filter((s) => s.chosen).length > 1;
       const fits = rows
         // Those whose name has the words come before those that have them elsewhere.
@@ -347,7 +349,7 @@ function linkWindows(doc: Document, io: {
         .map((x) => x.r);
       options = [];
       list.replaceChildren();
-      for (const r of fits.slice(0, SHOWN)) option(r.name, [...(apps ? [r.appName] : []), ...others(r).slice(0, 2)].join(" · "), r.ref === now?.ref, () => close({ ref: r.ref, name: r.name }));
+      for (const r of fits.slice(0, SHOWN)) option(r.name, [...(apps ? [r.appName] : []), ...told(r)].join(" · "), r.ref === now?.ref, () => close({ ref: r.ref, name: r.name }));
       const exact = rows.some((r) => r.name.trim().toLowerCase() === typed.toLowerCase());
       if (typed && !exact) option(`Use “${typed}”`, "Only the name, with no details", Boolean(now && !now.ref && now.name === typed), () => close({ ref: "", name: typed.slice(0, 200) }));
       if (info.state !== "looking") asked = false;

@@ -1,0 +1,1 @@
+minor: Site visits, the ready-made app for people who look after places, got more: plan a visit for a day to come, add up to twelve photos to a visit or a repair, add what you find from the visit itself, and in a shared app sign off a repair or send it back.

@@ -297,7 +297,7 @@ describe("by hand", () => {
   it("offers only what goes together", () => {
     const price = newRow("Price", "number"), due = newRow("Due", "date"), first = newRow("First"), last = newRow("Last"), x = newRow("X");
     const rows = [price, due, first, last, x];
-    expect(opsFor(f(price.id), rows)).toEqual(["plus", "minus", "times", "divided by", "joined with"]);
+    expect(opsFor(f(price.id), rows)).toEqual(["plus", "minus", "times", "divided by", "days after", "days before", "months after", "joined with"]);
     expect(opsFor(f(due.id), rows)).toEqual(["days until"]);
     expect(opsFor({ today: true }, rows)).toEqual(["days until"]);
     expect(sidesFor(x, rows, "days until").map((r) => r.label)).toEqual(["Due"]);
@@ -324,8 +324,11 @@ describe("by hand", () => {
     expect(workExample(worth, rows, [first])).toBe(`For example: ${first.inStock} × ${first.price} = ${tools.work(tablesOf(done(STOCK, withRows(STOCK, worth)))[0] as never, first as never)["worth" as never]}`);
     expect(workExample(taxed, rows, [{ inStock: 4, price: 12.5 }])).toBe("For example: 50 × 1.2 = 60");
     const z = worked("Z", { a: f("price"), op: "divided by", b: { typed: "0" } });
-    expect(workExample(z, [...rows, z], [{ price: 3 }])).toBe("For example: 3 ÷ 0 = empty");
+    expect(workExample(z, [...rows, z], [{ price: 3 }])).toBe("For example: 3 ÷ 0 = empty. Nothing can be divided by 0.");
     expect(workExample(worked("Z", { a: f("price"), op: "divided by", b: null }), rows, [])).toBeUndefined();
+    // Days come in whole numbers.
+    const sent = newRow("Sent", "date"), terms = newRow("Terms", "number");
+    expect(workExample(worked("Due", { a: f(terms.id), op: "days after", b: f(sent.id) }), [sent, terms], [])).toMatch(/^For example: 14 days after [^=]+ = [^=]+$/);
     const a = newRow("First name"), b = newRow("Last name");
     const full = worked("Full", { a: f(a.id), op: "joined with", b: f(b.id) });
     expect(workExample(full, [a, b, full], [])).toBe("For example: First name Last name");

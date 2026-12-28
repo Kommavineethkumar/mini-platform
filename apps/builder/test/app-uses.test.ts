@@ -111,7 +111,7 @@ describe("the generation prompt knows the capabilities an html app can use", () 
     // One spelling each: with two, models wrote both and the person was asked twice.
     for (const second of ["mini.net.fetch", "mini.model.ask"]) for (const text of [prompt, briefSystemPrompt()]) expect(text).not.toContain(second);
     for (const rule of APP_CAPABILITY_RULES) expect(prompt).toContain(`- ${rule}`);
-    expect(prompt).toContain('"uses":[{"id":"<capability>","reason":"<one short plain sentence>"}]');
+    expect(prompt).toContain('"uses":[{"id":"<capability>","reason":"<one short plain sentence, read before installing>"}]');
     for (const id of NEVER_USES) expect(prompt).toContain(id);
     expect(EDIT_INSTRUCTION).toContain("@@USES");
   });
@@ -410,7 +410,7 @@ describe("the preview never reaches outside the app", () => {
   /** Boots the runtime on a bare window and hands back the `mini` object an app with `uses` would get. */
   async function boot(uses: string[], host?: { cap(c: string, o: string, a: Record<string, unknown>): Promise<unknown> }) {
     const listeners = () => {};
-    const win = { document: { addEventListener: listeners, readyState: "complete" }, addEventListener: listeners, parent: { postMessage: listeners } } as unknown as Record<string, unknown>;
+    const win = { document: { addEventListener: listeners, readyState: "complete", documentElement: { style: { setProperty: listeners, removeProperty: listeners } } }, addEventListener: listeners, parent: { postMessage: listeners } } as unknown as Record<string, unknown>;
     new Function("window", appBootSource())(win);
     const mb = win.__mb as Mb;
     const reach = host ? { sites: ["api.open-meteo.com"], ask: true, live: true } : undefined;

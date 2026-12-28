@@ -41,7 +41,7 @@ export function useCardsSent(o: {
     if (o.readonly) { o.tell(CANNOT_ADD, false); return; }
     // The session may have started as another kind, or lost that lane, meanwhile: the cards then go where a new card starts.
     const lane = laneOf(sent, o.kind, o.lanes);
-    const fresh = unseenCards(sent.cards, o.entries.flatMap((e) => (e.value.t === "card" ? [{ text: e.value.text, source: sources.of(e.id, e.value) }] : [])));
+    const fresh = unseenCards(sent.cards, o.entries.flatMap((e) => (e.value.t === "card" ? [{ text: e.value.text, source: sources.of(e.id, e.value), record: e.value.record }] : [])));
     const text = addedNotice(fresh.length, sent.cards.length - fresh.length, sent.from, lane.title);
     if (!fresh.length) { o.tell(text, true); return; }
     o.show(lane.id);

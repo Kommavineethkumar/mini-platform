@@ -11,7 +11,9 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - The question also opens when someone chooses "The app and its records" in Mini's Share window (`builder-share.md`).
 - After Share: "Everyone in the workspace can see and change them. Guests and viewers can only look." The person chooses
   whether their own records go along. Where the app is open in a project it says so first: "Everyone in the workspace, not only the people of Hiring, can see…".
-- Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Somebody with nothing of their own
+- Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Who already made records of their own,
+  and may add here, can also press **Open them with my 3 records**: what is not there yet goes along, nobody else's is written over,
+  and their own copy stays. Somebody with nothing of their own
   sees the app's examples until then, so the question says "You don't see them yet": a name put on an example would tell nobody. Nobody's private records are
   sent, moved or deleted by someone else's choice.
 - **Manage**: report a problem or ask for a change, use only my own records again, or, for the person who shared and for admins, stop
@@ -298,6 +300,7 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 - Shared records have two actions of their own per table: `<app>.<table>.change-shared.v1` (`external`) and
   `<app>.<table>.remove-shared.v1` (`destructive`). Other people see the result, so they are not the `local` kind that an
   agent in Full mode may do without asking: Mini asks the person every time, in every mode, unless the person made a rule.
+- `<app>.<table>.change-many-shared.v1` (`external`) does up to 50 with one question, each checked on its own (`builder-agent-records.md`).
 - The app's page answers them, or a copy of it that Mini opens out of sight, with the person's own access to the workspace. So
   an agent working for a viewer or a guest can only look, and what it adds carries that person's name.
 - They settle only once the Portal has the change. When it is known to be out of reach, nothing is sent, then or later. When it

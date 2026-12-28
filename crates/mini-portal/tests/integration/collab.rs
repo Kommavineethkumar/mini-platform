@@ -317,6 +317,23 @@ fn an_entry_about_one_person_is_set_by_them() {
     }
 }
 
+#[test]
+fn what_a_person_was_told_of_is_theirs_and_two_devices_tell_once() {
+    let p = start();
+    let c = crew(&p);
+    let told = room(&c, "told").replace(APP, "core");
+    let (me, them) = (format!("due-{}", c.rahul_id), format!("due-{}", c.priya_id));
+    let set = |id: &str, seq: u64| json!([{"op": "set", "id": id, "value": {"v": 1, "told": {"k3f": 20815}}, "ifSeq": seq}]);
+    assert_eq!(p.ok(ops(&p, &told, &c.rahul, set(&me, 0)))["rejected"], json!([]));
+    // the second device asks for the same, and learns that it was done
+    assert_eq!(p.ok(ops(&p, &told, &c.rahul, set(&me, 0)))["rejected"][0]["code"], "conflict");
+    // nobody says for somebody else that they were told, or takes that away
+    assert_eq!(p.ok(ops(&p, &told, &c.rahul, set(&them, 0)))["rejected"], json!([{"i": 0, "code": "not_yours"}]));
+    assert_eq!(p.ok(ops(&p, &told, &c.priya, set(&them, 0)))["rejected"], json!([]));
+    let mates = p.ok(ops(&p, &told, &c.rahul, json!([{"op": "del", "id": them}])));
+    assert_eq!((mates["applied"].as_array().map(Vec::len), mates["rejected"][0]["code"].as_str()), (Some(0), Some("not_yours")));
+}
+
 fn creative(c: &Crew) -> String {
     room(c, "session-1").replace(APP, "dev.mini.creative")
 }

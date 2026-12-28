@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyActivityEvent, emptyActivities } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
 import type { MiniEvent, AudienceContext } from "@mini/types";
@@ -304,6 +304,8 @@ vi.mock("../frame/voice/routeEnv", () => ({ routeEnv: {
 } }));
 
 describe("reactive bridge", () => {
+  // Reading the files the first time takes seconds on a busy machine: here, so it doesn't count as the first test's own time.
+  beforeAll(async () => { await import("./store"); await import("./remoteSync"); }, 60_000);
   beforeEach(() => { vi.resetModules(); vi.useFakeTimers(); vi.stubGlobal("fetch", vi.fn()); transport.req.mockResolvedValue({}); });
   afterEach(() => { windowFlags.isRuntimeWindow = false; windowFlags.popMode = null; effectDisposers.forEach((dispose) => dispose()); effectDisposers.clear(); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
   async function setup() {

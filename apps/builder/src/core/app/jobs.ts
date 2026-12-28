@@ -501,8 +501,10 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
     const own = t && rows.get(t.name);
     if (!t || !own) throw new Error(`This app has no table called "${String(name)}".`);
     const copy = (r: AppRecord) => tools.copy(r, t);
+    const all = () => Array.from(own.values()).sort(tools.order).map(copy);
     return Object.freeze({
-      all: () => Array.from(own.values()).sort(tools.order).map(copy),
+      all,
+      ...tools.counting(t, all),
       get: (id: unknown) => {
         const r = own.get(String(id));
         return r ? copy(r) : null;

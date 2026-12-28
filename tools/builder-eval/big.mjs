@@ -4,7 +4,7 @@
 //
 //   node tools/builder-eval/big.mjs app.html [more.html …]     your own files
 //   node tools/builder-eval/big.mjs --ready [id,id …]          the ready-made apps Builder ships
-//   --records N (default 5000, in every table)   --slow K (a processor K times slower)   --rounds N (default 3)   --at-once K (default 2)   --json
+//   --records N (default 5000, in every table but branches, budgets and months)   --slow K (a processor K times slower)   --rounds N (default 3)   --at-once K (default 2)   --json
 //
 // Each figure is the longest wait of its kind in milliseconds, from the press to the drawn page: the middle one of the rounds.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -38,6 +38,9 @@ if (argv.ready) {
 
 const NAMES = "Asha Rahul Mei Tomas Ingrid Kwame Lucia Yusuf Hana Pavel Noor Élodie Sipho Anika Bruno Farah".split(" ");
 const THINGS = "invoice garden website kitchen report launch survey boiler lease budget meeting printer catalogue passport".split(" ");
+/** What a team has only some of, however long it uses the app. */
+const FEW = { branches: 40, budgets: 40, months: 60 };
+const many = (table, n) => Math.min(n, FEW[table] ?? n);
 /** The same records every time: each value goes by the record's own number. */
 function seedOf(tables, n) {
   const kv = { [SEEDED_KEY]: "1" };
@@ -48,7 +51,7 @@ function seedOf(tables, n) {
     if (f.type === "number") return (i * 13) % 500;
     if (f.type === "date") return i % 9 || f.required ? day(i) : null;
     if (f.type === "datetime") return `${day(i)}T${String(8 + (i % 9)).padStart(2, "0")}:30`;
-    if (f.type === "link") return `${f.table}${String((i * 11) % n)}`;
+    if (f.type === "link") return `${f.table}${String((i * 11) % many(f.table, n))}`;
     if (f.type === "list") return [THINGS[i % 14], THINGS[(i * 3) % 14]];
     if (f.type === "email") return `person${i}@example.com`;
     if (f.type === "file") return null;
@@ -57,7 +60,7 @@ function seedOf(tables, n) {
     return /^(who|person|owner|by|with|assignee|takenby)$/i.test(f.name) ? NAMES[(i * 3) % 16] : `${NAMES[(i * 5) % 16]} ${THINGS[i % 14]}`;
   };
   for (const t of tables)
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < many(t.name, n); i++) {
       const id = `${t.name}${i}`;
       kv[`${RECORD_PREFIX}${t.name}:${id}`] = { ...Object.fromEntries(t.fields.filter((f) => !f.works).map((f) => [f.name, value(f, i, t)])), id, createdAt: now - (n - i) * 60_000, updatedAt: now - (n - i) * 60_000 };
     }

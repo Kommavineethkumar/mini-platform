@@ -166,6 +166,10 @@ await t.of("Ben").update();            // Ben updates: the same profile, with wh
 await t.portal.start("newer");         // after t.portal.stop()
 ```
 
+* Mini's own apps work together in their `*two-people*` tests, where everybody has the newest Mini. `mixed-teams.mjs` runs the same tests
+  with one of the two on the older Mini and the older page: `node tools/e2e/mixed-teams.mjs`, or with names of apps. `MINI_E2E_MIX=older,newer`
+  says who has which, by place (as it stands, the second person has the older one). It lists what fails only with an older teammate. Read
+  each of those: the older page may just lack the button that the test presses, and only what somebody loses is a fault.
 * An app's own page as each version has it, one beside the other: `page-of.ts`, used in `apps/tables/test/older-and-newer.integration.test.ts`
   and in Board's.
 * Without `MINI_E2E_OLDER` such a test is skipped (`hasOlder`), so CI does not run it: run it when you change what people share.

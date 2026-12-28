@@ -10,7 +10,7 @@
 // Pure: no DOM at module level, no Preact.
 import type { DraftHold } from "./drafts";
 import { pageLanguage, wordsFor } from "./language";
-import type { AppRecord, RecordLinksHere, recordTools, TableField, TableSpec } from "./records";
+import type { AppRecord, RecordDueHere, RecordLinksHere, recordTools, TableField, TableSpec } from "./records";
 import { readOfferedSharedData } from "./sharedData";
 import { type WindowWords, windowWords } from "./windowWords";
 
@@ -19,7 +19,7 @@ export const OPEN_RECORD_USE = /(?<![\w$.])mini\s*\.\s*onOpen(?![\w$])/;
 
 /** The builder's line (prompt.ts, beside the other lines about records). */
 export const OPEN_RECORD_BUILD_TEXT =
-  "- mini.onOpen((record, table) => { ... }): the person opened this record from Mini's search or a widget. Show it as a press does; return false where the app has no page for it: Mini shows it.";
+  "- mini.onOpen((record, table) => { ... }): opened from Mini's search or a widget. Show it as a press on it does; return false without a page for it.";
 
 /** What Mini opened: names from outside the page, not checked yet. */
 export interface OpenedAt {
@@ -80,6 +80,14 @@ export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWo
     say: (en: string, ...of: unknown[]): string => (own?.words[en] ?? en).replace(/\{(\d)\}/g, (_, n) => String(of[Number(n)] ?? "")),
     /** A field's name inside a sentence: a small letter where English has one, as it is elsewhere. */
     named: (f: TableField): string => (own ? cap(tools.say(f)) : tools.say(f).toLowerCase()),
+    /** Why an answer is missing. In another language only the sign for it: the reasons are in English. */
+    unworked: (t: TableSpec, r: AppRecord, field: string): string => (own ? tools.unworked(t, r, field) && "–" : tools.unworked(t, r, field)),
+    /** What the numbers of these records come to, in words: "Hours: 12.5". The one that is worked out before the others, two at most. */
+    totals: (t: TableSpec, list: AppRecord[]): string[] =>
+      [...t.fields].filter((f) => tools.adding(t, f) === "sum").sort((a, b) => Number(!!b.works) - Number(!!a.works)).flatMap((f) => {
+        const got = tools.total(f.name, list);
+        return got.count > 0 ? [`${cap(tools.say(f))}: ${own ? got.sum?.toLocaleString(here || undefined, { maximumFractionDigits: 10 }) ?? "–" : tools.totalWords(f, got)}`] : [];
+      }).slice(0, 2),
     /** One field: "" when it holds nothing. `linked` gives the name of a record of another table. */
     said: (f: TableField, r: Record<string, unknown>, linked: (table: string, id: string) => string): string => {
       const v = r[f.name];
@@ -107,7 +115,7 @@ interface TableApi {
   check?(values: Record<string, unknown>, id: string): Record<string, string>;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -323,6 +331,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     for (const f of t.fields) {
       if (f.name === t.title) continue;
       const v = words.said(f, r, nameOf);
+      // An answer that cannot be worked out says what is in the way, where any other empty field just stays out.
+      const why = !v && f.works ? words.unworked(t, r, f.name) : "";
+      if (why) list.append(el("dt", words.label(f)), el("dd", why, "more"));
       if (!v) continue;
       if (f.type === "long") {
         const s = el("section");
@@ -352,13 +363,16 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       s.append(el("h3", words.cap(o.many)));
       for (const x of held.slice(0, 5)) s.append(button(nameOf(o.name, x.id), () => go(o, x.id), "link"));
       if (held.length > 5) s.append(el("span", say("and {0} more", held.length - 5), "more"));
+      const sums = held.length > 1 ? words.totals(o, held) : [];
+      if (sums.length) s.append(el("span", sums.join(" · "), "more"));
       body.append(s);
     }
-    const where = mini().links?.(t.name, r.id);
-    if (where?.task || where?.approval) {
+    const where = mini().links?.(t.name, r.id), due = mini().reminder?.(t.name, r.id);
+    if (where?.task || where?.approval || due?.line) {
       const s = el("section");
       s.append(el("h3", say("With your team")));
-      const { task, approval: a } = where;
+      const task = where?.task, a = where?.approval;
+      if (due?.line) s.append(el("span", due.line, "more"));
       if (task) s.append(el("span", task.who ? say("On the Board: {0}, with {1}", task.column, task.who) : say("On the Board: {0}", task.column), "more"));
       const by = a?.by || say("Someone");
       if (a) s.append(el("span", a.state === "asked" ? (a.to?.length ? say("Waiting for approval from {0}", a.to.join(", ")) : say("Waiting for approval")) : `${a.state === "approved" ? say("{0} approved it", by) : say("{0} asked for changes", by)}${a.note ? `: ${a.note}` : ""}`, "more"));
@@ -372,6 +386,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     if (said?.hand) foot.append(button(say("Hand to a teammate…"), () => said.hand?.()));
     // What Mini's own apps have on it (madeLinks.ts). Asking for approval is in its comments: this row stays short.
     if (where?.board) foot.append(button(where.task ? say("Open its task") : say("Add to the Board"), () => where.board?.()));
+    if (due?.remind) foot.append(button(say("Reminders…"), () => due.remind?.()));
     if (said?.history) foot.append(button(say("History"), () => said.history?.()));
     if (mini().can?.("edit", t.name, r.id) ?? true) foot.append(button(say("Edit"), () => { editing = true; draw(); }, "main"));
     put(head(words.cap(t.one), words.title(t, r) || say("{0} without a name", words.cap(t.one))), body, foot);

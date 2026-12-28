@@ -7,6 +7,7 @@ import { type AppRecord, recordTools, RECORD_LIMITS, tablesOf } from "../src/cor
 import { type Yours, yourRecords } from "../src/core/app/yours";
 import { draftOf } from "../src/core/blueprints";
 import type { AppDraft, Draft } from "../src/core/types";
+import { composePage } from "../src/core/ready/made";
 import { office } from "./office";
 
 const iso = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -195,6 +196,18 @@ describe("the first page of a shared app", () => {
     await wait(() => expect(h.shown()).toBe("all"));
   });
 
+  it("stays when somebody presses Manage in the team's line, which draws that line again", async () => {
+    const { open } = await team();
+    const ben = await open(), h = at(ben);
+    await wait(() => expect(h.shown()).toBe("mine"));
+    // A real press lets the line be drawn again before the click has come all the way up.
+    ben.el("[data-mini-team-bar]").addEventListener("click", (e) => (e.target as Element).remove(), { once: true });
+    ben.press("Manage");
+    await wait(() => expect(ben.bar()).toContain("can see these records"));
+    await new Promise((r) => setTimeout(r, 120));
+    expect(h.shown()).toBe("mine");
+  });
+
   it("comes back when the app draws its whole page again, and leaves an app alone that has no place for it", async () => {
     const { open } = await team();
     const ben = await open(), h = at(ben);
@@ -251,8 +264,8 @@ describe("whose a record is", () => {
   it("puts the day that asks for something before others, and a birthday or a start is none", () => {
     expect(read(one({ owner: "text", startedOn: "date", dueBack: "date" }), [{ name: "a", owner: "Priya", startedOn: "2026-12-01", dueBack: "2027-01-12" }, { name: "b", owner: "Priya", startedOn: "2026-12-01" }, { name: "c", owner: "Priya", dueBack: "2027-01-09" }])).toEqual(["late c", "soon a", "own b"]);
   });
-  const more = (tables: object, all: Record<string, Record<string, unknown>[]>) => {
-    const at = tablesOf(`<script type="application/json" data-mini-tables>${JSON.stringify(tables)}</script>`);
+  const more = (tables: object, all: Record<string, Record<string, unknown>[]>) => mineIn(tablesOf(`<script type="application/json" data-mini-tables>${JSON.stringify(tables)}</script>`), all);
+  const mineIn = (at: ReturnType<typeof tablesOf>, all: Record<string, Record<string, unknown>[]>) => {
     return yourRecords(recordTools(RECORD_LIMITS)).list({ tables: at, rows: (t) => (all[t] ?? []).map((r, i) => ({ id: `${t}${i}`, createdAt: i, updatedAt: i, ...r }) as AppRecord), people: () => [{ name: "Priya Nair", me: true }, { name: "Ben Ode", me: false }], asks: () => false }, new Date(2027, 0, 10)).map((y) => `${y.group} ${y.title}${y.due ? ` ${y.due}` : ""}`);
   };
   it("asks for an answer whoever says yes to what a request belongs to, until somebody has", () => {
@@ -263,6 +276,26 @@ describe("whose a record is", () => {
     expect(more(at, { budgets: [{ name: "Office", owner: "Priya Nair" }, { name: "Travel", owner: "Ben Ode" }], buys: [
       { what: "Chairs", budget: "budgets0", state: "Waiting" }, { what: "Train", budget: "budgets1", state: "Waiting" }, { what: "Desk", budget: "budgets0", state: "Ordered", who: "Ben Ode" }, { what: "Lamp", budget: "budgets0", state: "Approved", who: "Priya Nair", by: "2027-01-12" }, { what: "Cups", budget: "budgets0", state: "Arrived", who: "Priya Nair" },
     ] })).toEqual(["answer Chairs", "soon Lamp 2027-01-12", "own Office"]);
+  });
+  it("asks for an answer that is a record of its own, until it is there or nobody needs it any more", async () => {
+    const { default: legal } = await import("../src/core/ready/pages/legal");
+    const day = "2027-01-02", contract = (contract: string, more: object = {}) => ({ contract, other: "Hill Garage", ...more });
+    const all = {
+      contracts: [contract("Van hire", { who: "Ben Ode", need: "2027-01-12" }), contract("Coffee", { who: "Priya Nair", need: day, signedOn: day }), contract("Shop", { who: "Priya Nair", need: day, stopped: "Too dear" }), contract("Website", { who: "Priya Nair", need: "2027-01-14" })],
+      drafts: [0, 0, 1, 2].map((n, i) => ({ what: `Draft ${i + 1}`, contract: `contracts${n}`, state: "Here" })),
+      asks: [{ draft: "drafts0", closedOn: day }, { draft: "drafts1" }, { draft: "drafts1" }, { draft: "drafts2" }, { draft: "drafts3" }].map((a) => ({ who: "Priya Nair", ...a })),
+      answers: [{ ask: "asks2", who: "Priya Nair", yes: true }],
+    };
+    expect(mineIn(tablesOf(composePage(legal).html), all)).toEqual(["answer Van hire", "soon Website 2027-01-14"]);
+  });
+  it("lists a job to go to, not what somebody wrote down about it", async () => {
+    const { default: jobs } = await import("../src/core/ready/pages/jobs");
+    const at = { who: "Priya Nair", on: "2027-01-09T09:00" };
+    expect(mineIn(tablesOf(composePage(jobs).html), {
+      jobs: [{ what: "Cold radiator", who: "Priya Nair", day: "2027-01-12" }, { what: "Mend the tap", who: "Priya Nair", day: "2027-01-08", done: true }],
+      logs: [{ line: "Arrived", job: "jobs0", what: "Started", ...at }, { line: "Left", job: "jobs0", what: "Stopped", left: "Change the valve", ...at }],
+      parts: [{ line: "1 valve", job: "jobs0", amount: 1, ...at }],
+    })).toEqual(["soon Cold radiator 2027-01-12"]);
   });
   it("knows a shift by the person it is linked to, a loan by who has it, and a helper's day by what they help with", () => {
     expect(more({

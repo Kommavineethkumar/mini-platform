@@ -1313,7 +1313,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ad-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .ad-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; padding: var(--sp-1) 0; }
 .ad-row + .ad-row, .ad-app + .ad-app { border-top: 1px solid var(--hair); }
-.ad-team { display: flex; align-items: center; gap: var(--sp-3); min-height: 36px; padding: 0 0 var(--sp-1) calc(24px + var(--sp-3)); }
+.ad-team { display: flex; align-items: center; gap: var(--sp-3); min-height: 36px; padding: 0 0 var(--sp-1) calc(var(--sp-6) + var(--sp-3)); }
 .date-move { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .date-move > * { flex: 1 1 140px; }
 .ad-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; color: var(--muted); }

@@ -90,10 +90,35 @@ it("tells the team's rules what was said of a look", async () => {
   room.read.mockImplementation(async (_s: unknown, name: string) => ({ head: 1, gone: [], entries: name === "items" ? [entry(id, "ana", entryValue({ id, app: "dev.mini.canvas", key: "c_1", title: "Launch map", conversation: "cv_1", count: 1, lastSeq: 7, lastAt: 1, last: ana } as never))] : [] }));
   momentTaps.add(tap);
   await show(note("@{user:u} Does this look good?\n1. Looks good\n2. Needs changes"));
-  press("Needs changes");
-  await settle();
+  press("Needs changes…"); await settle();
+  expect(room.write).not.toHaveBeenCalled();
+  // Nothing has to be written with it.
+  press("Send"); await settle();
   momentTaps.delete(tap); resetDiscussionsForTests();
   expect(heard).toEqual([["dev.mini.canvas", "c_1", "Launch map", { m: "changes" }]]);
+});
+
+const CONVERSATION = { id: "cv_1", org: "o", kind: "channel", scope: { kind: "workspace", id: "ws_1" }, members: ["user:ana", "user:u"], createdBy: "user:ana", createdAt: 1, lastAt: 1, head: 7, mine: [] };
+it("asks what should change at once, and picks first, so the words go with an answer", async () => {
+  await show(note("@{user:u} Does this look good?\n1. Looks good\n2. Needs changes"));
+  const calls: string[] = [], portal = vi.mocked(api.portal), was = must(portal.getMockImplementation());
+  let fails = true;
+  room.write.mockImplementation(async (_s: unknown, _r: unknown, _x: unknown, ops: unknown[]) => { calls.push("pick"); return { applied: ops }; });
+  portal.mockImplementation((async (...a: Parameters<typeof api.portal>) => {
+    if (a[1] === "POST" && a[2].endsWith("/messages")) { if (fails) { fails = false; throw new Error("No connection"); } calls.push((a[3] as { body: string }).body); return {}; }
+    return a[2].endsWith("/conversations/cv_1") ? { conversation: CONVERSATION } : was(...a);
+  }) as unknown as typeof api.portal);
+  press("Needs changes…"); await settle();
+  const box = must(panel().querySelector("textarea"));
+  expect(box.placeholder).toBe("What should change? (optional)");
+  act(() => { box.value = "The title is too small"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  press("Send"); await settle();
+  // The answer is given; the words did not go and are still there to send.
+  expect(calls).toEqual(["pick"]);
+  expect(panel().querySelector("textarea")?.value).toBe("The title is too small");
+  press("Send"); await settle();
+  expect(calls).toEqual(["pick", "pick", expect.stringMatching(/^@\{user:ana\} The title is too small$/)]);
+  expect(panel().textContent).toContain("Said what should change");
 });
 
 it("chooses several first and sends them together", async () => {

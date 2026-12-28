@@ -61,6 +61,13 @@ describe("an app's ask", () => {
     expect(sharedInfoOf(view).comments).toBe(1);
     askShared("l", "handOver");
     expect(sharedAsked.value).toMatchObject({ act: "handOver", view: { key: "launch" } });
+    // Somebody who may only look: what Mini names is open to them, the rest is not.
+    sharedAsked.value = null;
+    sharedInfos.value = new Map([[sharedRef(view.scope.key, CANVAS, "launch"), { available: false, comments: 0, unread: 0, resolved: false, asks: ["board", "remind"] }]]);
+    askShared("l", "handOver"); askShared("l", "approve");
+    expect(sharedAsked.value).toBeNull();
+    askShared("l", "remind");
+    expect(sharedAsked.value).toMatchObject({ act: "remind" });
   });
 });
 

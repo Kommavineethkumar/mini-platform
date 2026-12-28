@@ -605,7 +605,7 @@ describe("an app the team made", () => {
     await choose("What the rule does", "record"); await choose("What to add", "local.visits visits");
     // What each visit needs is there to fill in; it is named after the lead unless they say how.
     expect(offered("Day")).toContain("The next day"); expect(offered("Fill in a field")).toEqual(["Fill in a field…", "Host", "Notes"]);
-    await choose("Fill in a field", "host"); expect(offered("Host")).toEqual(["Whoever did it", "Ben (you)", "Priya"]);
+    await choose("Fill in a field", "host"); expect(offered("Host")).toEqual(["Whoever did it", "Ben (you)", "Priya", "Its owner"]);
     await choose("Host", "w u_priya"); await type("Its name", "Hand over");
     expect(says()).toBe("When a lead in Pipeline becomes Won, add a visit “Hand over” in Visits (day: the next day, host: Priya).");
     await click(button("Save rule")); await flush(30);
@@ -648,5 +648,79 @@ describe("an app the team made", () => {
     put("ruleruns", "run-1", runValue({ rule: "a", words: "When a lead in Pipeline becomes Won, add a visit in Visits", item: { app: "local.pipeline", key: "record:leads:r1", title: "Acme" }, steps: [{ ok: true, words: "Added the visit “Acme” in Visits", back: { kind: "record", app: "local.visits", key: "record:visits:v1", seq: 3 } }], state: "done", who: ASHA, at: Date.now() }));
     await open(true);
     expect(button("Open what it added")).toBeDefined(); expect(dialog()?.textContent).toContain("Asha set it off"); expect(button("Take back what the rule did for “Acme”")).toBeUndefined();
+  });
+});
+
+describe("one app the team made reacts to another", () => {
+  const app = (name: string, title: string, team: string, one: string, many: string, fields: Record<string, string>, enums: Record<string, string[]> = {}) => [
+    { id: `${name}.${many}.list.v1`, appId: `local.${name}`, appName: title, sideEffect: "none", input: { properties: Object.fromEntries(Object.entries(enums).map(([k, v]) => [k, { enum: v }])) }, output: { "x-record": { one, many, title: "name", team, fields: { name: "text", ...fields } }, properties: { items: { items: { properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } } },
+    { id: `${name}.${many}.add.v1`, appId: `local.${name}`, input: { required: [] } },
+  ];
+  const SHOP = app("shop", "Shop", "sell5ell", "sale", "sales", { product: "text", price: "number", quantity: "number", sku: "text", paid: "yesno", due: "date" });
+  const STOCK = app("stock", "Stockroom", "st0cst0c", "product", "products", { sku: "text", stock: "number", status: "choice", checked: "date" }, { status: ["Fine", "Low"] });
+  const PLAN = app("plan", "Rooms", "r00mr00m", "room", "rooms", { host: "text" });
+  const have = async (...all: object[][]) => { portal.actions = all.flat(); const { eventTaps } = await import("../state/store"); for (const tap of eventTaps) tap({ type: "apps.changed" } as never); };
+  const start = async () => { await open(); await click(button("Add a rule")); await choose("What starts the rule", "record"); await choose("In which app", "local.shop sales"); await choose("What happens to it", ""); };
+  const OTHER = "Change the record that goes with it in another app", SALE = { app: { id: "local.shop", name: "Shop" }, table: "sales", one: "sale" }, PRODUCT = { app: { id: "local.stock", name: "Stockroom" }, table: "products", one: "product" };
+  const TAKES: RuleWords = { when: { on: "record", ...SALE, is: "added" }, does: [{ do: "other", ...PRODUCT, match: { field: "name", words: "name", from: "product", fromWords: "product" }, field: "stock", words: "stock", how: "down", by: { from: "quantity", words: "quantity" } }] };
+  afterEach(() => have());
+
+  it("has what most want chosen already, so that it can be saved at once", async () => {
+    await have(SHOP, STOCK); await start(); expect(offered("What the rule does")).toContain(OTHER);
+    await choose("What the rule does", "other");
+    expect(offered("In which app")).toBeDefined();
+    expect(offered("Which product")).toEqual(["The one named in its “product”", "The one with the same sku", "The one with the same name", "The one named in its “sku”"]);
+    expect(offered("Change")).toEqual(["Its sku", "Its stock", "Its status", "Its checked"]);
+    expect(offered("How")).toEqual(["Goes down", "Goes up", "Becomes the same as"]);
+    expect(offered("By how much")).toEqual(["By its quantity", "By its price", "By the same number each time"]);
+    expect(says()).toBe("When a sale is added in Shop, take its quantity off the stock of the product in Stockroom whose name is its product.");
+    await click(button("Save rule")); await flush(30);
+    expect(kept()).toMatchObject([TAKES]);
+  });
+  it("changes other fields too, by a number of their own, by another way to find it, or with what the sale says", async () => {
+    await have(SHOP, STOCK); await start(); await choose("What the rule does", "other");
+    await choose("How", "up"); await choose("By how much", "n"); await type("How many each time", "2"); await choose("Which product", "sku sku");
+    expect(says()).toBe("When a sale is added in Shop, add 2 to the stock of the product in Stockroom with the same sku.");
+    // What it is found by is not what changes.
+    expect(offered("Change")).toEqual(["Its stock", "Its status", "Its checked"]);
+    await type("How many each time", ""); expect(button("Save rule")?.hasAttribute("disabled")).toBe(true);
+    await choose("Change", "status"); await choose("Status", "t Low"); expect(says()).toBe("When a sale is added in Shop, set the status of the product in Stockroom with the same sku to Low.");
+    await choose("Change", "checked"); expect(offered("Checked").slice(-1)).toEqual(["Its due"]); await choose("Checked", "f due");
+    expect(says()).toBe("When a sale is added in Shop, set the checked of the product in Stockroom with the same sku to its due.");
+    await choose("Change", "stock"); await choose("How", "to"); expect(says()).toMatch(/set the stock of .* to its quantity\.$/);
+  });
+  it("waits for a number to come to its line, and then changes no other record", async () => {
+    await have(SHOP, STOCK); await start(); await choose("What the rule does", "other");
+    await choose("In which app", "local.stock products"); await choose("What happens to it", "under stock");
+    expect(offered("What the rule does")).not.toContain(OTHER);
+    await type("Name of the new task", "Order more"); await type("This or less", "3");
+    expect(says()).toBe("When the stock of a product in Stockroom falls to 3 or less, add a task “Order more”.");
+    await click(button("Save rule")); await flush(30);
+    expect(kept()).toMatchObject([{ when: { on: "record", ...PRODUCT, is: "under", field: "stock", words: "stock", value: 3 } }]);
+  });
+  it("is offered as an idea where two apps go together, and not once the team has it", async () => {
+    await have(SHOP, STOCK); await open();
+    expect(dialog()?.textContent).toContain("Keep the numbers in Stockroom right"); expect(dialog()?.textContent).toContain("Order more in time");
+    await click([...must(dialog()).querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.startsWith("Keep the numbers")));
+    expect(says()).toBe("When a sale is added in Shop, take its quantity off the stock of the product in Stockroom whose name is its product.");
+    await click(button("Save rule")); await flush(30);
+    expect(dialog()?.textContent).not.toContain("Keep the numbers in Stockroom right");
+  });
+  it("is not offered where nothing goes together, or while there is one app only", async () => {
+    await have(SHOP); await start(); expect(offered("What the rule does")).not.toContain(OTHER);
+  });
+  it("gives a new record what the first one says", async () => {
+    await have(SHOP, PLAN); await start(); await choose("What the rule does", "record"); await choose("What to add", "local.shop sales");
+    await choose("Fill in a field", "quantity"); expect(offered("Quantity")).toEqual(["Its price", "Its quantity"]); await choose("Quantity", "f quantity");
+    await choose("Fill in a field", "product"); expect(offered("Product")).toEqual(["Words of your own", "Its name", "Its product", "Its sku"]); await choose("Product", "f product");
+    expect(says()).toBe("When a sale is added in Shop, add a sale in Shop (quantity: its quantity, product: its product).");
+  });
+  it("opens as it was where the other app is not here, or a field of it is gone", async () => {
+    rule("a", TAKES); await have(SHOP); await open();
+    expect(dialog()?.textContent).toContain("Stockroom is not in your Mini, or does not share its records, so this waits for a teammate who has it.");
+    const words = "When a sale is added in Shop, take its quantity off the stock of the product in Stockroom whose name is its product";
+    await click(button(`Change the rule: ${words}`)); expect(says()).toBe(`${words}.`);
+    await choose("By how much", "n"); await click(button("Save rule")); await flush(30);
+    expect(kept()).toMatchObject([{ ...TAKES, does: [{ ...TAKES.does[0], by: 1 }] }]);
   });
 });
