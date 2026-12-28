@@ -29,7 +29,7 @@ export function nearest(all: readonly Omit<Days, "back">[], now: number, ahead =
   if (!first || first.from > last) return null;
   let to = first.to;
   for (const d of sorted) if (d.from <= dayAfter(dayStart(to) ?? 0, 1) && d.to > to) to = d.to;
-  return daysOf({ ...first, to, cover: first.cover ?? sorted.find((d) => d.from <= to && d.cover)?.cover ?? null, words: first.words });
+  return daysOf({ ...first, to, cover: first.cover ?? sorted.find((d) => d.from <= to && d.cover)?.cover ?? null, words: first.words || sorted.find((d) => d.from <= first.to && d.words)?.words || "" });
 }
 
 /** This person's own days, out of Schedule's room: only what they wrote themselves counts. */
@@ -41,11 +41,13 @@ async function ownOf(entries: readonly CoreEntry[], me: string): Promise<Omit<Da
 }
 /** The workspace, and the project in front when one is: its schedule is one of its own. */
 const placesNow = (scope: CollabScope): CollabScope[] => { const at = activeTeamScope.peek(); return at?.kind === "project" && at.account === scope.account && bareId(at.workspaceId) === bareId(scope.workspaceId) ? [scope, at] : [scope]; };
+/** What "Going away" says is read in the whole workspace and in their others, so what was written for a project's people stays with them: a project gives the days and the cover. */
+const wordsFrom = (at: CollabScope, words: string | undefined): string => (at.kind === "project" ? "" : words ?? "");
 /** What this person shared of the days around now, or null. Throws when the Portal did not answer. */
 export async function readMyDays(scope: CollabScope, now = Date.now(), ahead = SOON_DAYS): Promise<Days | null> {
   const me = scope.self?.id;
   if (!me) return null;
-  const all = await Promise.all(placesNow(scope).map(async (s) => ownOf(await readTeamRoom(s, APP, ROOM).catch((e) => { if (roomClosed(e)) return []; throw e; }), me)));
+  const all = await Promise.all(placesNow(scope).map(async (s) => (await ownOf(await readTeamRoom(s, APP, ROOM).catch((e) => { if (roomClosed(e)) return []; throw e; }), me)).map((d) => ({ ...d, words: wordsFrom(s, d.words) }))));
   return nearest(all.flat(), now, ahead);
 }
 
@@ -54,7 +56,7 @@ export async function readMyDays(scope: CollabScope, now = Date.now(), ahead = S
  * person says of themselves counts at once, so days that have not begun wait for their first, and days that are over say nothing.
  */
 export function openGiven(at: CollabScope, given: { from: string; to: string; words?: string; cover?: { id: string; name: string } }): void {
-  const scope = statusScope.peek(), days = daysOf(given), today = dayOf(Date.now());
+  const scope = statusScope.peek(), days = daysOf({ ...given, words: wordsFrom(at, given.words) }), today = dayOf(Date.now());
   if (!scope || awaySheet.peek() || at.kind === "personal" || at.account !== scope.account || bareId(at.workspaceId) !== bareId(scope.workspaceId) || days.from > today || days.to < today) return;
   if (canSay.peek()) openAway(days);
   else toast("You can only look at this workspace, so nobody can be asked to cover for you here.", { icon: "warn" });

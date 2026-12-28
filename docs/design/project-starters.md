@@ -375,7 +375,9 @@ Handing work over gives it away. Somebody who is out for a week wants it looked 
 (`frame/AwayDialog.tsx`, in the command bar and behind "More" in "Here now") asks for the day they are back, who covers, and what that person should know.
 
 * **Said once.** Days away that the person shared in Schedule (`schedule-away`) are what the dialog starts with: the day after the last of them,
-  the words and the cover. After sharing days that have begun, Schedule offers "Ask Ben to cover…", which opens it (`mini.collab.away`). For
+  the words and the cover. From a project's Schedule it takes the days and the cover and leaves the words, because what is said here is read in
+  the whole workspace and in the person's others, which the dialog names. While it is not known yet whether the one they named is here, nobody
+  can be asked: the button waits and says so. After sharing days that have begun, Schedule offers "Ask Ben to cover…", which opens it (`mini.collab.away`). For
   days ahead, Home and one notice offer the same on the first of them ("Your days away have begun", `state/awayDays.ts`), until it is said or
   "Not now". A status counts as soon as it is written, so it cannot be said ahead, and Mini says nothing in anybody's name.
 * **What teammates see.** It is said as their status, so it stands wherever a person is looked for or chosen: "Asha says: Away, until Monday.
@@ -388,7 +390,7 @@ Handing work over gives it away. Somebody who is out for a week wants it looked 
   when, the note, and one list by day of what is theirs meanwhile: the tasks that are due, the meetings the other runs and the days they are on
   duty, each one press away in its own place (`state/coverThings.ts`). It is read with their own access from the shared schedules and the
   duties, so a private event is never in it. "I’ll cover" tells the other that they said yes, with an Undo. Nothing waits behind this card,
-  because it is up for days. There they keep a note for when the other is back, and add to it as things come up.
+  because it is up for days. What was read stays: a task is read again when that task changes, and the meetings when a schedule of this workspace does. There they keep a note for when the other is back, and add to it as things come up.
 * **Back again.** "I am back" on Home ends it early, for everybody. Home then says what came of the tasks that were due
   meanwhile ("2 done, 1 with Ben now, 1 still yours") beside what was noted for them, until "Got it". "Back to work…" opens the Board's own
   page with those tasks (`params: { back: { at, tasks } }` for its view `mine`), where one can be asked for back.

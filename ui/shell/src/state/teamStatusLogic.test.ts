@@ -1,7 +1,7 @@
 // What people say of themselves: whose entry counts, what a teammate's entry may say, until when, and the words.
 import { describe, expect, it } from "vitest";
 import {
-  FAR_MS, READY, STATUS_MAX, cleanStatus, dayAfter, dayOf, dayStart, endOn, inAnHour, isOver, monday, parseStatus, statusEntryId, statusSays, statusValue, statusWords, tomorrow, untilWords, whoSees,
+  FAR_MS, READY, STATUS_MAX, cleanStatus, dayAfter, dayOf, dayStart, endOn, inAnHour, isOver, monday, othersWords, parseStatus, statusEntryId, statusSays, statusValue, statusWords, tomorrow, untilWords, whoSees,
 } from "./teamStatusLogic";
 
 const HOUR = 3_600_000;
@@ -107,6 +107,7 @@ describe("the words", () => {
     expect(statusSays("Leo", { text: "Out today" }, now)).toBe("Leo says: Out today");
   });
   it("name who hears it", () => {
+    expect([[], ["Research"], ["Research", "Sales"]].map((o) => othersWords(o, "Acme"))).toEqual(["", "Research", "2 other workspaces of Acme"]);
     expect(whoSees("Design", [], "Acme")).toBe("Everyone in Design sees this, also while you are away.");
     expect(whoSees("Design", ["Research"], "Acme")).toBe("Everyone in Design and Research sees this, also while you are away.");
     expect(whoSees("Design", ["Research", "Sales"], "Acme")).toBe("Everyone in Design and 2 other workspaces of Acme sees this, also while you are away.");

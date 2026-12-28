@@ -73,15 +73,20 @@ async function dutiesOf(entries: readonly CoreEntry[], who: string, now: number,
   });
 }
 
-/** What somebody who is away runs until `back`, as far as the reader may see it. A place that cannot be opened has nothing. */
-export async function readExtra(scope: CollabScope, who: string, back: string, now = Date.now()): Promise<Extra[]> {
-  const end = dayStart(back), tree = contexts.peek(), at = tree?.active;
-  if (end === null || end <= now || !tree || !at?.account) return [];
+/** Whose shared schedules are looked in: the workspace's own, and those of its projects the reader can open. */
+export function placesOf(scope: CollabScope): { scope: CollabScope; project: { id: string; name: string } | undefined }[] {
+  const tree = contexts.peek(), at = tree?.active;
+  if (!tree || !at?.account) return [];
   const projects = tree.accounts.find((a) => a.id === at.account)?.orgs.find((o) => o.id === at.org)?.workspaces.find((w) => w.id === scope.workspaceId)?.projects ?? [];
-  const places = [{ scope, project: undefined as { id: string; name: string } | undefined }, ...projects.flatMap((p) => {
+  return [{ scope, project: undefined }, ...projects.flatMap((p) => {
     const s = scopeFor({ ...tree, active: { account: at.account, org: at.org, workspace: at.workspace, project: p.id } }, "team");
     return s?.capabilities.canRead ? [{ scope: s, project: { id: p.id, name: p.name } }] : [];
   })].slice(0, PLACES_MAX);
+}
+/** What somebody who is away runs until `back`, as far as the reader may see it. A place that cannot be opened has nothing. */
+export async function readExtra(scope: CollabScope, who: string, back: string, now = Date.now()): Promise<Extra[]> {
+  const end = dayStart(back), places = placesOf(scope);
+  if (end === null || end <= now || !places.length) return [];
   const [duties, ...meets] = await Promise.all([
     readTeamRoom(scope, dashboard, "duties").catch(quiet).then((e) => dutiesOf(e, who, now, back)),
     ...places.map((p) => readTeamRoom(p.scope, STARTER_APPS.event.id, "schedule").catch(quiet).then((e) => meetingsOf(e, who, now, end, p.project))),

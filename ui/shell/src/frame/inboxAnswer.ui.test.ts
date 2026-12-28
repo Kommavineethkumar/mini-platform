@@ -84,8 +84,8 @@ it("shows what was said, and sends a reply that names whoever said it", async ()
 /** The Board's word to somebody who follows a task, or who asked for it; and the task as the Portal has it. */
 const followed = (id: string, words: string): OrgNotification => ({ ...base, id, kind: "message", conversationId: "cv_1", messageId: "ms_1", title: "the task “Logo”", body: `@{user:u}: ${words}\nmini://open?app=dev.mini.teamboard&item=task%3At_9&ws=ws_1`, createdAt: 10 });
 const ASK = "Finished: moved from Doing to Done. Is this what you needed?";
-const asked = (o: { column?: string; by?: string } = {}) => {
-  const was = portal, t = { task: { id: "t_9", assignee: "user:ana", assigneeLabel: "Ana Diaz", assignedBy: "user:zed", column: o.column ?? "done", createdBy: { id: o.by ?? "u", name: "U" }, notes: "", updatedAt: 1 }, comments: [] as unknown[] };
+const asked = (o: { column?: string; by?: string; holder?: string } = {}) => {
+  const was = portal, t = { task: { id: "t_9", assignee: `user:${o.holder ?? "ana"}`, assigneeLabel: "Ana Diaz", assignedBy: "user:zed", column: o.column ?? "done", createdBy: { id: o.by ?? "u", name: "U" }, notes: "", updatedAt: 1 }, comments: [] as unknown[] };
   portal = (method, path, body) => {
     if (path.endsWith("/board")) return { board: { columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }] } };
     if (path === "tasks/t_9" && method === "PATCH") { t.task = { ...t.task, column: String(body?.column) }; return { task: t.task }; }
@@ -140,6 +140,23 @@ it("sends the work back with what is missing, and keeps the words when it did no
   expect(t.task.column).toBe("doing");
   expect(t.comments).toMatchObject([{ body: "Not finished yet. @{ana}\nA dark one" }]);
   expect(row("n1").textContent).toContain("Said what is missing");
+});
+
+it("has nobody to answer when whoever asked has the task themselves, and keeps the words they wrote", async () => {
+  asked({ holder: "u" });
+  await show(followed("n1", ASK));
+  act(() => must(button(row("n1"), "Not quite…")).click());
+  await settle();
+  await write("n1", "A dark one");
+  await press(must(row("n1").querySelector("textarea")), "Enter");
+  expect(row("n1").textContent).toContain("You have this task yourself, so there is nobody to tell.");
+  expect(must(row("n1").querySelector("textarea")).value).toBe("A dark one");
+  await press(must(row("n1").querySelector("textarea")), "Escape");
+  act(() => must(button(row("n1"), "This is it")).click());
+  await settle();
+  expect(row("n1").textContent).toContain("You have this");
+  expect(row("n1").classList.contains("unread")).toBe(false);
+  expect(calls.filter((c) => c.method !== "GET" && c.path.startsWith("tasks/"))).toEqual([]);
 });
 
 it("sends no answer for work that was opened again, or that somebody else asked for", async () => {

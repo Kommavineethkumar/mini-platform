@@ -16,7 +16,7 @@ import { placeOf, type NameOf } from "./ItemOutcomes";
 import { usePeople } from "./MentionList";
 import { CoverInstead, StatusHint } from "./StatusHint";
 import { useWhoLooks } from "./useWhoLooks";
-import { tasksToTell, tellTasks, type OnTask } from "../state/lookTasks";
+import { tasksToTell, tellTasks, type Asker, type OnTask } from "../state/lookTasks";
 
 /** What the form is opened with: nobody yet, or those a look was asked of before. */
 export interface LookAsk { people: Person[]; instead?: Asked }
@@ -63,13 +63,13 @@ export function LookLine({ t, nameOf, onGo, onAgain, onRemind }: { t: Thread; na
       {mine && (look.before.length > 0 || look.changes.length > 0
         ? <Button size="sm" kind="ghost" onClick={() => onAgain({ people: people(askedOf(on.m)), instead: on })}>Ask again…</Button>
         : look.open && look.left.length > 0 && <Button size="sm" kind="ghost" onClick={() => onRemind(people(look.left))}>{look.left.length === 1 ? `Remind ${nameOf(`user:${look.left[0]}`)}…` : `Remind ${look.left.length} people…`}</Button>)}
-      {t.canWrite && look.changes.length > 0 && <TellTask key={on.m.id} t={t} at={on.m.at} by={look.changes.filter((id) => id !== me).map((id) => nameOf(`user:${id}`))} />}
+      {t.canWrite && look.changes.length > 0 && <TellTask key={on.m.id} t={t} at={on.m.at} by={look.changes.map((id) => ({ id, name: nameOf(`user:${id}`) }))} />}
     </div>
   );
 }
 
 /** The item is on a task of the Board and somebody asks for changes: one press writes that on the task. Nothing for an item that is on none, and once it is told. */
-function TellTask({ t, at, by }: { t: Thread; at: number; by: string[] }) {
+function TellTask({ t, at, by }: { t: Thread; at: number; by: Asker[] }) {
   const [tasks, setTasks] = useState<OnTask[]>([]);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");

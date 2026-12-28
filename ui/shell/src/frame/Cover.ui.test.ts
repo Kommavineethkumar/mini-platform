@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { backId, backValue, leftId, leftValue, yesId, yesValue } from "../state/cover";
 import { openGiven, resetAwayDaysForTests, wireAwayDays } from "../state/awayDays";
-import { awaySheet, openAway, resetCoverForTests, wireCover } from "../state/coverStore";
+import { awaySheet, lookCover, openAway, resetCoverForTests, wireCover } from "../state/coverStore";
 import { __resetPeopleHereForTests } from "../state/peopleHere";
 import { readAnew } from "../state/sameRead";
 import { apps, contexts, eventTaps, layout, status, toasts } from "../state/store";
@@ -19,13 +19,15 @@ import { StatusHint } from "./StatusHint";
 
 const BOARD = "dev.mini.teamboard";
 type Entry = { value: unknown; seq: number; by: string; at: number };
-const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, unknown>>, writes: [] as string[], asked: [] as string[], tasks: [] as object[], seq: 0, refuse: "", noPeople: false, one: {} as Record<string, object>, notYours: false }));
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, unknown>>, writes: [] as string[], reads: [] as string[], asked: [] as string[], tasks: [] as object[], seq: 0, refuse: "", noPeople: false, slowPeople: null as Promise<void> | null, slowStatus: 0, one: {} as Record<string, object>, notYours: false }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
     await Promise.resolve();
-    const at = /\/collab\/workspace\/([^/]+)\/([a-z-]+)/.exec(path);
+    const at = /\/collab\/(?:workspace|project)\/([^/]+)\/([a-z-]+)/.exec(path);
     if (!at) return {};
+    if (method === "GET") portal.reads.push(`${decodeURIComponent(at[1])}/${at[2]}`);
+    if (method === "GET" && at[2] === "status" && portal.slowStatus) await new Promise((r) => setTimeout(r, portal.slowStatus));
     const key = `${decodeURIComponent(at[1])}/${at[2]}`;
     portal.rooms[key] ??= {};
     const room = portal.rooms[key] as Record<string, Entry>;
@@ -45,7 +47,7 @@ vi.mock("../api/client", async (orig) => {
   const members = [["u_me", "Asha", "member"], ["u_ben", "Ben", "member"], ["u_vic", "Vic", "viewer"]].map(([userId, name, role]) => ({ userId, name, role }));
   const api = async (_a: string, _m: string, path: string) => {
     await Promise.resolve(); portal.asked.push(path);
-    if (path.endsWith("/members")) { if (portal.noPeople) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never); return { members }; }
+    if (path.endsWith("/members")) { await portal.slowPeople; if (portal.noPeople) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never); return { members }; }
     if (path.startsWith("tasks/")) { const t = portal.one[path.slice(6)]; if (!t) throw new m.HostError(404, { code: "not_found", message: "gone" } as never); return structuredClone(t); }
     return path.startsWith("orgs/org/tasks") ? structuredClone({ tasks: portal.tasks }) : {};
   };
@@ -72,13 +74,19 @@ const cards = () => [...document.querySelectorAll(".cover h2")].map((x) => x.tex
 const heard = async (name: string) => { await act(async () => { readAnew(); for (const tap of [...eventTaps]) tap({ type: "portal.collab.ops", account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "ws" }, target: { id: `core/${name}` } } as never); }); await flush(); await flush(); };
 const mine = (ws = "ws") => room("status", ws)[statusEntryId("u_me")]?.value as Record<string, unknown> | undefined;
 
+/** The Portal says that something happened to a task. What there is to read is read at once: only `later` waits as Home does. */
+const onTask = async (id: string, action: string, detail: object = {}, workspaceId = "ws", later = false) => { await act(async () => { for (const tap of [...eventTaps]) tap({ type: "portal.event", account: "acc", orgId: "org", action, targetType: "task", targetId: id, workspaceId, detail } as never); }); if (later) await flush(1550); else await act(() => lookCover()); await flush(); };
+const readOf = (part: string) => [...portal.reads, ...portal.asked].filter((p) => p.includes(part));
 /** What this person may do in the workspace from now on. */
 const role = (r: string) => { const t = structuredClone(contexts.value) as unknown as { accounts: { orgs: { workspaces: { role: string }[] }[] }[] }; for (const w of t.accounts[0].orgs[0].workspaces) w.role = r; contexts.value = t as never; };
+
+/** The workspace has a project, which is `inFront` or not. */
+const withProject = (inFront = false) => { const t = structuredClone(contexts.value) as unknown as { active: { project?: string }; accounts: { orgs: { workspaces: { projects: object[] }[] }[] }[] }; t.accounts[0].orgs[0].workspaces[0].projects = [{ id: "p1", name: "Atlas", role: "member" }]; if (inFront) t.active.project = "p1"; contexts.value = t as never; };
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   localStorage.clear(); resetStatusForTests(); resetCoverForTests(); resetAwayDaysForTests(); __resetPeopleHereForTests();
-  Object.assign(portal, { rooms: {}, writes: [], asked: [], tasks: [], seq: 0, refuse: "", noPeople: false, one: {}, notYours: false });
+  Object.assign(portal, { rooms: {}, writes: [], reads: [], asked: [], tasks: [], seq: 0, refuse: "", noPeople: false, slowPeople: null, slowStatus: 0, one: {}, notYours: false });
   status.value = "online" as never; toasts.value = []; layout.value = { mode: 1, items: [] } as never;
   apps.value = [{ id: BOARD, enabled: true, scope: { kind: "local" }, manifest: { id: BOARD, name: "Board", views: ["main", "mine"].map((id) => ({ id, title: id, slots: ["pane"] })) } }] as never;
   contexts.value = {
@@ -131,6 +139,42 @@ describe("going away", () => {
     expect(field("Who covers for you").querySelectorAll("option")).toHaveLength(2);
   });
 
+  it("asks whoever was named only once it is known that they are here, and says why it waits", async () => {
+    const days = { from: dayAfter(Date.now(), 0), to: dayAfter(Date.now(), 2), cover: { id: "u_ben", name: "Ben" } }, main = () => must(button("Ask Ben to cover"));
+    let come = () => {}; portal.slowPeople = new Promise<void>((r) => { come = r; });
+    await show(); await act(async () => { openGiven(must(statusScope.value), days); }); await flush();
+    expect(main().disabled).toBe(true);
+    expect(document.getElementById(main().getAttribute("aria-describedby") ?? "")?.textContent).toBe("Looking whether Ben is here to ask.");
+    expect((field("Who covers for you") as unknown as HTMLSelectElement).selectedOptions[0].textContent).toBe("Ben");
+    await act(async () => { come(); }); await flush();
+    expect(main().disabled).toBe(false);
+    await click("Cancel");
+
+    // It cannot be read: they try again, or say that nobody does.
+    portal.slowPeople = null; portal.noPeople = true; __resetPeopleHereForTests(); readAnew();
+    await act(async () => { openGiven(must(statusScope.value), days); }); await flush();
+    expect(main().disabled).toBe(true);
+    expect(document.getElementById(main().getAttribute("aria-describedby") ?? "")?.textContent).toContain("it cannot ask Ben to cover yet");
+    await click("Nobody covers");
+    expect(document.activeElement?.textContent).toBe("Try again");
+    await click("Say you are away");
+    expect(mine()).toMatchObject({ text: "Away" });
+    expect(mine()).not.toHaveProperty("cover");
+  });
+
+  it("keeps count of the same absence only: a changed end adds to it, an older one is not part of it", async () => {
+    const list = () => (must(room("starters")[leftId("u_me")]).value as { tasks: string[] }).tasks;
+    put("starters", leftId("u_me"), leftValue(dayAfter(Date.now(), -9), { id: "u_ben", name: "Ben" }, ["old"]), "u_me");
+    portal.tasks = [task("t1", "Pay the venue", dayAfter(Date.now(), 1))];
+    await show(); await act(async () => { await sayStatus("Out sick", { until: start, day }); openAway(); }); await flush();
+    await fill("Who covers for you", "u_ben"); await click("Ask Ben to cover");
+    expect(list()).toEqual(["t1"]);
+    // Finished meanwhile, and she stays a day longer.
+    portal.tasks = [task("t2", "Send the agenda", dayAfter(Date.now(), 2))];
+    await click("Change…"); await fill("Back on", dayAfter(Date.now(), 5), 230); await click("Save changes");
+    expect(list()).toEqual(["t1", "t2"]);
+  });
+
   it("starts with the words of a status that already says you are away, and not with those of one that does not", async () => {
     await show(); await act(async () => { await sayStatus("Out sick", { until: start, day }); openAway(); }); await flush();
     expect(field("In a few words").value).toBe("Out sick");
@@ -169,6 +213,23 @@ describe("said once, in Schedule", () => {
     await act(async () => { openAway(); });
     const el = field("In a few words"); await act(async () => { el.value = "Off sick"; el.dispatchEvent(new Event("input", { bubbles: true })); }); await flush(20);
     expect(values()[1]).toBe("Off sick");
+  });
+
+  it("takes the days and the cover from a project, leaves its words there, and says where else the words are read", async () => {
+    withProject(true);
+    portal.rooms["p1/schedule-away"] = { "k~u_me": { value: { from: inDays(1), to: inDays(3), name: "Asha", words: "At the client in Rome", cover: ben }, seq: 1, by: "u_me", at: 1 } };
+    await show(); await act(async () => { openAway(); });
+    await vi.waitFor(() => expect(values()).toEqual([inDays(4), "Away", "u_ben"]));
+    expect(must(field("In a few words").parentElement?.parentElement).textContent).toContain("Also seen in Sales.");
+    await click("Cancel");
+    // The workspace's own Schedule has words for everybody.
+    shared(1, 3); readAnew();
+    await act(async () => { openAway(); });
+    await vi.waitFor(() => expect(values()).toEqual([inDays(4), "On holiday", "u_ben"]));
+    await click("Cancel");
+    const at = { ...must(statusScope.value), kind: "project" as const, projectId: "p1" };
+    await act(async () => { openGiven(at, { from: inDays(0), to: inDays(2), words: "At the client in Rome", cover: ben }); }); await flush();
+    expect(values()).toEqual([inDays(3), "Away", "u_ben"]);
   });
 
   it("offers to ask on the first day, once, and not again after Not now or once it was said", async () => {
@@ -287,6 +348,25 @@ describe("covering", () => {
     expect(must(button("I’ll cover")).disabled).toBe(false);
   });
 
+  it("reads the tasks again for what can change them, the meetings for places of this workspace, and nothing for the rest", async () => {
+    withProject();
+    benAway(); portal.tasks = [task("t1", "Pay the venue", dayAfter(Date.now(), 1))];
+    await show(); await flush(300);
+    const since = async (f: () => Promise<void>) => { portal.reads = []; portal.asked = []; await f(); return [readOf("orgs/org/tasks").length, readOf("/schedule").length, readOf("/starters").length]; };
+    const drag = (app: string, scope: object) => async () => { await act(async () => { readAnew(); for (const tap of [...eventTaps]) tap({ type: "portal.collab.ops", account: "acc", orgId: "org", scope, target: { id: app } } as never); }); await act(() => lookCover()); await flush(); };
+    expect(await since(() => onTask("t9", "task.update", { fields: ["due"] }, "ws2"))).toEqual([0, 0, 0]);
+    expect(await since(() => onTask("t9", "task.update", { fields: ["title"] }))).toEqual([0, 0, 0]);
+    expect(await since(() => onTask("t9", "task.assign", { assignee: "user:u_vic" }))).toEqual([0, 0, 0]);
+    expect(await since(drag("dev.mini.schedule/schedule", { kind: "workspace", workspaceId: "ws2" }))).toEqual([0, 0, 0]);
+    expect(await since(drag("dev.mini.schedule/schedule", { kind: "project", projectId: "p1", workspaceId: "ws" }))).toEqual([0, 2, 0]);
+    portal.tasks = [task("t1", "Pay the venue", dayAfter(Date.now(), 1)), task("t9", "Call Ana", dayAfter(Date.now(), 1))];
+    expect(await since(() => onTask("t9", "task.assign", { assignee: "user:u_ben" }))).toEqual([1, 0, 0]);
+    expect(root.textContent).toContain("Call Ana");
+    portal.tasks = [];
+    expect(await since(() => onTask("t1", "task.move", {}, "ws", true))).toEqual([1, 0, 0]);
+    expect(root.textContent).not.toContain("Pay the venue");
+  });
+
   it("offers nothing that would fail to somebody who can only look", async () => {
     benAway(); portal.tasks = [task("t1", "Pay the venue", dayAfter(Date.now(), 1))]; role("viewer");
     await show();
@@ -388,6 +468,36 @@ describe("back again", () => {
     expect(JSON.stringify(layout.value)).toContain('"tasks":["t1","t2"]');
     await click("Got it: what came of your tasks");
     expect([cards(), room("starters")[leftId("u_me")]?.value, Object.keys(room("starters"))]).toEqual([[], { v: 1, day, cover: { id: "u_ben", name: "Ben" }, tasks: [] }, [leftId("u_me")]]);
+  });
+
+  it("asks once when Home comes up, and then only for the task that changed", async () => {
+    for (const n of [1, 2, 3]) portal.one[`t${n}`] = { task: { id: `t${n}`, title: `Task ${n}`, assignee: "user:u_me" }, standing: { done: false } };
+    put("starters", leftId("u_me"), leftValue(day, { id: "u_ben", name: "Ben" }, ["t1", "t2", "t3"]), "u_me");
+    // Whether she is away herself comes later than cards share a read.
+    portal.slowStatus = 350;
+    await show(); await vi.waitFor(() => expect(cards()).toEqual(["Ben covered for you"]), 5000); await flush(300);
+    expect([cards(), readOf("ws/starters").length, readOf("tasks/").length]).toEqual([["Ben covered for you"], 1, 3]);
+    expect(root.textContent).toContain("3 still yours");
+    portal.reads = []; portal.asked = [];
+    await onTask("t9", "task.update", { fields: ["column"] });
+    expect(readOf("")).toEqual([]);
+    portal.one.t2 = { task: { id: "t2", title: "Task 2", assignee: "user:u_me" }, standing: { done: true } };
+    await onTask("t2", "task.move");
+    expect([readOf("tasks/"), readOf("starters")]).toEqual([["tasks/t2"], []]);
+    expect(root.textContent).toContain("1 done, 2 still yours");
+    // Somebody writes in the room, about something else: no task is asked for.
+    portal.reads = []; portal.asked = [];
+    await heard("starters");
+    expect([readOf("tasks/"), readOf("starters").length]).toEqual([[], 1]);
+    // One that changed while Home was away is asked for when it is up again.
+    await act(async () => { render(null, root); });
+    portal.one.t3 = { task: { id: "t3", title: "Task 3", assignee: "user:u_me" }, standing: { done: true } };
+    portal.asked = [];
+    await act(async () => { for (const id of ["t3", "t9"]) for (const tap of [...eventTaps]) tap({ type: "portal.event", account: "acc", orgId: "org", action: "task.move", targetId: id, workspaceId: "ws" } as never); }); await flush();
+    expect(portal.asked).toEqual([]);
+    await act(async () => { render(h("div", {}, h(CoverCard, { quiet: false })), root); }); await flush(); await flush();
+    expect(readOf("tasks/")).toEqual(["tasks/t3"]);
+    expect(root.textContent).toContain("2 done, 1 still yours");
   });
 
   it("says nothing of somebody else's list, or of an absence with nobody to cover", async () => {

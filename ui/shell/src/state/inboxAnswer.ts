@@ -207,9 +207,9 @@ export async function saysFit(key: string, missing?: string): Promise<boolean> {
   const it = itemAt(key), me = it && readerOf(it.account);
   if (!it || !me || !taskIn(it.note) || now(key).phase !== "idle") return false;
   const n = it.note, at = `inbox fit ${key}`, stop = (notice: string): false => { set(key, { phase: "idle", notice }); return false; };
-  const finish = (says: string): true => {
+  const finish = (says: string, done: Answer["done"] = missing === undefined ? "Said this is it" : "Said what is missing"): true => {
     dropHeld(at);
-    set(key, { ...NEW, phase: "done", done: missing === undefined ? "Said this is it" : "Said what is missing" });
+    set(key, { ...NEW, phase: "done", done });
     announce(`${says}.`);
     void markInboxRead(key, n.createdAt);
     return true;
@@ -237,6 +237,8 @@ export async function saysFit(key: string, missing?: string): Promise<boolean> {
     if (heldAt(at).phase !== "done") {
       const [{ task, comments }, board] = await Promise.all([ports.read(), ports.board()]), asked = askerIn(task) ?? bare(task.createdBy?.id);
       if (asked !== me) return stop("This task was not asked for by you. Open it to say something about it.");
+      // They did it themselves, or took it on since: there is nobody to answer. Words they wrote stay in the box.
+      if (personOf(task.assignee) === me) return missing === undefined ? finish("You have this task yourself, so nothing was sent", "You have this") : stop("You have this task yourself, so there is nobody to tell.");
       const look = lookAt(task, comments, task.column === board.doneColumn, { me, asker: me }), holder = look?.holder ?? { id: personOf(task.assignee) ?? "", name: task.assigneeLabel ?? "" };
       if (missing === undefined && look?.is === "good") return finish("Your answer is on the task already");
       if (missing !== undefined) hold(at, { open: "missing", text: missing });

@@ -66,7 +66,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("changes asked for on a page reach its t
     expect(await pick(his, w.m, [1])).toBeNull();
     const on = await tasksToTell(his.item, "Poster text", w.m.at);
     expect(on).toEqual([{ id: task.id, title: "Fair poster" }]);
-    expect(await tellTasks(his.item, "Poster text", on, w.m.at, [])).toEqual({ told: ["Ben"], left: [] });
+    expect(await tellTasks(his.item, "Poster text", on, w.m.at, [{ id: cal.id, name: "Cal" }])).toEqual({ told: ["Ben"], left: [] });
     expect((await comments()).filter((x) => x.includes("needs changes"))).toEqual([expect.stringMatching(new RegExp(`^@\\{${ben.id}\\} “Poster text” needs changes\\.\\nmini://`))]);
     const bens = await until("Ben is told", async () => (await portal<{ notifications: OrgNotification[] }>(ben, "GET", `orgs/${t.org}/notifications`)).notifications.find((n) => n.body.includes("needs changes")));
     expect(bens).toMatchObject({ kind: "task", taskId: task.id });

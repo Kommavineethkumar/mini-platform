@@ -6,6 +6,7 @@ import { changesBody, tasksToTell, tellTasks } from "./lookTasks";
 import { apps } from "./store";
 
 const LINK = "mini://open?app=dev.mini.notes&item=plan&ws=ws_1&prj=prj_1";
+const DANA = { id: "dana", name: "Dana" }, BEN = { id: "ben", name: "Ben" }, ME = { id: "me", name: "Me" };
 const item = { appId: "dev.mini.notes", key: "plan", title: "Spring plan", scope: { kind: "project", key: "project:prj_1", account: "acct", orgId: "org_1", workspaceId: "acct/ws_1", projectId: "prj_1", self: { id: "me", name: "Me" } } } as unknown as DiscussedItem;
 let tasks: { id: string; title: string; done: boolean }[] = [], comments: Record<string, unknown[]> = {}, refuse = "";
 beforeEach(() => {
@@ -24,13 +25,22 @@ beforeEach(() => {
 it("tells the open task an item is on that somebody asks for changes, once", async () => {
   const on = await tasksToTell(item, "Spring plan", 40);
   expect(on).toEqual([{ id: "t1", title: "Write it" }]);
-  expect(await tellTasks(item, "Spring plan", on, 40, ["Dana"])).toEqual({ told: ["Ben"], left: [] });
+  expect(await tellTasks(item, "Spring plan", on, 40, [DANA])).toEqual({ told: ["Ben"], left: [] });
   expect(comments.t1).toMatchObject([{ body: `@{ben} “Spring plan” needs changes, says Dana.\n${LINK}` }]);
   // A teammate who had it on screen too writes nothing more, and nobody is offered it again for this look.
-  await tellTasks(item, "Spring plan", on, 40, ["Dana"]);
+  await tellTasks(item, "Spring plan", on, 40, [DANA]);
   expect(comments.t1).toHaveLength(1);
   expect(await tasksToTell(item, "Spring plan", 40)).toEqual([]);
   expect(await tasksToTell(item, "Spring plan", 60)).toHaveLength(1);
+});
+
+it("does not tell whoever has the task of their own answer, only of the others'", async () => {
+  const on = [{ id: "t1", title: "Write it" }], says = async (...by: typeof DANA[]) => { comments = {}; const r = await tellTasks(item, "Spring plan", on, 40, by); return [r.told, (comments.t1[0] as { body: string }).body.split("\n")[0]]; };
+  expect(await says(BEN)).toEqual([[], "“Spring plan” needs changes, says Ben."]);
+  expect(await says(BEN, DANA)).toEqual([["Ben"], "@{ben} “Spring plan” needs changes, says Dana."]);
+  // The writer asks for changes too: that is news for Ben, and their name stands on the comment.
+  expect(await says(BEN, ME)).toEqual([["Ben"], "@{ben} “Spring plan” needs changes."]);
+  expect(await says(ME, DANA)).toEqual([["Ben"], "@{ben} “Spring plan” needs changes, says Dana."]);
 });
 
 it("keeps a task it could not tell, and asks nothing where the Board is not there or the item cannot be on a task", async () => {
