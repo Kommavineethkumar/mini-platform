@@ -66,7 +66,7 @@ function AppRolesFor({ it }: { it: RolesSheet }) {
     busy.current = false;
     if (live.current) { setSaving(null); setError(why); } else if (why) toast(why, { icon: "warn" });
     if (why) return;
-    toast(f.without.length ? `${andOf(f.without)} can see the records in ${name} now` : `Only the people of ${project.name} can see the records in ${name} now`, { action: "Undo", undo: true, onAction: () => void (async () => {
+    toast(f.without.length ? `${andOf(f.without)} can see the records in ${name} now` : `Only the people of ${project.name} ${app.shared ? `can see the records in ${name} now` : `will see the records in ${name}`}`, { action: "Undo", undo: true, onAction: () => void (async () => {
       const before = await readApp(it).catch(() => null), no = before ? await sayLevels(it, before, was, f.people.map((p) => ({ ...p, can: p.was }))) : "Mini could not reach your team's Portal. Try again.";
       toast(no ?? "It is as it was before", no ? { icon: "warn" } : {});
       await again();
