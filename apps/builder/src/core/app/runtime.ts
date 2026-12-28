@@ -34,6 +34,7 @@ import type { OpenedAt } from "./openRecord";
 import { agentWorkBootSource } from "./agentSetup";
 import { type SendAnswer, sendBootSource } from "./sends";
 import { showBootSource } from "./shows";
+import { SAMPLES_KEY } from "./sampleRecords";
 import { watchBootSource } from "./watch";
 import { changeBootSource } from "./crossChange";
 import { siteBootSource } from "./siteCalls";
@@ -98,6 +99,7 @@ interface BootConfig {
   sources: string;
   /** Prefix of the keys records are kept under (records.ts). */
   records: string;
+  shelf: string;
   limit: number;
   save: typeof SAVE_LIMITS;
   valueMax: number;
@@ -109,7 +111,7 @@ interface BootConfig {
 
 /** The source the generated page runs before the model's script. `panel`: what draws the way into Mini's Records window, in an installed app (recordsPanel.ts). */
 export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends" | "shows" | "watches" | "web" | "sharedRead">, html = "", panel = ""): string {
-  const config: BootConfig = { prefix: KV_PREFIX, sources: SOURCES_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
+  const config: BootConfig = { prefix: KV_PREFIX, sources: SOURCES_PREFIX, records: RECORD_PREFIX, shelf: SAMPLES_KEY, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts),
   // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts), `mini.web` (webData.ts), `mini.shared` (sharedData.ts), `mini.records` (sharedRecords.ts) or `mini.change` (crossChange.ts).
@@ -372,7 +374,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
   };
 
   // Records (records.ts) are kept beside localStorage, under their own keys: a seed and a dump name them as they are.
-  const own = (key: string) => key.startsWith(config.records);
+  const own = (key: string) => key.startsWith(config.records) || key === config.shelf;
   const memory = (seed?: Record<string, unknown>, sampleUse?: (action: string, input?: unknown) => string | undefined | Promise<string>) => {
     const data = new Map<string, unknown>();
     for (const [k, v] of Object.entries(seed ?? {})) data.set(own(k) ? k : config.prefix + k, v);

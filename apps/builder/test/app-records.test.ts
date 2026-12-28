@@ -871,3 +871,18 @@ describe("a table as large as it may be", () => {
     expect(() => projects.add({ name: "One more", client: "C" })).toThrow(`This app can keep ${RECORD_LIMITS.rows} projects.`);
   }, 30_000);
 });
+
+describe("samples another open copy put in", () => {
+  it("show here at once, and go here too", async () => {
+    const mini = fakeMini();
+    const { leads } = await app(mini);
+    leads?.examples([{ company: "Example" }]);
+    const sample = { id: "s1", company: "Birch", stage: "New", createdAt: 1, updatedAt: 1 };
+    mini.kv.set("samples/v1", { v: 1, rows: { leads: [sample] }, changed: [] });
+    mini.tell(["samples/v1"]);
+    await vi.waitFor(() => expect(leads?.all()).toMatchObject([{ id: "s1", demo: true }]));
+    mini.kv.delete("samples/v1");
+    mini.tell(["samples/v1"]);
+    await vi.waitFor(() => expect(leads?.all()).toEqual([]));
+  });
+});
