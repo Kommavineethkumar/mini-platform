@@ -53,6 +53,82 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
   s.seen = new ResizeObserver(() => requestAnimationFrame(() => { if (el.clientWidth && Math.abs(el.clientWidth - s.width) > 1) s.draw(); }));
   s.seen.observe(el);
 }`,
+  /**
+   * A mouse or a pen carries what `how.pick(target)` answers ({ el, id }) to where `how.over(e, d)` says (null: nowhere), and
+   * `how.drop(d)` moves it there. A finger scrolls. The mouse is held on `el`, so a redraw on the way loses nothing. The page scrolls along at its top and bottom.
+   */
+  miniDrag: r`function miniDrag(el, how) {
+  let d = null, skip = false;
+  const hush = (e) => e.preventDefault();
+  const edge = () => {
+    if (!d || !d.ghost) return;
+    const by = d.at.clientY > innerHeight - 40 ? 10 : d.at.clientY < 40 ? -10 : 0;
+    if (by && d.page) { d.page.scrollBy(0, by); d.over = how.over(d.at, d); }
+    requestAnimationFrame(edge);
+  };
+  const stop = (drop) => {
+    const was = d;
+    d = null;
+    if (!was || !was.ghost) return;
+    was.ghost.remove();
+    document.removeEventListener("keydown", was.key, true);
+    for (const n of el.querySelectorAll(".mk-lifted")) n.classList.remove("mk-lifted");
+    for (const n of el.querySelectorAll("[data-over]")) n.removeAttribute("data-over");
+    if (how.off) how.off();
+    skip = true;
+    setTimeout(() => { skip = false; });
+    if (drop && was.over !== null && was.over !== undefined) how.drop(was);
+  };
+  el.addEventListener("pointerdown", (e) => {
+    const got = e.button || e.pointerType === "touch" ? null : how.pick(e.target);
+    if (!got) return;
+    const b = got.el.getBoundingClientRect();
+    d = { ...got, x: e.clientX, y: e.clientY, left: b.left, top: b.top, width: b.width };
+    document.addEventListener("selectstart", hush, true);
+    document.addEventListener("pointerup", () => document.removeEventListener("selectstart", hush, true), { once: true, capture: true });
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!d) return;
+    if (!d.ghost) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+      try { el.setPointerCapture(e.pointerId); } catch {}
+      d.ghost = d.el.cloneNode(true);
+      d.ghost.classList.add("mk-ghost");
+      d.ghost.setAttribute("aria-hidden", "true");
+      d.ghost.inert = true;
+      d.ghost.style.width = d.width + "px";
+      d.el.classList.add("mk-lifted");
+      d.key = (k) => { if (k.key === "Escape") { k.preventDefault(); k.stopPropagation(); stop(false); } };
+      document.addEventListener("keydown", d.key, true);
+      document.body.append(d.ghost);
+      let page = el;
+      while (page && !(page.scrollHeight > page.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(page).overflowY))) page = page.parentElement;
+      d.page = page || document.scrollingElement;
+      requestAnimationFrame(edge);
+    }
+    d.at = e;
+    d.ghost.style.left = d.left + e.clientX - d.x + "px";
+    d.ghost.style.top = d.top + e.clientY - d.y + "px";
+    d.over = how.over(e, d);
+  });
+  el.addEventListener("pointerup", () => stop(true));
+  el.addEventListener("pointercancel", () => stop(false));
+  el.addEventListener("click", (e) => { if (skip) { e.preventDefault(); e.stopPropagation(); } }, true);
+}`,
+  /**
+   * Moves one record and offers Undo. `m`: { id, text, go, undo, stays, key }. Nothing is said when the app has said it itself, or did
+   * not take the move (`stays`). Several steps with the keyboard are one move: Undo goes back to where the first one started.
+   */
+  miniMoved: r`function miniMoved(s, m) {
+  const find = () => document.querySelector("[data-mini-toast]"), had = find(), run = m.key && s.run && s.run.id === m.id && s.run.el === had && had ? s.run : null;
+  const back = m.go(), now = find(), on = document.activeElement;
+  if (m.key && on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+  s.run = null;
+  if ((now && now !== had) || m.stays()) return;
+  const undo = run ? run.undo : typeof back === "function" ? back : m.undo;
+  undoToast(m.text, undo);
+  s.run = { id: m.id, el: find(), undo };
+}`,
 };
 
 /** The rules each block needs beside the kit's, as a string literal for its source. They dress a made app, not Mini. */
@@ -60,9 +136,9 @@ const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   fields: JSON.stringify('[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}.mk-far{overflow:hidden;white-space:nowrap;text-align:start;cursor:pointer}.mk-far.mk-none{color:var(--muted)}select.field,.field.mk-far{appearance:none;-webkit-appearance:none;padding-inline-end:32px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--card);text-overflow:ellipsis}select.field:dir(rtl),.field.mk-far:dir(rtl){background-position:left 13px center,left 18px center}.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;min-height:64px;color:var(--text);font-size:14px;overflow-wrap:anywhere}.mk-in{position:absolute;width:1px;height:1px;opacity:0}.mk-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 12px;border:1px dashed var(--muted);border-radius:var(--radius,8px);color:var(--muted);font-size:14px;text-align:center;cursor:pointer}.mk-drop:hover,.mk-over .mk-drop{border-color:var(--accent);color:var(--text)}.mk-over .mk-drop{background:var(--accent-soft)}.mk-drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}.mk-drop[hidden],.mk-file[hidden]{display:none}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  board: JSON.stringify('.mk-lanes *{text-wrap:wrap}.mk-lanes .list,.mk-card,.mk-open{display:block}.mk-card+.mk-card{margin-top:8px}.mk-card{user-select:none;-webkit-user-select:none}.mk-card:not([data-move]){cursor:default}.mk-open{width:100%;border-radius:6px;outline-offset:0;min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500;text-align:start;cursor:pointer;overflow-wrap:anywhere}.mk-open:hover{text-decoration:underline}span.mk-open{cursor:inherit;text-decoration:none}.mk-top{display:flex;align-items:center;gap:8px}.mk-top h2,.mk-foot .sub{flex:1;min-width:0;overflow-wrap:anywhere}.mk-foot{display:flex;align-items:center;gap:8px;min-height:28px}.mk-move{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:28px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-align-last:center;cursor:pointer}.mk-move:hover{color:var(--text);border-color:var(--muted)}.mk-move option{background:var(--card);color:var(--text)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2);list-style:none}.mk-lifted{opacity:.4}.lanes.mk-lanes{display:flex;gap:12px}.mk-lanes .lane{flex:1 0 78%}@media (min-width:761px){.lanes.mk-lanes{scroll-snap-type:none}.mk-lanes .lane{flex-basis:200px}}.mk-said{position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);font-size:1px;line-height:1px;text-overflow:ellipsis;white-space:nowrap}@media (prefers-reduced-motion:no-preference){.mk-card{transition:border-color 150ms,opacity 150ms}}'),
+  board: JSON.stringify('.mk-lanes *{text-wrap:wrap}.mk-lanes .list,.mk-card,.mk-open{display:block}.mk-card+.mk-card{margin-top:8px}.mk-card{user-select:none;-webkit-user-select:none}.mk-card:not([data-move]){cursor:default}.mk-open{width:100%;border-radius:6px;outline-offset:0;min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500;text-align:start;cursor:pointer;overflow-wrap:anywhere}.mk-open:hover{text-decoration:underline}span.mk-open{cursor:inherit;text-decoration:none}.mk-top{display:flex;align-items:center;gap:8px}.mk-top h2,.mk-foot .sub{flex:1;min-width:0;overflow-wrap:anywhere}.mk-foot{display:flex;align-items:center;gap:8px;min-height:28px}.mk-move{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:28px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-align-last:center;cursor:pointer}.mk-move:hover{color:var(--text);border-color:var(--muted)}.mk-move option{background:var(--card);color:var(--text)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2);list-style:none}.mk-lifted{opacity:.4}.lanes.mk-lanes{display:flex;gap:12px}.mk-lanes .lane{flex:1 0 78%}@media (min-width:761px){.lanes.mk-lanes{scroll-snap-type:none}.mk-lanes .lane{flex-basis:200px}}@media (prefers-reduced-motion:no-preference){.mk-card{transition:border-color 150ms,opacity 150ms}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  month: JSON.stringify('.mk-bar{margin-bottom:12px}.mk-month{width:100%;table-layout:fixed;border-collapse:collapse}.mk-month th{padding:0 8px 8px;color:var(--muted);font-size:12px;font-weight:500;text-align:start}.mk-month td{height:104px;padding:4px;border:1px solid var(--border);vertical-align:top;overflow:hidden}.mk-month td[data-day]:hover{background:var(--accent-soft)}.mk-num{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 4px;border:0;border-radius:999px;background:none;color:var(--text);font:inherit;font-size:12px}button.mk-num,button.mk-item,.mk-month td[data-day]{cursor:pointer}button.mk-num:hover{background:var(--accent-soft)}.mk-out .mk-num{color:var(--muted)}.mk-num.mk-now{background:var(--accent);color:var(--on-accent);font-weight:600}.mk-item{display:block;width:100%;min-height:28px;margin-top:2px;padding:4px 8px;border:0;border-radius:6px;background:var(--accent-soft);color:var(--text);font:inherit;font-size:12px;line-height:20px;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}button.mk-item:hover{box-shadow:inset 0 0 0 1px var(--accent)}.mk-item.mk-on{background:none;box-shadow:inset 0 0 0 1px var(--border);color:var(--muted)}.mk-item.mk-more{background:none;color:var(--muted)}.mk-agenda{display:grid;gap:16px}.mk-item{text-wrap:wrap}.mk-agenda .mk-item{margin-top:4px;padding:8px 12px;font-size:14px;white-space:normal;overflow-wrap:anywhere}.mk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);font-size:1px;line-height:1px;text-overflow:ellipsis;white-space:nowrap}:dir(rtl)>.mk-turn svg{transform:scaleX(-1)}@media (forced-colors:active){.mk-num.mk-now,.mk-item{outline:1px solid}}'),
+  month: JSON.stringify('.mk-bar{flex-wrap:nowrap;margin-bottom:12px}.mk-month{width:100%;table-layout:fixed;border-collapse:collapse}.mk-month th{padding:0 8px 8px;color:var(--muted);font-size:12px;font-weight:500;text-align:start}.mk-month td{height:104px;padding:4px;border:1px solid var(--border);vertical-align:top;overflow:hidden}.mk-month td[data-day]:hover,.mk-month td[data-over]{background:var(--accent-soft)}.mk-month td[data-over]{box-shadow:inset 0 0 0 2px var(--accent)}.mk-turn[data-over]{border-color:var(--accent);color:var(--accent)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2)}.mk-ghost.mk-item{outline:1px solid var(--border);background:var(--card);background-image:linear-gradient(var(--accent-soft),var(--accent-soft))}.mk-lifted{opacity:.4}.mk-item[data-move]{user-select:none;-webkit-user-select:none}.mk-hint{min-height:20px;margin:8px 0 0;color:var(--muted);font-size:12px;line-height:20px;visibility:hidden}.mk-month:has([data-move]:focus-visible)+.mk-hint{visibility:visible}.mk-num{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 4px;border:0;border-radius:999px;background:none;color:var(--text);font:inherit;font-size:12px}button.mk-num,button.mk-item,.mk-month td[data-day]{cursor:pointer}button.mk-num:hover{background:var(--accent-soft)}.mk-out .mk-num{color:var(--muted)}.mk-num.mk-now{background:var(--accent);color:var(--on-accent);font-weight:600}.mk-item{display:block;width:100%;min-height:28px;margin-top:2px;padding:4px 8px;border:0;border-radius:6px;background:var(--accent-soft);color:var(--text);font:inherit;font-size:12px;line-height:20px;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}button.mk-item:hover{box-shadow:inset 0 0 0 1px var(--accent)}.mk-item.mk-on{background:none;box-shadow:inset 0 0 0 1px var(--border);color:var(--muted)}.mk-item.mk-more{background:none;color:var(--muted)}.mk-agenda{display:grid;gap:16px}.mk-item{text-wrap:wrap}.mk-agenda .mk-item{margin-top:4px;padding:8px 12px;font-size:14px;white-space:normal;overflow-wrap:anywhere}.mk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);font-size:1px;line-height:1px;text-overflow:ellipsis;white-space:nowrap}:dir(rtl)>.mk-turn svg{transform:scaleX(-1)}@media (forced-colors:active){.mk-num.mk-now,.mk-item{outline:1px solid}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   chart: JSON.stringify('.mk-chart{position:relative;min-width:0}.mk-name{text-wrap:wrap}.mk-chart svg{display:block;width:100%;height:220px;overflow:visible;direction:ltr;border-radius:6px;touch-action:pan-y}.mk-chart svg:focus{outline:none}.mk-chart svg:focus-visible{outline:2px solid var(--accent);outline-offset:4px}.mk-chart text{fill:var(--muted);font-size:11px}.mk-grid{stroke:var(--border)}.mk-bar1{fill:var(--accent);transition:opacity 150ms}.mk-dim .mk-bar1:not(.mk-on){opacity:.45}.mk-line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.mk-area{fill:var(--accent-soft)}.mk-dot{fill:var(--accent);stroke:var(--card);stroke-width:2}.mk-tip{position:absolute;top:0;left:0;z-index:5;display:grid;max-width:200px;padding:6px 10px;border-radius:8px;background:var(--text);color:var(--page);font-size:12px;line-height:1.4;pointer-events:none;overflow-wrap:anywhere}.mk-tip strong{font-size:14px;font-variant-numeric:tabular-nums}.mk-split{display:flex;gap:2px;height:20px;margin-bottom:12px;border-radius:6px;overflow:hidden}.mk-split i,.mk-key,.mk-track i{display:block;min-width:3px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}.mk-key{flex:none;width:12px;height:12px;border-radius:4px}.mk-parts{display:grid;gap:8px}.mk-parts li{display:flex;align-items:center;gap:8px}.mk-parts li>.sub{min-width:40px;text-align:end}.mk-parts .mk-name{flex:1;min-width:0;overflow-wrap:anywhere}.mk-rows{display:grid;gap:10px}.mk-rows li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.mk-rows .mk-name{min-width:0;overflow-wrap:anywhere}.mk-track{grid-column:1/-1;height:10px;border-radius:4px;background:var(--accent-soft)}.mk-track i{height:100%;border-start-end-radius:4px;border-end-end-radius:4px;background:var(--accent)}@media (forced-colors:active){.mk-bar1,.mk-dot{fill:CanvasText}.mk-line{stroke:CanvasText}.mk-split i,.mk-key,.mk-track i{forced-color-adjust:none;border:1px solid CanvasText}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
@@ -222,17 +298,14 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   const inLane = (x) => String(x[options.by] === null || x[options.by] === undefined ? "" : x[options.by]);
   const name = (x) => String((options.title ? options.title(x) : x.title || x.name) || "Untitled");
   const columns = (options.columns || []).map(String), lanes = [...new Set([...columns, ...records.map(inLane)])];
-  s.can = Boolean(options.onMove);
-  const fixed = (x) => !s.can || Boolean(options.fixed && options.fixed(x));
+  const fixed = (x) => !options.onMove || Boolean(options.fixed && options.fixed(x));
   s.columns = columns;
-  s.move = (id, to) => {
-    const x = records.find((v) => String(v.id) === id);
+  s.records = records;
+  s.move = (id, to, key) => {
+    const x = records.find((v) => String(v.id) === id), from = x && x[options.by];
     if (!x || fixed(x) || to === undefined || inLane(x) === to) return;
-    if (!s.said) document.body.append(s.said = miniEl("div", "mk-said", "", { role: "status" }));
-    s.said.textContent = name(x) + " moved to " + to;
-    clearTimeout(s.quiet);
-    s.quiet = setTimeout(() => { s.said.textContent = ""; }, 2000);
-    options.onMove(x.id, to);
+    const stays = () => s.records !== records && s.records.some((v) => String(v.id) === id && inLane(v) !== to);
+    miniMoved(s, { id, key, stays, text: name(x) + " moved to " + to, go: () => options.onMove(x.id, to), undo: () => options.onMove(x.id, from) });
   };
   el.classList.add("lanes", "mk-lanes");
   miniKeep(el, () => el.replaceChildren(...lanes.map((lane) => {
@@ -241,7 +314,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     head.append(miniEl("h2", "", title), miniEl("span", "tag", mine.length));
     for (const x of mine) {
       const id = String(x.id), moves = !fixed(x), li = miniEl("li", "tile mk-card", null, { "data-id": id, "data-move": moves ? "" : null }), foot = miniEl("div", "mk-foot"), sub = options.sub ? options.sub(x) : "";
-      const open = options.onOpen ? miniEl("button", "mk-open", name(x), { type: "button", "data-k": "o:" + id, "aria-keyshortcuts": moves ? "[ ]" : null }) : miniEl("span", "mk-open", name(x));
+      const open = options.onOpen ? miniEl("button", "mk-open", name(x), { type: "button", "data-k": "o:" + id, "aria-keyshortcuts": moves ? "[ ] Alt+ArrowLeft Alt+ArrowRight" : null }) : miniEl("span", "mk-open", name(x));
       if (options.onOpen) open.addEventListener("click", () => options.onOpen(x.id));
       foot.append(miniEl("span", "sub", sub === null || sub === undefined ? "" : sub));
       if (moves) {
@@ -259,62 +332,26 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     return part;
   })));
   if (!first) return;
-  let d = null, skip = false;
-  const hush = (e) => e.preventDefault();
-  const stop = (drop) => {
-    const was = d;
-    d = null;
-    if (!was || !was.ghost) return;
-    was.ghost.remove();
-    document.removeEventListener("keydown", was.key, true);
-    for (const n of el.querySelectorAll(".mk-lifted")) n.classList.remove("mk-lifted");
-    for (const n of el.children) n.removeAttribute("data-over");
-    skip = true;
-    setTimeout(() => { skip = false; });
-    if (drop && s.columns.includes(was.over)) s.move(was.id, was.over);
-  };
-  el.addEventListener("pointerdown", (e) => {
-    const li = e.target.closest(".mk-card");
-    if (!li || !li.hasAttribute("data-move") || e.button || e.pointerType === "touch" || e.target.closest("select")) return;
-    const b = li.getBoundingClientRect();
-    d = { li, id: li.getAttribute("data-id"), x: e.clientX, y: e.clientY, left: b.left, top: b.top, width: b.width };
-    document.addEventListener("selectstart", hush, true);
-    document.addEventListener("pointerup", () => document.removeEventListener("selectstart", hush, true), { once: true, capture: true });
+  miniDrag(el, {
+    pick: (n) => { const li = !n.closest("select") && n.closest(".mk-card[data-move]"); return li ? { el: li, id: li.getAttribute("data-id") } : null; },
+    over: (e) => {
+      const box = el.getBoundingClientRect();
+      if (e.clientX > box.right - 32) el.scrollLeft += 14; else if (e.clientX < box.left + 32) el.scrollLeft -= 14;
+      let over = null;
+      for (const n of el.children) {
+        const b = n.getBoundingClientRect(), lane = n.getAttribute("data-lane"), on = e.clientX >= b.left && e.clientX <= b.right && s.columns.includes(lane);
+        if (on) over = lane;
+        n.toggleAttribute("data-over", on);
+      }
+      return over;
+    },
+    drop: (d) => s.move(d.id, d.over),
   });
-  el.addEventListener("pointermove", (e) => {
-    if (!d) return;
-    if (!d.ghost) {
-      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
-      try { el.setPointerCapture(e.pointerId); } catch {}
-      d.ghost = d.li.cloneNode(true);
-      d.ghost.classList.add("mk-ghost");
-      d.ghost.setAttribute("aria-hidden", "true");
-      d.ghost.inert = true;
-      d.ghost.style.width = d.width + "px";
-      d.li.classList.add("mk-lifted");
-      d.key = (k) => { if (k.key === "Escape") { k.preventDefault(); k.stopPropagation(); stop(false); } };
-      document.addEventListener("keydown", d.key, true);
-      document.body.append(d.ghost);
-    }
-    d.ghost.style.left = d.left + e.clientX - d.x + "px";
-    d.ghost.style.top = d.top + e.clientY - d.y + "px";
-    const box = el.getBoundingClientRect();
-    if (e.clientX > box.right - 32) el.scrollLeft += 14; else if (e.clientX < box.left + 32) el.scrollLeft -= 14;
-    d.over = null;
-    for (const n of el.children) {
-      const b = n.getBoundingClientRect(), on = e.clientX >= b.left && e.clientX <= b.right;
-      if (on) d.over = n.getAttribute("data-lane");
-      n.toggleAttribute("data-over", on && s.columns.includes(d.over));
-    }
-  });
-  el.addEventListener("pointerup", () => stop(true));
-  el.addEventListener("pointercancel", () => stop(false));
-  el.addEventListener("click", (e) => { if (skip) { e.preventDefault(); e.stopPropagation(); } }, true);
   el.addEventListener("keydown", (e) => {
-    const li = e.target.closest(".mk-card"), step = e.key === "[" ? -1 : e.key === "]" ? 1 : 0;
+    const li = e.target.closest(".mk-card"), side = getComputedStyle(el).direction === "rtl" ? -1 : 1, step = { "[": -1, "]": 1, ArrowLeft: e.altKey && -side, ArrowRight: e.altKey && side }[e.key];
     if (!li || !step || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
-    s.move(li.getAttribute("data-id"), s.columns[s.columns.indexOf(li.closest(".lane").getAttribute("data-lane")) + step]);
+    s.move(li.getAttribute("data-id"), s.columns[s.columns.indexOf(li.closest(".lane").getAttribute("data-lane")) + step], true);
   });
 }`,
   month: r`function month(el, options) {
@@ -325,6 +362,41 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   const date = (k) => { const p = k.split("-"); return new Date(+p[0], p[1] - 1, +p[2]); };
   const add = (k, n) => { const d = date(k); d.setDate(d.getDate() + n); return miniDay(d); };
   const say = (k, how) => date(k).toLocaleDateString(undefined, how);
+  const name = (x) => String((options.title ? options.title(x) : x.title || x.name) || "Untitled"), field = options.date, records = s.records = options.records || [];
+  const moves = (x) => Boolean(options.onMove) && !(options.fixed && options.fixed(x)), one = (list, id) => list.find((v) => String(v.id) === id);
+  const later = (v, n) => {
+    if (typeof v === "string" && miniDay(v) === v.slice(0, 10) && !/[zZ]$/.test(v)) return add(v.slice(0, 10), n) + v.slice(10);
+    const d = new Date(v);
+    d.setDate(d.getDate() + n);
+    return typeof v === "number" ? d.getTime() : typeof v === "string" ? d.toISOString() : d;
+  };
+  s.move = (id, by, key) => {
+    const x = one(records, id), day = x && add(miniDay(x[field]), by);
+    if (!x || !by || !moves(x)) return;
+    const was = { [field]: x[field] }, values = { [field]: later(x[field], by) };
+    if (options.end && x[options.end]) { was[options.end] = x[options.end]; values[options.end] = later(x[options.end], by); }
+    const put = (next, to, turn) => {
+      const n = document.activeElement, had = el.contains(n) && n.getAttribute("data-k") || "", held = had.slice(0, 2) === "i:" && had.slice(13) === id, month = s.at;
+      if (held && !to) to = add(had.slice(2, 12), by);
+      if (!to) to = day;
+      if (held) n.setAttribute("data-k", "i:" + to + ":" + id);
+      if ((s.days.get(to) || []).length > 2) s.open = to;
+      if (turn && to.slice(0, 7) !== month) s.at = to.slice(0, 7);
+      try {
+        return options.onMove(x.id, next);
+      } catch (err) {
+        s.at = month;
+        if (held) n.setAttribute("data-k", had);
+        s.draw();
+        throw err;
+      } finally {
+        if (s.at !== month && options.onMonth) options.onMonth(s.at);
+      }
+    };
+    const stays = () => s.records !== records && Boolean(one(s.records, id)) && miniDay(one(s.records, id)[field]) !== day, from = miniDay(x[field]);
+    const text = name(x) + " moved to " + say(day, { weekday: "short", month: "short", day: "numeric", year: day.slice(0, 4) === miniDay(new Date()).slice(0, 4) ? undefined : "numeric" });
+    miniMoved(s, { id, key, stays, text, go: () => put(values, "", key), undo: () => put(was, from, !el.querySelector('[data-at="' + from + '"]')) });
+  };
   const show = (to, day) => {
     const moved = to !== s.at;
     s.at = to;
@@ -337,8 +409,8 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   const items = (k, list) => {
     const few = list.length > 3 && s.open !== k ? list.slice(0, 3) : list;
     const out = few.map((x) => {
-      const text = String((options.title ? options.title(x) : x.title || x.name) || "Untitled"), cls = "mk-item" + (miniDay(x[options.date]) < k ? " mk-on" : "");
-      const n = options.onOpen ? miniEl("button", cls, text, { type: "button", title: text, "data-k": "i:" + k + ":" + x.id }) : miniEl("span", cls, text, { title: text });
+      const text = name(x), cls = "mk-item" + (miniDay(x[field]) < k ? " mk-on" : ""), can = moves(x), at = { title: text, "data-move": can ? "" : null };
+      const n = options.onOpen || can ? miniEl("button", cls, text, { ...at, type: "button", "data-k": "i:" + k + ":" + x.id, "aria-keyshortcuts": can ? "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" : null }) : miniEl("span", cls, text, at);
       if (options.onOpen) n.addEventListener("click", () => options.onOpen(x.id));
       return n;
     });
@@ -354,11 +426,11 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const first = s.at + "-01", now = miniDay(new Date()), slim = s.slim = s.width > 0 && s.width < (s.slim ? 580 : 560), title = say(first, { month: "long", year: "numeric" });
     const loc = new Intl.Locale(new Intl.DateTimeFormat().resolvedOptions().locale), week = loc.getWeekInfo ? loc.getWeekInfo() : loc.weekInfo;
     const starts = week ? week.firstDay % 7 : /^(en(?!-(GB|IE|AU|NZ))|ja|ko|he|hi|pt-BR|zh-TW)/.test(String(loc)) ? 0 : 1;
-    const from = add(first, -((date(first).getDay() - starts + 7) % 7)), last = add(add(first, 32).slice(0, 7) + "-01", -1), days = new Map();
+    const from = add(first, -((date(first).getDay() - starts + 7) % 7)), last = add(add(first, 32).slice(0, 7) + "-01", -1), days = s.days = new Map();
     let until = from;
     while (until <= last) until = add(until, 7);
-    for (const x of [...(options.records || [])].sort((a, b) => String(a[options.date]).localeCompare(String(b[options.date])))) {
-      const a = miniDay(x[options.date]), b = options.end ? miniDay(x[options.end]) : "";
+    for (const x of [...records].sort((a, b) => String(a[field]).localeCompare(String(b[field])))) {
+      const a = miniDay(x[field]), b = options.end ? miniDay(x[options.end]) : "";
       if (!a) continue;
       for (let k = a < from ? from : a; k < until && k <= (b > a ? b : a); k = add(k, 1)) days.set(k, [...(days.get(k) || []), x]);
     }
@@ -400,7 +472,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     for (let k = from; k < until; k = add(k, 7)) {
       const tr = miniEl("tr");
       for (let i = 0; i < 7; i++) {
-        const d = add(k, i), td = miniEl("td", d.slice(0, 7) === s.at ? "" : "mk-out", null, { "data-day": options.onDay ? d : null });
+        const d = add(k, i), td = miniEl("td", d.slice(0, 7) === s.at ? "" : "mk-out", null, { "data-at": d, "data-day": options.onDay ? d : null });
         td.append(number(d, String(date(d).getDate()), d === on), ...items(d, days.get(d) || []));
         if (options.onDay) td.addEventListener("click", (e) => { if (e.target === td) options.onDay(d); });
         tr.append(td);
@@ -416,9 +488,44 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       show(to.slice(0, 7), to);
     });
     el.replaceChildren(bar, table);
+    if (options.onMove) table.after(miniEl("p", "mk-hint", "Hold " + (/Mac|iP/.test(navigator.platform) ? "Option" : "Alt") + " and press an arrow key to move this to another day.", { "aria-hidden": "true" }));
   });
+  s.turn = (n) => show(add(s.at + "-15", n * 30).slice(0, 7));
   s.draw();
   miniWide(el, s);
+  if (s.on) return;
+  s.on = true;
+  let wait = 0, arrow = null;
+  const rest = () => { clearTimeout(wait); arrow = null; }, inside = (e) => (n) => { const b = n.getBoundingClientRect(); return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom; };
+  const turn = (way, d) => {
+    s.turn(way);
+    for (const n of el.querySelectorAll("[data-move]")) if (n.getAttribute("data-k").slice(13) === d.id) n.classList.add("mk-lifted");
+    el.querySelectorAll(".mk-turn")[way > 0 ? 1 : 0].setAttribute("data-over", "");
+    wait = setTimeout(turn, 900, way, d);
+  };
+  miniDrag(el, {
+    pick: (n) => { const b = n.closest("[data-move]"), k = b && b.getAttribute("data-k"); return b ? { el: b, day: k.slice(2, 12), id: k.slice(13) } : null; },
+    over: (e, d) => {
+      const at = [...el.querySelectorAll("td")].find(inside(e)), to = [...el.querySelectorAll(".mk-turn")], way = to.findIndex(inside(e));
+      for (const n of el.querySelectorAll("[data-over]")) if (n !== at && n !== to[way]) n.removeAttribute("data-over");
+      if (at || way >= 0) (at || to[way]).setAttribute("data-over", "");
+      if (way !== arrow) {
+        rest();
+        arrow = way;
+        if (way >= 0) wait = setTimeout(turn, 600, way ? 1 : -1, d);
+      }
+      return at ? at.getAttribute("data-at") : null;
+    },
+    off: rest,
+    drop: (d) => s.move(d.id, Math.round((new Date(d.over) - new Date(d.day)) / 864e5)),
+  });
+  el.addEventListener("keydown", (e) => {
+    const b = e.target.closest("[data-move]"), side = getComputedStyle(el).direction === "rtl" ? -1 : 1;
+    const by = { "[": -1, "]": 1, "{": -7, "}": 7, ...(e.altKey ? { ArrowLeft: -side, ArrowRight: side, ArrowUp: -7, ArrowDown: 7 } : {}) }[e.key];
+    if (!b || !by || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    s.move(b.getAttribute("data-k").slice(13), by, true);
+  });
 }`,
   chart: r`function chart(el, options) {
   miniCss("chart", ${css.chart});
@@ -565,8 +672,14 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   setTimeout(() => {
     el.append(miniEl("span", "", text));
     if (undo) {
-      const b = miniEl("button", "", "Undo", { type: "button" });
-      b.addEventListener("click", () => { close(); undo(); }, { once: true });
+      const b = miniEl("button", "", "Undo", { type: "button", "aria-keyshortcuts": "Control+Z Meta+Z" }), key = (e) => {
+        if (!el.isConnected || !b.isConnected) return document.removeEventListener("keydown", key);
+        if (e.key.toLowerCase() !== "z" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.defaultPrevented || e.target.closest("input, textarea, [contenteditable]")) return;
+        e.preventDefault();
+        b.click();
+      };
+      b.addEventListener("click", () => { document.removeEventListener("keydown", key); close(); undo(); }, { once: true });
+      document.addEventListener("keydown", key);
       el.append(b);
     }
     el.setAttribute("data-open", "");
@@ -649,8 +762,9 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   miniCss: ["miniEl"],
   miniFile: ["miniEl", "miniCss"],
   fields: ["miniEl", "miniCss", "miniKeep", "miniFile"],
-  board: ["miniEl", "miniCss", "miniKeep"],
-  month: ["miniEl", "miniCss", "miniKeep", "miniDay", "miniWide"],
+  miniMoved: ["undoToast"],
+  board: ["miniEl", "miniCss", "miniKeep", "miniDrag", "miniMoved"],
+  month: ["miniEl", "miniCss", "miniKeep", "miniDay", "miniWide", "miniDrag", "miniMoved"],
   chart: ["miniEl", "miniCss", "miniKeep", "miniWide"],
   tableFields: ["miniEl", "miniFile"],
   picker: ["miniEl", "miniCss", "miniKeep"],
