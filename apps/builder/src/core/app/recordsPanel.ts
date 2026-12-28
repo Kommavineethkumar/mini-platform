@@ -14,8 +14,8 @@ import { BROUGHT_IN, type Import, importBook } from "./broughtIn";
 import { recordBulk } from "./bulk";
 import { BULK_CSS, recordsBulkScreens } from "./bulkPanel";
 import { PRINT_CSS, printer } from "./print";
+import type { AppRecord, Move, RecordsIo, Several, SomeRecords, TableField, TableSpec } from "./records";
 import { sampleMaker } from "./sampleRecords";
-import type { AppRecord, Move, RecordsIo, TableField, TableSpec } from "./records";
 import { REPORTS_FILE, REPORTS_NAME } from "./reports";
 import { sheetWriter } from "./takeOut";
 import { OUT_CSS, PAPER_CSS, recordsOutScreen } from "./takeOutPanel";
@@ -159,7 +159,7 @@ export function recordsPanelSource(app: string): string {
   return `// Mini's own: brings records in from a spreadsheet, prints them or saves them as one, keeps a copy, and looks after many at once.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
 }
 
-function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string; name: string; reports: { file: string; name: string } }) {
+function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string; name: string; reports: { file: string; name: string } }): (table: string) => Several | null {
   const doc = win.document;
   const way = doc.createElement("div");
   way.setAttribute("data-mini-records", "");
@@ -169,7 +169,7 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
   const reports = button.cloneNode(true) as HTMLButtonElement;
   reports.querySelector("path")?.setAttribute("d", "M4 20h16M7 16v-5M12 16V5M17 16v-8");
   button.after(reports);
-  const wordsOf = (b: HTMLButtonElement) => b.querySelector("span") as HTMLElement;
+  const wordsOf = (b: HTMLButtonElement) => b.querySelector("span") ?? b;
   // Empty, it says what it is for. Later it is only there.
   const say = () => {
     const some = io.tables.some((t) => io.any(t.name));
@@ -179,7 +179,7 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
     reports.hidden = !some;
   };
 
-  const windows = win as unknown as Record<string, ((io: RecordsIo) => { open(file?: File): void }) | undefined>;
+  const windows = win as unknown as Record<string, ((io: RecordsIo) => { open(file?: File, some?: SomeRecords): void }) | undefined>;
   const load = (one: { file: string; name: string }, then: () => void) => {
     if (windows[one.name]) return then();
     const script = doc.createElement("script");
@@ -190,8 +190,10 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
     };
     doc.head.append(script);
   };
-  const panels = new Map<HTMLButtonElement, { open(file?: File): void }>();
-  const show = (from: HTMLButtonElement, file?: File) => {
+  const panels = new Map<object, { open(file?: File, some?: SomeRecords): void }>();
+  /** What opened the window: the keyboard goes back there, or to the window's own button when that went away meanwhile. */
+  let opener = button;
+  const show = (from: HTMLButtonElement, file?: File, some?: SomeRecords) => {
     const one = from === reports ? cfg.reports : cfg;
     load(one, () => {
       const make = windows[one.name];
@@ -200,9 +202,11 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
         return;
       }
       say();
-      const panel = panels.get(from) ?? make({ ...io, back: () => from.focus() });
-      panels.set(from, panel);
-      panel.open(file);
+      opener = from;
+      // One window whatever opened it, so that its Undo is there again from anywhere.
+      const panel = panels.get(one) ?? make({ ...io, back: () => (opener.isConnected && !opener.hidden ? opener : button).focus() });
+      panels.set(one, panel);
+      panel.open(file, some);
     });
   };
   for (const from of [button, reports]) from.addEventListener("click", () => show(from));
@@ -258,6 +262,30 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
   io.onChange(say);
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", mount, { once: true });
   else setTimeout(mount, 0);
+
+  // The way in from a list of the app's own: Mini's blocks (views.ts) put the button beside its search.
+  return (table) => {
+    if (!io.tables.some((t) => t.name === table)) return null;
+    const key = doc.createElement("button");
+    const words = "Select several";
+    key.type = "button";
+    key.className = "button quiet";
+    key.textContent = words;
+    key.hidden = true;
+    key.dataset.k = "several";
+    key.setAttribute("aria-haspopup", "dialog");
+    let ids: string[] = [];
+    key.addEventListener("click", () => show(key, undefined, { table, ids }));
+    return {
+      key,
+      look: (records) => {
+        key.textContent = words;
+        ids = records.filter((r) => r.demo !== true).map((r) => String(r.id));
+        const some = (what: "edit" | "remove") => io.may(what, table) || ids.some((id) => io.may(what, table, id));
+        key.hidden = ids.length < 2 || !io.any(table) || !(some("edit") || some("remove"));
+      },
+    };
+  };
 }
 
 function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKit) {
@@ -972,7 +1000,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     }, (message) => home(message, true));
 
   const lent = {
-    el, button, choose, show, home: () => home(), num, count, capital, label, said, breathe, note, during, save, fileName, today,
+    el, button, choose, show, close, home: () => home(), num, count, capital, label, said, breathe, note, during, save, fileName, today,
     act: async (words: string, moves: Move[]) => {
       busy = true;
       try {
@@ -1005,15 +1033,16 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     io.back?.();
   });
   return {
-    /** `file`: one that was dropped on the app. */
-    open: (file?: File) => {
+    /** `file`: one that was dropped on the app. `some`: what the app's own list shows, to select from. */
+    open: (file?: File, some?: SomeRecords) => {
       if (!host.isConnected) doc.documentElement.append(host);
       if (dialog.open) return;
       heading.textContent = "";
       dress();
       turned?.observe(doc.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
       dialog.showModal();
-      if (file && !io.sharing()?.problem) take(file);
+      if (some && io.any(some.table)) screens.open(some);
+      else if (file && !io.sharing()?.problem) take(file);
       else if (all() > 0 || io.sharing()?.problem) home();
       else bring();
     },

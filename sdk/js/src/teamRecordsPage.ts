@@ -7,10 +7,10 @@ import type { CollabHost } from "./collab";
 import { errorFrom } from "./http";
 import { MiniApiError } from "./errors";
 import { isRecord, sameData } from "./protocol";
-import { didWords, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
+import { alsoOn, didWords, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
 import type { OwnFiles } from "./teamFiles";
 import type { TeamReads } from "./teamJoin";
-import { offerNames } from "./teamNames";
+import { namesFor, offerNames } from "./teamNames";
 import { pastWindow } from "./teamPastView";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 import type { TeamKept } from "./teamKept";
@@ -106,6 +106,12 @@ export interface PageStore {
   changeShared?(table: string, id: string, record: PageRecord | null): Promise<void>;
   /** Who uses the shared records and may change them; nobody while they are private. */
   people?(): { name: string; me: boolean }[];
+  /** The teammates' names to choose from in this field, when it is one that says who does something. */
+  names?(table: string, field: string): string[];
+  /** The teammates whom shared records can be handed to from here, by name. None while they are private, or not to be changed now. */
+  handTo?(): string[];
+  /** Opens Mini's "Hand to a teammate" for these together: it shows the first, and a note says which others. Nothing is sent before the person presses there. */
+  handOver?(table: string, ids: readonly string[], to: string): void;
   /** What is said about one shared record: how much, and a way to Mini's own comments on it. Null where nobody can comment or read any. */
   comments?(table: string, id: string): { count: number; open(): void; /** Opens Mini's "Hand to a teammate" for it. Missing where this person cannot. */ hand?(): void; /** Opens who changed it and what it was before. Missing where that is not kept. */ history?(): void } | null;
   /** `fn` hears when this person handed a shared record to a teammate, by name, or took it back (null). For the field that says who does it. */
@@ -336,5 +342,18 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     onShow: (on) => shown.at("line", on ?? null), can: shown.can, hand: shown.hand, history: (on) => past.open(on), ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
-  return { ...store, missing: (on) => missing?.({ table: on.table, record: on.id }) ?? false };
+  const words = o.words;
+  const others = () => team.people().filter((p) => p.id !== team.me().id);
+  return { ...store,
+    handTo: () => { const s = team.state(); return s.using !== "team" || s.readOnly || s.offline || s.opening ? [] : [...new Set(others().map((p) => p.name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); },
+    handOver(t, ids, to) {
+      const [first, ...rest] = ids.map((id) => ({ table: t, id })).filter(shown.can);
+      if (!first) return;
+      // Two with that name: Mini asks which of them.
+      const [who, more] = others().filter((p) => p.name.trim() === to);
+      shown.hand(first, who && !more ? { id: who.id, name: who.name } : undefined, alsoOn(team, words, rest));
+      // The line above the app need not offer the others any more.
+      for (const on of rest) handed?.(on);
+    },
+    names: (t, field) => namesFor(team, words?.[t] && { [t]: words[t] }, field), missing: (on) => missing?.({ table: on.table, record: on.id }) ?? false };
 }
