@@ -3,6 +3,7 @@
 import { LAB_GUEST_APPS, LAB_PARTS, type LabPart } from "../../state/labPlaces";
 import { LAB_APP_NAMES, LABS, labPlaceOf, type Lab, type LabId } from "../../state/labs";
 import { labShort } from "../../state/labShort";
+import { labTold } from "../../state/labsTold";
 import { ROW_IDS } from "./search";
 
 export interface LabGroup {
@@ -67,7 +68,7 @@ export function labScore(lab: Lab, groupName: string, query: string): number | n
   if (!q) return 0;
   const name = lab.name.toLowerCase();
   if (name.startsWith(q)) return 0;
-  const fields = [name, labWords(lab.id), groupName.toLowerCase(), labShort(lab).toLowerCase(), lab.where.toLowerCase(), lab.sentence.toLowerCase()];
+  const told = labTold(lab), fields = [name, labWords(lab.id), groupName.toLowerCase(), labShort(lab).toLowerCase(), told.where.toLowerCase(), told.sentence.toLowerCase()];
   let worst = 0;
   for (const word of q.split(/\s+/)) {
     const at = fields.findIndex((f) => f.includes(word));

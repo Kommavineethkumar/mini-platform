@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { SETTINGS_NAV } from "../pages/settings/nav";
 import { LABS } from "./labs";
+import { labTold } from "./labsTold";
 import { LAB_SHORT, firstSentence, labShort } from "./labShort";
 
 describe("a lab's short line", () => {
@@ -23,8 +24,8 @@ describe("a lab's short line", () => {
   it("says where with the names on the screen: the command bar, and Settings pages that exist", () => {
     const names = new Set(SETTINGS_NAV.flatMap((i) => [i.label, ...i.tabs.map((t) => t.label)]));
     for (const l of LABS) {
-      expect(l.where, l.id).not.toMatch(/\bpalette\b|\btop band\b|\btoasts?\b/i);
-      for (const [, name = ""] of l.where.matchAll(/Settings › ([^›,:()]+?)(?= ›|[,:()]| and |$)/g)) {
+      expect(labTold(l).where, l.id).not.toMatch(/\bpalette\b|\btop band\b|\btoasts?\b/i);
+      for (const [, name = ""] of labTold(l).where.matchAll(/Settings › ([^›,:()]+?)(?= ›|[,:()]| and |$)/g)) {
         expect([...names].some((n) => n === name || n.startsWith(`${name} and`) || name.startsWith(n)), `${l.id}: Settings › ${name}`).toBe(true);
       }
     }
