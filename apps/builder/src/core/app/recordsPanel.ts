@@ -14,8 +14,8 @@ import { BROUGHT_IN, type Import, importBook } from "./broughtIn";
 import { recordBulk } from "./bulk";
 import { BULK_CSS, recordsBulkScreens } from "./bulkPanel";
 import { PRINT_CSS, printer } from "./print";
+import type { AppRecord, Move, RecordsIo, Several, SomeRecords, TableField, TableSpec } from "./records";
 import { sampleMaker } from "./sampleRecords";
-import type { AppRecord, Move, RecordsIo, TableField, TableSpec } from "./records";
 import { REPORTS_FILE, REPORTS_NAME } from "./reports";
 import { sheetWriter } from "./takeOut";
 import { OUT_CSS, PAPER_CSS, recordsOutScreen } from "./takeOutPanel";
@@ -159,7 +159,7 @@ export function recordsPanelSource(app: string): string {
   return `// Mini's own: brings records in from a spreadsheet, prints them or saves them as one, keeps a copy, and looks after many at once.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
 }
 
-function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string; name: string; reports: { file: string; name: string } }) {
+function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string; name: string; reports: { file: string; name: string } }): (table: string) => Several | null {
   const doc = win.document;
   const way = doc.createElement("div");
   way.setAttribute("data-mini-records", "");
@@ -169,17 +169,19 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
   const reports = button.cloneNode(true) as HTMLButtonElement;
   reports.querySelector("path")?.setAttribute("d", "M4 20h16M7 16v-5M12 16V5M17 16v-8");
   button.after(reports);
-  const wordsOf = (b: HTMLButtonElement) => b.querySelector("span") as HTMLElement;
+  const wordsOf = (b: HTMLButtonElement) => b.querySelector("span") ?? b;
   // Empty, it says what it is for. Later it is only there.
   const say = () => {
     const some = io.tables.some((t) => io.any(t.name));
     wordsOf(button).textContent = some ? "Records" : "Bring in from a spreadsheet";
+    // A person who may only look has nothing to bring.
+    button.hidden = !some && !!io.sharing()?.problem;
     wordsOf(reports).textContent = "Reports";
     // Of no records there is nothing to say.
     reports.hidden = !some;
   };
 
-  const windows = win as unknown as Record<string, ((io: RecordsIo) => { open(file?: File): void }) | undefined>;
+  const windows = win as unknown as Record<string, ((io: RecordsIo) => { open(file?: File, some?: SomeRecords): void }) | undefined>;
   const load = (one: { file: string; name: string }, then: () => void) => {
     if (windows[one.name]) return then();
     const script = doc.createElement("script");
@@ -190,8 +192,10 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
     };
     doc.head.append(script);
   };
-  const panels = new Map<HTMLButtonElement, { open(file?: File): void }>();
-  const show = (from: HTMLButtonElement, file?: File) => {
+  const panels = new Map<object, { open(file?: File, some?: SomeRecords): void }>();
+  /** What opened the window: the keyboard goes back there, or to the window's own button when that went away meanwhile. */
+  let opener = button;
+  const show = (from: HTMLButtonElement, file?: File, some?: SomeRecords) => {
     const one = from === reports ? cfg.reports : cfg;
     load(one, () => {
       const make = windows[one.name];
@@ -200,9 +204,11 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
         return;
       }
       say();
-      const panel = panels.get(from) ?? make({ ...io, back: () => from.focus() });
-      panels.set(from, panel);
-      panel.open(file);
+      opener = from;
+      // One window whatever opened it, so that its Undo is there again from anywhere.
+      const panel = panels.get(one) ?? make({ ...io, back: () => (opener.isConnected && !opener.hidden ? opener : button).focus() });
+      panels.set(one, panel);
+      panel.open(file, some);
     });
   };
   for (const from of [button, reports]) from.addEventListener("click", () => show(from));
@@ -258,6 +264,30 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
   io.onChange(say);
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", mount, { once: true });
   else setTimeout(mount, 0);
+
+  // The way in from a list of the app's own: Mini's blocks (views.ts) put the button beside its search.
+  return (table) => {
+    if (!io.tables.some((t) => t.name === table)) return null;
+    const key = doc.createElement("button");
+    const words = "Select several";
+    key.type = "button";
+    key.className = "button quiet";
+    key.textContent = words;
+    key.hidden = true;
+    key.dataset.k = "several";
+    key.setAttribute("aria-haspopup", "dialog");
+    let ids: string[] = [];
+    key.addEventListener("click", () => show(key, undefined, { table, ids }));
+    return {
+      key,
+      look: (records) => {
+        key.textContent = words;
+        ids = records.filter((r) => r.demo !== true).map((r) => String(r.id));
+        const some = (what: "edit" | "remove") => io.may(what, table) || ids.some((id) => io.may(what, table, id));
+        key.hidden = ids.length < 2 || !io.any(table) || !(some("edit") || some("remove"));
+      },
+    };
+  };
 }
 
 function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKit) {
@@ -461,7 +491,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     show("Records", [
       word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word),
       note(home),
-      with_ && el("p", {}, with_.problem ?? `These records are shared with ${with_.workspace}. What you bring in, everyone there sees.`),
+      with_ && el("p", {}, with_.problem ?? `These records are shared with ${with_.workspace}. ${with_.readers} sees what you bring in.`),
       full.length > 0 && el("section", {}, el("h3", {}, "Look after many at once"), el("p", { class: "sub" }, "Search, sort, change or delete them in a table, and find the same one twice."), button("Open the table", () => screens.open(), "go")),
       el("section", {}, el("h3", {}, "Bring in"), el("p", { class: "sub" }, "From Excel, Numbers, Google Sheets or a .csv file."), button("Bring in from a spreadsheet", () => bring(), full.length > 0 ? "" : "go", { disabled: !!with_?.problem })),
       past(!!with_?.problem),
@@ -503,7 +533,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const could = everything ? 0 : p.later.filter(({ t, r }) => one.tables.some((x) => x.t === t && x.added.includes(r))).length;
     const names = (items: { t: TableSpec; r: AppRecord }[]) => el("ul", { class: "list", tabindex: "0", role: "list" }, ...items.slice(0, 200).map(({ t, r }) => el("li", {}, tools.title(t, r) || `${capital(t.one)} without a name`)), items.length > 200 && el("li", { class: "sub" }, `And ${num(items.length - 200)} more.`));
     show("Take this back?", [
-      el("p", { role: "status" }, el("strong", {}, `${did ? capital(did) : "Nothing changes"}.`), with_ && did && ` Everyone in ${with_.workspace} sees that.`),
+      el("p", { role: "status" }, el("strong", {}, `${did ? capital(did) : "Nothing changes"}.`), with_ && did && ` ${with_.readers} sees that.`),
       (could > 0 || everything) && el("label", { class: "c" }, el("input", { type: "checkbox", checked: everything, onchange: () => takeBack(id, !everything) }), "Also remove the ones that were changed since"),
       p.later.length > 0 && el("section", {}, el("h3", {}, `${num(p.later.length)} ${are(p.later.length, "was changed since and stays", "were changed since and stay")}`), names(p.later)),
       p.needed.length > 0 && el("section", {}, el("h3", {}, `${num(p.needed.length)} ${are(p.needed.length, "stays, because another record needs it", "stay, because other records need them")}`), names(p.needed)),
@@ -872,7 +902,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const unread = j.cols.filter((c, i) => c.filled > 0 && !j.map[i]).map((c) => c.header);
     show("Check before you bring them in", [
       moved && el("p", { class: "note", role: "alert" }, "Something here was changed in the meantime. This is what would happen now."),
-      el("p", { role: "status" }, el("strong", {}, `${tools.or(parts).replace(" or ", " and ") || "Nothing is added"}.`), ...linked.map(([n, o]) => ` ${count(n, o)} ${are(n, "is", "are")} added too.`), with_ && ` Everyone in ${with_.workspace} sees them.`),
+      el("p", { role: "status" }, el("strong", {}, `${tools.or(parts).replace(" or ", " and ") || "Nothing is added"}.`), ...linked.map(([n, o]) => ` ${count(n, o)} ${are(n, "is", "are")} added too.`), with_ && ` ${with_.readers} sees them.`),
       unread.length > 0 && el("p", { class: "sub" }, unread.length > 4 ? `${num(unread.length)} columns are not read: ${unread.slice(0, 3).join(", ")} and ${num(unread.length - 3)} more.` : `${unread.length > 1 ? `${unread.slice(0, -1).join(", ")} and ${unread[unread.length - 1]}` : unread[0]} ${are(unread.length, "is", "are")} not read. Go back to choose where ${are(unread.length, "it goes", "they go")}.`),
       p.theirs.length > 0 && el("p", { class: "sub" }, `You can change the ${t.many} you added. ${num(p.theirs.length)} of these ${are(p.theirs.length, "was added by someone else, so it stays as it is", "were added by others, so they stay as they are")}.`),
       p.here > 0 && el("section", { role: "radiogroup", "aria-label": `${capital(t.many)} that are here already` }, el("h3", {}, `${num(p.here)} of these ${t.many} ${are(p.here, "is", "are")} here already`), ...([["skip", "Skip the ones already here"], ["update", "Update them with what the spreadsheet says"], ["all", "Add all, also the ones already here"]] as const).map(([value, words]) => el("label", { class: "c" }, el("input", { type: "radio", name: "found", checked: j.found === value, onchange: () => { j.found = value; void check(j); } }), words))),
@@ -934,16 +964,20 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     void during("Reading the copy", async () => {
       if (file.size > 150_000_000) throw new Error("This file is too large to be a copy of an app's records.");
       const copy = writer.read(await file.text(), io.tables, io.limit());
+      const with_ = io.sharing();
+      // A record keeps who added it, and somebody who may only add cannot add in another's name: said here, not refused after the press.
+      const theirs = (t: TableSpec, r: AppRecord) => !!with_ && typeof r.addedById === "string" && r.addedById !== with_.me?.id && !io.may("edit", t.name);
       const lines = copy.tables.map(({ table: t, records }) => {
         const now = io.rows(t.name);
         const ids = new Set(now.map((r) => r.id));
-        return { t, records, now, missing: records.filter((r) => !ids.has(r.id)) };
+        const gone = records.filter((r) => !ids.has(r.id));
+        return { t, records, now, gone: gone.length, missing: gone.filter((r) => !theirs(t, r)) };
       });
       const held = lines.reduce((n, l) => n + l.records.length, 0);
       if (held === 0) throw new Error(copy.strange > 0 ? "This copy belongs to another app." : "There are no records in this copy.");
       const missing = lines.reduce((n, l) => n + l.missing.length, 0);
       const here = lines.reduce((n, l) => n + l.now.length, 0);
-      const with_ = io.sharing();
+      const barred = lines.reduce((n, l) => n + l.gone, 0) - missing;
       let how: "add" | "replace" = missing > 0 || with_ ? "add" : "replace";
       const draw = () => {
         const gone = lines.flatMap((l) => (how === "add" ? [] : l.now.filter((r) => !l.records.some((o) => o.id === r.id)).map((from): Move => ({ table: l.t.name, from, to: null }))));
@@ -962,17 +996,18 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
         show("Put a copy back", [
           el("p", {}, `A copy of ${copy.app || "an app"}${copy.savedAt ? `, saved ${new Date(copy.savedAt).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })}` : ""}.`),
           copy.app && copy.app !== cfg.app && el("p", { class: "bad" }, `It was made in ${copy.app}, not in ${cfg.app}. Look at the numbers before you go on.`),
-          el("table", {}, el("thead", {}, el("tr", {}, ...["", "In the copy", "Here now", "Missing here"].map((h) => el("th", { scope: "col" }, h)))), el("tbody", {}, ...lines.map((l) => el("tr", {}, el("th", { scope: "row" }, capital(l.t.many)), ...[l.records, l.now, l.missing].map((v) => el("td", {}, num(v.length))))))),
+          el("table", {}, el("thead", {}, el("tr", {}, ...["", "In the copy", "Here now", "Missing here"].map((h) => el("th", { scope: "col" }, h)))), el("tbody", {}, ...lines.map((l) => el("tr", {}, el("th", { scope: "row" }, capital(l.t.many)), ...[l.records.length, l.now.length, l.gone].map((v) => el("td", {}, num(v))))))),
           (copy.odd > 0 || copy.strange > 0) && el("p", { class: "sub" }, [copy.odd > 0 && `${num(copy.odd)} ${are(copy.odd, "record", "records")} in the copy cannot be read and ${are(copy.odd, "is", "are")} left out.`, copy.strange > 0 && `The copy has ${num(copy.strange)} ${are(copy.strange, "list", "lists")} that this app does not keep.`].filter(Boolean).join(" ")),
           with_ ? el("p", {}, `These records are shared with ${with_.workspace}, so only what is missing is added. Replacing would take away what others wrote.`)
             : here > 0 && el("section", { role: "radiogroup", "aria-label": "How to put it back" }, pick("add", "Add what is missing", "What is here stays as it is."), pick("replace", "Replace everything with the copy", "What was added or changed since goes away.")),
-        ], [button("Back", () => home()), how === "add" || here === 0 ? button(moves.length > 0 ? `Add ${num(moves.length)} ${are(moves.length, "record", "records")}` : "Nothing is missing", run, "go", { disabled: moves.length === 0 }) : button(moves.length > 0 ? "Replace everything" : "It is the same already", run, "stop", { disabled: moves.length === 0 })]);
+          barred > 0 && el("p", { class: "sub" }, `You can add your own records here. ${num(barred)} of the missing ones ${are(barred, "was", "were")} added by others, so only someone who can change everyone's records can put ${are(barred, "it", "them")} back.`),
+        ], [button("Back", () => home()), how === "add" || here === 0 ? button(moves.length > 0 ? `Add ${num(moves.length)} ${are(moves.length, "record", "records")}` : barred > 0 ? "Nothing you can add" : "Nothing is missing", run, "go", { disabled: moves.length === 0 }) : button(moves.length > 0 ? "Replace everything" : "It is the same already", run, "stop", { disabled: moves.length === 0 })]);
       };
       return draw;
     }, (message) => home(message, true));
 
   const lent = {
-    el, button, choose, show, home: () => home(), num, count, capital, label, said, breathe, note, during, save, fileName, today,
+    el, button, choose, show, close, home: () => home(), num, count, capital, label, said, breathe, note, during, save, fileName, today,
     act: async (words: string, moves: Move[]) => {
       busy = true;
       try {
@@ -1005,15 +1040,16 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     io.back?.();
   });
   return {
-    /** `file`: one that was dropped on the app. */
-    open: (file?: File) => {
+    /** `file`: one that was dropped on the app. `some`: what the app's own list shows, to select from. */
+    open: (file?: File, some?: SomeRecords) => {
       if (!host.isConnected) doc.documentElement.append(host);
       if (dialog.open) return;
       heading.textContent = "";
       dress();
       turned?.observe(doc.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
       dialog.showModal();
-      if (file && !io.sharing()?.problem) take(file);
+      if (some && io.any(some.table)) screens.open(some);
+      else if (file && !io.sharing()?.problem) take(file);
       else if (all() > 0 || io.sharing()?.problem) home();
       else bring();
     },

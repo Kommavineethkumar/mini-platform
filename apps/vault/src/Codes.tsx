@@ -3,7 +3,8 @@
 import { Banner, Button, EmptyPanel, Icon, IconButton } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AddCode, type NewWithCode } from "./AddCode";
+import { AddCode } from "./later";
+import type { NewWithCode } from "./AddCode";
 import { refusalMessage } from "./approval";
 import { filterItems, itemLine, siteLabel, type Item } from "./core";
 import { focusFell } from "./focus";

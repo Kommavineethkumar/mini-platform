@@ -71,7 +71,7 @@ import { GoBack } from "./GoBack";
 import { GoBackNote } from "./Replay";
 import { ReplayBranchPeek } from "./ReplayBranchPeek";
 import { replayLocked } from "./replayModel";
-import { ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
+import { replayLaterProps } from "./ReplayScrubber";
 import { RunAnnouncer } from "./RunAnnouncer";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { Rewind } from "./RunReceipt";
@@ -129,6 +129,7 @@ const LazyGuideLine = lazyModule(() => import("./team/GuideLine").then((m) => m.
 const LazyTeamPrompts = lazyModule(() => import("./team/TeamPrompts").then((m) => m.TeamPrompts));
 const LazyTeamChats = lazyModule(() => import("./team/TeamChats").then((m) => m.TeamChats));
 const LazyWorkView = lazyModule(() => import("./WorkView").then((m) => m.WorkView));
+const LazyReplayScrubber = lazyModule(() => import("./ReplayScrubber").then((m) => m.ReplayScrubber));
 const LazyAnswerMarks = lazyModule(() => import("./marks/AnswerMarks").then((m) => m.AnswerMarks));
 const LazyPinStrip = lazyModule(() => import("./marks/PinStrip").then((m) => m.PinStrip));
 const LazyHighlights = lazyModule(() => import("./marks/HighlightsPage").then((m) => m.HighlightsPage));
@@ -908,7 +909,7 @@ export function Chat({ c }: { c: Controller }) {
         {checkpoints && s.checkpointsOpen && conv && <CheckpointPicker key={conv.id} c={c} s={s} conv={conv} locked={replayLocked(s)} onClose={() => c.toggleCheckpoints(false)} />}
         {replay !== undefined && page === "chat" && conv && <ReplayBranchPeek c={c} s={s} conv={conv} locked={replay}
           {...(v2 ? { onCompare: (id: string) => { c.closeReplayPeek(); setCompare({ convId: conv.id, initial: `branch:${id}` }); } } : {})} />}
-        {scrubbing && conv && <ReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
+        {scrubbing && conv && <LazyReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
         {conv && <BranchBar c={c} s={s} conv={conv} {...(v2 ? { onCompare: (key?: string) => setCompare({ convId: conv.id, ...(key ? { initial: key } : {}) }) } : {})} />}
         {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} onLooks={() => setLooksOf(conv.id)} studio={!v2} />}
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}

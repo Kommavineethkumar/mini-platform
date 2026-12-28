@@ -153,7 +153,7 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
   [
     "toast",
     [
-      ".toast{position:fixed;left:50%;bottom:24px;z-index:50;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);padding:10px 12px 10px 16px;border-radius:12px;background:var(--text);color:var(--page);box-shadow:0 12px 40px rgba(0,0,0,.2);opacity:0;pointer-events:none;transform:translate(-50%,16px);transition:opacity 150ms,transform 150ms}",
+      ".toast{position:fixed;left:50%;bottom:calc(24px + var(--mini-saves,0px));z-index:50;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);padding:10px 12px 10px 16px;border-radius:12px;background:var(--text);color:var(--page);box-shadow:0 12px 40px rgba(0,0,0,.2);opacity:0;pointer-events:none;transform:translate(-50%,16px);transition:opacity 150ms,transform 150ms}",
       // `data-open` is the mark apps made before were told to set.
       ".toast[data-shown],.toast[data-open]{opacity:1;pointer-events:auto;transform:translate(-50%)}",
       ".toast button{min-height:32px;padding:0 6px;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer}",

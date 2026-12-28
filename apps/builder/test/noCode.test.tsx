@@ -65,6 +65,21 @@ describe("Builder with the no-code view on", () => {
     await until(() => (ready ? root.querySelector(ready) !== null : names().length > 0));
   }
 
+  it("gives the box to ask a row of its own once the window is too narrow for one row, sooner with larger text", async () => {
+    const was = window.innerWidth, wide = (px: number) => act(async () => { Object.defineProperty(window, "innerWidth", { value: px, configurable: true }); window.dispatchEvent(new Event("resize")); });
+    const tight = () => root.querySelector(".bd-working")?.hasAttribute("data-tight");
+    try {
+      await wide(1000);
+      await open({ labsNoCode: true });
+      expect(tight()).toBe(false);
+      await wide(760);
+      expect(tight()).toBe(true);
+      document.documentElement.style.setProperty("--text-scale", "1.25");
+      await wide(1001);
+      expect(tight()).toBe(true);
+    } finally { document.documentElement.style.removeProperty("--text-scale"); await wide(was); }
+  });
+
   it("has Try it and Edit in the header, Compare in the View menu, and Esc leaves Edit", async () => {
     await open({ labsNoCode: true });
     expect(names()).toEqual(["Try it", "Edit", "Test", "View"]);

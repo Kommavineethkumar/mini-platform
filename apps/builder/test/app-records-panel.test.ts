@@ -416,6 +416,38 @@ describe("while a workspace shares the records", () => {
     sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
     return sam;
   };
+  it("says who sees what is brought in, where that is not everyone", async () => {
+    const o = office(draft(), { levels: true }), sam = await share(o), h = hand(sam);
+    o.say("Sam", "none"); await says(sam, "Shared with some people in Sales");
+    await h.open();
+    await h.drop("deals.csv", "Name,Stage\nAcme,Won\n");
+    await h.press("Next");
+    await h.title("Check before you bring them in");
+    expect(h.text()).toContain("Everyone who can see these records sees them.");
+    await h.press("Bring in 1 deal"); await h.press("Done"); sam.el("#name").focus();
+    await h.open();
+    await wait(() => expect(h.text()).toContain("Everyone who can see these records sees what you bring in."));
+  });
+  it("puts back only what a person who may only add can add, and says so before the press", async () => {
+    const o = office(draft(), { levels: true }), sam = await share(o), h = hand(sam);
+    const kim = o.person("Kim"), k = hand(kim);
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await says(kim, "Shared with");
+    await k.open(); await k.drop("deals.csv", "Name,Stage\nAcme,Won\n"); await k.press("Next"); await k.press("Bring in 1 deal"); await k.title("Done"); await k.press("Done");
+    await wait(() => expect(sam.list()).toBe("Acme:Won"));
+    await h.open(); await h.press("Save a copy"); await wait(() => expect(sam.saved).toHaveLength(1));
+    const copy = JSON.parse((await sam.saved[0]?.text()) ?? "") as { tables: { deals: Record<string, unknown>[] } }, row = copy.tables.deals[0] as Record<string, unknown>;
+    copy.tables.deals.push({ ...row, id: "gone-1", name: "Birch" });
+    o.say("Sam", "add");
+    kim.el("#name").focus(); await k.open();
+    await k.putBack(JSON.stringify(copy).replaceAll('"Kim"', '"Sam"'));
+    await k.title("Put a copy back");
+    await wait(() => expect(k.text()).toContain("1 of the missing ones was added by others, so only someone who can change everyone's records can put it back."));
+    expect(k.text()).toContain("Nothing you can add");
+    await k.press("Back");
+    await k.putBack(JSON.stringify(copy));
+    await k.press("Add 1 record");
+    await wait(() => expect(sam.list()).toContain("Birch"));
+  });
   it("stands in the line that says so, brings records in for everyone, and takes them back", async () => {
     const o = office(draft()), sam = await share(o), h = hand(sam);
     const kim = o.person("Kim");
