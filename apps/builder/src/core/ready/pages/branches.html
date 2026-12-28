@@ -200,7 +200,10 @@ function drawUsed() {
 }
 function takeOff(some) {
   const done = some.map(({ x, i, b }) => add("moves", { line: `Went out: ${i.item}, ${b.name}`, what: "Went out", item: i.id, amount: x.values.amount, branch: b.id, who: x.values.who || me(), on: x.values.on || timeOf(new Date()), note: x.values.job || "", source: x.ref }));
-  undoToast(`Taken off: ${count(done.length, "part")}`, () => undo("moves", done));
+  undoToast(`Taken off: ${count(done.length, "part")}`, () => {
+    undo("moves", done);
+    if (rows("moves").some((r) => done.some((x) => x.source === r.source))) undoToast("Somebody else took it off too, so it stays off");
+  });
 }
 
 // ---- Running low ----

@@ -171,7 +171,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The lists share the 
 
 ## Made for a team
 
-Most apps can be shared; twenty-three are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; twenty-four are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -204,12 +204,14 @@ ready), for an office, a practice, a school or a club house. Room planner (`tool
 The seventeenth is **User research** (whom the team talks to and what they said, the findings with how many people said each, and three votes for
 everybody on what to build). A vote is a record of its own, so two people who vote at once, or offline, both count; each person's first three
 for open ideas do. A decision has a reason, and once something is out it says whom to tell: the people who asked for it.
+The eighteenth is **Homes** (what tenants asked for until they know it is fixed, the visit agreed with them, and inspections room by room beside
+the last move-in), for whoever looks after rented homes. "Site visits" (`upkeep.ts`) stays for places where nobody lives.
 
-The eighteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
+The nineteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
 product team. Bugs and feedback stays the place for what is broken and who mends it, and Launch check for whether everything is ready on the day.
 User research stays the place for conversations, findings and votes.
 
-The nineteenth is **Site diary** (which crews were on each building site, what they did with photos, what held them up, and the materials a
+The twentieth is **Site diary** (which crews were on each building site, what they did with photos, what held them up, and the materials a
 site still needs), for a small construction firm. Faults to put right stay in Site visits, and crews are planned in Branch shifts.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,

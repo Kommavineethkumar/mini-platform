@@ -1243,8 +1243,9 @@ export interface RecordStore {
   /**
    * Many changes at once, settled when all of them are kept. `saved` hears of each part as it is kept, so that a caller can
    * take back what was, should the rest not go through. `sure` false: no answer came for this part, so it may be kept.
+   * The answer: those somebody else changed or removed at the same moment, which are as they have them.
    */
-  saveAll?(moves: Move[], saved: (part: Move[], sure?: boolean) => void): Promise<void>;
+  saveAll?(moves: Move[], saved: (part: Move[], sure?: boolean) => void): Promise<Move[] | void>;
   /** While a workspace shares what this store holds: its name, how many records a table takes, and why nothing can be changed now. */
   sharing?(): { workspace: string; readers?: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them. A store without it holds only their own: always. */
@@ -1324,8 +1325,12 @@ export interface RecordsIo {
   /** The teammates whom records can be handed to, by name, and what opens Mini's form for it. */
   handTo?(): string[];
   handOver?(table: string, ids: readonly string[], to: string): void;
-  /** All of it or nothing: what was saved before something went wrong is taken back. The app redraws once. */
-  apply(moves: Move[]): Promise<void>;
+  /**
+   * What was saved before something went wrong is taken back. Where somebody else changed one at the same moment, theirs stays:
+   * `done` is what was done, `stay` how many are not as asked, `needed` what was not removed because one that stays points to it.
+   * `whole`: all of it or nothing, also then. The app redraws once.
+   */
+  apply(moves: Move[], whole?: boolean): Promise<{ done: Move[]; stay: number; needed: Move[] }>;
   /** The kept files, for an app that has some. */
   file?: { url(kept: unknown): Promise<string>; put(id: string, address: string): void; show(kept: unknown, all?: unknown): boolean };
   /** What shows a long text (longText.ts), for an app that keeps some. */
@@ -2104,10 +2109,20 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         };
       });
 
-      const apply = async (moves: Move[]) => {
+      const apply: RecordsIo["apply"] = async (moves, whole) => {
+        const at = (m: Move) => rows.get(m.table)?.get((m.from ?? m.to)?.id ?? "") ?? null;
         const show = (m: Move, r: AppRecord | null) => {
           if (r) keep(m.table, r);
           else rows.get(m.table)?.delete((m.from ?? m.to)?.id ?? "");
+        };
+        const alike = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+        const fields = (m: Move) => byName(m.table)?.fields ?? [];
+        const is = (m: Move, r: AppRecord | null) => { const now = at(m); return now && r ? fields(m).every((f) => alike(now[f.name], r[f.name])) : !now && !r; };
+        /** What the records are now, for everyone: somebody else may have been first with some. */
+        const again = async () => {
+          if (!store?.sharing?.()) return;
+          await load();
+          tellAll(true);
         };
         for (const m of moves) if (m.to) known(byName(m.table) as TableSpec, m.to);
         // Shown first, so the app draws once and not at every part that is saved.
@@ -2118,21 +2133,48 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         const doubt: Move[] = [];
         try {
           if (!store?.saveAll) throw new Error("Mini could not save them.");
-          await store.saveAll(moves, (part, sure) => void (sure === false ? doubt : kept).push(...part));
-          for (const m of moves) {
+          const beaten = (await store.saveAll(moves, (part, sure) => void (sure === false ? doubt : kept).push(...part))) || [];
+          if (beaten.length > 0) await again();
+          const stay = beaten.filter((m) => !is(m, m.to));
+          if (stay.length > 0 && (whole || beaten.length === moves.length)) throw new Error(`Someone else changed ${moves.length > 1 ? "some of them" : "it"} at the same moment.`);
+          // What one that stays points to stays with it, and so on.
+          const needed: Move[] = [];
+          for (const queue = [...stay]; queue.length > 0; ) {
+            const m = queue.pop() as Move;
+            for (const f of fields(m)) {
+              const need = f.type === "link" && moves.find((o) => o.table === f.table && !o.to && o.from?.id === (at(m) ?? m.from)?.[f.name] && !at(o));
+              if (need && !needed.includes(need)) queue.push(need), needed.push(need);
+            }
+          }
+          if (needed.length > 0) {
+            await store.saveAll(needed.map((m) => ({ table: m.table, from: null, to: m.from })), () => undefined);
+            await again();
+          }
+          const done = moves.filter((m) => !beaten.includes(m) && !needed.includes(m));
+          for (const m of done) {
             const t = m.to && byName(m.table);
             if (t && m.to) files?.saved(t, m.to);
           }
+          return { done, stay: stay.length, needed };
         } catch (err) {
-          for (const m of moves) show(m, m.from);
-          tellAll();
+          await again();
+          // Only what this wrote goes back, not what somebody did with it since.
+          const back = [...kept, ...doubt].flatMap((m): Move[] => {
+            const from = at(m);
+            if (!m.from || !m.to || !from) return is(m, m.to) ? [{ table: m.table, from, to: m.from }] : [];
+            return [{ table: m.table, from, to: is(m, m.to) ? m.from : ({ ...from, ...Object.fromEntries(fields(m).filter((f) => alike(from[f.name], m.to?.[f.name])).map((f) => [f.name, m.from?.[f.name]])) } as AppRecord) }];
+          });
           const why = err instanceof Error ? err.message : String(err);
           try {
-            if (kept.length + doubt.length > 0) await store?.saveAll?.([...kept, ...doubt].map((m) => ({ table: m.table, from: m.to, to: m.from })), () => undefined);
+            for (const m of moves) if (is(m, m.to)) show(m, m.from);
+            tellAll();
+            if (back.length > 0) await store?.saveAll?.(back, () => undefined);
+            await again();
           } catch {
             // What is still saved is shown again: the page says what is there.
             for (const m of kept) show(m, m.to);
             tellAll();
+            await again();
             if (kept.length === 0) throw new Error(`Mini stopped answering, so some of them may have been saved. Look again when it is back. ${why}`);
             throw new Error(`Only ${kept.length} of ${moves.length} records were saved. ${why}`);
           }
