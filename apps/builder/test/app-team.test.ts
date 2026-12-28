@@ -374,6 +374,38 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     expect(o.portal.filter((c) => c.startsWith("Vi POST"))).toEqual([]);
   });
 
+  it("somebody who only adds sees what they may do: marked controls, mini.can, Mini's window for a record and the line", async () => {
+    const marked = html(TABLES, `${SCRIPT}
+      deals.onChange(() => { for (const d of deals.all()) if (!document.getElementById("e" + d.id)) { const b = document.createElement("button"); b.id = "e" + d.id; b.dataset.miniNeeds = "edit deals"; b.dataset.miniRecord = d.id; b.style.display = "flex"; document.querySelector("main").append(b); } });
+      window.can = (what, one) => mini.can(what, "deals", one);`).replace('<button id="add">', '<button id="add" data-mini-needs="add deals">').replace('<button id="win">', '<button id="win" data-mini-needs="edit deals">');
+    const o = office(draft(marked), { levels: true }), sam = o.person("Sam");
+    const off = (p: typeof sam, id: string) => p.el(`#${id}`)?.hasAttribute("data-mini-off"), can = (p: typeof sam, what: string, one?: string) => (p.win as unknown as { can(w: string, o?: string): boolean }).can(what, one);
+    await says(sam, "Only you");
+    sam.add("Acme"); await see(sam.list, "Acme:New");
+    const acme = (sam.win as unknown as { first(): string }).first();
+    sam.press("Share"); await says(sam, "Who can do what…"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await see(kim.list, "Acme:New");
+    expect([off(kim, "add"), off(kim, "win"), can(kim, "edit", acme)]).toEqual([false, false, true]);
+    // As Mini's own window writes it, while Kim has the app open.
+    o.say("Sam", "add");
+    await says(kim, "You can add, and change what you added.");
+    await see(() => [off(kim, "add"), off(kim, "win"), off(kim, `e${acme}`)], [false, true, true]);
+    expect([can(kim, "add"), can(kim, "edit"), can(kim, "edit", acme), can(kim, "manage"), can(sam, "manage")]).toEqual([true, false, false, false, true]);
+    kim.add("Birch"); await see(sam.list, "Acme:New,Birch:New");
+    const birch = Object.keys(o.rooms.get([...o.rooms.keys()].find((r) => r.endsWith(".t-deals")) ?? "")?.entries ?? {}).find((id) => id !== acme) ?? "";
+    await see(() => off(kim, `e${birch}`), false);
+    // Not held back by the screen alone: the change is refused, and the page shows what is really there.
+    kim.el("#win").click();
+    await see(kim.list, "Acme:New,Birch:New"); expect(sam.list()).toBe("Acme:New,Birch:New");
+    // And back again: nobody has to open the app anew.
+    o.say("Sam", "edit");
+    await see(() => [off(kim, "win"), off(kim, `e${acme}`)], [false, false]);
+    o.say("Sam", "none");
+    await says(kim, "Sam shares records here with other people in Sales.");
+    expect(kim.list()).toBe("");
+  });
+
   it("Mini's Agent changes shared records as the person: with their name and their role, and never the private ones", async () => {
     const d = draft(), o = office(d), sam = o.person("Sam");
     const ask = async (p: typeof sam, what: string, args: object) => {

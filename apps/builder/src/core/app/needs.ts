@@ -3,7 +3,7 @@
 // whoever may not do that with shared records. This is for the eye only: the Portal refuses the change itself. Serialised into the page.
 import type { May } from "./records";
 
-export const NEEDS_BUILD_TEXT = `- A team can say who only looks, who adds, and who changes everything; Mini asks and holds everyone to it. Mark what each control needs: data-mini-needs="add leads" on New and its form, data-mini-needs="edit leads" data-mini-record="ID" on what changes, drags or deletes that record. Mini hides it from people who may not, so keep the page whole without it. In code mini.can("edit", "leads", id) is true or false: show a field as text where it is false.`;
+export const NEEDS_BUILD_TEXT = `- Some teammates may only look, or only add. Put data-mini-needs="add leads" on New and its form, and data-mini-needs="edit leads" data-mini-record="ID" on what changes or deletes that record: Mini hides it where they may not. In code: mini.can("edit", "leads", id).`;
 
 /** `can` throws for a table that is not there. `again` is called with what looks at every mark again, after each change. */
 export function needsMarks(doc: Document | undefined, can: (what: May, table?: string, id?: string) => boolean, again: (fn: () => void) => void): void {
