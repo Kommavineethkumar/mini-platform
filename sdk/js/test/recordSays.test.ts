@@ -1,7 +1,8 @@
 // What a made app says of its fields beside their kinds, as Mini's window reads it (sdk/types/recordSays.ts).
 import { describe, expect, it } from "vitest";
 import { misfit, optionsNow, readSays, startsWith } from "@mini/types/recordSays";
-import { partNow, type RecordStep, type RecordWhen, type TableHere } from "@mini/types/ruleRecords";
+import { renamed } from "@mini/types/ruleRenamed";
+import type { TableHere } from "@mini/types/ruleRecords";
 
 const FIELDS = [{ name: "who", type: "text", words: "who" }, { name: "from", type: "date", words: "from" }, { name: "to", type: "date", words: "to" }, { name: "score", type: "number", words: "score" }, { name: "state", type: "choice", words: "state", options: ["Open", "Closed"] }];
 const SAYS = {
@@ -30,12 +31,10 @@ describe("what an app says of its fields", () => {
   });
   it("a rule finds a field and an option by the names they had before", () => {
     const table: TableHere = { appId: "local.a", app: "A", table: "visits", one: "Visit", many: "Visits", title: "who", fields: FIELDS, moved: { state: ["status"] }, says: readSays(SAYS, FIELDS) } as never;
-    const when = { on: "record", app: { id: "local.a", name: "A" }, table: "visits", one: "Visit", many: "Visits", is: "becomes", field: "status", words: "status", value: "Done" } as unknown as RecordWhen;
-    expect(partNow(when, [table])).toMatchObject({ field: "state", words: "state", value: "Closed" });
-    const add = { ...when, do: "add", fields: [{ field: "who", words: "who", value: "Jo" }, { field: "status", words: "status", value: "Open" }] } as unknown as RecordStep;
-    expect(partNow(add, [table])).toMatchObject({ fields: [{ field: "who" }, { field: "state", value: "Open" }] });
-    // Nothing moved, or the app is not here: the rule stays the one it was.
-    const now = { ...when, field: "state", words: "state", value: "Open" } as RecordWhen;
-    expect(partNow(now, [table])).toBe(now); expect(partNow(when, [])).toBe(when);
+    const at = { app: { id: "local.a", name: "A" }, table: "visits", one: "Visit" };
+    const rule = (field: string, value: string) => ({ when: { on: "record", ...at, is: "becomes", field, words: field, value }, does: [{ do: "set", ...at, field, words: field, value: "Open" }, { do: "record", ...at, fields: [{ field: "who", words: "who", value: "Jo" }, { field, words: field, value }] }] }) as unknown as Parameters<typeof renamed>[0];
+    expect(renamed(rule("status", "Done"), [table])).toMatchObject({ when: { field: "state", words: "state", value: "Closed" }, does: [{ field: "state", value: "Open" }, { fields: [{ field: "who", value: "Jo" }, { field: "state", value: "Closed" }] }] });
+    // Nothing moved, or the app is not here: the rule says what it said.
+    for (const [r, tables] of [[rule("state", "Open"), [table]], [rule("status", "Done"), []]] as const) expect(renamed(r, tables)).toEqual(r);
   });
 });

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context, ContextsTree, InstalledApp, MiniEvent } from "@mini/types";
 import type { FrameCtx } from "../frame/bridge";
 import { made } from "./appRecordsFixture";
+import { freshRecord } from "./madeRecords";
 
 const h = vi.hoisted(() => ({
   rooms: new Map<string, { head: number; entries: Record<string, { value?: unknown; seq: number; by: string; at: number; tomb?: boolean }>; can?: string }>(),
@@ -283,4 +284,14 @@ it("answers a view's messages by their id", async () => {
   expect(by.get("a")).toMatchObject({ type: "appRecords.kinds.result", kinds: [{ app: "local.repairs", many: "repairs" }] });
   expect(by.get("b")).toMatchObject({ type: "appRecords.change.result", answer: { ok: true } });
   expect(by.get("c")).toMatchObject({ kinds: [] });
+});
+
+describe("a new record", () => {
+  it("starts with what the app's own form starts with, unless something else is said", () => {
+    const f = (name: string, type: string, more = {}) => ({ name, words: name, type, ...more });
+    const t = { title: "name", fields: [f("name", "text"), f("count", "number"), f("size", "choice", { options: ["S", "L"] }), f("tell", "yesno"), f("kind", "choice", { options: ["A", "B"] })], moved: { count: ["pieces"] }, says: { count: { start: 2 }, size: { start: "L" }, tell: { start: true } } } as never;
+    const by = { id: "u_asha", name: "Asha" };
+    expect(freshRecord(t, { name: "x" }, by, 5)).toMatchObject({ name: "x", count: 2, pieces: 2, size: "L", tell: true, kind: "A", createdAt: 5, addedBy: "Asha", addedById: "u_asha" });
+    expect(freshRecord(t, { name: "x", count: 4, tell: false }, by, 5)).toMatchObject({ count: 4, pieces: 4, tell: false, size: "L" });
+  });
 });

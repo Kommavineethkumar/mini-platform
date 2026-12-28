@@ -410,7 +410,7 @@ describe("the preview never reaches outside the app", () => {
   /** Boots the runtime on a bare window and hands back the `mini` object an app with `uses` would get. */
   async function boot(uses: string[], host?: { cap(c: string, o: string, a: Record<string, unknown>): Promise<unknown> }) {
     const listeners = () => {};
-    const win = { document: { addEventListener: listeners, readyState: "complete" }, addEventListener: listeners, parent: { postMessage: listeners } } as unknown as Record<string, unknown>;
+    const win = { document: { addEventListener: listeners, readyState: "complete", documentElement: { style: { setProperty: listeners, removeProperty: listeners } } }, addEventListener: listeners, parent: { postMessage: listeners } } as unknown as Record<string, unknown>;
     new Function("window", appBootSource())(win);
     const mb = win.__mb as Mb;
     const reach = host ? { sites: ["api.open-meteo.com"], ask: true, live: true } : undefined;

@@ -532,3 +532,28 @@ describe("Mini's own window and what fits a field", () => {
     expect(startsWith(made.says, made.fields)).toEqual({ leaves: start.leaves, rating: start.rating, stage: start.stage });
   });
 });
+
+describe("what a list comes to, in more than one currency", () => {
+  const some = [visit("a"), visit("b", { currency: "INR", price: 3 }), visit("c", { currency: "INR", price: 7 }), visit("d", { price: null })];
+  it("is a figure for each: in the app's own words, on a record's page and under the table of many", async () => {
+    const p = await alone(some), h = hand(p, "records");
+    const table = api(p).visits as unknown as { total(f: string, of?: object[]): Record<string, unknown> };
+    expect(table.total("total")).toMatchObject({ sum: null, average: null, count: 3, missing: 1, text: "20 INR, 20 EUR (1 has no total)" });
+    expect(table.total("total", api(p).visits.all().filter((v) => v.currency === "INR"))).toMatchObject({ sum: 20, average: 10, text: "20" });
+    await h.open();
+    await h.press("Open the table");
+    await wait(() => expect(h.rows()).toHaveLength(4));
+    const foot = () => h.all(".foot > *").map((x) => x.textContent);
+    await wait(() => expect(foot()).toContain("20 INR, 20 EUR1 empty"));
+    h.choose("What the line under the numbers says", "Highest of 4");
+    await wait(() => expect(foot()).toContain("14 INR, 20 EUR1 empty"));
+    const { RECORD_LIMITS, recordTools, tablesOf } = await import("../src/core/app/records"), { recordWords } = await import("../src/core/app/openRecord");
+    const tools = recordTools(RECORD_LIMITS), spec = tablesOf(page()).find((t) => t.name === "visits");
+    if (!spec) throw new Error("no visits");
+    const list = api(p).visits.all() as never[];
+    expect(recordWords(tools).totals(spec, list)[0]).toBe("Total: 20 INR, 20 EUR (1 has no total)");
+    // Of what is no money there is one number, whatever the records are paid in.
+    const hours = { fields: [...spec.fields, { name: "hours", type: "number", required: false }] } as never;
+    expect(tools.apart(hours, { name: "hours", type: "number", required: false } as never, [{ hours: 1, currency: "EUR" }, { hours: 2, currency: "INR" }])).toEqual([]);
+  });
+});

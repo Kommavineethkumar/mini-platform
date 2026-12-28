@@ -36,6 +36,11 @@ export interface RecordTask {
   who?: string;
   /** Of a project's board: which one. */
   project?: string;
+  /**
+   * What the record's own status was when the two were last brought together. Where it says something else now, somebody has set it since;
+   * where it says the same, only the rest of the record changed, and the task stays where the team put it.
+   */
+  says?: StatusValue;
 }
 /** What was asked and answered about a record: whether it is approved. */
 export interface RecordApproval {
@@ -65,7 +70,7 @@ export function readRecordTask(v: unknown): RecordTask | null {
   if (!isObject(v) || v.v !== 1 || typeof v.task !== "string" || !/^[^\s:]{1,200}$/.test(v.task)) return null;
   const title = line(v.title), column = line(v.column, 60), who = line(v.who, 80);
   if (!title || !column) return null;
-  return { task: v.task, title, column, done: v.done === true, ...(who ? { who } : {}), ...(typeof v.project === "string" && /^[^\s]{1,120}$/.test(v.project) ? { project: v.project } : {}) };
+  return { task: v.task, title, column, done: v.done === true, ...(who ? { who } : {}), ...(typeof v.project === "string" && /^[^\s]{1,120}$/.test(v.project) ? { project: v.project } : {}), ...(typeof v.says === "boolean" || (typeof v.says === "string" && v.says.length <= 200) ? { says: v.says } : {}) };
 }
 export function readRecordApproval(v: unknown): RecordApproval | null {
   if (!isObject(v) || v.v !== 1 || (v.state !== "asked" && v.state !== "approved" && v.state !== "changes")) return null;

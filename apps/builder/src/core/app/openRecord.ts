@@ -85,8 +85,8 @@ export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWo
     /** What the numbers of these records come to, in words: "Hours: 12.5". The one that is worked out before the others, two at most. */
     totals: (t: TableSpec, list: AppRecord[]): string[] =>
       [...t.fields].filter((f) => tools.adding(t, f) === "sum").sort((a, b) => Number(!!b.works) - Number(!!a.works)).flatMap((f) => {
-        const got = tools.total(f.name, list);
-        return got.count > 0 ? [`${cap(tools.say(f))}: ${own ? got.sum?.toLocaleString(here || undefined, { maximumFractionDigits: 10 }) ?? "–" : tools.totalWords(f, got)}`] : [];
+        const got = tools.total(f.name, list), each = tools.apart(t, f, list, undefined, own ? here || undefined : undefined);
+        return got.count > 0 ? [`${cap(tools.say(f))}: ${own && each.length > 0 ? each.join(", ") : own ? got.sum?.toLocaleString(here || undefined, { maximumFractionDigits: 10 }) ?? "–" : tools.totalWords(f, got, each)}`] : [];
       }).slice(0, 2),
     /** One field: "" when it holds nothing. `linked` gives the name of a record of another table. */
     said: (f: TableField, r: Record<string, unknown>, linked: (table: string, id: string) => string): string => {

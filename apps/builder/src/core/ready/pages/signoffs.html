@@ -314,7 +314,8 @@ function openRecord(table, r) {
   if (table === "clients") show("clients"); else if (p) openPiece(p);
 }
 $("back").addEventListener("click", () => { delete $("panes").dataset.view; document.querySelector(`[data-key="open ${current()?.id}"]`)?.focus(); });
-$("new").addEventListener("click", () => edit("pieces", { given: { client: (picked() || goingOn()[0])?.id, who: me() }, then: openPiece }));
+$("new").addEventListener("click", () => withOwn("clients", (then) => edit("clients", { given: { rounds: 2, lead: me() }, title: "First, who is it for?", why: "Add the client, and who signs off there.", then }),
+  (client) => edit("pieces", { given: { client: client || (picked() || goingOn()[0])?.id, who: me() }, then: openPiece })));
 $("first").addEventListener("click", newClient);
 $("add-client").addEventListener("click", newClient);
 

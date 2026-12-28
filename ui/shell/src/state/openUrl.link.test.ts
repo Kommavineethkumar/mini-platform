@@ -22,6 +22,8 @@ const store = vi.hoisted(() => ({
   setup: { open: false },
   openCore: vi.fn(),
   refreshContexts: vi.fn(async () => {}),
+  switchContext: vi.fn(async () => {}),
+  openForms: vi.fn(() => true),
 }));
 const APPS = vi.hoisted(() => new Map([["dev.mini.canvas", { id: "dev.mini.canvas", enabled: true, manifest: { name: "Canvas", views: [{ id: "main", outsideLinks: true }, { id: "history" }], entry: { ui: "ui/index.html" } } }]]));
 vi.mock("./store", () => ({
@@ -34,7 +36,9 @@ vi.mock("./store", () => ({
   openView: store.openView,
   refreshContexts: store.refreshContexts,
   toast: store.toast,
+  switchContext: store.switchContext,
 }));
+vi.mock("./madeFormsOpen", () => ({ openForms: store.openForms }));
 vi.mock("./layoutModeModel", () => ({ surfaceAppFor: () => undefined }));
 
 import { takeInvite } from "./joinLink";
@@ -49,6 +53,8 @@ beforeEach(() => {
   store.active.value = HOME;
   store.openView.mockReset();
   store.toast.mockReset();
+  store.switchContext.mockClear();
+  store.openForms.mockClear();
   store.refreshContexts.mockReset();
   store.refreshContexts.mockImplementation(async () => {});
 });
@@ -208,5 +214,29 @@ describe("an invite", () => {
     expect(store.toast).toHaveBeenCalledWith(expect.stringContaining("not complete"), { icon: "warn" });
     expect(store.openCore).not.toHaveBeenCalled();
     expect(takeInvite()).toBeUndefined();
+  });
+});
+
+describe("a link to a request form of an app made in Builder", () => {
+  const form = (ws: string) => `mini://open?app=local.desk&item=form.abc123&ws=${ws}`;
+  it("opens the form, without the app, and moves to its workspace first when the reader is elsewhere", async () => {
+    store.active.value = { account: "acct_1", org: "org_b", workspace: "acct_1/ws_b" };
+    expect(openLink(form("ws_b"))).toBe(true);
+    expect(store.openForms).toHaveBeenCalledWith({ app: "local.desk", form: "form.abc123" });
+    expect(store.switchContext).not.toHaveBeenCalled();
+    store.openForms.mockClear(); store.active.value = HOME;
+    expect(openLink(form("ws_b"))).toBe(true);
+    await settle();
+    expect(store.switchContext).toHaveBeenCalledWith({ account: "acct_1", org: "org_b", workspace: "acct_1/ws_b" });
+    expect(store.openForms).toHaveBeenCalledTimes(1);
+  });
+  it("opens nothing for somebody who is not in that workspace, or from outside Mini", async () => {
+    openLink(form("ws_other"));
+    await settle();
+    expect(store.toast).toHaveBeenCalledWith(LINK_NOT_YOURS, expect.anything());
+    openLink(form("ws_b"), "outside");
+    await settle();
+    expect(store.openForms).not.toHaveBeenCalled();
+    expect(store.switchContext).not.toHaveBeenCalled();
   });
 });

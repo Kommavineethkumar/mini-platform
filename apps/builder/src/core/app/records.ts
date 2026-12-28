@@ -735,10 +735,32 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     const each = /\b(price|cost|fee)\b/.test(name) && t.fields.some((o) => o.works?.op === "times" && "field" in o.works.a && "field" in o.works.b && [o.works.a.field, o.works.b.field].includes(f.name));
     return each ? "average" : "sum";
   };
+  /** Choices that are all kinds of money, whatever the field is called: "EUR", "₹", "USD ($)". */
+  const moneys = (options: readonly string[] | undefined) => {
+    const known = new Intl.DisplayNames("en", { type: "currency", fallback: "none" });
+    return (options?.length ?? 0) > 1 && options?.every((o) => { const m = /^(?:\p{Sc}|([A-Z]{3})(?:\s*\(?\p{Sc}\)?)?|\p{Sc}\s*\(?([A-Z]{3})\)?)$/u.exec(o.trim()), code = m?.[1] ?? m?.[2]; return m !== null && (!code || known.of(code) !== undefined); }) === true;
+  };
+  /** The field that says which money a record's amounts are in, where an app keeps more than one kind. */
+  const moneyIn = (t: Pick<TableSpec, "fields">) => t.fields.find((f) => ["choice", "text"].includes(f.type) && !f.works && ([f.name, f.label ?? ""].some((n) => /(?:currency|währung|waehrung|devise|moneda|moeda|valuta|waluta|para ?birimi|валюта|mata ?uang|loại tiền|tiền tệ|मुद्रा|நாணயம்|కరెన్సీ|عملة|通貨|통화|币种|货币)$/i.test(n.trim())) || moneys(f.options)));
+  /** Whether a number is an amount of money: not how many, how long or how good. */
+  const isMoney = (t: Pick<TableSpec, "fields">, f: TableField, deep = 0): boolean => /price|amount|cost|total|value|fee|budget|sum|paid|pay|revenue|income|expense|salary|rent|bill|invoice|deposit|balance|spen[dt]|charge|tax|preis|betrag|kosten|summe|umsatz|gebühr|miete|rechnung|prix|montant|co[uû]t|valeur|loyer|facture|precio|importe|monto|valor|factura|pre[cç]o|custo|fatura|prezzo|importo|fattura|bedrag|prijs|pris(?!m|o)|belopp|kostnad|cena|kwota|koszt|fiyat|tutar|ücret|цен|сумм|стоим|harga|biaya|giá|tiền|कीमत|राशि|मूल्य|விலை|தொகை|ధర|సొమ్ము|سعر|مبلغ|تكلفة|金額|価格|料金|费用|金额|价|가격|금액|비용/i.test(`${f.name} ${f.label ?? ""}`)
+    || (deep < 8 && !!f.works && f.works.op !== "days until" && [f.works.a, f.works.b].some((x) => { const o = "field" in x ? t.fields.find((y) => y.name === x.field) : undefined; return o?.type === "number" && isMoney(t, o, deep + 1); }));
+  /** What each currency comes to, the most used first: "250 EUR", "4,000 INR". Empty where the amounts are in one, for only those are one number. */
+  const apart = (t: Pick<TableSpec, "fields">, f: TableField, list: readonly Record<string, unknown>[], figure = (got: ReturnType<typeof total>) => got.sum, lang?: string): string[] => {
+    const by = f.type === "number" && isMoney(t, f) ? moneyIn(t) : undefined, kinds = new Map<string, { name: string; of: Record<string, unknown>[] }>();
+    if (!by) return [];
+    for (const r of list) {
+      if (typeof r[f.name] !== "number") continue;
+      const name = String(r[by.name] ?? "").trim(), had = kinds.get(name.toLowerCase());
+      if (had) had.of.push(r); else kinds.set(name.toLowerCase(), { name, of: [r] });
+    }
+    return kinds.size < 2 ? [] : [...kinds.values()].sort((a, b) => b.of.length - a.of.length || (a.name < b.name ? -1 : 1))
+      .map((k) => `${figure(total(f.name, k.of))?.toLocaleString(lang, { maximumFractionDigits: 10 }) ?? "–"} ${k.name}`.trim());
+  };
   /** A total in words: "1,240", and how many have none: "1,240 (2 have no price)". */
-  const totalWords = (f: TableField, got: { sum: number | null; count: number; missing: number }): string => {
+  const totalWords = (f: TableField, got: { sum: number | null; count: number; missing: number }, each: readonly string[] = []): string => {
     if (got.count === 0) return `No ${say(f)} yet`;
-    return `${got.sum === null ? "Too large to add up" : got.sum.toLocaleString(undefined, { maximumFractionDigits: 10 })}${got.missing > 0 ? ` (${got.missing.toLocaleString()} ${got.missing === 1 ? "has" : "have"} no ${say(f)})` : ""}`;
+    return `${each.length > 0 ? each.join(", ") : got.sum === null ? "Too large to add up" : got.sum.toLocaleString(undefined, { maximumFractionDigits: 10 })}${got.missing > 0 ? ` (${got.missing.toLocaleString()} ${got.missing === 1 ? "has" : "have"} no ${say(f)})` : ""}`;
   };
   /** What a table of the app's own script can ask about its numbers, in the page and in a job. */
   const counting = (t: TableSpec, all: () => AppRecord[]) => {
@@ -750,7 +772,9 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       total: (field: unknown, list?: unknown) => {
         const f = t.fields.find((x) => x.name === field && x.type === "number");
         if (!f) throw new Error(`The ${t.many} have no number called "${String(field)}".`);
-        const got = total(f.name, Array.isArray(list) ? list : all());
+        const rows = Array.isArray(list) ? list : all(), got = total(f.name, rows), each = apart(t, f, rows);
+        // Euros and rupees are no number together: the words say what each comes to.
+        if (each.length > 0) return { ...got, sum: null, average: null, lowest: null, highest: null, text: english ? totalWords(f, got, each) : each.join(", ") };
         return { ...got, text: english ? totalWords(f, got) : got.count > 0 && got.sum !== null ? got.sum.toLocaleString(undefined, { maximumFractionDigits: 10 }) : "–" };
       },
       /** Why a field that is worked out is empty in this record, or "". */
@@ -974,7 +998,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         continue;
       }
       if (!has || blank(given[f.name])) {
-        if (f.required && f.type !== "choice" && f.type !== "yesno") no(f, new Error(say(f) === t.one ? `Write what the ${t.one} is.` : `Give the ${say(f)} of the ${t.one}.`));
+        if (f.required && f.type !== "choice" && f.type !== "yesno") no(f, new Error(say(f) === t.one ? `Write what the ${t.one} is.` : say(f).endsWith("?") ? `Answer “${say(f).charAt(0).toUpperCase()}${say(f).slice(1)}”` : `Give the ${say(f)} of the ${t.one}.`));
         out[f.name] = empty(f);
         continue;
       }
@@ -1126,7 +1150,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, start, id, order, read, roll, linked, nextId, newest };
+  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, start, id, order, read, roll, linked, nextId, newest };
 }
 /** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
 /** `kvRecordStore` for a page or a worker. */

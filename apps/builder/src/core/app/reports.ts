@@ -106,15 +106,6 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
   // When something was said or came in is often kept as words, so that a calendar does not show every bit of it. It is a day all the same.
   const moment = (f: TableField | undefined) => f?.type === "text" && /^(at|when|came|began|started|opened|created|received|happened|asked|said(at|on)|ended|closed|finished)$/i.test(f.name);
   const isDay = (t: TableSpec, by: string | undefined) => { const f = by && by !== ADDED ? fieldOf(t, by) : undefined; return by === ADDED || ["date", "datetime"].includes(f?.type ?? "") || moment(f); };
-  /** Choices that are all kinds of money, whatever the field is called: "EUR", "₹", "USD ($)". */
-  const moneys = (options: readonly string[] | undefined) => {
-    const known = new Intl.DisplayNames("en", { type: "currency", fallback: "none" });
-    return (options?.length ?? 0) > 1 && options?.every((o) => { const m = /^(?:\p{Sc}|([A-Z]{3})(?:\s*\(?\p{Sc}\)?)?|\p{Sc}\s*\(?([A-Z]{3})\)?)$/u.exec(o.trim()), code = m?.[1] ?? m?.[2]; return m !== null && (!code || known.of(code) !== undefined); }) === true;
-  };
-  /** The field that says which money a record's amounts are in, where an app keeps more than one kind. */
-  const moneyIn = (t: TableSpec) => t.fields.find((f) => ["choice", "text"].includes(f.type) && !f.works && ([f.name, f.label ?? ""].some((n) => /(?:currency|währung|waehrung|devise|moneda|moeda|valuta|waluta|para ?birimi|валюта|mata ?uang|loại tiền|tiền tệ|मुद्रा|நாணயம்|కరెన్సీ|عملة|通貨|통화|币种|货币)$/i.test(n.trim())) || moneys(f.options)));
-  /** Whether a number is an amount of money: not how many, how long or how good. */
-  const isMoney = (f: TableField) => f.works || /price|amount|cost|total|value|fee|budget|sum|paid|pay|revenue|income|expense|salary|rent|bill|invoice|deposit|balance|spen[dt]|charge|tax|preis|betrag|kosten|summe|umsatz|gebühr|miete|rechnung|prix|montant|co[uû]t|valeur|loyer|facture|precio|importe|monto|valor|factura|pre[cç]o|custo|fatura|prezzo|importo|fattura|bedrag|prijs|pris(?!m|o)|belopp|kostnad|cena|kwota|koszt|fiyat|tutar|ücret|цен|сумм|стоим|harga|biaya|giá|tiền|कीमत|राशि|मूल्य|விலை|தொகை|ధర|సొమ్ము|سعر|مبلغ|تكلفة|金額|価格|料金|费用|金额|价|가격|금액|비용/i.test(`${f.name} ${f.label ?? ""}`);
   const groupable = (f: TableField) => !f.works && ["choice", "list", "yesno", "link", "record", "text"].includes(f.type);
 
   /** The day a record is about: its own first date, unless that is when something is to happen, else the day it was added. */
@@ -313,8 +304,8 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     const whole = measureOf(part, rows);
     if (part.of && whole.many < rows.length) notes.push(`${num(rows.length - whole.many)} of ${num(rows.length)} ${rows.length === 1 ? t.one : t.many} ${rows.length - whole.many === 1 ? "has" : "have"} no ${tools.say(fieldOf(t, part.of) as TableField)}.`);
     // Euros and rupees make no sum: whoever reads one has to know.
-    const money = moneyIn(t), amount = part.of ? fieldOf(t, part.of) : undefined;
-    if (money && amount && isMoney(amount) && part.by !== money.name) {
+    const money = tools.moneyIn(t), amount = part.of ? fieldOf(t, part.of) : undefined;
+    if (money && amount && tools.isMoney(t, amount) && part.by !== money.name) {
       const kinds = grouper(t, money.name, rowsOf), used = new Map(rows.filter((r) => typeof (r as Record<string, unknown>)[amount.name] === "number").flatMap((r) => kinds.of(r)).filter((x) => x.key).map((x) => [x.key, x.label] as const));
       if (used.size > 1) notes.push(`These are in ${num(used.size)} currencies (${[...used.values()].sort().slice(0, 4).join(", ")}${used.size > 4 ? " and more" : ""}) and are added up as they are. Split them by ${tools.say(money)} to see each.`);
     }
@@ -416,8 +407,8 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       const main_ = numbers.find((f) => f.works && !mean(f)) ?? numbers.find((f) => !mean(f)) ?? numbers[0];
       const sum: Pick<ReportPart, "of" | "average"> = main_ ? { of: main_.name, ...(mean(main_) ? { average: true as const } : {}) } : {};
       // Amounts of more than one currency: a figure for each of the most used, and what is split otherwise is counted.
-      const coin = moneyIn(t);
-      const money = main_ && isMoney(main_) && !mean(main_) ? coin : undefined;
+      const coin = tools.moneyIn(t);
+      const money = main_ && tools.isMoney(t, main_) && !mean(main_) ? coin : undefined;
       const used = money ? valuesOf(t, money.name, rowsOf).filter((x) => x.is && rows.some((r) => String(r[money.name] ?? "").trim().toLowerCase() === x.is && typeof r[main_?.name ?? ""] === "number")) : [];
       const apart = used.length > 1 ? money : undefined;
       if (apart) for (const x of used.slice(0, 3)) figures.push({ table, ...sum, look: "figure", only: { field: apart.name, is: x.is } });
