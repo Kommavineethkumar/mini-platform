@@ -710,6 +710,12 @@ pub fn workspace_project_summaries(
             summaries.push(project_summary(tx, user, &project, &data, &today)?);
         }
     }
+    for (project, from) in super::project_shares::shared_here(tx, user, &workspace.id)? {
+        let data = rollup_data_for_project(tx, &project)?;
+        let mut summary = project_summary(tx, user, &project, &data, &today)?;
+        summary["sharedFrom"] = json!(from);
+        summaries.push(summary);
+    }
     Ok(json!({"projects": summaries}))
 }
 

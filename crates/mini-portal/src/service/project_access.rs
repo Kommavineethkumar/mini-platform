@@ -139,6 +139,11 @@ impl Scope {
         perm::resolve(tx, person, &Target::Project(self.project.id.clone()))
     }
 
+    /// The other workspace the person takes part through, when they are here that way.
+    fn through(&self, tx: &mut Tx<'_>, user_id: &str) -> MiniResult<Option<String>> {
+        Ok(super::project_shares::sources(tx, &self.project.id)?.remove(user_id))
+    }
+
     /// The person's Agents: the bots they registered in the org, which work with their access.
     fn agents(&self, tx: &mut Tx<'_>, user_id: &str) -> MiniResult<Vec<BotMember>> {
         Ok(tx.bot_members(self.org_id())?.into_iter().filter(|b| b.owner_user_id == user_id).collect())
@@ -199,7 +204,7 @@ fn change_fingerprint(tx: &mut Tx<'_>, s: &Scope, change: &Change) -> MiniResult
 // ---------------------------------------------------------------- why someone can use it
 
 /// The paths that open the project for someone with these roles, each in words.
-fn reasons(r: &Roles, ws: &Workspace) -> Vec<Value> {
+fn reasons(r: &Roles, ws: &Workspace, from: Option<&str>) -> Vec<Value> {
     let counted = r.org.is_some() || r.is_operator;
     let mut out = Vec::new();
     if r.is_operator {
@@ -214,7 +219,11 @@ fn reasons(r: &Roles, ws: &Workspace) -> Vec<Value> {
             "text": format!("is a {role} of the workspace “{}”, which holds this project", ws.name)}));
     }
     if let Some(role) = r.project.filter(|_| counted) {
-        out.push(json!({"kind": "project", "role": role, "text": format!("is a direct project {role}")}));
+        out.push(match from {
+            Some(other) => json!({"kind": "share", "role": role, "scopeName": other,
+                "text": format!("takes part as a {role} through the workspace “{other}”, which chose them")}),
+            None => json!({"kind": "project", "role": role, "text": format!("is a direct project {role}")}),
+        });
     }
     out
 }
@@ -243,11 +252,12 @@ fn candidates(tx: &mut Tx<'_>, s: &Scope) -> MiniResult<BTreeSet<String>> {
 fn person_json(tx: &mut Tx<'_>, s: &Scope, person: &User) -> MiniResult<Value> {
     let r = s.roles(tx, person)?;
     let agents: Vec<Value> = s.agents(tx, &person.id)?.iter().map(agent_json).collect();
+    let from = s.through(tx, &person.id)?;
     Ok(json!({
         "user": user_brief(tx, &person.id)?,
         "orgRole": r.org,
         "canOpen": perm::allowed(&r, Perm::ViewProject),
-        "reasons": reasons(&r, &s.workspace),
+        "reasons": reasons(&r, &s.workspace, from.as_deref()),
         "surfaces": surface_list(&r),
         "agents": agents,
     }))
@@ -298,8 +308,8 @@ struct Plan {
     /// For a workspace change: the workspace's other projects, with the person's roles there after it.
     /// All are verified; only the ones the caller can open are named in what the caller gets back.
     others: Vec<Other>,
-    /// Whether the caller may make it: a workspace change takes a workspace (or org) admin.
-    can_apply: bool,
+    /// Why the caller may not make it: a workspace change takes a workspace (or org) admin.
+    held: Option<String>,
     fingerprint: String,
     preview: Value,
 }
@@ -326,10 +336,10 @@ fn labels(list: &[&Surface]) -> String {
     list.iter().map(|s| s.label.to_lowercase()).collect::<Vec<_>>().join("; ")
 }
 
-fn summary(name: &str, after: &Roles, ws: &Workspace, lost: &[&Surface], gained: &[&Surface]) -> String {
+fn summary(name: &str, after: &Roles, ws: &Workspace, from: Option<&str>, lost: &[&Surface], gained: &[&Surface]) -> String {
     let still_opens = perm::allowed(after, Perm::ViewProject);
     let because = || {
-        let why: Vec<String> = reasons(after, ws).iter().filter_map(|r| r["text"].as_str().map(String::from)).collect();
+        let why: Vec<String> = reasons(after, ws, from).iter().filter_map(|r| r["text"].as_str().map(String::from)).collect();
         format!("they still have access because {name} {}", why.join(", and "))
     };
     match (lost.is_empty(), gained.is_empty(), still_opens) {
@@ -479,9 +489,15 @@ fn plan(tx: &mut Tx<'_>, caller: &User, project_id: &str, change: &Change) -> Mi
         .iter()
         .map(|b| json!({"address": b.address, "name": b.name, "lost": keys(&agent_lost), "kept": keys(&agent_kept)}))
         .collect();
-    let can_apply = match change {
-        Change::RemoveWorkspaceMember { .. } => perm::can(tx, caller, Perm::ManageWorkspace, &Target::Workspace(scope.workspace.id.clone()))?,
-        _ => true,
+    let from = scope.through(tx, &person.id)?;
+    // `None`: the caller may make it. Someone another workspace chose is that workspace's to change.
+    let held = match (change, &from) {
+        (Change::RemoveWorkspaceMember { .. }, _) => {
+            let admin = perm::can(tx, caller, Perm::ManageWorkspace, &Target::Workspace(scope.workspace.id.clone()))?;
+            (!admin).then(|| WORKSPACE_ADMIN_ONLY.to_string())
+        }
+        (_, Some(other)) => Some(super::project_shares::theirs(&person.name, other)),
+        _ => None,
     };
     let workspace = match change {
         Change::RemoveWorkspaceMember { .. } => Some(workspace_json(tx, &scope, &person, &others)?),
@@ -494,9 +510,9 @@ fn plan(tx: &mut Tx<'_>, caller: &User, project_id: &str, change: &Change) -> Mi
         "person": user_brief(tx, &person.id)?,
         "membershipChanges": change.touches(&before),
         "accessChanges": !lost.is_empty() || !gained.is_empty() || workspace.as_ref().is_some_and(|w| w["losesWorkspace"] == true),
-        "summary": summary(&person.name, &after, &scope.workspace, &lost, &gained),
+        "summary": summary(&person.name, &after, &scope.workspace, from.as_deref(), &lost, &gained),
         "canOpenAfter": still,
-        "keptBecause": if still { reasons(&after, &scope.workspace) } else { Vec::new() },
+        "keptBecause": if still { reasons(&after, &scope.workspace, from.as_deref()) } else { Vec::new() },
         "lost": keys(&lost), "kept": keys(&kept), "gained": keys(&gained),
         "agents": agents,
         "workspace": workspace,
@@ -504,11 +520,11 @@ fn plan(tx: &mut Tx<'_>, caller: &User, project_id: &str, change: &Change) -> Mi
         "history": history(tx, &scope, &person.id)?,
         "stillReachable": link_snapshots(tx, &scope)?,
         "exported": withdrawal(),
-        "canApply": can_apply,
-        "applyNote": (!can_apply).then_some(WORKSPACE_ADMIN_ONLY),
+        "canApply": held.is_none(),
+        "applyNote": held,
         "fingerprint": fingerprint,
     });
-    Ok(Plan { scope, person, after, others, can_apply, fingerprint, preview })
+    Ok(Plan { scope, person, after, others, held, fingerprint, preview })
 }
 
 /// `POST /projects/{p}/access/preview`: what one change would do, changing nothing.
@@ -596,8 +612,8 @@ pub fn apply(tx: &mut Tx<'_>, caller: &User, project_id: &str, input: ApplyIn) -
             .with_detail(json!({"code": "stale_preview", "fingerprint": plan.fingerprint})));
     }
     // Said here because the member endpoint would hide the workspace (404) from a manager of only this project.
-    if !plan.can_apply {
-        return Err(MiniError::forbidden(WORKSPACE_ADMIN_ONLY));
+    if let Some(why) = &plan.held {
+        return Err(MiniError::forbidden(why));
     }
     // Nothing to make or verify: refused rather than recorded as a verified change.
     if plan.preview["membershipChanges"] != json!(true) {

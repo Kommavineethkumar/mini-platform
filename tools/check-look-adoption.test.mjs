@@ -630,7 +630,13 @@ const MIST_SITE = {
 };
 // Vault makes passphrases out of plain English words, and this is one of them. Only a line that is nothing but words passes.
 const MIST_WORDS = { path: "apps/vault/src/wordlist.ts", patterns: [/^[a-z]+(?: [a-z]+){5,}$/] };
-const ALLOW = [MIST_ENTRY, MIST_PACK, MIST_GATE, MIST_SITE, MIST_WORDS];
+// Notes has a cover by that name, one of sixteen gradients a person picks from. It is kept in their notes, so its name stays.
+const MIST_COVER = [
+  { path: "apps/notes/src/look/catalog.ts", patterns: [new RegExp(`\\["${WORD}", "${WORD[0].toUpperCase()}${WORD.slice(1)}"\\]`)] },
+  { path: "apps/notes/src/look/look.css", patterns: [new RegExp(`^\\.look-cover\\[data-cover="gradient:${WORD}"\\] \\{`)] },
+  { path: "apps/notes/manifest.json", patterns: [new RegExp(`"One of color:.*; gradient:.*, ${WORD}, `)] },
+];
+const ALLOW = [MIST_ENTRY, MIST_PACK, MIST_GATE, MIST_SITE, MIST_WORDS, ...MIST_COVER];
 const scan =(files, over = {}) => scanMist(files, { allow: ALLOW, required: () => false, ...over });
 const file = (p, ...lines) => ({ path: p, text: lines.join("\n") });
 

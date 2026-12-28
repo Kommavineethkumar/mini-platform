@@ -3,9 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabRole, CollabScope } from "@mini/types";
 import { MiniApiError } from "../src/errors";
-import { openTeamRecords, type RecordRow, type RecordStore, type TeamRecords } from "../src/teamRecords";
+import { openTeamRecords, type RecordRow, type RecordStore, type RecordValue, type TeamRecords } from "../src/teamRecords";
+import type { TeamReads } from "../src/teamJoin";
 import { levelOf, readRoles } from "../src/teamRoles";
-import { pageStore, type PageStore } from "../src/teamRecordsPage";
+import { pageStore, readsOf, type PageStore } from "../src/teamRecordsPage";
 import { fakeCollabHost, fakeKv, fakePortal, personalScope, teamScope, tick } from "./harness";
 
 const KEY = "k3y9";
@@ -75,7 +76,7 @@ function office() {
     });
     const mine = privateStores(o.mine);
     people.push({ host, id });
-    const open = async (tables = ["deals"], version?: string) => { const t = await openTeamRecords(host.host, { key: KEY, tables, mine: mine.store, ...(version ? { version } : {}) }); await t.checked; return t; };
+    const open = async (tables = ["deals"], version?: string, reads?: TeamReads) => { const t = await openTeamRecords(host.host, { key: KEY, tables, mine: mine.store, ...(version ? { version } : {}), ...(reads ? { reads: () => reads } : {}) }); await t.checked; return t; };
     return { host, mine, kv, open, scope, sent: (room: string) => sends.filter((n) => n === `${KEY}.${room}`).length };
   }
   const canOf = (id: string) => {
@@ -834,11 +835,22 @@ describe("working together", () => {
   });
 });
 
+/** An app whose "client" is "customer" now, as it reads what is stored: a change under the older name since is the later one. */
+function renamed(): { reads: TeamReads; was: RecordValue } {
+  const reads = readsOf({ one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "customer", type: "text", was: ["client"] }], read: (v) => {
+    const { client, "~~customer": mark, ...rest } = v as RecordValue;
+    return client !== undefined && client !== mark ? { ...rest, customer: client } : rest;
+  } });
+  if (!reads) throw new Error("no reads");
+  return { reads, was: { name: "Acme", client: "Acorn", customer: "Acorn", "~~customer": "Acorn" } };
+}
+
 describe("back from being offline, where someone changed the same record", () => {
-  const start = { name: "Acme", stage: "New", owner: "", note: "" };
+  const start = { name: "Acme", stage: "New", owner: "", note: "" }, plainStart: RecordValue = start;
   /** Kim is offline and does `mine`; Sam does `theirs` meanwhile; then Kim is back. */
-  const apart = async (mine: (kim: TeamRecords) => Promise<unknown>, theirs: (set: (value: object) => void, drop: () => void) => void, roleB: CollabRole = "member") => {
-    const o = office(), sam = await o.person("sam").open(), kimP = o.person("kim", roleB), kim = await kimP.open();
+  const apart = async (mine: (kim: TeamRecords) => Promise<unknown>, theirs: (set: (value: object) => void, drop: () => void) => void, roleB: CollabRole = "member", as?: { reads: TeamReads; start: RecordValue }) => {
+    const start = as?.start ?? plainStart;
+    const o = office(), sam = await o.person("sam").open(), kimP = o.person("kim", roleB), kim = await kimP.open(undefined, undefined, as?.reads);
     await sam.share({ copy: false }); await settle(); await kim.join();
     await sam.store("deals").set("a", start); await settle();
     o.state.up = false;
@@ -892,6 +904,14 @@ describe("back from being offline, where someone changed the same record", () =>
     expect(kim.state().clashes).toBeUndefined();
   });
 
+  it("several fields of one record are answered in one change", async () => {
+    const { kim, now } = await apart((k) => k.store("deals").set("a", { ...start, stage: "Won", owner: "Kim" }, start), (set) => set({ stage: "Lost", owner: "Sam" }));
+    expect(now()).toMatchObject({ stage: "Lost", owner: "Sam" });
+    await kim.settleClash(kim.clashes().map((c) => c.key), "mine"); await settle();
+    expect(now()).toMatchObject({ stage: "Won", owner: "Kim" });
+    expect(kim.clashes()).toEqual([]);
+  });
+
   it("keeps what they did, or both of two texts, when the person says so", async () => {
     for (const [keep, note] of [["theirs", "Theirs"], ["both", "Theirs\n\nMine"]] as const) {
       const { kim, now } = await apart((k) => k.store("deals").set("a", { ...start, note: "Mine" }, start), (set) => set({ note: "Theirs" }));
@@ -899,6 +919,43 @@ describe("back from being offline, where someone changed the same record", () =>
       expect(now()).toMatchObject({ note });
       expect(kim.clashes()).toEqual([]);
     }
+  });
+
+  describe("a field that was renamed, stored under its older name and a mark too", () => {
+    const { reads, was } = renamed(), of = (customer: string) => ({ ...was, client: customer, customer, "~~customer": customer });
+    it("is one question, and what stays is stored under every name", async () => {
+      for (const keep of ["mine", "theirs"] as const) {
+        const { kim, now } = await apart((k) => k.store("deals").set("a", of("Birch"), was), (set) => set(of("Cedar")), "member", { reads, start: was });
+        expect(kim.clashes()).toMatchObject([{ kind: "field", field: "customer", mine: "Birch", theirs: "Cedar", one: true }]);
+        await kim.settleClash("deals/a/customer", keep); await settle();
+        expect(now()).toEqual(of(keep === "mine" ? "Birch" : "Cedar"));
+        expect(kim.clashes()).toEqual([]);
+        expect(kim.state().clashes).toBeUndefined();
+      }
+    });
+    it("is asked about by its name of now when a teammate's earlier version changed the older one", async () => {
+      for (const keep of ["mine", "theirs"] as const) {
+        const { kim, now } = await apart((k) => k.store("deals").set("a", of("Birch"), was), (set) => set({ ...was, client: "Cedar" }), "member", { reads, start: was });
+        expect(kim.clashes()).toMatchObject([{ kind: "field", field: "customer", mine: "Birch", theirs: "Cedar" }]);
+        await kim.settleClash("deals/a/customer", keep); await settle();
+        expect(reads.read(now() as RecordValue).customer).toBe(keep === "mine" ? "Birch" : "Cedar");
+        expect((now() as RecordValue).client).toBe(keep === "mine" ? "Birch" : "Cedar");
+        expect(kim.clashes()).toEqual([]);
+      }
+    });
+    it("goes with the other fields of the record in one answer", async () => {
+      for (const keep of ["mine", "theirs"] as const) {
+        const { kim, now } = await apart((k) => k.store("deals").set("a", { ...of("Birch"), name: "Mine" }, was), (set) => set({ ...was, client: "Cedar", name: "Theirs" }), "member", { reads, start: was });
+        expect(kim.clashes().map((c) => c.field).sort()).toEqual(["customer", "name"]);
+        await kim.settleClash(kim.clashes().map((c) => c.key), keep); await settle();
+        expect(reads.read(now() as RecordValue)).toMatchObject(keep === "mine" ? { name: "Mine", customer: "Birch" } : { name: "Theirs", customer: "Cedar" });
+        expect(kim.clashes()).toEqual([]);
+      }
+    });
+    it("is named once when the record is gone", async () => {
+      const { kim } = await apart((k) => k.store("deals").set("a", of("Birch"), was), (_set, drop) => drop(), "member", { reads, start: was });
+      expect(kim.clashes()).toMatchObject([{ kind: "gone", changed: ["customer"] }]);
+    });
   });
 
   it("asks before a removal takes a teammate's change along", async () => {

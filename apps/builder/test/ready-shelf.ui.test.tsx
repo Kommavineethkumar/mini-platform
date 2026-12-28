@@ -224,7 +224,7 @@ describe("Make an app in the launcher", () => {
     expect(checkLauncherScreen(screen)).toBeNull();
     expect(own).toMatchObject({ subtitle: "Food for the scout camp", icon: "window", detail: { text: "Keeps [things](https://example.com)" } });
     expect(own.detail?.markdown).toBeUndefined();
-    expect(titles(makeScreen({ query: "scout" }, [pantry]))).toEqual(["Pantry"]);
+    expect(titles(makeScreen({ query: "scout" }, [pantry]))).toEqual(["Pantry", "Helpers"]);
     expect(items(makeScreen({}, [{ ...pantry, about: "" }]))[1].subtitle).toBe("Your starter");
   });
   it("puts their own starters before the ready-made ones in Mini's results, three in all", () => {

@@ -1001,6 +1001,10 @@ pub fn walkthrough_invite_candidates(
     let project = room.project_id.as_deref().ok_or_else(walkthrough_changed)?;
     let mut rows = tx.scope_members(MemberScope::Workspace, &room.workspace_id)?;
     rows.extend(tx.scope_members(MemberScope::Project, project)?);
+    let whole = find_project(tx, project)?;
+    if let Some(named) = super::project_shares::named_people(tx, user, &whole)? {
+        rows.retain(|row| named.contains(&row.user_id));
+    }
     rows.retain(|row| row.user_id != user.id && (row.user_id == query || row.name.to_lowercase().contains(&query_folded)));
     rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.user_id.cmp(&b.user_id)));
 

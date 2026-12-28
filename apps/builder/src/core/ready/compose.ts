@@ -199,7 +199,7 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set
   for (const show of Object.values(spec.show)) for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k);
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.every))) uses.add("every");
   // Helpers an app's own words call.
-  for (const [part, call] of [["money", /\bmoney\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/]] as const) if (call.test(own)) uses.add(part);
+  for (const [part, call] of [["money", /\bmoney\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/], ["often", /\boften\(/]] as const) if (call.test(own)) uses.add(part);
   return uses;
 }
 

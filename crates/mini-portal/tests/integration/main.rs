@@ -80,6 +80,7 @@ mod profiles;
 mod project_access_request;
 mod project_management;
 mod project_search;
+mod project_shares;
 mod project_transfer;
 mod ratelimit;
 mod relay;
