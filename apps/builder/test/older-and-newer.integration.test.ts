@@ -494,6 +494,22 @@ describe.skipIf(!hasOlder)("two versions of one app, made by an older and a newe
     expect(await run(s, "newer", one)).toMatchObject({ customer: birch, notes: "Seen" });
   });
 
+  it("what does not fit is said where somebody writes it now: what the older version put there stays, and is in nobody's way", async () => {
+    const STARS = page({ company: "text!", stars: "number", start: "date", end: "date", notes: "long" }, { checks: { stars: "1 to 5", end: "after start" }, defaults: { stars: 3, start: "today" } });
+    const s = storage(), { id } = await run(s, "older", (l) => l.add({ company: "Acme", stars: 9, start: "2026-12-29", end: "2026-12-20" }), STARS), odd = { company: "Acme", stars: 9, start: "2026-12-29", end: "2026-12-20" };
+    expect(await run(s, "newer", one, STARS)).toMatchObject(odd);
+    // A form there saves every field it shows.
+    await run(s, "newer", (l) => l.update(id, { ...one(l), notes: "Rang them" }), STARS);
+    expect(await run(s, "older", one, STARS)).toMatchObject({ ...odd, notes: "Rang them" });
+    await run(s, "newer", (l) => { expect(() => l.update(id, { stars: 8 })).toThrow("The stars must be from 1 to 5."); return l.update(id, { stars: 4 }); }, STARS);
+    // What a new one starts with is written down with it, so everybody reads the same.
+    await run(s, "newer", (l) => l.add({ company: "Birch" }), STARS);
+    const all = await run(s, "newer", (l) => l.all(), STARS);
+    expect(all.find((r) => r.company === "Birch")).toMatchObject({ stars: 3, start: expect.stringMatching(/^\d{4}-/) });
+    const byName = (rows: Rec[]) => Object.fromEntries(rows.map((r) => [r.company, [r.stars, r.start, r.end, r.notes]]));
+    expect(byName(await run(s, "older", (l) => l.all(), STARS))).toEqual(byName(all));
+  });
+
   it("an import is taken back whole, and what somebody with the older version changed since stays", async () => {
     const s = storage(), { tables } = readTables(NOW), tools = recordTools({ record: 60_000, text: 5_000, rows: 5_000 } as never), book = importBook(tools, tables, BROUGHT_IN);
     const moves = ["Acme", "Birch"].map((company, i) => ({ table: "leads", from: null, to: { id: `r${i}`, createdAt: i + 1, updatedAt: i + 1, company, mobile: `${i}`, customer: null, notes: "", photo: null } as unknown as AppRecord }));
