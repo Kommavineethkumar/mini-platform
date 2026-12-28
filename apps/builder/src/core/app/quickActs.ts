@@ -7,6 +7,7 @@
 // draws and saves, in the page alone. Those two are serialised with `toString()`: neither may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
 import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
+import type { Tongue } from "./quickTongue";
 import { yourRecords } from "./yours";
 
 /** What of a table one press can change. */
@@ -58,11 +59,17 @@ const LATER = /\b(?:due|deadline|follow ?up|remind(?:er)?|next|by|target|call ba
 /** A day that somebody else set, or that the thing itself has. */
 const FIXED = /\b(?:expir\w*|renew\w*|deliver\w*|ends?|cancel\w*|goes out|publish)\b/;
 
-/** What each table's records can be done with, by its name. Tables with nothing to do are left out. English names and words only. */
-export function quickPlans(tables: readonly TableSpec[]): QuickPlans {
-  const all = [...tables], means = yourRecords({} as ReturnType<typeof recordTools>), { split, says } = means;
+/** What each table's records can be done with, by its name. Tables with nothing to do are left out. `tongue`: the app's language, where it is not English (quickTongue.ts). */
+export function quickPlans(tables: readonly TableSpec[], tongue?: Tongue | null): QuickPlans {
+  const all = [...tables];
+  // A field's name in the code is often English, or short; then what the page calls it says what it is.
+  const labels = new Map<string, string>();
+  const reads = (s: string) => tongue?.means(s) ?? (labels.has(s) ? tongue?.means(labels.get(s) ?? "") : undefined);
+  const means = yourRecords({} as ReturnType<typeof recordTools>, undefined, null, tongue ? reads : undefined), { split, says } = means;
   const plans: QuickPlans = {};
   for (const t of all) {
+    labels.clear();
+    if (tongue) for (const f of t.fields) if (f.label) labels.set(f.name, f.label);
     // A line in a log says what happened, once.
     if (LOG.test(split(t.name)) || LOG.test(split(t.one))) continue;
     const k = means.of(t, all), field = (name = "") => t.fields.find((f) => f.name === name), plan: QuickPlan = {};
@@ -103,7 +110,7 @@ export function quickPlans(tables: readonly TableSpec[]): QuickPlans {
     if (!plan.field && tick) {
       const w = split(tick.label ?? tick.name).replace(/ (?:date|day|on|at)$/, "");
       plan.done = tick.name;
-      plan.word = TICK.test(w) ? w.charAt(0).toUpperCase() + w.slice(1) : "Done";
+      plan.word = tongue?.says(TICK.test(w) ? w : "done") ?? (TICK.test(w) ? w.charAt(0).toUpperCase() + w.slice(1) : "Done");
       if (tick.type !== "yesno") plan.day = tick.type === "datetime" ? 16 : 10;
     }
     // Only what is worked through is taken, or put off.
@@ -207,8 +214,12 @@ export interface QuickAsk {
 }
 
 /** `mini.quick(table, record)`: the buttons, as one element for the end of a row or a card. Hidden while there is nothing to do. */
-export function quickButtons(win: Window, io: QuickPageIo, acts: typeof quickActs, css: string) {
+export function quickButtons(win: Window, io: QuickPageIo, acts: typeof quickActs, css: string, own: Record<string, string> | null = null) {
   const doc = win.document;
+  /** Mini's own words in the app's language. */
+  const put = (text: string, ...what: string[]) => (own?.[text] ?? text).replace(/\{(\d)\}/g, (_, i) => what[Number(i)] ?? "");
+  /** Why a table did not keep something: the page's blocks say it in the app's language (words.ts). */
+  const why = (message: string) => { const said = (win as unknown as { miniSaid?: (m: string) => string }).miniSaid; return own && typeof said === "function" ? said(message) : message; };
   const PATHS = { next: "M5 12h14M13 6l6 6-6 6", done: "M5 12.5l4.5 4.5L19 7.5", take: "M12 5v14M5 12h14", later: "M12 7.5V12l3 2M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17", no: "M7 7l10 10M17 7L7 17" };
   /** Pressed twice in one go: the second press would take the next step too. */
   const lately = new Map<string, number>();
@@ -229,7 +240,7 @@ export function quickButtons(win: Window, io: QuickPageIo, acts: typeof quickAct
       if (!undo) return;
       const b = doc.createElement("button");
       b.type = "button";
-      b.textContent = "Undo";
+      b.textContent = put("Undo");
       b.addEventListener("click", () => { box.remove(); undo(); });
       box.append(b);
     }, 20);
@@ -268,7 +279,7 @@ export function quickButtons(win: Window, io: QuickPageIo, acts: typeof quickAct
       if (now === me) return;
       over = true;
       // Empty again: they pressed Undo.
-      if (now && typeof now === "string") tell(`${now} already has ${name}`, null);
+      if (now && typeof now === "string") tell(put("{0} already has {1}", now, name), null);
     }, ms);
   };
   const press = (t: TableSpec, id: string, act: QuickAct, o: QuickAsk) => {
@@ -280,22 +291,22 @@ export function quickButtons(win: Window, io: QuickPageIo, acts: typeof quickAct
     const full = io.title(t, was) || t.one, name = full.length > 60 ? `${full.slice(0, 59).trimEnd()}…` : full;
     try {
       const saved = o.change ? o.change(id, act.values) : table.update(id, act.values);
-      tell(act.kind === "take" ? `${name} is yours` : act.kind === "later" ? `${name} moved to tomorrow` : `${name}: ${act.words}`, () => {
-        if (!table.restore(was, saved)) tell("What somebody changed since stays", null);
+      tell(act.kind === "take" ? put("{0} is yours", name) : act.kind === "later" ? put("{0} moved to tomorrow", name) : `${name}: ${act.words}`, () => {
+        if (!table.restore(was, saved)) tell(put("What somebody changed since stays"), null);
       });
       if (act.kind === "take") taken(table, id, act.values, name, tell);
     } catch (err) {
       // What is still to do first (steps.ts) stands in a window of its own.
       if ((err as { shown?: boolean } | null)?.shown) return;
-      tell(err instanceof Error && err.message ? err.message : "That could not be saved. Try again.", null);
+      tell(err instanceof Error && err.message ? why(err.message) : put("That could not be saved. Try again."), null);
     }
   };
   return (t: TableSpec, r: AppRecord, o: QuickAsk = {}): HTMLElement => {
     const box = doc.createElement("span");
     box.className = "mini-quick";
     box.hidden = true;
-    // These words, and the ones a status is understood by, are English.
-    if (/^(?!en\b)./i.test(doc.documentElement.lang) || !io.plans[t.name] || !r?.id) return box;
+    // In a language Mini has no words of there is nothing to understand a status by.
+    if ((!own && /^(?!en\b)./i.test(doc.documentElement.lang)) || !io.plans[t.name] || !r?.id) return box;
     const found = acts(io.plans[t.name], r, { now: new Date(), me: io.me(), unsaid: io.shared(), ...(o.skip ? { skip: o.skip } : {}), ...(o.most ? { most: o.most } : {}) });
     if (!found.length || !io.can(t.name, r.id)) return box;
     if (!doc.querySelector("[data-mini-quick-style]")) {
@@ -315,10 +326,10 @@ export function quickButtons(win: Window, io: QuickPageIo, acts: typeof quickAct
       path.setAttribute("d", PATHS[no ? "no" : a.kind]);
       svg.append(path);
       b.append(svg);
-      const does = a.kind === "take" ? "Take it" : a.kind === "later" ? "Move to tomorrow" : a.words;
-      if (i === 0 || o.words) b.append(a.words);
+      const does = a.kind === "take" ? put("Take it") : a.kind === "later" ? put("Move to tomorrow") : a.words;
+      if (i === 0 || o.words) b.append(a.kind === "take" || a.kind === "later" ? put(a.words) : a.words);
       else b.setAttribute("data-small", "");
-      b.title = a.kind === "next" || a.kind === "done" ? `Set to ${a.words}` : does;
+      b.title = a.kind === "next" || a.kind === "done" ? put("Set to {0}", a.words) : does;
       b.setAttribute("aria-label", `${does}: ${title}`);
       b.setAttribute("data-key", `do ${a.kind} ${r.id}`);
       b.setAttribute("data-kind", a.kind);
@@ -338,5 +349,5 @@ export function quickButtons(win: Window, io: QuickPageIo, acts: typeof quickAct
   };
 }
 
-/** What `recordBootSource` puts in the page: `(io) => quick`. */
-export const quickSource = (): string => `(io)=>(${quickButtons.toString()})(window,io,${quickActs.toString()},${JSON.stringify(QUICK_CSS + SAID_CSS).replace(/</g, "\\u003c")})`;
+/** What `recordBootSource` puts in the page: `(io) => quick`. `texts`: Mini's words in the app's language (quickTongue.ts `quickTexts`). */
+export const quickSource = (texts: Record<string, string> | null = null): string => `(io)=>(${quickButtons.toString()})(window,io,${quickActs.toString()},${JSON.stringify(QUICK_CSS + SAID_CSS).replace(/</g, "\\u003c")}${texts ? `,${JSON.stringify(texts).replace(/</g, "\\u003c")}` : ""})`;

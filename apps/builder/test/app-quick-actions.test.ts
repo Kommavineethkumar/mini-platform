@@ -126,6 +126,8 @@ ${script}
 document.body.setAttribute("data-started", "");
 </script></body></html>`;
 const draft = (html = page()): Draft => ({ ...withApp(draftOf("focus"), { html, header: { name: "Team", description: "Work.", icon: "list", permissions: [] }, turns: [], head: -1, snapshots: {} } as AppDraft), name: "Team" });
+/** The same page as somebody who writes German has it: English names in the code, German words on the page. */
+const german = () => page("de").replace("choice: Open | Doing | Done", "choice: Offen | In Arbeit | Erledigt");
 const wait = (what: () => void) => vi.waitFor(what, { timeout: 3000, interval: 10 });
 type P = ReturnType<ReturnType<typeof office>["person"]>;
 // biome-ignore lint/suspicious/noExplicitAny: the page's own functions, as its script has them
@@ -182,21 +184,40 @@ describe("the buttons at the end of a row", () => {
     await wait(() => expect(doc(p).querySelector("[data-mini-acted]")).toBeNull());
   });
 
-  it("are not there in an app in another language", async () => {
-    const p = await one(page("de"));
-    api(p).tasks.add({ title: "Saal", status: "Open" });
+  it("speak the app's language, with its own words for a status", async () => {
+    const p = await one(german());
+    const t = api(p).tasks.add({ title: "Saal", status: "Offen", due: iso(-1) });
+    await wait(() => expect(names(p)).toEqual(["In Arbeit: Saal", "Erledigt: Saal"]));
+    expect(buttons(p).map((b) => b.title)).toEqual(["Auf „In Arbeit“ setzen", "Auf „Erledigt“ setzen"]);
+    expect(api(p).mini.quick("tasks", api(p).tasks.get(t.id), { most: 3, words: true }).textContent).toBe("In ArbeitErledigtMorgen");
+    press(p, "Erledigt: Saal");
+    expect(api(p).tasks.get(t.id).status).toBe("Erledigt");
+    const said = () => doc(p).querySelector("[data-mini-quick-said]");
+    await wait(() => expect(said()?.textContent).toBe("Saal: ErledigtRückgängig"));
+    said()?.querySelector("button")?.click();
+    expect(api(p).tasks.get(t.id).status).toBe("Offen");
+    // Not a second press on the same record in one go.
+    await new Promise((r) => setTimeout(r, 550));
+    api(p).mini.quick("tasks", api(p).tasks.get(t.id), { most: 3 }).querySelectorAll("button")[2]?.click();
+    expect(api(p).tasks.get(t.id).due).toBe(iso(1));
+    await wait(() => expect(said()?.textContent).toBe("Saal auf morgen verschobenRückgängig"));
+  });
+
+  it("are not there in a language Mini has no words of", async () => {
+    const p = await one(page("cy"));
+    api(p).tasks.add({ title: "Neuadd", status: "Open" });
     await wait(() => expect(doc(p).querySelectorAll("#list li").length).toBe(1));
     expect(names(p)).toEqual([]);
   });
 });
 
 describe("two people on one app", () => {
-  async function team(role?: string) {
-    const all = office(draft()), priya = all.person("Priya Nair");
+  async function team(role?: string, html?: string, first = ["Doing: Book the hall", "Done: Book the hall"], status = "Open") {
+    const all = office(draft(html)), priya = all.person("Priya Nair");
     await wait(() => expect(doc(priya).querySelector("[data-started]")).toBeTruthy());
-    api(priya).tasks.add({ title: "Book the hall", status: "Open", due: iso(-1) });
+    api(priya).tasks.add({ title: "Book the hall", status, due: iso(-1) });
     // Private records have nobody to take them from.
-    await wait(() => expect(names(priya)).toEqual(["Doing: Book the hall", "Done: Book the hall"]));
+    await wait(() => expect(names(priya)).toEqual(first));
     await wait(() => expect(priya.bar()).toContain("Share"));
     priya.press("Share");
     await wait(() => priya.press(/Share with my \d+ records?/.exec(priya.bar())?.[0] ?? "Share with my records"));
@@ -223,6 +244,14 @@ describe("two people on one app", () => {
     const said = (p: typeof ben) => doc(p).querySelector("[data-mini-quick-said]")?.textContent;
     await wait(() => expect([said(ben), said(priya)]).toEqual(["Book the hall is yoursUndo", "Ben Ode already has Book the hall"]));
     expect(api(priya).tasks.all()[0].owner).toBe("Ben Ode");
+  });
+
+  it("take it in the app's language", async () => {
+    const { priya, ben } = await team(undefined, german(), ["In Arbeit: Book the hall", "Erledigt: Book the hall"], "Offen");
+    await wait(() => expect(names(ben)[0]).toBe("Übernehmen: Book the hall"));
+    press(ben, "Übernehmen: Book the hall");
+    await wait(() => expect(doc(ben).querySelector("[data-mini-quick-said]")?.textContent).toBe("Book the hall ist jetzt Ihre AufgabeRückgängig"));
+    await wait(() => expect(api(priya).tasks.all()[0].owner).toBe("Ben Ode"));
   });
 
   it("offer nothing to who can only look", async () => {
