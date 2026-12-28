@@ -1,5 +1,5 @@
-// Plan first, past the first plan: the brief kept with the app and sent with every change, the plan in plain words, one
-// question when it truly matters, the check against the plan, plans for large changes, the page structure and style, and thinking for planning.
+// Plan first, past the first plan: the brief kept with the app and sent with every change, the plan in plain words, a
+// question first when the request says too little, the check against the plan, plans for large changes, the page structure and style, and thinking for planning.
 import { MAX_SOURCE_BYTES } from "../src/core/app/history";
 import { catalogText, readCatalog } from "../src/core/app/crossApp";
 import type { ModelChunk } from "@mini/sdk";
@@ -19,7 +19,7 @@ import {
   isLargeChange,
   MAX_DONE_WHEN,
   planForPeople,
-  planQuestion,
+  planQuestions,
   REVIEW_MAX_TOKENS,
   REVIEW_OK,
   reviewHolds,
@@ -45,6 +45,8 @@ import {
   type PromptMessage,
   stripThinking,
 } from "../src/core/app/prompt";
+import { BARE_QUESTIONS } from "../src/core/app/questions";
+import { keepText } from "../src/core/app/keepPrompt";
 import { stepOf } from "../src/ui/BuildProgress";
 import { DEFAULT_STYLE, parseStyle, readStyle, STYLE_ATTR } from "../src/core/app/look";
 
@@ -117,6 +119,9 @@ async function planned() {
   return made.draft;
 }
 
+/** The look of a new app whose plan names none (vibe/styles.ts `styleFor`). */
+const NEW_STYLE = { ...DEFAULT_STYLE, soft: true } as const;
+
 describe("the brief is kept with the app", () => {
   it("stores the plan on the first turn and sends it with every later change", async () => {
     const draft = await planned();
@@ -154,7 +159,7 @@ describe("the brief is kept with the app", () => {
     const changed = await runTurn(turn(edit.model, { draft: made.draft, ask: BIG_CHANGE, review: true, clarify: true }).req);
     expect(changed.status).toBe("done");
     expect(edit.calls).toHaveLength(1);
-    expect(edit.calls[0].messages).toEqual(editMessages({ header: { ...made.draft.app!.header, name: made.draft.name }, turns: [{ ask: "A tally counter" }] }, made.draft.app!.html, BIG_CHANGE));
+    expect(edit.calls[0].messages).toEqual(editMessages({ header: { ...made.draft.app!.header, name: made.draft.name }, turns: [{ ask: "A tally counter" }] }, made.draft.app!.html, BIG_CHANGE, undefined, { keep: keepText(made.draft.app!.html, readStyle(made.draft.app!.html) ?? undefined) }));
   });
 
   it("keeps an edit prompt inside the budget: the brief is cut, then dropped, as the file grows", () => {
@@ -234,48 +239,80 @@ describe("the plan in plain words", () => {
   });
 });
 
-describe("one question, when it truly matters", () => {
+describe("a question first, when the request says too little", () => {
   const ASK = "@@ASK Is this for one person or a team?";
 
   it("tells the planner that guessing is preferred, and whether it may ask", () => {
-    expect(briefSystemPrompt()).toContain("@@ASK <one short question");
-    expect(briefSystemPrompt()).toContain("Guessing a sensible default is almost always right");
+    const may = briefMessages("A tracker", undefined, { mayAsk: true })[1].content;
+    expect(may).toContain("@@ASK <one short question");
+    expect(may).toContain("Guessing a sensible default is almost always right");
+    expect(may).not.toContain("may not ask");
     expect(briefMessages("A tracker")[1].content).toContain("You may not ask a question");
-    expect(briefMessages("A tracker", undefined, { mayAsk: true })[1].content).not.toContain("may not ask");
+    // How to ask goes along only when it may: not in the meta-prompt every request carries, nor beside "You may not".
+    expect(briefSystemPrompt()).not.toContain("@@ASK");
+    expect(briefMessages("A tracker")[1].content).not.toContain("@@ASK");
     const answered = briefMessages("A tracker\nplants", undefined, { mayAsk: true, answered: "What is tracked?" })[1].content;
     expect(answered).toContain('You asked the person: "What is tracked?"');
     expect(answered).toContain("You may not ask another question");
+    expect(answered).not.toContain("@@ASK");
   });
 
   it("reads a question only from a reply that is one", () => {
-    expect(planQuestion(ASK)).toBe("Is this for one person or a team?");
-    expect(planQuestion(`<think>hmm</think>\n${ASK}\nmore`)).toBe("Is this for one person or a team?");
-    expect(planQuestion(BRIEF)).toBeNull();
-    expect(planQuestion(`${BRIEF}\n${ASK}`)).toBeNull();
-    expect(planQuestion("@@ASK ?")).toBeNull();
+    const asked = [{ question: "Is this for one person or a team?", choices: [] }];
+    expect(planQuestions(ASK)).toEqual(asked);
+    expect(planQuestions(`<think>hmm</think>\n${ASK}\nmore`)).toEqual(asked);
+    expect(planQuestions(BRIEF)).toEqual([]);
+    expect(planQuestions(`${BRIEF}\n${ASK}`)).toEqual([]);
+    expect(planQuestions("@@ASK ?")).toEqual([]);
     expect(cleanBrief(`${ASK}\n${BRIEF}`)).toBeNull();
     expect(withAnswer("A tracker ", " plants")).toBe("A tracker\nplants");
   });
 
   it("commits nothing and hands the ask back with the question", async () => {
     const { model, calls } = fakeModel([ASK]);
-    const result = await runTurn(turn(model, { clarify: true }).req);
-    expect(result).toMatchObject({ status: "stopped", committed: false, ask: "A tally counter", question: "Is this for one person or a team?" });
+    const result = await runTurn(turn(model, { ask: "inventory", clarify: true }).req);
+    expect(result).toMatchObject({ status: "stopped", committed: false, ask: "inventory", questions: [{ question: "Is this for one person or a team?" }] });
     expect(result.draft.app).toBeUndefined();
     expect(calls).toHaveLength(1);
+    // It says hardly more than a subject, so the planner is told to ask unless the words can only mean one app.
+    expect(calls[0].messages[1].content).toContain("This request says very little.");
+  });
+
+  it("builds at once when the request is clear: the planner is told it may not ask, and a question from it is not shown", async () => {
+    for (const ask of ["A tally counter", "CRM for a small shop: customers, orders and follow-ups"]) {
+      const { model, calls } = fakeModel([ASK, BRIEF, APP]);
+      const result = await runTurn(turn(model, { ask, clarify: true }).req);
+      expect(result, ask).toMatchObject({ status: "done", committed: true });
+      expect(result.questions).toBeUndefined();
+      expect(calls[0].messages[1].content).toContain("You may not ask a question");
+    }
+    // A request in between is left to the planner, with no push to ask.
+    const between = fakeModel([BRIEF, APP]);
+    expect(await runTurn(turn(between.model, { ask: "meal planner for the week", clarify: true }).req)).toMatchObject({ committed: true });
+    expect(between.calls[0].messages[1].content).not.toMatch(/may not ask|says very little/);
+  });
+
+  it("asks what the app is for, without a model, when the request names nothing at all", async () => {
+    const { model, calls } = fakeModel([]);
+    const result = await runTurn(turn(model, { ask: "Make me an app", clarify: true }).req);
+    expect(result).toMatchObject({ status: "stopped", committed: false, questions: BARE_QUESTIONS });
+    expect(calls).toHaveLength(0);
+    // Where nobody can answer (no `clarify`), it is planned like any other.
+    const skipped = fakeModel([BRIEF, APP]);
+    expect(await runTurn(turn(skipped.model, { ask: "Make me an app" }).req)).toMatchObject({ committed: true });
   });
 
   it("never asks twice: with an answer, or without clarify, a question is no plan and the app is written anyway", async () => {
     // A question gives no plan, so the planner is asked once more without thinking; then the app is written from the request
     // and the default page.
     const answered = fakeModel([ASK, ASK, APP]);
-    const ask = withAnswer("A tally counter", "Just me");
+    const ask = withAnswer("inventory", "Just me");
     const result = await runTurn(turn(answered.model, { ask, clarify: true, answered: "Is this for one person or a team?" }).req);
     expect(result).toMatchObject({ status: "done", committed: true });
-    expect(result.question).toBeUndefined();
+    expect(result.questions).toBeUndefined();
     expect(answered.calls[0].messages[1].content).toContain("You may not ask another question");
     expect(answered.calls[1].options).toMatchObject({ thinking: "off", maxTokens: 4000 });
-    expect(answered.calls[2].messages[1].content).toBe(`${ask}\n\n${pageText(DEFAULT_STYLE)}`);
+    expect(answered.calls[2].messages[1].content).toBe(`${ask}\n\n${pageText(NEW_STYLE)}`);
     expect(result.draft.app?.turns[0].ask).toBe(ask);
 
     const off = fakeModel([ASK, ASK, APP]);
@@ -284,7 +321,7 @@ describe("one question, when it truly matters", () => {
 
   it("never asks on a small-memory model", async () => {
     const { model, calls } = fakeModel([APP]);
-    const result = await runTurn(turn(model, { clarify: true, contextWindow: 8192 }).req);
+    const result = await runTurn(turn(model, { ask: "inventory", clarify: true, contextWindow: 8192 }).req);
     expect(result).toMatchObject({ status: "done", committed: true });
     expect(calls).toHaveLength(1);
   });
@@ -586,9 +623,9 @@ describe("the page structure", () => {
     const made = await runTurn(turn(model).req);
     expect(made.status).toBe("done");
     const user = calls[1].messages[1].content;
-    expect(user.endsWith(`\n\n${pageText(parseStyle("list-detail"))}`)).toBe(true);
+    expect(user.endsWith(`\n\n${pageText(parseStyle("list-detail rust compact rounded plain soft"))}`)).toBe(true);
     expect(user).not.toContain("STYLE");
-    expect(readStyle(made.draft.app?.html ?? "")).toEqual(parseStyle("list-detail @mini"));
+    expect(readStyle(made.draft.app?.html ?? "")).toEqual(parseStyle("list-detail rust compact rounded plain soft @mini"));
   });
 
   it("keeps the brief inside the budget with the page counted first", () => {
@@ -602,18 +639,18 @@ describe("the page structure", () => {
     const small = fakeModel([APP]);
     const made = await runTurn(turn(small.model, { ask: "A habit tracker", contextWindow: 8192 }).req);
     expect(small.calls).toHaveLength(1);
-    expect(small.calls[0].messages[1].content).toBe(`A habit tracker\n\n${pageText(DEFAULT_STYLE)}`);
-    expect(readStyle(made.draft.app?.html ?? "")).toEqual({ ...DEFAULT_STYLE, of: "mini" });
+    expect(small.calls[0].messages[1].content).toBe(`A habit tracker\n\n${pageText(NEW_STYLE)}`);
+    expect(readStyle(made.draft.app?.html ?? "")).toEqual({ ...NEW_STYLE, of: "mini" });
 
     const off = fakeModel([APP]);
     const plain = await runTurn(turn(off.model, { plan: false }).req);
-    expect(readStyle(plain.draft.app?.html ?? "")).toEqual({ ...DEFAULT_STYLE, of: "mini" });
+    expect(readStyle(plain.draft.app?.html ?? "")).toEqual({ ...NEW_STYLE, of: "mini" });
   });
 
   it("sends no page on an edit, and keeps the app's style whatever the reply does to its element", async () => {
     const made = await runTurn(turn(fakeModel([`${BRIEF}\nSTYLE: board teal`, APP]).model).req);
     const style = readStyle(made.draft.app?.html ?? "");
-    expect(style).toEqual(parseStyle("board @mini"));
+    expect(style).toEqual(parseStyle("board teal regular sans plain soft @mini"));
     // A whole-file reply that writes its own style element: the words and the CSS are code's again.
     const forged = APP.replace("<head>", '<head><style data-mini-style="canvas red">body{--accent:#ff00ff}</style>');
     const edit = fakeModel([forged]);
@@ -627,12 +664,12 @@ describe("the page structure", () => {
 
   it("moves an app to another layout only when a large change's plan picks one, and then sends the new page", async () => {
     const made = await runTurn(turn(fakeModel([BRIEF, APP]).model).req);
-    expect(readStyle(made.draft.app?.html ?? "")).toEqual({ ...DEFAULT_STYLE, of: "mini" });
+    expect(readStyle(made.draft.app?.html ?? "")).toEqual({ ...NEW_STYLE, of: "mini" });
     const edit = fakeModel([`${CHANGE_PLAN}\nSTYLE: board`, EDIT]);
     const changed = await runTurn(turn(edit.model, { draft: made.draft, ask: BIG_CHANGE }).req);
     expect(changed.status).toBe("done");
     const user = edit.calls[1].messages.at(-1)?.content ?? "";
-    expect(user).toContain(pageText(parseStyle("board")));
+    expect(user).toContain(pageText({ ...NEW_STYLE, layout: "board" }));
     expect(user).not.toContain("STYLE:");
     expect(readStyle(changed.draft.app?.html ?? "")?.layout).toBe("board");
   });

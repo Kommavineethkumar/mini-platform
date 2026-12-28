@@ -1,7 +1,7 @@
 // "Set up a project" on the personal board: one name, a kind and maybe a day become a small real plan, spread over the columns
 // and the days until then, in the place of the board's samples while nobody has touched them. Pure: ProjectSetup.tsx asks,
 // personal.ts writes it in one change and takes it back in one.
-import { daysUntil, type Task } from "./core";
+import { daysUntil, type Board, type Task } from "./core";
 import { addDays, isDay } from "./plan";
 
 /** One step of a plan. `at` is how far along it falls: 0 is today, 1 the last day. */
@@ -67,6 +67,11 @@ export function planProject(kind: ProjectKind, name: string, due: string, today:
     ],
   };
 }
+
+/** A team with this many tasks on a board works with the columns it has: the offer to start from a template has nothing left to start. */
+const IN_USE = 5;
+/** Whether to offer a template on the board itself. Board settings keeps "Start from a template" for later. */
+export const offersTemplate = (board: Pick<Board, "onboarded">, tasks: readonly Pick<Task, "id">[]): boolean => board.onboarded === false && tasks.length < IN_USE;
 
 /** The titles the board's own samples have had, today's and those of boards made earlier (personal.ts `seedState`). */
 const SAMPLE_TITLES = new Set([

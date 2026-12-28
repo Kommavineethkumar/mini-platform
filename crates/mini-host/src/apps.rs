@@ -758,10 +758,25 @@ pub fn read_builder_source(app: &InstalledApp) -> MiniResult<Value> {
     }
     let bytes = std::fs::read(&canon)
         .map_err(|e| MiniError::internal(format!("Could not read app source: {e}")))?;
+    checked_builder_source(&bytes)
+}
+
+/// The same page out of a package that is not installed: looked at in the archive in memory, so nothing is unpacked, kept or run.
+/// The package goes through every check that an install does first.
+pub fn builder_source_in(bytes: Vec<u8>) -> MiniResult<Value> {
+    let pkg = parse_package(bytes)?;
+    let mut zip = zip::ZipArchive::new(Cursor::new(&pkg.bytes)).map_err(|e| MiniError::invalid(format!("Not a valid .minipkg archive: {e}")))?;
+    let file = zip.by_name(BUILDER_SOURCE_FILE).map_err(|_| MiniError::not_found("This app has no page to try before it is added."))?;
+    let mut raw = Vec::new();
+    file.take(MAX_BUILDER_SOURCE_BYTES + 1).read_to_end(&mut raw).map_err(|e| MiniError::invalid(format!("This app's page can't be read: {e}")))?;
+    checked_builder_source(&raw)
+}
+
+fn checked_builder_source(bytes: &[u8]) -> MiniResult<Value> {
     if bytes.len() as u64 > MAX_BUILDER_SOURCE_BYTES {
         return Err(MiniError::invalid("App source exceeds the 256 KiB limit."));
     }
-    let v: Value = serde_json::from_slice(&bytes)
+    let v: Value = serde_json::from_slice(bytes)
         .map_err(|_| MiniError::invalid("App source is not valid JSON."))?;
     let format_ok = v.get("format").and_then(Value::as_str) == Some(BUILDER_SOURCE_FORMAT);
     let version_ok = v.get("version").and_then(Value::as_u64) == Some(1);
@@ -770,6 +785,33 @@ pub fn read_builder_source(app: &InstalledApp) -> MiniResult<Value> {
         return Err(MiniError::invalid("App source has an unsupported format."));
     }
     Ok(v)
+}
+
+/// The largest page read for [`builder_team_key`]: Builder keeps an app's own page under 96 KiB, and puts Mini's kit in front of it.
+const MAX_BUILDER_PAGE_BYTES: u64 = 8 * 1024 * 1024;
+
+/// What the shared records of an app made in Builder are kept under. The package has it in the options its boot script starts with
+/// (`apps/builder/src/core/package.ts`), before anything of the app's own. Whoever goes on making the app needs the same one: under
+/// another, people would find their shared records gone. `None` for an app without shared records.
+pub fn builder_team_key(app: &InstalledApp) -> Option<String> {
+    let page = app.dir.join("ui/index.html");
+    let meta = std::fs::symlink_metadata(&page).ok()?;
+    if !meta.file_type().is_file() || meta.len() > MAX_BUILDER_PAGE_BYTES {
+        return None;
+    }
+    let root = std::fs::canonicalize(&app.dir).ok()?;
+    let page = std::fs::canonicalize(&page).ok()?;
+    if !page.starts_with(&root) {
+        return None;
+    }
+    team_key_in(&std::fs::read_to_string(page).ok()?)
+}
+fn team_key_in(page: &str) -> Option<String> {
+    let at = [",{\"kv\":true,\"notify\":", ",{\"kv\":false,\"notify\":"].iter().filter_map(|start| page.find(start)).min()?;
+    let options = serde_json::Deserializer::from_str(&page[at + 1..]).into_iter::<Value>().next()?.ok()?;
+    let key = options.get("team")?.as_str()?;
+    let plain = (2..=16).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    plain.then(|| key.to_string())
 }
 
 /// [`app_json`] with the manifest in `view`.
@@ -906,7 +948,16 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "activity.read" => "Read the activity log".into(),
         "browser.data" => "Read browser history and bookmarks".into(),
         "web.api" => "Call the website APIs you made in the Browser, with your sign-in there: you are asked about each one, and each time before anything is changed".into(),
-        "shared.data" => "Read data your other apps offer, set by set: you are asked about each one".into(),
+        "shared.data" => {
+            let kinds = mini_contract::shared_data::kinds(&c.constraints).unwrap_or_default();
+            if kinds.is_empty() {
+                "Read data your other apps offer, set by set: you are asked about each one".into()
+            } else {
+                // A kind is one word for a machine: "stock-item".
+                let kinds: Vec<String> = kinds.iter().map(|k| k.replace('-', " ")).collect();
+                format!("See which of your other apps keep records of these kinds, and read them: {}. You are asked about each app", kinds.join(", "))
+            }
+        }
         "collab.room" => "Read its own team collab rooms in this workspace or project".into(),
         "web.data" => "Read data from websites, source by source: you are asked about each one, and Mini fetches it signed in nowhere".into(),
         "net.listen" => "Answer other programs on this computer, at an address only this computer can reach, while its window is open".into(),
@@ -1981,6 +2032,7 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
     state.store.grants_delete_for_app(id, Some(scope))?;
     if last_install {
         state.store.grants_delete_for_app(id, None)?;
+        crate::made_access::removed(state, id)?;
         // A request that was already authenticated when the first stop ran can still open a terminal or a
         // call before the rows went. Sweep once more now they are gone, before any file is removed.
         // The rows are already gone, so this sweep must not abort: a survivor is reported, not an error.

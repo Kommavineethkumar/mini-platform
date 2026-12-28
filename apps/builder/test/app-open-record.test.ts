@@ -18,8 +18,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const rec = (id: string, fields: object) => ({ id, createdAt: 1, updatedAt: 1, ...fields });
 
 /** The page's boot and the app's script, over a storage and a Mini that opens it somewhere. */
-async function open(script: string, seed: Record<string, unknown> = {}, first?: OpenedAt) {
-  const html = page(script);
+async function open(script: string, seed: Record<string, unknown> = {}, first?: OpenedAt, html = page(script), host: Record<string, unknown> = {}) {
   const win = new Window();
   const posted: Array<{ type: string; message?: string }> = [];
   Object.defineProperty(win, "parent", { value: { postMessage: (m: { type: string }) => posted.push(m) } });
@@ -34,6 +33,7 @@ async function open(script: string, seed: Record<string, unknown> = {}, first?: 
   const watchers: Array<(keys: string[] | null) => void> = [];
   let to: (at: OpenedAt) => void = () => undefined;
   mb.kv({
+    ...host,
     watch: (fn: any) => void watchers.push(fn),
     onOpen: (fn: any) => { to = fn; if (first) fn(first); },
     cap: async (_c: string, op: string, args: any) => {
@@ -148,6 +148,18 @@ describe("what arrives from outside", () => {
     expect(p.shown()).toBeNull();
   });
 
+  it("a record a teammate shares, for someone who uses their own: Mini's line above the app takes it, and nobody says it was deleted", async () => {
+    const asked: unknown[] = [];
+    let shares = true;
+    const p = await open(SILENT, SEED, undefined, undefined, { share: async (own: object) => ({ ...own, missing: (on: unknown) => { asked.push(on); return shares; } }) });
+    await p.at("timeEntries", "theirs", 2900);
+    expect(asked).toEqual([{ table: "timeentries", id: "theirs" }]);
+    expect(p.shown()).toBeNull();
+    shares = false;
+    await p.at("customers", "gone", 2900);
+    expect(p.shown()).toContain("That customer was deleted");
+  }, 15_000);
+
   it("a table that is not declared, or an id that is none, opens nothing", async () => {
     const p = await open(SILENT, SEED);
     for (const [t, r] of [["secrets", "c1"], ["__proto__", "c1"], ["customers", ""], ["customers", { id: "c1" }], ["customers", "x".repeat(201)], [null, "c1"]]) await p.at(t, r);
@@ -184,6 +196,11 @@ describe("what arrives from outside", () => {
     expect(got).toEqual([at, { table: "customers", record: "c2" }]);
     expect(run({ params: at, resume: true }).got).toEqual([]);
     expect(run({}).got).toEqual([]);
+    // Another app opens one of this app's records by the set it read it from.
+    const other = { intent: "show.record", data: { set: "customers", id: "c1" }, from: "com.acme.jobs" };
+    expect(run({ params: other }).got).toEqual([at]);
+    expect(run({ params: { ...other, intent: "show.note" } }).got).toEqual([]);
+    expect(run({ params: { ...other, data: { set: 4, id: "c1" } } }).got).toEqual([]);
   });
 });
 
@@ -197,5 +214,53 @@ describe("a row of the widget", () => {
   });
   it("without tables nothing opens", () => {
     expect(JSON.stringify(widgetDataOf(saved, "Shop", limits))).not.toContain("open");
+  });
+});
+
+describe("the files of a record in Mini's own window", () => {
+  const FILED = { claims: { one: "claim", title: "what", fields: { what: "text!", receipt: "file", photo: "file" } } };
+  const html = `<!doctype html><html><head><title>Claims</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify(FILED)}</script><script>mini.table("claims");</script></body></html>`;
+  const PDF = { id: "abcdefgh12", name: "taxi.pdf", type: "application/pdf", size: 9 };
+  const PNG = { id: "abcdefgh34", name: "desk.png", type: "image/png", size: 4 };
+
+  it("are named, a picture small, and a press opens them in the viewer, which steps through both", async () => {
+    const a = await open('mini.table("claims");', { "tb:claims:c1": rec("c1", { what: "Taxi", receipt: PDF, photo: PNG }), [`fl:${PNG.id}:0`]: "data:image/png;base64,AAAA", [`fl:${PDF.id}:0`]: "data:application/pdf;base64,AAAA" }, undefined, html);
+    await a.at("claims", "c1");
+    const record = a.dialog();
+    expect(record.textContent).toContain("taxi.pdf");
+    expect(record.querySelector("img").src).toBe("data:image/png;base64,AAAA");
+    record.querySelector("[aria-label='Open taxi.pdf']").click();
+    await settle();
+    // The viewer is the last shadow root made.
+    expect(a.dialog().textContent).toContain("taxi.pdf");
+    expect(a.dialog().textContent).toContain("1 of 2");
+    expect(a.dialog().textContent).toContain("There is no preview for this kind of file");
+    a.press("Next file");
+    await settle();
+    expect(a.dialog().querySelector("img").alt).toBe("desk.png");
+    expect(a.dialog().querySelector("a").download).toBe("desk.png");
+  });
+
+  it("several in one field stand under each other, step in the viewer, and one is taken off by its name", async () => {
+    const many = html.replace('"photo":"file"', '"photo":"files"');
+    const kept = { "tb:claims:c1": rec("c1", { what: "Taxi", receipt: null, photo: [PNG, PDF] }), [`fl:${PNG.id}:0`]: "data:image/png;base64,AAAA", [`fl:${PDF.id}:0`]: "data:application/pdf;base64,AAAA" };
+    const a = await open('mini.table("claims");', kept, undefined, many);
+    await a.at("claims", "c1");
+    expect(a.dialog().querySelectorAll("dd.files > *")).toHaveLength(2);
+    a.press("Edit");
+    a.press("Remove the file desk.png");
+    a.dialog().querySelector("form").dispatchEvent(new (a.win as any).Event("submit", { cancelable: true, bubbles: true }));
+    await settle(400);
+    expect(a.kv.get("tb:claims:c1")).toMatchObject({ what: "Taxi", receipt: null, photo: [PDF] });
+  });
+
+  it("can be taken off in Edit, and only what was changed is saved", async () => {
+    const a = await open('mini.table("claims");', { "tb:claims:c1": rec("c1", { what: "Taxi", receipt: PDF, photo: PNG }) }, undefined, html);
+    await a.at("claims", "c1");
+    a.press("Edit");
+    a.press("Remove the receipt");
+    a.dialog().querySelector("form").dispatchEvent(new (a.win as any).Event("submit", { cancelable: true, bubbles: true }));
+    await settle(400);
+    expect(a.kv.get("tb:claims:c1")).toMatchObject({ what: "Taxi", receipt: null, photo: PNG });
   });
 });

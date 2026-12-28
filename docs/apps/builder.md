@@ -8,8 +8,17 @@ Canvas and Creative; the rest of Builder is described in its code (`apps/builder
 Start asks one question, `What do you want to make?`, with one box and `Make it`. The box has the keyboard when Start opens.
 Enter makes the app; Shift+Enter starts a new line.
 
+When the words say too little ("inventory", "make me an app"), Builder asks one or two quick questions before it makes anything.
+Each has answers to tap, or you type your own. `Choose for me` goes on without an answer. A request that already says what the app
+keeps or does is built at once, and nothing is asked twice ([how it decides](../design/builder-plan-first.md)).
+
+When you change an app that you shared with others, Builder first says what the change means for the people using it and for what they put
+in, and then makes it. It waits for `Make the change` only when some of what they put in would no longer show. Everyone keeps the version
+they have until you share the next one. An app that only you use is changed right away
+([more](../design/builder-says-first.md)).
+
 `Style: Mini standard` in the foot of the box is how the app will look and read. A press lists the styles of the workspace or
-project, or Mini's own four. What you ask for in your own words comes first: "make it green" is green in any style. `Styles and
+project, or Mini's own four. Mini standard gives each app a colour, headings and corners that suit what it is about; another style gives all its apps the same ones. What you ask for in your own words comes first: "make it green" is green in any style. `Styles and
 checks…` at the end of the list is where an owner or admin sets the styles, the one people start with, and whether an app gets a
 [vibe check](../design/builder-styles.md) before it is shared. Working alone, the styles there are your own.
 
@@ -76,6 +85,15 @@ with what you put in while trying the app; when the app is in your Mini, switch 
 tick some and press `Copy to your Mini`. What you put in stays when Builder closes, until `Start over` under `More`
 ([more](../design/builder-saved-data.md)).
 
+**Sample records.** An app that keeps records can be filled with made-up ones, to see it in use: press `Records` in the app, then
+`Fill it with samples`, or pick `With sample data` in Builder. Each is marked `Sample`, only you see them, and `Clear samples` takes
+them all away and leaves your own. No AI model is needed ([how it works](../design/builder-samples.md)).
+
+**Tests of its main jobs.** Builder writes a few with each app (`Add a lead`, `The total adds up`) and runs them after every
+change, also one you make by hand. When a change breaks one, Builder mends it first, and says so in the chat if it can't. See them, stop
+one or add one in your own words in `Test`, under `What it should do`. They run on a copy with nothing in it, never on what you
+saved ([how it works](../design/builder-tests.md)).
+
 **About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
 lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say
 something the package does not do. An offer such as "Show it on the Dashboard" writes the ask in the chat box; nothing is sent
@@ -100,17 +118,23 @@ since. When a version would hide something people have put in, Publish and Share
 for you. When people have an earlier version, Share also asks `What is new in it?`; they read your words once, at the top of the app,
 after they update. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
 ([how it works](../design/builder-updates.md)).
-For an app that a teammate makes, `Change in Builder` offers `Suggest a change…` instead: the maker reads it when they open the app, and
-tells you once it is in ([how it works](../design/builder-team-apps.md)).
+For an app that a teammate made, `Report a problem or ask for a change…` is in its menu in the sidebar: the maker gets your words as a
+message and answers you, and you see what others asked already. For an app of your own the same place has `What people ask for…`, with how
+many people open it, never who. `Change this…` there puts their words in the app's box in Builder ([how it works](../design/builder-team-apps.md)).
 
 **When something cannot be saved**, an app made here says so in a line at the bottom, keeps what was typed, and saves it by itself as soon as
 it can. Closing it meanwhile leaves it open out of sight. An app published before Builder 1.8.0 needs `Add again` in Publish, or Share, to get this
 ([how it works](../design/builder-saves.md)).
 
-While a change is made, the box says the step and for how long. When your AI model has said nothing for a few seconds, a line says
+While a change is made, the chat lists what is done so far, a line for each thing, above the step it is at and for how long. When your AI model has said nothing for a few seconds, a line says
 that Mini asks a busy model again by itself, up to 4 times in all, and that `Stop` gives your words back. If it still does not
 answer, Builder ends there, for a new app too: it says how many times the model was asked, what the model said, and to wait or
 choose another model. A first version you stop leaves your words in the box, and the stage says so.
+
+Work that is cut off is not lost. When the model stops answering, you press `Stop`, or Mini closes, Builder says what happened and what
+it has: the plan, about so many lines, or a version that starts. `Go on` picks it up from there, also after you open Mini again, and
+`Discard` lets it go. An app that already starts is kept when the model stops answering during the last checks, and a line says that
+they were left out ([more](../design/builder-go-on.md)).
 
 Words typed in `Notes` or `Try another way` are still there after Esc or a press outside, until they are used or you press
 `Cancel`. When your latest changes cannot be saved, a notice over the app says so, with why and `Try again`, and goes by itself once
@@ -119,6 +143,14 @@ they are saved.
 Press the version in the header (or `H`, or More, `History`) for every version of the app: a picture of each by day, a large look at
 the one you pick, `Compare` for any two, `Name this version`, and `Restore this version`, with Undo. Nothing is lost by restoring, and
 versions that a later change replaced stay there too ([more](../design/builder-versions.md)).
+
+A change leaves the rest of the app as it was. When one takes away more than you asked for, Builder puts it back by itself; if it
+can't, the chat says what went, with `Put it back` ([more](../design/builder-keeps-the-rest.md)).
+
+An app that keeps records comes with what people expect of one, asked for or not: a form to add and change a record, `Remove` with
+`Undo`, and search, filters and sorting over a list that can grow. Before you get the app, Builder uses it as you would: it adds
+something, opens the app again, changes it, looks for it, removes it and takes that back. What does not work is put right and tried
+again. When something still fails, the chat says so under the version, such as `One thing doesn't work yet: …`, with `Fix it`.
 
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`, or `Bring back` on one that is undone. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
@@ -144,7 +176,7 @@ can go on. The reasons for this layout are in [Builder's no-code view](../design
 
 An app that keeps lists starts with a line that says `Only you can see these records`, with `Share`. In a team workspace that
 lets everyone in it work on the same records; guests and viewers can only look. Teammates are asked first, and their own records
-stay theirs. `Manage` goes back to your own records, stops sharing for everyone, or lets you suggest a change to the app. The line
+stay theirs. `Manage` goes back to your own records, stops sharing for everyone, or lets you report a problem or ask for a change. The line
 also says who else has the app open, and `3 new changes` lists what teammates added, changed (and in which field) or removed since
 you were last there. What a teammate put your name on stands first. Press one to open the record; **Put it back** beside a removed one brings it back for everyone.
 `Comment` in the line, or beside a change, is for talking about one record: the comments stay with it, and `@Kim` puts one first for Kim. Design and limits:

@@ -33,6 +33,15 @@
   grid-template-columns: var(--bd-thread-w) auto minmax(max-content, 1fr) minmax(max-content, 1fr); column-gap: 0;
   grid-template-areas: "chat split stage stage" "chat split start end"; padding-left: 0;
 }
+/* Too little width for one row (App.tsx: `data-tight`) while there are several ways to edit: the box has a row of its own, over the buttons, so that it still opens over the app alone. */
+.bd-working[data-room="app"][data-tight] > .bd-work:has(.bd-stage-tools > :nth-child(4)) {
+  grid-template-columns: auto auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-areas: "rail stage stage" "rail dock dock" "rail start end";
+}
+.bd-working[data-room="chat"][data-tight] > .bd-work:has(.bd-stage-tools > :nth-child(4)) {
+  grid-template-columns: var(--bd-thread-w) auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-areas: "chat split stage" "chat split start" "chat split end";
+}
 .bd-working[data-room] .bd-work-stage { grid-area: stage; padding: var(--sp-05) 0 0; background: none; }
 .bd-working[data-room="chat"] .bd-work-stage { padding-left: var(--sp-3); }
 .bd-working[data-room="chat"] .bd-thread { grid-area: chat; border-top: 1px solid var(--hair); }
@@ -82,6 +91,8 @@
 /* The words of what is being made stay in sight until it is done: the box is empty by then. */
 .bd-docked :is(.bd-turn-question, .bd-asked, .bd-turn-unsent, .bd-turn[aria-busy="true"]) .bd-turn-ask { display: block; align-self: flex-start; max-width: 100%; padding: 0; background: none; color: var(--muted); font-size: var(--fs-sm); }
 .bd-docked :is(.bd-turn-run, .bd-turn-quiet) { padding-left: 0; }
+/* Under the app there is room for the last of what is done; the chat has it all. */
+.bd-docked .bd-turn-done > li:nth-last-child(n + 3) { display: none; }
 /* A turn in flight has no mark, so its plan starts where its words do. */
 .bd-docked .bd-turn[aria-busy="true"] > .bd-turn-plan { margin-left: calc(-1 * var(--sp-15)); padding-left: 0; }
 .bd-docked .bd-versions { padding-inline: var(--sp-35); }

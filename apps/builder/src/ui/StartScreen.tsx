@@ -108,7 +108,7 @@ export interface StartScreenProps {
   onNameApp?: (id: string) => void;
   /** Keeps a copy of the app as a new app of its own; the one it came from does not change. */
   onDuplicateApp?: (id: string) => void;
-  /** Copy the app to another workspace (Labs): Mini's own window asks which. Absent: the lab is off, or there is no other. */
+  /** Move or copy the app to another workspace: Mini's own window asks which. Absent: it is switched off, or there is no other. */
   onCarryApp?: (id: string) => void;
   onDeleteApp?: (id: string) => void;
   /** Clears the apps whose first version never came, all at once. */
@@ -139,6 +139,8 @@ export interface StartScreenProps {
   onUseOwn?: OwnStartProps["onMake"];
   /** The apps that teammates show while they make them (ui/TeamShelf.tsx), under "Your apps". */
   team?: ComponentChildren;
+  /** The apps that were moved to another workspace (ui/useMovedApps.tsx), under Your apps. */
+  away?: ComponentChildren;
   /** What the team already has that is like the words in the box (ui/TeamSame.tsx), right under it. */
   same?: (text: string) => ComponentChildren;
   /** Opens the template picker (the studio's "What are you making?" sheet). */
@@ -163,6 +165,8 @@ export interface StartScreenProps {
   sketch?: ComponentChildren;
   /** Make an app from this (Labs; ui/SeedCard.tsx): what another app handed over, above the box, and the apps that suit it, under it. */
   seed?: { card: ComponentChildren; offers: readonly SeedOffer[]; /** It is a table: its card (ui/SeedSheet.tsx) stands in the place of all of these, and of the box. */ table?: ComponentChildren };
+  /** The open app or a change to it was cut off (core/app/unfinished.ts): what it was, and the way on. */
+  cutOff?: { text: string; onGoOn: () => void; onDiscard: () => void };
   /** Why a send from another app was not filled in, in plain words. */
   problem?: string;
   onDismissProblem?: () => void;
@@ -267,6 +271,10 @@ export function StartScreen(p: StartScreenProps) {
           <Banner tone="warn" role="status" title={p.problem}
             action={p.onDismissProblem && <Button size="sm" onClick={p.onDismissProblem}>Dismiss</Button>} />
         )}
+        {p.cutOff && !p.trouble && (
+          <Banner tone="info" role="status" title={p.cutOff.text}
+            action={<span class="bd-start-cut"><Button size="sm" onClick={p.cutOff.onGoOn}>Go on</Button><Button kind="ghost" size="sm" onClick={p.cutOff.onDiscard}>Discard</Button></span>} />
+        )}
         {/* One of these at a time, the one that can cost the person their work first. */}
         {p.trouble}
         {noModel && ways}
@@ -344,6 +352,7 @@ export function StartScreen(p: StartScreenProps) {
           fill(words);
           boxRef.current?.scrollIntoView?.({ block: "center", behavior: motionLevel() === "full" ? "smooth" : "auto" });
         }} />}
+        {p.away}
         {p.team}
         <div class="bd-start-end muted small">
           {p.onTemplate && <button type="button" class="bd-start-end-btn" onClick={p.onTemplate}>Start from a template</button>}
@@ -650,7 +659,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           <MenuItem icon="pin" onClick={() => { togglePin(menu.id); setMenu(null); }}>{pins.includes(menu.id) ? "Unpin" : "Pin to top"}</MenuItem>
           {onDuplicateApp && !all?.some((a) => a.id === menu.id && unmade(a)) && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
           {onKeepStarter && all?.find((a) => a.id === menu.id)?.mark && <MenuItem icon="grid" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onKeepStarter(id); }}>Keep as a starter…</MenuItem>}
-          {onCarryApp && all?.find((a) => a.id === menu.id)?.mark && <MenuItem icon="layers" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onCarryApp(id); }}>Copy to another workspace…</MenuItem>}
+          {onCarryApp && all?.find((a) => a.id === menu.id)?.mark && <MenuItem icon="layers" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onCarryApp(id); }}>Move or copy to another workspace…</MenuItem>}
           {onDeleteApp && (
             <MenuItem icon="trash" danger onClick={() => { setDeleting(all?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>
           )}

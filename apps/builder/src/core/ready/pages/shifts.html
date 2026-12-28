@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Branch shifts</title>
+<style>
+/*together*/
+
+.sheet { padding: 6px 0; overflow: hidden; }
+.sheet .data-table { min-width: 840px; table-layout: fixed; }
+.sheet th { white-space: nowrap; }
+.sheet th:first-child, .sheet td:first-child { position: sticky; left: 0; z-index: 1; width: 136px; padding-inline-start: 20px; background: var(--card); }
+.sheet td { padding: 6px 4px; vertical-align: top; }
+.sheet .now { color: var(--accent); }
+.sheet .foot td { font-size: 13px; font-variant-numeric: tabular-nums; }
+.person { padding-block: 4px; }
+.hours { display: block; padding-inline-start: 34px; font-variant-numeric: tabular-nums; }
+.shift { display: grid; width: 100%; margin-bottom: 4px; padding: 6px 8px; border: 0; border-radius: 10px; background: color-mix(in oklab, oklch(.7 .12 var(--hue)) 18%, var(--card)); color: var(--text); font: inherit; font-size: 12px; line-height: 1.35; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.shift strong { font-weight: 600; }
+.shift:hover { background: color-mix(in oklab, oklch(.7 .12 var(--hue)) 30%, var(--card)); }
+.shift.open { background: none; box-shadow: inset 0 0 0 1.5px var(--danger); }
+.plus { display: block; width: 100%; min-height: 28px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.shift + .plus { min-height: 16px; line-height: 1; opacity: 0; }
+td:hover > .plus, .plus:focus-visible { opacity: 1; }
+.plus:hover, .plus:focus-visible { background: var(--accent-soft); color: var(--accent); }
+.row { flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
+.row > .grow { flex-basis: 220px; }
+.row strong { font-weight: 600; }
+.words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.said-so { display: grid; flex-basis: 100%; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.said-so li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; border-radius: 12px; background: var(--faint); font-size: 13px; }
+#one { width: min(560px, calc(100vw - 32px)); }
+#one .row { background: none; }
+</style>
+</head>
+<body>
+<main class="page wide">
+  <header class="toolbar"><div class="grow"><h1>Branch shifts</h1><p class="sub">Who works where and when, and who can step in</p></div><button class="button primary" type="button" id="new" data-mini-needs="add shifts">New shift</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a branch or a shift of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="week">Week</button>
+    <button type="button" role="tab" data-view="open">Needs somebody</button>
+    <button type="button" role="tab" data-view="own">My shifts</button>
+  </nav>
+  <div class="toolbar" id="where"><select class="field" id="branch" aria-label="Branch"></select><span class="sub grow" id="branch-about"></span><span id="branch-change"></span></div>
+
+  <section class="view" data-tab="week">
+    <div class="panel empty" id="none" hidden><h2>Start with your branches</h2><p>Add each one. Then plan who works there, day by day.</p><button class="button primary" type="button" id="first" data-mini-needs="add branches">Add a branch</button></div>
+    <div class="head" id="week-head"><h2 class="grow" id="week-name"></h2><div class="toolbar"><button class="button" type="button" id="before">Week before</button><button class="button" type="button" id="after">Week after</button><button class="button quiet" type="button" id="copy-week">Copy as text</button></div></div>
+    <div class="panel sheet" id="sheet-box"><div class="table-wrap"><table class="data-table"><thead><tr id="sheet-head"></tr></thead><tbody id="sheet"></tbody></table></div></div>
+    <div class="toolbar" id="week-foot"><button class="button" type="button" id="again" data-mini-needs="add shifts"></button><button class="button" type="button" id="add-branch" data-mini-needs="add branches">Add a branch</button></div>
+  </section>
+  <section class="view" data-tab="open" hidden>
+    <div class="panel"><ul class="list" id="open"></ul><p class="sub" id="open-none">Every coming shift has somebody.</p></div>
+  </section>
+  <section class="view" data-tab="own" hidden>
+    <div class="toolbar"><input class="field" id="name" list="people" aria-label="Your name" placeholder="Your name"><span class="sub" id="own-about"></span></div>
+    <div class="panel"><ul class="list" id="own"></ul><p class="sub" id="own-none"></p></div>
+  </section>
+</main>
+<!--together-->
+<dialog class="dialog" id="one" aria-labelledby="one-name"><div class="head"><h2 class="grow" id="one-name"></h2><button class="button quiet" type="button" id="one-close">Close</button></div><ul class="list" id="one-is"></ul></dialog>
+<script type="application/json" data-mini-tables>
+{"branches":{"one":"branch","many":"branches","title":"name","fields":{"name":"text!","lead":"text","need":"number"},"labels":{"lead":"who runs it","need":"people it needs each day"}},
+ "shifts":{"one":"shift","many":"shifts","title":"what","fields":{"what":"text!","branch":"link!: branches","who":"text","starts":"datetime!","until":"text!","note":"long"},"labels":{"what":"what it is","who":"who has it","note":"good to know"}},
+ "answers":{"one":"answer","many":"answers","title":"who","fields":{"who":"text!","shift":"link!: shifts","says":"choice: Can take it | Cannot come","instead":"link: shifts","note":"text"},"labels":{"who":"your name","instead":"in return, they take","note":"anything to add"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+// What somebody says about a shift is an answer of its own, so people who may only add can still say that they cannot come or can take one.
+const TABLES = { branches: mini.table("branches"), shifts: mini.table("shifts"), answers: mini.table("answers") };
+/** What goes with a record, its fields with a name of a person, the ones the app sets itself, what a box takes in, and who a record is handed to. */
+const PARTS = { branches: [["shifts", "branch"]], shifts: [["answers", "shift"]] };
+const WHO = { branches: ["lead"], shifts: ["who"], answers: ["who"] };
+const QUIET = { answers: ["shift", "says"] };
+const MOMENTS = { shifts: { until: "time" } };
+const HOLDS = { shifts: "who" };
+const CHECK = {
+  branches: (v) => (rows("branches").some((b) => b.id !== editing.id && !b.demo && same(b.name, v.name)) ? `${v.name.trim()} is already here.` : v.need !== null && v.need < 0 ? "Give how many people it needs, 0 or more." : ""),
+  shifts: (v) => (/^\d\d:\d\d/.test(v.until) ? busy(v, v.who, [editing.id]) : "Give the time until it lasts."),
+  answers: (v) => (v.says === "Cannot come" ? "" : busy(TABLES.shifts.get(v.shift), v.who, [v.shift, v.instead])),
+};
+
+//together
+
+// ---- Branches and shifts ----
+const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+const branches = () => rows("branches").sort((a, b) => a.createdAt - b.createdAt);
+const branchName = (id) => TABLES.branches.get(id)?.name || "A branch that is gone";
+/** The branch that is chosen; none is all of them. */
+const here = () => TABLES.branches.get(load("branch", ""));
+const atHere = (s) => !here() || s.branch === here().id;
+const hueOf = (id) => [250, 150, 50, 330, 190, 90, 290, 20][branches().findIndex((b) => b.id === id) % 8] ?? 250;
+const dayIs = (s) => s.starts.slice(0, 10);
+const from = (s) => +new Date(s.starts);
+/** One that ends before it starts goes on into the next day. */
+const to = (s) => { const end = `T${s.until.slice(0, 5)}`, day = dayIs(s); return +new Date((s.starts.slice(10, 16) < end ? day : addDays(day, 1)) + end); };
+const hours = (some) => `${+some.reduce((n, s) => n + (to(s) - from(s)) / 3600000, 0).toFixed(1)} h`;
+const brief = (at) => clock(at).replace(/:00(?=\s?[ap])/i, "");
+const times = (s) => `${brief(from(s))} to ${brief(to(s))}`;
+const inWords = (s) => `${s.what}, ${nearly(dayIs(s))}, ${times(s)}`;
+const isComing = (s) => to(s) > Date.now();
+/** Another shift that person has then, in any branch. */
+const clash = (s, who, but = [s.id]) => who && rows("shifts").find((x) => !but.includes(x.id) && same(x.who, who) && from(x) < to(s) && from(s) < to(x));
+const busy = (s, who, but) => { const x = s && clash(s, who, but); return x ? `${who} is at ${branchName(x.branch)} then: ${inWords(x)}.` : ""; };
+/** The last thing each person said about a shift. */
+const said = (s) => [...partsOf("answers", "shift", s.id).sort((a, b) => a.createdAt - b.createdAt).reduce((all, a) => { const k = a.who.trim().toLowerCase(); all.delete(k); return all.set(k, a); }, new Map()).values()];
+const cannot = (s) => said(s).find((a) => a.says === "Cannot come" && same(a.who, s.who));
+const offers = (s) => said(s).filter((a) => a.says !== "Cannot come" && !same(a.who, s.who));
+const isOpen = (s) => isComing(s) && (!s.who || !!cannot(s) || !!clash(s, s.who));
+const byStart = (a, b) => a.starts.localeCompare(b.starts) || a.what.localeCompare(b.what);
+const monday = (date) => addDays(date, -((asDate(date).getDay() + 6) % 7));
+const week = (at) => [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(at, n));
+let shown = monday(today());
+
+const plan = (given = {}) => edit("shifts", { given: { what: load("what", "Shift"), branch: (here() || (TABLES.branches.all().length === 1 && TABLES.branches.all()[0]))?.id, starts: `${daysTo(shown) > 0 ? shown : inDays(1)}T${load("from", "09:00")}`, until: load("until", "17:00"), ...given }, then: (s) => { save("what", s.what); save("from", s.starts.slice(11, 16)); save("until", s.until); } });
+/** The form for an answer. Who can take a shift may ask for another person's hands on one of their own. */
+function answer(s, says) {
+  $("one").close?.();
+  const own = says === "Can take it" ? rows("shifts").filter((x) => isMe(x.who) && isComing(x) && x.id !== s.id && x.demo === s.demo).sort(byStart) : [];
+  edit("answers", { given: { shift: s.id, says, who: me() }, title: says === "Cannot come" ? "I cannot come" : "I can take it", why: `${inWords(s)}, ${branchName(s.branch)}. ${says === "Cannot come" ? "It stays yours until somebody else has it." : "Whoever plans the shifts gives it to you."}` });
+  const pick = $("editor-fields").querySelector('[name="instead"]');
+  pick.replaceChildren(new Option("Nothing", ""), ...own.map((x) => new Option(`${inWords(x)}, ${branchName(x.branch)}`, x.id)));
+  pick.closest(".label").hidden = !own.length || !s.who;
+  $("editor-fields").querySelector('[name="who"]').closest(".label").hidden = !!me();
+}
+function give(s, a) {
+  const back = backOf(s, a), but = [s.id, back?.id], wrong = busy(s, a.who, but) || (back && busy(back, s.who, but));
+  if (wrong) return undoToast(wrong);
+  $("one").close?.();
+  if (back) swap = { at: Date.now(), id: s.id, back: back.id, to: a.who, from: s.who };
+  changeAll("shifts", [[s.id, { who: a.who }], ...(back ? [[back.id, { who: s.who }]] : [])], back ? `${a.who} and ${s.who} swapped` : `${a.who} has ${short(inWords(s))}`);
+}
+/** When somebody else gave the shift away in the same moment, the one in return goes back too: a swap is both or nothing. */
+let swap = null;
+function bothOrNothing() {
+  if (!swap || Date.now() - swap.at > 20000) return;
+  const { id, back, to, from } = swap, s = TABLES.shifts.get(id), x = TABLES.shifts.get(back);
+  if (!s || !x || same(s.who, to) || !same(x.who, from)) return;
+  swap = null;
+  TABLES.shifts.update(back, { who: to });
+  undoToast(`${short(inWords(s))} went to ${s.who || "nobody"} first, so nothing was swapped`);
+}
+/** The shift somebody wants to give in return, while it is still theirs. */
+const backOf = (s, a) => { const x = a.instead && TABLES.shifts.get(a.instead); return x && s.who && same(x.who, a.who) && isComing(x) ? x : null; };
+
+/** One shift with what was said about it, and what can be done. */
+function row(s, key) {
+  const off = cannot(s), two = isComing(s) && clash(s, s.who), what = inWords(s), mine = isMe(s.who), told = said(s).find((a) => isMe(a.who));
+  const lines = isOpen(s) ? [off, ...offers(s)].filter(Boolean).map((a) => {
+    const back = backOf(s, a);
+    return make("li", "", person(a.who), make("span", "grow", a === off ? "cannot come" : back ? `can take it, in return for ${inWords(back)}, ${branchName(back.branch)}` : "can take it", a.note && `: ${a.note}`),
+      a !== off && changer(back ? "Swap them" : `Give it to ${a.who}`, "", "shifts", s.id, () => give(s, a), `give ${key} ${a.id}`),
+      isMe(a.who) && may("remove", "answers", a.id) && needs(button("Take it back", "quiet", () => remove("answers", a.id), `back ${key} ${a.id}`), "remove", "answers", a.id));
+  }) : [];
+  return make("li", "item row", make("div", "grow", make("strong", "", `${nearWords(dayIs(s))}, ${times(s)}`), make("p", "sub", line(s.what, branchName(s.branch))), s.note && make("p", "words", s.note), two && make("p", "bad", `${s.who} is at ${branchName(two.branch)} then too`)),
+    taker("shifts", s.id, s.who, what, () => { const wrong = busy(s, me()); if (wrong) undoToast(wrong); else changeAll("shifts", [[s.id, { who: me() }]], `Yours: ${short(what)}`); }, "Take it", undefined, `${key} ${s.id}`),
+    isComing(s) && me() && mine && !off && adder("I cannot come", "", "answers", () => answer(s, "Cannot come"), `cannot ${key} ${s.id}`),
+    isOpen(s) && me() && !mine && told?.says !== "Can take it" && !busy(s, me()) && (s.who || !may("edit", "shifts", s.id)) && adder("I can take it", "", "answers", () => answer(s, "Can take it"), `can ${key} ${s.id}`),
+    changer("Change", "quiet", "shifts", s.id, () => { $("one").close?.(); edit("shifts", { id: s.id }); }, `change ${key} ${s.id}`), ...talk("shifts", s), lines.length > 0 && make("ul", "said-so", ...lines));
+}
+let opened = "";
+function openShift(s) { opened = s.id; drawOne(); $("one").showModal(); }
+function drawOne() {
+  const s = TABLES.shifts.get(opened);
+  if (!s) return $("one").open && $("one").close();
+  $("one-name").textContent = s.who || "Nobody yet";
+  $("one-is").replaceChildren(row(s, "one"));
+}
+
+// ---- The week, people down and days across ----
+function drawWeek() {
+  const all = branches(), dates = week(shown), b = here(), some = rows("shifts").filter((s) => atHere(s)), mine = some.filter((s) => dates.includes(dayIs(s))).sort(byStart);
+  $("none").hidden = all.length > 0;
+  for (const id of ["new", "week-head", "sheet-box", "week-foot"]) $(id).hidden = !all.length;
+  $("week-name").textContent = shown === monday(today()) ? "This week" : `${dateWords(dates[0])} to ${dateWords(dates[6])}`;
+  // Whoever worked here in the last four weeks keeps a line, to plan on.
+  const names = new Map();
+  for (const s of some) if (s.who && Math.abs(daysTo(dayIs(s)) - daysTo(shown)) < 28) { const k = s.who.trim().toLowerCase(); if (!names.has(k)) names.set(k, s.who.trim()); }
+  const people = [...(mine.some((s) => !s.who) ? [""] : []), ...[...names.values()].sort((x, y) => x.localeCompare(y))];
+  if (!people.length) people.push("");
+  $("sheet-head").replaceChildren(make("th", "", "Who"), ...dates.map((d) => make("th", d === today() ? "now" : "", asDate(d).toLocaleDateString(undefined, { weekday: "short", day: "numeric" }))));
+  $("sheet").replaceChildren(...people.map((who) => {
+    const own = mine.filter((s) => same(s.who, who));
+    return make("tr", "", make("td", "", person(who), who && own.length > 0 && make("span", "sub hours", hours(own))), ...dates.map((d) => make("td", "", ...own.filter((s) => dayIs(s) === d).map(block), planner(who, d))));
+  }), make("tr", "foot", make("td", "sub", "At work"), ...dates.map((d) => { const n = new Set(mine.filter((s) => dayIs(s) === d && s.who && !cannot(s)).map((s) => s.who.trim().toLowerCase())).size, few = b?.need && n < b.need && daysTo(d) >= 0; return make("td", few ? "bad" : "sub", b?.need ? `${n} of ${b.need}` : String(n)); })));
+  $("again").textContent = "Copy to the week after";
+  $("again").disabled = !mine.length;
+}
+function block(s) {
+  const open = isOpen(s), el = named(button("", "press", () => openShift(s), `shift ${s.id}`), `${s.who || "Nobody yet"}: ${inWords(s)}, ${branchName(s.branch)}${open && s.who ? (cannot(s) ? ", cannot come" : ", two at once") : ""}`);
+  el.className = `shift${open ? " open" : ""}`;
+  el.style.setProperty("--hue", hueOf(s.branch));
+  el.append(make("strong", "", times(s)), make("span", "", here() ? s.what : `${s.what}, ${branchName(s.branch)}`), ...(open && s.who ? [make("span", "bad", cannot(s) ? "Cannot come" : "Two at once")] : []), ...(open && offers(s).length ? [make("span", "", `${count(offers(s).length, "person", "people")} can`)] : []));
+  return el;
+}
+function planner(who, d) {
+  const el = named(adder("+", "press", "shifts", () => plan({ who, starts: `${d}T${load("from", "09:00")}` }), `plus ${who} ${d}`), `Add a shift${who ? ` for ${who}` : ""}, ${dateWords(d)}`);
+  el.className = "plus";
+  return el;
+}
+
+// ---- What needs somebody, and one's own ----
+function drawLists() {
+  const all = rows("shifts").sort(byStart), open = all.filter((s) => atHere(s) && isOpen(s)), own = me() ? all.filter((s) => isMe(s.who) && isComing(s)) : [];
+  document.querySelector('[data-view="open"]').textContent = open.length ? `Needs somebody (${open.length})` : "Needs somebody";
+  $("open").replaceChildren(...open.map((s) => row(s, "open")));
+  $("open-none").hidden = open.length > 0;
+  $("own").replaceChildren(...own.map((s) => row(s, "own")));
+  $("name").hidden = teammates().some((p) => p.me);
+  if (document.activeElement !== $("name")) $("name").value = load("me", "");
+  $("own-about").textContent = own.length ? `${count(own.length, "shift")} to come, ${hours(own)}` : "";
+  $("own-none").textContent = me() ? "You have no shifts to come." : "Type your name to see your shifts.";
+  $("own-none").hidden = own.length > 0;
+}
+function drawWhere() {
+  const b = here();
+  $("where").hidden = view === "own" || !branches().length;
+  $("branch").replaceChildren(new Option("All branches", ""), ...branches().map((x) => new Option(x.name, x.id)));
+  $("branch").value = b?.id || "";
+  $("branch-about").textContent = b ? line(b.lead && `Run by ${b.lead}`, b.need && `Needs ${count(b.need, "person", "people")} each day`) : "";
+  $("branch-change").replaceChildren(...(b ? [changer("Change", "quiet", "branches", b.id, () => edit("branches", { id: b.id }), "change-branch")] : []));
+}
+
+// ---- Pressing and opening ----
+$("new").addEventListener("click", () => plan());
+$("before").addEventListener("click", () => { shown = addDays(shown, -7); redraw(); });
+$("after").addEventListener("click", () => { shown = addDays(shown, 7); redraw(); });
+$("branch").addEventListener("change", () => { save("branch", $("branch").value); redraw(); });
+$("name").addEventListener("change", () => { save("me", $("name").value.trim()); redraw(); });
+$("one-close").addEventListener("click", () => $("one").close());
+for (const id of ["first", "add-branch"]) $(id).addEventListener("click", () => edit("branches"));
+/** The same shifts seven days later. What is there already is not added twice, and nobody gets two at once. */
+$("again").addEventListener("click", () => {
+  const key = (s) => [s.branch, s.what, s.starts, s.until].join("|"), has = rows("shifts").map(key), added = [];
+  for (const { what, branch, who, starts, until, note } of rows("shifts").filter((s) => atHere(s) && week(shown).includes(dayIs(s))).sort(byStart)) {
+    const next = { what, branch, who, starts: addDays(starts.slice(0, 10), 7) + starts.slice(10), until, note }, i = has.indexOf(key(next));
+    if (i >= 0) has.splice(i, 1);
+    else added.push(add("shifts", clash(next, who, []) ? { ...next, who: "" } : next));
+  }
+  shown = addDays(shown, 7);
+  redraw();
+  if (!added.length) return undoToast("All of them are here already");
+  undoToast(`Added ${count(added.length, "shift")}`, () => { for (const s of added) if (TABLES.shifts.get(s.id)) TABLES.shifts.remove(s.id); });
+});
+$("copy-week").addEventListener("click", () => {
+  const dates = week(shown);
+  copyText("The week as text", [`${dateWords(dates[0])} to ${dateWords(dates[6])}`, ...branches().filter((b) => !here() || b.id === here().id).flatMap((b) => ["", b.name, ...dates.flatMap((d) => { const some = rows("shifts").filter((s) => s.branch === b.id && dayIs(s) === d).sort(byStart); return some.length ? [`${dateWords(d)}: ${some.map((s) => `${s.who || "nobody yet"} ${times(s)}`).join(", ")}`] : []; })])].join("\n"));
+});
+function openRecord(table, r) {
+  const s = table === "answers" ? TABLES.shifts.get(r.shift) : table === "shifts" ? r : null;
+  save("branch", table === "branches" ? r.id : "");
+  if (s) shown = monday(dayIs(s));
+  show("week");
+  if (s) openShift(s);
+}
+
+const widget = (own) => {
+  const all = own("shifts").filter(isComing).sort(byStart), mine = all.filter((s) => isMe(s.who)), open = all.filter(isOpen), next = mine[0];
+  return { label: next ? "Your next shift" : "Need somebody", value: next ? line(nearWords(dayIs(next)), brief(from(next))) : String(open.length), caption: next ? line(next.what, branchName(next.branch)) : "Coming shifts",
+    items: (mine.length ? mine : open).slice(0, 6).map((s) => ({ title: `${nearWords(dayIs(s))}, ${times(s)}`, badge: branchName(s.branch), table: "shifts", record: s.id })) };
+};
+/** The evening before one's own shift, and in the morning of the day before for one that needs somebody in a branch one runs. */
+const reminders = (own) => own("shifts").filter(isComing).flatMap((s) => {
+  const before = (time) => +new Date(`${addDays(dayIs(s), -1)}T${time}`), at = `${times(s)}, ${branchName(s.branch)}`;
+  return [...(isMe(s.who) && !cannot(s) ? [{ at: before("18:00"), text: `Tomorrow: ${s.what}, ${at}` }] : []), ...(isOpen(s) && isMe(TABLES.branches.get(s.branch)?.lead) ? [{ at: before("10:00"), text: `Nobody has ${s.what} tomorrow, ${at}` }] : [])];
+});
+function draw() { setTimeout(bothOrNothing); drawWhere(); drawWeek(); drawLists(); drawOne(); }
+
+// ---- Examples ----
+TABLES.branches.examples([{ id: "b1", name: "Centre", lead: "Ana Costa", need: 2 }, { id: "b2", name: "Harbour", lead: "Tom Reed", need: 1 }, { id: "b3", name: "Station", lead: "Mira Olsen", need: 1 }]);
+{
+  const list = [], put = (id, who, branch, n, late, note = "") => list.push({ id, what: late ? "Close" : "Open", who, branch, starts: `${inDays(n)}T${late ? "13:00" : "07:30"}`, until: late ? "20:00" : "13:30", note });
+  for (let n = -3; n < 7; n++) {
+    put(`a${n}`, n === 3 ? "" : n % 2 ? "Ana Costa" : "Leo Marsh", "b1", n, false, n === 1 ? "The bread comes at 7:15. Somebody has to let it in." : "");
+    put(`c${n}`, n % 2 ? "Leo Marsh" : "Sara Lind", "b1", n, true);
+    put(`h${n}`, n % 3 ? "Tom Reed" : "Ines Vega", "b2", n, false);
+    put(`s${n}`, n % 3 ? "Mira Olsen" : "Omar Haddad", "b3", n, n % 2 === 0);
+  }
+  TABLES.shifts.examples(list);
+  TABLES.answers.examples([{ id: "x1", who: "Tom Reed", shift: "h2", says: "Cannot come", note: "I am at the dentist" }, { id: "x2", who: "Ines Vega", shift: "h2", says: "Can take it", instead: "h3" }, { id: "x3", who: "Sara Lind", shift: "a3", says: "Can take it" }]);
+}
+redraw();
+</script>
+</body>
+</html>

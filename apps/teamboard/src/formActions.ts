@@ -6,7 +6,7 @@ import { realDay } from "./comesRound";
 import { bare, boardDoneColumn, dayString, type BoardData } from "./core";
 import { FOLLOW_ROOM, followKey, followOf } from "./follows";
 import {
-  ASK_KINDS, FORMS_ROOM, REFUSED, REQUESTS_ROOM, YES, answerProblems, asksWords, readForms, refusalsByTask, refusedOf, requestKey, requestOf, requestTask, requestsByTask, seenBy, tooLong,
+  ASK_KINDS, FORMS_ROOM, REFUSED, REQUESTS_ROOM, YES, answerProblems, asksWords, readForms, refusalsByTask, refusedOf, requestFor, requestKey, requestOf, requestTask, requestsByTask, seenBy, tooLong,
   type Answers, type FormAsk, type FormEntry, type Refusals, type RequestForm, type RequestsByTask,
 } from "./forms";
 import type { NewTask } from "./portal";
@@ -43,8 +43,8 @@ export function formInfo(f: RequestForm, data: BoardData): FormInfo {
 export function mineOfForms(data: BoardData, requests: RequestsByTask, refusals: Refusals, me: string): MineInfo[] {
   const done = boardDoneColumn(data.board);
   const all = data.tasks.flatMap((t): MineInfo[] => {
-    const r = requests.get(t.id);
-    return r && r.person === me ? [{ task: t.id, title: t.title, form: r.form.name, column: data.board.columns.find((c) => c.id === t.column)?.name ?? t.column, done: !!done && t.column === done, at: r.at }] : [];
+    const r = requestFor(requests, t);
+    return r?.person === me ? [{ task: t.id, title: t.title, form: r.form.name, column: data.board.columns.find((c) => c.id === t.column)?.name ?? t.column, done: !!done && t.column === done, at: r.at }] : [];
   }).sort((a, b) => b.at - a.at);
   const there = new Set(data.tasks.map((t) => t.id));
   const turned = refusedOf(requests, refusals, me, (id) => there.has(id), Date.now()).map(({ task, title, form, at, no: { by, why } }): MineInfo => ({ task, title, form, column: REFUSED, done: false, at, turnedDown: { by: by.name, ...(why ? { why } : {}) } }));
@@ -127,6 +127,6 @@ export function formsScreen(forms: readonly RequestForm[], data: BoardData | nul
       id: f.id, title: oneLine(f.name, 200), subtitle: oneLine(f.about ?? asksWords(f.asks.length), 200), icon: "hand",
       actions: [{ do: "open" as const, title: "Fill in this form", icon: "edit", view: "main", params: { requestForm: f.id } }],
     })),
-    empty: data ? { title: "No request forms here", text: `${place || "This board"} has none that takes requests. In Board, open More, then Request forms, to make one or to ask another team.` } : { title: "This is a personal board", text: TEAM_ONLY },
+    empty: data ? { title: "No request forms here", text: `${place || "This board"} has none that takes requests. In Board, open More, then Set up this board, then Request forms, to make one or to ask another team.` } : { title: "This is a personal board", text: TEAM_ONLY },
   };
 }

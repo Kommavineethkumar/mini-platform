@@ -67,7 +67,7 @@ it("puts a step on the list of this time in the person's own words, and brings a
   await click(button("Talk about “Hiring” again"), "again");
   await settle();
   expect(lab.talk.rows.find((r) => r.id === placeId(pointId(key(2), asha.id)))?.value).toEqual(place(9));
-  expect(document.querySelector(".talk-list")?.textContent).toContain("Hiring");
+  expect(document.querySelector(".talk-row")?.parentElement?.textContent).toContain("Hiring");
   // The step itself is as it was.
   expect(lab.talk.rows.find((r) => r.id === stepId(key(1), asha.id))?.value).toMatchObject(place(8));
 });

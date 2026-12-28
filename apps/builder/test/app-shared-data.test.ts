@@ -8,6 +8,8 @@ import { checkApp } from "../src/core/app/check";
 import { commit, withApp } from "../src/core/app/history";
 import { appBootSource } from "../src/core/app/runtime";
 import {
+  readOfferedSharedData,
+  sharedDataCalls,
   sharedDataCapability,
   sharedDataManifest,
   sharedDataNotes,
@@ -16,6 +18,7 @@ import {
   sharedDataWorkerSource,
   usedSharedSets,
 } from "../src/core/app/sharedData";
+import { readTables } from "../src/core/app/records";
 import { appWorkerSource, surfacesOf } from "../src/core/app/surfaces";
 import { draftOf } from "../src/core/blueprints";
 import { draftToManifest } from "../src/core/generate";
@@ -79,7 +82,7 @@ if (typeof mini !== "undefined" && mini.shared) {
 
 function evalWorker(source: string): Record<string, (input: unknown, ctx: unknown) => Promise<unknown>> {
   const body = source.replace(/export\s+default\s+/, "return ");
-  // biome-ignore lint/security/noGlobalEval: test execution of generated worker source
+  // Test execution of generated worker source
   return new Function(body)() as Record<string, (input: unknown, ctx: unknown) => Promise<unknown>>;
 }
 
@@ -143,8 +146,8 @@ describe("Builder HTML apps live shared.data", () => {
 
     const res = (await worker["shared.data.host.v1"]!({ set: "upcoming" }, ctx)) as { rows: Record<string, unknown>[] };
     expect(res.rows).toEqual([
-      { name: "Internet", dueDate: "2027-01-05", amount: 49.5, paid: true },
-      { name: "Rent", dueDate: "2027-01-01", amount: 1200, paid: false },
+      { _id: "2", name: "Internet", dueDate: "2027-01-05", amount: 49.5, paid: true },
+      { _id: "1", name: "Rent", dueDate: "2027-01-01", amount: 1200, paid: false },
     ]);
     await expect(worker["shared.data.host.v1"]!({ set: "missing" }, ctx)).rejects.toMatchObject({ code: "not_found" });
   });
@@ -161,7 +164,7 @@ describe("Builder HTML apps live shared.data", () => {
     };
     const res = (await worker["shared.data.host.v1"]!({ set: "latest" }, ctx)) as { rows: Record<string, unknown>[] };
     expect(res.rows).toEqual([{ player: "Ada", points: 42 }]);
-    expect(sharedDataNotes([], OFFER_LS_HTML)).toContain("Offers live data (Latest scores) to other apps once you approve each one.");
+    expect(sharedDataNotes([], OFFER_LS_HTML)).toContain("Your other apps can use its latest scores. Mini asks you about each app first.");
   });
 
   it("derives shared.data capability, packages event bridging, and streams live updates via mini.shared.watch", async () => {
@@ -192,7 +195,7 @@ describe("Builder HTML apps live shared.data", () => {
     const iso = new HappyWindow();
     const win = iso as unknown as Window & { __mb?: { kv(h: unknown, o?: unknown): unknown; start(fn: (l: unknown, s: unknown, m: unknown) => unknown): Promise<void> } };
     const boot = appBootSource(surfacesOf(CONSUME_HTML), CONSUME_HTML);
-    // biome-ignore lint/security/noGlobalEval: test boot runtime
+    // Test boot runtime
     new Function("window", "document", "addEventListener", boot)(win, iso.document, iso.addEventListener.bind(iso));
 
     let pushEvent: ((ev: { watchId?: string; changed?: boolean; ended?: boolean }) => void) | undefined;
@@ -254,33 +257,116 @@ describe("Builder HTML apps live shared.data", () => {
     expect(sharedDataPromptText("Show upcoming bills", known)).toContain("dev.mini.bills / upcoming");
   });
 
-  it("reads live Portal team collab room records when a Builder app has a teamKey in a team workspace", async () => {
-    const tables = surfacesOf(OFFER_TABLE_HTML).tables ?? [];
-    const src = sharedDataWorkerSource(tables, OFFER_TABLE_HTML, "ls:", "teamkey1");
-    expect(src).toBeTruthy();
-    const worker = new Function(`return ${src};`)() as Record<string, (input: unknown, ctx: unknown) => Promise<unknown>>;
-    const capCalls: [string, string, Record<string, unknown>][] = [];
-    const ctx = {
-      context: { account: "acc_1", org: "org_1", workspace: "acc_1/ws_1" },
-      cap: async (c: string, op: string, args: Record<string, unknown> = {}) => {
-        capCalls.push([c, op, args]);
-        if (c === "collab.room" && op === "read") {
-          expect(args).toEqual({ room: "teamkey1.t-bills", scope: "workspace" });
-          return {
-            live: true,
-            entries: [
-              { id: "r1", value: { name: "Cloud hosting", dueDate: "2026-12-30", amount: 420, paid: false, updatedAt: 200 } },
-              { id: "r2", value: { name: "Demo", demo: true, amount: 1, updatedAt: 300 } },
-              { id: "r3", tomb: true, value: { name: "Deleted", amount: 99, updatedAt: 400 } },
-            ],
-          };
-        }
-        return {};
-      },
+  describe("records a team shares", () => {
+    const AT = "collab/v1/t/w:acc_1/org_1/ws_1/teamkey1.t-";
+    const row = (name: string) => ({ name, dueDate: "2026-12-30", amount: 420, paid: false });
+    const names = (r: unknown) => (r as { rows: { name: string }[] }).rows.map((x) => x.name);
+    /** An app whose person joined round 5 of the sharing, unless `kv` says otherwise. */
+    const rows = async (o: { rooms: (name: string) => unknown; kv?: Record<string, unknown> }) => {
+      const src = sharedDataWorkerSource(surfacesOf(OFFER_TABLE_HTML).tables ?? [], OFFER_TABLE_HTML, "ls:", "teamkey1");
+      const worker = new Function(`return ${src};`)() as Record<string, (input: unknown, ctx: unknown) => Promise<unknown>>;
+      const kv: Record<string, unknown> = {
+        "tb:bills:m1": { id: "m1", ...row("Mine"), updatedAt: 1 },
+        "team/v1/in-use": { at: AT },
+        "team/v1/teamkey1/w:acc_1/org_1/ws_1": { choice: { round: 5, using: "team" } },
+        [`${AT}bills/e/r1`]: { value: row("On this device"), at: 10 },
+        ...o.kv,
+      };
+      return worker["shared.data.host.v1"]?.(
+        { set: "upcoming" },
+        {
+          context: { account: "acc_1", org: "org_1", workspace: "acc_1/ws_1" },
+          cap: async (c: string, op: string, a: { room?: string; scope?: string; key?: string; prefix?: string; keys?: string[] }) => {
+            if (c === "collab.room") return o.rooms(String(a.room));
+            if (op === "get") return { value: kv[String(a.key)] ?? null };
+            if (op === "list") return { keys: Object.keys(kv).filter((k) => k.startsWith(String(a.prefix))) };
+            return { values: Object.fromEntries((a.keys ?? []).map((k) => [k, kv[k]])) };
+          },
+        },
+      );
     };
-    const res = (await worker["shared.data.host.v1"]!({ set: "upcoming" }, ctx)) as { rows: Record<string, unknown>[] };
-    expect(res.rows).toEqual([{ name: "Cloud hosting", dueDate: "2026-12-30", amount: 420, paid: false }]);
-    expect(capCalls[0]?.[0]).toBe("collab.room");
+    const sharing = (on: boolean, at = 5) => ({ live: true, entries: [{ id: "sharing", value: { on, at, by: { id: "u1", name: "Asha" } } }] });
+    const live = {
+      live: true,
+      entries: [
+        { id: "r1", value: row("Cloud hosting"), at: 100 },
+        { id: "r2", value: { ...row("Demo"), demo: true }, at: 300 },
+        { id: "r3", tomb: true, value: row("Deleted"), at: 400 },
+        { id: "r4", value: row("Newest"), at: 200 },
+      ],
+    };
+    const refuse = (code: string) => () => Promise.reject(Object.assign(new Error("No."), { code }));
+
+    it("are what other apps get while this person uses them, the last changed first", async () => {
+      expect(names(await rows({ rooms: (r) => (r === "teamkey1.sharing" ? sharing(true) : r === "teamkey1.t-bills" ? live : null) }))).toEqual(["Newest", "Cloud hosting"]);
+    });
+
+    it("have their times on this person's clock", async () => {
+      vi.stubEnv("TZ", "Europe/London");
+      try {
+        const entries = [{ id: "r1", value: { ...row("2026-12-29T02:30"), "~at:name": "2026-12-29T02:30+05:30" }, at: 1 }];
+        expect(names(await rows({ rooms: (r) => (r === "teamkey1.sharing" ? sharing(true) : { live: true, entries }) }))).toEqual(["2026-12-28T21:00"]);
+      } finally { vi.unstubAllEnvs(); }
+    });
+
+    it("stay out of other apps for a person who has not joined, or keeps their own", async () => {
+      const rooms = (r: string) => (r === "teamkey1.sharing" ? sharing(true) : live);
+      expect(names(await rows({ rooms, kv: { "team/v1/in-use": null } }))).toEqual(["Mine"]);
+      // Joined an earlier round, and somebody shared again since.
+      expect(names(await rows({ rooms: (r) => (r === "teamkey1.sharing" ? sharing(true, 9) : live) }))).toEqual(["Mine"]);
+    });
+
+    it("stop for other apps as soon as somebody stops sharing, also while the app itself is closed", async () => {
+      expect(names(await rows({ rooms: (r) => (r === "teamkey1.sharing" ? sharing(false) : live) }))).toEqual(["Mine"]);
+    });
+
+    it("are not read from this device once the Portal lets the person see none of them", async () => {
+      expect(names(await rows({ rooms: refuse("forbidden") }))).toEqual(["Mine"]);
+      expect(names(await rows({ rooms: (r) => (r === "teamkey1.sharing" ? sharing(true) : refuse("forbidden")()) }))).toEqual([]);
+    });
+
+    it("come from this device without a connection, with what this person changed meanwhile", async () => {
+      expect(names(await rows({ rooms: refuse("upstream_error") }))).toEqual(["On this device"]);
+      const kv = {
+        [`${AT}bills/e/r5`]: { value: row("Taken off"), at: 11 },
+        [`${AT}bills/q2/000000000000002-a`]: { id: "2", op: { op: "del", id: "r5" } },
+        [`${AT}bills/q2/000000000000001-a`]: { id: "1", op: { op: "set", id: "n1", value: row("Added offline") } },
+      };
+      expect(names(await rows({ rooms: refuse("upstream_error"), kv }))).toEqual(["Added offline", "On this device"]);
+    });
+  });
+
+  it("goes on with a watch that ran out in a tab that was not on screen, once the app is shown again", async () => {
+    const { Window: HappyWindow } = await import("happy-dom");
+    const iso = new HappyWindow({ url: "http://localhost/" });
+    const doc = iso.document as unknown as Document;
+    const hide = (on: boolean) => doc.documentElement.toggleAttribute("data-frame-hidden", on);
+    let watches = 0;
+    const got: unknown[] = [];
+    const calls = sharedDataCalls(
+      doc,
+      { cap: async (_c: string, op: string, a: { watchId?: string }) => (op === "watch" && !a.watchId ? { watchId: `w${++watches}`, leaseMs: 90_000, data: { rows: [{ n: watches }] } } : { leaseMs: 90_000 }) } as never,
+      { maxWatch: 4 },
+    );
+    vi.useFakeTimers();
+    try {
+      const stop = calls.watch("dev.mini.a", "rows", (d) => got.push(d));
+      await vi.advanceTimersByTimeAsync(10);
+      hide(true);
+      await vi.advanceTimersByTimeAsync(100_000);
+      expect(watches).toBe(1);
+      hide(false);
+      await vi.advanceTimersByTimeAsync(10);
+      expect([watches, got.at(-1)]).toEqual([2, { rows: [{ n: 2 }] }]);
+      stop();
+      hide(true);
+      hide(false);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(watches).toBe(2);
+    } finally {
+      vi.useRealTimers();
+      await iso.happyDOM.close();
+    }
   });
 
   it("streams live team collab updates through mini.sharedData.watch and tears down via unwatch", async () => {
@@ -337,5 +423,10 @@ describe("Builder HTML apps live shared.data", () => {
     stop?.();
     expect(capCalls.some(([c, op, a]) => c === "shared.data" && op === "unwatch" && a.watchId === "w-team")).toBe(true);
     await iso.happyDOM.close();
+  });
+
+  it("leaves out how to reach a person and what they eat, and keeps a date that has the word in it", () => {
+    const { tables } = readTables('<script type="application/json" data-mini-tables>{"guests":{"one":"guest","many":"guests","fields":{"name":"text!","contact":"text","contactNext":"date","food":"text","table":"text"}}}</script>');
+    expect(readOfferedSharedData("", tables).sets[0]?.fields.map((f) => f.id)).toEqual(["name", "contactNext", "table"]);
   });
 });

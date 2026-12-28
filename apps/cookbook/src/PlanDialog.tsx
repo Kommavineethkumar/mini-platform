@@ -72,7 +72,7 @@ export function PlanDialog({ day: first, next, dish, weeks, side, dishes, desk, 
 
   return (
     <Dialog title={day && place ? `Plan ${dayInWords(day, desk.today)} together` : day ? `Plan ${dayInWords(day, desk.today)}` : `Plan ${dish?.name ?? "a dish"}`} width={440} typed={[text.trim(), picked && [picked.id, servings], chosen, on]} onClose={onClose} footer={
-      <><Button onClick={onClose}>{going ? "Done" : "Cancel"}</Button>{picked && then && <Button disabled={busy} onClick={() => submit(true)}>{`Add and plan ${dayInWords(then, desk.today)}`}</Button>}<BusyButton kind="primary" busy={busy} onClick={() => submit(!!picked && going ? false : going)}>{picked ? "Add to plan" : "Choose"}</BusyButton></>
+      <><Button onClick={onClose}>{going ? "Done" : "Cancel"}</Button>{picked && then && <Button disabled={busy} onClick={() => submit(true)}>{`Add and plan ${dayInWords(then, desk.today)}`}</Button>}<BusyButton kind="primary" busy={busy} onClick={() => submit(picked && going ? false : going)}>{picked ? "Add to plan" : "Choose"}</BusyButton></>
     }>
       <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {picked ? (

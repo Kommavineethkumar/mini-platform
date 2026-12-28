@@ -248,7 +248,12 @@ export function useThings(host: ThingsHost): Things {
   const startBy = useRef<(t: Extract<Thing, { kind: "setup" }>) => void>(() => {});
   const show = (t: Thing) => {
     const { say } = live.current, state = stateOf(t), { word, app, appName } = thingWords(t);
-    if (elsewhere(t)) { say(`This ${word.toLowerCase()} is from another ${here && whereFrom(t, here) === "project" ? "project" : "workspace"}. Open that one in Mini, then open it there.`, false); return; }
+    // Mini goes to the workspace or project it is in and opens it there, or says that it can't.
+    if (t.place && elsewhere(t)) {
+      const context = { ...t.place } as Context;
+      try { if (t.kind === "item" && t.shared) mini.shared.openItem({ app, key: t.id, context }); else mini.ui.openView({ ...openThing(t, acts), context }); } catch { say(`${appName} could not be opened.`, false); }
+      return;
+    }
     if (off(t)) { say(`${appName} is off or not installed, so this ${word.toLowerCase()} can't be opened.`, false); return; }
     // A setup has no page of its own: opening it is starting work by it.
     if (t.kind === "setup" && state?.is === "known") { startBy.current(t); return; }
@@ -400,7 +405,7 @@ export function useThings(host: ThingsHost): Things {
   }, [sizeLabel]);
   useEffect(() => {
     if (!on) return;
-    return commands.register({ id: "thing.add", label: "Add from your apps…", keywords: ["task", "note", "event", "file", "board", "notes", "schedule", "files", "card", "insert"], enabled: (c: CommandContext) => !c.presenting && needsEditable(c), run: () => act.current.start() });
+    return commands.register({ id: "thing.add", label: "Add from your apps…", keywords: ["task", "note", "event", "file", "board", "notes", "schedule", "files", "record", "card", "insert"], enabled: (c: CommandContext) => !c.presenting && needsEditable(c), run: () => act.current.start() });
   }, [on]);
 
   /** What its buttons call it: a record's name now, since a project's board keeps it by its app alone. */
@@ -422,7 +427,7 @@ export function useThings(host: ThingsHost): Things {
     rowsInto: on && here ? rowsWanted(isShared) : null,
     takeRows, paste,
     sent: (t) => (on && here && !isShared ? { ...t, place: here } : null),
-    node: only !== undefined && picked && ways.length && !host.hidden && !elsewhere(picked)
+    node: only !== undefined && picked && ways.length && !host.hidden
       ? <ThingWays shape={only} ways={ways} room={isBox(shape) ? shape.w * host.zoom : 0} layer={host.layer} place={host.place} /> : null,
     picker: agent.node ?? (adding && canAdd && here ? <ThingPicker key={at} at={{ here, board }} shared={isShared} why={SHARED_WHY} add={put} onClose={() => setAdding(false)} /> : null),
   };

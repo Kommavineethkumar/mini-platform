@@ -46,7 +46,7 @@ export interface WState<T = unknown> {
   host?: { status: "stale" | "paused" | "error"; reason?: string; updatedAt?: number | null };
 }
 
-export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; workspace?: () => string; contextKey?: () => string; inOrg?: () => boolean; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
+export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; workspace?: () => string; contextKey?: () => string; inOrg?: () => boolean; /** May the person add to what the team has in the place in front? */ mayWrite?: () => boolean; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
 
 const UNREAD = "Your dashboard could not be read, so this is the usual one and changes to it are not saved. What you had is still kept: an update of Mini, or a backup, may bring it back. To begin again, reset the Dashboard.";
 /** Longer than the second in which Mini answers a second Refresh with what it has. */
@@ -144,6 +144,9 @@ export class Store {
     this.boardScopeEpoch.value++;
   }
   private inOrg: () => boolean;
+  private readWrite: () => boolean;
+  /** The person may add to what the team has here; true in a workspace of their own. */
+  readonly mayWrite = signal(true);
   private clock: Clock;
   /** NTF-05: requests the person pressed Approve or Deny on, by id, with the widget that showed them and how long to look. */
   private answering = new Map<string, { inst: string; until: number }>();
@@ -200,6 +203,8 @@ export class Store {
     this.contextKey = o.contextKey ?? this.workspace;
     this.boardContextSeen = this.contextKey();
     this.inOrg = o.inOrg ?? (() => false);
+    this.readWrite = o.mayWrite ?? (() => true);
+    this.roleChanged();
     this.clock = o.clock ?? realClock;
     this.scheduler = new Scheduler({ clock: o.clock });
     this.dayParts = new DayParts(this, () => this.now());
@@ -1077,6 +1082,8 @@ export class Store {
   // ---------------------------------------------------------------- doing things
   /** The workspace on screen belongs to an organisation (read from the SDK's context, so it follows a workspace switch). */
   orgWorkspace(): boolean { return this.inOrg(); }
+  /** The place or the role changed: what is offered follows. */
+  roleChanged(): void { this.mayWrite.value = this.readWrite(); }
 
   /** `context`: where to open it, when that is not here. Never taken from what a widget sent. */
   open(t: OpenTarget, context?: Context): void {

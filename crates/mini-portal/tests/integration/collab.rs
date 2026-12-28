@@ -781,6 +781,36 @@ fn live_presence_is_relayed_within_the_presence_limit_and_never_stored() {
     assert_eq!((doc["head"].as_i64(), doc["entries"].as_object().map(|e| e.len())), (Some(1), Some(1)));
 }
 
+/// Who is here: somebody who comes in is told at once who was heard already, as far as they may see it.
+#[test]
+fn a_new_stream_is_told_who_is_here_and_only_that() {
+    let p = start();
+    let c = crew(&p);
+    let events = format!("/orgs/{}/events", c.w.org);
+    // His own window listens: a portal relays, and remembers, only while somebody does.
+    let his = p.sse(&events, &c.rahul, None);
+    assert_eq!(his.next_event(WAIT).unwrap().event, "ready");
+    let people = |scope: &str, id: &str| format!("/orgs/{}/collab/{scope}/{id}/core/people/presence", c.w.org);
+    p.ok(p.post(&people("project", &c.w.project), &c.rahul, json!({"session": "s_r", "live": {"v": 1}})));
+    p.ok(p.post(&people("workspace", &c.w.eng), &c.rahul, json!({"session": "s_gone"})));
+    p.ok(p.post(&people("workspace", &c.w.eng), &c.rahul, json!({"session": "s_gone", "bye": true})));
+    p.ok(p.post(&people("workspace", &c.w.eng), &c.priya, json!({"session": "s_p"})));
+    p.ok(p.post(&format!("{}/presence", room(&c, "canvas")), &c.rahul, json!({"session": "s_r"})));
+    let told = |token: &str, since: Option<&str>| -> Vec<Value> {
+        let stream = p.sse(&events, token, since);
+        stream.collect_for(Duration::from_millis(400)).iter().filter(|f| f.event == "collab.presence").map(|f| f.json()).collect()
+    };
+    for since in [None, Some("0")] {
+        let got = told(&c.priya, since);
+        assert_eq!(got.len(), 1, "one teammate's one window, not one's own, not one that left, not an app's room: {got:?}");
+        assert_eq!((got[0]["actorId"].as_str(), got[0]["target"]["id"].as_str()), (Some(c.rahul_id.as_str()), Some("core/people")));
+        assert_eq!((got[0]["data"]["peer"]["name"].as_str(), &got[0]["data"]["peer"]["live"]), (Some("rahul"), &json!({"v": 1})));
+        assert_eq!(got[0]["scope"]["projectId"], c.w.project);
+        assert!((0..30_000).contains(&got[0]["data"]["ago"].as_i64().unwrap()));
+    }
+    assert_eq!(told(&c.outsider, None), Vec::<Value>::new());
+}
+
 /// Two fixture members on this real Portal; the rendered Notes author uses the SDK's normal catch-up reads.
 #[test]
 #[ignore = "requires offline Notes JS test dependencies"]
@@ -1470,9 +1500,12 @@ fn a_made_apps_levels_hold_for_every_writer() {
         let (status, body) = p.get(&path, &vera);
         assert_eq!((status, body["error"]["detail"]["code"].as_str()), (403, Some("collab_forbidden")), "{room} {body}");
     }
-    assert_eq!(send(&leads, &vera, set("r3", mine(&vera_id, 1))), no);
+    // Said of the request and not of each change in it, so that a Mini keeps what waits for when the records are theirs again.
+    let (status, body) = ops(&p, &leads, &vera, set("r3", mine(&vera_id, 1)));
+    assert_eq!((status, &body["error"]["detail"]), (403, &json!({"code": "collab_forbidden", "can": "none"})), "{body}");
+    assert_eq!(p.ok(p.get(&leads, &c.rahul))["entries"].get("r3"), None);
     let seen = p.ok(p.get(&control, &vera));
-    assert_eq!(seen["made"], json!({"can": "none"}));
+    assert_eq!(seen["made"], json!({"can": "none", "past": true}));
     assert!(seen["entries"].as_object().unwrap().keys().all(|k| ["sharing", "roles"].contains(&k.as_str()) || k.ends_with(&vera_id)), "{seen}");
 
     // Somebody Rahul lets manage says who can do what, and not who looks after the app. An admin of the workspace can.

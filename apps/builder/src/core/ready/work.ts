@@ -1,7 +1,7 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: these strings are pieces of the app's own script, whose template literals run there
 // The ready-made apps for work (spec.ts says what each part is). Their words follow the briefs of the same names in core/examples.ts,
 // so "Use this app" and "Describe my own version" are about the same thing.
-import { js, NOTE_LOOK, NOTES, on, type ReadySpec, STYLES } from "./spec";
+import { HUE, js, NOTE_LOOK, NOTES, on, type ReadySpec, STYLES } from "./spec";
 
 const working = (n: number) => js(`inWorkdays(${n})`);
 
@@ -10,7 +10,7 @@ const tracker: ReadySpec = {
   description: "Projects with their owner, status and tasks, and what is due this week.",
   tables: {
     projects: { one: "project", many: "projects", title: "name", fields: { name: "text!", owner: "text", status: "choice: Planned | In progress | Waiting | Done", due: "date", notes: "long" } },
-    tasks: { one: "task", many: "tasks", title: "task", fields: { task: "text!", project: "link!: projects", who: "text", due: "date", done: "yesno" } },
+    tasks: { one: "task", many: "tasks", title: "task", fields: { task: "text!", project: "link!: projects", who: "text", due: "date", repeats: "repeat: due", done: "yesno" } },
   },
   main: "projects",
   views: {
@@ -24,20 +24,25 @@ const tracker: ReadySpec = {
       empty: ["Nothing due this week", "Tasks with a date in the next 7 days show here."] },
   },
   show: {
-    projects: { sub: js("(r) => line(r.owner, tasksLeft(r))"), tag: js("(r) => r.status"), due: js("(r) => r.due"), done: js('(r) => r.status === "Done"') },
-    tasks: { sub: js('(r, from) => line(from !== "projects" && nameOf("projects", r.project), r.who)'), due: js("(r) => r.due"), done: js("(r) => r.done"), tick: js("(r) => ({ done: !r.done })"), tickWord: "Done" },
+    projects: { lead: js('(r, from) => (from === "board" ? face(r.owner) : ring(shareDone(r)))'), sub: js("(r) => line(r.owner, tasksLeft(r))"), tag: js("(r) => r.status"), due: js("(r) => r.due"), done: js('(r) => r.status === "Done"') },
+    tasks: { lead: js("(r) => face(r.who)"), sub: js('(r, from) => line(from !== "projects" && nameOf("projects", r.project), r.who, often(r.repeats))'), due: js("(r) => r.due"), done: js("(r) => r.done"), tick: js("(r) => ({ done: !r.done })"), tickWord: "Done" },
   },
   pages: {
     projects: { sub: js('(r) => r.status !== "Done" && r.due && daysTo(r.due) < 0 ? `Was due ${dateWords(r.due)}` : ""'), quick: ["status"], facts: ["owner", "due"], texts: ["notes"],
       lists: [{ table: "tasks", by: "project", sort: js('(a, b) => a.done - b.done || byDate("due")(a, b)'), empty: "No tasks yet. Add the first thing to do." }] },
   },
-  tones: { Done: "calm", Planned: "calm", Waiting: "wait" },
+  hues: { Planned: HUE.grey, "In progress": HUE.blue, Waiting: HUE.amber, Done: HUE.green },
   headline: js(`() => {
   const open = rows("projects").filter((p) => p.status !== "Done").length;
   const due = rows("tasks").filter(isDue).length;
   return line(count(open, "open project", "open projects"), due ? \`\${count(due, "task", "tasks")} due this week\` : "nothing due this week");
 }`),
   helpers: js(`const isDue = (t) => !t.done && !!t.due && daysTo(t.due) <= 7;
+/** The share of its tasks that are done. One with no tasks is done when it says so. */
+function shareDone(project) {
+  const all = linked("tasks", "project", project.id);
+  return all.length ? all.filter((t) => t.done).length / all.length : Number(project.status === "Done");
+}
 function tasksLeft(project) {
   const all = linked("tasks", "project", project.id);
   return all.length ? \`\${all.filter((t) => t.done).length} of \${count(all.length, "task", "tasks")} done\` : "";
@@ -62,7 +67,7 @@ function tasksLeft(project) {
       { task: "Write the About page", project: "p1", who: "Mateo", due: on(-2), done: false },
       { task: "Take photos of the team", project: "p1", who: "Mei", due: on(3), done: false },
       { task: "Get three quotes from movers", project: "p2", who: "Jonas", due: on(0), done: false },
-      { task: "Tell the internet provider", project: "p2", who: "Jonas", due: on(6), done: false },
+      { task: "Tell everyone where the move stands", project: "p2", who: "Jonas", due: on(6), repeats: "Every week", done: false },
       { task: "Measure the meeting room", project: "p2", who: "Amara", due: on(-4), done: true },
       { task: "Write the questions", project: "p3", who: "Amara", due: on(5), done: false },
       { task: "Book the stand", project: "p4", who: "Priya", due: on(12), done: false },
@@ -70,8 +75,8 @@ function tasksLeft(project) {
   },
   plan: {
     who: "Someone who looks after several projects and wants to see where each one stands, alone or with a team.",
-    features: ["Add, edit and remove projects and tasks, with Undo", "Drag a project to another status on the board", "Open a project to change its status, read its notes and tick off its tasks", "Search projects and filter them by owner or status", "See the tasks that are late or due this week"],
-    rules: ["Due this week: a task that is not done and has a date up to 7 days from today, late ones included", "Projects are in order of their due date, finished ones last"],
+    features: ["Add, edit and remove projects and tasks, with Undo", "Drag a project to another status on the board", "Open a project to change its status, read its notes and tick off its tasks", "Search projects and filter them by owner or status", "See the tasks that are late or due this week", "Let a task come back every day, week or month"],
+    rules: ["A task that comes back: when it is done, the next one is added with its next date", "Due this week: a task that is not done and has a date up to 7 days from today, late ones included", "Projects are in order of their due date, finished ones last"],
     widget: "tasks due this week, soonest first", doneWhen: ["Ticking off a task due this week takes it off This week and lowers the number under the app's name; Undo brings it back"],
   },
 };
@@ -94,14 +99,14 @@ const desk: ReadySpec = {
       search: js("(r) => [r.request, r.askedBy, r.takenBy, r.details]"), filters: { Person: js("(r) => r.takenBy") }, sort: js("(a, b) => b.updatedAt - a.updatedAt"), empty: ["Nothing finished yet", "A request moves here when its status is Done."] },
   },
   show: {
-    requests: { sub: js('(r) => line(r.askedBy && `From ${r.askedBy}`, r.takenBy ? `with ${r.takenBy}` : "nobody has it yet")'), tag: js("(r) => r.status"), due: js("(r) => r.due"), done: js("(r) => !isOpen(r)") },
+    requests: { lead: js('(r, from) => face(from === "board" ? r.takenBy : r.askedBy)'), sub: js('(r) => line(r.askedBy && `From ${r.askedBy}`, r.takenBy ? `with ${r.takenBy}` : "nobody has it yet")'), tag: js("(r) => r.status"), due: js("(r) => r.due"), done: js("(r) => !isOpen(r)") },
     notes: NOTE_LOOK,
   },
   pages: {
     requests: { sub: js("(r) => `Added ${dateWords(dayOf(new Date(r.createdAt)))}`"), quick: ["status", "urgency"], facts: ["askedBy", "takenBy", "due"], texts: ["details"],
       lists: [{ table: "notes", by: "request", sort: js('newestFirst("date")'), notes: true }] },
   },
-  tones: { "In progress": "wait", Waiting: "calm", Done: "calm" },
+  hues: { Urgent: HUE.red, Normal: HUE.blue, "Can wait": HUE.grey, New: HUE.violet, "In progress": HUE.blue, Waiting: HUE.amber, Done: HUE.green },
   headline: js(`() => {
   const open = rows("requests").filter(isOpen);
   const free = open.filter((r) => !r.takenBy).length;
@@ -149,19 +154,20 @@ const leave: ReadySpec = {
   },
   main: "leave",
   views: {
-    week: { kind: "list", label: "This week", about: "who is away today and in the next 7 days", table: "leave", keep: js("(r) => r.until >= today() && r.from <= inDays(6)"),
+    week: { kind: "list", label: "This week", about: "who is away today and in the next 7 days", table: "leave",
+      top: js('() => rows("leave").length > 0 && weekStrip((date) => (asDate(date).getDay() % 6 ? rows("leave").filter((r) => r.from <= date && r.until >= date).map((r) => nameOf("people", r.person)) : []), "Nobody is away")'), keep: js("(r) => r.until >= today() && r.from <= inDays(6)"),
       search: js('(r) => [nameOf("people", r.person), r.what]'), sort: js('byDate("from")'), group: js('(r) => (r.from <= today() ? "Away today" : "Next 7 days")'),
       empty: ["Everyone is in this week", "Time off shows here while it lasts."] },
-    calendar: { kind: "month", label: "Month", about: "all time off on a calendar; press a day to add some", table: "leave", date: "from", end: "until", day: js("(date) => ({ from: date, until: date })") },
-    people: { kind: "list", label: "People", about: "each person and the days they have left", table: "people", search: js("(r) => [r.name, r.notes]"), sort: js('byName("name")'),
+    calendar: { kind: "month", label: "Month", about: "all time off on a calendar; press a day to add some", table: "leave", date: "from", end: "until", tint: js('(r) => nameOf("people", r.person)'), day: js("(date) => ({ from: date, until: date })") },
+    people: { kind: "list", label: "People", cards: true, about: "each person and the days they have left", table: "people", search: js("(r) => [r.name, r.notes]"), sort: js('byName("name")'),
       empty: ["No people yet", "Add each person with the days they have for the year."] },
     all: { kind: "list", label: "All time off", about: "every booking, with a filter by person", table: "leave", search: js('(r) => [nameOf("people", r.person), r.what]'),
       filters: { Person: js('(r) => nameOf("people", r.person)'), Answer: js("(r) => r.answer") }, sort: js('(a, b) => (a.until < today()) - (b.until < today()) || byDate("from")(a, b)'),
       group: js('(r) => (r.until < today() ? "Over" : "Now and coming")'), empty: ["No time off yet", "Add the first one, for a person and its first and last day."] },
   },
   show: {
-    people: { sub: js("(r) => (r.daysAYear === null ? `${daysOff(r.id)} days booked this year` : `${r.daysAYear - daysOff(r.id)} of ${r.daysAYear} days left`)"), tag: js('(r) => (linked("leave", "person", r.id).some(isAway) ? "Away" : "")') },
-    leave: { title: js('(r, from) => (from === "people" ? r.what || "Time off" : nameOf("people", r.person))'), sub: js('(r, from) => line(spanWords(r), count(workdays(r), "day", "days"), from !== "people" && r.what)'), tag: js("(r) => r.answer") },
+    people: { lead: js("(r) => face(r.name)"), sub: js("(r) => (r.daysAYear === null ? `${daysOff(r.id)} days booked this year` : `${r.daysAYear - daysOff(r.id)} of ${r.daysAYear} days left`)"), tag: js('(r) => (linked("leave", "person", r.id).some(isAway) ? "Away" : "")') },
+    leave: { lead: js('(r, from) => (from === "people" ? leaf(r.from) : face(nameOf("people", r.person)))'), title: js('(r, from) => (from === "people" ? r.what || "Time off" : nameOf("people", r.person) || "Removed person")'), sub: js('(r, from) => line(spanWords(r), count(workdays(r), "day", "days"), from !== "people" && r.what)'), tag: js("(r) => r.answer") },
   },
   pages: {
     people: { figures: js(`(r) => [
@@ -170,10 +176,10 @@ const leave: ReadySpec = {
       ["Asked for", daysOff(r.id, "Asked"), "days this year"],
     ]`), facts: ["daysAYear"], texts: ["notes"], lists: [{ table: "leave", by: "person", sort: js('newestFirst("from")'), empty: "No time off yet." }] },
   },
-  tones: { Agreed: "calm" },
+  hues: { Asked: HUE.amber, Agreed: HUE.green, Away: HUE.violet },
   headline: js(`() => {
   const away = rows("leave").filter(isAway).map((r) => nameOf("people", r.person));
-  return away.length ? \`Away today: \${away.join(", ")}\` : "Nobody is away today";
+  return away.length ? \`Away today: \${few(away)}\` : "Nobody is away today";
 }`),
   helpers: js(`/** The day that many working days from today, for the examples. */
 function inWorkdays(n) {
@@ -243,8 +249,8 @@ const follow: ReadySpec = {
       search: js('(r) => [r.what, r.who, nameOf("meetings", r.meeting)]'), filters: { Person: js("(r) => r.who") }, sort: js("(a, b) => b.updatedAt - a.updatedAt"), empty: ["Nothing done yet", "Follow-ups move here when you tick them off."] },
   },
   show: {
-    meetings: { sub: js("(r) => line(dateWords(r.date), r.people)"), side: js('(r) => { const n = linked("followups", "meeting", r.id).filter((f) => !f.done).length; return n ? `${n} open` : ""; }') },
-    followups: { sub: js('(r, from) => line(r.who, from !== "meetings" && nameOf("meetings", r.meeting))'), due: js("(r) => r.due"), done: js("(r) => r.done"), tick: js("(r) => ({ done: !r.done })"), tickWord: "Done" },
+    meetings: { lead: js("(r) => leaf(r.date)"), sub: js("(r) => line(dateWords(r.date), r.people)"), side: js('(r) => { const n = linked("followups", "meeting", r.id).filter((f) => !f.done).length; return n ? `${n} open` : ""; }') },
+    followups: { lead: js("(r) => face(r.who)"), sub: js('(r, from) => line(r.who, from !== "meetings" && nameOf("meetings", r.meeting))'), due: js("(r) => r.due"), done: js("(r) => r.done"), tick: js("(r) => ({ done: !r.done })"), tickWord: "Done" },
   },
   pages: {
     meetings: { sub: js("(r) => dateWords(r.date)"), facts: ["people"], texts: ["notes"],
@@ -295,7 +301,7 @@ const customers: ReadySpec = {
   },
   main: "customers",
   views: {
-    customers: { kind: "list", label: "Customers", about: "everyone, with search and a filter by stage", table: "customers", search: js('(r) => [r.name, r.company, r.email, r.phone, r.about, ...linked("notes", "customer", r.id).map((n) => n.text)]'),
+    customers: { kind: "list", label: "Customers", cards: true, about: "everyone, with search and a filter by stage", table: "customers", top: js('() => mixBar("customers", "stage")'), search: js('(r) => [r.name, r.company, r.email, r.phone, r.about, ...linked("notes", "customer", r.id).map((n) => n.text)]'),
       filters: { Stage: js("(r) => r.stage") }, order: { Stage: ["New", "Talking", "Customer", "Past"] }, sort: js('byName("name")'), empty: ["No customers yet", "Add the first person you want to keep up with."] },
     week: { kind: "list", label: "To contact", about: "who to contact now and in the next 7 days", table: "customers", keep: js("isNext"), search: js("(r) => [r.name, r.company]"),
       sort: js('byDate("contactNext")'), group: js("(r) => dueGroup(r.contactNext)"), empty: ["Nobody to contact this week", "Give a customer a date under Contact next, and they show here in time."] },
@@ -303,13 +309,13 @@ const customers: ReadySpec = {
       sub: js("(r) => line(r.company, r.contactNext && nearWords(r.contactNext))"), empty: ["No customers yet", "Add the first person you want to keep up with."] },
   },
   show: {
-    customers: { sub: js("(r) => r.company"), tag: js("(r) => r.stage"), due: js("(r) => r.contactNext") },
+    customers: { lead: js("(r) => face(r.name)"), sub: js("(r) => r.company"), tag: js("(r) => r.stage"), due: js("(r) => r.contactNext") },
     notes: NOTE_LOOK,
   },
   pages: {
     customers: { sub: js("(r) => r.company"), quick: ["stage"], facts: ["contactNext", "email", "phone"], texts: ["about"], lists: [{ table: "notes", by: "customer", sort: js('newestFirst("date")'), notes: true }] },
   },
-  tones: { Past: "calm", Customer: "calm" },
+  hues: { New: HUE.blue, Talking: HUE.amber, Customer: HUE.green, Past: HUE.grey },
   headline: js(`() => {
   const next = rows("customers").filter(isNext).length;
   return line(count(rows("customers").length, "person", "people"), next ? \`\${next} to contact this week\` : "nobody to contact this week");
@@ -359,9 +365,9 @@ const decisions: ReadySpec = {
     again: { kind: "list", label: "Look again", about: "decisions with a date to look at them again, the soonest first", table: "decisions", keep: js("(r) => r.lookAgain"), search: js("(r) => [r.decision, r.topic, r.reason]"),
       sort: js('byDate("lookAgain")'), group: js('(r) => (daysTo(r.lookAgain) <= 0 ? "Now" : dueGroup(r.lookAgain))'), empty: ["Nothing to look at again", "Give a decision a date under Look again, and it shows here."] },
   },
-  show: { decisions: { sub: js("(r) => line(r.topic, r.decidedBy, r.lookAgain && `look again ${dateWords(r.lookAgain)}`)"), tag: js('(r) => (r.status === "Decided" ? "" : r.status)'), side: js("(r) => dateWords(r.date)") } },
+  show: { decisions: { lead: js('(r) => (view === "again" && !page ? leaf(r.lookAgain, daysTo(r.lookAgain) <= 0) : mark(r.topic))'), sub: js("(r) => line(r.topic, r.decidedBy, r.lookAgain && `look again ${dateWords(r.lookAgain)}`)"), tag: js('(r) => (r.status === "Decided" ? "" : r.status)'), side: js("(r) => dateWords(r.date)") } },
   pages: { decisions: { sub: js("(r) => line(r.topic, dateWords(r.date))"), quick: ["status"], facts: ["decidedBy", "lookAgain"], texts: ["reason", "otherOptions"] } },
-  tones: { Changed: "calm" },
+  hues: { Decided: HUE.green, "Thinking about it": HUE.amber, Changed: HUE.grey },
   headline: js(`() => {
   const now = rows("decisions").filter((r) => r.lookAgain && daysTo(r.lookAgain) <= 0).length;
   return line(count(rows("decisions").length, "decision", "decisions"), now > 0 && \`\${now} to look at again\`);
@@ -395,7 +401,7 @@ const equipment: ReadySpec = {
   id: "equipment", name: "Equipment log", icon: "box", style: STYLES.equipment,
   description: "What you own, who has it, and when it is due back.",
   tables: {
-    items: { one: "item", many: "items", title: "name", fields: { name: "text!", kind: "text", label: "text", notes: "long" } },
+    items: { one: "item", many: "items", title: "name", fields: { name: "text!", kind: "text", label: "text unique", state: "choice: Works | In repair | Missing | No longer used", bought: "date", warrantyUntil: "date", notes: "long" } },
     loans: { one: "loan", many: "loans", title: "who", fields: { item: "link!: items", who: "text!", since: "date", dueBack: "date", returned: "date" } },
   },
   main: "items",
@@ -403,30 +409,38 @@ const equipment: ReadySpec = {
     out: { kind: "list", label: "Out now", about: "what is lent out, with late ones first; tick one when it is back", table: "loans", keep: js("(r) => !r.returned"),
       search: js('(r) => [nameOf("items", r.item), r.who]'), filters: { Person: js("(r) => r.who") }, sort: js('byDate("dueBack")'), group: js("(r) => dueGroup(r.dueBack)"),
       empty: ["Everything is here", "Add a loan when somebody takes something."] },
-    items: { kind: "list", label: "Equipment", about: "everything you own and where it is", table: "items", search: js('(r) => [r.name, r.kind, r.label, r.notes, loanOf(r.id)?.who || ""]'),
-      filters: { Kind: js("(r) => r.kind"), Place: js('(r) => (loanOf(r.id) ? "Out" : "Here")') }, sort: js('byName("name")'), empty: ["No equipment yet", "Add the things people borrow: a camera, a drill, a set of keys."] },
+    items: { kind: "list", label: "Equipment", about: "everything you own and where it is", table: "items", search: js('(r) => [r.name, r.kind, r.label, r.notes, loanOf(r.id)?.who || "", whereIs(r)]'),
+      filters: { Kind: js("(r) => r.kind"), Place: js("(r) => whereIs(r)") }, order: { Place: ["Here", "Out", "In repair", "Missing", "No longer used"] }, sort: js('(a, b) => gone(a) - gone(b) || byName("name")(a, b)'), empty: ["No equipment yet", "Add the things people borrow: a camera, a drill, a set of keys."] },
   },
   show: {
-    items: { sub: js("(r) => line(r.kind, r.label, loanOf(r.id) && `with ${loanOf(r.id).who}`)"), tag: js('(r) => (loanOf(r.id) ? "Out" : "Here")') },
-    loans: { title: js('(r, from) => (from === "items" ? r.who : nameOf("items", r.item))'), sub: js('(r, from) => line(from !== "items" && r.who, r.since && `since ${dateWords(r.since)}`, r.returned && `back ${dateWords(r.returned)}`)'),
+    items: { lead: js("(r) => mark(r.kind)"), sub: js("(r) => line(r.kind, r.label, loanOf(r.id) && `with ${loanOf(r.id).who}`)"), tag: js("(r) => whereIs(r)"), done: js("(r) => gone(r)") },
+    loans: { lead: js("(r) => face(r.who)"), title: js('(r, from) => (from === "items" ? r.who : nameOf("items", r.item) || "Removed item")'), sub: js('(r, from) => line(from !== "items" && r.who, r.since && `since ${dateWords(r.since)}`, r.returned && `back ${dateWords(r.returned)}`)'),
       due: js("(r) => (r.returned ? null : r.dueBack)"), done: js("(r) => !!r.returned"), tick: js("(r) => ({ returned: r.returned ? null : today() })"), tickWord: "Back" },
   },
   pages: {
-    items: { sub: js('(r) => (loanOf(r.id) ? `With ${loanOf(r.id).who}${loanOf(r.id).dueBack ? `, due back ${dateWords(loanOf(r.id).dueBack)}` : ""}` : "Here")'), facts: ["kind", "label"], texts: ["notes"],
+    items: { sub: js('(r) => (loanOf(r.id) ? `With ${loanOf(r.id).who}${loanOf(r.id).dueBack ? `, due back ${dateWords(loanOf(r.id).dueBack)}` : ""}` : whereIs(r))'), quick: ["state"], facts: ["kind", "label", "bought", "warrantyUntil"], texts: ["notes"],
       lists: [{ table: "loans", by: "item", sort: js('(a, b) => !!a.returned - !!b.returned || newestFirst("since")(a, b)'), empty: "Nobody has borrowed this yet." }] },
   },
-  tones: { Here: "calm" },
+  hues: { Out: HUE.amber, Here: HUE.green, "In repair": HUE.blue, Missing: HUE.red, "No longer used": HUE.grey },
+  marks: { Photo: "camera", Events: "speaker", Tools: "tools", Computers: "laptop", Books: "book", Keys: "key", Sport: "trophy", Games: "game", Music: "music", Garden: "plant" },
   headline: js(`() => {
   const out = rows("loans").filter((r) => !r.returned);
   const late = out.filter((r) => r.dueBack && daysTo(r.dueBack) < 0).length;
-  return line(\`\${out.length} of \${count(rows("items").length, "item", "items")} out\`, late > 0 && \`\${late} late\`);
+  const repair = rows("items").filter((r) => r.state === "In repair").length;
+  return line(\`\${out.length} of \${count(rows("items").filter((r) => !gone(r)).length, "item", "items")} out\`, late > 0 && \`\${late} late\`, repair > 0 && \`\${repair} in repair\`);
 }`),
   helpers: js(`/** The loan an item is out on, if it is. */
-const loanOf = (item) => linked("loans", "item", item).find((r) => !r.returned);`),
+const loanOf = (item) => linked("loans", "item", item).find((r) => !r.returned);
+/** What does not work or is not there says so first; the rest is out on a loan or here. */
+const whereIs = (r) => (r.state && r.state !== "Works" ? r.state : loanOf(r.id) ? "Out" : "Here");
+/** Kept only for what it was: it counts nowhere. */
+const gone = (r) => r.state === "No longer used";`),
   fresh: { loans: js("() => ({ since: today(), dueBack: inDays(7) })") },
   check: { loans: js(`(v, id) => {
     const out = linked("loans", "item", v.item).find((r) => !r.returned && r.id !== id);
     if (out && !v.returned) return \`\${out.who} has this now. Tick that loan when it is back.\`;
+    const item = rows("items").find((r) => r.id === v.item);
+    if (!id && item && item.state && item.state !== "Works") return \`\${item.name} is marked "\${item.state}". Change that first.\`;
     return v.since && v.dueBack && v.dueBack < v.since ? "It would be due back before it was taken." : "";
   }`) },
   widget: js(`(own) => {
@@ -435,15 +449,15 @@ const loanOf = (item) => linked("loans", "item", item).find((r) => !r.returned);
     ? { label: "Out now", caption: count(out.length, "item", "items"), items: out.map((r) => glance(nameOf("items", r.item), r.who, r.dueBack, "items", r.item)) }
     : { label: "Out now", value: "0", caption: "Everything is here" };
 }`),
-  reminders: js('(own) => own("loans").filter((r) => !r.returned && r.dueBack).map((r) => ({ date: r.dueBack, set: r.updatedAt, text: `${nameOf("items", r.item)} is due back today from ${r.who}` }))'),
+  reminders: js('(own) => own("loans").filter((r) => !r.returned && r.dueBack).map((r) => ({ date: r.dueBack, set: r.updatedAt, text: `${nameOf("items", r.item)} is due back today from ${r.who}` })).concat(own("items").filter((r) => r.warrantyUntil && !gone(r)).map((r) => ({ date: inDays(daysTo(r.warrantyUntil) - 30), set: r.updatedAt, text: `The warranty of ${r.name} ends in 30 days` })))'),
   examples: {
     items: [
       { id: "e1", name: "Camera with two lenses", kind: "Photo", label: "PH-01", notes: "Charger is in the side pocket of the bag." },
       { id: "e2", name: "Projector", kind: "Events", label: "EV-04", notes: "" },
       { id: "e3", name: "Cordless drill", kind: "Tools", label: "TL-12", notes: "Second battery lasts longer." },
       { id: "e4", name: "Folding ladder", kind: "Tools", label: "TL-03", notes: "" },
-      { id: "e5", name: "Speaker set", kind: "Events", label: "EV-02", notes: "One cable is missing." },
-      { id: "e6", name: "Spare laptop", kind: "Computers", label: "PC-20", notes: "" },
+      { id: "e5", name: "Speaker set", kind: "Events", label: "EV-02", state: "In repair", notes: "One cable is broken." },
+      { id: "e6", name: "Spare laptop", kind: "Computers", label: "PC-20", bought: on(-400), warrantyUntil: on(330), notes: "" },
     ],
     loans: [
       { item: "e1", who: "Mei Tanaka", since: on(-10), dueBack: on(-3), returned: null },
@@ -454,9 +468,9 @@ const loanOf = (item) => linked("loans", "item", item).find((r) => !r.returned);
     ],
   },
   plan: {
-    who: "A team, a club or a school that lends out equipment and wants it back.",
-    features: ["Add, edit and remove equipment and loans, with Undo", "See what is out now, late ones first, and tick one when it is back", "Search the equipment and filter it by kind or by what is here", "Open an item to see everyone who has had it"],
-    rules: ["An item is out while it has a loan with no date under Returned; it cannot be lent twice at the same time", "Late: out, with a date under Due back before today"],
+    who: "A team, a club or a school that hands out equipment and wants to know where it is.",
+    features: ["Add, edit and remove equipment and loans, with Undo", "See what is out now, late ones first, and tick one when it is back", "Search the equipment and filter it by kind or by what is here, out, in repair or missing", "Open an item to see everyone who has had it"],
+    rules: ["An item is out while it has a loan with no date under Returned; it cannot be lent twice at the same time", "What is in repair, missing or no longer used cannot be lent; what is no longer used does not count", "Late: out, with a date under Due back before today"],
     widget: "what is out, the soonest due back first", doneWhen: ["Ticking a loan as back takes it off Out now and shows the item as Here; Undo puts it back"],
   },
 };
@@ -478,13 +492,13 @@ const hiring: ReadySpec = {
       sort: js('byDate("nextStep")'), group: js("(r) => dueGroup(r.nextStep)"), empty: ["No next steps this week", "Give a candidate a date under Next step, and they show here in time."] },
   },
   show: {
-    candidates: { sub: js("(r) => line(r.role, scored(r))"), tag: js("(r) => r.stage"), due: js("(r) => (isActive(r) ? r.nextStep : null)") },
+    candidates: { lead: js("(r) => face(r.name)"), sub: js("(r) => line(r.role, scored(r))"), tag: js("(r) => r.stage"), due: js("(r) => (isActive(r) ? r.nextStep : null)") },
     notes: NOTE_LOOK,
   },
   pages: {
     candidates: { sub: js("(r) => r.role"), quick: ["stage", "score"], facts: ["nextStep", "email", "website"], texts: ["about"], lists: [{ table: "notes", by: "candidate", sort: js('newestFirst("date")'), notes: true }] },
   },
-  tones: { "Not now": "calm", Applied: "calm" },
+  hues: { Applied: HUE.blue, Call: HUE.teal, Interview: HUE.violet, Offer: HUE.amber, Hired: HUE.green, "Not now": HUE.grey },
   headline: js(`() => {
   const active = rows("candidates").filter(isActive);
   const next = active.filter(isNext).length;
@@ -532,16 +546,17 @@ const content: ReadySpec = {
   },
   main: "posts",
   views: {
-    calendar: { kind: "month", label: "Month", about: "every post on the day it goes out; press a day to add one", table: "posts", date: "goesOut", day: js("(date) => ({ goesOut: date })") },
+    calendar: { kind: "month", label: "Month", about: "every post on the day it goes out; press a day to add one", table: "posts", date: "goesOut", tint: js("(r) => r.channel"), day: js("(date) => ({ goesOut: date })") },
     board: { kind: "board", label: "Board", about: "posts from idea to published; drag one to move it", table: "posts", by: "status", sort: js('byDate("goesOut")'), sub: js("(r) => line(r.channel, r.goesOut && nearWords(r.goesOut))"),
       empty: ["No posts yet", "Add an idea. It can get a date later."] },
     posts: { kind: "list", label: "Posts", about: "all posts, with search and filters", table: "posts", search: js("(r) => [r.title, r.channel, r.owner, r.text]"),
       filters: { Channel: js("(r) => r.channel"), Status: js("(r) => r.status"), Owner: js("(r) => r.owner") }, order: { Status: ["Idea", "Writing", "Ready", "Published"] },
       sort: js('(a, b) => isOut(a) - isOut(b) || (isOut(a) ? newestFirst("goesOut") : byDate("goesOut"))(a, b)'), group: js('(r) => (isOut(r) ? "Published" : dueGroup(r.goesOut))'), empty: ["No posts yet", "Add an idea. It can get a date later."] },
   },
-  show: { posts: { sub: js("(r) => line(r.channel, r.owner)"), tag: js("(r) => r.status"), due: js("(r) => r.goesOut"), done: js("isOut") } },
+  show: { posts: { lead: js("(r) => mark(r.channel)"), sub: js("(r) => line(r.channel, r.owner)"), tag: js("(r) => r.status"), due: js("(r) => r.goesOut"), done: js("isOut") } },
   pages: { posts: { sub: js("(r) => r.channel"), quick: ["status", "channel"], facts: ["goesOut", "owner", "link"], texts: ["text"] } },
-  tones: { Idea: "calm", Published: "calm" },
+  hues: { Idea: HUE.grey, Writing: HUE.amber, Ready: HUE.blue, Published: HUE.green, Blog: HUE.orange, Newsletter: HUE.violet, Instagram: HUE.pink, LinkedIn: HUE.blue, Video: HUE.red, Other: HUE.grey },
+  marks: { Blog: "text", Newsletter: "mail", Instagram: "image", LinkedIn: "briefcase", Video: "play", Other: "announce" },
   headline: js(`() => {
   const next = rows("posts").filter((r) => !isOut(r) && r.goesOut && daysTo(r.goesOut) >= 0).sort(byDate("goesOut"))[0];
   return next ? \`Next: \${next.title}, \${nearWords(next.goesOut)}\` : "Nothing is planned yet";

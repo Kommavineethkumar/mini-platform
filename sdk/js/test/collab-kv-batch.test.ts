@@ -5,7 +5,7 @@ import { makeKv, type CapCaller } from "../src/caps";
 import { createCollabRoom, nextFieldVersions } from "../src/collab";
 import { collabOutbox, readKvPrefix } from "../src/collabOutbox";
 import { MiniApiError } from "../src/errors";
-import { fakeCollabHost, fakeKv, personalScope } from "./harness";
+import { fakeCollabHost, fakeKv, fakePortal, personalScope, teamScope, tick } from "./harness";
 
 const WS = "local:ws_1";
 const ROOM = "collab/v1/p/board";
@@ -115,6 +115,75 @@ describe("collab room open reads kv in batches", () => {
   });
 });
 
+// Opening an app opens every room it shares, so each request here is paid once per room (a Board opens eight).
+describe("what opening a team room asks for", () => {
+  const gated = () => { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done; }); return { promise, resolve }; };
+  const openTeam = async (portal = fakePortal(), kv = capKv()) => {
+    kv.state.current = "ws_1"; // the workspace teamScope() is in
+    const h = fakeCollabHost(teamScope("member"), { request: portal.request, kv: Object.assign(fakeKv("ws_1"), kv.kv) as unknown as ReturnType<typeof fakeKv> });
+    const room = await createCollabRoom<{ title: string }>(h.host, "board", { presenceMs: 0 });
+    h.hostEmit("hello"); // the live feed connects while the app is still starting
+    await tick(30);
+    return { portal, kv, h, room };
+  };
+
+  it("reads a room nothing was written in twice, not three times, with six storage calls", async () => {
+    const { portal, kv, room } = await openTeam();
+    expect(room.entries()).toEqual([]);
+    expect(portal.gets()).toBe(2); // the room, and once more for what the feed may have missed
+    // Before the room: its state, with unsent changes. After it: the queue, then what a restore left owed. Two writes on a first open.
+    expect(tally(kv.calls)).toEqual({ getMany: 2, getPrefix: 2, setGuarded: 2 });
+    room.close();
+    const again = await openTeam(portal, kv);
+    expect(tally(kv.calls)).toEqual({ getMany: 4, getPrefix: 4, setGuarded: 2 });
+    again.room.close();
+  });
+
+  it("reads it once when the feed was up before the room was asked for, and again when the feed comes back during that read", async () => {
+    // This portal answers every read with the whole room, so the read of what came since is followed by one more.
+    for (const [when, reads] of [["before", 1], ["during", 3]] as const) {
+      const portal = fakePortal(), gate = gated();
+      portal.set("first", { title: "Here already" });
+      const h = fakeCollabHost(teamScope("member"), { request: async (...a: Parameters<typeof portal.request>) => { const r = await portal.request(...a); if (when === "during") await gate.promise; return r; } });
+      const listen = h.host.hostEvent!.bind(h.host);
+      h.host.hostEvent = (type, cb) => { const off = listen(type, cb); if (type === "hello") queueMicrotask(() => cb({ type: "hello" } as Parameters<typeof cb>[0])); return off; }; // as a view hears it whose socket is open
+      const opening = createCollabRoom<{ title: string }>(h.host, "board", { presenceMs: 0 });
+      if (when === "during") {
+        await vi.waitFor(() => expect(portal.gets()).toBe(1));
+        portal.set("late", { title: "Just in" });
+        h.hostEmit("hello");
+        gate.resolve();
+      }
+      const room = await opening;
+      await vi.waitFor(() => expect(portal.gets()).toBe(reads));
+      if (when === "during") await vi.waitFor(() => expect(room.get("late")?.value).toEqual({ title: "Just in" }));
+      await tick(30);
+      expect(portal.gets(), when).toBe(reads);
+      room.close();
+    }
+  });
+
+  it("still finds what was written between that read and the feed", async () => {
+    const portal = fakePortal(), h = fakeCollabHost(teamScope("member"), { request: portal.request });
+    const room = await createCollabRoom<{ title: string }>(h.host, "board", { presenceMs: 0 });
+    portal.set("late", { title: "Just in" });
+    h.hostEmit("hello");
+    await vi.waitFor(() => expect(room.get("late")?.value).toEqual({ title: "Just in" }));
+    room.close();
+  });
+
+  it("reads a room again that was made anew, or whose portal was started again, while it was empty", async () => {
+    for (const change of ["drop", "epoch"] as const) {
+      const portal = fakePortal(), h = fakeCollabHost(teamScope("member"), { request: portal.request });
+      const room = await createCollabRoom<{ title: string }>(h.host, "board", { presenceMs: 0 });
+      if (change === "drop") portal.drop(); else portal.epoch++;
+      h.hostEmit("hello");
+      await vi.waitFor(() => expect(portal.gets()).toBe(3));
+      room.close();
+    }
+  });
+});
+
 describe("readKvPrefix", () => {
   it("past one getPrefix page lists the rest and fetches it with getMany in chunks of at most 500", async () => {
     const seed = Object.fromEntries(Array.from({ length: 2600 }, (_, i) => [`p/${id(i)}`, i]));
@@ -136,13 +205,13 @@ describe("readKvPrefix", () => {
 
 describe("collab outbox read", () => {
   const validOp = (o: unknown): o is WireOp => typeof o === "object" && o !== null && (o as { op?: unknown }).op === "set";
-  it("reads 300 queued writes in 2 calls instead of 301", async () => {
+  it("reads 300 queued writes in one call instead of 301", async () => {
     const seed = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`t/q2/1-${String(i).padStart(15, "0")}`, { id: `1-${String(i).padStart(15, "0")}`, op: { op: "set", id: id(i), value: i } }]));
     const kv = capKv(seed);
     const drafts = await collabOutbox(kv.kv, "t", WS, validOp).read();
     expect(drafts).toHaveLength(300);
     expect(drafts[7].op).toMatchObject({ id: id(7), value: 7 });
-    expect(tally(kv.calls)).toEqual({ getGuarded: 1, getPrefix: 1 });
+    expect(tally(kv.calls)).toEqual({ getPrefix: 1 });
   });
 });
 

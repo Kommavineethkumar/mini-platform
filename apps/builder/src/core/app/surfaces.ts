@@ -29,6 +29,7 @@ import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import { OPEN_USE } from "./links";
 import { opensLink } from "./press";
 import { openRecordBootSource, recordWords } from "./openRecord";
+import { SHOW_RECORD } from "./sharedRecordLinks";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
 import { quickWords } from "./quickWords";
 import { SEND_USE } from "./sends";
@@ -37,9 +38,10 @@ import { SHOW_USE } from "./shows";
 import { WATCH_USE } from "./watch";
 import { pagelessSites } from "./siteCalls";
 import { pagelessWeb, WEB_USE } from "./webData";
+import { recordsNotes, usesRecords } from "./sharedRecords";
 import { sharedDataManifest, sharedDataNotes, sharedDataWorkerSource, usesSharedDataRead } from "./sharedData";
 import {
-  kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
+  type kvRecordStore, recordActions, recordBootSource, recordManifestActions, recordNotes, recordStoreSource, type recordTools, recordToolsSource, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
 } from "./records";
 import { rowTaker } from "./bring";
@@ -105,6 +107,8 @@ export interface AppSurfaces {
   sharedOffer?: true;
   /** The app reads live data shared by other Mini apps with `mini.shared` (`sharedData.ts`). Absent when it does not. */
   sharedRead?: true;
+  /** The app uses records of a kind that other apps keep, with `mini.records` (`sharedRecords.ts`). Absent when it does not. */
+  recordsRead?: true;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
@@ -157,6 +161,7 @@ export function surfacesOf(html: string): AppSurfaces {
     ...(WEB_USE.test(script) ? { web: true as const } : {}),
     ...(offersShared ? { sharedOffer: true as const } : {}),
     ...(readsShared ? { sharedRead: true as const } : {}),
+    ...(usesRecords(html) ? { recordsRead: true as const } : {}),
   };
 }
 
@@ -499,6 +504,8 @@ export interface SurfaceManifest {
   launcher?: Record<string, unknown>;
   /** Live data sets offered by this app to other Mini apps (`sharedData.ts`). */
   sharedData?: Record<string, unknown>[];
+  /** Opens one record of this app for another made app that keeps a link to it (sharedRecordLinks.ts). */
+  intents?: Record<string, unknown>[];
 }
 
 /**
@@ -563,8 +570,9 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
     });
   }
   if (uses.tables) {
+    out.intents = [{ intent: SHOW_RECORD, title: `Open in ${name}`, view: "main" }];
     const team = teamKeyFor(d, uses), ns = namespaceOf(d.id);
-    out.actions.push(...recordManifestActions(ns, name, uses.tables, team), ...(team ? sharedManifestActions(ns, name, uses.tables) : []), ...linkManifestActions(ns, name, uses.tables, team));
+    out.actions.push(...recordManifestActions(ns, name, uses.tables, team), ...(team ? sharedManifestActions(ns, name, uses.tables, team) : []), ...linkManifestActions(ns, name, uses.tables, team));
     const live = liveManifest(ns, name, uses.tables);
     if (live) {
       out.actions.push(live.action);
@@ -618,7 +626,7 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   out.push(...recordNotes(uses.tables ?? []), ...launcherNote(uses.tables ?? []));
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
   if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn them on: Mini offers it right after the app is added.");
-  out.push(...toolNotes(app.html), ...agentSetupNote(app.html), ...sharedDataNotes(uses.tables ?? [], app.html));
+  out.push(...toolNotes(app.html), ...agentSetupNote(app.html), ...sharedDataNotes(uses.tables ?? [], app.html), ...recordsNotes(app.html));
   if (uses.links) out.push("It can open websites in your browser when you press a link.");
   if (uses.sends) out.push("It can hand a task, a note or an event to another app. Mini asks you each time.");
   if (uses.shows) out.push("It can open a note, a task, an event or a file in its own app when you press it.");
@@ -677,7 +685,7 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
     const links = linkWorkerConfig(namespaceOf(d.id), config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
     const live = liveWorkerConfig(namespaceOf(d.id), d.id, config.name, config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
     // The actions, the launcher's screens and what Mini's own apps ask go by the same checks and read the same store.
-    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()})`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}${live ? `,(${liveAnswers.toString()})(${data(live)},tools,store)` : ""}))((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()}))`;
+    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()})`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}${live ? `,(${liveAnswers.toString()})(${data(live)},tools,store)` : ""}))(${recordToolsSource(config.tables.tables)},${recordStoreSource()})`;
   }
   if (extra.length === 0) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
   return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\nexport default Object.assign(${table},\n${extra.join(",\n")});\n`;

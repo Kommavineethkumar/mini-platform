@@ -80,7 +80,7 @@ interface Table {
   add(r: object): Rec;
   update(id: string, patch: object): Rec;
   remove(id: string): Rec | null;
-  restore(r: object): Rec;
+  restore(r: object, saved?: object): Rec;
   onChange(fn: (rows: Rec[]) => void): () => void;
   examples(list: object[]): void;
 }
@@ -181,6 +181,23 @@ describe("mini.table in the page", () => {
     expect(a.leads.get(acme.id)).toMatchObject({ company: "Acme", stage: "Won" });
     const again = await app(mini);
     expect(again.leads.all().map((r) => r.company)).toEqual(["Acme"]);
+  });
+
+  it("takes a change back only while nobody changed the same since", async () => {
+    const a = await app(fakeMini());
+    const jo = a.contacts.add({ name: "Jo" });
+    const lead = a.leads.add({ company: "Acme", value: 5, contact: jo.id });
+    const was = a.leads.get(lead.id) as Rec;
+    const saved = a.leads.update(lead.id, { stage: "Won", contact: null });
+    a.leads.update(lead.id, { notes: "From Ben" });
+    expect(a.leads.restore(was, saved)).toMatchObject({ stage: "New", contact: jo.id, notes: "From Ben", value: 5 });
+    const later = a.leads.update(lead.id, { stage: "Talking", value: 7 });
+    a.leads.update(lead.id, { stage: "Won" });
+    expect(a.leads.restore(was, later)).toBeNull();
+    expect(a.leads.get(lead.id)).toMatchObject({ stage: "Won", value: 7, notes: "From Ben" });
+    a.leads.remove(lead.id);
+    expect(a.leads.restore(was, saved)).toBeNull();
+    expect(a.leads.all()).toEqual([]);
   });
 
   it("keeps the order records were made in, and hands out copies", async () => {
@@ -314,6 +331,7 @@ describe("the actions the Agent and other apps call", () => {
       "It can show its contacts on your Dashboard, on Home or in the sidebar, kept up to date while it is closed.",
       ...recordNotes(tablesOf(APP)),
       ...launcherNote(tablesOf(APP)),
+      "Your other apps can use its contacts and leads. Mini asks you about each app first.",
     ]);
     expect(surfaceNotes({ html: APP })[1]).toBe("The Agent and your other apps can look up its contacts and leads. The Agent can also add, change and remove them, and asks you first.");
   });
@@ -479,7 +497,7 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
     const mini = shared(), { cap } = mini.host;
     const lead = (company: string, stage: string) => ({ company, stage, createdAt: 5 });
     mini.host.cap = async (capability, op, args) =>
-      capability !== "collab.room" ? cap(capability, op, args) : { live: true, entries: String(args?.room).endsWith(".t-leads") ? [{ id: "S", value: lead("Acme", "Talking"), seq: 4 }, { id: "N", value: lead("New Co", "Won"), seq: 5 }] : [] };
+      capability !== "collab.room" ? cap(capability, op, args) : { live: true, entries: String(args?.room).endsWith(".t-leads") ? [{ id: "S", value: lead("Acme", "Talking"), seq: 4 }, { id: "N", value: lead("New Co", "Won"), seq: 5 }] : [] } as never;
     const run = worker(mini, { ...draft(), teamKey: "k3y9k3y9" });
     expect((await run("leads.list", { stage: "Talking" })).items).toMatchObject([{ id: "S", company: "Acme", stage: "Talking" }]);
     expect((await run("leads.list")).note).toBe("These leads are shared with the workspace.");
@@ -493,6 +511,14 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
       expect(said("k3y9")[id]).toContain("a.leads.change-shared.v1 does it");
       expect(said()[id]).not.toContain("shared");
     }
+  });
+
+  it("a look-up says the times as this person's clock has them, whoever wrote them where", async () => {
+    vi.stubEnv("TZ", "Europe/London");
+    try {
+      const run = worker(shared({ "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/S": { value: { company: "2026-12-29T02:30", "~at:company": "2026-12-29T02:30+05:30", createdAt: 5 }, seq: 2, at: 9, by: "kim" } }));
+      expect((await run("leads.list")).items).toMatchObject([{ company: "2026-12-28T21:00" }]);
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it("a change is refused in words, and touches nothing", async () => {
@@ -558,6 +584,42 @@ describe("files kept with a record (core/app/files.ts)", () => {
     const src = await again.mini.fileUrl(again.claims.all()[0]?.receipt);
     expect(src).toMatch(/^data:application\/pdf;base64,/);
     expect(atob(src.split(",")[1] ?? "")).toBe("a receipt");
+  });
+
+  it("several in one field: a list, each written once, and the Agent reads their names", async () => {
+    const mini = fakeMini();
+    const html = page({ claims: { one: "claim", title: "what", fields: { what: "text!", papers: "files" } } }, 'const claims = mini.table("claims"); mini.keepFile;');
+    const a = await openFiles(mini, html);
+    const [one, two] = [await a.mini.keepFile(pdf("one")), await a.mini.keepFile(Object.assign(pdf("two"), { name: "taxi.pdf" }))];
+    expect(a.claims.add({ what: "None" }).papers).toEqual([]);
+    const claim = a.claims.add({ what: "Taxi", papers: [one, two, one] });
+    expect(claim.papers).toEqual([one, two]);
+    expect(a.claims.add({ what: "One", papers: two }).papers).toEqual([two]);
+    await a.flush();
+    await settle();
+    expect(keysOf(mini).sort()).toEqual([`fl:${one.id}:0`, `fl:${two.id}:0`].sort());
+    expect(() => a.claims.update(claim.id, { papers: Array.from({ length: 13 }, (_, i) => ({ ...one, id: `abcdefgh${i + 10}` })) })).toThrow("can hold up to 12");
+    expect(() => a.claims.add({ what: "No", papers: ["taxi.pdf"] })).toThrow("must be a file");
+    const run = worker(mini, draft(html));
+    const found = await run("claims.list", { find: "taxi.pdf" });
+    expect((found.items as { what: string }[]).map((r) => r.what).sort()).toEqual(["One", "Taxi"]);
+    expect((found.items as { papers: unknown }[])[0]?.papers).toContainEqual({ name: "taxi.pdf", type: "application/pdf", size: 3 });
+    // A record from before, when the field held one file, and the way back.
+    const was = html.replace('"files"', '"file"');
+    mini.kv.set("tb:claims:old", { id: "old", what: "Old", papers: two, createdAt: 1, updatedAt: 1 });
+    expect((await openFiles(mini, html)).claims.get("old")?.papers).toEqual([two]);
+    expect((await openFiles(mini, was)).claims.get(claim.id)?.papers).toEqual(one);
+  });
+
+  it("two people who change the files of one record both keep what they did", async () => {
+    const file = (id: string) => ({ id: `abcdefgh${id}`, name: `${id}.pdf`, type: "application/pdf", size: 1 });
+    const mini = fakeMini({ "tb:claims:A": { id: "A", what: "Taxi", papers: [file("1"), file("2")], createdAt: 1, updatedAt: 1 } });
+    const a = await openFiles(mini, page({ claims: { one: "claim", title: "what", fields: { what: "text!", papers: "files" } } }, 'const claims = mini.table("claims"); mini.keepFile;'));
+    const save = a.claims.update as unknown as (id: string, patch: object, opened?: object) => Rec;
+    const opened = a.claims.get("A") as Rec;
+    save("A", { papers: [file("2"), file("3")] }, opened);
+    expect(save("A", { papers: [file("1"), file("2"), file("4")] }, opened).papers).toEqual([file("2"), file("3"), file("4")]);
+    expect(save("A", { papers: [] }, a.claims.get("A") as Rec).papers).toEqual([]);
   });
 
   it("refuses what is no file or too large, in a sentence for the person", async () => {
@@ -741,7 +803,7 @@ describe("removing a record others must have", () => {
     expect(changed).not.toHaveBeenCalled();
     await asked[0]?.("com.acme.pipeline.clients.remove-shared.v1", { id: "D" });
     expect(changed).toHaveBeenCalledWith("clients", "D", null);
-    const actions = [...recordManifestActions("a", "App", tablesOf(STOCK)), ...sharedManifestActions("a", "App", tablesOf(STOCK))];
+    const actions = [...recordManifestActions("a", "App", tablesOf(STOCK)), ...sharedManifestActions("a", "App", tablesOf(STOCK), "k3y1")];
     const said = (id: string) => actions.find((a) => a.id === id)?.description;
     for (const id of ["a.clients.remove.v1", "a.clients.remove-shared.v1"]) expect(said(id)).toContain("Refused while it still has projects or invoices: remove or move those first.");
     expect(said("a.projects.remove.v1")).not.toContain("Refused");
@@ -858,4 +920,19 @@ describe("a table as large as it may be", () => {
     expect(projects.all().slice(-2).map((r) => r.name)).toEqual(["New 998", "New 999"]);
     expect(() => projects.add({ name: "One more", client: "C" })).toThrow(`This app can keep ${RECORD_LIMITS.rows} projects.`);
   }, 30_000);
+});
+
+describe("samples another open copy put in", () => {
+  it("show here at once, and go here too", async () => {
+    const mini = fakeMini();
+    const { leads } = await app(mini);
+    leads?.examples([{ company: "Example" }]);
+    const sample = { id: "s1", company: "Birch", stage: "New", createdAt: 1, updatedAt: 1 };
+    mini.kv.set("samples/v1", { v: 1, rows: { leads: [sample] }, changed: [] });
+    mini.tell(["samples/v1"]);
+    await vi.waitFor(() => expect(leads?.all()).toMatchObject([{ id: "s1", demo: true }]));
+    mini.kv.delete("samples/v1");
+    mini.tell(["samples/v1"]);
+    await vi.waitFor(() => expect(leads?.all()).toEqual([]));
+  });
 });

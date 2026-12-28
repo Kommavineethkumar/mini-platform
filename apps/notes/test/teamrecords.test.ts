@@ -34,6 +34,7 @@ describe("what is written", () => {
     expect(lineFor(RECORD, WS, false)).toBe(`[Acme](${LINK})`);
     expect(recordLine(lineFor({ ...RECORD, title: "A [b] *c*" }, WS, false) ?? "", WS)?.name).toBe("A b c");
     expect(lineFor(RECORD, WS, true)).toBe(`[A record in Sales](${LINK})`);
+    expect(lineFor({ ...RECORD, limited: true }, WS, false)).toBe(`[A record in Sales](${LINK})`);
   });
   it("stands on a line of its own, with the caret under it", () => {
     const put = (text: string, caret = text.length) => { const e = putLine(text, caret, "LINK"), all = text.slice(0, e.from) + e.insert + text.slice(e.to); return [all.slice(0, e.selFrom), all.slice(e.selFrom)]; };

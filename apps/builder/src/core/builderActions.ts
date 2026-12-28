@@ -51,7 +51,8 @@ import { named } from "./naming";
 import { addDraft, changeKey, type KvLike, withRow } from "./persist";
 import { autoFix, makeTheme, readTheme, themeProblems, type MadeTheme } from "./themeMake";
 import { saveTheme } from "./themeStore";
-import type { Draft, SentVersion } from "./types";
+import { peopleUse } from "./published";
+import type { Draft, Said, SentVersion } from "./types";
 import { projectKey, PROJECTS_KEY } from "../widgets";
 
 const invalid = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
@@ -206,6 +207,7 @@ export async function getBuilderApp(kv: KvLike, input: { app?: unknown } | null 
     if (tables.length) surfaceList.push("tables");
     if (offered.length) surfaceList.push("sharedData");
     if (sur.sharedRead) surfaceList.push("sharedRead");
+    if (sur.recordsRead) surfaceList.push("records");
     if (sur.inbox) surfaceList.push("inbox");
     if (sur.reminders) surfaceList.push("reminders");
     if (tools.length) surfaceList.push("tools");
@@ -237,7 +239,7 @@ export async function getBuilderApp(kv: KvLike, input: { app?: unknown } | null 
       surfaces: surfaceList,
       capabilities: caps,
       screens: screensOf(d.app).map((s) => s.name),
-      tables: tables.map((t) => ({ name: t.name, one: t.one, fields: t.fields.map((f) => f.name), sharedData: Boolean(t.shareData) })),
+      tables: tables.map((t) => ({ name: t.name, one: t.one, fields: t.fields.map((f) => f.name), sharedData: offered.some((o) => o.from.kind === "table" && o.from.table === t.name) })),
       sharedDataOffered: offered.map((s) => ({ id: s.id, title: s.title, fields: s.fields.map((f) => f.id) })),
       sharedDataRead: sharedRead,
       tools: tools.map((t) => ({ id: t.id, title: t.title })),
@@ -703,9 +705,13 @@ export async function buildBuilderApp(
     return false;
   };
 
+  // Other people use the app: what the change means for them is told with the answer. One that would take away some of what they put
+  // in is not made from here: it is said, and waits in Builder for the person.
+  let said: Said | undefined;
   const result = await runTurn({
     draft,
     ask,
+    ...(peopleUse(draft) ? { sayFirst: async (s: Said) => { said = s; return !s.goes; } } : {}),
     model: model.complete,
     signal: new AbortController().signal,
     emit: () => {},
@@ -724,6 +730,18 @@ export async function buildBuilderApp(
       needsApproval: true,
       requested,
       next: `Building "${draft.name}" would need new access (${requested.join(", ")}), which only the person can allow. The request is kept in Builder — open "${draft.name}" there to review and allow it.`,
+    };
+  }
+
+  if (said?.goes && !result.committed) {
+    if (explicit) await kv.set(changeKey(row.id), { text: explicit, at: now });
+    return {
+      draftId: row.id,
+      name: draft.name,
+      built: false,
+      version: draft.app ? draft.app.head + 1 : 0,
+      needsApproval: true,
+      next: `Other people use "${draft.name}", and this change would take away some of what they put in. ${said.records} Nothing was changed. The request is kept in Builder: open "${draft.name}" there to go ahead.`,
     };
   }
 
@@ -753,6 +771,6 @@ export async function buildBuilderApp(
     built: true,
     version: head + 1,
     ...(turn?.say ? { summary: oneLine(turn.say, 240) } : {}),
-    next: `Built version ${head + 1} of "${nextDraft.name}" in Builder. Nothing is installed, shared, or published yet — open "${nextDraft.name}" in Builder to try it and press Publish when ready.`,
+    next: `${turn?.said ? `Tell the person what this means for the people using the app. ${[...turn.said.people, turn.said.records].join(" ")} They keep the version they have until it is shared again. ` : ""}Built version ${head + 1} of "${nextDraft.name}" in Builder. Nothing is installed, shared, or published yet — open "${nextDraft.name}" in Builder to try it and press Publish when ready.`,
   };
 }

@@ -146,8 +146,11 @@ export function liveAnswers(cfg: LiveWorkerConfig, tools: ReturnType<typeof reco
       let shared = await store.shared(), rows: Row[], away = false;
       // Someone may have stopped sharing since the app was last open here: then it is each person's own again, as in the app.
       if (shared && !(await shared.on())) shared = null;
-      if (shared) rows = taken((await shared(spec.name)).map(slim));
-      else {
+      if (shared) {
+        rows = taken((await shared(spec.name)).map(slim));
+        // Somebody the team's records are closed to keeps their own, as in the app.
+        if (shared.closed() && (rows = taken((await store.load(spec.name, slim)) as unknown[])).length) shared = null;
+      } else {
         rows = taken((await store.load(spec.name, slim)) as unknown[]);
         if (!rows.length && cfg.team) {
           const asked = await store.shared(true), team = asked && (await asked.on()) ? asked : null, theirs = team ? taken((await team(spec.name)).map(slim)) : [];

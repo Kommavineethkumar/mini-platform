@@ -8,6 +8,7 @@ import { reachReason } from "./app/reach";
 import { invokeCapability } from "./app/crossApp";
 import { callsCapability } from "./app/siteCalls";
 import { sharedDataCapability } from "./app/sharedData";
+import { withRecordKinds } from "./app/sharedRecords";
 import { webCapability } from "./app/webData";
 import { effectiveUses, usesCapabilities } from "./app/uses";
 import { defaultReason, review, toManifestCapability } from "./capabilities";
@@ -104,6 +105,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     if (extra.background) m.background = extra.background;
     if (extra.launcher) m.launcher = extra.launcher;
     if (extra.sharedData?.length) m.sharedData = extra.sharedData;
+    if (extra.intents) m.intents = extra.intents;
   }
   if (!d.app) applyWidgetDesign(m, d);
   const hasView = Array.isArray(m.views) && (m.views as unknown[]).length > 0;
@@ -120,7 +122,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     category: "developer",
     entry: { ...(hasView ? { ui: "ui/index.html" } : {}), ...(d.app && !extra ? {} : { worker: "worker.js" }) },
   };
-  for (const k of ["views", "actions", "widgets", "skills", "background", "topbar", "launcher", "sharedData"]) if (m[k] !== undefined) out[k] = m[k];
+  for (const k of ["views", "actions", "widgets", "skills", "background", "topbar", "launcher", "sharedData", "intents"]) if (m[k] !== undefined) out[k] = m[k];
   out.capabilities = (d.app ? appCapabilities(d.app) : d.capabilities).map(toManifestCapability);
   // An html app's sites come from generated code, so the host holds each to public addresses (`publicOnly`, mini-caps net.rs):
   // a listed name can never reach this computer or the local network, whatever it resolves to.
@@ -131,6 +133,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
   // What the person lets it read is kept in its own storage (core/app/sources.ts), also for an app that saves nothing itself.
   if (invoke.length > 0 && !caps.some((c) => c.id === "storage.kv")) caps.unshift({ id: "storage.kv", reason: "Keep your choice of what it reads from your other apps." });
   caps.push(...invoke, ...(d.app ? [...webCapability(d.app.html), ...callsCapability(d.app.html), ...sharedDataCapability(d.app.html)] : []));
+  if (d.app) withRecordKinds(caps, d.app.html);
   out.roles = ["desktop", "server"];
   out.minHost = "0.1.0";
   // First look (Labs): only once the author has written a note with a title and a body.

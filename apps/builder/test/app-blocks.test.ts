@@ -32,7 +32,8 @@ const TABLES = {
 };
 const CLIENTS = [{ id: "c2", name: "Birch" }, { id: "c1", name: "Alder" }];
 
-let mini: { table(name: string): { all(): unknown[] }; keepFile?: (f: unknown) => Promise<unknown> } | undefined;
+let mini: { table(name: string): { all(): unknown[] }; keepFile?: (f: unknown) => Promise<unknown>; fileUrl?: (f: unknown) => Promise<string>; viewFile?: (...a: unknown[]) => boolean } | undefined;
+let viewed: unknown[][] = [];
 const load = () =>
   new Function("mini", `${blocksFor(Object.keys(BLOCKS).map((n) => `${n}();`).join(""))}\nreturn { ${Object.keys(BLOCKS).join(", ")} };`)(mini) as Blocks;
 
@@ -52,7 +53,8 @@ let b: Blocks;
 beforeEach(() => {
   document.head.innerHTML = "";
   document.body.innerHTML = `<script type="application/json" data-mini-tables>${JSON.stringify(TABLES)}</script><form id="form"><div id="host"></div><button id="save">Save</button></form>`;
-  mini = { table: () => ({ all: () => CLIENTS }), keepFile: async () => ({ id: "abcdefgh1", name: "scan.pdf", type: "application/pdf", size: 3 }) };
+  mini = { table: () => ({ all: () => CLIENTS }), keepFile: async () => ({ id: "abcdefgh1", name: "scan.pdf", type: "application/pdf", size: 3 }), fileUrl: async () => "data:image/png;base64,AA==", viewFile: (...a) => { viewed.push(a); return true; } };
+  viewed = [];
   host = $("#host");
   b = load();
 });
@@ -65,14 +67,21 @@ afterEach(() => {
 describe("fields", () => {
   it("draws a labelled control of the right kind for every field, and says which are needed", () => {
     b.fields($("#form"), "leads", {});
-    expect($$("[data-mini-fields] label").map((l) => l.textContent)).toEqual(["Company (required)", "Stage", "Value", "Follow up", "At", "Hot", "Client (required)", "Mail", "Site", "Tags", "Scan", "Notes"]);
+    expect($$("[data-mini-fields] label").map((l) => l.textContent)).toEqual(["Company (required)", "Stage", "Value", "Follow up", "At", "Hot", "Client (required)", "Mail", "Site", "Tags", "Scan", "Choose a file or drop it here", "Notes"]);
     expect($$("[data-mini-fields] [name]").map((n) => (n as HTMLInputElement).type)).toEqual(["text", "select-one", "number", "date", "datetime-local", "checkbox", "select-one", "email", "url", "text", "file", "textarea"]);
-    for (const n of $$("[data-mini-fields] [name]")) expect((n as HTMLInputElement).labels?.length, n.getAttribute("name") ?? "").toBe(1);
+    for (const n of $$("[data-mini-fields] [name]")) expect((n as HTMLInputElement).labels?.length, n.getAttribute("name") ?? "").toBe(n.getAttribute("name") === "scan" ? 2 : 1);
     expect($("[name=company]").getAttribute("aria-required")).toBe("true");
     expect($("[name=value]").hasAttribute("aria-required")).toBe(false);
     // The form's own controls are left where they were.
     expect($("#save").parentElement).toBe($("#form"));
     expect($<HTMLFormElement>("#form").noValidate).toBe(true);
+  });
+
+  it("offers how often a record comes back as a choice, and starts with not at all", () => {
+    $("script[data-mini-tables]").textContent = JSON.stringify({ jobs: { one: "job", title: "what", fields: { what: "text!", due: "date", done: "yesno", repeats: "repeat: due | note" } } });
+    expect(b.fields(host, "jobs", {}).read()).toMatchObject({ repeats: "Does not repeat" });
+    expect(texts("[name=repeats] option")).toEqual(["Does not repeat", "Every day", "Every weekday", "Every week", "Every 2 weeks", "Every month", "Every 3 months", "Every year"]);
+    expect(b.fields(host, "jobs", { repeats: "Every week" }).read()).toMatchObject({ repeats: "Every week" });
   });
 
   it("reads values the table takes: the first choice, null for blank, numbers, lists and true or false", () => {
@@ -121,6 +130,34 @@ describe("fields", () => {
     expect($$("[aria-invalid]")).toEqual([]);
   });
 
+  it("keeps several files in one field, one after another, takes each away, and stops at twelve", async () => {
+    const said = $("script[data-mini-tables]"), spec = JSON.parse(said.textContent ?? "{}");
+    spec.Leads.fields.scan = "files";
+    said.textContent = JSON.stringify(spec);
+    let n = 0;
+    if (mini) mini.keepFile = async (f) => ({ id: `abcdefgh${++n}`, name: (f as File).name, type: "application/pdf", size: 1 });
+    const give = (...names: string[]) => {
+      Object.defineProperty(input, "files", { value: names.map((name) => ({ name })), configurable: true });
+      input.dispatchEvent(new Event("change"));
+    };
+    const form = b.fields(host, "leads", {});
+    const input = $<HTMLInputElement>("[name=scan]");
+    expect(input.multiple).toBe(true);
+    expect(form.read().scan).toEqual([]);
+    expect(form.dirty()).toBe(false);
+    give("a.pdf", "b.pdf");
+    expect($("[data-mini-fields]").textContent).toContain("Adding file 1 of 2");
+    await vi.waitFor(() => expect(form.read().scan).toMatchObject([{ name: "a.pdf" }, { name: "b.pdf" }]));
+    expect(form.dirty()).toBe(true);
+    expect($(".mk-drop").textContent).toContain("Add more");
+    $("[aria-label='Remove the file a.pdf']").click();
+    expect(form.read().scan).toMatchObject([{ name: "b.pdf" }]);
+    give(...Array.from({ length: 12 }, (_, i) => `${i}.pdf`));
+    await vi.waitFor(() => expect(form.read().scan).toHaveLength(12));
+    expect($(".mk-drop").hidden).toBe(true);
+    expect($("[data-mini-fields]").textContent).toContain("can hold up to 12 files, so not all of them were added");
+  });
+
   it("keeps a chosen file, says so, and takes it away again", async () => {
     const form = b.fields(host, "leads", {});
     const input = $<HTMLInputElement>("[name=scan]");
@@ -129,8 +166,25 @@ describe("fields", () => {
     expect(() => form.read()).toThrow("Wait a moment: the scan is still being added.");
     await vi.waitFor(() => expect(form.read().scan).toMatchObject({ name: "scan.pdf" }));
     expect($(".mk-file").textContent).toContain("scan.pdf");
-    $(".mk-file button").click();
+    expect($(".mk-drop").hidden).toBe(true);
+    $(".mk-file .mk-see").click();
+    expect(viewed).toEqual([[expect.objectContaining({ name: "scan.pdf" }), undefined]]);
+    $(".mk-file [aria-label='Remove the scan']").click();
     expect(form.read().scan).toBeNull();
+    expect($(".mk-drop").hidden).toBe(false);
+  });
+
+  it("takes a file that is dropped on it, and says why one cannot be kept", async () => {
+    const form = b.fields(host, "leads", {});
+    const drop = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [new Blob(["x"])] } });
+    $(".mk-drop").dispatchEvent(drop);
+    expect(drop.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(form.read().scan).toMatchObject({ name: "scan.pdf" }));
+    $(".mk-file [aria-label='Remove the scan']").click();
+    if (mini) mini.keepFile = async () => { throw new Error("\"film\" is too large: a file can be up to 2 MB."); };
+    $(".mk-drop").dispatchEvent(Object.assign(new Event("drop", { bubbles: true }), { dataTransfer: { types: ["Files"], files: [new Blob(["x"])] } }));
+    await vi.waitFor(() => expect($(".form-error:not([hidden])").textContent).toContain("too large"));
+    expect($(".mk-drop").hidden).toBe(false);
   });
 
   it("leaves a file field out where files cannot be kept, and names a table that is not there", () => {
@@ -184,6 +238,7 @@ describe("board", () => {
   });
 
   it("moves a card with [ and ], keeps the focus on it, says so, and stops at the ends", () => {
+    vi.useFakeTimers();
     draw();
     $('[data-id="2"] .mk-open').focus();
     key(document.activeElement as Element, "]");
@@ -191,7 +246,54 @@ describe("board", () => {
     key(document.activeElement as Element, "[");
     expect(lanes()[1]).toEqual(["Talking", "Two"]);
     expect(document.activeElement).toBe($('[data-id="2"] .mk-open'));
-    expect($("[role=status]").textContent).toBe("Two moved to Talking");
+    vi.advanceTimersByTime(50);
+    expect(texts("[role=status] span")).toEqual(["Two moved to Talking"]);
+  });
+
+  const undoKey = (from: Element = document.body) => from.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+
+  it("puts a card back with Undo, or Ctrl+Z, to where the first of several key presses found it", () => {
+    vi.useFakeTimers();
+    draw();
+    $('[data-id="1"] .mk-open').focus();
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true }));
+    vi.advanceTimersByTime(500);
+    key(document.activeElement as Element, "]");
+    vi.advanceTimersByTime(50);
+    expect(lanes()[2]).toEqual(["Won", HOSTILE, "Two"]);
+    $("form").append(document.createElement("input"));
+    undoKey($("form > input"));
+    expect(lanes()[0]).toEqual(["New"]);
+    undoKey();
+    expect(lanes()[0]).toEqual(["New", HOSTILE]);
+    expect(document.activeElement).toBe($('[data-id="1"] .mk-open'));
+    undoKey();
+    expect(lanes()[0]).toEqual(["New", HOSTILE]);
+    set('[data-id="2"] select', "New");
+    vi.advanceTimersByTime(50);
+    set('[data-id="2"] select', "Talking");
+    vi.advanceTimersByTime(50);
+    $("[data-mini-toast] button").click();
+    expect(lanes()[0]).toEqual(["New", HOSTILE, "Two"]);
+  });
+
+  it("uses the way back the app gives, leaves the app's own words alone, and says nothing of a move that was not taken", () => {
+    vi.useFakeTimers();
+    const back = vi.fn();
+    draw({ onMove: () => back });
+    set('[data-id="2"] select', "New");
+    vi.advanceTimersByTime(50);
+    undoKey();
+    expect(back).toHaveBeenCalledTimes(1);
+    draw({ onMove: () => b.undoToast("Saved") });
+    set('[data-id="2"] select', "New");
+    vi.advanceTimersByTime(50);
+    expect(texts("[data-mini-toast] span")).toEqual(["Saved"]);
+    vi.advanceTimersByTime(9000);
+    const refuse = () => draw({ onMove: () => { records = [...records]; refuse(); } });
+    refuse();
+    set('[data-id="2"] select', "New");
+    expect($("[data-mini-toast]")).toBeNull();
   });
 
   it("moves a card with its Move menu, which names the card and offers the other columns", () => {
@@ -343,6 +445,137 @@ describe("month", () => {
     expect(days).toEqual(["2027-01-01"]);
   });
 
+  describe("moving to another day", () => {
+    type Job = { id: string; name: string; due: string | null; until?: string };
+    let jobs: Job[];
+    const moved: unknown[] = [];
+    const movable = (more: Record<string, unknown> = {}) =>
+      draw({
+        records: jobs, end: "until", onOpen: () => moved.push("opened"),
+        onMove: (id: string, values: Partial<Job>) => {
+          moved.push([id, values]);
+          jobs = jobs.map((j) => (j.id === id ? { ...j, ...values } : j));
+          movable(more);
+        },
+        ...more,
+      });
+    const item = (k: string) => $(`[data-k="${k}"]`);
+    const alt = (k: string) => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, altKey: true, bubbles: true, cancelable: true }));
+    const undo = () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, bubbles: true, cancelable: true }));
+    const layOut = () => {
+      $$(".mk-month td").forEach((td, i) => { td.getBoundingClientRect = () => ({ left: (i % 7) * 100, right: (i % 7) * 100 + 99, top: 100 + Math.floor(i / 7) * 100, bottom: 199 + Math.floor(i / 7) * 100 }) as DOMRect; });
+      $$(".mk-turn").forEach((n, i) => { n.getBoundingClientRect = () => ({ left: 600 + i * 50, right: 640 + i * 50, top: 0, bottom: 40 }) as DOMRect; });
+    };
+    const pointer = (type: string, x: number, y: number, target: Element = host) =>
+      target.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", button: 0 }));
+    beforeEach(() => {
+      moved.length = 0;
+      jobs = [...records.map((r) => ({ ...r })), { id: "h", name: "Call", due: "2026-12-10T14:30" }];
+    });
+
+    it("moves by a day and by a week with the keys, keeps the time of day and the focus, and Undo goes back to the first day", () => {
+      movable();
+      item("i:2026-12-10:h").focus();
+      alt("ArrowRight");
+      vi.advanceTimersByTime(300);
+      alt("ArrowDown");
+      vi.advanceTimersByTime(50);
+      expect(moved).toEqual([["h", { due: "2026-12-11T14:30" }], ["h", { due: "2026-12-18T14:30" }]]);
+      expect(document.activeElement).toBe(item("i:2026-12-18:h"));
+      expect(texts("[data-mini-toast] span")).toEqual(["Call moved to Fri, Dec 18"]);
+      undo();
+      expect(jobs.at(-1)?.due).toBe("2026-12-10T14:30");
+      expect(document.activeElement).toBe(item("i:2026-12-10:h"));
+      key(document.activeElement as Element, "[");
+      expect(jobs.at(-1)?.due).toBe("2026-12-09T14:30");
+    });
+
+    it("goes along into the next month and the next year, and back with Undo", () => {
+      const months: string[] = [];
+      movable({ onMonth: (m: string) => months.push(m) });
+      item("i:2026-12-30:f").focus();
+      alt("ArrowDown");
+      vi.advanceTimersByTime(50);
+      expect(moved).toEqual([["f", { due: "2027-01-06", until: "2027-01-09" }]]);
+      expect($("h2").textContent).toBe("January 2027");
+      expect(document.activeElement).toBe(item("i:2027-01-06:f"));
+      expect(texts("[data-mini-toast] span")).toEqual(["Trip moved to Wed, Jan 6, 2027"]);
+      undo();
+      expect(jobs[5]).toMatchObject({ due: "2026-12-30", until: "2027-01-02" });
+      expect(months).toEqual(["2027-01"]);
+    });
+
+    it("opens a full day that it moves to, so that what moved is seen", () => {
+      movable();
+      item("i:2026-12-10:h").focus();
+      alt("ArrowDown");
+      alt("ArrowDown");
+      expect(cell("24").querySelectorAll(".mk-item")).toHaveLength(7);
+      expect(document.activeElement).toBe(item("i:2026-12-24:h"));
+    });
+
+    it("drags by the day that was taken hold of, marks the day under the mouse, and a drag opens nothing", () => {
+      movable({ onDay: () => moved.push("day") });
+      layOut();
+      pointer("pointerdown", 450, 510, item("i:2026-12-31:f"));
+      pointer("pointermove", 250, 310);
+      expect($(".mk-ghost").textContent).toBe("Trip");
+      expect($("[data-over]").dataset.at).toBe("2026-12-15");
+      pointer("pointerup", 250, 310);
+      item("i:2026-12-15:f").click();
+      expect(moved).toEqual([["f", { due: "2026-12-14", until: "2026-12-17" }]]);
+      expect($(".mk-ghost")).toBeNull();
+      expect($("[data-over]")).toBeNull();
+    });
+
+    it("turns to the next month while something is held over its button, and Escape puts it back", () => {
+      movable();
+      layOut();
+      pointer("pointerdown", 450, 210, item("i:2026-12-10:h"));
+      pointer("pointermove", 660, 20);
+      expect($("[data-over]").getAttribute("aria-label")).toBe("Next month");
+      vi.advanceTimersByTime(650);
+      expect($("h2").textContent).toBe("January 2027");
+      layOut();
+      pointer("pointermove", 150, 210);
+      vi.advanceTimersByTime(3000);
+      expect($("h2").textContent).toBe("January 2027");
+      pointer("pointerup", 150, 210);
+      expect(moved).toEqual([["h", { due: "2027-01-04T14:30" }]]);
+      vi.advanceTimersByTime(50);
+      undo();
+      expect($("h2").textContent).toBe("December 2026");
+      expect(jobs.at(-1)?.due).toBe("2026-12-10T14:30");
+      moved.length = 0;
+      layOut();
+      pointer("pointerdown", 450, 210, item("i:2026-12-10:h"));
+      pointer("pointermove", 150, 210);
+      key(document.body, "Escape");
+      pointer("pointerup", 150, 210);
+      expect(moved).toEqual([]);
+    });
+
+    it("moves nothing the app keeps in place, and puts the focus back where a move is refused", () => {
+      movable({ fixed: (j: Job) => j.id === "h" });
+      expect(item("i:2026-12-10:h").hasAttribute("data-move")).toBe(false);
+      item("i:2026-12-10:h").focus();
+      alt("ArrowRight");
+      expect(moved).toEqual([]);
+      const said = vi.fn((e: ErrorEvent) => e.preventDefault());
+      window.addEventListener("error", said as unknown as EventListener);
+      draw({ records: jobs, onOpen: () => undefined, onMove: () => { throw new Error("You can look at these records but not change them."); } });
+      item("i:2026-12-30:f").focus();
+      try { alt("ArrowDown"); } catch {}
+      window.removeEventListener("error", said as unknown as EventListener);
+      expect($("h2").textContent).toBe("December 2026");
+      expect(document.activeElement).toBe(item("i:2026-12-30:f"));
+      expect($("[data-mini-toast]")).toBeNull();
+      draw({ records: jobs });
+      expect($("[data-move]")).toBeNull();
+      expect($(".mk-hint")).toBeNull();
+    });
+  });
+
   it("is a list of the days with something on them where there is little room", () => {
     Object.defineProperty(host, "clientWidth", { value: 400, configurable: true });
     draw({ end: "until" });
@@ -478,7 +711,7 @@ describe("undoToast", () => {
 describe("in the page", () => {
   const APP = sanitize(applyStyle(source, DEFAULT_STYLE)).html;
 
-  it("an app that uses all six passes the checks, and keeps none of them in its own html", () => {
+  it("an app that uses all of them passes the checks, and keeps none of them in its own html", () => {
     expect(checkApp(APP, { icon: "list" })).toEqual([]);
     expect(APP).not.toContain("function board(");
     expect(APP).toContain("function days("); // a small helper, as before
@@ -494,7 +727,7 @@ describe("in the page", () => {
   it("the preview and the installed page both get them, once, after the app's own lines", () => {
     const draft: Draft = { ...draftOf("focus"), app: { html: APP, header: { name: "Jobs", description: "Jobs.", icon: "list", permissions: [] }, turns: [], head: -1, snapshots: {} } };
     for (const doc of [buildAppDoc(APP, { theme: "light" }), unzipStored(installPackage(draft))["ui/index.html"] ?? ""]) {
-      for (const name of [...Object.keys(BLOCKS), "miniEl", "miniKeep"]) expect(doc.split(`function ${name}(`), name).toHaveLength(2);
+      for (const name of [...Object.keys(BLOCKS), "miniEl", "miniKeep", "miniSpec"]) expect(doc.split(`function ${name}(`), name).toHaveLength(2);
       expect(doc.indexOf("function board(")).toBeGreaterThan(doc.indexOf("jobs.onChange(draw)"));
     }
     expect(buildAppDoc(sanitize("<main></main><script>document.title = 'x';</script>").html, { theme: "light" })).not.toContain("function miniEl(");

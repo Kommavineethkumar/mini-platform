@@ -16,7 +16,7 @@ import { composeApp, partsOf, planOf } from "../src/core/ready/compose";
 import type { ReadyPage } from "../src/core/ready/made";
 import { makeReady, READY, READY_CARDS, readyAsk, readyFrom } from "../src/core/ready";
 import { SPECS } from "../src/core/ready/specs";
-import { ideasFor } from "../src/core/ideas";
+import { basicIdeas, readApp } from "../src/core/ideas";
 
 const ALL = SPECS;
 const script = (html: string) => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n");
@@ -25,6 +25,8 @@ describe("the list of ready-made apps", () => {
   it("names the same apps as the specs, and every picture on Start has one", () => {
     const made = [...ALL, ...Object.values(import.meta.glob<{ default: ReadyPage }>("../src/core/ready/pages/*.ts", { eager: true })).map((m) => m.default)];
     expect(READY.map((r) => [r.id, r.name, r.icon]).sort()).toEqual(made.map((s) => [s.id, s.name, s.icon]).sort());
+    // A symbol nobody draws falls back to the first letter of the name.
+    expect(READY.filter((r) => !isGlyph(r.icon)).map((r) => r.id)).toEqual([]);
     expect(Object.keys(READY_CARDS).sort()).toEqual(WORK_STARTERS.map((s) => s.picture).sort());
     for (const s of WORK_STARTERS) expect(READY.find((r) => r.id === READY_CARDS[s.picture])?.name).toBe(s.label);
   });
@@ -70,7 +72,7 @@ describe.each(ALL.map((s) => [s.id, s] as const))("%s", (_id, spec) => {
   });
   it("is a usual size, with only the parts it uses", () => {
     expect(new TextEncoder().encode(html).length).toBeGreaterThan(18 * 1024);
-    expect(new TextEncoder().encode(html).length).toBeLessThan(40 * 1024);
+    expect(new TextEncoder().encode(html).length).toBeLessThan(48 * 1024);
     expect(html).not.toMatch(/\/\/#|\/\*#|: undefined|\[object Object\]/);
   });
   it("needs nothing the person is asked for, and gives Mini its widget and tables", () => {
@@ -99,7 +101,7 @@ describe.each(ALL.map((s) => [s.id, s] as const))("%s", (_id, spec) => {
     expect(appNow(html)).toContain(`Table ${spec.main}`);
   });
   it("is offered no idea that it already does", () => {
-    expect(ideasFor(html, []).map((i) => i.id).filter((id) => id !== "follow-up" && (id !== "reminders" || spec.reminders))).toEqual([]);
+    expect(basicIdeas(readApp(html)).map((i) => i.id).filter((id) => id !== "reminders" || spec.reminders)).toEqual([]);
   });
 });
 

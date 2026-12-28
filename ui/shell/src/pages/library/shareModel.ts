@@ -1,7 +1,7 @@
 // Sharing an app a person made (docs/design/builder-share.md): where it can go, who is there, what is shared now, and the calls
 // that change it. The Portal decides who may; this only asks. No DOM here (ShareApp.tsx draws it).
 import { readListingVibe } from "@mini/types/vibe";
-import { effectiveRole, isTeamWorkspace, type ContextsTree } from "@mini/types";
+import { effectiveRole, isTeamWorkspace, rolesInPlace, type ContextsTree } from "@mini/types";
 import type { VibeResult } from "@mini/types/vibe";
 import { api, HostError } from "../../api/client";
 
@@ -10,6 +10,8 @@ export interface SharePlace {
   key: string;
   account: string;
   me: string;
+  /** The Portal's own id of the organisation, and its name. */
+  org: string;
   orgName: string;
   kind: "workspace" | "project";
   /** The Portal's own id of the workspace or project. */
@@ -31,14 +33,14 @@ export function sharePlaces(tree: ContextsTree | null | undefined): SharePlace[]
   const active = tree?.active;
   for (const a of tree?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) {
     if (!isTeamWorkspace({ account: a.id, org: o.id, workspace: w.id })) continue;
-    const at = { account: a.id, me: a.user.id, orgName: o.name, workspace: w.id, workspaceName: w.name };
-    const add = (kind: SharePlace["kind"], id: string, name: string, projectRole?: string) => {
-      const role = effectiveRole({ org: o.role, workspace: w.role, project: projectRole }, kind);
+    const at = { account: a.id, me: a.user.id, org: bare(o.id), orgName: o.name, workspace: w.id, workspaceName: w.name };
+    const add = (kind: SharePlace["kind"], id: string, name: string, project?: Parameters<typeof rolesInPlace>[2]) => {
+      const role = effectiveRole(rolesInPlace(o.role, w.role, project), kind);
       if (!READS_ONLY.has(role)) out.push({ ...at, key: `${a.id}/${kind}/${bare(id)}`, kind, id: bare(id), name, decides: role === "owner" || role === "admin" || role === "manager" });
     };
     add("workspace", w.id, w.name);
     const p = active?.workspace === w.id && active.project ? w.projects.find((x) => x.id === active.project) : undefined;
-    if (p) add("project", p.id, p.name, p.role);
+    if (p) add("project", p.id, p.name, p);
   }
   const rank = (p: SharePlace) => (p.workspace !== active?.workspace ? 2 : p.kind === "project" ? 0 : 1);
   return out.sort((x, y) => rank(x) - rank(y));

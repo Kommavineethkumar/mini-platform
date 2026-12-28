@@ -54,7 +54,7 @@ export function highlightProblem(id: string, value: unknown): string | null {
   if (!time(v.said) || !text(v.words, WORDS_MAX, 0) || !text(v.line, LINE_MAX, 0)) return "not about a line";
   if (v.kind === "thanks") return id === thanksId(v.on, v.words, by) && text(v.to, ID_MAX) && v.to !== by && text(v.toName, NAME_MAX, 0) && text(v.text, THANKS_MAX, 0)
     && (v.words.trim() === "") === (v.line.trim() === "") && (v.at === undefined || time(v.at)) ? null : "a thank-you needs somebody else to go to";
-  return v.kind === "mark" && id === markId(v.on, v.words, by) && !!v.words.trim() && !!v.line.trim() && text(v.who, ID_MAX) && text(v.whoName, NAME_MAX, 0) ? null : "not a highlight";
+  return v.kind === "mark" && id === markId(v.on, v.words, by) && v.words.trim() && v.line.trim() && text(v.who, ID_MAX) && text(v.whoName, NAME_MAX, 0) ? null : "not a highlight";
 }
 
 // ------------------------------------------------------------------ the lines of a check-in

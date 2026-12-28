@@ -84,9 +84,11 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 | `index.ts` | What Start and the list need: names, groups, words to find them by, icons, three lines each, and three asks to go on with. `makeReady(id)` loads the rest on a press. |
 | `spec.ts` | What an app is described with: tables, views (list, board, month, summary), record pages, widget, reminders, examples, plan. |
 | `compose.ts` | `composeApp(spec)`: one page in the format a model writes (`app/format.ts`), cleaned by the same sanitiser. |
-| `app.txt`, `look.txt` | The script and the styles every ready-made app shares. Parts of the script between `//#name` and `//#end` go only into apps that use them. |
+| `app.txt`, `look.txt` | The script and the styles every ready-made app shares. Parts of both between `//#name` and `//#end` go only into apps that use them. |
 | `work.ts`, `home.ts`, `people.ts`, `trade.ts`, `upkeep.ts` | The 24 specs; `specs.ts` puts them together. |
 | `tools.ts`, `pages/`, `made.ts` | The apps that are a tool or a game (below): their entries, their pages, and what makes an app of one. |
+| `picture.ts` | The line pictures of kinds of things, and the larger one on an empty screen, drawn for these apps. |
+| `teams.ts`, `together.ts` | The apps made for a team (below): their entries, and the part that all of them share (`together.txt`, `together-look.txt`). |
 | `launcher.ts` | What Mini's launcher shows of them. |
 | `use.ts` | What the Agent can do with them: find one, and make an app from it. |
 
@@ -95,11 +97,12 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
   can be changed by hand (`builder-fields.md`). A model asked for a change edits those constants first; the
   plan kept on the first turn (`planOf`) says so, and says what the app is for.
 - **Forms, boards, calendars, charts and Undo are the kit's blocks** (`app/blocks.ts`), so a ready-made app gets better with them.
-- **30 to 39 KB each,** well under the 48 KB from which Builder warns about an app's size.
+- **41 to 48 KB each,** under the 48 KB (49,152 bytes) from which Builder warns about an app's size. `test/ready.test.ts` holds them to it, so a
+  new part of the shared script or styles goes between `//#name` and `//#end` when not every app needs it.
 - The files that hold the apps load only when one is used or pictured.
 - **Parts an app may use,** written once in `app.txt` and there only for the apps that name them: `steps` (a number with − and + in the list and
   on its page), `bar` (how far something is), `every` (one button for all that are left, "All invoiced"), a `file` field shown as a photo or a
-  link, and the helpers `money` (with a currency to pick at the foot of the app), `total`, and `day`, `clock` and `dayGroup` for a date with a time.
+  link, and the helpers `money` (with a currency to pick at the foot of the app; each table with amounts has a field `currency`, so everybody who shares the app reads the same one), `total`, and `day`, `clock` and `dayGroup` for a date with a time.
 
 ## Tools and games
 
@@ -109,6 +112,92 @@ colour palettes, an invoice maker (it prints with `mini.print`), shared costs an
 its plan and header in `pages/<id>.ts`. They are held to the same checks (`test/ready-pages.test.ts`, and `test/ready-pages-use.test.ts` uses some as a person does), keep what a person puts in, and save a
 widget from the person's own use. One that is used brings no other: each page is a file of its own. Name, colour and headings can be chosen
 before use; the rest is changed by asking.
+
+## How they look
+
+All of them have the soft look of the apps that Builder makes (the word `soft` in a style, `app/kitLook.ts`): the page has a pale wash of the
+app's colour at the top, white cards have round corners and a soft shadow in place of a grey line, and what is large is a light tone with deep
+words, never a solid block. `STYLES` in `spec.ts` gives each its colour. A page that draws a card of its own takes the class `panel`, or the
+tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share the rest, so one that is changed is changed in all of them:
+
+- **Colour means something.** A spec names the colour of each status or kind in `hues`, as a place on the colour wheel (`null` is grey). The same
+  word has the same colour in a list, on the board, over a group and on its own page. A word that stands for no kind keeps the accent.
+- **Each record has a picture in front** (`lead` in `show`): initials for a person (`face`), a picture for a kind of thing (`mark`), a leaf of a
+  calendar for a date (`leaf`), a ring for how far something is (`ring`), a cover for a book (`cover`). They are hidden from screen readers,
+  since the words beside them say the same.
+- **People and things can be cards** (`cards` on a view), a week can show who is on each day (`weekStrip`), and a summary can show the parts of a
+  whole (`mixBar`).
+- **A wide window keeps the list** and opens a record beside it. A narrow one opens it in place of the list, with a way back.
+- **An empty screen** has a picture, one line on what goes there, and the button that adds the first one.
+- A person's own list, made from a sheet or in words (`own.ts`), gets the same: colours for the words of its choices, and a picture from its fields.
+
+`test/ready-look.test.ts` checks that these colours can be read all around the wheel, in light and dark.
+
+## Made for a team
+
+Most apps can be shared; thirteen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
+somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads, what is known, and what to do
+after), **Event day** (the plan minute by minute, with what is on now and one press to move the rest) and **Access desk** (who asks for a system,
+who says yes, who sets it up, everything to take away when somebody leaves, and a review where each owner says what stays). Access desk only
+keeps the record: it gives and takes nothing by itself and says so with "To do by hand". The sixth is **Interviews** (who talks to each
+candidate, what everybody thinks, and what is decided and why). The seventh is **Support** (who asks for help and who answers, everything that
+was said, the answers worth keeping, and whether it gets better from week to week). It sends nothing: a reply is copied to paste where the
+person wrote. The eighth is **Helpers** (what there is to do, how many people it takes, and who signed up), for a school, a club or volunteers:
+a few people plan and many come now and then. The ninth is **Purchases** (who asks to buy something, who says yes, what each
+budget has left, and the list that closes the month). It pays and orders nothing: somebody orders it where they usually do and says here what it cost.
+The tenth is **Sign-offs** (what each client asked for, what they have seen, what they want changed, and who signed off what), for a studio, an
+agency or somebody who works alone.
+
+Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
+what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together
+with what is still to enter) and **Branch shifts** (who works where and when, who cannot come, who can step in, and a swap of two shifts).
+
+- **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
+  sharing from the line at the top, who added what, comments, handing over, mentions, the Agent and search.
+- **`together.ts` puts the shared part in.** A page says `/*together*/`, `<!--together-->` and `//together` where the styles, the form and the
+  script go, and gives its tables (`TABLES`), what goes with a record that is removed (`PARTS`), the fields that hold a name (`WHO`), and the fields the app
+  sets itself (`QUIET`). It gets a form for every table, Undo over several records, people with their initials, Only mine, copying as
+  text, views by keyboard, and the widget and reminders. A helper that a page never names is left out of it, so the page stays small.
+- **Who somebody is comes from Mini** once the app is shared (`mini.people()`); before that a name is typed once. Names are suggested from the
+  team and from the records, and a part nobody has says so.
+- **What nobody has can be taken with one press** ("Take it", "Be the buddy"), and what somebody may not do is not offered to them: buttons
+  carry `data-mini-needs`, and the names, boxes and states of records ask `mini.can` where Mini has it. What was said stays readable.
+- **Mini's own apps work on them too.** What is planned is kept as a date, so it stands on Schedule; when something
+  was said is kept as text, so it doesn't. What ends has a state with "Over" or a yes or no called `done`, which the Board can
+  set, and the app never expects that its own button was pressed. A name in `who`, `lead` or `buddy` goes before anything the app would say.
+  The form of a record adds it to the Board where Mini offers that (`mini.links`), and what has a task there says how far it is.
+- **One goes on where another stops.** New starters asks once whether it may look at the candidates of an app that keeps them
+  (`mini.records("candidate")`, [made-app-records](made-app-records.md)). Whoever is hired there and is not on the list yet is offered at the
+  top, and one press opens the form with the name and the job. It only reads: Interviews and the Hiring tracker stay as they are.
+- **They look soft, like the icons of apps.** White cards with round corners and a gentle shadow on Mini's own page, one pale shade where the
+  eye should go first, bars and rings a little lighter than their colour, and a pale colour for each person that stays the same everywhere.
+  Words keep their contrast: a shade behind them is pale and the words on it are darker.
+- **Everybody thinks for themselves first.** In Interviews what the others answered shows once one has answered too, and a decision says how
+  many said yes, who has not answered, and why it was decided so. That is a courtesy on the screen and no lock: the page says that everybody who
+  uses the app can read what is written.
+- **Each says what everybody can read.** They keep names, dates and work, and nothing about health, pay or papers.
+- **Two people can do the same thing at once.** In Support, whoever writes a reply hears that somebody else has the request, or replied first.
+  What a record says of itself can be older than what stands with it (a teammate was offline, a task was moved on the Board), so where it
+  matters the app goes by what stands with it: nobody waits for somebody whose words came last.
+- **Several people mark one list.** In the Class register each person has one record a month, a line for each day, so leaders who mark
+  different people never write over each other. A record a day for each person would reach the limit of a shared table within a term.
+- **Many people sign up at once.** In Helpers everybody adds a line of their own and nobody changes a line of somebody else, so people who
+  may only add can sign up and say that they can't come, also when an organiser wrote their name down. The last word of a person counts. Who
+  signed up first has the places and the rest are in reserve, in that order, and move up by themselves when a place comes free. That is worked
+  out from the records, so two people who take the last place in the same moment, or somebody who was offline, end with the same list
+  everywhere. Somebody without Mini is a name that an organiser writes.
+- **A client is not somebody in the app.** Sign-offs keeps what the team shows to a client and what the client said, in rounds: somebody looks
+  first, it is sent the way the team always sends things, and the answer is written down in the client's own words with who gave it and when. Mini
+  sends nothing. The page says that whoever can open the app sees every client in it and each round before it is sent, so it stays with the team, and
+  "Copy where it stands" gives one client's work without a word about another. Each change
+  the client wants is a record of its own, so two people can tick them off at once. Removing a client takes the pieces, their rounds and their changes along, and Undo brings all of it back.
+- **What people say is a record, so two at once both count.** In Branch stock nobody writes how many there are: what came in, went out, was
+  sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
+  take it" are answers of their own, so somebody who may only add can say them, and whoever plans gives the shift. A swap changes both
+  shifts or none, and nobody is given two at once, in whatever branch the other one is.
+- **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
+- **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
 ## What every one does
 

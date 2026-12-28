@@ -2,8 +2,8 @@ import { deriveCaps } from "../core/app/permissions";
 import type { ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, frameHidden, Icon, IconButton, ListRow, motionLevel, Segmented, Tabs, formatShortcut, MenuItem, MenuSep, Popover } from "@mini/kit";
-import { readPointed, type Pointed } from "../core/point";
+import { Button, Chip, frameHidden, Icon, IconButton, ListRow, motionLevel, Segmented, Tabs, formatShortcut, MenuItem, MenuSep, Popover, textScaleNow } from "@mini/kit";
+import { type Located, readLocated, readPointed, type Pointed } from "../core/point";
 import { beforeLabel, clampSplit, splitKey, type Before } from "../core/compare";
 import { readRetext, type Retext } from "../core/words";
 import { type Claim, readLeave, type WatchPhase } from "../core/watchWork";
@@ -238,6 +238,10 @@ export interface StagePoint {
   onToggle: (on: boolean) => void;
   pins: readonly Pointed[];
   onPointed: (p: Pointed, add: boolean) => void;
+  /** The parts that wait in the list were looked for in the version on screen: what was asked for, and what was found. */
+  onLocated?: (asked: readonly Pointed[], found: readonly Located[]) => void;
+  /** Picks a part from the list again. A new `key` asks again. */
+  open?: { key: number; path: string };
   /** Places to light once, after the next reload. A new `key` asks again. */
   glow?: { key: number; paths: readonly string[] };
 }
@@ -424,6 +428,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
       if (!now) return;
       if (e.type === "point-off") { if (handRef.current.part) handRef.current.close(); else now.onToggle(false); return; }
       if (e.type === "hand-key") { const way = e.way; if (way === "up" || way === "down" || way === "remove") handRef.current.key(way); return; }
+      if (e.type === "located") { now.onLocated?.(sought.current, readLocated(e)); return; }
       const got = readPointed(e);
       if (got && e.add !== true && handRef.current.pick(e.part, got)) return;
       if (got) now.onPointed(got, e.add === true);
@@ -440,8 +445,18 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
   useLayoutEffect(() => { if (want.current) { openScreen.current = want.current; want.current = ""; } reopening.current = openScreen.current !== ""; }, [p.doc]);
   useEffect(() => { if (views?.open) p.command("view", { name: views.open.name }); }, [views?.open?.key]);
   const on = point?.on === true;
-  const paths = hand.part ? hand.paths : (point?.pins ?? []).map((x) => x.path);
-  const pathKey = paths.join("\n");
+  // The parts by the chat box have a number; the one in hand has a ring of its own. One that is not found yet has neither.
+  const pins = point?.pins ?? [], paths = pins.map((x) => (x.seek ? "" : x.path));
+  const inHand = hand.paths.find((x) => !paths.includes(x));
+  const pathKey = `${paths.join("\n")}\n${inHand ?? ""}`;
+  // Those in the list are looked for in every version that is shown: a change may have moved them.
+  const sought = useRef<readonly Pointed[]>([]);
+  const seek = () => {
+    const list = pins.filter((x) => x.said);
+    sought.current = list;
+    if (list.length) p.command("locate", { parts: list.map(({ path, kind, text }) => ({ path, kind, text })) });
+  };
+  useEffect(seek, [pins.filter((x) => x.seek).map((x) => x.path).join("\n"), p.command]);
   // The frame forgets everything on a reload, so the pointer's state is sent again on every load as well as on every change.
   const sync = () => {
     const sendWords = () => { if (words) p.command("words", { on: editing, wait: words.busy === true }); };
@@ -449,11 +464,17 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
     if (!editing) sendWords();
     if (point) {
       p.command("point", { on });
-      p.command("pins", { paths, ...(hand.part ? { plain: true } : {}) });
+      p.command("pins", { paths, ...(inHand ? { own: inHand } : {}) });
     }
     if (editing) sendWords();
   };
   useEffect(sync, [on, editing, words?.busy, pathKey, p.command]);
+  useEffect(() => {
+    if (!point?.open) return;
+    take("point");
+    p.command("point", { on: true });
+    p.command("pick", { path: point.open.path, key: true });
+  }, [point?.open?.key]);
   const glowed = useRef(point?.glow?.key ?? 0);
   // A walk is sent once the version on show is the current one; the frame starts it when its page has settled.
   const walk = () => {
@@ -494,6 +515,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
     shownData.current = dataRef.current;
     if (reopening.current) { reopening.current = false; p.command("view", { name: openScreen.current }); }
     sync();
+    seek();
     hand.sync();
     walk();
     sendWatch();
@@ -618,7 +640,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
         )}
         {!showCompare && !listing && !screening && beside?.panel}
         {hand.part && on && !showCompare && (
-          <HandPanel hand={hand} frame={p.frame} {...(fields ? { onFields: () => openFields() } : {})} {...(look && styles && !look.busy ? { onStyle: () => openStyle({ currentTarget: toolsRef.current }) } : {})} />
+          <HandPanel hand={hand} frame={p.frame} listed={pins} {...(fields ? { onFields: () => openFields() } : {})} {...(look && styles && !look.busy ? { onStyle: () => openStyle({ currentTarget: toolsRef.current }) } : {})} />
         )}
         {listing && fields && (
           <FieldsPanel fields={fields} {...(listing.table ? { table: listing.table } : {})} nudge={nudge} show={setTrial} dirty={(is) => { unkept.current = is; }} onClose={closeFields} {...(data === "sample" && sample ? { sample } : {})}
@@ -639,7 +661,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
         }} />
       )}
       {inEdit
-        ? <EditHint way={listing || screening ? "fields" : styling ? "style" : hand.part ? "hand" : mode} picked={paths.length > 0} waiting={[...(words?.busy ? ["Edit text"] : []), ...(styles && look?.busy ? ["Style"] : [])]} />
+        ? <EditHint way={listing || screening ? "fields" : styling ? "style" : hand.part ? "hand" : mode} picked={pins.some((x) => !x.said)} waiting={[...(words?.busy ? ["Edit text"] : []), ...(styles && look?.busy ? ["Style"] : [])]} />
         : on && <p class="bd-point-hint" role="status">Click a part of your app to talk about it. Shift adds another; Esc stops.</p>}
       {inEdit && byHand && !hand.part && draft.app && !listing && !screening && (
         <HandMade html={draft.app.html} busy={byHand.busy} onBack={(html, name) => { if (kept.app) void byHand.onKeep(kept.app.html, html, `Put back ${name}`, "Took back what was changed by hand."); }} />
@@ -791,7 +813,7 @@ export function CompareLayer({ before, theme, kv, sandbox, onClose, words }: {
   const { glide, stop } = useCompareGlide(earlier, line);
   /** A press that puts the line somewhere else: it travels there. */
   const slide = (to: number) => { glide(x, to); setX(to); };
-  const doc = useMemo(() => buildAppDoc(before.html, { theme, ...(kv ? { kv } : {}) }), [before.html, theme, kv]);
+  const doc = useMemo(() => buildAppDoc(before.html, { theme, textScale: textScaleNow(), ...(kv ? { kv } : {}) }), [before.html, theme, kv]);
   useEffect(() => {
     // Escape, or Compare pressed again, gives the keyboard back to the button that opened it.
     const opener = document.activeElement;

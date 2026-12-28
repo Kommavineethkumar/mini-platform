@@ -31,6 +31,8 @@ as someone else's word.
   and until there is an entry nobody sees anything new. Each person can hide an app for themselves (`schedule:dates-hidden`, on the device).
 - **How they are read.** `<ns>.dates.list.v1` with `{ from, to, shared: true }`, so a teammate who never opened the app sees them. An
   app that both the person and the team picked shows each date once, the team's.
+- **Whose they are.** Home ("Your work across workspaces") asks with `me: { id, name }` as well. A record says `yours` when the asker's name is
+  in its field for that ("Taken by", "Owner"), and where its table has no such field, when they added it.
 - **How they stay fresh.** The bridge tells Mini's own frames `records.changed` with `{ app, table }` when a `<key>.t-<table>` room
   changed, nothing more. Schedule reads that app again, and also when it comes back into view and every five minutes while open.
 - **How one is moved.** Drag it in the week or the day, Alt and an arrow, or "Move to…" in its menu (the only way in the month, where nothing
@@ -62,6 +64,8 @@ as someone else's word.
   off it, the next one goes with it.
 - A task that was there before works the same: the record is linked, and from then on the two follow each other.
 - Someone who may only look sees and opens the record. A link they make is only theirs, and moves nothing.
+- A record that comes back (`builder-app-records.md`, "Work that comes back") and is finished by its task makes the next record, in the team's app only.
+  The task stays with the finished one. Moving the task back opens that one again.
 - A Mini that does not know `from: "made"` does not show the link, and leaves it as it is.
 
 ## Cards on a board and in a note
@@ -126,4 +130,5 @@ A made app can say who may only look, add, or change its records (`sdk/js/src/te
 
 - The Portal then tells a Mini that something was written in the app's room and leaves out what, since not everyone who hears of it may read it. The Mini of whoever wrote it asks for that (`ui/shell/src/state/heardOps.ts`) and goes on as usual, so tasks, rules and the inbox work the same.
 - A change past what the person may do comes back as `not_yours`. Mini says so at once and does not try again. Where the change was only to follow another one, such as a task that was moved on the Board, the record stays as it is and the task stays where the person put it.
+- Where not everyone in the workspace may see the records, what Mini writes for all of them to read says what a record is and not its name: "A request" in the task a rule adds, in a discussion and in a hand-over, "A record in Sales" in what a board, a note or a task keeps (`everyoneMaySee` in `ui/shell/src/state/madeRecords.ts`, `limited` on a card and on a found item). Who may see it still reads its name there, for that is read as the person.
 - Somebody who may not see the app's records gets "closed" from the Portal: a card says that it can't be shown, and its dates are not on their Schedule.

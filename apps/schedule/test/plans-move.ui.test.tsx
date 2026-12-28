@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, button, buttons, click, lab, me, need, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
+import { asha, button, buttons, lab, me, need, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
 import type { ScheduleEvent } from "../src/model";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
@@ -12,7 +12,7 @@ import { App } from "../src/App";
 
 // Wednesday 7 February 2024.
 const on = (d: number, h: number, m = 0) => new Date(2024, 1, d, h, m).getTime();
-const TASKS = "teamboard.tasks.list.v1", STATUS = "focus.session.status.v1", DIGESTS = "focus.digest.list.v1", LEFT = "schedule:plansLeft";
+const TASKS = "teamboard.tasks.list.v1", STATUS = "focus.session.status.v1", DIGESTS = "focus.digest.list.v1";
 interface T { id: string; title: string; due?: string; columnId: string }
 let tasks: T[] = [];
 let session: unknown;

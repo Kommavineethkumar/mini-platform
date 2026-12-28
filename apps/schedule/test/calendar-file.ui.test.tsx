@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { dayToShow } from "../src/CalendarImport";
 import type { ScheduleEvent } from "../src/model";
+import { standInRoom } from "./standInRoom";
 
 // Monday 5 February 2024, 9:30 in the morning.
 const at = (hour: number, minute = 0) => new Date(2024, 1, 5, hour, minute).getTime();
@@ -37,7 +38,7 @@ vi.mock("@mini/sdk", async (load) => ({
       set: async (key: string, value: unknown) => { mock.kv.set(key, JSON.stringify(value)); },
       delete: async (key: string) => { mock.kv.delete(key); },
     },
-    collab: { room: mock.room, onScope: () => () => {} },
+    collab: { room: (...asked: unknown[]) => standInRoom(mock.room(...asked)), onScope: () => () => {} },
     ui: { setTitle: () => {}, openView: vi.fn(), get toast() { return mock.toast; } },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
     cap: mock.cap,

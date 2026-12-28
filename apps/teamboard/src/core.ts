@@ -126,6 +126,8 @@ export interface Milestone {
   status: "open" | "closed";
   createdAt?: number;
   updatedAt?: number;
+  /** A personal board's only: the move that brought it here (moveModel.ts). */
+  brought?: string;
   /** Counted by the portal; `doneTasks` are the ones in the last column of their board. */
   totalTasks?: number;
   doneTasks?: number;
@@ -710,7 +712,7 @@ export function labelFilterDef(tasks: readonly Pick<Task, "labels">[]): FieldDef
   const seen = new Map<string, string>();
   for (const t of tasks) for (const l of t.labels) if (labelId(l) && !seen.has(labelId(l))) seen.set(labelId(l), l.trim());
   if (!seen.size) return null;
-  return { id: LABEL_FILTER, name: "Label", type: "multiselect", options: [...seen].map(([id, label]) => ({ id, label, color: "gray" })).sort((a, b) => a.label.localeCompare(b.label)) };
+  return { id: LABEL_FILTER, name: "Label", type: "multiselect", options: [...seen].map(([id, label]) => ({ id, label, color: OPTION_COLORS[0].id })).sort((a, b) => a.label.localeCompare(b.label)) };
 }
 
 export function applyFieldFilter(tasks: Task[], def: FieldDef | undefined, want: string, people: Person[]): Task[] {

@@ -2,6 +2,7 @@
 // list", and any other place that asks what should be kept. Only the rows and what can be done to them; what an app does with them
 // is elsewhere. Pure: no DOM, no Preact.
 import type { FieldType } from "./app/records";
+import { kindOf, kindWords } from "./app/recordKinds";
 import { kindFromName } from "./kindFromName";
 import { readNumber, settleWork, takes, type Work, WORK_OPS, type WorkOp } from "./app/worked";
 
@@ -9,7 +10,7 @@ import { readNumber, settleWork, takes, type Work, WORK_OPS, type WorkOp } from 
 export interface FieldWord { id: string; word: string }
 
 /** The kinds of a row: those of a field, and one that is worked out from others. */
-export type RowKind = FieldType | "worked";
+export type RowKind = FieldType | "files" | "worked";
 /** One side of a worked-out field as it is picked. A field goes by the id of its row, so a new name of it changes nothing. */
 export type RowSide = { field: string } | { typed: string } | { today: true } | null;
 export interface RowWork { a: RowSide; op: WorkOp; b: RowSide }
@@ -26,8 +27,12 @@ export interface FieldRow {
   unique?: boolean;
   /** The kinds it may be. Absent: any a person can pick. One or none: the kind is shown and cannot be changed. */
   kinds?: readonly RowKind[];
+  /** `record`: what it looks for in other apps, as it was typed. Absent: what the field is called. */
+  kind?: string;
   /** The kind in words, where it needs its own ("One of the projects"). */
   kindWords?: string;
+  /** A choice whose words are not for changing. */
+  fixed?: true;
   /** Why it cannot be taken away. Absent: it can. */
   stays?: string;
 }
@@ -36,15 +41,19 @@ export interface FieldRow {
 export const KINDS: readonly { type: RowKind; label: string }[] = [
   { type: "text", label: "Text" }, { type: "number", label: "Number" }, { type: "date", label: "Date" }, { type: "choice", label: "Choice" },
   { type: "yesno", label: "Yes or no" }, { type: "email", label: "Email" }, { type: "url", label: "Link" }, { type: "long", label: "Long text" },
-  { type: "file", label: "Picture or file" },
+  { type: "file", label: "Picture or file" }, { type: "files", label: "Pictures or files" },
 ];
 export const WORKED_LABEL = "Worked out";
 /** Kinds an app may have that are not offered here. */
-const OTHER: Partial<Record<RowKind, string>> = { worked: WORKED_LABEL, datetime: "Date and time", list: "Several words", link: "From another list" };
+const OTHER: Partial<Record<RowKind, string>> = { worked: WORKED_LABEL, datetime: "Date and time", list: "Several words", link: "From another list", record: "From another app" };
 export const kindLabel = (type: RowKind): string => KINDS.find((k) => k.type === type)?.label ?? OTHER[type] ?? "Text";
 
+/** `record`: what it looks for in other apps, "" when its words say nothing that could be a kind (core/app/recordKinds.ts). */
+export const looksFor = (row: FieldRow): string => kindOf(row.kind?.trim() || row.label);
+export const looksForWords = (row: FieldRow): string => { const kind = looksFor(row); return kind && `Finds ${kindWords(kind).many} in your other apps.`; };
+
 /** What a kind may ask for. A choice and a yes or no always have an answer, and nobody is made to give a file. */
-export const canRequire = (type: RowKind): boolean => type !== "worked" && type !== "choice" && type !== "yesno" && type !== "file";
+export const canRequire = (type: RowKind): boolean => type !== "worked" && type !== "choice" && type !== "yesno" && type !== "file" && type !== "files";
 export const canBeOnly = (type: RowKind): boolean => type === "text" || type === "number" || type === "date" || type === "email" || type === "url";
 
 export const MAX_LABEL = 60;
@@ -53,7 +62,7 @@ export const MAX_WORD = 60;
 let seq = 0;
 const nextId = (): string => `new-${++seq}`;
 export const newWord = (word = ""): FieldWord => ({ id: nextId(), word });
-export const newRow = (label = "", type: FieldType = "text", options?: readonly string[]): FieldRow =>
+export const newRow = (label = "", type: RowKind = "text", options?: readonly string[]): FieldRow =>
   ({ id: nextId(), label, type, ...(type === "choice" ? { options: (options ?? ["", ""]).map((w) => newWord(w)) } : {}) });
 
 /** A line added here, that no app has yet. */
@@ -95,11 +104,12 @@ export function rowProblem(row: FieldRow, rows: readonly FieldRow[]): string | u
   if (!name) return row.stays || row.type !== "text" ? "Give it a name." : undefined;
   if (!/[\p{L}\p{N}]/u.test(name)) return "Use a letter or a number in the name.";
   if (rows.some((r) => r !== row && same(r.label) === name && rows.indexOf(r) < rows.indexOf(row))) return "There is a field with this name already.";
-  if (row.type === "choice") {
+  if (row.type === "choice" && !row.fixed) {
     const words = (row.options ?? []).map((o) => same(o.word)).filter(Boolean);
     if (new Set(words).size < words.length) return "Two of its words are the same.";
     if (words.length < 2) return "Give it at least two words to choose from.";
   }
+  if (row.type === "record" && !looksFor(row)) return "Say what it finds in your other apps, like customer.";
   return row.type === "worked" ? workWrong(row, rows) : undefined;
 }
 

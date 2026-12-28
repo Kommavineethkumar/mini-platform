@@ -27,6 +27,21 @@ describe("who may answer", () => {
   });
 });
 
+describe("a project another workspace shares", () => {
+  const me = (role: string) => ({ role: "member", workspaces: [
+    { id: "acct/w", role: "admin", projects: [{ id: "acct/p", role, sharedFrom: "Studio" }, { id: "acct/own", role: "" }] },
+  ] });
+  it("goes by the role in the project, whichever workspace the writing names", () => {
+    for (const ws of ["w", "studio"]) {
+      expect(mayWriteTasks(me("viewer"), ws, "p")).toBe(false);
+      expect(mayWriteTasks(me("member"), ws, "p")).toBe(true);
+    }
+    expect(mayWriteTasks(me("member"), "w", "own")).toBe(true);
+    expect(mayWriteTasks(me("member"), "studio", "own")).toBe(false);
+    expect(mayWriteTasks(me("member"), "studio", null)).toBe(false);
+  });
+});
+
 describe("words", () => {
   it("says names for ids, and tells whoever is answered", () => {
     expect(readable("@{ben} and @{user:zed} and @{bot:ana/scout}, see mail@x.y", id => id === "ben" ? "Ben" : undefined)).toBe("@Ben and @teammate and @bot, see mail@x.y");

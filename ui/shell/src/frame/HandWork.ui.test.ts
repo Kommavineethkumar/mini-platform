@@ -4,6 +4,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { resetAppRecordsForTests } from "../state/appRecords";
+import { made } from "../state/appRecordsFixture";
+import { closeWhoCanDo, openWhoCanDo } from "../state/appRolesStore";
+import { activeTeamScope } from "../state/itemDiscussions";
 import { overId, overValue } from "../state/handWork";
 import { handSheet, handedCame, openHand, resetHandForTests } from "../state/handWorkStore";
 import { apps, contexts, layout, paletteOpen, status, toasts } from "../state/store";
@@ -11,6 +15,7 @@ import { resetStatusForTests, wireStatus } from "../state/teamStatus";
 import { ASK_ID, askValue } from "../state/whoToAsk";
 import { askSheet, resetAskForTests } from "../state/whoToAskStore";
 import { paletteCommands, runCommand } from "./commands";
+import { AppRolesDialog } from "./AppRolesDialog";
 import { HandWorkDialog } from "./HandWorkDialog";
 import { HandedWorkCard } from "./HandedWorkCard";
 import { WorkLeftCard } from "./WorkLeftCard";
@@ -18,16 +23,18 @@ import { WorkLeftCard } from "./WorkLeftCard";
 const BOARD = "dev.mini.teamboard", SCHEDULE = "dev.mini.schedule";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
 type Entry = { value: unknown; seq: number; by: string; at: number };
-const portal = vi.hoisted(() => ({ calls: [] as { method: string; path: string; body?: unknown }[], answers: {} as Record<string, unknown>, rooms: {} as Record<string, Record<string, unknown>>, seq: 0, refuse: "" }));
+const portal = vi.hoisted(() => ({ calls: [] as { method: string; path: string; body?: unknown }[], answers: {} as Record<string, unknown>, rooms: {} as Record<string, Record<string, unknown>>, seq: 0, refuse: "", apps: [] as unknown[], can: {} as Record<string, string> }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   // A room of the app's, by its name, that takes ops as the Portal does.
   const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
     await Promise.resolve();
-    const name = /\/([a-z-]+)(?:\/ops)?(?:\?|$)/.exec(path)?.[1] ?? "";
+    if (path.startsWith("/api/v1/apps?")) return portal.apps;
+    const name = /\/([a-z0-9.-]+)(?:\/ops)?(?:\?|$)/.exec(path)?.[1] ?? "", can = portal.can[name];
+    if (portal.rooms[name] === null) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never);
     portal.rooms[name] ??= {};
     const room = portal.rooms[name] as Record<string, Entry>;
-    if (method === "GET") return { head: portal.seq, entries: room };
+    if (method === "GET") return { head: portal.seq, entries: structuredClone(room), ...(can ? { made: { can } } : {}) };
     portal.calls.push({ method, path: name, body });
     if (portal.refuse === name) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never);
     const applied: object[] = [], rejected: object[] = [];
@@ -81,7 +88,7 @@ const leave = (o: Parameters<typeof overValue>[0], by = "u_ben", name = "Ben") =
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   localStorage.clear(); resetHandForTests(); resetAskForTests();
-  Object.assign(portal, { calls: [], rooms: {}, seq: 0, refuse: "" });
+  Object.assign(portal, { calls: [], rooms: {}, seq: 0, refuse: "", apps: [], can: {} }); resetAppRecordsForTests(); closeWhoCanDo();
   portal.answers = { "workspaces/ws/board": { board: { id: "b", columns: [{ id: "todo" }, { id: "done" }] }, tasks: [task("t1", "Write the plan", "user:u_me"), task("t2", "Ask the venue", "user:u_me", "2027-01-04"), task("t3", "Free"), task("t4", "Send the bill", "user:u_me")] } };
   members(["u_me", "Asha"], ["u_ben", "Ben"], ["u_cara", "Cara"], ["u_vi", "Vi", "viewer"]);
   portal.rooms.starters = { [ASK_ID]: { value: askValue([{ id: "a", topic: "Billing", who: { id: "u_me", name: "Asha" } }], "Asha"), seq: ++portal.seq, by: "u_me", at: 1 } };
@@ -269,5 +276,113 @@ describe("what somebody who left still has", () => {
     portal.answers["workspaces/ws"] = { workspace: { leadUserId: "u_me", createdBy: "u_2" } };
     await again();
     expect(left()).not.toBeNull();
+  });
+});
+
+describe("records of the apps the team made", () => {
+  const DESK = "local.repairs", ROOM = "k3y1.t-repairs", APP = { id: DESK, enabled: true, manifest: { id: DESK, name: "Repair desk", version: "1.0.0", actions: made(), views: [{ id: "main", title: "Main", slots: ["pane"] }] } };
+  const put = (room: string, id: string, value: unknown) => { portal.rooms[room] ??= {}; portal.rooms[room][id] = { value, seq: ++portal.seq, by: "u_ben", at: 1 }; };
+  const repair = (id: string, takenBy: string, o: object = {}) => put(ROOM, id, { name: `Fix ${id}`, takenBy, status: "New", note: "kept", ...o });
+  const says = (id: string) => (portal.rooms[ROOM][id] as Entry).value as Record<string, unknown>;
+  const left = () => root.querySelector<HTMLElement>(".work-left");
+  const group = (name: string) => must([...must(dialog()).querySelectorAll("fieldset")].find((f) => f.querySelector("legend")?.textContent === name));
+  const ofCal = async () => { await show(); await act(async () => { openHand(undefined, "u_cal"); }); await flush(20); };
+  beforeEach(() => {
+    portal.apps = [APP];
+    put("k3y1.sharing", "sharing", { on: true }); put("k3y1.sharing", "p-u_cal", { name: "Cal Diaz" }); put("k3y1.sharing", "p-u_ben", { name: "Ben" });
+    repair("lamp", "Cal Diaz"); repair("door", "Ben, Cal"); repair("old", "Cal Diaz", { status: "Done" }); repair("bens", "Ben");
+    portal.answers["orgs/org/members/u_cal"] = 404;
+  });
+  it("are found when their person left, given to a teammate, and put back with Undo", async () => {
+    await show(); await flush(30);
+    expect(must(left()).querySelector("h2")?.textContent).toBe("Cal Diaz left, and 2 things in Design are still theirs");
+    await click(must([...must(left()).querySelectorAll("button")].find((b) => b.textContent === "Give it to a teammate…"))); await flush(20);
+    expect([...group("Repair desk").querySelectorAll("label")].map((l) => l.textContent)).toEqual(["Fix doorRepair", "Fix lampRepair"]);
+    await choose("Who takes it on", "u_cara");
+    expect(primary().textContent).toBe("Hand over 2 records");
+    await click(primary()); await flush(30);
+    expect([says("lamp"), says("door").takenBy, says("old").takenBy, says("bens").takenBy]).toEqual([{ name: "Fix lamp", takenBy: "Cara", status: "New", note: "kept" }, "Ben, Cara", "Cal Diaz", "Ben"]);
+    // Everyone here can read what was handed, so it holds how many, not what they are called.
+    expect(portal.rooms.starters[overId("u_cara", "u_me")]).toMatchObject({ value: { of: "Cal Diaz", records: [{ app: DESK, n: 2 }] } });
+    expect(JSON.stringify(portal.rooms.starters)).not.toMatch(/Fix|Repair/);
+    expect([dialog(), left()]).toEqual([null, null]);
+    expect(toasts.value.at(-1)).toMatchObject({ text: "2 records are with Cara now.", action: "Undo" });
+    // Somebody gave one of them to another teammate since: that one stays.
+    repair("door", "Ben");
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush(30);
+    expect([says("lamp").takenBy, says("door").takenBy]).toEqual(["Cal Diaz", "Ben"]);
+    expect(toasts.value.at(-1)?.text).toBe("Back as it was, except “Fix door”: someone has changed it since.");
+  });
+  it("go with Undo alone when tasks were given too, and what stays with the teammate stays told", async () => {
+    (portal.answers["workspaces/ws/board"] as { tasks: unknown[] }).tasks.push(task("g1", "Old thing", "user:u_cal"));
+    await ofCal();
+    await choose("Who takes it on", "u_cara");
+    expect(primary().textContent).toBe("Hand over 1 task and 2 records");
+    await click(primary()); await flush(30);
+    expect(toasts.value.at(-1)).toMatchObject({ text: "1 task and 2 records are with Cara now.", action: "Undo the records" });
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush(30);
+    expect(says("lamp").takenBy).toBe("Cal Diaz");
+    expect(toasts.value.at(-1)?.text).toBe("The 2 records name Cal Diaz again");
+    expect(patched()).toEqual([["tasks/g1", "user:u_cara"]]);
+    const kept = must(portal.rooms.starters[overId("u_cara", "u_me")] as Entry).value;
+    expect(kept).toMatchObject({ tasks: [{ id: "g1" }] });
+    expect(kept).not.toHaveProperty("records");
+  });
+  it("stay when the teammate may not change records there, and that is said", async () => {
+    put("k3y1.sharing", "roles", { all: "edit", owner: { id: "u_me", name: "Asha" } }); put("k3y1.sharing", "role-u_cara", { can: "view", name: "Cara" });
+    await ofCal();
+    await choose("Who takes it on", "u_cara");
+    expect(group("Repair desk").textContent).toContain("Cara cannot change records in Repair desk, so these stay.");
+    expect(primary().disabled).toBe(true);
+    await choose("Who takes it on", "u_ben");
+    expect([primary().disabled, primary().textContent]).toEqual([false, "Hand over 2 records"]);
+  });
+  it("are not offered to somebody who may only look, and are said to who manages the app", async () => {
+    members(["u_me", "Asha"], ...Array.from({ length: 30 }, (_, i): [string, string] => [`u_${i}`, `P${i}`]));
+    portal.answers["workspaces/ws"] = { workspace: { leadUserId: "u_1", createdBy: "u_2" } };
+    for (const [can, n] of [["view", 0], ["edit", 0], ["manage", 1]] as const) {
+      portal.can[ROOM] = can; resetHandForTests();
+      await act(async () => { render(null, root); }); await show(); await flush(30);
+      expect([can, root.querySelectorAll(".work-left").length]).toEqual([can, n]);
+    }
+    portal.can[ROOM] = "view";
+    await ofCal();
+    expect(must(dialog()).textContent).not.toContain("Repair desk");
+  });
+  it("show the first of a long list, and go along whole", async () => {
+    for (let i = 0; i < 20; i++) repair(`x${i}`, "Cal Diaz");
+    await ofCal();
+    expect(boxes().length).toBe(8);
+    await click(named("Show all 22: Repair desk"));
+    expect(boxes().length).toBe(22);
+    await choose("Who takes it on", "u_ben");
+    expect(primary().textContent).toBe("Hand over 22 records");
+  });
+  it("say that an app could not be read", async () => {
+    portal.rooms[ROOM] = null as never;
+    await open();
+    expect(must(dialog()).textContent).toContain("Mini could not read the records of Repair desk, so none of those are listed.");
+  });
+  it("are one row on the teammate's Home, which opens the app", async () => {
+    apps.value = [...apps.value, APP as never];
+    leave({ of: "Cal", words: "", tasks: [], talks: [], topics: [], records: [{ app: DESK, n: 4 }, { app: "local.other", n: 1 }] });
+    await show();
+    expect(must(card()).querySelector(".handed-head p")?.textContent).toMatch(/^5 records, /);
+    expect([...must(card()).querySelectorAll("li")].map((l) => l.textContent)).toEqual(["4 records in Repair deskThey name you now", "1 record in an app your team madeIt names you now"]);
+    await click(must(card()).querySelectorAll<HTMLElement>("li button")[1]);
+    expect(toasts.value.at(-1)?.text).toContain("This app is not in your Mini yet.");
+  });
+  it("are said in Who can do what of the app, which leads to who gets them", async () => {
+    await act(async () => { render(h("div", {}, h(AppRolesDialog, {}), h(HandWorkDialog, {})), root); });
+    for (const can of ["edit", "manage"]) {
+      portal.can[ROOM] = can;
+      portal.answers["orgs/org/collab/workspace/ws/local.repairs/k3y1.sharing"] = { entries: portal.rooms["k3y1.sharing"], seq: 1, capabilities: { canWrite: true }, made: { can } };
+      await act(async () => { openWhoCanDo({ scope: must(activeTeamScope.peek()), appId: DESK, name: "Repair desk", key: "k3y1" }); }); await flush(30); await flush(60);
+      expect([can, must(dialog()).textContent?.includes("Cal Diaz left, and 2 records here are still theirs")]).toEqual([can, can === "manage"]);
+      if (can === "edit") await act(async () => { closeWhoCanDo(); });
+    }
+    await click(named("Give to a teammate…")); await flush(20);
+    expect(must(dialog()).querySelector("h2")?.textContent).toContain("Cal Diaz");
+    expect(group("Repair desk").querySelectorAll("label").length).toBe(2);
   });
 });

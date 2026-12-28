@@ -30,6 +30,6 @@ export function Tile({ item, name, size, blocked, gone, marks, box, words }: { i
 }
 
 /** A folder, drawn as large as the icon is. */
-const Folder = () => <span class="tile-folder" aria-hidden="true"><svg viewBox="0 0 64 50" fill="none">
+const Folder = () => <span class="tile-folder" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 64 50" fill="none">
   <path class="back" d="M4 9a5 5 0 0 1 5-5h13.2a5 5 0 0 1 3.7 1.6l3.4 3.8a5 5 0 0 0 3.7 1.6H55a5 5 0 0 1 5 5v25a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5Z" />
   <path class="front" d="M4 20a4 4 0 0 1 4-4h48a4 4 0 0 1 4 4v21a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5Z" /></svg></span>;

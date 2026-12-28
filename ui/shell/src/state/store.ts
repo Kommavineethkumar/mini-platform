@@ -60,7 +60,8 @@ import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./age
 import { narrowHides } from "./packLayout";
 import { startAppLookBridge } from "./appLooks";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
-import { BROWSER_APP_ID, startTarget } from "./startPage";
+import { BROWSER_APP_ID, DASHBOARD_START, startTarget } from "./startPage";
+import { BOOK_KEY, parseBook, welcomeWaits } from "./newHere";
 import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
 import { isTeamFrameReader } from "./teamFrameRoute";
@@ -2718,7 +2719,10 @@ export async function init() {
     const split = columns(layout.peek()).length > 1 && layout.peek().mode > 1 && readSetting<boolean>(settings, "general.startPageLocked", false) !== true;
     if (!isRuntimeWindow && !split) {
       const target = startTarget(start, (id) => appById.value.has(id));
-      if (target?.kind === "library") openCore("library");
+      // Someone new to this team: their welcome is on Home, and the page Mini starts with for everybody would hide it until they find it again.
+      const welcome = start === DASHBOARD_START && !readSetting<boolean>(settings, "general.startPageLocked", false) && welcomeWaits(parseBook(ls.get<unknown>(BOOK_KEY, null)), contexts.peek(), Date.now());
+      if (welcome) goHome();
+      else if (target?.kind === "library") openCore("library");
       else if (target?.kind === "app") openView({ appId: target.appId });
       else if (target?.kind === "newtab") openNewTabStart(target.appId);
     }

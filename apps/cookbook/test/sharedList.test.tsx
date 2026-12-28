@@ -421,10 +421,13 @@ describe("when the list cannot be changed or reached", () => {
   });
   it("lets a viewer read it and offers nothing else", async () => {
     team.say(team.scope({ role: "viewer" }));
+    const who = vi.fn(); Object.assign(team.collab, { who });
     await put(lineKey("a1"), thing("Leeks"));
     await run("cookbook.shopping.add.v1", { text: "milk" });
     await open();
     expect(text()).toContain("You can look at this list but not change it.");
+    await press("Ask for access…");
+    expect(who).toHaveBeenCalledWith({ ask: true });
     expect((find("Leeks") as HTMLInputElement).disabled).toBe(true);
     for (const name of ["Add something to buy", "Clear ticked", "More"]) expect(has(name)).toBe(false);
     await press("What Leeks is for, and changes");

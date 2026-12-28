@@ -2,16 +2,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordKey, teamShown } from "../src/teamShown";
 import type { TeamRecords, TeamState } from "../src/teamRecords";
+import type { TeamRoles } from "../src/teamRoles";
 
 const on = { table: "deals", id: "a" }, key = "record:deals:a", item = { key, title: "Acme", discussion: "handOver" };
 function setup(first: Partial<TeamState> = {}) {
   const state = { using: "team", readOnly: false, offline: false, opening: false, ...first } as TeamState;
   const records = [{ table: "deals", id: "a", value: { name: "Acme" }, at: 1 }, { table: "deals", id: "b", value: { name: "" }, at: 1 }];
   const sent: [string, unknown][] = [], say = vi.fn();
-  let info: (m: Record<string, unknown>) => void = () => {};
-  const team = { state: () => state, records: () => records, say } as unknown as TeamRecords;
-  const shown = teamShown({ post: (t, p) => { sent.push([t, p]); }, on: (_t, cb) => { info = cb; } }, team, (_t, v) => String(v.name || "Untitled deal"));
-  return { state, records, sent, say, shown, info: (k: string, available = true) => info({ key: k, available, comments: 0, unread: 0, resolved: false }) };
+  let roles: TeamRoles | null = null;
+  const hears = new Map<string, (m: Record<string, unknown>) => void>(), info = (m: Record<string, unknown>) => hears.get("shared.info")?.(m);
+  const team = { state: () => state, records: () => records, say, roles: () => roles } as unknown as TeamRecords;
+  const shown = teamShown({ post: (t, p) => { sent.push([t, p]); }, on: (t, cb) => { hears.set(t, cb); } }, team, (_t, v) => String(v ? v.name || "Untitled deal" : "A deal"));
+  return { state, records, sent, say, shown, handed: (key: string, to: unknown) => hears.get("shared.handed")?.({ key, to }), roles: (r: TeamRoles | null) => { roles = r; }, info: (k: string, available = true, asks?: string[]) => info({ key: k, available, comments: 0, unread: 0, resolved: false, ...(asks ? { asks } : {}) }) };
 }
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -31,6 +33,16 @@ describe("what Mini is told is on show", () => {
     expect(s.sent.at(-1)).toEqual(["shared.show", { item: { ...item, title: "Acme Ltd" } }]);
     s.records.shift(); s.shown.look();
     expect(s.sent.at(-1)).toEqual(["shared.show", { item: null }]);
+  });
+  it("is called what it is while somebody in the workspace may not see the records", () => {
+    const s = setup(), owner = { id: "u_asha", name: "Asha" }, last = () => s.sent.at(-1)?.[1];
+    s.shown.at("page", on);
+    s.roles({ all: "edit", owner, people: { u_ben: { can: "none", name: "Ben" } } }); s.shown.look();
+    expect(last()).toEqual({ item: { ...item, title: "A deal" } });
+    s.roles({ all: "none", owner, people: { u_ben: { can: "edit", name: "Ben" } } }); s.shown.look();
+    expect(last()).toEqual({ item: { ...item, title: "A deal" } });
+    s.roles({ all: "view", owner, people: { u_ben: { can: "add", name: "Ben" } } }); s.shown.look();
+    expect(last()).toEqual({ item });
   });
   it("is never a private record, nor one that is not there, whatever the app says", () => {
     const s = setup({ using: "mine" });
@@ -72,6 +84,11 @@ describe("handing one over", () => {
     s.shown.hand(on, to); s.info(key);
     expect(s.sent).toContainEqual(["shared.ask", { act: "handOver", to }]);
   });
+  it("says what the note starts with, where the app has something to say", () => {
+    const s = setup(), to = { id: "usr_b", name: "Ben Ode" };
+    s.shown.hand(on, to, "Also yours now: Birch."); s.info(key);
+    expect(s.sent).toContainEqual(["shared.ask", { act: "handOver", to, note: "Also yours now: Birch." }]);
+  });
   it("works for a record that is on show already, which then stays so", () => {
     const s = setup();
     s.shown.at("page", on); s.info(key); s.sent.length = 0;
@@ -79,6 +96,19 @@ describe("handing one over", () => {
     expect(s.sent).toEqual([["shared.show", { item: null }], ["shared.show", { item }]]);
     s.info(key);
     expect(s.sent.slice(2)).toEqual([["shared.ask", { act: "handOver" }]]);
+  });
+  it("opens its task, or asks for approval, once Mini has said what it does for a record", () => {
+    const s = setup(), asked = () => s.sent.filter(([t]) => t === "shared.ask");
+    s.shown.at("line", on); s.info(key, true, ["approve", "board"]);
+    s.shown.ask(on, "board");
+    // Taken off show and shown anew: Mini says that it has nothing on it before it says what it has.
+    s.info(key, false); expect(asked()).toEqual([]); expect(s.say).not.toHaveBeenCalled();
+    s.info(key, true, ["approve", "board"]); expect(asked()).toEqual([["shared.ask", { act: "board" }]]);
+    // Whoever may only look has nothing else on it, and may open its task.
+    s.shown.ask(on, "board"); s.info(key, false, ["board"]); expect(asked()).toHaveLength(2);
+    // An older Mini knows the record and not this.
+    s.shown.ask(on, "approve"); s.info(key); expect(asked()).toHaveLength(2);
+    expect(s.say).toHaveBeenCalledWith("This Mini cannot do that yet. Update Mini and try again.");
   });
   it("says so when Mini does not answer", () => {
     const s = setup();
@@ -93,5 +123,14 @@ describe("handing one over", () => {
     s.state.offline = true; expect(s.shown.can(on)).toBe(false);
     s.shown.hand(on); expect(s.say).toHaveBeenCalledWith("You are offline. It can be handed over when you are connected again.");
     s.state.offline = false; s.state.readOnly = true; expect(s.shown.can(on)).toBe(false);
+  });
+  it("says to the app which record went to whom, or was taken back, and nothing of what it does not know", () => {
+    const s = setup(), heard = vi.fn();
+    s.shown.onHanded(heard);
+    s.handed(key, "u_priya"); s.handed(key, null);
+    expect(heard.mock.calls).toEqual([[on, "u_priya"], [on, null]]);
+    s.handed("record:deals:gone", "u_priya"); s.handed("task:a", "u_priya"); s.handed(key, 7);
+    s.state.using = "mine" as never; s.handed(key, "u_priya");
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 });

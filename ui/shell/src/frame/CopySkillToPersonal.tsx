@@ -40,6 +40,10 @@ export function CopySkillToPersonal({ request }: { request: CopySkillRequest }) 
       setError(`Use lowercase letters, digits, - and _ starting with a letter or digit (up to ${SKILL_MAX_NAME} characters).`);
       return;
     }
+    if (description.trim().length > SKILL_MAX_DESCRIPTION) {
+      setError(`What it does can be at most ${SKILL_MAX_DESCRIPTION} characters.`);
+      return;
+    }
     const cleanDescription = sanitizeSkillDescription(description);
     if (!cleanDescription) {
       setError("Add a short plain description.");
@@ -111,7 +115,6 @@ export function CopySkillToPersonal({ request }: { request: CopySkillRequest }) 
           label="Name"
           value={name}
           disabled={busy}
-          maxLength={SKILL_MAX_NAME}
           hint="Lowercase letters, digits, - and _. Used as /name in chat."
           onInput={(v) => { setName(v); setError(undefined); }}
         />
@@ -119,7 +122,6 @@ export function CopySkillToPersonal({ request }: { request: CopySkillRequest }) 
           label="What it does"
           value={description}
           disabled={busy}
-          maxLength={SKILL_MAX_DESCRIPTION}
           onInput={(v) => { setDescription(v); setError(undefined); }}
         />
         <TextArea

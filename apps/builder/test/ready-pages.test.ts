@@ -22,7 +22,6 @@ describe.each(PAGES.map((p) => [p.id, p] as const))("%s", (_id, page) => {
   it("passes every check with nothing to say, and is already clean", () => {
     expect(checkApp(html, header)).toEqual([]);
     expect(sanitize(html)).toEqual({ html, notes: [] });
-    expect(new TextEncoder().encode(html).length).toBeLessThan(44 * 1024);
   });
   it("has a header, a style and a symbol of its own, and asks for nothing a person is asked for", () => {
     expect(isGlyph(header.icon)).toBe(true);

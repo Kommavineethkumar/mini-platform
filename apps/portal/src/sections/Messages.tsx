@@ -5,7 +5,7 @@
 import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AutoChunkSentinel, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Segmented, Select, Sheet, Spinner, TextArea, inShell, arrive, reducedMotion } from "@mini/kit";
-import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, ItemLinks, Words, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
+import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, ItemLinks, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
   triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, userAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
@@ -1510,8 +1510,8 @@ function Thread({ brief, own, onOwn, keep, botLines, turn, land, aside, box, id,
         : <p class="msg-note msg-readonly" role="note" id={historyScope ? `${historyId}-read-only` : undefined}>{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}{member ? "You can read this conversation, but not write in it." : "You are not a member, so you cannot write here."}</p>)}
       {asking && polls.ask && conv && <AskPoll canBePrivate={polls.canBePrivate} place={kind === "channel" && !about ? `# ${title}` : kind === "dm" ? "this conversation" : title || "this conversation"} onClose={() => setAsking(false)} onAsk={(input, clientId) => askPoll(input, clientId)} />}
       {thanking && <GiveThanks start={{ to: [bare(thanking.from.replace(/^user:/, ""))], message: { id: thanking.id, conversation: id, ...(kind === "channel" && !about ? { place: `# ${title}` } : {}) } }} onClose={() => setThanking(null)} />}
-      {renaming && conv && <RenameChannel title={conv.title ?? ""} onClose={() => setRenaming(false)} onSave={async (words) => {
-        const name = await api.renameChannel(s.account, bare(conv.org), conv.id, words);
+      {renaming && conv && <RenameChannel title={conv.title ?? ""} onClose={() => setRenaming(false)} onSave={async (words, was) => {
+        const name = await api.renameChannel(s.account, bare(conv.org), conv.id, words, was);
         setConv((c) => (c?.id === id ? { ...c, title: name } : c));
         onChanged();
       }} />}

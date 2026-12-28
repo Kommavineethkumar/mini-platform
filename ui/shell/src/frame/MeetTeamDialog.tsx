@@ -7,6 +7,8 @@ import type { CollabScope } from "@mini/types";
 import { SaidWhenSettled } from "../pages/common/said";
 import { LINE_MAX, NOTE_MAX, fieldOf, findMates, hoursSaid, minuteOf, myZone, nowSaid, sameSaid, saysNothing, teammates, zoneName, type About, type Hours, type Said, type Teammate } from "../state/aboutPeople";
 import { aboutFailed, aboutOf, abouts, closeTeam, crew, keepAbout, lastSaid, lookAbout, teamSheet, undoAbout } from "../state/aboutStore";
+import { workLine, workText, type Work } from "../state/onNow";
+import { lookOnNow, openWork, teamOnNow } from "../state/onNowStore";
 import { peopleHere } from "../state/peopleHere";
 import { STARTER_APPS } from "../state/starterApps";
 import { starterAppHere } from "../state/starters";
@@ -34,11 +36,11 @@ function Team({ scope, who, write }: { scope: CollabScope; who?: string; write: 
   const place = scope.label.workspace, may = scope.capabilities.canWrite, me = scope.self?.id ?? "";
   const all = abouts.value, people = crew.value, mine = aboutOf(me);
   const [writing, setWriting] = useState(write && may), [meets, setMeets] = useState<Teammate | null>(null), [back, setBack] = useState(who);
-  useEffect(() => { void lookAsk(); }, []);
+  useEffect(() => { void lookAsk(); void lookOnNow(); }, []);
   if (writing && all) return <Write scope={scope} mine={mine ?? null} onBack={write ? closeTeam : () => setWriting(false)} backWord={write ? "Cancel" : "Back to the team"} />;
   if (meets) return <FindTimeDialog scope={scope} m={meets} onBack={() => { setBack(meets.id); setMeets(null); }} onClose={closeTeam} />;
   return (
-    <Dialog class="meet-team" title={`Your team in ${place}`} sub="What everybody does, how to reach them, and when they are usually here." width={620} onClose={closeTeam} footer={<Button onClick={closeTeam}>Close</Button>}>
+    <Dialog class="meet-team" title={`Your team in ${place}`} sub={canWriteTo.value ? "What everybody does, how to reach them, and when they are usually here." : "What everybody does, and when they are usually here."} width={620} onClose={closeTeam} footer={<Button onClick={closeTeam}>Close</Button>}>
       {all && people ? <>
         {(may || mine) && (
           <section class="meet-team-me" aria-label="What you say about yourself">
@@ -59,16 +61,16 @@ function Mates({ scope, people, all, me, who, onMeet }: { scope: CollabScope; pe
   // The order is made once: nobody jumps to another place while they are being read about.
   const [here] = useState(() => new Set(peopleHere.peek().map((p) => p.id)));
   const mates = useMemo(() => teammates(people, all, me, here), [people, all, me]);
-  const topics = asks.value, found = findMates(mates, q, (id) => topicsOf(topics, id).map((t) => `${t.topic} ${t.note ?? ""}`).join(" "));
+  const topics = asks.value, work = teamOnNow.value, found = findMates(mates, q, (id) => `${topicsOf(topics, id).map((t) => `${t.topic} ${t.note ?? ""}`).join(" ")} ${workText(work.get(id))}`);
   // Opened at one person who stands further down: they are shown too.
   const shown = found.filter((m, i) => i < SHOWN || (!q.trim() && m.id === who));
   useEffect(() => visibleInterval(() => setNow(Date.now()), 30_000), []);
   useEffect(() => { if (who) { const row = list.current?.querySelector<HTMLElement>(`[data-mate="${CSS.escape(who)}"]`); row?.scrollIntoView({ block: "nearest" }); row?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }); } }, []);
   if (!mates.length) return <Empty icon="users" title="Nobody else is here yet" sub="When teammates join this workspace, you find them here." />;
   return <>
-    {mates.length >= LONG && <Field ariaLabel="Find a teammate" placeholder="Find a name, or what somebody does" icon="search" value={q} onInput={setQ} />}
+    {mates.length >= LONG && <Field ariaLabel="Find a teammate" placeholder="Find a name, or what somebody works on" icon="search" value={q} onInput={setQ} />}
     <ul class="meet-team-list" ref={list} aria-label="Your teammates">
-      {shown.map((m) => <Mate key={m.id} m={m} scope={scope} now={now} open={open === m.id} asks={aboutWords(topicsOf(topics, m.id))} onOpen={() => setOpen(open === m.id ? null : m.id)} onMeet={onMeet} />)}
+      {shown.map((m) => <Mate key={m.id} m={m} scope={scope} now={now} open={open === m.id} asks={aboutWords(topicsOf(topics, m.id))} work={work.get(m.id) ?? NONE} onOpen={() => setOpen(open === m.id ? null : m.id)} onMeet={onMeet} />)}
     </ul>
     <SaidWhenSettled text={!q.trim() ? "" : found.length ? `${found.length} found` : `Nobody here goes by “${cut(q.trim(), 40)}”.`} />
     {!found.length && <p class="meet-team-none">Nobody here goes by “{cut(q.trim(), 40)}”.</p>}
@@ -76,13 +78,16 @@ function Mates({ scope, people, all, me, who, onMeet }: { scope: CollabScope; pe
   </>;
 }
 
-function Mate({ m, scope, now, open, asks: about, onOpen, onMeet }: { m: Teammate; scope: CollabScope; now: number; open: boolean; asks: string; onOpen: () => void; onMeet?: (m: Teammate) => void }) {
+const NONE: readonly Work[] = [];
+function Mate({ m, scope, now, open, asks: about, work, onOpen, onMeet }: { m: Teammate; scope: CollabScope; now: number; open: boolean; asks: string; /** What they are on, from their work. */ work: readonly Work[]; onOpen: () => void; onMeet?: (m: Teammate) => void }) {
   const a = m.about, says = statusOf(m.id), here = peopleHere.value.some((p) => p.id === m.id), hours = a?.hours && hoursSaid(a.hours, now);
   const row = useRef<HTMLLIElement>(null);
   useMakesRoom(row, open ? "open" : "", ":scope > dl");
   const mark = (text: string) => markWords(text, wordsIn(scope), (w) => { closeTeam(); openWord(w); });
   const how = [says ? statusWords(says, now) : here ? "Here now" : "", nowSaid(a?.hours, now)].filter(Boolean);
+  const go = (w: Work) => { if (openWork(w)) { closeTeam(); focusFrontView(); } else toast(`“${w.title}” could not be opened here`, { icon: "warn" }); };
   const rows: [string, preact.ComponentChildren][] = [
+    ...(work.length ? [["On now", <ul class="meet-team-work">{work.map((w) => <li key={w.key}><button type="button" class="home-row" onClick={() => go(w)}><span class="home-row-text"><span class="home-row-title">{w.title}</span>{w.sub && <span class="home-row-sub">{w.sub}</span>}</span></button></li>)}</ul>] as [string, preact.ComponentChildren]] : []),
     ...(a?.reach ? [["Best way to reach them", mark(a.reach)] as [string, preact.ComponentChildren]] : []),
     ...(hours ? [["Usual hours", <>{hours.yours}{hours.theirs && <small>Your time. That is {hours.theirs}.</small>}</>] as [string, preact.ComponentChildren]] : []),
     ...(about ? [["Ask them about", about] as [string, preact.ComponentChildren]] : []),
@@ -94,6 +99,7 @@ function Mate({ m, scope, now, open, asks: about, onOpen, onMeet }: { m: Teammat
       <div class="meet-team-text">
         <strong>{m.name}</strong>
         {a?.does ? <span>{mark(a.does)}</span> : about && !open ? <span>Ask about {about}</span> : null}
+        {!open && !!work.length && <span class="meet-team-on">{workLine(work, now)}</span>}
         {!!how.length && <small data-here={here && !says ? "" : undefined}>{how.join(". ")}</small>}
       </div>
       <div class="meet-team-do">

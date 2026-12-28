@@ -6,7 +6,7 @@ import { type MutableRef, useEffect, useRef, useState } from "preact/hooks";
 import { eventsSaid } from "./calendarFile";
 import { LAST_IMPORT_KEY, addEvents, readLastImport, remindersOf, takeBackEvents, takenBackWords, type ImportRoom, type LastImport } from "./calendarPlan";
 import type { IcsEvent } from "./ics";
-import { ImportDialog } from "./ImportDialog";
+import { ImportDialog } from "./later";
 import type { Person } from "./model";
 import { keepOwn } from "./ownRemindStore";
 
@@ -27,6 +27,7 @@ export interface CalendarImportProps<R extends ImportRoom> {
   /** How many events are in each of the two rooms. */
   held: (isPrivate: boolean) => number;
   othersSeeBusy: boolean;
+  mayShare: boolean;
   /** Filled in with what the message's button does. */
   back: MutableRef<(() => void) | null>;
   /** Bring this day in sight: the first of what was added that is still to come, else the last of it. */
@@ -116,7 +117,7 @@ export function CalendarImport<R extends ImportRoom>(o: CalendarImportProps<R>) 
   // The room it was opened for went away (another workspace, a closed schedule): the window goes with it.
   const showing = o.open && target && here(target) ? target : null;
   return showing && (
-    <ImportDialog files={o.files ?? null} host={o.host} existing={(id) => showing.room.get(id)?.value} held={o.held(showing.private)} onlyMe={showing.private} othersSeeBusy={o.othersSeeBusy}
+    <ImportDialog files={o.files ?? null} host={o.host} existing={(id) => showing.room.get(id)?.value} held={o.held(showing.private)} onlyMe={showing.private} othersSeeBusy={o.othersSeeBusy} mayShare={o.mayShare}
       last={last} onAdd={(events, from, left, onProgress) => add(showing, events, from, left, onProgress)} onTakeBack={() => void takeBack()} onClose={close} />
   );
 }

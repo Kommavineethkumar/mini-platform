@@ -35,7 +35,7 @@ export function ProjectWidgetsDialog({ project }: { project: string }) {
   const keep = () => { if (!list) return; close(); keepForProject(project, p.name, asSidebar(list)); };
   return (
     <Dialog title={`Widgets for ${p.name}`} sub="They show in the sidebar while you are in this project. When you leave, the widgets from before come back." width={440} onClose={close}
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!list || full} onClick={keep}>Keep these</Button></>}>
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={!list || full} onClick={keep}>Keep these</Button></>}>
       <div class="mset-when">
         {!list ? <p class="mset-said" role="status">Loading</p> : (
           <ul class="mset-list" data-testid="project-widgets">

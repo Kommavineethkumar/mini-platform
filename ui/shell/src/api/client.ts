@@ -812,7 +812,7 @@ export const api = {
   app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; storage?: { keys: number; bytes: number }; uninstallReview?: { keep: string; purge: string }; actionNames?: unknown; customisable?: boolean }>("GET", `/api/v1/apps/${id}`)
     .then((a) => { noteActionNames(a?.actionNames); return a?.storage && a.storageBytes === undefined ? { ...a, storageBytes: a.storage.bytes } : a; }),
   /** Editable Builder source bundled with an installed app (`builder-source.json`). Shell-only. */
-  appSource: (id: string) => req<{ source: unknown }>("GET", `/api/v1/apps/${encodeURIComponent(id)}/source`),
+  appSource: (id: string) => req<{ source: unknown; teamKey?: string }>("GET", `/api/v1/apps/${encodeURIComponent(id)}/source`),
   /** Shell-mediated save of a personal skill copy (e.g. from a team skill). Local shell only. */
   savePersonalSkill: (body: { name: string; description: string; body: string }) =>
     req<{ id: string; name: string; description: string; source: string; bytes: number; hash?: string }>("POST", "/api/v1/skills/personal", body),
@@ -982,6 +982,8 @@ export const api = {
   inspectPackage: (path: string) => req<PackageInspect>("POST", "/api/v1/packages/inspect", { path }),
   publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string }; people?: string[]; vibe?: { result: unknown; confirmed: boolean; note?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),
   /** Has Builder read an app against the style of the place it is for: a package in hand, or one that is shared or waits there. */
+  /** The page of an app that is listed but not added, to look at before adding it. */
+  listedSource: (b: { account: string; packageId: string; version: string }) => req<{ source: unknown }>("POST", "/api/v1/packages/source", b),
   vibeCheck: (b: { account: string; scope: { kind: string; id: string }; pkg?: string; listing?: { packageId: string; version: string } }) => req<{ sha256: string; result: unknown }>("POST", "/api/v1/vibe/check", b),
   devLink: (path: string) => req<any>("POST", "/api/v1/dev/link", { path }),
 

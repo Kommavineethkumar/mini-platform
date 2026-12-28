@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { appById, appInventoryRefresh, boot } from "./store";
 import { readLab, AGENT_APP, CANVAS_APP, CAPITAL_APP, MOLDABLE_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP, BROWSER_APP, labWaitsOn, REMOTE_APP, VOICE_APP, BUILDER_APP, CREATIVE_APP } from "./labs";
+import { TOLD_LABS, labTold } from "./labsTold";
 import { LAB_MORE_WORDS } from "./labMoreWords";
 import { LAB_WORDS } from "./labWords";
 import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
@@ -10,7 +11,7 @@ import { labRowId } from "../pages/settings/Labs";
 
 describe("labs", () => {
   it("names keys as they are on this keyboard, never as the code writes them", () => {
-    expect(LABS.filter((lab) => /\bMod\+/.test(`${lab.sentence} ${lab.where}`)).map((lab) => lab.id)).toEqual([]);
+    expect(LABS.filter((lab) => /\bMod\+/.test(`${labTold(lab).sentence} ${labTold(lab).where}`)).map((lab) => lab.id)).toEqual([]);
   });
   it("only skips the Stain read when a settled inventory confirms the Agent is absent", async () => {
     const stain = LABS.find((lab) => lab.id === "stain");
@@ -133,7 +134,8 @@ describe("labs", () => {
   it("The worktree setup file lives in the Agent, keeps its switch there and is off by default", () => {
     const seed = LABS.find((l) => l.id === "worktreeseed");
     if (!seed) throw new Error("no worktreeseed lab");
-    expect(seed).toMatchObject({ name: "Worktree setup file", where: "Agent: New chat with its own branch and folder", switch: { kind: "app", app: AGENT_APP, key: "labsWorktreeSeed" } });
+    expect(seed && labTold(seed).where).toBe("Agent: New chat with its own branch and folder");
+    expect(seed).toMatchObject({ name: "Worktree setup file", switch: { kind: "app", app: AGENT_APP, key: "labsWorktreeSeed" } });
     expect(seed.defaultOn).toBeUndefined();
     expect(labNeeds(seed, new Set([BROWSER_APP]))).toBe("Agent");
     expect(labNeeds(seed, new Set([AGENT_APP]))).toBeNull();
@@ -142,7 +144,8 @@ describe("labs", () => {
   it("Hands on the desk is a core switch the host reads as labs.desktop, off by default, and needs no app", () => {
     const desk = LABS.find((l) => l.id === "desktop");
     if (!desk) throw new Error("no desktop lab");
-    expect(desk).toMatchObject({ name: "Use other programs, with your OK", where: "App requests", switch: { kind: "core", key: "labs.desktop" } });
+    expect(desk && labTold(desk).where).toBe("App requests");
+    expect(desk).toMatchObject({ name: "Use other programs, with your OK", switch: { kind: "core", key: "labs.desktop" } });
     expect(desk.defaultOn).toBeUndefined();
     expect(labNeeds(desk, new Set())).toBeNull();
     expect(coreLabsFrom({}).desktop).toBe(false);
@@ -210,13 +213,14 @@ describe("labs", () => {
     expect(ROW_IDS.labs?.["keep on home"]).toBe(labRowId("keptonhome"));
   });
 
-  it("Today across your workspaces is a core switch, off by default, and found in Settings", () => {
+  it("Your work across workspaces is a core switch, off by default, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "acrossday");
-    expect(lab).toMatchObject({ name: "Today across your workspaces", switch: { kind: "core", key: "labs.acrossDay" } });
+    expect(lab).toMatchObject({ name: "Your work across workspaces", switch: { kind: "core", key: "labs.acrossDay" } });
     expect(lab?.defaultOn).toBeUndefined();
     expect(coreLabsFrom({ "labs.acrossDay": true }).acrossday).toBe(true);
-    expect(SECTION_KEYWORDS.labs).toContain("Today across your workspaces");
+    expect(SECTION_KEYWORDS.labs).toContain("Your work across workspaces");
     expect(ROW_IDS.labs?.["today across your workspaces"]).toBe(labRowId("acrossday"));
+    expect(ROW_IDS.labs?.["your work across workspaces"]).toBe(labRowId("acrossday"));
     expect(ROW_IDS.labs?.["events in all my workspaces"]).toBe(labRowId("acrossday"));
   });
 
@@ -286,7 +290,7 @@ describe("labs", () => {
     if (!lab) throw new Error("no translate lab");
     expect(lab).toMatchObject({ name: "Translate a page", switch: { kind: "app", app: BROWSER_APP, key: "labsTranslate" } });
     expect(lab.defaultOn).toBeUndefined();
-    expect(lab.sentence).toContain("goes to the AI model you connected");
+    expect(labTold(lab).sentence).toContain("goes to the AI model you connected");
     for (const w of ["Translate page", "Translation"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
       expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("translate"));
@@ -424,7 +428,7 @@ describe("labs", () => {
     expect(lab.defaultOn).toBeUndefined();
     expect(coreLabsFrom({ "labs.otherSchedules": true }).otherschedules).toBe(true);
     expect(coreLabsFrom({}).otherschedules).toBe(false);
-    for (const said of ["Only you see them", "only on this device", "nothing is copied", "people in this workspace don't see them", "the Agent is not told"]) expect(lab.sentence).toContain(said);
+    for (const said of ["Only you see them", "only on this device", "nothing is copied", "people in this workspace don't see them", "the Agent is not told"]) expect(labTold(lab).sentence).toContain(said);
     for (const w of ["Your events from other workspaces", "Other schedules"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
       expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("otherschedules"));
@@ -439,8 +443,8 @@ describe("labs", () => {
     expect(LABS[LABS.indexOf(lab) - 1]?.id).toBe("projects");
     expect(coreLabsFrom({ "labs.projectEvents": true }).projectevents).toBe(true);
     expect(labWaitsOn(lab, { projectevents: true, projects: false })?.name).toBe("Projects");
-    for (const said of ["It stays on this device", "nobody else sees", "the Agent is not told", "It needs Projects to be on"]) expect(lab.sentence).toContain(said);
-    expect(lab.sentence.length).toBeLessThanOrEqual(320);
+    for (const said of ["It stays on this device", "nobody else sees", "the Agent is not told", "It needs Projects to be on"]) expect(labTold(lab).sentence).toContain(said);
+    expect(labTold(lab).sentence.length).toBeLessThanOrEqual(320);
     for (const w of ["Events in projects", "Add an event to a project"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
       expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("projectevents"));
@@ -523,7 +527,7 @@ describe("labs", () => {
     if (!lab) throw new Error("no pagewords lab");
     expect(lab).toMatchObject({ name: "Find pages by what they said", switch: { kind: "app", app: BROWSER_APP, key: "labsPageWords" } });
     expect(lab.defaultOn).toBeUndefined();
-    for (const w of ["when you turn this off", "private tabs", "bank or health pages", "No Agent or other app"]) expect(lab.sentence).toContain(w);
+    for (const w of ["when you turn this off", "private tabs", "bank or health pages", "No Agent or other app"]) expect(labTold(lab).sentence).toContain(w);
     for (const w of ["Find pages by what they said", "Search inside pages", "Words in pages"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
       expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("pagewords"));
@@ -535,7 +539,7 @@ describe("labs", () => {
     if (!lab) throw new Error("no hideparts lab");
     expect(lab).toMatchObject({ name: "Hide parts of a site", switch: { kind: "app", app: BROWSER_APP, key: "labsHideParts" } });
     expect(lab.defaultOn).toBeUndefined();
-    expect(lab.sentence).toContain("ask you to subscribe or sign in always stay");
+    expect(labTold(lab).sentence).toContain("ask you to subscribe or sign in always stay");
     for (const w of ["Hide parts of a site", "Hide a banner", "Hide a chat bubble"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
       expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("hideparts"));
@@ -592,7 +596,7 @@ describe("labs", () => {
     if (!lab) throw new Error("no darkpages lab");
     expect(lab).toMatchObject({ name: "Dark websites", switch: { kind: "app", app: BROWSER_APP, key: "labsDarkPages" } });
     expect(lab.defaultOn).toBeUndefined();
-    expect(lab.sentence).toContain("photos and videos are not changed");
+    expect(labTold(lab).sentence).toContain("photos and videos are not changed");
     expect(labNeeds(lab, new Set())).toBe("Browser");
     for (const w of ["Dark websites", "Dark page"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
@@ -619,7 +623,7 @@ describe("labs", () => {
     if (!lab) throw new Error("no workspacehistory lab");
     expect(lab).toMatchObject({ name: "History by workspace", switch: { kind: "app", app: BROWSER_APP, key: "labsWorkspaceHistory" } });
     expect(lab.defaultOn).toBeUndefined();
-    expect(lab.sentence).toContain("No Agent or other app can read which workspace a page was opened in");
+    expect(labTold(lab).sentence).toContain("No Agent or other app can read which workspace a page was opened in");
     expect(labNeeds(lab, new Set())).toBe("Browser");
     for (const w of ["History by workspace", "Pages from this workspace"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
@@ -669,16 +673,23 @@ describe("labs", () => {
     expect(l).toMatchObject({ name: "Send a thought from your phone", switch: { kind: "core", key: "labs.sayland" } });
     expect(l.defaultOn).toBeUndefined();
     expect(LABS.map((x) => x.id)).toContain("sayland");
-    expect(l.sentence).toContain("never sends");
-    expect(l.sentence).toContain("Room names");
+    expect(labTold(l).sentence).toContain("never sends");
+    expect(labTold(l).sentence).toContain("Room names");
+  });
+
+  it("says what each lab does and where to look, in one place", () => {
+    for (const l of LABS) for (const word of ["sentence", "where"] as const) expect(labTold(l)[word], `${l.id}: ${word}`).toMatch(/\S/);
+    const told = new Set<string>(TOLD_LABS), here = new Set<string>(LABS.map((l) => l.id));
+    expect(LABS.filter((l) => told.has(l.id) && (l.sentence ?? l.where) !== undefined).map((l) => l.id)).toEqual([]);
+    expect(TOLD_LABS.filter((id) => !here.has(id))).toEqual([]);
   });
 
   it("explains each lab in a few short sentences: about 220 characters, 320 when it needs them", () => {
     // It opens under the "?" on a lab's row, below the short line (labShort.ts). Longer, and nobody reads the part that matters:
     // what it keeps, sends, reads or costs. Words worth finding that no longer fit go in labMoreWords.ts.
     // A new lab may run a little over while it is being written, never to the walls of text this list once had.
-    for (const l of LABS) expect(l.sentence.length, l.id).toBeLessThanOrEqual(480);
-    expect(LABS.filter((l) => l.sentence.length > 320).length).toBeLessThanOrEqual(LABS.length / 20);
+    for (const l of LABS) expect(labTold(l).sentence.length, l.id).toBeLessThanOrEqual(480);
+    expect(LABS.filter((l) => labTold(l).sentence.length > 320).length).toBeLessThanOrEqual(LABS.length / 20);
   });
 
   it("finds a lab by the words its shorter sentence left out", () => {

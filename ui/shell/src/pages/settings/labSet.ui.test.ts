@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, HostError } from "../../api/client";
 import { EDITOR_APP, FILES_APP, TERMINAL_APP, labById, type LabId } from "../../state/labs";
+import { labTold } from "../../state/labsTold";
 import { LAB_SETS, LAB_SET_WORDS } from "../../state/labSets";
 import { labPaletteItems } from "../../frame/labsPalette";
 import { apps, boot } from "../../state/store";
@@ -151,7 +152,7 @@ it("lists each set in one card of at most six rows, closed, in a short sentence"
 
 it("says on the set itself which of its labs send words to a model or press something on a website", () => {
   for (const s of LAB_SETS) {
-    const all = s.labs.map((id) => must(labById(id), id).sentence).join(" ");
+    const all = s.labs.map((id) => labTold(must(labById(id), id)).sentence).join(" ");
     if (/\b(your|to the) (AI )?model\b|goes to the/.test(all)) expect(s.gives, s.id).toMatch(/to your AI model/);
     if (/Mini presses the site's/.test(all)) expect(s.gives, s.id).toMatch(/Mini presses no on cookie notices for you/);
   }

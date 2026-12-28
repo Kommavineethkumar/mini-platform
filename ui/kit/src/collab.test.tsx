@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import {
+import { AskForAccess,
   CollabFieldLock, CollabStatusPill, PEER_SHAPES, PeerCursor, PeerSelection, PresenceStack, collabPillSentence, collabPillState, collabPillText,
   peerHue, peerInitials, peerShape, useCollabRoom,
   type CollabEntryLike, type CollabPeerLike, type CollabRoomEventLike, type CollabRoomLike, type CollabRoomState, type CollabScopeLike, type CollabStatusLike,
@@ -164,6 +164,29 @@ describe("CollabStatusPill", () => {
     const people = [...d.querySelectorAll(".collab-pop-people > li")].map((li) => li.lastElementChild!.textContent);
     expect(people).toEqual(["Asha, manager, editing Card 7", "Ben Okri, member", "Chen, member"]);
     expect(d.querySelector(".collab-pop-actions")).toBeNull(); // no callbacks given, no buttons drawn
+  });
+
+  it("says a guest is a guest in a project they were given, and leads to what they can do", () => {
+    const can = vi.fn();
+    mount(<CollabStatusPill scope={{ ...guest, role: "viewer", guest: true }} onCanDo={can} />);
+    expect(pill().getAttribute("aria-label")).toContain("view only as guest");
+    act(() => { pill().click(); });
+    expect(pop()!.textContent).toContain("You are a guest here.");
+    act(() => { [...pop()!.querySelectorAll("button")].find((b) => b.textContent === "What you can do here…")!.click(); });
+    expect(can).toHaveBeenCalledOnce();
+    // Whoever can change things here has the whole of Mini in reach, so the pill does not list it.
+    mount(<CollabStatusPill scope={team} onCanDo={can} />);
+    act(() => { pill().click(); });
+    expect(pop()!.textContent).not.toContain("What you can do here");
+  });
+
+  it("offers a way to ask for access where the app's Mini can ask, and nothing where it cannot", () => {
+    const who = vi.fn();
+    mount(<AskForAccess collab={{ who }} item="task:1" />);
+    act(() => { [...document.querySelectorAll("button")].find((b) => b.textContent === "Ask for access…")!.click(); });
+    expect(who).toHaveBeenCalledWith({ item: "task:1", ask: true });
+    mount(<AskForAccess collab={undefined} />);
+    expect(document.body.textContent).not.toContain("Ask for access…");
   });
 
   it("says that somebody is editing when what they edit has no name here, and never its id", () => {

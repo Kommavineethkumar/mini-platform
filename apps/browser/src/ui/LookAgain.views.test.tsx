@@ -6,7 +6,7 @@ import { signal } from "@preact/signals";
 import { Fragment, h, render } from "preact";
 import { act } from "preact/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useLookAgainEnv, memKv, settle, must, DAY, lookParagraph as P, lookHtml as html, LOOK_FILLER as filler } from "./lookAgainHarness";
+import { useLookAgainEnv, memKv, must, DAY, lookParagraph as P, lookHtml as html, LOOK_FILLER as filler } from "./lookAgainHarness";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });

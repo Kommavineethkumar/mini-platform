@@ -2,19 +2,20 @@
 // The line in an app that shares records: what it says for each state, that it survives an app redrawing its page, and that
 // a page with no SDK reaches team rooms through the bridge its boot gives it.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { barView, didWords, linksLine, mountTeamBar, namesOf, personOn, newsRow, saysMe, titleOfAll } from "../src/teamBar";
+import type { TeamLevel } from "../src/teamRoles";
+import { alsoOn, barView, didWords, itemTitle, linksLine, mountTeamBar, namesOf, personOn, newsRow, saysMe, titleOfAll } from "../src/teamBar";
 import { NO_LINKS } from "@mini/types/recordLinks";
 import { pageHost, type PageBridge } from "../src/teamRecordsPage";
 import type { TeamChange, TeamRecords, TeamState } from "../src/teamRecords";
 import { personalScope, teamScope, tick } from "./harness";
 
-const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0, news: 0, here: [], talk: false, can: "manage", canSetRoles: false, barred: false };
+const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0, news: 0, here: [], talk: false, can: "manage", there: "edit", canSetRoles: false, barred: false, past: false };
 function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   let state: TeamState = { ...base, ...first };
   const subs = new Set<() => void>();
   const to = (next: Partial<TeamState>) => { state = { ...state, ...next }; for (const cb of subs) cb(); };
   const team = {
-    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], links: () => ({ task: null, approval: null }), me: () => ({ id: "me", name: "Kim Park" }), roles: () => null,
+    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], links: () => ({ task: null, approval: null }), me: () => ({ id: "me", name: "Kim Park" }), roles: () => null, may: () => !state.readOnly,
     share: vi.fn(async () => to({ shared: true, using: "team", sharedBy: "Me", canStop: true })), join: vi.fn(async () => to({ using: "team", undecided: false })),
     leave: vi.fn(async () => to({ using: "mine", undecided: false })), stop: vi.fn(async () => to({ shared: false, using: "mine" })), dismiss: vi.fn(() => to({ notice: undefined })),
   } as unknown as TeamRecords & Record<"share" | "join" | "leave" | "stop" | "dismiss", ReturnType<typeof vi.fn>>;
@@ -49,6 +50,17 @@ it("only a person can press it: the app's own script cannot share the records", 
   expect(team.join).toHaveBeenCalledOnce();
 });
 
+it("a Mini without the window for who can do what: the line says so, and stays open", async () => {
+  const { team } = fakeTeam({ shared: true, using: "team", canStop: true, canSetRoles: true });
+  let there = false;
+  off = mountTeamBar(team, document, undefined, { roles: async () => { if (!there) throw new Error("Update Mini to choose who can do what."); } }); await tick();
+  await press("Manage"); await press("Who can do what…");
+  expect(bar()?.querySelector(".mt-error")?.textContent).toBe("Update Mini to choose who can do what.");
+  there = true;
+  await press("Who can do what…");
+  expect(bar()?.querySelector(".mt-error")).toBeNull();
+});
+
 it("says who has a newer version of the app, and in Manage who is still on an older one", () => {
   const shared: TeamState = { ...base, shared: true, using: "team", canStop: true };
   const more = (version: string | undefined, others: (string | undefined)[], panel: Parameters<typeof barView>[1] = "none", s: Partial<TeamState> = {}) => {
@@ -68,6 +80,13 @@ it("says who has a newer version of the app, and in Manage who is still on an ol
   for (const [mine, theirs] of [[undefined, "1.0.8"], ["1.0.9", undefined], ["1.0.9", "1.0.9"]]) expect(more(mine, [theirs, theirs]) + more(mine, [theirs], "manage")).not.toContain("version");
 });
 
+it("names what a record belongs to in Mini's own places", () => {
+  const words = { candidates: { one: "candidate", title: "name" }, talks: { one: "interview", title: "about", fields: [{ name: "candidate", type: "link", table: "candidates" }] } };
+  const records = [{ table: "candidates", id: "c1", value: { name: "Sam Lee" } }];
+  expect(itemTitle(records, "talks", { about: "selling", candidate: "c1" }, words)).toBe("Selling · Sam Lee");
+  expect(itemTitle(records, "talks", { candidate: "gone" }, words)).toBe("An interview");
+  expect(itemTitle(records, "candidates", { name: "Sam Lee" }, words)).toBe("Sam Lee");
+});
 describe("opened from Mini's Share window", () => {
   it("opens on the question, and shares nothing before a person presses Share", async () => {
     const { team } = fakeTeam({}, 2);
@@ -100,6 +119,7 @@ describe("what the line says", () => {
   });
   it("says who can see the records before anything is shared, and what sharing does before it happens", () => {
     expect(says({})).toEqual({ text: "Only you can see these records", more: undefined, buttons: ["Share"] });
+    expect(says({ project: "Hiring" }, "share", 12)?.more).toContain("Everyone in the workspace, not only the people of Hiring, can see and change them.");
     expect(says({}, "share", 12)).toEqual({ text: "Share this app's records with Design?", more: "Everyone in the workspace can see and change them. Guests and viewers can only look.", buttons: ["Share with my 12 records", "Share without them", "Cancel"] });
     expect(says({ kept: true, canDelete: true }, "share")?.buttons).toContain("Delete the ones shared before");
     expect(says({ kept: true }, "share")?.buttons).not.toContain("Delete the ones shared before");
@@ -110,6 +130,30 @@ describe("what the line says", () => {
     expect(says(on)?.buttons).toEqual(["Send again", "Let them go", "Later"]);
     expect(says({ ...on, unsent: 0 })?.buttons).toEqual(["Got it"]);
     expect(says({ ...on, notice: undefined })).toMatchObject({ text: "Shared with Design", more: "2 changes are waiting on this device.", buttons: ["Send again", "Let them go", "Manage"] });
+  });
+  it("says how far this person and everybody goes, where somebody said so", () => {
+    const { team } = fakeTeam(), on = { ...base, shared: true, using: "team" as const, sharedBy: "Sam" }, owner = { id: "sam", name: "Sam" };
+    const view = (s: Partial<TeamState>, panel: Parameters<typeof barView>[1], all: TeamLevel, people: Record<string, { can: TeamLevel; name: string }> = {}) => {
+      const v = barView({ ...on, ...s }, panel, 0, { ...team, roles: () => ({ all, owner, people }) }, { roles: async () => {} });
+      return `${v?.text} ${v?.more ?? ""} [${v?.choices.map((c) => c.label).join(", ")}]`;
+    };
+    expect(view({ can: "add" }, "none", "add")).toBe("Shared with Design You can add, and change what you added. [Manage]");
+    expect(view({ can: "add" }, "manage", "add")).toContain("Everyone in Design can see these records. Sam shared them. You can add, and change what you added. Everyone here");
+    expect(view({ can: "manage", canSetRoles: true }, "manage", "view")).toMatch(/Only the people chosen for it can change them\. .*\[Who can do what…, /);
+    expect(view({}, "manage", "edit", { ben: { can: "none", name: "Ben" } })).toContain("Not everyone in Design can see these records.");
+    expect(view({}, "manage", "none")).toContain("Only the people chosen for this app can see these records.");
+    expect(view({}, "none", "none")).toContain("Shared with some people in Design");
+    // Open in a project, it points to keeping them to its people, until that is done.
+    const asks = { shared: false, using: "mine" as const, canShare: true, canSetRoles: true, project: "Hiring" };
+    expect(view(asks, "share", "edit")).toContain("To keep them to Hiring, choose “Who can do what” first.");
+    expect(view(asks, "share", "none")).toContain("Only the people you chose can see them. [");
+    expect(view({ canSetRoles: true, offline: true }, "manage", "edit")).not.toContain("Who can do what…");
+    // Said before anything is shared, by whoever is about to.
+    expect(view({ shared: false, using: "mine", canShare: true, canSetRoles: true }, "share", "add")).toBe("Share this app's records with Design? Everyone in the workspace can see them, add more, and change what they added. Guests and viewers can only look. [Share with Design, Who can do what…, Cancel]");
+    expect(view({ using: "mine", barred: true, can: "none" }, "none", "none")).toBe("Only you can see these records Sam shares records here with other people in Design. Ask them if you need to see those. []");
+    // Asked to open the shared ones: what this person can do there.
+    expect(view({ using: "mine", undecided: true, there: "add" }, "none", "none")).toContain("everyone who sees these records can see too");
+    expect(view({ using: "mine", undecided: true, there: "view" }, "none", "add")).toContain("You don't see them yet. You can look at them but not change them.");
   });
   it("opens the comments while it has something to say, and says it there and again once they are closed", () => {
     const { team } = fakeTeam(), on = { table: "leads", id: "a" }, notice = "Someone else changed this first, so your change was not saved.";
@@ -123,7 +167,7 @@ describe("what the line says", () => {
   });
   it("tells somebody who may only look that they can only look, before they open the records", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" })?.more).toContain("with your name");
-    expect(says({ shared: true, undecided: true, sharedBy: "Sam", canShare: false })?.more).toBe("You can look at them but not change them.");
+    expect(says({ shared: true, undecided: true, sharedBy: "Sam", canShare: false, there: "view" })?.more).toBe("You don't see them yet. You can look at them but not change them.");
   });
   it("counts again when the person adds a record while the question is open", async () => {
     const { team } = fakeTeam();
@@ -138,25 +182,35 @@ describe("what the line says", () => {
   it("asks a teammate, and says their own records stay theirs", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Keep using mine"] });
   });
-  it("leads whoever may change something to where a change to the app is suggested, and says why when that did not open", async () => {
-    const on = { shared: true, using: "team" as const }, team = {} as never, state = fakeTeam(on).team.state();
+  it("leads everyone, those who may only look too, to where a problem or a change to the app is told, and says why when that did not open", async () => {
+    const on = { shared: true, using: "team" as const }, team = fakeTeam(on).team, state = team.state();
     const labels = (s: Partial<TeamState>) => barView({ ...state, ...s }, "manage", 0, team, { suggest: async () => {} })?.choices.map((c) => c.label);
-    expect(labels({})?.[0]).toBe("Suggest a change to this app…");
-    for (const s of [{ readOnly: true }, { offline: true }]) expect(labels(s)).not.toContain("Suggest a change to this app…");
+    expect(labels({})?.[0]).toBe("Report a problem or ask for a change…");
+    expect(labels({ readOnly: true })?.[0]).toBe("Report a problem or ask for a change…");
+    expect(labels({ offline: true })).not.toContain("Report a problem or ask for a change…");
     const suggest = vi.fn(async () => { throw Error("Builder did not open. Try again."); });
     off = mountTeamBar(fakeTeam(on).team, document, undefined, { suggest }); await tick();
-    await press("Manage"); await press("Suggest a change to this app…");
+    await press("Manage"); await press("Report a problem or ask for a change…");
     expect(suggest).toHaveBeenCalledOnce();
     expect(bar()?.querySelector('[role="alert"]')?.textContent).toBe("Builder did not open. Try again.");
     suggest.mockResolvedValueOnce(undefined as never);
-    await press("Suggest a change to this app…");
+    await press("Report a problem or ask for a change…");
     expect(bar()?.textContent).toBe("Shared with DesignManage");
+  });
+  it("has the history of the records where the Portal keeps one and the app can show it", async () => {
+    const on = { shared: true, using: "team" as const, past: true }, history = vi.fn();
+    expect(says(on)?.buttons).toEqual(["Manage"]);
+    const { team } = fakeTeam({ ...on, news: 1 });
+    off = mountTeamBar(team, document, undefined, { history }); await tick();
+    expect([...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual(["1 new change", "History", "Manage"]);
+    await press("History");
+    expect(history).toHaveBeenCalledWith(undefined);
   });
   it("offers stopping and deleting only to those who may", () => {
     const on = { shared: true, using: "team" as const };
     expect(says(on)?.buttons).toEqual(["Manage"]);
-    expect(says(on, "manage")?.buttons).toEqual(["Use only my own records", "Cancel"]);
-    expect(says({ ...on, canStop: true }, "manage")?.buttons).toEqual(["Use only my own records", "Stop sharing for everyone", "Cancel"]);
+    expect(says(on, "manage")?.buttons).toEqual(["Use only my own records", "Close"]);
+    expect(says({ ...on, canStop: true }, "manage")?.buttons).toEqual(["Use only my own records", "Stop sharing for everyone", "Close"]);
     expect(says({ ...on, canStop: true }, "stop")?.buttons).toEqual(["Stop sharing", "Stop and keep a copy for me", "Cancel"]);
     expect(says({ ...on, canStop: true, canDelete: true }, "stop")?.buttons).toContain("Stop and delete them");
   });
@@ -200,6 +254,11 @@ describe("what teammates changed", () => {
     expect(more({ addedBy: "Ben" })).toBeUndefined();
     expect(more({ stage: "Won" }, { added: true })).toBeUndefined();
     expect(newsRow(change({ added: false }), w, 0).more).toBeUndefined();
+  });
+  it("says a record of another app by the name it stands there with", () => {
+    const w = { deals: { one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "customer", type: "record" }] } }, was = { name: "Acme", customer: { ref: "a/b/1", name: "Cedar" } };
+    const more = (customer: object | null) => newsRow(change({ added: false, was, value: { ...was, customer } }), w, Date.now()).more;
+    expect([more({ ref: "a/b/2", name: "Birch" }), more({ ref: "", name: "" }), more(null)]).toEqual(["Customer: Birch", "Customer: empty", "Customer: empty"]);
   });
   it("says what a new record belongs to, by its name, where that is there", async () => {
     const w = { notes: { one: "note", title: "text", fields: [{ name: "text", type: "long" }, { name: "dealId", type: "link", table: "deals" }] }, deals: { one: "deal", title: "name" } };
@@ -252,6 +311,33 @@ describe("what teammates changed", () => {
     await press("Close");
     list.splice(0, 3, c("Call them", { owner: "Kim Park" })); to({ news: 1 }); await tick();
     expect(bar()?.textContent).toContain("1 new change, with your name");
+  });
+  it("says a whole spreadsheet in one line, and puts all of it back at once when someone removed it", async () => {
+    const w = { ...words, deals: { one: "deal", many: "deals", title: "name" }, firms: { one: "firm", many: "firms", title: "name" } };
+    const came = (i: string, more = {}) => ({ broughtIn: { i, t: 1, ...more } });
+    const lead = (k: number, over: Partial<TeamChange> = {}, i = "x") => change({ id: `${i}${k}`, value: { name: `Lead ${k}`, ...came(i) }, ...over });
+    const had = { name: "Old", value: 1 };
+    let news: TeamChange[] = [
+      ...[1, 2, 3, 4, 5].map((k) => lead(k)), change({ table: "firms", id: "f", value: { name: "Harbor", ...came("x") } }),
+      change({ id: "old", added: false, was: had, value: { ...had, value: 2, ...came("x", { w: { value: [1, "s"] } }) } }),
+      // Another person's, one alone, and one that somebody else went on with: each its own line.
+      lead(6, { by: "Ben" }), lead(7, { also: ["Ben"] }), change({ id: "own" }),
+    ];
+    const { team, to } = fakeTeam({ ...on, news: news.length });
+    const putAllBack = vi.fn(async () => { news = []; to({ news: 0 }); });
+    Object.assign(team, { news: () => news, putAllBack });
+    off = mountTeamBar(team, document, undefined, { words: w, open: vi.fn() }); await tick();
+    await press("4 new changes");
+    const lines = () => [...(bar()?.querySelectorAll("li") ?? [])].map((l) => l.textContent ?? "");
+    expect(lines()).toHaveLength(4);
+    expect(lines()[0]).toContain("Asha brought in 5 deals and 1 firm from a spreadsheet and updated 1 deal");
+    expect(lines()[0]).toContain("Lead 1, Lead 2, Lead 3 and 3 more");
+    expect(lines().slice(1).join()).toMatch(/Ben added Lead 6.*Asha added Lead 7, Ben changed it.*Asha added Acme/);
+    news = [...[1, 2].map((k) => lead(k, { added: false, gone: true })), change({ id: "old", added: false, was: { ...had, ...came("x", { w: {} }) }, value: had })];
+    to({ news: 3 }); await tick();
+    expect(lines()).toEqual([expect.stringContaining("Asha removed 2 deals that came from a spreadsheet and put 1 deal back as it was")]);
+    await press("Put them back");
+    expect(putAllBack).toHaveBeenCalledWith("deals", ["x1", "x2"]);
   });
   it("offers to put back what someone removed, beside it, and keeps the rest on screen", async () => {
     const gone = change({ id: "g", by: "Ben", added: false, gone: true }), other = change({ id: "b", value: { name: "Beta" } });
@@ -468,10 +554,10 @@ describe("comments on a record", () => {
     await press("Hand to a teammate…");
     expect(hand).toHaveBeenCalledWith({ table: "deals", id: "a" }, { id: "b", name: "Ben Ode" });
     // Handed over: it is not suggested again. Naming them in another comment does.
-    handed?.({ table: "deals", id: "b" }); expect(bar()?.textContent).toContain("in their inbox too");
-    handed?.({ table: "deals", id: "a" }); expect(bar()?.textContent).not.toContain("in their inbox too");
-    await type("@Ben Ode and this?"); await press("Comment");
-    expect(bar()?.textContent).toContain("in their inbox too");
+    handed?.({ table: "deals", id: "b" }); expect(bar()?.textContent).toContain("Hand it to them");
+    handed?.({ table: "deals", id: "a" }); expect(bar()?.textContent).not.toContain("Hand it to them");
+    await type("Ben Ode, and this?"); await press("Comment");
+    expect(bar()?.textContent).toContain("Hand it to them");
     // Named in an earlier one, or here now: the usual words.
     await type("Thanks"); await press("Comment");
     expect(bar()?.textContent).not.toContain("Hand it to them");
@@ -503,7 +589,7 @@ describe("comments on a record", () => {
   });
 
   describe("a teammate's name put on a record", () => {
-    const owned = { deals: { one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "owner", type: "text" }, { name: "team", type: "tags" }] } }, at = { table: "deals", id: "a" };
+    const owned = { deals: { one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "owner", type: "text" }, { name: "team", type: "tags" }] }, moves: { one: "move", title: "what", fields: [{ name: "what", type: "text" }, { name: "to", type: "text" }, { name: "deal", type: "link", table: "deals" }] } }, at = { table: "deals", id: "a" };
     async function put(first: Partial<TeamState>, was: Record<string, unknown> | undefined, now: Record<string, unknown>, more: { id: string; name: string }[] = []) {
       const f = talkTeam(first), hand = vi.fn(), all = [...f.team.people(), ...more];
       f.records[0] = { ...at, value: { name: "Acme", ...now }, at: 4 } as never;
@@ -511,7 +597,7 @@ describe("comments on a record", () => {
       let kept: ((on: typeof at, was: Record<string, unknown> | undefined, now: Record<string, unknown>) => void) | undefined, handed: ((on: typeof at) => void) | undefined;
       off = mountTeamBar(f.team, document, undefined, { words: owned, can: () => !f.team.state().readOnly, hand, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; } }); await tick();
       kept?.(at, was && { name: "Acme", ...was }, { name: "Acme", ...now }); await tick();
-      return { ...f, hand, handed: (on: typeof at) => handed?.(on), buttons: () => [...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.textContent) };
+      return { ...f, hand, keep: (...a: Parameters<NonNullable<typeof kept>>) => kept?.(...a), handed: (on: typeof at) => handed?.(on), buttons: () => [...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.textContent) };
     }
     it("is offered to be handed to them, with one press, and stays a line", async () => {
       const f = await put({}, { owner: "" }, { owner: "Ben Ode" });
@@ -519,7 +605,7 @@ describe("comments on a record", () => {
       expect(f.buttons()).toEqual(["Hand it to Ben…", "Not now"]);
       expect(bar()?.hasAttribute("data-open")).toBe(false);
       await press("Hand it to Ben…");
-      expect(f.hand).toHaveBeenCalledWith(at, { id: "b", name: "Ben Ode" });
+      expect(f.hand).toHaveBeenCalledWith(at, { id: "b", name: "Ben Ode" }, undefined);
       expect(bar()?.textContent).toContain("Shared with");
     });
     it("goes away with Not now, when the name is gone again, and when they open the app", async () => {
@@ -549,7 +635,61 @@ describe("comments on a record", () => {
       const f = await put({}, {}, { team: ["Ben Ode", "Lee Wu"] }, [{ id: "l", name: "Lee Wu" }, { id: "l2", name: "Lee Wu" }]);
       expect(bar()?.querySelector("[role=status]")?.textContent).toBe("You put Ben's and Lee's names on Acme.");
       await press("Hand it to Lee…");
-      expect(f.hand).toHaveBeenCalledWith(at, undefined);
+      expect(f.hand).toHaveBeenCalledWith(at, undefined, undefined);
+    });
+    it("makes one offer of several given one after another, and the note names the others", async () => {
+      const f = await put({}, {}, { owner: "Ben Ode" });
+      const give = async (id: string, name: string, owner: string) => { const value = { name, owner }; f.records.push({ table: "deals", id, value, at: 5 } as never); f.keep({ table: "deals", id }, { name }, value); await tick(); };
+      const said = () => bar()?.querySelector("[role=status]")?.textContent;
+      await give("x", "Birch", "Ben Ode"); await give("y", "Cedar", "Ben Ode");
+      expect(said()).toBe("You put Ben's name on 3 deals.");
+      expect(f.buttons()).toEqual(["Hand them to Ben…", "Not now"]);
+      await press("Hand them to Ben…");
+      expect(f.hand.mock.calls).toEqual([[at, { id: "b", name: "Ben Ode" }, "Also yours now: Birch and Cedar."]]);
+      expect(bar()?.textContent).toContain("Shared with");
+    });
+    it("counts the others in the note where not everyone may see the records", async () => {
+      const f = await put({}, {}, { owner: "Ben Ode" });
+      Object.assign(f.team, { roles: () => ({ all: "none", owner: "me", people: {} }) });
+      const give = async (id: string) => { const value = { name: id, owner: "Ben Ode" }; f.records.push({ table: "deals", id, value, at: 5 } as never); f.keep({ table: "deals", id }, { name: id }, value); await tick(); };
+      await give("Birch"); await give("Cedar");
+      await press("Hand them to Ben…");
+      expect(f.hand.mock.lastCall?.[2]).toBe("Also yours now: 2 more deals.");
+    });
+    it("leaves out what the app wrote down about one of them, and offers that where it stands alone", async () => {
+      const f = await put({}, {}, { owner: "Ben Ode" });
+      const note = async (id: string, deal: string) => { const value = { what: "Handed over", to: "Ben Ode", deal }; f.records.push({ table: "moves", id, value, at: 5 } as never); f.keep({ table: "moves", id }, undefined, value); await tick(); };
+      const said = () => bar()?.querySelector("[role=status]")?.textContent;
+      await note("m1", "a");
+      expect(said()).toBe("You put Ben's name on Acme.");
+      await press("Hand it to Ben…");
+      expect(f.hand).toHaveBeenLastCalledWith(at, { id: "b", name: "Ben Ode" }, undefined);
+      await note("m2", "elsewhere");
+      expect(said()).toBe("You put Ben's name on Handed over.");
+    });
+    it("keeps what is for somebody else once one of them has theirs, and Not now puts all of it away", async () => {
+      const f = await put({}, {}, { owner: "Ben Ode" }, [{ id: "l", name: "Lee Wu" }]);
+      const give = async (id: string, owner: string) => { const value = { name: id, owner }; f.records.push({ table: "deals", id, value, at: 5 } as never); f.keep({ table: "deals", id }, { name: id }, value); await tick(); };
+      const said = () => bar()?.querySelector("[role=status]")?.textContent;
+      await give("Birch", "Lee Wu");
+      expect(said()).toBe("You put Ben's and Lee's names on 2 deals.");
+      await press("Hand it to Ben…");
+      expect(f.hand).toHaveBeenLastCalledWith(at, { id: "b", name: "Ben Ode" }, undefined);
+      expect(said()).toBe("You put Lee's name on Birch.");
+      await give("Cedar", "Lee Wu"); await press("Not now");
+      expect(bar()?.textContent).toContain("Shared with");
+      for (let i = 0; i < 12; i++) await give(`Deal ${i}`, "Lee Wu");
+      await press("Hand them to Lee…");
+      expect(f.hand.mock.lastCall?.[2]).toBe("Also yours now: Deal 1, Deal 2, Deal 3, Deal 4, Deal 5, Deal 6, Deal 7, Deal 8 and 3 more.");
+    });
+    it("alsoOn names the others chosen together, counts them where not everyone sees them, and says nothing of one", async () => {
+      const f = await put({}, {}, { owner: "Ben Ode" });
+      f.records.push({ table: "deals", id: "x", value: { name: "Birch" }, at: 5 } as never, { table: "deals", id: "y", value: { name: "Cedar" }, at: 5 } as never);
+      const rest = ["x", "y", "gone"].map((id) => ({ table: "deals", id })), words = { deals: { one: "deal", many: "deals", title: "name" } };
+      expect(alsoOn(f.team as never, words, rest)).toBe("Also yours now: Birch and Cedar.");
+      Object.assign(f.team, { roles: () => ({ all: "none", owner: "me", people: {} }) });
+      expect(alsoOn(f.team as never, words, rest)).toBe("Also yours now: 2 more deals.");
+      expect(alsoOn(f.team as never, words, [])).toBeUndefined();
     });
     it("personOn is the one teammate on a record, and nobody where there are more", async () => {
       const f = await put({}, {}, { owner: "Ben Ode", team: ["Kim Park"] });
@@ -625,10 +765,10 @@ describe("comments on a record", () => {
   });
 
   it("among what is new: what they said, with one's own name first, and a way to answer or to comment on a change", async () => {
-    const { team, records } = talkTeam({ news: 3 }, [ben("Nice")]);
+    const { team, records } = talkTeam({ news: 3, past: true }, [ben("Nice")]), history = vi.fn();
     const change = (over: Partial<TeamChange>): TeamChange => ({ table: "deals", id: "a", by: "Ben", at: Date.now(), added: false, value: { name: "Acme" }, ...over });
     Object.assign(team, { news: () => [change({ id: "b", value: { name: "Beta" }, added: true }), change({ said: { key: "1", text: "Nice" } }), change({ said: { key: "2", text: "@kim, can you call?" } })] });
-    off = mountTeamBar(team, document, undefined, { words, open: vi.fn() }); await tick();
+    off = mountTeamBar(team, document, undefined, { words, open: vi.fn(), history }); await tick();
     await press("1 new change and 2 comments, 1 with your name");
     expect(rows()).toEqual(["Ben commented on Acme | @kim, can you call?", "Ben added Beta", "Ben commented on Acme | Nice"]);
     expect([...(bar()?.querySelectorAll(".mt-act") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Comment: Beta"]);
@@ -640,6 +780,8 @@ describe("comments on a record", () => {
     await press("Ben commented on Acme"); records.splice(0, 1);
     await press("Open Acme");
     expect(bar()?.textContent).toContain("Someone removed this record.");
+    await press("History");
+    expect(history).toHaveBeenLastCalledWith({ table: "deals", id: "a" });
   });
 
   it("opening the record leaves the keyboard where the app puts it", async () => {
@@ -744,6 +886,18 @@ describe("opened at a record a teammate sent", () => {
     to({ opening: false }); await tick();
     expect(open).toHaveBeenCalledOnce();
   });
+  it("is not lost while Mini still looks whether the records are shared", async () => {
+    const f = fakeTeam({ available: false }), open = vi.fn();
+    let know: () => void = () => {}, to: (at: typeof sent) => void = () => {};
+    Object.assign(f.team, { say: vi.fn(), checked: new Promise<void>((done) => { know = done; }) });
+    off = mountTeamBar(f.team, document, undefined, { open, onSent: (cb) => { to = cb; } });
+    to(sent); await tick();
+    f.to({ available: false }); await tick();
+    f.to({ available: true, shared: true, sharedBy: "Asha", undecided: true }); know(); await tick();
+    expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
+    await press("Open the shared records");
+    expect(open).toHaveBeenCalledWith("deals", "a");
+  });
   it("asks someone with records of their own first, and comes up when they open the shared ones", async () => {
     const { open, team } = await at({ shared: true, sharedBy: "Asha", undecided: true });
     expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
@@ -782,6 +936,38 @@ describe("opened at a record a teammate sent", () => {
   });
 });
 
+describe("opened at a record that this page does not have", () => {
+  const at = async (first: Partial<TeamState>) => {
+    const f = fakeTeam(first), open = vi.fn();
+    Object.assign(f.team, { say: vi.fn(), checked: Promise.resolve() });
+    let ask: (at: { table: string; record: string }) => boolean = () => false;
+    off = mountTeamBar(f.team, document, undefined, { open, onMissing: (cb) => { ask = cb; } }); await tick();
+    const taken = ask({ table: "deals", record: "a" }); await tick();
+    return { ...f, open, taken };
+  };
+  it("offers the shared records to someone who uses their own, and brings it up once they are open", async () => {
+    const { open, taken } = await at({ shared: true, sharedBy: "Asha", undecided: true });
+    expect(taken).toBe(true);
+    expect(bar()?.textContent).toContain("What you opened is not in your own records.Look for it in the ones Asha shares with Design.");
+    await press("Open the shared records");
+    expect(open.mock.calls).toEqual([["deals", "a"]]);
+  });
+  it("waits while the shared records still open", async () => {
+    const { open, taken, to } = await at({ shared: true, using: "team", opening: true });
+    expect([taken, open.mock.calls.length]).toEqual([true, 0]);
+    to({ opening: false }); await tick();
+    expect(open).toHaveBeenCalledOnce();
+  });
+  it("leaves it to the app where it is really gone, or where this person may not see the shared ones", async () => {
+    for (const s of [{}, { shared: true, using: "team" }, { shared: true, barred: true }, { available: false }] as Partial<TeamState>[]) {
+      const { taken } = await at(s);
+      expect(taken, JSON.stringify(s)).toBe(false);
+      expect(bar()?.textContent ?? "").not.toContain("What you opened");
+      off?.();
+    }
+  });
+});
+
 describe("the bridge", () => {
   function bridge(collab?: unknown) {
     const on = new Map<string, (m: Record<string, unknown>) => void>(), posts: { type: string; payload: Record<string, unknown> }[] = [];
@@ -802,7 +988,7 @@ describe("the bridge", () => {
     h.onScope((s) => scopes.push(s.kind));
     h.hostEvent?.("portal.collab.ops", (e) => events.push(e.type));
     h.hostEvent?.("hello", (e) => events.push(e.type));
-    expect(posts).toEqual([{ type: "events.sub", payload: { types: ["portal.collab.ops", "portal.collab.presence", "portal.resync", "events.lagged"] } }]);
+    expect(posts).toEqual([{ type: "events.sub", payload: { types: ["portal.collab.ops", "portal.collab.presence", "portal.resync", "portal.feed", "events.lagged"] } }]);
     send("collab.scope", { scope: personalScope("ws_1") });
     send("host.event", { event: { type: "portal.collab.ops" } });
     send("host.event", { event: { type: "something.else" } });
@@ -811,5 +997,68 @@ describe("the bridge", () => {
     expect(events).toEqual(["portal.collab.ops", "hello"]);
     await expect(h.request?.("GET", "/api/v1/collab/workspace/ws_1/x")).rejects.toMatchObject({ status: 404, code: "not_found", detail: { a: 1 } });
     expect(await h.kv.get("a", "ws_1")).toBe(7);
+  });
+});
+
+describe("changes made with no connection", () => {
+  const on = { shared: true, using: "team" as const };
+  const words = { deals: { one: "deal", title: "name", fields: [{ name: "stage", type: "choice" }, { name: "note", type: "long" }, { name: "client", type: "link", table: "clients" }] }, clients: { one: "client", title: "name" } };
+  it("counts what waits, lists it, and takes one back", async () => {
+    let rows = [{ table: "deals", id: "a", what: "changed" as const, value: { name: "Acme", stage: "Won" }, was: { name: "Acme", stage: "New" }, at: Date.now() }, { table: "deals", id: "b", what: "added" as const, value: { name: "Beta" }, at: Date.now() }];
+    const { team, to } = fakeTeam({ ...on, offline: true, waiting: 2 });
+    const takeBack = vi.fn(async (_t: string, id: string) => { rows = rows.filter((r) => r.id !== id); to({ waiting: rows.length }); });
+    Object.assign(team, { waiting: () => rows, takeBack });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    expect(bar()?.textContent).toContain("You are offline. 2 changes wait and are sent when you are back.");
+    await press("2 waiting");
+    expect([...(bar()?.querySelectorAll("li .mt-what") ?? [])].map((x) => x.textContent)).toEqual(["You changed AcmeStage: Won", "You added Beta"]);
+    expect(bar()?.querySelector("li button")?.getAttribute("aria-label")).toBe("Take back: You changed Acme");
+    await press("Take back");
+    expect(takeBack).toHaveBeenCalledWith("deals", "a");
+    expect(bar()?.textContent).not.toContain("Acme");
+    // Back online: they went out, and the list goes by itself.
+    rows = []; to({ offline: false, waiting: undefined, back: { sent: 1, came: 0 } }); await tick();
+    expect(bar()?.querySelector("li")).toBeNull();
+    expect(bar()?.textContent).toContain("You are back. 1 change was sent.");
+  });
+  it("asks which one stays, with both beside each other, and is done when all are answered", async () => {
+    let asks = [
+      { key: "deals/a/note", table: "deals", id: "a", kind: "field", field: "note", mine: "Call on Monday", theirs: "Call on Friday", value: { name: "Acme" }, by: "Sam Lee", at: 1 },
+      { key: "deals/b", table: "deals", id: "b", kind: "removed", value: { name: "Beta" }, changed: ["stage"], by: "Sam Lee", at: 2 },
+    ];
+    const { team, to } = fakeTeam({ ...on, clashes: 2 });
+    const settleClash = vi.fn(async (key: string) => { asks = asks.filter((a) => a.key !== key); to({ clashes: asks.length || undefined }); });
+    Object.assign(team, { clashes: () => asks, settleClash });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    expect(bar()?.textContent).toContain("You and Sam changed 2 of the same things.");
+    await press("Choose");
+    expect(bar()?.querySelector("li .mt-field")?.textContent).toBe("You: Call on Monday\nSam: Call on Friday");
+    expect([...(bar()?.querySelectorAll("li button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Keep both: Note of Acme", "Use mine: Note of Acme", "Keep Sam's: Note of Acme", "Keep it: Beta", "Remove it anyway: Beta"]);
+    // A script cannot answer for the person.
+    bar()?.querySelector<HTMLElement>("li button")?.click(); await tick();
+    expect(settleClash).not.toHaveBeenCalled();
+    await press("Use mine");
+    expect(settleClash).toHaveBeenCalledWith("deals/a/note", "mine");
+    expect(bar()?.contains(document.activeElement)).toBe(true);
+    await press("Keep it");
+    expect(settleClash).toHaveBeenLastCalledWith("deals/b", "theirs");
+    expect(bar()?.querySelector("li")).toBeNull();
+    expect(bar()?.textContent).toContain("Shared with Design");
+  });
+  it("names both where it is about a record of another app, and offers no way to keep the two in one", async () => {
+    const { team } = fakeTeam({ ...on, clashes: 1 }), w = { deals: { one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "customer", type: "record", was: ["client"] }] } };
+    Object.assign(team, { clashes: () => [{ key: "deals/a/customer", table: "deals", id: "a", kind: "field", field: "customer", one: true, mine: { ref: "a/b/2", name: "Birch" }, theirs: { ref: "", name: "Oak" }, value: { name: "Acme" }, by: "Sam Lee", at: 1 }] });
+    off = mountTeamBar(team, document, undefined, { words: w }); await tick();
+    await press("Choose");
+    expect(bar()?.querySelector("li .mt-field")?.textContent).toBe("You: Birch\nSam: Oak");
+    expect([...(bar()?.querySelectorAll("li button") ?? [])].map((b) => b.textContent)).toEqual(["Use mine", "Keep Sam's"]);
+  });
+  it("says why an answer did not go through, and keeps the question", async () => {
+    const { team } = fakeTeam({ ...on, clashes: 1 });
+    Object.assign(team, { clashes: () => [{ key: "deals/a/stage", table: "deals", id: "a", kind: "field", field: "stage", mine: "Won", theirs: "", value: { name: "Acme" }, by: "", at: 1 }], settleClash: async () => { throw new Error("You can look at these records but not change them."); } });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    await press("Choose"); await press("Use mine");
+    expect(bar()?.querySelector("[role=alert]")?.textContent).toBe("You can look at these records but not change them.");
+    expect(bar()?.textContent).toContain("Someone: empty");
   });
 });

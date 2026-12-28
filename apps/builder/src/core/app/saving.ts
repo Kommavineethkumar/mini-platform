@@ -365,7 +365,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     if (v === null || v === undefined || v === "" || depth > 6) return "";
     if (Array.isArray(v)) return v.map((x) => lines(x, depth + 1)).filter(Boolean).join(v.some((x) => x && typeof x === "object") ? "\n\n" : ", ");
     if (typeof v !== "object") return String(v);
-    const own = ["id", "createdAt", "updatedAt", "addedById", "addedBy", "mine", "demo"];
+    const own = ["id", "createdAt", "updatedAt", "addedById", "addedBy", "mine", "demo", "broughtIn"];
     return Object.entries(v)
       .filter(([k]) => !own.includes(k))
       .map(([k, x]) => [k.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase(), lines(x, depth + 1)] as const)
@@ -409,7 +409,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
 
   const css = [
     ":host{all:initial;position:fixed;inset:auto 0 0 0;z-index:2147483000;display:flex;justify-content:center;padding:0 12px 12px;pointer-events:none}",
-    "section{pointer-events:auto;box-sizing:border-box;width:min(560px,100%);display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border:1px solid var(--danger,#dc2626);border-radius:12px;background:var(--card,Canvas);color:var(--text,CanvasText);box-shadow:0 12px 40px rgba(0,0,0,.2);font:400 13px/1.45 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif)}",
+    "section{pointer-events:auto;box-sizing:border-box;width:min(560px,100%);display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border:1px solid var(--danger,#dc2626);border-radius:12px;background:var(--card,Canvas);color:var(--text,CanvasText);box-shadow:0 12px 40px rgba(0,0,0,.2);font:400 calc(13px*var(--text-scale,1))/1.45 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif)}",
     "section[data-calm]{width:auto;border-color:var(--border,currentColor)}",
     "section[data-small]{width:auto;padding:0;border-radius:999px}",
     "div{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}",
@@ -427,19 +427,8 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
   ].join("\n");
 
   const copyOut = async (text: string) => {
-    try {
-      await win.navigator.clipboard.writeText(text);
-    } catch {
-      // A browser that does not give a framed page the clipboard still copies a selection.
-      const box = doc.createElement("textarea");
-      box.value = text;
-      box.style.cssText = "position:fixed;opacity:0";
-      (host?.parentNode ?? doc.body).appendChild(box);
-      box.select();
-      const ok = doc.execCommand?.("copy") === true;
-      box.remove();
-      if (!ok) return;
-    }
+    // Where the page is refused the clipboard, the runtime copies a selection instead (runtime.ts, `writeText`).
+    try { await win.navigator.clipboard.writeText(text); } catch { return; }
     copied = text;
     draw();
   };
@@ -450,6 +439,12 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     const open = Array.from(doc.querySelectorAll("dialog[open]")).pop();
     const to = open ?? doc.body;
     if (host.parentNode !== to) to.appendChild(host);
+  };
+  /** How much of the bottom it takes: an app's own message, with its Undo, stands above it (kit.ts, `.toast`). */
+  const above = () => {
+    const high = drawn && host?.isConnected ? host.getBoundingClientRect().height : 0;
+    if (high) doc.documentElement.style.setProperty("--mini-saves", `${Math.ceil(high) - 12}px`);
+    else doc.documentElement.style.removeProperty("--mini-saves");
   };
   const button = (label: string, press: () => void, mark?: string) => {
     const b = doc.createElement("button");
@@ -474,6 +469,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     if (!n) {
       host?.remove();
       drawn = "";
+      above();
       hidden = "";
       copied = "";
       return;
@@ -525,12 +521,63 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
       box.append(text, ...(n.calm ? [] : [row]));
     }
     root.replaceChildren(style, box);
+    above();
     // The pressed button is another one now: a person on the keyboard goes on from the same place.
     if (had) {
       const all = Array.from(root.querySelectorAll("button"));
       (all.find((b) => b.textContent === had && !b.disabled) ?? all.find((b) => !b.disabled))?.focus();
     }
   }
+
+  // ---- What is being typed (CONTRACT § 5, `typing`): a new version of the app waits for it, so nobody loses half a form ----
+  // A form or a dialog holds what was put in it until it is sent, emptied or put away. Outside of one, words count while the caret is
+  // in them: an app saves those as they are left.
+  type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+  const HOLDER = "form,dialog,[role=dialog],[role=alertdialog]";
+  const began = new Map<Element, string>();
+  let typing = false, check: ReturnType<typeof setInterval> | undefined;
+  const wordsIn = (el: Element): string => ("value" in el ? String((el as Field).value) : el.textContent ?? "").trim();
+  const fieldOf = (event: Event): Element | null => {
+    const el = (event.composedPath?.()[0] ?? event.target) as Element | null;
+    if (el?.nodeType !== 1 || el.closest("[data-mini-saves]")) return null;
+    if ((el as HTMLElement).isContentEditable) return el.closest("[contenteditable]") ?? el;
+    if (/^(?:TEXTAREA|SELECT)$/.test(el.tagName)) return el;
+    return el.tagName === "INPUT" && !/^(?:button|submit|reset|image|hidden|file|checkbox|radio|range|color|search)$/.test((el as HTMLInputElement).type) ? el : null;
+  };
+  const held = (el: Element, from: string): boolean => {
+    if (!el.isConnected || wordsIn(el) === from || wordsIn(el) === "" || el.getClientRects?.().length === 0) return false;
+    return el.closest(HOLDER) !== null || (el.tagName !== "SELECT" && el.contains((el.getRootNode() as Document | ShadowRoot).activeElement));
+  };
+  const look = () => {
+    const now = Array.from(began).some(([el, from]) => held(el, from));
+    // The word that it is over waits for the next look: what was typed is on its way to Mini by then, and that is said first.
+    if (now !== typing) {
+      typing = now;
+      try {
+        win.parent.postMessage({ mini: 1, type: "typing", on: now }, "*");
+      } catch {
+        // A detached frame has nowhere to report to.
+      }
+    }
+    for (const el of Array.from(began.keys())) if (!el.isConnected) began.delete(el);
+    if (now && !check) check = setInterval(look, 1000);
+    if (!now && check) {
+      clearInterval(check);
+      check = undefined;
+    }
+  };
+  // What stood in it before the first key: `beforeinput` comes with the old words still there.
+  const start = (event: Event) => {
+    const el = fieldOf(event);
+    if (el && !began.has(el)) began.set(el, wordsIn(el));
+  };
+  for (const kind of ["focusin", "beforeinput"]) doc.addEventListener(kind, start, true);
+  for (const kind of ["input", "change"]) doc.addEventListener(kind, () => { if (!typing) look(); }, true);
+  // Sent, or put back: what stands in its fields now is where the next change starts from.
+  for (const kind of ["submit", "reset"]) doc.addEventListener(kind, (event) => {
+    const form = event.target as Element | null;
+    setTimeout(() => { for (const el of Array.from(began.keys())) if (form?.contains(el)) began.set(el, wordsIn(el)); }, 0);
+  }, true);
 
   queue.watch(draw);
   // An app that redraws its page takes the line out with it, and a dialog that opens would cover it.

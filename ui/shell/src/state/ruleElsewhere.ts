@@ -2,7 +2,7 @@
 // changes nothing in the other. A column is the one of the same name here, a person has to be here, and a rule that names what is not here
 // says so and is not taken. Only places this person can open are looked in, by their own read of each.
 import type { CollabScope } from "@mini/types";
-import { RULES_MAX, cleanRule, ruleId, ruleValue, rulesOf, waitsFor, withPeople, whenMilestone, whenPerson, type Actor, type Column, type Milestone, type Rule, type RuleWords, type Step, type When } from "@mini/types/teamRules";
+import { RULES_MAX, cleanRule, ruleId, ruleValue, rulesOf, waitsFor, withPeople, whenMilestone, whenPerson, type Actor, type Column, type Milestone, type Rule, type Says, type RuleWords, type Step, type When } from "@mini/types/teamRules";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { teamOfRow } from "./itemDiscussions";
@@ -24,11 +24,17 @@ export function fitHere(r: RuleWords, here: Place, have: readonly RuleWords[], w
   };
   const who = (a: Actor): Actor => { const it = here.people.find((p) => p.id === a.id); if (!it) no(`${a.name} is not in this ${word}.`); return it ?? a; };
   const mark = (m: Milestone): Milestone => { const it = here.milestones?.find((x) => x.id === m.id || x.name.toLowerCase() === m.name.toLowerCase()); if (!it) no(`There is no milestone ${m.name} here.`); return it ?? m; }, m = whenMilestone(r.when);
-  const to = whenPerson(r.when), when = (m ? { on: "all", milestone: mark(m) } : r.when.on === "moved" || r.when.on === "still" || r.when.on === "free" ? { ...r.when, column: col(r.when.column, false) } : to ? { ...r.when, to: who(to) } : r.when) as When;
+  // Its columns are others there and here, so the one of the same name counts.
+  const inTable = (t: Column, where: Says | undefined) => {
+    const it = here.tables?.find((x) => x.id === t.id) ?? here.tables?.find((x) => x.name.toLowerCase() === t.name.toLowerCase()), under = where && it?.columns.find((x) => x.name.toLowerCase() === where.name.toLowerCase());
+    if (!it) no(`There is no table ${t.name} here.`); else if (where && !under) no(`There is no column ${where.name} in ${it.name} here.`);
+    return { table: { id: (it ?? t).id, name: (it ?? t).name }, ...(where ? { where: { ...(under ?? where), is: where.is } } : {}) };
+  };
+  const to = whenPerson(r.when), when = (r.when.on === "row" ? { on: "row", ...inTable(r.when.table, r.when.where) } : m ? { on: "all", milestone: mark(m) } : r.when.on === "moved" || r.when.on === "still" || r.when.on === "free" ? { ...r.when, column: col(r.when.column, false) } : to ? { ...r.when, to: who(to) } : r.when) as When;
   const does = r.does.map((s): Step => (s.do === "move" ? { ...s, column: col(s.column, true) } : withPeople(s, who)));
   // Records are the whole workspace's: a project may not be everybody's, and its rules add nothing there.
   if (!here.whole && (when.on === "record" || does.some((s) => s.do === "record"))) no("It is about an app’s records, which the whole workspace has. A rule for those is the workspace’s.");
-  const app = waitsFor(r, here.tables);
+  const app = waitsFor(r, here.made);
   if (app) no(`${app} is not in your Mini, or does not share its records.`);
   const words = cleanRule({ when, does });
   if (words && have.some((x) => sameRule(x, words))) no("It is here already.");

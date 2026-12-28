@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import { apps, layout } from "../../state/store";
+import * as made from "../../frame/madeCommands";
 import * as builder from "../../state/builderHook";
 import { ShareApp } from "./ShareApp";
 
@@ -64,6 +65,18 @@ it("shares with everyone in one press, and nothing is sent before it", async () 
   await press("Share"); await says("Shared with everyone in Sales");
   expect(publish).toHaveBeenCalledExactlyOnceWith({ base64: pkg.base64, account: "acc", scope: { kind: "workspace", id: "ws_1" } });
   expect(text()).toContain("in the inbox and the Library");
+});
+
+it("once shared, one press goes to the page of the team's apps, when that is the workspace on screen", async () => {
+  const run = vi.spyOn(made, "runMadeCommand").mockReturnValue(true);
+  await open(); await press("Share"); await says("Shared with everyone in Sales");
+  await press("See your team’s apps");
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(run).toHaveBeenCalledExactlyOnceWith("made.all");
+  act(() => render(null, root));
+  await open({ ...(tree("admin") as object), active: { workspace: "personal" } } as never);
+  await press("Share"); await says("Shared with everyone in Sales");
+  expect(button("See your team’s apps")).toBeUndefined();
 });
 
 it("shares with chosen people only, and not before someone is chosen", async () => {

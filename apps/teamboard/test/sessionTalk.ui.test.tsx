@@ -68,14 +68,19 @@ it("sends a column's titles in order, each with the way back to its task, and no
   expect(row()).toBeUndefined();
 });
 
-it("sends only the tasks the search leaves, and is there for someone who can only view the board", async () => {
-  write = false;
+it("sends only the tasks the search leaves", async () => {
   await mount();
   await act(async () => { const s = root.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]'); if (!s) throw new Error("no search"); s.value = "Task b"; s.dispatchEvent(new Event("input", { bubbles: true })); }); await settle();
   await vi.waitFor(() => expect(root.querySelectorAll("[data-task]").length).toBe(1));
   await talk("To do");
   expect(sent()[0]?.params.handoff.cards.map((c) => c.text)).toEqual(["Task b"]);
   expect(more("In review")).toBeNull(); // nothing shown there
+});
+
+it("is not offered to somebody who can only view the board: Creative takes no cards from them here", async () => {
+  write = false;
+  await mount();
+  expect(more("To do")).toBeNull();
 });
 
 it("is not offered for finished work, an empty column, or without Creative", async () => {

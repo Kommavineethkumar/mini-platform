@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support</title>
+<style>
+/*together*/
+
+/* Who waits for us: one row each, the longest wait on top, and the one that is open beside them. */
+.stands { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 12px; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.stands button { min-height: 34px; padding: 4px 6px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.stands button:hover { color: var(--text); }
+.stands button[aria-pressed="true"] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 14%, transparent); }
+.narrowed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.narrowed .field { flex: 1 1 120px; min-width: 0; }
+.asks { display: grid; gap: 2px; margin: 0; padding: 6px; list-style: none; }
+.asks button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.asks button:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.asks button[aria-current="true"] { background: var(--accent-soft); }
+.asks strong { font-weight: 600; overflow-wrap: anywhere; }
+.asks .sub { grid-column: 1; overflow-wrap: anywhere; }
+.asks .since { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.asks .since.bad { color: var(--danger); font-weight: 600; }
+.asks .face { grid-column: 2; grid-row: 2; justify-self: end; }
+.panes .pane-detail { gap: 14px; }
+.one { display: grid; gap: 14px; }
+.one h2 { font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
+.line2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.line2 > :is(.state, .person, .sub, .bad) { margin-inline-end: 12px; }
+.line2 .button { padding-inline: 10px; }
+.acts { flex: 1 1 100%; margin-inline: -10px; }
+/* What was said: theirs on the left, ours on the right. */
+.said { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.said li { display: grid; gap: 4px; justify-items: start; max-width: 88%; }
+.said li[data-us] { justify-self: end; justify-items: end; }
+.said p.words { padding: 10px 14px; border-radius: 4px 14px 14px 14px; background: color-mix(in srgb, var(--text) 6%, transparent); white-space: pre-wrap; overflow-wrap: anywhere; }
+.said li[data-us] p.words { border-radius: 14px 4px 14px 14px; background: var(--accent-soft); }
+.said .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding-inline: 4px; }
+.box2 { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--border); }
+.box2 textarea { min-height: 96px; }
+.kinds { display: flex; gap: 16px; }
+.kinds button { min-height: 28px; padding: 0 0 4px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.kinds button[aria-pressed="true"] { border-bottom-color: var(--accent); color: var(--text); }
+.guess { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--text) 4%, transparent); font-size: 13px; }
+.guess .grow { min-width: 0; overflow-wrap: anywhere; }
+.nothing { display: grid; justify-items: center; gap: 6px; padding: 40px 24px; text-align: center; }
+.nothing .button { margin-top: 8px; }
+.answer { display: grid; gap: 6px; }
+.answer > .press { font-weight: 600; }
+.answer .text { color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.answer .toolbar { gap: 4px 12px; }
+.item.answer { align-items: stretch; }
+#pick { width: min(600px, calc(100vw - 32px)); }
+#pick .list { max-height: min(420px, 52vh); overflow: auto; }
+#pick .list button { display: grid; gap: 2px; width: 100%; padding: 10px 4px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+#pick .list button:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+#pick .list .sub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap, 20px); align-items: start; }
+.pair > * { min-width: 0; }
+.panel > h2 + * { margin-top: 12px; }
+.counts { width: 100%; border-collapse: collapse; font-size: 14px; }
+.counts :is(th, td) { padding: 8px 0; border-top: 1px solid var(--border); text-align: end; font-variant-numeric: tabular-nums; }
+.counts :is(th, td):first-child { text-align: start; font-weight: 400; }
+.counts thead th { border-top: 0; padding-top: 0; color: var(--muted); font-size: 12px; font-weight: 400; }
+.counts td strong { font-weight: 600; }
+@media (max-width: 720px) { .pair { grid-template-columns: minmax(0, 1fr); } .said li { max-width: 96%; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Support</h1><p class="sub" id="today"></p></div><button class="button primary" type="button" id="new" data-mini-needs="add requests">New request</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a request or an answer of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="asks">Requests</button>
+    <button type="button" role="tab" data-view="answers">Saved answers</button>
+    <button type="button" role="tab" data-view="trends">Trends</button>
+  </nav>
+
+  <section class="view" data-tab="asks">
+    <div class="panes" id="panes">
+      <section class="pane-index" aria-label="Requests">
+        <div class="stands" id="stands" role="group" aria-label="Show"></div>
+        <div class="narrowed"><input class="field" type="search" id="find" placeholder="Search" aria-label="Search requests"><div class="whose" id="whose"></div></div>
+        <ul class="panel asks" id="asks" aria-label="Requests"></ul>
+        <div class="panel nothing" id="asks-none"><h2></h2><p class="sub"></p></div>
+        <button class="button quiet" type="button" id="asks-more" hidden></button>
+      </section>
+      <section class="pane-detail" aria-label="The open request">
+        <button class="button quiet back" type="button" id="back">All requests</button>
+        <div class="panel one" id="one" hidden>
+          <div><h2 id="one-name"></h2><p class="sub" id="one-from"></p></div>
+          <div class="line2" id="one-line"></div>
+          <ol class="said" id="said" aria-label="What was said"></ol>
+          <form class="box2" id="write" autocomplete="off">
+            <div class="kinds" role="group" aria-label="What to write down"><button type="button" data-kind="us" id="kind-us">Reply</button><button type="button" data-kind="them" id="kind-them">They wrote back</button></div>
+            <div class="guess" id="guess" hidden></div>
+            <textarea class="field" id="words" maxlength="4000"></textarea>
+            <p class="form-error" id="words-error" role="alert" hidden></p>
+            <div class="toolbar"><button class="button primary" id="write-go"></button><button class="button" type="button" id="write-done">Copy and finish</button><button class="button quiet" type="button" id="use">Use a saved answer</button></div>
+            <p class="sub" id="write-how"></p>
+          </form>
+        </div>
+        <div class="panel nothing" id="one-none"><h2>Nothing is open</h2><p class="sub">Choose a request to read it and to answer.</p></div>
+      </section>
+    </div>
+  </section>
+
+  <section class="view" data-tab="answers" hidden>
+    <div class="head"><input class="field grow" type="search" id="find-answer" placeholder="Search answers" aria-label="Search saved answers"><button class="button" type="button" id="new-answer" data-mini-needs="add answers">New answer</button></div>
+    <div class="panel"><ul class="list" id="answers"></ul><div class="nothing" id="answers-none"><h2></h2><p class="sub"></p></div></div>
+  </section>
+
+  <section class="view" data-tab="trends" hidden>
+    <div class="panel stat-row" id="sums"></div>
+    <section class="panel"><h2>Requests each week</h2><div id="weeks"></div></section>
+    <div class="pair">
+      <section class="panel"><h2>What they are about</h2><table class="counts" id="topics"></table></section>
+      <section class="panel"><h2>Answers used most</h2><ul class="list" id="most"></ul><p class="sub" id="most-none">Use a saved answer in a reply, and it is counted here.</p></section>
+    </div>
+    <section class="panel" id="gaps" hidden><h2>Asked often, with no saved answer</h2><ul class="list" id="often"></ul></section>
+    <div class="toolbar"><button class="button" type="button" id="recap">Copy for the weekly meeting</button></div>
+  </section>
+</main>
+<!--together-->
+<dialog class="dialog" id="pick" aria-labelledby="pick-name">
+  <div><h2 id="pick-name">Saved answers</h2><p class="sub">The ones that fit best come first. You can change the words before you send them.</p></div>
+  <input class="field" type="search" id="pick-find" placeholder="Search" aria-label="Search saved answers">
+  <ul class="list" id="pick-list"></ul><p class="sub" id="pick-none" hidden></p>
+  <div class="toolbar"><button class="button" type="button" id="pick-close">Close</button></div>
+</dialog>
+<script type="application/json" data-mini-tables>
+{"requests":{"one":"request","many":"requests","title":"title","fields":{"title":"text!","from":"text!","reach":"text","text":"long","photo":"file","topic":"choice: How to | Something broken | Money | Account | Wish","urgent":"yesno","who":"text","came":"text","again":"date","state":"choice: To answer | Waiting for them | Done","ended":"text"},"labels":{"title":"what they need, in a few words","from":"who asks","reach":"how to reach them","text":"what they wrote","photo":"a picture or file they sent","topic":"what it is about","urgent":"it cannot wait","who":"who answers","came":"when it came","again":"when to look at it again"}},
+ "answers":{"one":"saved answer","many":"saved answers","title":"title","fields":{"title":"text!","text":"long!","topic":"choice: How to | Something broken | Money | Account | Wish","who":"text","checked":"text"},"labels":{"title":"the question it answers","text":"the answer","topic":"what it is about","who":"who knows about it"}},
+ "messages":{"one":"message","many":"messages","title":"text","fields":{"request":"link!: requests","at":"text","side":"choice: Them | Us","text":"long!","who":"text","answer":"link: answers"},"labels":{"at":"when","text":"what was said","who":"who replied"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { requests: mini.table("requests"), answers: mini.table("answers"), messages: mini.table("messages") };
+/** What goes with a record when it is removed, the fields with a name of a teammate, and the ones the app sets itself. */
+const PARTS = { requests: [["messages", "request"]] };
+const WHO = { requests: ["who"], answers: ["who"], messages: ["who"] };
+const HOLDS = { requests: "who" };
+const QUIET = { requests: ["state", "ended"], answers: ["checked"], messages: ["request", "side", "answer"] };
+// Kept as text, so that Schedule shows when to look at a request again, and not every word that was said.
+const MOMENTS = { requests: { came: "datetime-local" }, messages: { at: "datetime-local" } };
+const CHECK = {};
+const TOPICS = ["How to", "Something broken", "Money", "Account", "Wish"];
+const WAITS = "To answer", THEIRS = "Waiting for them", DONE = "Done";
+const DAY = 86400000;
+
+//together
+
+// ---- One request ----
+const ms = (at) => +new Date(at);
+const nowAt = () => timeOf(new Date());
+/** Where it stands. Two people can change a request at once, one of them offline: nobody waits for somebody whose words came last. */
+function stateOf(r) {
+  const last = saidIn(r).at(-1);
+  return last?.side === "Them" && (r.state === THEIRS || (r.state === DONE && last.at > endOf(r))) ? WAITS : r.state;
+}
+const isDone = (r) => stateOf(r) === DONE;
+/** A time as this app keeps it. One from a spreadsheet can be written in another way, and one that nobody can read is when it was added. */
+function momentOf(text, added) {
+  if (/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(text)) return text.slice(0, 16);
+  const at = new Date(/^\d{4}-\d\d-\d\d$/.test(text) ? `${text}T12:00` : text || NaN);
+  return timeOf(Number.isNaN(+at) ? new Date(added || Date.now()) : at);
+}
+const cameOf = (r) => momentOf(r.came, r.createdAt);
+// The Board can finish a request too, and then nobody has said when. One that was finished in the list it came from ended at some time after it came, not today.
+const knowsEnd = (r) => !!r.ended || saidIn(r).length > 0 || r.updatedAt - r.createdAt > 60000;
+const endOf = (r) => (knowsEnd(r) ? momentOf(r.ended, r.updatedAt) : cameOf(r));
+const dayIn = (at) => at.slice(0, 10);
+/** Every message by its request, once for each drawing: a list of hundreds asks for them again and again. */
+let byRequest = new Map();
+function gather() {
+  byRequest = new Map();
+  for (const said of rows("messages")) { const m = { ...said, at: momentOf(said.at, said.createdAt) }, all = byRequest.get(m.request); if (all) all.push(m); else byRequest.set(m.request, [m]); }
+  for (const all of byRequest.values()) all.sort((a, b) => a.at.localeCompare(b.at) || a.createdAt - b.createdAt);
+}
+const saidIn = (r) => byRequest.get(r.id) || [];
+/** Since when somebody waits for us: their last words, or when they first asked. */
+const waitsSince = (r) => saidIn(r).reduce((at, m) => (m.side === "Them" && m.at > at ? m.at : at), cameOf(r));
+const lastReply = (r) => saidIn(r).reduce((at, m) => (m.side === "Us" && m.at > at ? m.at : at), "");
+/** The minutes until the first reply, or null while there is none. */
+function firstReply(r) {
+  const at = saidIn(r).reduce((first, m) => (m.side === "Us" && (!first || m.at < first) ? m.at : first), "");
+  return at ? Math.max(0, (ms(at) - ms(cameOf(r))) / 60000) : null;
+}
+const firstName = (name) => (name || "").trim().split(/\s+/)[0] || "";
+const whenWords = (at) => line(nearWords(at.slice(0, 10)), clock(at));
+/** Roughly how long: to the minute only while it is less than an hour. */
+const long = (m) => (m < 1 ? "under a minute" : lasts(m < 60 ? m : Math.round(m / 60) * 60));
+const agoWords = (at) => { const m = (Date.now() - ms(at)) / 60000; return m < 1 ? "now" : long(m); };
+/** Somebody said to look at this again, and the day is here. */
+const isAgain = (r) => !isDone(r) && !!r.again && daysTo(r.again) <= 0;
+const isLong = (r) => stateOf(r) === WAITS && Date.now() - ms(waitsSince(r)) > (r.urgent ? DAY / 6 : DAY);
+
+let shown = WAITS, find = "", limit = 60, kind = "us", used = "", began = 0, drawnFor = "";
+/** Words that are typed and not sent stay with their request while another one is looked at. */
+const typed = new Map();
+const matches = (words, ...texts) => { const all = texts.join(" ").toLowerCase(); return words.toLowerCase().split(/\s+/).every((w) => all.includes(w)); };
+const inState = (state) => rows("requests").filter((r) => stateOf(r) === state && forMe(r.who));
+const ORDER = {
+  [WAITS]: (a, b) => b.urgent - a.urgent || waitsSince(a).localeCompare(waitsSince(b)),
+  [THEIRS]: (a, b) => isAgain(b) - isAgain(a) || (lastReply(a) || cameOf(a)).localeCompare(lastReply(b) || cameOf(b)),
+  [DONE]: (a, b) => endOf(b).localeCompare(endOf(a)),
+};
+const listed = () => inState(shown).filter((r) => !find || matches(find, r.title, r.from, r.reach, r.text, r.topic, r.who, ...saidIn(r).map((m) => m.text))).sort(ORDER[shown]);
+const current = () => TABLES.requests.get(load("open", ""));
+
+function drawList() {
+  $("stands").replaceChildren(...[[WAITS, WAITS], [THEIRS, "Waiting"], [DONE, "Finished"]].map(([state, words]) => {
+    const n = inState(state).length, el = button(state === DONE || !n ? words : `${words} ${n}`, "press", () => { shown = state; limit = 60; redraw(); }, `stand ${state}`);
+    el.className = "";
+    el.setAttribute("aria-pressed", String(shown === state));
+    return el;
+  }));
+  drawWhose($("whose"));
+  const all = listed(), open = current();
+  $("asks").hidden = !all.length;
+  $("asks").replaceChildren(...all.slice(0, limit).map((r) => {
+    const el = button("", "press", () => openRequest(r.id), `ask ${r.id}`), since = shown === WAITS ? waitsSince(r) : shown === THEIRS ? lastReply(r) || cameOf(r) : "";
+    el.className = "";
+    if (r.id === open?.id) el.setAttribute("aria-current", "true");
+    el.append(make("strong", "", r.title), make("span", `since${isLong(r) ? " bad" : ""}`, since ? agoWords(since) : nearWords(dayIn(endOf(r)))),
+      make("span", "sub", line(isAgain(r) && "Look at it again", r.urgent && !isDone(r) && "Cannot wait", r.from, r.topic)), face(r.who));
+    el.setAttribute("aria-label", line(r.title, r.from, since && `waits ${agoWords(since)}`, r.who || "nobody has it yet"));
+    return make("li", "", el);
+  }));
+  $("asks-more").hidden = all.length <= limit;
+  $("asks-more").textContent = `Show ${Math.min(60, all.length - limit)} more`;
+  const none = $("asks-none"), [name, why] = none.children;
+  none.hidden = all.length > 0;
+  name.textContent = find ? "Nothing found" : shown === WAITS ? (mine ? "Nobody waits for you" : "Nobody waits for an answer") : shown === THEIRS ? "Nobody has to write back" : "Nothing is finished yet";
+  why.textContent = find ? "Try another word, or look under Waiting and Finished." : mine && !me() ? "Type your name to see what is yours." : shown === WAITS ? "When somebody writes or calls, press New request." : shown === THEIRS ? "What you replied to waits here until they write back or you finish it." : "A request that is finished is kept here with all that was said.";
+}
+
+function drawOne() {
+  const r = current();
+  $("panes").dataset.view = r ? "detail" : "list";
+  $("one").hidden = !r;
+  $("one-none").hidden = !!r;
+  mini.viewing?.(r ? "requests" : undefined, r?.id);
+  if (!r) { drawnFor = ""; return; }
+  $("one-name").textContent = r.title;
+  $("one-from").textContent = line(r.from, r.reach, r.topic, r.urgent && "It cannot wait");
+  const state = make("span", `state${isDone(r) ? " good" : stateOf(r) === THEIRS ? " none" : ""}`, isDone(r) ? (knowsEnd(r) ? `Done ${nearly(dayIn(endOf(r)))}` : "Done") : stateOf(r) === THEIRS ? "Waiting for them" : isLong(r) ? `Waits for ${agoWords(waitsSince(r))}` : "To answer");
+  if (isLong(r)) state.classList.add("bad");
+  $("one-line").replaceChildren(...[state, !isDone(r) && r.again && make("span", isAgain(r) ? "bad" : "sub", `Again ${nearly(r.again)}`), taker("requests", r.id, r.who, r.title, () => changeAll("requests", [[r.id, { who: me() }]], `Yours: ${short(r.title)}`)), make("div", "line2 acts",
+    isDone(r) ? changer("Open it again", "quiet", "requests", r.id, () => changeAll("requests", [[r.id, { state: WAITS, ended: "" }]], "Open again"), `state ${r.id}`) : changer("Finish", "quiet", "requests", r.id, () => finish(r), `state ${r.id}`),
+    changer("Change", "quiet", "requests", r.id, () => edit("requests", { id: r.id }), `change ${r.id}`), ...talk("requests", r))].filter(Boolean));
+  const bubble = (us, words, photo, ...under) => { const li = make("li", "", words && make("p", "words", words), photo && miniFile(photo), make("p", "sub", ...under)); li.toggleAttribute("data-us", us); return li; };
+  $("said").replaceChildren(bubble(false, r.text, r.photo, make("span", "", line(r.from, whenWords(cameOf(r))))), ...saidIn(r).map((m) => {
+    const us = m.side === "Us", from = us && m.answer && TABLES.answers.get(m.answer);
+    return bubble(us, m.text, null, make("span", "", line(us ? m.who || "We" : r.from, whenWords(m.at))), from && make("span", "", `From “${short(from.title)}”`),
+      us && !m.answer && m.text.length > 40 && named(adder("Save as an answer", "press", "answers", () => keepAnswer(r, m), `keep ${m.id}`), "Save this reply as an answer for next time"),
+      named(changer("Change", "press", "messages", m.id, () => edit("messages", { id: m.id }), `message ${m.id}`), `Change what was said ${whenWords(m.at)}`));
+  }));
+  needs($("write"), "edit", "requests", r.id);
+  if (drawnFor !== r.id) { drawnFor = r.id; const was = typed.get(r.id) || {}; $("words").value = was.words || ""; used = was.used || ""; began = was.began || 0; kind = was.kind || "us"; $("words-error").hidden = true; }
+  drawWrite(r);
+}
+function drawWrite(r) {
+  const us = kind === "us", name = firstName(r.from), box = $("words");
+  for (const el of [$("kind-us"), $("kind-them")]) el.setAttribute("aria-pressed", String(el.dataset.kind === kind));
+  box.placeholder = us ? `Hello ${name},` : `What ${name} wrote or said`;
+  named(box, us ? `Reply to ${r.from}` : `What ${r.from} wrote back`);
+  $("write-go").textContent = us ? "Copy reply" : "Keep it";
+  $("write-done").hidden = $("use").hidden = !us;
+  $("write-how").textContent = us ? `Mini does not send it. It is copied for you to paste where ${name} wrote to you, and kept here.` : "It moves to To answer, so that somebody replies.";
+  // Two people must not answer the same request: whoever writes hears of a reply that came first, and of who has it.
+  const typing = us && !!box.value.trim(), other = typing && saidIn(r).findLast((m) => m.side === "Us" && m.createdAt > began && !isMe(m.who));
+  const has = typing && !!me() && r.who && !isMe(r.who) && `${r.who} has this one.`, best = us && !typing && !isDone(r) ? fitting(r)[0] : null;
+  $("guess").hidden = !other && !has && !best;
+  $("guess").replaceChildren(...(other ? [make("strong", "bad", `${other.who || "Somebody"} replied while you were writing.`)] : has ? [make("span", "", has)] : best ? [make("span", "grow", "You have an answer for this: ", make("strong", "", best.title)), button("Use it", "", () => useAnswer(best), "guess")] : []));
+}
+
+/** The words that say what a text is about: no short ones, and one form for a word and its plural. */
+const PLAIN = new Set("about after again also been before cannot could does from have hello into just like more much need only please should some than that their them then there these they this thanks thank want what when where which will with would your".split(" "));
+const stems = (text) => new Set((text || "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3 && !PLAIN.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, "")));
+/** How well an answer fits a request: words of its question that they used, and a little for the same subject. */
+function fit(r, a) {
+  const asked = stems(`${r.title} ${r.text}`), title = [...stems(a.title)];
+  return title.length ? title.filter((w) => asked.has(w)).length / title.length + (a.topic && a.topic === r.topic ? 0.2 : 0) : 0;
+}
+const usesOf = (a) => rows("messages").filter((m) => m.answer === a.id);
+const fitting = (r) => rows("answers").map((a) => ({ a, n: fit(r, a) })).filter((x) => x.n >= 0.6).sort((x, y) => y.n - x.n).map((x) => x.a);
+function useAnswer(a) {
+  const r = current(), box = $("words"), text = a.text.replace(/\{name\}/gi, () => firstName(r.from));
+  box.value = box.value.trim() ? `${box.value.trimEnd()}\n\n${text}` : text;
+  used = a.id;
+  remember();
+  if ($("pick").open) $("pick").close();
+  drawWrite(r);
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+/** A good reply becomes an answer for everybody. Their name is taken out of it. */
+function keepAnswer(r, m) {
+  const name = firstName(r.from), text = name ? m.text.replace(new RegExp(`(^|[^\\p{L}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "gu"), "$1{name}") : m.text;
+  edit("answers", { given: { title: r.title, text, topic: r.topic, who: me() || m.who, checked: today() }, title: "Save as an answer", why: "Everybody here can use it in a reply. {name} becomes the first name of whoever asks.",
+    then: (a) => { if (!a.demo && TABLES.messages.get(m.id) && !m.demo) TABLES.messages.update(m.id, { answer: a.id }); undoToast("Saved for everybody", () => { if (TABLES.messages.get(m.id) && !m.demo) TABLES.messages.update(m.id, { answer: "" }); TABLES.answers.remove(a.id); }); } });
+}
+function remember() { const r = current(); if (r) { const words = $("words").value; began = words.trim() ? began || Date.now() : 0; typed.set(r.id, { words, used, kind, began }); } }
+
+async function toClipboard(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* Not allowed here: a marked text can still be copied. */ }
+  const box = make("textarea", "field");
+  box.value = text;
+  box.style.cssText = "position:fixed;opacity:0";
+  document.body.append(box);
+  box.select();
+  let ok = false;
+  try { ok = document.execCommand?.("copy") === true; } catch { ok = false; }
+  box.remove();
+  return ok;
+}
+/** Writes down what was said, and where the request stands after it. Undo takes both back. */
+async function write(finishIt) {
+  const r = current(), text = $("words").value.trim(), us = kind === "us";
+  $("words-error").hidden = !!text;
+  $("words-error").textContent = text ? "" : us ? "Write your reply first." : `Write what ${firstName(r.from)} said.`;
+  if (!text) return $("words").focus();
+  const was = TABLES.requests.get(r.id), at = nowAt(), state = !us ? WAITS : finishIt ? DONE : THEIRS;
+  const said = add("messages", { request: r.id, at, side: us ? "Us" : "Them", text, who: us ? me() : "", answer: us && TABLES.answers.get(used) ? used : "" });
+  const saved = TABLES.requests.update(r.id, { state, ended: state === DONE ? at : "", ...(isAgain(r) ? { again: null } : {}), ...(us && !r.who && me() ? { who: me() } : {}) });
+  typed.delete(r.id);
+  $("words").value = ""; used = ""; began = 0; kind = "us";
+  const copied = us && await toClipboard(text);
+  if (us && !copied) copyText(`Reply to ${r.from}`, text);
+  undoToast(!us ? "Back under To answer" : copied ? (finishIt ? "Copied, and done" : "Copied, and kept here") : finishIt ? "Done" : "Kept here", () => {
+    if (TABLES.messages.get(said.id)) TABLES.messages.remove(said.id);
+    if (TABLES.requests.get(r.id) && !TABLES.requests.restore(was, saved)) undoToast("What somebody changed since stays");
+    typed.set(r.id, { words: text, used: said.answer || "", kind: us ? "us" : "them", began: 0 });
+    drawnFor = "";
+    redraw();
+  });
+  redraw();
+}
+const finish = (r) => changeAll("requests", [[r.id, { state: DONE, ended: nowAt() }]], `Done: ${short(r.title)}`);
+$("write").addEventListener("submit", (e) => { e.preventDefault(); void write(false); });
+$("write-done").addEventListener("click", () => void write(true));
+$("words").addEventListener("input", () => { if (!$("words").value.trim()) used = ""; remember(); $("words-error").hidden = true; const r = current(); if (r) drawWrite(r); });
+for (const el of [$("kind-us"), $("kind-them")]) el.addEventListener("click", () => { kind = el.dataset.kind; remember(); drawWrite(current()); $("words").focus(); });
+
+function drawPick() {
+  const r = current(), words = $("pick-find").value.trim();
+  const all = rows("answers").filter((a) => !words || matches(words, a.title, a.text, a.topic)).map((a) => ({ a, n: r ? fit(r, a) : 0, uses: usesOf(a).length })).sort((x, y) => y.n - x.n || y.uses - x.uses || x.a.title.localeCompare(y.a.title));
+  $("pick-list").replaceChildren(...all.slice(0, 40).map(({ a }) => { const el = button("", "press", () => useAnswer(a)); el.append(make("strong", "", a.title), make("span", "sub", gist(a.text))); return make("li", "", el); }));
+  $("pick-none").hidden = all.length > 0;
+  $("pick-none").textContent = words ? "Nothing found." : "Nothing is saved yet. Press “Save as an answer” under a good reply.";
+}
+$("use").addEventListener("click", () => { $("pick-find").value = ""; drawPick(); $("pick").showModal(); $("pick-find").focus(); });
+$("pick-find").addEventListener("input", drawPick);
+$("pick-close").addEventListener("click", () => $("pick").close());
+
+// ---- Saved answers ----
+let findAnswer = "";
+/** An answer in a list: what it says, without the greeting that they all begin with. */
+const gist = (text) => text.replace(/^[^\n]*\{name\}[,!.]?\s*\n/i, "").replace(/\s+/g, " ").trim();
+const isOld = (a) => !!a.checked && daysTo(a.checked) < -180;
+function drawAnswers() {
+  const uses = new Map();
+  for (const m of rows("messages")) if (m.answer) uses.set(m.answer, (uses.get(m.answer) || 0) + 1);
+  const all = rows("answers").filter((a) => !findAnswer || matches(findAnswer, a.title, a.text, a.topic, a.who)).sort((a, b) => (uses.get(b.id) || 0) - (uses.get(a.id) || 0) || a.title.localeCompare(b.title));
+  $("answers").replaceChildren(...all.slice(0, 200).map((a) => {
+    const n = uses.get(a.id) || 0, old = isOld(a);
+    return make("li", "item answer", make("div", "grow answer", nameOf("answers", a, a.title, (now) => { if (!now.demo && now.checked !== today()) TABLES.answers.update(now.id, { checked: today() }); }), make("p", "text", gist(a.text)),
+      make("div", "toolbar", make("span", "sub", line(a.topic, n ? `used ${n === 1 ? "once" : `${n} times`}` : "not used yet", a.who)), old && make("span", "sub bad", `Last checked ${dateWords(a.checked)}`),
+        old && named(changer("Still right", "quiet", "answers", a.id, () => changeAll("answers", [[a.id, { checked: today() }]], "Checked today"), `right ${a.id}`), `Still right: ${a.title}`),
+        named(button("Copy", "quiet", () => copyText(a.title, a.text), `copy ${a.id}`), `Copy ${a.title}`), ...talk("answers", a))));
+  }));
+  const none = $("answers-none");
+  none.hidden = all.length > 0;
+  none.children[0].textContent = findAnswer ? "Nothing found" : "No saved answers yet";
+  none.children[1].textContent = findAnswer ? "Try another word." : "Press “Save as an answer” under a good reply, or write one here. Everybody can use it.";
+}
+$("new-answer").addEventListener("click", () => edit("answers", { given: { who: me(), checked: today() }, title: "New answer", why: "Write {name} where the first name of whoever asks belongs." }));
+$("find-answer").addEventListener("input", (e) => { findAnswer = e.target.value.trim(); drawAnswers(); });
+
+// ---- Trends ----
+const middle = (all) => { const s = all.filter((x) => x !== null).sort((a, b) => a - b), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
+/** The requests that came in the last `days`, `back` days ago. Whole days, so that a number does not change by the hour. */
+const cameIn = (days, back = 0) => rows("requests").filter((r) => { const n = -daysTo(dayIn(cameOf(r))); return n >= back && n < back + days; });
+const against = (now, before) => (now === before ? "as many as the week before" : `${Math.abs(now - before)} ${now > before ? "more" : "fewer"} than the week before`);
+function numbers() {
+  const week = cameIn(7), before = cameIn(7, 7), open = rows("requests").filter((r) => stateOf(r) === WAITS), oldest = open.map(waitsSince).sort()[0];
+  return { week, before, open, oldest, quick: middle(week.map(firstReply)), was: middle(before.map(firstReply)), done: rows("requests").filter((r) => isDone(r) && -daysTo(dayIn(endOf(r))) < 7).length,
+    topics: TOPICS.map((topic) => ({ topic, now: cameIn(28).filter((r) => r.topic === topic).length, before: cameIn(28, 28).filter((r) => r.topic === topic).length })).filter((t) => t.now || t.before).sort((a, b) => b.now - a.now) };
+}
+function usedMost() {
+  const n = new Map();
+  for (const m of [...byRequest.values()].flat()) if (m.answer && -daysTo(dayIn(m.at)) < 28) n.set(m.answer, (n.get(m.answer) || 0) + 1);
+  return [...n].map(([id, times]) => ({ a: TABLES.answers.get(id), times })).filter((x) => x.a).sort((a, b) => b.times - a.times).slice(0, 5);
+}
+/** What at least three people asked in four weeks, in much the same words, and no saved answer fits: the ones asked most come first. */
+function askedOften() {
+  const groups = [];
+  for (const r of cameIn(28).sort((a, b) => cameOf(b).localeCompare(cameOf(a)))) {
+    const words = [...stems(r.title)];
+    if (!words.length || saidIn(r).some((m) => m.answer)) continue;
+    const same = groups.find((g) => { const n = words.filter((w) => g.words.has(w)).length; return n / Math.max(words.length, g.words.size) >= 0.6; });
+    if (same) same.all.push(r); else groups.push({ words: new Set(words), all: [r] });
+  }
+  return groups.filter((g) => g.all.length > 2 && !fitting(g.all[0]).length).sort((a, b) => b.all.length - a.all.length).slice(0, 5).map((g) => g.all);
+}
+/** An answer for what is asked often starts from the last reply that somebody wrote to it. */
+function answerFor(all) {
+  for (const r of all) { const m = saidIn(r).findLast((x) => x.side === "Us"); if (m) return keepAnswer(r, m); }
+  edit("answers", { given: { title: all[0].title, topic: all[0].topic, who: me(), checked: today() } });
+}
+const moved = (now, before) => (now === before ? "the same" : now > before ? `up ${now - before}` : `down ${before - now}`);
+function drawTrends() {
+  if (view !== "trends") return;
+  const x = numbers(), sum = (words, value, under) => make("div", "", make("span", "sub", words), make("strong", "", value), make("span", "sub", under));
+  $("sums").replaceChildren(
+    sum("Came in, last 7 days", String(x.week.length), against(x.week.length, x.before.length)),
+    sum("First reply after", x.quick === null ? "None yet" : long(x.quick), x.quick === null ? "no reply is written down" : x.was === null ? "for half of them" : `for half of them, ${long(x.was)} the week before`),
+    sum("Finished, last 7 days", String(x.done), ""),
+    sum("Wait for us now", String(x.open.length), x.oldest ? `the longest for ${agoWords(x.oldest)}` : "Nobody waits"));
+  chart($("weeks"), { rows: Array.from({ length: 8 }, (_, i) => 7 - i).map((n) => ({ label: n === 0 ? "Last 7 days" : asDate(inDays(-7 * n - 6)).toLocaleDateString(undefined, { day: "numeric", month: "short" }), value: cameIn(7, 7 * n).length })), kind: "bars", format: String, label: "Requests each week" });
+  $("topics").replaceChildren(make("thead", "", make("tr", "", make("th", "", "Topic"), make("th", "", "4 weeks"), make("th", "", "Before that"))),
+    make("tbody", "", ...x.topics.map((t) => make("tr", "", make("td", "", t.topic), make("td", "", make("strong", "", String(t.now))), make("td", "", make("span", "sub", moved(t.now, t.before)))))));
+  const most = usedMost();
+  $("most").replaceChildren(...most.map(({ a, times }) => make("li", "item", make("span", "grow", a.title), make("strong", "digits", String(times)))));
+  $("most-none").hidden = most.length > 0;
+  const often = askedOften();
+  $("gaps").hidden = !often.length;
+  $("often").replaceChildren(...often.map((all) => make("li", "item", make("div", "grow", make("strong", "", all[0].title), make("p", "sub", `${all.length} times in 4 weeks`)),
+    named(adder("Write an answer", "", "answers", () => answerFor(all), `often ${all[0].id}`), `Write an answer: ${all[0].title}`))));
+}
+/** For the weekly meeting: numbers and subjects, and nobody's name. */
+function recap() {
+  const x = numbers(), most = usedMost();
+  return ["Support, the last 7 days", "", `${count(x.week.length, "request")} came in, ${against(x.week.length, x.before.length)}.`, `${x.done} finished. ${x.open.length} ${x.open.length === 1 ? "waits" : "wait"} for us now${x.oldest ? `, the longest for ${agoWords(x.oldest)}` : ""}.`,
+    x.quick !== null && `Half of them had a first reply within ${long(x.quick)}${x.was === null ? "" : ` (${long(x.was)} the week before)`}.`,
+    ...(x.topics.length ? ["", "What they were about, in 4 weeks", ...x.topics.map((t) => `- ${t.topic}: ${t.now}, ${moved(t.now, t.before)}`)] : []), ...(most.length ? ["", "Answers used most", ...most.map(({ a, times }) => `- ${a.title}: ${times}`)] : [])].filter((l) => l !== false).join("\n");
+}
+$("recap").addEventListener("click", () => copyText("For the weekly meeting", recap()));
+
+// ---- Moving about ----
+function openRequest(id) {
+  save("open", id);
+  const r = TABLES.requests.get(id);
+  if (r && view !== "asks") shown = stateOf(r);
+  show("asks");
+  if (matchMedia("(max-width: 640px)").matches) scrollTo(0, 0);
+}
+function openRecord(table, r) {
+  if (table === "answers") { findAnswer = $("find-answer").value = r.title; return show("answers"); }
+  const id = table === "requests" ? r.id : r.request;
+  shown = TABLES.requests.get(id)?.state || shown;
+  openRequest(id);
+}
+$("new").addEventListener("click", () => edit("requests", { given: { came: nowAt(), state: WAITS }, title: "New request", why: "Write down who asks and what for. Whoever answers needs no more than that.", then: (r) => { shown = WAITS; find = $("find").value = ""; openRequest(r.id); } }));
+$("back").addEventListener("click", () => { const id = load("open", ""); save("open", ""); redraw(); document.querySelector(`[data-key="ask ${CSS.escape(id)}"]`)?.focus(); });
+$("find").addEventListener("input", (e) => { find = e.target.value.trim(); limit = 60; drawList(); });
+$("asks-more").addEventListener("click", () => { limit += 60; drawList(); });
+// How long somebody waits runs by itself. The list is drawn again only while nobody has a form open or the keyboard in it.
+setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]") && !$("asks").contains(document.activeElement)) drawList(); }, 60000);
+
+const widget = (own) => {
+  gather();
+  const open = own("requests").filter((r) => stateOf(r) === WAITS).sort(ORDER[WAITS]);
+  if (!open.length) return { label: "Support", value: "0", caption: "Nobody waits for an answer" };
+  return { label: "To answer", caption: line(count(open.length, "request"), open.some((r) => !r.who) && `${open.filter((r) => !r.who).length} not taken yet`), items: open.slice(0, 6).map((r) => ({ title: r.title, subtitle: line(r.from, r.who), time: ms(waitsSince(r)), tint: r.urgent ? "danger" : "warn", table: "requests", record: r.id })) };
+};
+/** A day after somebody wrote, whoever has it hears that they still wait. */
+const reminders = (own) => own("requests").filter((r) => !isDone(r) && isMe(r.who)).flatMap((r) => [
+  stateOf(r) === WAITS && { at: ms(waitsSince(r)) + (r.urgent ? DAY / 6 : DAY), text: `${r.from} still waits for an answer: ${r.title}` },
+  r.again && { at: ms(`${r.again}T09:00`), text: `Look at it again: ${r.title}, for ${r.from}` },
+]).filter(Boolean);
+function draw() {
+  gather();
+  const open = rows("requests").filter((r) => stateOf(r) === WAITS), free = open.filter((r) => !r.who).length;
+  $("today").textContent = open.length ? line(`${count(open.length, "person waits", "people wait")} for an answer`, free > 0 && `${free} not taken yet`) : "Nobody waits for an answer";
+  drawList(); drawOne(); drawAnswers(); drawTrends();
+  if ($("pick").open) drawPick();
+}
+
+// ---- Examples ----
+{
+  const ago = (hours) => timeOf(new Date(Date.now() - hours * 3600000));
+  TABLES.answers.examples([
+    { id: "a1", title: "Change the address on an invoice", text: "Hello {name},\n\nOpen Settings, then Billing, and change the address there. The next invoice has it. If you need an old invoice with the new address, tell me its number and I send you a new one.", topic: "Money", who: "Ana Costa", checked: inDays(-20) },
+    { id: "a2", title: "Reset a forgotten password", text: "Hello {name},\n\nPress “Forgot your password?” on the page where you sign in. A link comes by mail within a few minutes. Please look in the spam folder too.", topic: "Account", who: "Tom Reed", checked: inDays(-9) },
+    { id: "a3", title: "Export everything to a spreadsheet", text: "Hello {name},\n\nOpen the list, press More and choose Export. You get one file with every column, which opens in any spreadsheet.", topic: "How to", who: "Mira Olsen", checked: inDays(-214) },
+  ]);
+  const R = (id, hours, title, from, topic, state, who, more = {}) => ({ id, title, from, topic, state, who, came: ago(hours), ...(state === DONE ? { ended: ago(Math.max(0, hours - 5)) } : {}), ...more });
+  const old = [["Password forgotten", "Account", "a2"], ["Where is my invoice?", "Money", ""], ["Export stops halfway", "Something broken", ""], ["Add a second person", "How to", ""], ["New address for the invoice", "Money", "a1"], ["Dark colours, please", "Wish", ""], ["Export for the tax office", "How to", "a3"], ["Cannot sign in on the phone", "Account", "a2"], ["Paid twice", "Money", ""], ["The page stays empty", "Something broken", ""]];
+  const names = ["Noor Ali", "Liam Byrne", "Sofia Rossi", "Kwame Mensah", "Mei Tanaka", "Jonas Berg"];
+  const past = [70, 96, 130, 190, 215, 260, 330, 370, 420, 500, 560, 640, 700, 800, 880, 960, 1050, 1180].map((hours, i) => ({ r: R(`p${i}`, hours, old[i % 10][0], names[i % 6], old[i % 10][1], DONE, ["Ana Costa", "Tom Reed", "Mira Olsen"][i % 3]), answer: old[i % 10][2], after: [1, 3, 2, 5, 4][i % 5] }));
+  TABLES.requests.examples([
+    R("r1", 3, "The export stops halfway", "Sara Lind", "Something broken", WAITS, "Tom Reed", { urgent: true, reach: "sara@birch.example", text: "Every time I export the list it stops after about 200 rows. I need it for our accountant today." }),
+    R("r2", 27, "Our invoice has the old address", "Peter Novak", "Money", WAITS, "", { reach: "peter@novak.example", text: "We moved in October. Can you put the new address on the invoice?" }),
+    R("r3", 1, "Can two of us use one account?", "Amara Obi", "Account", WAITS, "", { text: "She called. There are two of them in the office." }),
+    R("r4", 50, "How do I bring in my old list?", "Jonas Berg", "How to", THEIRS, "Ana Costa", { again: inDays(1), text: "I have 300 customers in a spreadsheet." }),
+    ...past.map((p) => p.r),
+  ]);
+  TABLES.messages.examples([
+    { request: "r1", at: ago(2.6), side: "Us", text: "Hello Sara,\n\nthank you for telling us. Which browser do you use, and do you see a message when it stops?", who: "Tom Reed" },
+    { request: "r1", at: ago(1.2), side: "Them", text: "Firefox. No message, the file is just short." },
+    { request: "r4", at: ago(46), side: "Us", text: "Hello Jonas,\n\nopen the list, press More and choose Bring in. Pick your file, and you see every row before anything is kept.", who: "Ana Costa" },
+    ...past.map((p, i) => ({ request: p.r.id, at: timeOf(new Date(ms(p.r.came) + p.after * 3600000)), side: "Us", text: "It is answered.", who: p.r.who, answer: p.answer })),
+  ]);
+}
+redraw();
+</script>
+</body>
+</html>

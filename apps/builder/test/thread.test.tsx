@@ -43,6 +43,20 @@ function show(over: Partial<ThreadProps> = {}) {
 }
 
 describe("Thread", () => {
+  it("says what a change also took away, and Put it back writes the ask without sending it", async () => {
+    const turns = [turn("a"), turn("b", { gone: ["the “Export” button", "the Past view"] })];
+    const { onSend } = show({ turns, head: 1 });
+    expect(root.textContent).toContain("This change also took away the “Export” button and the Past view.");
+    await click("Put them back");
+    expect(box().value).toBe("Put back the “Export” button and the Past view, as before. Keep everything else as it is now.");
+    expect(onSend).not.toHaveBeenCalled();
+    // Undone, or changed again since: nothing to put back from here.
+    show({ turns, head: 0 });
+    expect(root.textContent).not.toContain("also took away");
+    show({ turns: [...turns, turn("c")], head: 2 });
+    expect(button("Put them back")).toBeUndefined();
+  });
+
   it("does not offer a follow-up the person has already asked for in this thread", () => {
     show({ turns: [turn("a", { ask: "Make it look friendlier" }), turn("b", { ask: "add a search box." })], head: 1, suggestions: ["Make it look friendlier", "Add a search box", "Make the buttons bigger"] });
     expect(texts(".bd-turn-next button")).toEqual(["Make the buttons bigger"]);
@@ -224,6 +238,18 @@ describe("Thread", () => {
     expect(onFix).toHaveBeenCalledOnce();
   });
 
+  it("says what does not work yet in an app that runs, and asks for it in plain words", async () => {
+    const left = [{ code: "everyday.keep", message: "What a person adds is lost: gone." }];
+    const onFixLeft = vi.fn();
+    show({ turns: [turn("a", { left })], head: 0, onFixLeft });
+    expect(texts(".bd-turn-problem p")).toEqual(["One thing doesn't work yet: What you add is gone when the app is opened again."]);
+    await click("Fix it");
+    expect(onFixLeft).toHaveBeenCalledWith("Fix what doesn't work yet: What you add is gone when the app is opened again.");
+    // Only of the version on screen.
+    show({ turns: [turn("a", { left }), turn("b")], head: 1, onFixLeft });
+    expect(button("Fix it")).toBeUndefined();
+  });
+
   it("does not offer a fix for a turn that worked", () => {
     show({ turns: [turn("a")], head: 0, problem: "stale", onFix: vi.fn() });
     expect(root.textContent).not.toContain("Something's still wrong");
@@ -350,6 +376,27 @@ describe("Thread with Point at your app", () => {
     expect(root.querySelector(".bd-turn-next")).toBeNull();
     show({ turns: [turn("a")], head: 0, pins: [] });
     expect(root.querySelector(".bd-turn-next")).not.toBeNull();
+  });
+
+  it("lists what was said about each part and sends it as one change, with nothing in the box", async () => {
+    const onUnpin = vi.fn(), onPin = vi.fn();
+    const props = show({ pins: [{ ...pinned("Save", "#save"), said: "make it green" }, { ...pinned("Go", "#go"), said: "Bigger", by: "Ben", seek: true as const }], onUnpin, onPin });
+    expect(root.querySelector(".bd-pin-head")?.textContent).toContain("2 changes to send as one");
+    expect(texts(".bd-pin-go")).toEqual(["Button: Savemake it green", "Button: Go, from BenBigger"]);
+    // A quick change is for parts with nothing said about them yet.
+    expect(root.querySelector(".bd-tweaks")).toBeNull();
+    const rows = [...root.querySelectorAll<HTMLButtonElement>(".bd-pin-go")];
+    expect(rows.map((r) => r.disabled)).toEqual([false, true]);
+    await act(async () => { rows[0]?.click(); });
+    expect(onPin).toHaveBeenCalledWith("#save");
+    await click("Take out the change to Button: Go");
+    expect(onUnpin).toHaveBeenCalledWith("#go");
+    await click("Send 2 changes");
+    expect(props.onSend).toHaveBeenCalledWith("");
+    await enter();
+    expect(props.onSend).toHaveBeenCalledTimes(2);
+    await click("Clear all");
+    expect(onUnpin).toHaveBeenCalledTimes(3);
   });
 
   it("shows only the person's words in the chat, with what they pointed at under them", () => {

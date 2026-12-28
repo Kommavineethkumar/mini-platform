@@ -346,7 +346,7 @@ function AlongSetup({ along, suggested, me, onClose, onSave }: { along: Along | 
   const fill = () => setText(suggested.slice(0, ALONG_LIMITS.steps).join("\n"));
   return (
     <Dialog title={along && !along.done ? "Edit the build-along" : "Run a build-along"} sub="Lead the room through building something, one step at a time. Everyone follows at their own pace." onClose={onClose} width={480}
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!valid} onClick={save}>{along && !along.done ? "Save" : `Start with ${steps.length || "no"} ${steps.length === 1 ? "step" : "steps"}`}</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!valid} onClick={save}>{along && !along.done ? "Save" : `Start with ${steps.length || "no"} ${steps.length === 1 ? "step" : "steps"}`}</Button></>}>
       <div class="along-setup">
         <label class="along-setup-label">
           <span>What are you building?</span>

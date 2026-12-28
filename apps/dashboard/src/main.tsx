@@ -1,4 +1,4 @@
-import { watchProjectHere } from "@mini/kit";
+import { mayWriteHere, watchProjectHere } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { wireAudience } from "./ui/Redacted";
@@ -28,7 +28,7 @@ const root = document.getElementById("app")!;
 
 mini.ready().then(async () => {
   const host = createHost(bridge);
-  const store = new Store({ host, kv: mini.kv, settings: mini.settings, workspace: () => mini.context.workspace, inOrg: () => isTeamWorkspace(mini.context),
+  const store = new Store({ host, kv: mini.kv, settings: mini.settings, workspace: () => mini.context.workspace, inOrg: () => isTeamWorkspace(mini.context), mayWrite: () => mayWriteHere(mini),
     contextKey: () => {
       const { account, org, workspace, project } = mini.context;
       return JSON.stringify([account, org, workspace, project]);
@@ -80,6 +80,7 @@ mini.ready().then(async () => {
     store.expireBoardScope();
     if (store.hidden) store.oweDecls(); else void store.load();
   });
+  mini.collab?.onScope(() => store.roleChanged());
   mini.on("settings", (s) => store.setMine(s as Record<string, unknown>));
   // What it can touch (core/accessTaken.ts): the person took one of the Dashboard's areas back on the map, or put it back.
   mini.on("access", (c) => store.access(c));

@@ -12,6 +12,7 @@ import { readTools, toolUseProblems } from "./tools";
 import { fetchProblems } from "./reach";
 import { tableProblems, tablesOf } from "./records";
 import { sharedDataProblems } from "./sharedData";
+import { recordKindProblems } from "./sharedRecords";
 import { BRIDGE_ATTR, scriptType } from "./sanitize";
 
 export type CheckCode =
@@ -26,6 +27,7 @@ export type CheckCode =
   | "app.setup"
   | "app.tables"
   | "app.shared"
+  | "app.records"
   | "html.inline-handler"
   | "html.storage"
   | "html.size"
@@ -46,11 +48,14 @@ export interface Problem {
 }
 
 const SIZE_WARN_BYTES = 48 * 1024;
+/** A ready-made app for a team also carries the script they all share (src/core/ready/together.txt), which nobody has to change. */
+const TEAM_WARN_BYTES = 80 * 1024;
+const TEAM_SCRIPT = "function drawWhose(";
 /** More than this many problems of one code only repeats the point and costs repair tokens. */
 const MAX_PER_CODE = 5;
 
 const MESSAGES = {
-  miniCall: 'Call Mini plainly, so Mini can see what the app uses: if (typeof mini !== "undefined" && mini.fetch) { await mini.fetch("https://…") }. Do not write mini?.fetch, mini["fetch"] or keep mini.fetch in a variable; the same goes for mini.ask, mini.use, mini.watch, mini.shared, mini.table, mini.inbox and mini.open.',
+  miniCall: 'Call Mini plainly, so Mini can see what the app uses: if (typeof mini !== "undefined" && mini.fetch) { await mini.fetch("https://…") }. Do not write mini?.fetch, mini["fetch"] or keep mini.fetch in a variable; the same goes for mini.ask, mini.use, mini.watch, mini.shared, mini.records, mini.table, mini.inbox and mini.open.',
   noScript: "The app has no script, so nothing on it can respond.",
   navigate: 'The app tries to open another page or website. Mini apps stay on one screen. To open a website in the person\'s browser, call mini.open("https://…") from a button press, with no href and no window.open.',
   network: 'The app uses fetch, XMLHttpRequest or a socket, which Mini blocks. To get data from a website use await mini.fetch("https://…") instead, with the address written inside the call. Otherwise keep everything in the page.',
@@ -80,10 +85,10 @@ const REMOTE_URL_RES: readonly RegExp[] = [
  * a problem the model is asked to rewrite as a plain call.
  */
 const SCRIPT_MINI_RES: readonly RegExp[] = [
-  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|notify|inbox|table|open|send|show|watch|web|webRead|webCall|shared)\b/g,
-  /(?<![\w$.])mini\s*\.\s*(?:fetch|ask|use|watch|web|webRead|webCall|show|inbox|table|shared)\s*\?\.\s*\(/g,
+  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|change|notify|inbox|table|open|send|show|watch|web|webRead|webCall|shared)\b/g,
+  /(?<![\w$.])mini\s*\.\s*(?:fetch|ask|use|change|watch|web|webRead|webCall|show|inbox|table|shared)\s*\?\.\s*\(/g,
   /(?<![\w$.])mini\s*(?:\?\.)?\s*\[/g,
-  /[=:(,]\s*mini\s*\.\s*(?:fetch|ask|use|watch|web|webRead|webCall|show|shared)\s*(?=[;,)\n}]|\.bind\b)/g,
+  /[=:(,]\s*mini\s*\.\s*(?:fetch|ask|use|change|watch|web|webRead|webCall|show|shared)\s*(?=[;,)\n}]|\.bind\b)/g,
 ];
 
 const SCRIPT_NAVIGATE_RES: readonly RegExp[] = [
@@ -180,6 +185,7 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
   for (const problem of sharedDataProblems(html, tablesOf(html)).slice(0, MAX_PER_CODE)) {
     found.problems.push({ code: "app.shared", severity: "error", message: problem.message });
   }
+  for (const problem of recordKindProblems(html)) found.problems.push({ code: "app.records", severity: "error", message: problem.message });
 
   const toolUses = readTools(html).problems.length === 0 ? toolUseProblems(html, scripts.map((s) => s.body).join("\n")) : [];
   for (const message of toolUses.slice(0, MAX_PER_CODE)) found.problems.push({ code: "app.tool", severity: "error", message });
@@ -195,11 +201,11 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
   }
 
   const bytes = new TextEncoder().encode(html).length;
-  const kb = Math.round(bytes / 1024);
+  const kb = Math.round(bytes / 1024), most = html.includes(TEAM_SCRIPT) ? TEAM_WARN_BYTES : SIZE_WARN_BYTES;
   if (bytes > limit) {
     found.add("html.size", "error", undefined, `The app is too large (${kb} KB). Keep it under ${limit / 1024} KB.`);
-  } else if (bytes > SIZE_WARN_BYTES) {
-    found.add("html.size", "warn", undefined, `The app is large (${kb} KB), so changes will be slower. Keep it under ${SIZE_WARN_BYTES / 1024} KB.`);
+  } else if (bytes > most) {
+    found.add("html.size", "warn", undefined, `The app is large (${kb} KB), so changes will be slower. Keep it under ${most / 1024} KB.`);
   }
 
   if (!isGlyph(header.icon) || fixes.some(isIconFix)) found.add("app.icon", "warn", undefined, MESSAGES.icon);

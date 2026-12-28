@@ -56,7 +56,7 @@ it("asks Schedule only when pressed for, tells everyone the one that is picked, 
   expect(asked).toEqual([daysAway]);
   await click("Talk about “Legal review” in a meeting");
   expect(asked).toEqual([daysAway, { from: "2026-12-14", to: "2027-01-10", limit: 100, person: "me1" }]);
-  expect(row("Legal review").textContent).toContain("Everyone in Launch sees which meeting you pick, with its name and time.");
+  expect(row("Legal review").textContent).toContain("Everyone in Launch sees which meeting you pick, and it goes on what to talk about there.");
   expect(row("Legal review").textContent).toContain(`Thursday ${clock}, with you`);
   expect(document.activeElement).toBe(button(PICK));
   await click(PICK);
@@ -90,6 +90,40 @@ it("lets whoever helps bring it, looks at the writer's meetings too, and says wh
   expect(links(row("API keys"))).toEqual(["Open it with the words", "Take it back", "Stop helping"]);
   await click("Open Planning with “API keys”");
   expect(openView).toHaveBeenCalledWith(expect.objectContaining({ params: { eventId: "plan", day: "2026-12-17", talk: "Asha: API keys" } }));
+});
+
+it("puts it on the meeting's own list with the same press, and takes it off there too", async () => {
+  const list: unknown[] = [];
+  let points = (_: string): unknown => ({ added: true, id: "p~k~me1", version: 4 });
+  cap.mockImplementation(async (name, op, a) => name === "actions.invoke" ? { actions: ["schedule.events.list.v1", "schedule.meeting.point.add.v1", "schedule.meeting.point.undo.v1"].map(id => ({ id })) } : ordinary(name, op, a));
+  const events = mini.call as (action: string, input: unknown) => unknown;
+  mini.call = async (action: string, input: unknown) => { if (!action.startsWith("schedule.meeting.point.")) return events(action, input); list.push([action.split(".")[3], input]); return points(action); };
+  const pick = async () => { await click("Ask a teammate about “Legal review”"); await click("Talk about “Legal review” in a meeting"); await click(PICK); await settle(); };
+  await mount(App);
+  await pick();
+  expect(list).toEqual([["add", { key: "plan", start: at, text: "Legal review", expectedWorkspace: SHARED.workspace }]]);
+  expect(way.get(meetId(LEGAL, "me1"))?.value).toMatchObject({ event: "plan", point: { id: "p~k~me1", version: 4, added: true } });
+  // It is there, so nothing is left to add by hand.
+  expect(links(row("Legal review"))).toEqual(["Open it", "Take it back", "Ask a teammate", "Mark cleared"]);
+  points = () => ({ removed: false, message: "Somebody did something with it since, so it stays on the list." });
+  await click("Take back that “Legal review” is talked about in Planning"); await settle();
+  expect(list[1]).toEqual(["undo", { id: "p~k~me1", version: 4, expectedWorkspace: SHARED.workspace }]);
+  expect(way.entries()).toEqual([]);
+  expect(errors()).toContain("Somebody did something with it since");
+  // Refused: everyone still knows the meeting, and the words can be added by hand.
+  points = () => ({ added: false, message: "That list is full, so nothing was added. Remove a point there first." });
+  await pick();
+  expect(errors()).toContain("That list is full");
+  expect(links(row("Legal review"))).toContain("Open it with the words");
+  // The same words were there before, from somebody else: taking this back leaves them.
+  await click("Take back that “Legal review” is talked about in Planning"); await settle();
+  points = () => ({ added: false, id: "p~k~u2" });
+  await pick();
+  expect(links(row("Legal review"))).toContain("Open it");
+  const sent = list.length;
+  await click("Take back that “Legal review” is talked about in Planning"); await settle();
+  expect(list).toHaveLength(sent);
+  expect(errors()).toBe("");
 });
 
 it("offers nothing to somebody who neither wrote it nor helps, nor where Schedule is not here", async () => {

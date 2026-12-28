@@ -104,8 +104,9 @@ The messages and their limits are in CONTRACT § 5, "Shared items".
 
 Added 2026-12-24. The faces in the top bar open "Here now": each teammate in this workspace or project, what they have open, "Go there" and "Follow". Mini draws it from `mini.shared.show`; an app does nothing more for it.
 
-- Every window sends a heartbeat to the core room `core/people` (relayed by the Portal, never stored): within a second of a change, then every 20 s while the window is visible, and a `bye` when it is hidden, locked, closed or goes to another workspace. Rules in `ui/shell/src/state/peopleHereLogic.ts`, signals in `state/peopleHere.ts`.
+- Every window sends a heartbeat to the core room `core/people` (relayed by the Portal, never written down): within a second of a change, then every 20 s while the window is visible, and a `bye` when it is hidden, locked, closed or goes to another workspace. Rules in `ui/shell/src/state/peopleHereLogic.ts`, signals in `state/peopleHere.ts`.
 - **What it costs.** After six changes in 20 s the next ones wait 5 s, so an app whose title changes every second does not send every second. Nothing is sent while Mini is offline or the account is signed out; the first heartbeat goes out within a second of being back. A room the Portal refuses is left alone until the person goes elsewhere, comes back to the window, or the Portal has been away. A teammate's heartbeat that says nothing new draws nothing. `ui/shell/src/frame/teamRooms.scale.ui.test.ts` counts all of this with 25 people, 200 discussions, a full shelf and 500 changes.
+- **Known at once.** The Portal keeps each window's last heartbeat in memory for 45 s and gives them to whoever opens the organisation's stream (`crates/mini-portal/src/people_beats.rs`), and the host does the same for a window that opens later than it (`people_here.rs`). Such a heartbeat says how long `ago` (ms) it was heard, and counts from then. So the list is full as Mini opens, where it used to fill in over 20 s. A Portal that has just started, or an older one, knows nobody, and the heartbeats fill the list as before.
 - `{ session, live?: { v: 1, app?, view?, key?, title?, since, via? } }`. `since` is when the person came there: of several windows, the one used last is shown. `via: "follow"` marks a place they were brought to by following someone; nobody follows that, so two people who follow each other stay put.
 - Privacy: `key` and `title` are only what the app said through `mini.shared.show`. Without a shared item only the app is named, and not even that for Mini's own pages, Vault, Capital, Spending, Keep in touch, System Monitor, People, Invoices, Workouts, Car and bike, Countdowns, Watch and read, an app the person installed for themselves, or an app working in a personal copy.
 - Opt out: "Show teammates what I have open" (Settings, Privacy and data; also at the foot of the list; core setting `privacy.showOpenToTeam`, on by default). Off, or not read yet, the heartbeat has no `live`: the person is online and nothing else is said. Their time zone follows it too ("Their time of day", below).
@@ -142,6 +143,9 @@ Added 2026-12-24. "What guests can see…" in the command bar, and "See what eac
 - **For whoever runs the organisation** (its owners and admins), since only they can read, and change, every place in it. Nobody else is offered it.
 - **Ending it is one press and a question**: out of one place, or out of everything. The question says what stays open: somebody taken out of a workspace still sees a project they were added to by name. A project they also see through its workspace has no button of its own, since that would end nothing. Each can be undone from the toast, with the role they had. When a part of it fails, what is over stays over and the toast says that the rest is not.
 - **Whole, or not at all.** The dialog reads the list of every place, six at a time and only when there is a guest. If one cannot be read it says so and shows nobody, because a missing list would say that a guest can open less than they can. Nothing is kept, and it is read again after every change.
+- **Said before a guest is invited.** Added 2026-12-29. A guest of a workspace sees all of it, with every project in it, so the Portal's invite form says so
+  as soon as Guest is chosen and a workspace is ticked, and that two clients who should not see each other's work need a workspace each. Under the
+  projects it says that a guest sees the ones left out as well.
 
 `state/guests.ts` has the rules, `state/guestsStore.ts` reads and changes, `frame/GuestsDialog.tsx` shows it. `state/guests.e2e.test.ts` holds it against what the Portal then lets the guest read.
 
@@ -524,6 +528,17 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **Closing the box keeps the words** while the window is open. Escape closes the box and then the inbox. When something newer about the same work arrives, the row stays on what is being answered, and the newer one is still unread afterwards.
 - **Reviews are not answered here.** Approving needs the work in view, so the row opens it.
 
+### Are you coming?
+
+Added 2026-12-29. Whoever is put on an event in Schedule is asked there, on the event. Someone who comes in now and then, a parent or a volunteer, may not open Schedule for weeks, and the Portal sends no notification for an entry in an app's room. So the inbox lists these itself, first under "Waiting on you" (`frame/InboxEveryone.tsx`, `state/inboxInvites.ts`).
+
+- **What is listed:** events by a teammate in the next 60 days that the person is on and has not answered, or whose time changed after they answered, in every workspace and project of the inbox's team where they can make changes. The soonest first, at most eight for one place; the others come up when their turn does. Each counts on the bell.
+- **Answered in the row** with Coming, Maybe or Can’t, and Undo. It writes the entry Schedule itself writes, by Schedule's own rules (`state/inboxInvitesLogic.ts` reads `apps/schedule/src/replies.ts`), so the host sees it at once. Opening the row opens the event on its day.
+- **A series is asked about once:** its next time, and not again after any of its times was answered. A weekly meeting never fills the inbox.
+- **Skip** takes it out of the inbox on this computer and leaves it asked in Schedule. A new time asks again.
+- **Who is not asked:** somebody who may only look, a host about their own event, and anybody about an event that has begun. An "Only me" event is never read. Nothing shows while Mini is locked or the person is presenting, or where Schedule is off.
+- **When it is read:** the place in front when it comes in front, every place when the inbox opens, and a place again once a change there is over.
+
 ### Asked of everyone
 
 Added 2026-12-25. A poll and a look back name nobody, so the Portal sends no notification for them, and Home shows only those of the place in front. The inbox lists them itself, under "Waiting on you" (`frame/InboxEveryone.tsx`, `state/inboxEveryone.ts`).
@@ -765,6 +780,7 @@ Added 2026-12-24. "Ask for a look…", under "Ask…" in the composer and as "As
 - **How it stands** is one line at the top of the discussion, for everyone who reads it: "Dana asks for changes. Looks good to Priya. Waiting for Leo." Who was asked comes from the message, who answered from the picks. It is left out for somebody the look still waits for: "Ben asks: Does this look good?" stands there instead.
 - **Changed since.** A teammate's change to the item (the entries of "What changed", which every app writes) after somebody said it looks good reads "Changed since Priya looked." One's own change does not count against one's own answer. What Mini writes itself (the shelf, the discussion, handing on) leaves the item as it was. Both times are the Portal's.
 - **The next step belongs to whoever asked.** "Remind Leo…" puts "@Leo" and a sentence in the composer, to change and send: nothing goes by itself. "Ask again…", once there are changes, opens the form with the same people, and the new look closes the old one.
+- **Only people who can answer.** A viewer or a guest is in the list of people with "Can only look here, so cannot answer", and cannot be picked: the look would wait for them for good (`frame/useWhoLooks.ts`, from the lists "Who can see this" reads). A question that names one says the same under it, and so does the list of people to hand an item to. When the lists cannot be read, nothing is said and everybody can be picked.
 - **Needs changes** offers "Say what to change", which starts a comment to whoever asked.
 - **Any open question that names people** says "Waiting for Leo." under its answers.
 - **Known limits.** It is a teammate's word and locks nothing. "What changed" keeps one entry for each person and item, with the last thing done: when that was something Mini did, a change before it is not told, and an item whose app writes no entries never reads as changed. Only a look among the messages on screen stands at the top; one further back comes there when older messages are shown.

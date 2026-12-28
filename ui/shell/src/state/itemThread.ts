@@ -13,7 +13,7 @@ import { forgetHanded } from "./awayHanded";
 import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, offIndex, orgPath, wroteIn } from "./itemDiscussions";
 import type { Actor, Decision, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
 import { HANDOVER_SUBJECT, NO_WORDS, handoverBody, lineOf, wireBody, withLinks, type Looked, type PickedLink } from "./itemThreadLogic";
-import { itemDid, itemMoment, sharedRef } from "./sharedItems";
+import { itemDid, itemHanded, itemMoment, sharedRef } from "./sharedItems";
 import { eventTaps } from "./store";
 import { addWaiting, dropWaiting, isAway, leaveWaiting, outOfReach, sendWaiting, waitingAt } from "./waitingComments";
 
@@ -360,10 +360,13 @@ export async function answerThread(item: DiscussedItem, text: string, clientId: 
 /** Resolve, reopen, or take back who it is with. Null when done, else why not. */
 export async function mark(t: Thread, kind: "resolve" | "reopen" | "done"): Promise<string | null> {
   if (!t.conversation) return null;
+  // Whoever gave it has it again. When the one who got it is done with it, it was theirs all the same.
+  const me = meIn(t.item.scope).id, was = kind === "done" ? untracked(() => entryOf(t.item))?.with : undefined;
   try { await changeEntry(t.item, t.conversation, kind === "reopen" ? { kind } : { kind, at: Date.now(), by: meIn(t.item.scope) }); }
   catch (e) { return explain(e); }
   // Settled by this person themselves: no news when they are back.
   if (kind !== "reopen") forgetHanded(t.item);
+  if (was?.by.id === me && was.to.id !== me) itemHanded(t.item, null);
   if (kind === "resolve") { itemDid(t.item, DID_ITS_DISCUSSION); itemMoment(t.item, { m: "settled" }); }
   return null;
 }
@@ -411,7 +414,7 @@ export async function handOver(t: Thread, to: Actor, note: string, clientId: str
     const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT, via);
     itemDid(t.item, didHandOver(to.name));
     if (noted) return { ok: true, warning: `${to.name} was told, but Mini could not show the item as with them. ${noted}` };
-    if (!(await notReached(t, [`user:${to.id}`], [])).length) { if (!via) itemMoment(t.item, { m: "handed", to }); return { ok: true }; }
+    if (!(await notReached(t, [`user:${to.id}`], [])).length) { itemHanded(t.item, to.id); if (!via) itemMoment(t.item, { m: "handed", to }); return { ok: true }; }
     // Nobody is told an item is with someone who cannot open it.
     const id = onScreen(t).conversation;
     if (id) await changeEntry(t.item, id, { kind: "done" }).catch(() => {});
@@ -433,6 +436,7 @@ export async function handItem(item: DiscussedItem, to: Actor, clientId: string)
   const m = parseMessage(r?.message);
   if (!m) throw new Error("The Portal did not answer properly.");
   await changeEntry(item, id, { kind: "hand", seq: m.seq, at: m.at, by, to });
+  itemHanded(item, to.id);
 }
 
 export const newClientId = newId;

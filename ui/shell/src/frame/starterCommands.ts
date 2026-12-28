@@ -1,7 +1,7 @@
 // Starting a place with a set, in the command bar: the dialog at any time (Home offers it only while the place is empty), and for a
 // day the way back. commands.ts lists these with the other rows and hands names starting `starter.` to `runStarterCommand`.
 import { abouts, openTeam, teamScope } from "../state/aboutStore";
-import { openCanDo } from "../state/canDoStore";
+import { canDoWords, openCanDo } from "../state/canDoStore";
 import { canGetReady, openComing } from "../state/comingStore";
 import { canGoAway, openAway } from "../state/coverStore";
 import { openHelp } from "../state/firstDayStore";
@@ -11,7 +11,7 @@ import { openRules } from "../state/teamRulesOpen";
 import { canHand, openHand } from "../state/handWorkStore";
 import { canInvite, openInvite } from "../state/inviteStore";
 import { activeTeamScope } from "../state/itemDiscussions";
-import { focused, paletteOpen } from "../state/store";
+import { appById, focused, paletteOpen } from "../state/store";
 import { explained } from "../state/teamWords";
 import { alone, sharedPlace } from "../state/teamSize";
 import { addTeamApps, appsMissing } from "../state/teamAppsStore";
@@ -22,6 +22,7 @@ import { askAbout, asks, openAsk } from "../state/whoToAskStore";
 import { canKeepSet, canStart, openShape, openStarters, openStory, placeName, placeWord, undoStarter, undoable } from "../state/starters";
 import { guestsScope, openGuests } from "../state/guestsStore";
 import { canKick, openKick } from "../state/kickOffStore";
+import { canAskAbout, openAppAsks } from "../state/appAsksOpen";
 import { openPolls, shownPolls } from "../state/pollsStore";
 import { openLooks, shownLooks } from "../state/lookBackStore";
 import { newRecap, openWeek } from "../state/weekRecapStore";
@@ -44,16 +45,20 @@ export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () =
 STARTER_COMMANDS.invitePeople = () => { paletteOpen.value = false; openInvite(); };
 STARTER_COMMANDS.weekRecap = () => { paletteOpen.value = false; openWeek(); };
 STARTER_COMMANDS.polls = () => { paletteOpen.value = false; openPolls(); };
+STARTER_COMMANDS.appAsks = () => { paletteOpen.value = false; const id = focused.peek()?.appId; if (id) openAppAsks(id); };
 STARTER_COMMANDS.lookBack = () => { paletteOpen.value = false; openLooks(); };
 STARTER_COMMANDS.canDo = () => { paletteOpen.value = false; openCanDo(); };
 // The offer after an update is a message that goes by itself: until the note is put away, it can still be opened from here.
 STARTER_COMMANDS.whatsNew = () => { paletteOpen.value = false; openWhatsNew(); };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
+  name: "appAsks", title: "Report a problem or ask for a change in this app…", sub: "It goes to whoever made the app in front. See what was asked already, too",
+  keywords: ["report", "problem", "bug", "wrong", "broken", "fix", "change", "suggest", "suggestion", "feedback", "request", "ask", "app", "maker", "idea"], icon: "chat", available: () => canAskAbout(appById.value.get(focused.value?.appId ?? "")),
+}, {
   name: "invitePeople", title: "Invite people…", sub: "Bring teammates into this workspace. You get an invite for each to send them",
   keywords: ["invite", "add", "people", "person", "teammate", "member", "team", "join", "share", "workspace", "email", "bring"], icon: "users", available: () => canInvite.value,
 }, {
-  name: "canDo", title: "What your team can do here…", sub: "The everyday things a team does in Mini, each one press away",
-  keywords: ["what can my team do", "what can we do", "team", "help", "guide", "how", "together", "collaborate", "collaboration", "features", "learn", "start", "new"], icon: "users", available: () => sharedPlace.value != null,
+  name: "canDo", get title() { return canDoWords.value.title; }, get sub() { return canDoWords.value.sub; },
+  keywords: ["what can my team do", "what can we do", "what can i do", "guest", "viewer", "view only", "team", "help", "guide", "how", "together", "collaborate", "collaboration", "features", "learn", "start", "new"], icon: "users", available: () => sharedPlace.value != null,
 }, {
   name: "whatsNew", title: "What’s new in Mini…", sub: "What the last update brought, for your team and in your apps",
   keywords: ["what's new", "whats new", "what is new", "new", "update", "updated", "changes", "release", "version", "news"], icon: "download", available: () => whatsNew.value != null,

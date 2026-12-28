@@ -138,12 +138,38 @@ function dueOff(text: string, today: string): Piece<{ day: string }> | null {
   return { rest: t.text, words: t.words, found: { day: t.day } };
 }
 
-function whoOff(text: string, c: LineContext): Piece<{ id: string; name: string }> | null {
+function whoOff(text: string, c: Pick<LineContext, "people" | "meId">): Piece<{ id: string; name: string }> | null {
   const t = takeWho(text, { today: "", people: c.people, meId: c.meId });
   if (!t || "hint" in t) return null;
   const before = lastWord(t.text), apart = /^\s*[,;–—-]/.test(t.words);
   if (!/[\p{L}\p{N}]/u.test(t.text) || HOLDS.has(before) || (!apart && TO_PERSON.has(before))) return null;
   return { rest: t.text, words: t.words, found: { id: t.id, name: t.name } };
+}
+
+/** "Borrow ten tables @Tom", "@Tom borrow ten tables": who a new task is for, by a name that stands at its end or before all of it, without
+ *  One line as a task. Null for a name nobody here has or two have, and for one the sentence is about ("Talk to @Tom"). */
+export function readWho(text: string, c: Pick<LineContext, "people" | "meId">): { title: string; id: string; name: string; words: string } | null {
+  const end = whoOff(text.trim(), c);
+  if (end) return { title: end.rest, ...end.found, words: end.words.replace(/^[\s,;:(–—-]+/, "") };
+  const first = /^\s*@(\S.*)$/su.exec(text)?.[1];
+  if (!first) return null;
+  // The longest name first: "Tom Reed" before "Tom".
+  const named = c.people.flatMap((p) => [...new Set([p.name.trim(), p.name.trim().split(/\s+/)[0] ?? ""])].filter(Boolean).map((name) => ({ p, name })))
+    .filter((x) => fold(first.slice(0, x.name.length)) === fold(x.name) && /^(?:[\s,:;–—-]|$)/.test(first.slice(x.name.length)));
+  const size = Math.max(0, ...named.map((x) => x.name.length)), found = named.filter((x) => x.name.length === size), [one] = found;
+  const title = first.slice(size).replace(/^[\s,:;–—-]+/, "").trim();
+  return one && found.length === 1 && /[\p{L}\p{N}]/u.test(title) ? { title: `${title.charAt(0).toUpperCase()}${title.slice(1)}`, id: one.p.id, name: one.p.name, words: `@${one.name}` } : null;
+}
+
+/** The people a name still being typed at the end of a line could be: "Borrow ten tables @to". None once it is a whole name. */
+export function whoCouldBe(text: string, people: readonly Person[]): { at: number; people: Person[] } | null {
+  const m = /(?:^|[\s,;(])@([\p{L}\p{N}][^@()]*)?$/u.exec(text);
+  if (!m) return null;
+  const typed = fold(m[1] ?? ""), at = text.lastIndexOf("@");
+  if (people.some((p) => fold(p.name) === typed)) return null;
+  const could = people.filter((p) => { const name = fold(p.name); return name.startsWith(typed) || name.split(" ").some((w) => w.startsWith(typed)); });
+  // One first name that only one person has is read as it stands.
+  return could.length && !(could.length === 1 && fold(could[0]?.name ?? "").split(" ")[0] === typed) ? { at, people: could.slice(0, 5) } : null;
 }
 
 /** "Getting started" is written "#Getting started" or "#getting-started". */

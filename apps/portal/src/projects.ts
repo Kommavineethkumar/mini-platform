@@ -48,6 +48,10 @@ export interface ProjectRow {
   workspaceName: string;
   projectId: string | null;
   name: string;
+  /** The workspace that owns it, when this row's only takes part in it. */
+  sharedFrom: string | null;
+  /** The workspaces that take part in it. */
+  sharedWith: string[];
   /** The caller's own role here: project `manager`/`member`, workspace `admin`/`member`, or null when they see it through the org. */
   role: string | null;
   roleLabel: string;
@@ -95,6 +99,8 @@ export function deriveHealth(r: { open: number; overdue: number; targetDate?: st
 
 function roleLabel(projectRole: string | undefined, wsRole: string | undefined, orgAdmin: boolean): string {
   if (projectRole === "manager") return "Project manager";
+  // With no part in the workspace around it, a role that only looks says so.
+  if (projectRole === "viewer" && !wsRole && !orgAdmin) return "Project viewer";
   if (projectRole) return "Project member";
   if (wsRole === "admin") return "Workspace admin";
   if (wsRole) return "Workspace member";
@@ -119,7 +125,7 @@ export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = fals
   const notGuest = orgRole !== "guest";
   const rows = new Map<string, ProjectRow>();
   const blank = (o: Pick<ProjectRow, "key" | "kind" | "workspaceId" | "workspaceName" | "projectId" | "name" | "role" | "roleLabel" | "member" | "manages">): ProjectRow => ({
-    ...o, total: 0, open: 0, done: 0, overdue: 0, dueSoon: 0, mine: 0, mineOpen: 0, unassigned: 0, agents: 0, blocked: 0, pct: 0,
+    ...o, sharedFrom: null, sharedWith: [], total: 0, open: 0, done: 0, overdue: 0, dueSoon: 0, mine: 0, mineOpen: 0, unassigned: 0, agents: 0, blocked: 0, pct: 0,
     health: "on_track", healthFrom: "tasks", targetDate: null, nextDue: null, description: null,
     status: null, leadUserId: null, leadName: null, memberCount: null, milestonesOpen: 0, milestonesClosed: null, nextMilestone: null, latestUpdate: null, countsFrom: "tasks",
   });
@@ -130,12 +136,14 @@ export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = fals
     wsName.set(wid, w.name);
     if (w.role) wsRole.set(wid, w.role);
     for (const p of w.projects) {
-      const pid = bare(p.id);
-      rows.set(pid, blank({
+      const pid = bare(p.id), theirs = p.sharedFrom || null;
+      // Looking after a workspace that takes part gives nothing in the project: only their own role in it counts there.
+      const around = theirs ? undefined : w.role || undefined;
+      rows.set(pid, { ...blank({
         key: pid, kind: "project", workspaceId: wid, workspaceName: w.name, projectId: pid, name: p.name,
-        role: p.role || w.role || null, roleLabel: notGuest ? roleLabel(p.role || undefined, w.role || undefined, orgAdmin) : "Guest",
-        member: !!p.role, manages: notGuest && (orgAdmin || w.role === "admin" || p.role === "manager"),
-      }));
+        role: p.role || around || null, roleLabel: notGuest ? roleLabel(p.role || undefined, around, orgAdmin) : "Guest",
+        member: !!p.role, manages: notGuest && (orgAdmin || around === "admin" || p.role === "manager"),
+      }), sharedFrom: theirs, sharedWith: p.sharedWith ?? [] });
     }
   }
   for (const t of tasks) {
@@ -193,6 +201,10 @@ export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = fals
   return [...rows.values()];
 }
 
+/** Where it is, for a card or its page: its workspace, and the ones it is shared with or by. */
+export const placeWords = (r: Pick<ProjectRow, "workspaceName" | "sharedFrom" | "sharedWith">): string =>
+  r.sharedFrom ? `${r.workspaceName}, shared by ${r.sharedFrom}` : r.sharedWith.length ? `${r.workspaceName}, shared with ${r.sharedWith.length > 2 ? `${r.sharedWith.length} workspaces` : r.sharedWith.join(" and ")}` : r.workspaceName;
+
 /** Summaries by bare project id, for `rollupProjects`. */
 export const summaryMap = (list: ProjectSummary[]) => new Map(list.filter((x) => x.project?.id).map((x) => [bare(x.project.id), x]));
 
@@ -200,8 +212,9 @@ export const summaryMap = (list: ProjectSummary[]) => new Map(list.filter((x) =>
 
 /** Project managers, workspace admins and org admins edit the project header (PORTAL_API § Project management). */
 export const canEditProject = (r: Pick<ProjectRow, "kind" | "manages">) => r.kind === "project" && r.manages;
-/** Non-guest project members may post a check-in; a manager may too even when not a listed member. */
-export const canPostUpdate = (r: Pick<ProjectRow, "kind" | "member" | "manages">, orgRole: string) => r.kind === "project" && orgRole !== "guest" && (r.member || r.manages);
+/** Non-guest project members may post a check-in; a manager may too even when not a listed member. Somebody a sharing workspace only lets look may not. */
+export const canPostUpdate = (r: Pick<ProjectRow, "kind" | "member" | "manages"> & Partial<Pick<ProjectRow, "sharedFrom" | "role">>, orgRole: string) =>
+  r.kind === "project" && orgRole !== "guest" && (r.manages || (r.member && !(r.sharedFrom && r.role === "viewer")));
 /** The author, a project manager, a workspace admin or an org owner/admin may delete a check-in. */
 export const canDeleteUpdate = (u: Pick<ProjectUpdate, "author" | "authorId">, meId: string, r: Pick<ProjectRow, "manages">) =>
   r.manages || bare(u.author?.id ?? u.authorId ?? "") === bare(meId);

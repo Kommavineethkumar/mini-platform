@@ -2,7 +2,7 @@
 // tasks those are is kept on this device by "Hand over my work"; on another device the notes on the tasks say it. Everything
 // else is read from each task and its comments. Pure: BackToWork.tsx draws it.
 import { addressParts } from "@mini/types";
-import { askBackBody, finishedNote, finishedRound, handoverOf, progressNote, readyNote, saidDay, takeBackBody, takeBody } from "@mini/briefs/handover";
+import { askBackBody, askerIn, finishedNote, finishedRound, handoverOf, progressNote, readyNote, saidDay, takeBackBody, takeBody } from "@mini/briefs/handover";
 import { lookAt } from "@mini/briefs/look-over";
 import { assignedUserId, dayString, daysUntil, isBotTask } from "./core";
 import type { Comment, MyTask, Task } from "./core";
@@ -63,6 +63,17 @@ export function roundWords(round: readonly Given[], now: number): string {
   return `You handed over ${tasksWord(round.length)} ${first === last ? on(last) : `between ${first} and ${last}`}`;
 }
 
+// ---------------------------------------------------------------- after somebody covered
+
+const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+/** `{ back: { at, tasks } }` in view params: tasks that were due while this person was away and somebody covered, and since when (the shell's coverStore.ts). They may never have changed hands. Null for anything else. */
+export function backParam(params: unknown): Given[] | null {
+  const back = (params as { back?: unknown } | null | undefined)?.back as { at?: unknown; tasks?: unknown } | null | undefined, at = back?.at;
+  if (!Array.isArray(back?.tasks) || typeof at !== "number" || !Number.isFinite(at)) return null;
+  const ids = [...new Set(back.tasks.filter((id): id is string => typeof id === "string" && ID.test(id)))].slice(0, KEPT_MOST);
+  return ids.length ? ids.map((id) => ({ id, at })) : null;
+}
+
 // ---------------------------------------------------------------- without a note on this device
 
 const giverOf = (t: Pick<Task, "assignedBy">): string | null => { const p = t.assignedBy ? addressParts(t.assignedBy) : null; return p?.kind === "user" && p.host === null ? p.id : null; };
@@ -113,7 +124,7 @@ export function cameOf(task: MyTask, comments: readonly Comment[], board: Pick<B
 
   if (board.doneColumn ? task.column === board.doneColumn : task.done) {
     const round = holder && finishedRound(comments, holder.id, meId), note = own.find((c) => c.id === round?.note.id) ?? own.filter((c) => finishedNote(c) !== undefined).at(-1);
-    const look = lookAt(task, comments, true);
+    const look = lookAt(task, comments, true, { me: meId, asker: askerIn(task) });
     const said = line(note);
     return { ...base, came: "finished", words: said ?? (holder ? `${holder.name} had it. Nothing was written about what was done.` : "Nothing was written about what was done."),
       ...(look?.is === "waiting" && look.giver.id === meId ? { look: true as const } : {}) };

@@ -91,6 +91,8 @@ export type StatusValue = string | boolean;
 const plain = (s: string): string => s.replace(/[\s_-]+/g, " ").trim().toLowerCase();
 const DONE = /^(?:all )?(?:done|complete|completed|finished|closed|resolved|solved|fixed|shipped|delivered|released|published|paid|returned|received|sorted|won|hired|over)$/;
 const STATUS = /^(?:status|state|stage|progress|step|column)$/;
+/** An option that answers a question put to somebody. */
+const ANSWER = /^(?:approved|accepted|agreed|confirmed|signed off|granted|ok|okay|yes|no|offer|offered|declined|rejected|refused|denied|turned down|not approved|sent back|needs changes|changes needed|changes requested|cancelled|canceled|withdrawn)$/;
 /** An option that says the work is finished. "Not done" is not one. */
 export const saysDone = (option: string): boolean => DONE.test(plain(option));
 
@@ -106,6 +108,12 @@ export function statusFieldOf(fields: readonly StatusFieldFrom[]): StatusField |
   return yes ? { name: yes.name, kind: "yesno" } : null;
 }
 
+const WHO = /^(?:owner|assignee|assigned|assigned to|who|person|responsible|in charge|taken by|handled by|lead|done by|with)$/;
+/** The field that says whose a record is: a text called "Owner", "Taken by" or the like, other than the one that names the record. */
+export function whoFieldOf<F extends { name: string; type: string; words: string }>(fields: readonly F[], title: string): F | null {
+  return fields.find((f) => f.type === "text" && f.name !== title && WHO.test(f.words.trim().toLowerCase())) ?? null;
+}
+
 export interface BoardColumns { columns: readonly { id: string; name: string }[]; /** The column where finished tasks are. */ done: string }
 
 /** What the record would say for a task in this column. Null when its status has nothing for it. */
@@ -117,7 +125,8 @@ export function statusFor(field: StatusField, board: BoardColumns, column: strin
   if (same !== undefined) return same;
   if (column === board.done) return field.options.find(saysDone) ?? null;
   if (at === 0) return field.options.find((o) => !saysDone(o)) ?? null;
-  const open = field.options.filter((o) => !saysDone(o));
+  // An answer is somebody's to give: a task that is begun does not approve what it is about.
+  const open = field.options.filter((o) => !saysDone(o) && !ANSWER.test(plain(o)));
   return open[1] ?? open[0] ?? null;
 }
 /** Which column a task is in for a record that says this. Null when the Board has none for it. */
@@ -149,4 +158,11 @@ export function approvalValue(fields: readonly StatusFieldFrom[], state: "approv
     return value === undefined ? null : { field: f.name, value };
   }
   return null;
+}
+
+/** The field that says which other record of its app a record belongs to: `one` is what that is called, "customer". None when it has two
+ *  such links: only a person knows which. */
+export function linkTo(t: { fields: readonly { name: string; type: string; to?: string }[] }, one: string): string | undefined {
+  const all = t.fields.filter((f) => f.type === "link" && f.to === one);
+  return all.length === 1 ? all[0]?.name : undefined;
 }

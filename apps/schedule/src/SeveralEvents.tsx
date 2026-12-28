@@ -21,7 +21,7 @@ export interface SeveralEventsProps {
   /** What it came with: its name and the way back to it. */
   title: string; from: Draft["from"];
   me: Person; apps: AppHere[] | null;
-  visibility: Visibility; chooseVisibility: boolean; audienceOf: (v: Visibility) => string;
+  visibility: Visibility; chooseVisibility: boolean; /** The person may only look at the shared schedule: these are theirs alone. */ onlyOwn?: boolean | undefined; audienceOf: (v: Visibility) => string;
   onOpenOrigin: (o: Origin) => void;
   onAdd: (asks: CopyAsk[]) => Promise<CopyAnswer>;
   /** The New event form instead, with all of it in its notes. Left out where the list is not one thing. */
@@ -92,7 +92,8 @@ export function SeveralEvents(p: SeveralEventsProps) {
         {/* A page's dates are read with the page still open behind them, and its name is the title. */}
         {p.from && !p.page && <OriginLine origin={p.from} apps={p.apps} beside={p.title} onOpen={p.onOpenOrigin} />}
         <p class="when-said">{p.page ? pageSaid(p.many) : manySaid(p.many, p.pasted ? "what you pasted" : undefined)}</p>
-        {p.chooseVisibility && <div class="kind-row"><span class="lbl">Who can see them</span><Segmented label="Who can see them" items={VISIBILITY} value={visibility} onChange={(v) => { if (!busy.current) setVisibility(v); }} /></div>}
+        {p.chooseVisibility && <div class="kind-row"><span class="lbl">Who can see them</span>{p.onlyOwn && visibility === "me" ? <span class="kind-item"><Icon name="lock" size={12} />Only me</span>
+          : <Segmented label="Who can see them" items={VISIBILITY} value={visibility} onChange={(v) => { if (!busy.current) setVisibility(v); }} />}</div>}
         {p.page && offered.length > 3 && <Checkbox checked={offered.every((r) => r.include)} disabled={adding} label={`All ${offered.length}`}
           onChange={(include) => { if (!busy.current) { setSaid(""); setRows((list) => list.map((r) => (r.there ? r : { ...r, include }))); } }} />}
         <ul ref={list} class="sv-rows" aria-label={p.page ? "Dates on this page" : p.pasted ? "Events in what you pasted" : "Events in what was sent"}>{rows.map((r) => {

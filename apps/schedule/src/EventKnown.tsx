@@ -72,14 +72,14 @@ export function useMeetingActs(meeting: EventMeeting | null, changed: boolean, e
 
   const { found } = notes, takes = !!found && (!meeting?.own || !!found.note), last = takes && !meeting?.own ? found?.last : undefined;
   const bring = found && takes ? bringSaid(found, meeting?.use.facts()?.end ?? 0, Date.now()) : "";
-  const both = takes && !!shared.found;
-  const about = takes || shared.found ? [both ? "Everyone here sees the shared notes. Only you see your own." : takes ? meeting?.shared ? "Only you see these notes." : "" : "Everyone here sees them.", changed && !found?.note ? "Uses the event as it was last saved." : ""].filter(Boolean).join(" ") : "";
+  const both = takes && !!shared.found?.can, none = shared.found && !shared.found.can ? "Shared notes show here once a teammate starts them." : "";
+  const about = takes || shared.found ? [none, both ? "Everyone here sees the shared notes. Only you see your own." : takes ? meeting?.shared ? none ? "Only you see your own." : "Only you see these notes." : "" : none ? "" : "Everyone here sees them.", changed && !found?.note ? "Uses the event as it was last saved." : ""].filter(Boolean).join(" ") : "";
   const day = meeting?.use.meeting.series ? ` for ${new Date(meeting.use.meeting.start).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : "";
   const acts: Acts = {
     ...(takes ? { notes: { icon: "note", label: found?.note ? "Open notes" : "Take notes", busy: notes.busy, run: () => void notes.press(),
       title: found?.note ? "Open the notes of this event in Notes" : "Make a note for this event in Notes",
       describedBy: [bring && `${id}-bring`, about && `${id}-about`, found && last && comesAlong(found) && `${id}-last`].filter(Boolean).join(" ") || undefined } } : {}),
-    ...(shared.found ? { sharedNotes: { icon: "users", label: shared.found.started ? "Open shared notes" : "Start shared notes", run: shared.press,
+    ...(shared.found?.can ? { sharedNotes: { icon: "users", label: shared.found.started ? "Open shared notes" : "Start shared notes", run: shared.press,
       title: `${shared.found.started ? "Open" : "Start"} the notes everyone here writes together for this event${day}, in Notes`, describedBy: about ? `${id}-about` : undefined } } : {}),
     ...(board.ready ? { board: { icon: "lay1", label: "Open its board", run: board.press,
       title: `Open the frame of this event${day} on the board in Canvas${changed ? ". Uses the event as it was last saved" : ""}` } } : {}),

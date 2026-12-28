@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { ContextsTree } from "@mini/types";
 import { Avatar, Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, Radio, Select, useMakesRoom, VibeLines } from "@mini/kit";
 import { explain } from "../../api/client";
+import { runMadeCommand } from "../../frame/madeCommands";
 import { builderInstalled, fixVibeInBuilder, tellBuilderSent } from "../../state/builderHook";
 import { appById, openView } from "../../state/store";
 import { focusIsLost, useKeepPlaceInDialog } from "../common/keepPlace";
@@ -12,13 +13,15 @@ import { SaidWhenSettled } from "../common/said";
 import { Loading } from "../common/ui";
 import { audience, canChoosePeople, fileName, fingerprint, keepsRecords, names, peopleIn, readShare, shareApp, sharePlaces, stopSharing, takeBack, type Member, type SharedPackage, type SharePlace, type ShareState } from "./shareModel";
 import type { VibeResult } from "@mini/types/vibe";
+import { openKeep } from "./KeepLine";
+import { keepingOf, type Keeping } from "./keepModel";
 import { checkPackage, myWord, type PlaceAsks, placeAsks, whoLooks } from "./vibeModel";
 import "./share.css";
 
 /** With more people than this, the list has a search. */
 const SEARCH_FROM = 8;
 
-type Shown = { kind: "form" } | { kind: "file" } | { kind: "stop" } | { kind: "done"; title: string; line: string };
+type Shown = { kind: "form" } | { kind: "file" } | { kind: "stop" } | { kind: "done"; title: string; line: string; all?: boolean };
 
 /** Gives the person the package as a file. */
 function save(name: string, base64: string) {
@@ -36,7 +39,8 @@ export function ShareApp(props: { pkg: SharedPackage; tree: ContextsTree | null 
   const place = places.find((p) => p.key === at) ?? places[0];
   const [shown, setShown] = useState<Shown>({ kind: place ? "form" : "file" });
   if (shown.kind === "done") {
-    return <Dialog title={shown.title} width={460} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}><p class="sha-line" role="status">{shown.line}</p></Dialog>;
+    // The page shows what the workspace on screen has.
+    return <Dialog title={shown.title} width={460} onClose={onClose} footer={<>{shown.all && <Button onClick={() => { onClose(); runMadeCommand("made.all"); }}>See your team’s apps</Button>}<Button kind="primary" onClick={onClose}>Done</Button></>}><p class="sha-line" role="status">{shown.line}</p></Dialog>;
   }
   if (shown.kind === "file" || !place) return <AsFile pkg={pkg} place={place} onBack={place ? () => setShown({ kind: "form" }) : undefined} onClose={onClose} />;
   return <InPlace key={place.key} {...props} place={place} places={places} onPlace={setAt} stopping={shown.kind === "stop"} show={setShown} />;
@@ -46,7 +50,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   pkg: SharedPackage; tree: ContextsTree | null | undefined; place: SharePlace; places: SharePlace[]; onPlace: (key: string) => void;
   stopping: boolean; show: (s: Shown) => void; onClose: () => void; toast: (text: string) => void;
 }) {
-  const [read, setRead] = useState<{ state: ShareState; people: Member[]; choose: boolean; alone: boolean; asks: PlaceAsks } | undefined>();
+  const [read, setRead] = useState<{ state: ShareState; people: Member[]; choose: boolean; alone: boolean; asks: PlaceAsks; keeping?: Keeping } | undefined>();
   // The vibe check, where the place asks for one: what it found, or null while the app is read.
   const [vibe, setVibe] = useState<VibeResult | null | undefined>();
   const [note, setNote] = useState("");
@@ -68,12 +72,13 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
     const got = await checkPackage(pkg, place).catch((e): VibeResult => ({ verdict: "unchecked", style: { id: "", name: "" }, items: [], reason: explain(e) }));
     if (live.current) setVibe(got);
   };
+  const keptAt = { account: place.account, org: place.org, packageId: pkg.appId };
   const load = async () => {
     setError(undefined);
     try {
-      const [state, { people, alone }, choose, asks] = await Promise.all([readShare(pkg.appId, place), peopleIn(place), canChoosePeople(place), placeAsks(place)]);
+      const [state, { people, alone }, choose, asks, keeping] = await Promise.all([readShare(pkg.appId, place), peopleIn(place), canChoosePeople(place), placeAsks(place), keepingOf(keptAt)]);
       if (!live.current) return;
-      setRead({ state, people, choose, alone, asks });
+      setRead({ state, people, choose, alone, asks, keeping });
       // A version that people here have already had its check, so it is not read again.
       if (people.length && state.live?.version !== pkg.version && myWord(asks)) void look();
       if (state.live) tellBuilderSent(pkg.appId, state.live.version, "shared");
@@ -116,7 +121,22 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
       </Dialog>
     );
   }
-  const { state, people, choose, asks } = read;
+  const { state, people, choose, asks, keeping } = read;
+  // The app changed hands or was retired since: no version of it goes out from here. A copy of it can still be sent as a file.
+  if (keeping && (keeping.retired || !keeping.isOwner)) {
+    const { retired, owner } = keeping, about = () => { onClose(); openKeep(keptAt, pkg.name); };
+    return (
+      <Dialog class="sha-dialog" title={retired ? `${pkg.name} is retired` : owner.here ? `${owner.name} looks after ${pkg.name} now` : `${owner.name} looked after ${pkg.name}, and has left`} width={460} onClose={onClose} footer={<>
+        <span class="sha-outside"><Button kind="ghost" onClick={() => show({ kind: "file" })}>Send as a file</Button></span>
+        <Button onClick={onClose}>Close</Button>
+        {(retired ? keeping.can.bringBack : keeping.can.handOver || keeping.can.take) && <Button kind="primary" onClick={about}>{retired ? "Bring it back…" : "Choose who does…"}</Button>}
+      </>}>
+        <p class="sha-line">{retired ? `${retired.by.name} retired it, so no new versions go out. People who have it keep it, with its records.`
+          : owner.here ? `They send the next versions. Tell ${owner.name} what you changed, or ask them to hand it to you.`
+          : "Nobody sends its next versions now. An admin chooses who looks after it."}</p>
+      </Dialog>
+    );
+  }
   const { live: out, waiting, sentBack } = state;
   const chosen = people.filter((p) => picked.has(p.id));
 
@@ -171,7 +191,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
       openView({ appId: pkg.appId, params: { shareRecords: Date.now() } });
       return;
     }
-    show({ kind: "done", title: came === "asked" ? (others && asks.check.mode === "bot" ? `Waiting for ${asks.check.botName || "the bot"}` : "Waiting for an admin") : out && audienceSame ? "New version sent" : `Shared with ${audience(who, place)}`, line });
+    show({ kind: "done", title: came === "asked" ? (others && asks.check.mode === "bot" ? `Waiting for ${asks.check.botName || "the bot"}` : "Waiting for an admin") : out && audienceSame ? "New version sent" : `Shared with ${audience(who, place)}`, line, all: came !== "asked" && tree?.active?.workspace === place.workspace });
   });
 
   const q = query.trim().toLowerCase();
@@ -190,6 +210,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
     </>}>
       {out && <div class="sha-now" role="status">
         <div><b>Shared with {audience(out.people, place)}</b><span class="muted">{same ? "They can get this version." : "They have an earlier version. This one is not sent yet."}</span></div>
+        {keeping && <Button size="sm" disabled={busy} onClick={() => { onClose(); openKeep(keptAt, pkg.name); }}>Hand over or retire</Button>}
       </div>}
       {waiting && <Banner tone="warn" icon="clock" role="status" title="Waiting for an admin"
         action={<Button size="sm" disabled={busy} onClick={() => void run(async () => { await takeBack(place, waiting.id); await load(); })}>Take it back</Button>}>

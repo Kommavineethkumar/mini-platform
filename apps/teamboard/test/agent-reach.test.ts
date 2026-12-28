@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
-import type { Comment, Milestone, Task } from "../src/core";
+import type { Comment, Milestone } from "../src/core";
 import { COMMENTS_MOST, COMMENT_MOST, NO_TASK, commentsOf } from "../src/oneTask";
 import worker from "../src/worker";
 import { fakePortal } from "./fake-portal";

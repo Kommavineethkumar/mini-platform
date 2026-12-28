@@ -78,6 +78,8 @@ export interface CollabScope {
   label: { workspace: string; project?: string; org?: string };
   role: CollabRole;
   capabilities: CollabCapabilities;
+  /** A guest of the organisation, whatever `role` says: the Portal gives a guest a project as its viewer, and refuses them messages and shares. */
+  guest?: boolean;
   /** Me, for presence. Absent in personal scope. */
   self?: { id: string; name: string };
 }
@@ -102,6 +104,8 @@ Rules, in order (first match wins), mirroring collab doc § 1.1 implications:
 6. org `guest` → `guest`.
 7. Otherwise the org role if it is `developer` or `approver`; else `member`.
 8. Unknown strings → `viewer` (fail closed).
+
+A project that another workspace shares (`sharedFrom`, 2026-12-28) counts no workspace role: `rolesInPlace(org, workspace, project)` leaves it out, so an admin of the workspace that takes part is a `viewer` there when that is what they were given. The Portal's events name the owning workspace; Mini's host puts the one the person has the project in (`OrgEvent::seen_from`), so apps compare ids as anywhere else.
 
 | Role | canRead | canWrite | canArrange |
 | --- | --- | --- | --- |
@@ -170,7 +174,7 @@ export interface CollabRoom<T, A> {
 
   // write (shared). Throw CollabPermissionError synchronously-in-promise when not allowed.
   update(id: string, value: T, o?: { ifSeq?: number }): Promise<CollabEntry<T>>;
-  remove(id: string, o?: { ifSeq?: number }): Promise<void>;
+  remove(id: string, o?: { ifSeq?: number; seen?: true }): Promise<void>;
   arrange(patch: Record<string, A | null>): Promise<void>;
   /** Several ops, applied in order, one round trip, all-or-nothing on permission. */
   batch(ops: CollabOp<T, A>[]): Promise<void>;
@@ -192,6 +196,10 @@ export interface CollabRoom<T, A> {
   /** Let kept unsent writes go (those, or all). Nothing is sent. A string is an entry id; an arrangement write is passed as
    *  the write itself or `{ op: "arr", id }`, since an entry and an arrangement key may share an id. */
   discardUnsent(writes?: (string | Pick<CollabUnsentWrite, "op" | "id">)[]): Promise<void>;
+  /** The changes to entries that wait on this device for the portal, oldest first; the `waiting` event says when that list changes. */
+  waiting(): CollabWaitingWrite[];
+  /** Take a waiting change back, as if it was never made. False when it went out, or is about to. */
+  takeBack(id: string): Promise<boolean>;
 
   // presence
   presence(): CollabPeer[];
@@ -269,6 +277,8 @@ Sets `data-collab-readonly`, `aria-readonly="true"` on `[data-collab-editable]` 
 // ui/kit/src/collab.tsx
 export function useCollabRoom<T, A>(name: string, opts?): { room?: CollabRoom<T, A>; entries; arrangement; peers; readOnly: boolean; status };
 export function CollabStatusPill(p: { scope: CollabScope; peers?: CollabPeer[]; status?: string; compact?: boolean }): JSX.Element;
+/** Ends a line that says someone may only look. Opens Mini's own question for more access, or draws nothing where Mini cannot ask. */
+export function AskForAccess(p: { collab: { who? } | undefined; item?: string }): JSX.Element | null;
 export function PresenceStack(p: { peers: CollabPeer[]; max?: number }): JSX.Element;
 export function PeerSelection(p: { peer: CollabPeer; children }): JSX.Element;   // outline + name tag around a selected item
 export function PeerCursor(p: { peer: CollabPeer }): JSX.Element;
@@ -394,7 +404,7 @@ interface InitInfo { /* … */ collab?: CollabScope }
 | shell → app | `collab.scope` | `{scope: CollabScope}` | On context switch, role change, personal/team toggle. SDK emits `access` on every open room, or closes rooms whose `scope.key` changed. |
 | app → shell (request) | `collab.scope.get` | `{}` → reply `{scope}` | For SDKs whose `init` had no `collab`. |
 | app ↔ shell | `collab.local` | `{room, scopeKey, payload: WireLocal}` | § 4.3 relay. |
-| app → shell | `collab.status` | `{room, peers: {id,name,role,hue,editing?}[], status, readOnly, waiting?}` | Feeds the shell pill; throttled to 2/s by the SDK. With `waiting`, the shell also remembers the count per app, place and room on this device (`ui/shell/src/state/unsent.ts`), and says it when the app's last view closes and when the account is back online. |
+| app → shell | `collab.status` | `{room, peers: {id,name,role,hue,editing?}[], status, readOnly, waiting?}` | Feeds the shell pill; throttled to 2/s by the SDK. With `waiting`, the shell also remembers the count per app, place and room on this device (`ui/shell/src/state/unsent.ts`), and says it when the app's last view closes, when the account is back online, and when the place is taken from its person (the changes stay on the device and go out if they get it back). |
 | app → shell | `collab.mode` | `{mode: "personal" \| "team"}` | App asks to switch its view to the personal copy; shell answers with `collab.scope`. |
 | app → shell | `announce` | `{text, priority?: "polite" \| "assertive"}` | Lets a sandboxed app speak through the shell's live region (§ 6.3). ≤ 200 chars, rate-limited 1 per 500 ms per frame. |
 | shell → app | `arrange` | `{action: ArrangeAction, slot, rect}` | Informs the app after a move so it can restore inner focus. |

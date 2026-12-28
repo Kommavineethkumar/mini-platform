@@ -758,6 +758,17 @@ fn board_json(tx: &mut Tx<'_>, b: &Board, cfg: &BoardConfig) -> MiniResult<Value
     }))
 }
 
+/// [`people`], as far as `user` may know them.
+fn known_people(tx: &mut Tx<'_>, user: &User, sc: &Scope) -> MiniResult<Vec<Value>> {
+    let mut all = people(tx, sc)?;
+    if let Some(project) = sc.project_id.as_deref().map(|id| tx.project_by_id(id)).transpose()?.flatten() {
+        if let Some(named) = crate::service::project_shares::named_people(tx, user, &project)? {
+            all.retain(|p| p["id"].as_str().is_some_and(|id| named.contains(id)));
+        }
+    }
+    Ok(all)
+}
+
 /// Active org members who can work on the board (the people tasks can be assigned to).
 fn people(tx: &mut Tx<'_>, sc: &Scope) -> MiniResult<Vec<Value>> {
     let target = sc.target();
@@ -829,10 +840,9 @@ pub fn get_board(
     let can_manage = can_manage_workspace(tx, user, &sc)?;
     let can_columns = can_manage_board(tx, user, &sc)?;
     let can_org = perm::can(tx, user, Perm::ManageOrg, &Target::Org(sc.org_id.clone()))?;
-    Ok(json!({
+    let mut out = json!({
         "board": board_json(tx, &board, &cfg)?,
-        "tasks": tasks,
-        "people": people(tx, &sc)?,
+        "people": known_people(tx, user, &sc)?,
         // `columns` is "may change this board's setup" (columns and fields); `force` is "may move a card past its
         // unfinished blockers"; `levels` says where a template may be applied
         "can": {"write": can_write, "delete": can_write && can_manage, "columns": can_columns,
@@ -840,7 +850,10 @@ pub fn get_board(
                 "restore": can_write,
                 "force": can_write && can_columns,
                 "levels": {"org": can_org, "workspace": can_manage, "project": sc.project_id.is_some() && can_columns}},
-    }))
+    });
+    // Moved in: `json!` copies what it is given, and this can be thousands of cards.
+    out["tasks"] = Value::Array(tasks);
+    Ok(out)
 }
 
 /// Replaces the board's columns (ids that already exist keep their tasks). Workspace admins for a workspace
@@ -3806,7 +3819,10 @@ pub fn org_tasks(tx: &mut Tx<'_>, user: &User, org: &str, f: &TaskFilter) -> Min
         };
         v["scope"] = json!({"workspace": {"id": t.workspace_id, "name": ws_names[&t.workspace_id]}, "project": project});
         v["columnName"] = json!(column_name(board, &t.column_id));
-        v["done"] = json!(cfg.done_column() == Some(t.column_id.as_str()));
+        let done = cfg.done_column() == Some(t.column_id.as_str());
+        v["done"] = json!(done);
+        // It has left the first column, where tasks wait: somebody is on it. The list spans boards, so a reader has no columns to tell by.
+        v["begun"] = json!(!done && col_idx > 0 && col_idx != usize::MAX);
         out.push((t.created_at, col_idx, v));
     }
     let next = more.then(|| rows.last().map(|t| format!("{}:{}", t.created_at, t.id))).flatten();

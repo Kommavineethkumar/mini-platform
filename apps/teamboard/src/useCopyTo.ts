@@ -107,8 +107,10 @@ export interface CopyTo {
   done: (task: Task, to: Target, made: Task) => void;
 }
 
-export function useCopyTo({ ctx, taskOpen, board, store, link }: {
+export function useCopyTo({ ctx, taskOpen, mayAdd, board, store, link }: {
   ctx: Ctx; taskOpen: boolean;
+  /** Whether the person may add tasks to this board: somebody who may not is likely to have no other board to add to. */
+  mayAdd: boolean;
   /** What this board is called. */
   board: string;
   store: KvStore;
@@ -119,14 +121,15 @@ export function useCopyTo({ ctx, taskOpen, board, store, link }: {
   const [joined, setJoined] = useState(false);
   const [task, setTask] = useState<Task | null>(null);
   // A personal board has somewhere to copy to once the person is in an organisation. Without that, or without the permission that
-  // lists it, the menu says nothing of it.
-  const look = !team && taskOpen;
+  // lists it, the menu says nothing of it. Nor does it to somebody who may only look here, until a board that takes theirs is found.
+  const sure = team && mayAdd, look = !sure && taskOpen;
   useEffect(() => {
     if (!look) return;
     let live = true;
-    Promise.resolve().then(() => viewPerson("contexts", {})).then((raw) => { if (live) setJoined(orgPlaces(raw).length > 0); }, () => {});
+    const some = team ? readBoards(ctx).then((b) => b.targets.length > 0) : Promise.resolve().then(() => viewPerson("contexts", {})).then((raw) => orgPlaces(raw).length > 0);
+    some.then((yes) => { if (live) setJoined(yes); }, () => {});
     return () => { live = false; };
-  }, [look, ctx.workspace]);
+  }, [look, team, ctx.account, ctx.org, ctx.workspace, ctx.project]);
   useEffect(() => { setTask(null); return () => setTask(null); }, [ctx.account, ctx.org, ctx.workspace, ctx.project]);
   useEffect(() => { if (quiet) setTask(null); }, [quiet]);
 
@@ -139,7 +142,7 @@ export function useCopyTo({ ctx, taskOpen, board, store, link }: {
   }), []);
 
   return useMemo(() => ({
-    offer: !quiet && (team || joined), task, ask: setTask, close: () => setTask(null),
+    offer: !quiet && (sure || joined), task, ask: setTask, close: () => setTask(null),
     done: (from, to, made) => {
       setTask(null);
       last.current = { to, id: made.id };
@@ -154,5 +157,5 @@ export function useCopyTo({ ctx, taskOpen, board, store, link }: {
       mini.ui.toast(`Copied to ${to.name}`, OPEN_IT);
       kept.catch(() => mini.ui.toastError("The copy is there, but the link between the two tasks could not be kept."));
     },
-  }), [quiet, team, joined, task, board, store, link, ctx.account, ctx.org, ctx.workspace, ctx.project]);
+  }), [quiet, team, sure, joined, task, board, store, link, ctx.account, ctx.org, ctx.workspace, ctx.project]);
 }

@@ -5,6 +5,7 @@ pub mod access;
 pub mod access_reviews;
 pub mod admin;
 pub mod announcements;
+pub mod app_use;
 pub mod blocked_escalation;
 pub mod bots;
 pub mod builder_starters;
@@ -36,6 +37,7 @@ pub mod network;
 pub mod idp;
 pub mod oidc;
 pub mod orgs;
+pub mod app_keeping;
 pub mod app_sharing;
 pub mod packages;
 pub mod people;
@@ -67,6 +69,7 @@ pub mod p107_fixture_dispatch;
 pub mod workspace_access;
 pub mod profiles;
 pub mod project_access_request;
+pub mod project_shares;
 pub mod vibe;
 
 pub use crate::crypto::hmac_sha256;
@@ -740,26 +743,41 @@ pub fn me(tx: &mut Tx<'_>, user: &User) -> MiniResult<Value> {
             }
         }
     }
+    let shared_in = tx.projects_shared_in(&user.id)?;
     let mut orgs = Vec::new();
     for (org, m) in tx.orgs_for_user(&user.id)? {
         if m.status != MemberStatus::Active {
             continue;
         }
+        let mut shared_with: std::collections::HashMap<String, Vec<String>> = Default::default();
+        for s in tx.project_shares_active_in_org(&org.id)? {
+            if let Some(w) = s.workspace_id.as_deref().map(|w| tx.workspace_by_id(w)).transpose()?.flatten() {
+                shared_with.entry(s.project_id).or_default().push(w.name);
+            }
+        }
         let org_admin = user.is_operator || m.role.is_admin();
+        let opens_ws = |id: &str| org_admin || ws_roles.get(id).is_some_and(|r| WsRole::parse(r).is_ok());
         let mut wss = Vec::new();
         for ws in tx.workspaces_for_org(&org.id)? {
             let ws_role = ws_roles.get(&ws.id).cloned();
-            let ws_member = ws_role
-                .as_deref()
-                .and_then(|s| WsRole::parse(s).ok())
-                .is_some();
-            if !(org_admin || ws_member) {
+            if !opens_ws(&ws.id) {
                 continue;
             }
             let mut projects = Vec::new();
             for p in tx.projects_for_workspace(&ws.id)? {
                 let role = proj_roles.get(&p.id).cloned();
-                projects.push(json!({"id": p.id, "slug": p.slug, "name": p.name, "role": role}));
+                let mut v = json!({"id": p.id, "slug": p.slug, "name": p.name, "role": role});
+                if let Some(with) = shared_with.get(&p.id) {
+                    v["sharedWith"] = json!(with);
+                }
+                projects.push(v);
+            }
+            // Another workspace's project this one takes part in, for the people it chose. Whoever opens the owning
+            // workspace too finds it there instead, so a project is never in the tree twice.
+            for s in shared_in.iter().filter(|s| s.workspace_id == ws.id && !opens_ws(&s.owner_workspace_id)) {
+                let Some(p) = tx.project_by_id(&s.project_id)? else { continue };
+                let role = proj_roles.get(&p.id).cloned();
+                projects.push(json!({"id": p.id, "slug": p.slug, "name": p.name, "role": role, "sharedFrom": s.owner_workspace_name}));
             }
             wss.push(json!({"id": ws.id, "slug": ws.slug, "name": ws.name, "role": ws_role, "projects": projects}));
         }
@@ -768,7 +786,7 @@ pub fn me(tx: &mut Tx<'_>, user: &User) -> MiniResult<Value> {
             "role": m.role, "status": m.status, "workspaces": wss,
         }));
     }
-    Ok(json!({"user": user, "orgs": orgs, "researchPacketRevisions": true, "researchPacketClosure": 1, "researchPacketPrepareReceipt": 1, "projectAnswerSharing": 1, "workshopPublication": 1, "workshopPublicationReceipt": 1, "rolloutPortalChecks": 2}))
+    Ok(json!({"user": user, "orgs": orgs, "researchPacketRevisions": true, "researchPacketClosure": 1, "researchPacketPrepareReceipt": 1, "projectAnswerSharing": 1, "projectShares": 1, "workshopPublication": 1, "workshopPublicationReceipt": 1, "rolloutPortalChecks": 2}))
 }
 
 pub fn my_devices(tx: &mut Tx<'_>, user: &User) -> MiniResult<Value> {

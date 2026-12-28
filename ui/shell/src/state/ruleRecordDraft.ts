@@ -42,11 +42,11 @@ export function firstWhat(t: TableHere | undefined): { what: string; value: stri
   const s = t && statusFieldOf(t.fields);
   return !s ? { what: "", value: "" } : { what: s.name, value: s.kind === "yesno" ? "y" : `t ${s.options.find(saysDone) ?? ""}` };
 }
-export const whenOf = (tables: readonly TableHere[] | undefined, d: { table: string; what: string; value: string }): object => {
-  const t = tableAt(tables, d.table), f = t?.fields.find((x) => x.name === d.what);
+export const whenOf = (tables: readonly TableHere[] | undefined, d: { records: string; what: string; value: string }): object => {
+  const t = tableAt(tables, d.records), f = t?.fields.find((x) => x.name === d.what);
   return { on: "record", ...(t ? named(t) : {}), ...(d.what ? { is: "becomes", field: f?.name, words: f?.words, value: typed(d.value) } : { is: "added" }) };
 };
-export const whenDraft = (w: RecordWhen): { table: string; what: string; value: string } => ({ table: `${w.app.id} ${w.table}`, what: w.is === "becomes" ? w.field : "", value: w.is === "becomes" ? kept(w.value) : "" });
+export const whenDraft = (w: RecordWhen): { records: string; what: string; value: string } => ({ records: `${w.app.id} ${w.table}`, what: w.is === "becomes" ? w.field : "", value: w.is === "becomes" ? kept(w.value) : "" });
 
 // ---------------------------------------------------------------- what it does
 
@@ -55,7 +55,7 @@ const kept = (v: RuleValue): string => (typeof v === "string" ? `t ${v}` : typeo
 const typed = (now: string, people: readonly Actor[] = []): unknown => { const v = now.slice(2); return now === "y" || now === "n" ? now === "y" : now.startsWith("t ") ? v : now.startsWith("d ") ? { days: Number(v) } : now.startsWith("w ") ? { who: v === "who" ? "who" : people.find((p) => p.id === v) } : undefined; };
 /** The kinds a rule can fill in. Text that is somebody's name is chosen from the team. */
 export type Control = "choice" | "yesno" | "day" | "who" | "text";
-export const controlOf = (f: FieldHere): Control | null => (f.type === "choice" ? (f.options?.length ? "choice" : null) : f.type === "yesno" ? "yesno" : f.type === "date" || f.type === "datetime" ? "day" : f.type === "text" ? (saysWho(f.name) ? "who" : "text") : null);
+export const controlOf = (f: FieldHere): Control | null => (f.fixed ? null : f.type === "choice" ? (f.options?.length ? "choice" : null) : f.type === "yesno" ? "yesno" : f.type === "date" || f.type === "datetime" ? "day" : f.type === "text" ? (saysWho(f.name) ? "who" : "text") : null);
 /** The fields a step can give something, without the name of the record and those `not` to be offered. */
 export const fieldsFor = (t: TableHere | undefined, not: readonly string[] = []): FieldHere[] => (t?.fields ?? []).filter((f) => f.name !== t?.title && !not.includes(f.name) && controlOf(f) !== null);
 export function firstSet(f: FieldHere, nobody: boolean): SetDraft {

@@ -132,7 +132,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 :root[data-platform="linux"] .tb:has(> :is(.mini-sheet, .mini-dialog)) :is(.tb-cols, .col-body, .tv-wrap, .tl, .tl-scroll, .due-days),
 :root[data-platform="linux"] .tb:has(> .mini-dialog) .mini-sheet > .db { scrollbar-width: none; }
 /* The title's box grows with its words: a hidden copy of them, set the same way in the same grid cell, gives the field its height. */
-.sheet-title-box { display: grid; width: calc(100% + 12px); margin: -2px -6px var(--sp-15); }
+.sheet-title-box { display: grid; width: calc(100% + 12px); margin: calc(-1 * var(--sp-05)) calc(-1 * var(--sp-15)) var(--sp-15); }
 .sheet-title-box::after { content: attr(data-title) " "; visibility: hidden; white-space: pre-wrap; }
 .sheet-title, .sheet-title-box::after { grid-area: 1 / 1; min-width: 0; min-height: var(--icon-hit); box-sizing: border-box; padding: var(--sp-05) var(--sp-15); font: inherit; font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: calc(22px * var(--text-scale)); letter-spacing: inherit; overflow-wrap: anywhere; }
 .sheet-title { display: block; width: 100%; margin: 0; resize: none; overflow: hidden; border: 0; background: transparent; color: var(--ink); border-radius: var(--c-field-r, var(--r-sm)); }
@@ -189,6 +189,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* A choice with a width of its own gives way where the room is less, instead of running off the side of its dialog. */
 .tb div:has(> select.inp) { max-width: 100%; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
+/* Who may only read a task gets what it says as words: no boxes or arrows that nothing happens on. */
+:is(.kv[data-read] .inp:disabled, .inp.notes[data-read]) { opacity: 1; padding-inline: 0; border-color: transparent; background: none; box-shadow: none; cursor: auto; }
+.kv[data-read] .mini-listbox-caret { display: none; }
+.due-read { display: flex; align-items: center; min-height: var(--field-h); }
+.inp.notes[data-read] { padding-block: 0; resize: none; field-sizing: content; }
 /* An empty date says so. Some systems draw today in it, in grey, which reads as a date that is set. The day, month and year to type
    in are there once the field has the keyboard or its calendar is open. A date that writes "No date" itself (DateOrNone.tsx) is left out,
    or the words would be there twice, one over the other. */
@@ -696,7 +701,7 @@ section.dr-work, div.dr-work { padding: 0; }
 .tl-wk { position: absolute; top: 0; height: 30px; display: flex; align-items: center; padding-left: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
 .tl-today-tag { position: absolute; top: 6px; transform: translateX(-50%); padding: var(--sp-05) var(--sp-15); border-radius: 5px; background: var(--ink-fill); color: var(--on-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-tight); z-index: 1; }
 .tl-today { position: absolute; top: 30px; bottom: 0; width: var(--bw-md); margin-left: -1px; background: var(--muted); pointer-events: none; z-index: 0; }
-.tl-pill { z-index: 1; position: absolute; width: calc(var(--day) * 7 - 4px); height: calc(var(--lane) - 6px); margin-top: 3px; display: flex; align-items: center; padding: 0 var(--sp-2); box-sizing: border-box; border: 0; border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; box-shadow: var(--card-shadow); }
+.tl-pill { z-index: 1; position: absolute; width: calc(var(--day) * 7 - 4px); height: calc(var(--lane) - 6px); margin-top: 3px; display: flex; align-items: center; padding: 0 var(--sp-2); box-sizing: border-box; border: 0; border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; box-shadow: var(--card-shadow); } /* style-ok: over the lines of the days, in its own lane */
 .tl-pill:hover { box-shadow: var(--card-lift); }
 .tl-pill.sel { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 .tl-pill.can-move { cursor: grab; }

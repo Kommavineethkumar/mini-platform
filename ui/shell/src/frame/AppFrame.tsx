@@ -4,7 +4,6 @@ import { RAIL_W } from "./sidebarSlide";
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
 import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { JSX } from "preact";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
 import type { Home } from "@mini/types/homeBoot";
 import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion, useExit } from "@mini/kit";
@@ -25,6 +24,7 @@ import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, 
 import { startGoalFor, startIdeaFor } from "./goalCommands";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
+import { openPollsFor } from "../state/pollsStore";
 import { openRulesFor } from "../state/teamRulesOpen";
 import { openFolderSetup } from "../state/workspaceFolder";
 import { openLedgerLinkInPane } from "./PaneTouch";
@@ -61,10 +61,13 @@ import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
 import { takesPages } from "../state/pageTakers";
 import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
 import { openWord, wordsIn } from "../state/teamWordsStore";
+import { openGiven } from "../state/awayDays";
+import { openWhoCanDo } from "../state/appRolesStore";
 import { openWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { knownWords } from "@mini/types/wordMarks";
 import { peopleOnItems } from "../state/itemPeople";
-import { askShared, sharedDid, sharedForgot, sharedGone, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
+import { askShared, handTaps, sharedDid, sharedForgot, sharedGone, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
+import { LINK_NOT_YOURS, linkContext } from "../state/openLink";
 import { linkableOf, linkableSaid, openLinkedSheet } from "../state/linkedItems";
 import { onRenewTokens } from "../state/frameTokens";
 import { FrameToken } from "./frameToken";
@@ -81,7 +84,10 @@ import { isTeamFrameReader } from "../state/teamFrameRoute";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { moltHeld } from "../state/molt";
 import { notePaneVersion } from "../state/moltShell";
-import { buildOf, mustSaveFirst, SAVE_MS } from "../state/updateHold";
+import { buildOf, mustSaveFirst, openNow, SAVE_MS, setHeldUpdate } from "../state/updateHold";
+import { setTyping, typingViews } from "../state/unsaved";
+import { FrameSays } from "./FrameSays";
+import { FrameUpdate } from "./FrameUpdate";
 import { tellToSave } from "./tellToSave";
 import { appReloads, wireAppReloads } from "../state/appReloads";
 import { readSettings, takePrefetchedSettings } from "./settingsPush";
@@ -264,9 +270,23 @@ export function AppFrame(props: AppFrameProps) {
     if (!ctx?.ready) { go(); return; } // nothing is running that could save
     let t: ReturnType<typeof setTimeout> | undefined, gone = false, stop: (() => void) | undefined;
     // What its page could not save even now is only there: the new version waits until it is saved, or the page is reloaded or closed.
-    const ready = () => { stop = effect(() => { if (!unsavedViews.value.has(item.id)) queueMicrotask(() => { if (!gone) go(); }); }); };
-    void tellToSave(ctx, item.viewId, surface).then(() => { if (!gone) t = setTimeout(ready, SAVE_MS); });
-    return () => { gone = true; clearTimeout(t); stop?.(); };
+    // So is what someone is in the middle of typing: they finish it, or press Open now (frame/FrameUpdate.tsx).
+    let asked = false;
+    const save = () => void tellToSave(ctx, item.viewId, surface).then(() => { if (!gone) t = setTimeout(ready, SAVE_MS); });
+    const ready = () => {
+      let done = false;
+      stop = effect(() => {
+        if (unsavedViews.value.has(item.id)) return;
+        const typing = typingViews.value.has(item.id) && !openNow.value.has(item.id);
+        if (typing) { asked = true; setHeldUpdate(item.id, true); return; }
+        // It has something new to save since it was last told to.
+        if (done) return;
+        done = true;
+        queueMicrotask(() => { stop?.(); if (gone) return; if (asked) { asked = false; save(); } else go(); });
+      });
+    };
+    save();
+    return () => { gone = true; clearTimeout(t); stop?.(); setHeldUpdate(item.id, false); };
   }, [saving, next, item.id]);
   if (!binding.current || (!isParked && !held && !saving)) {
     binding.current = { app, context: contextOverride ?? activeContext.value };
@@ -647,7 +667,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const thisDoc = handoffDoc!;
           clearTimeout(loadTimer); setLoaded(false); setSilent(false);
           // Until this document has its init, the old document's `ready` no longer holds.
-          if (!repeat) { reg.ctx.ready = false; reg.ctx.eventSubs.clear(); faultQuiet.current = false; setFault(null); setOldUnsaved(null); markUnsaved(it.id, false); }
+          if (!repeat) { reg.ctx.ready = false; reg.ctx.eventSubs.clear(); faultQuiet.current = false; setFault(null); setOldUnsaved(null); markUnsaved(it.id, false); setTyping(it.id, false); }
           try {
             const prefetchedSettings = initialSettingsP;
             initialSettingsP = null;
@@ -785,13 +805,21 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (!hid && wantsWords.peek() && wordsFor()) openWord({ word: msg.word });
           break;
         case "shared.ask": // a hidden view opens nothing
-          if (!hid) askShared(it.id, msg.act, msg.to);
+          if (!hid) askShared(it.id, msg.act, msg.to, msg.note);
           break;
+        case "shared.roles": { // the app says which of its own records; the workspace and the app are the ones this frame is
+          const scope = hid ? null : scopePayload()?.scope;
+          if (scope && openWhoCanDo({ scope, appId: a.id, name: a.manifest.name, key: msg.key })) post(reg.ctx, { type: "shared.rolesOpen", key: msg.key });
+          break;
+        }
         case "shared.open": {
           if (hid) break;
           // Opened as this app: the host checks its `shell.views` grant and that the item's app is in that workspace, picks the
           // app's first view, and says why not in words. The key is all the item's app is given.
-          const context = msg.context ?? otherPaneOf(layout.peek(), it.id)?.other.context;
+          // One read from a link has the Portal's own ids in it and no account (`linkContext`): when that is nowhere of theirs, nothing opens.
+          const named = msg.context && (linkContext(contexts.peek(), activeContext.peek(), msg.context) ?? (msg.context.account ? msg.context : null));
+          if (msg.context && !named) { failToast(new Error(LINK_NOT_YOURS)); break; }
+          const context = named ?? otherPaneOf(layout.peek(), it.id)?.other.context;
           void asApp((token) => api.openViewAs(token, { appId: msg.app, params: { [SHARED_PARAM]: msg.key }, ...(context ? { context } : {}) })).catch((e) => failToast(e));
           break;
         }
@@ -849,6 +877,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             else if (msg.view === "settings" && !msg.context && openFolderSetup(params)) break;
             // The rules of the team in front (`settings {section: "team-rules"}`, docs/design/team-rules.md), over the app too.
             else if (msg.view === "settings" && !msg.context && openRulesFor(params)) break;
+            // The polls of a team (`settings {section: "polls", at?}`), over the app too, in the place it names.
+            else if (msg.view === "settings" && openPollsFor(params, msg.context)) break;
             else open({ appId: "core", viewId: msg.view, params, ...routing, ...(otherPaneOf(layout.peek(), it.id) ? { placement: "beside" as const } : {}) });
           }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
@@ -1026,6 +1056,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "collab.who": // a hidden view opens nothing, and one that is up keeps its place (and any words typed in it)
           if (!hid && !seeSheet.peek()) { const s = scopePayload(); if (s) openWhoSees(s.teamScope ?? s.scope, { ...(msg.item ? { item: msg.item } : {}), ...(msg.ask ? { ask: true } : {}) }); }
           break;
+        case "collab.away": // the same: only from a view on show
+          if (!hid) { const s = scopePayload(); if (s) openGiven(s.teamScope ?? s.scope, msg); }
+          break;
         case "collab.status":
           recordCollabStatus(it.id, { room: msg.room, status: msg.status, readOnly: msg.readOnly, peers: msg.peers, ...(msg.waiting ? { waiting: msg.waiting } : {}) });
           sendsTo = sendingScope(scopePayload())?.key ?? "";
@@ -1047,6 +1080,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "unsaved":
           markUnsaved(it.id, msg.on, live.current.app.id);
+          break;
+        case "typing":
+          setTyping(it.id, msg.on);
           break;
         case "old.unsaved":
           setOldUnsaved((cur) => (cur === "reading" ? cur : msg.reading ? "reading" : "saving"));
@@ -1126,6 +1162,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       sharedSent = wire;
       post(reg.ctx, { type: "shared.info", ...info });
     });
+    // Handed on by this person: an app made in Builder keeps who does what in its own records, and puts the name there too. It knows
+    // the people of its shared records already; only the id goes, and no other app hears of it.
+    const onHand = (of: { appId: string; key: string; scope: { key: string } }, to: string | null) => {
+      if (of.appId === app.id && of.key.startsWith("record:") && scopePayload()?.scope.key === of.scope.key) post(reg.ctx, { type: "shared.handed", key: of.key, to });
+    };
+    handTaps.add(onHand);
     // The team's words, for an app that marks them where people write to each other.
     const stopWords = effect(() => {
       if (!wantsWords.value) return;
@@ -1210,8 +1252,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
-      markUnsaved(item.id, false);
-      stop(); stopScope(); stopShared(); stopWords(); sharedForgot(item.id); linkableSaid(item.id, null); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      markUnsaved(item.id, false); setTyping(item.id, false);
+      stop(); stopScope(); stopShared(); handTaps.delete(onHand); stopWords(); sharedForgot(item.id); linkableSaid(item.id, null); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (sendsTo) unsentClosed(app.id, sendsTo);
       if (!layered) {
@@ -1260,6 +1302,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={() => setOldUnsaved(null)}><Icon name="x" size={13} /></button>
         </FrameSays>
       )}
+      {phase === "ready" && !hidden && !fault && !oldUnsaved && <FrameUpdate id={item.id} app={app} />}
       {phase === "ready" && fault && !fault.blank && !faultQuiet.current && !oldUnsaved && (
         <FrameSays class="mini-toast frame-fault" role="status">
           <span class="ti"><Icon name="warn" size={15} /></span>
@@ -1320,13 +1363,6 @@ const SLOW_BOOT_MS = 6000;
 const SILENT_MS = 2500;
 const slowWords = (name: string) =>
   connection.value === "online" && !hostQuiet.value ? `${name} is taking longer than usual to open.` : `Mini is not answering. ${name} opens once it does.`;
-
-/** What the shell says over a frame that stopped or did not start. Reload takes it away at once, and it fades off the app that starts again (kit exit.ts). */
-function FrameSays(props: Omit<JSX.HTMLAttributes<HTMLDivElement>, "ref">) {
-  const ref = useRef<HTMLDivElement>(null);
-  useExit(ref);
-  return <div {...props} ref={ref} />;
-}
 
 /** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). Both fade off the
  *  app's first picture (kit exit.ts), each from as much of it as had come in, so a quick start shows no icon at all. */

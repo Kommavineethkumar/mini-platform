@@ -1,0 +1,223 @@
+// Everyday use of an app that keeps records: adding, changing and removing one in a dialog with Undo, and finding one again in a long
+// list. People expect both of every such app and seldom ask for them, so Mini supplies tested blocks (`editor`, `finder`; the rules
+// for blocks are in blocks.ts) and tells the model once when to use them (`EVERYDAY_TEXT`). What the finished app really does is
+// tried out by flows.ts. Pure: no DOM at module level, no Preact.
+
+const r = String.raw;
+
+/** Pieces the two blocks share. */
+export const EVERYDAY_PARTS: Readonly<Record<string, string>> = {
+  miniSpec: r`function miniSpec(name) {
+  const said = document.querySelector("script[data-mini-tables]"), spec = said ? JSON.parse(said.textContent) : {}, key = Object.keys(spec).find((k) => k.toLowerCase() === String(name).trim().toLowerCase());
+  if (!key) throw new Error('This app has no table called "' + name + '".');
+  const t = spec[key], words = (n) => n.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().trim();
+  const fields = Object.keys(t.fields).map((n) => {
+    const m = /^([a-z]+)\s*(!?)[^:]*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[n]).trim()) || [], label = t.labels && t.labels[n] ? String(t.labels[n]) : words(n);
+    return { name: n, type: String(m[1]).toLowerCase(), more: m[3] || "", need: Boolean(m[2] || m[4]), label: label.charAt(0).toUpperCase() + label.slice(1), shown: !(t.hidden && t.hidden.includes(n)) };
+  });
+  return { all: spec, key, one: t.one || words(key), title: t.fields[t.title] ? t.title : fields[0].name, fields };
+}`,
+  // A file and a record of another app are kept as `{ ref, name }`; people read, search and sort by the name.
+  miniPlain: r`function miniPlain(v) {
+  return v && typeof v === "object" && !Array.isArray(v) ? v.name || "" : v;
+}`,
+};
+
+const css = {
+  // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
+  editor: JSON.stringify(".mk-edit form{display:grid;gap:16px}.mk-edit .mk-end{justify-content:flex-end}.mk-edit .mk-end>.danger{margin-inline-end:auto}"),
+  // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
+  finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:1 1 180px;width:auto;min-width:0}.mk-find>select{flex:0 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}.mk-found.none{gap:8px 12px;padding:8px 0;color:var(--text);font-size:14px}.mk-found.none .button{padding:0 12px;font-size:14px}"),
+};
+
+export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
+  editor: r`function editor(tableName, record, options) {
+  miniCss("editor", ${css.editor});
+  const s = miniSpec(tableName), o = options || {}, table = mini.table(s.key), id = record && record.id, opened = id ? table.get(id) : null;
+  if (id && !opened) return null;
+  const d = miniEl("dialog", "dialog mk-edit", null, { "data-mini-editor": "", "aria-labelledby": "mini-editor-title" }), f = miniEl("form"), body = miniEl("div"), bar = miniEl("div", "toolbar mk-end");
+  const cap = s.one.charAt(0).toUpperCase() + s.one.slice(1), name = (x) => String((x && miniPlain(x[s.title])) || cap);
+  const cancel = miniEl("button", "button quiet", "Cancel", { type: "button" }), save = miniEl("button", "button primary", "Save", { type: "submit" });
+  f.append(miniEl("h2", "", o.title || (opened ? "Edit " : "New ") + s.one, { id: "mini-editor-title" }), body, bar);
+  d.append(f);
+  document.body.append(d);
+  const form = fields(body, s.key, opened || record || {}, o.skip);
+  const show = () => {
+    for (const x of document.querySelectorAll("dialog[data-mini-editor]")) if (x !== d) x.remove();
+    if (!d.isConnected) document.body.append(d);
+    d.showModal();
+    form.focus();
+  };
+  const leave = () => {
+    d.close();
+    if (form.dirty()) undoToast("Closed without saving", show);
+  };
+  if (opened) {
+    const off = miniEl("button", "button quiet danger", "Remove", { type: "button" });
+    off.addEventListener("click", () => {
+      const held = [];
+      for (const other of Object.keys(s.all)) for (const x of miniSpec(other).fields)
+        if (x.type === "link" && x.need && x.more.trim().toLowerCase() === s.key.toLowerCase()) held.push(...mini.table(other).all().filter((n) => n[x.name] === id && n.demo === opened.demo).map(() => other));
+      if (held.length) return form.error((held.length === 1 ? "1 record in " : held.length + " records in ") + held[0].replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase() + " still belong" + (held.length === 1 ? "s" : "") + " to this. Move or remove " + (held.length === 1 ? "it" : "them") + " first.");
+      try {
+        const gone = table.remove(id);
+        d.close();
+        undoToast(name(gone) + " removed", () => { table.restore(gone); if (o.onDone) o.onDone(gone); });
+        if (o.onRemove) o.onRemove(gone);
+      } catch (err) { form.error(err.message); }
+    });
+    bar.append(off);
+  }
+  bar.append(cancel, save);
+  cancel.addEventListener("click", leave);
+  d.addEventListener("cancel", (e) => { e.preventDefault(); leave(); });
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    try {
+      const values = form.read(), wrong = o.check ? o.check(values, opened) : "";
+      if (wrong) return form.error(String(wrong));
+      const kept = opened ? table.update(id, values, opened) : table.add({ ...(record || {}), ...values });
+      d.close();
+      if (o.onDone) o.onDone(kept || table.get(id));
+    } catch (err) { form.error(err.message); }
+  });
+  show();
+  return d;
+}`,
+  finder: r`function finder(el, tableName, options) {
+  if (el.miniFinder) return el.miniFinder;
+  miniCss("finder", ${css.finder});
+  const s = miniSpec(tableName), o = options || {}, table = mini.table(s.key), known = (n) => s.fields.find((f) => f.name === n), changed = () => { if (o.onChange) o.onChange(); };
+  const own = o.also, base = own ? own.get() : undefined, title = known(s.title), box = miniEl("input", "field", null, { type: "search", placeholder: "Search", "aria-label": "Search " + (o.label || s.key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()), autocomplete: "off", "data-k": "q" });
+  const flat = (v) => String(v).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(), where = "app:find:" + s.key;
+  const by = (o.by || s.fields.filter((f) => f.shown && f.type === "choice").slice(0, 2).map((f) => f.name)).map(known).filter((f) => f && /^(choice|link|yesno)$/.test(f.type));
+  const sorts = [["", "Newest first"], [s.title, title.label + ", A to Z"]];
+  if (o.skip && o.skip.includes(String(o.sort || "").replace(/^-/, ""))) sorts.unshift([o.sort, "In order"]);
+  for (const f of s.fields) if (f.shown && f !== title && !(o.skip && o.skip.includes(f.name)) && /^(date|datetime|number|worked)$/.test(f.type)) sorts.push([f.name, f.label + (/^date/.test(f.type) ? ", soonest first" : ", lowest first")], ["-" + f.name, f.label + (/^date/.test(f.type) ? ", latest first" : ", highest first")]);
+  const titleOf = (f, id) => {
+    const to = miniSpec(f.more), x = id ? mini.table(to.key).get(id) : null;
+    return x ? String(miniPlain(x[to.title]) || "") : "";
+  };
+  const kept = () => {
+    let x = o.sort || "";
+    try { x = JSON.parse(localStorage.getItem(where)) ?? x; } catch {}
+    return sorts.some((s) => s[0] === x) ? x : "";
+  };
+  let sort = kept();
+  const picks = by.map((f) => {
+    const e = miniEl("select", "field", null, { "aria-label": f.label, "data-k": "by:" + f.name }), p = { f, e, want: "" };
+    p.fill = () => {
+      const was = p.want || e.value, list = f.type === "link" ? [...new Map(mini.table(miniSpec(f.more).key).all().map((x) => [String(x.id), titleOf(f, x.id)]))].sort((a, b) => a[1].localeCompare(b[1])) : f.type === "yesno" ? [["true", f.label], ["false", "Not " + f.label.toLowerCase()]] : f.more.split("|").map((x) => x.trim()).filter(Boolean).map((x) => [x, x]);
+      const all = [["", f.type === "yesno" ? "All" : f.label + ": all"], ...list];
+      if (p.want && !all.some((x) => x[0] === p.want)) all.push([p.want, f.type === "link" ? f.label + ": not here any more" : p.want]);
+      const key = JSON.stringify(all);
+      if (e.miniKey === key) {
+        if (p.want) e.value = p.want;
+        return;
+      }
+      e.miniKey = key;
+      e.replaceChildren(...all.map((x) => miniEl("option", "", x[1], { value: x[0] })));
+      e.value = all.some((x) => x[0] === was) ? was : "";
+    };
+    e.addEventListener("change", () => { p.want = ""; changed(); });
+    return p;
+  });
+  const order = miniEl("select", "field", null, { "aria-label": "Sort", "data-k": "sort" });
+  order.append(...sorts.map((x) => miniEl("option", "", x[1], { value: x[0] })));
+  order.value = sort;
+  order.addEventListener("change", () => {
+    sort = order.value;
+    if (!views.select.value) try { localStorage.setItem(where, JSON.stringify(sort)); } catch {}
+    changed();
+  });
+  const line = miniEl("div", "mk-found"), says = miniEl("span", "", "", { role: "status" }), clear = miniEl("button", "button quiet", "Clear", { type: "button" });
+  const show = (s) => {
+    box.value = s.q || "";
+    for (const p of picks) {
+      p.want = (s.by || {})[p.f.name] || "";
+      p.e.value = "";
+      p.fill();
+    }
+    sort = order.value = sorts.some((x) => x[0] === s.sort) ? s.sort : kept();
+    if (own) own.set(s.also ?? base);
+  };
+  const words = () => picks.filter((p) => p.e.value).map((p) => p.e.selectedOptions[0].textContent), typed = () => box.value.trim();
+  const views = savedViews({
+    table: s.key, show, keys: () => picks.map((p) => p.f.name), draw: changed, clear: () => show({}),
+    now: () => {
+      const by = picks.filter((p) => p.e.value).map((p) => [p.f.name, p.e.value]), also = own ? own.get() : undefined;
+      return JSON.parse(JSON.stringify({ q: typed() || undefined, by: by.length ? Object.fromEntries(by) : undefined, sort, also: also ?? undefined }));
+    },
+    name: () => [...words(), typed()].filter(Boolean).join(", ").slice(0, 40),
+    words: (x) => [...picks.filter((p) => (x.by || {})[p.f.name]).map((p) => p.f.label + ": " + ([...p.e.options].find((n) => n.value === x.by[p.f.name]) || { textContent: x.by[p.f.name] }).textContent), x.q ? '"' + x.q + '"' : "", (sorts.find((n) => n[0] === x.sort) || [])[1]].filter(Boolean).join(" · "),
+  });
+  clear.addEventListener("click", () => {
+    views.leave();
+    changed();
+    box.focus();
+  });
+  line.append(says, views.keys, clear);
+  line.hidden = true;
+  box.addEventListener("input", changed);
+  el.classList.add("mk-find");
+  el.setAttribute("role", "search");
+  el.replaceChildren(views.select, box, ...picks.map((p) => p.e), order, ...views.more, line);
+  const value = (x) => {
+    const n = sort.replace(/^-/, ""), v = miniPlain(x[n]);
+    return v === null || v === undefined || v === "" ? null : v;
+  };
+  const api = {
+    active: false,
+    apply: (records) => {
+      for (const p of picks) p.fill();
+      views.sync();
+      const words = flat(box.value).split(/\s+/).filter(Boolean), out = records.filter((x) => {
+        if (picks.some((p) => p.e.value && String(x[p.f.name] ?? (p.f.type === "yesno" ? false : "")) !== p.e.value)) return false;
+        if (!words.length) return true;
+        const text = flat(s.fields.map((f) => f.type === "link" ? titleOf(f, x[f.name]) : /^(files?|yesno)$/.test(f.type) ? "" : Array.isArray(x[f.name]) ? x[f.name].join(" ") : miniPlain(x[f.name]) ?? "").join(" ") + " " + (o.words ? o.words(x) : ""));
+        return words.every((w) => text.includes(w));
+      });
+      const down = sort.startsWith("-") ? -1 : 1;
+      out.sort((a, b) => {
+        if (!sort) return (b.createdAt || 0) - (a.createdAt || 0);
+        const x = value(a), y = value(b);
+        if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+        return down * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: "base" }));
+      });
+      api.active = words.length > 0 || picks.some((p) => p.e.value !== "");
+      const on = api.active || Boolean(own) && JSON.stringify(own.get() ?? null) !== JSON.stringify(base ?? null), saved = views.look(on);
+      views.shown(out);
+      el.hidden = records.length < 2 && !on && !saved;
+      line.hidden = !on && !saved;
+      const text = !api.active ? "" : out.length ? out.length + " of " + records.length : "Nothing matches" + (box.value.trim() ? ' "' + box.value.trim() + '"' : "") + ".";
+      if (says.textContent !== text) says.textContent = text;
+      // Nothing to see: the words are what the page says now, and the way back is a real button with what it brings.
+      const none = api.active && !out.length, way = none && records.length > 1 && !own ? "Show all " + records.length : none ? "Show all" : "Clear";
+      line.classList.toggle("none", none);
+      clear.classList.toggle("quiet", !none);
+      if (clear.textContent !== way) clear.textContent = way;
+      return out;
+    },
+  };
+  return el.miniFinder = api;
+}`,
+};
+
+export const EVERYDAY_NEEDS: Readonly<Record<string, readonly string[]>> = {
+  editor: ["miniEl", "miniCss", "miniSpec", "miniPlain", "fields", "undoToast"],
+  finder: ["miniEl", "miniCss", "miniSpec", "miniPlain", "savedViews"],
+};
+
+/** How the model calls them (look.ts `HELPER_SIGNATURES`). */
+export const EVERYDAY_SIGNATURES: readonly string[] = [
+  'editor("leads", lead) opens the whole dialog to change one record; editor("leads") or editor("leads", { stage: "New" }) adds one, with those values filled in. It has the form, checks, Save, Cancel and Remove with Undo, and the table\'s onChange redraws. A third argument may give { title: "Log a call", skip: ["position"] for what the app sets itself, check: (values) => "Due is before the start" or "", onDone: (lead) => ... }. Use it for every table and write no such dialog yourself',
+  'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as records that link to it; skip: ["position"]); each redraw then lists found.apply(leads.all()). It says itself when nothing matches: while found.active, leave your own empty state hidden. It also keeps what is shown as a named view, for the person or for everyone who shares the records, and has a button to select several and change or delete them together: write neither yourself, and give a filter of your own beside it (such as only mine) as also: { get: () => who, set: (x) => { who = x || ""; } }, so that a view keeps it too',
+];
+
+/** What every app that keeps records does, whether or not the person asked. Goes in the build prompt under RECORDS. */
+export const EVERYDAY_TEXT = `EVERYDAY USE (expected of every app that keeps records, seldom asked for)
+- Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button that opens it.
+- A list that can pass ten records has a finder, its filters and first sort chosen for the job: due, open or largest first.
+- What one press changes (done, next stage, one more) changes in place, shows at once and can be pressed back.
+- Work that is not a table (a text, a drawing, a grid) saves by itself with save() after each change and has its own Undo button.
+- Opened again, the app is as it was left: every record, setting and the open view.`;

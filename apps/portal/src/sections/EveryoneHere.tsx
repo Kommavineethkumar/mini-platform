@@ -13,7 +13,7 @@ export interface Group { kind: "workspace" | "project"; id: string; name: string
 /** A conversation's scope as a list to add from, or null for the organisation, which has none, and for a place this person cannot see. */
 export function groupOf(s: Pick<Session, "org">, scope: { kind: string; id: string } | undefined): Group | null {
   if (scope?.kind !== "workspace" && scope?.kind !== "project") return null;
-  const all = (s.org.workspaces ?? []).flatMap((w) => (scope.kind === "workspace" ? [w] : w.projects ?? []));
+  const all = (s.org.workspaces ?? []).flatMap((w): readonly { id: string; name: string }[] => (scope.kind === "workspace" ? [w] : w.projects ?? []));
   const found = all.find((x) => bare(x.id) === bare(scope.id));
   return found ? { kind: scope.kind, id: bare(found.id), name: found.name } : null;
 }

@@ -1,7 +1,7 @@
 // "What came in" inside Request forms (incoming.ts): the requests nobody has picked up, the longest wait first, each with a button to
 // take it and a list to give it to somebody, and under them the ones that somebody has. View-only people read the same list.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ListRow, Listbox, Pill } from "@mini/kit";
+import { ago, Badge, Button, Dialog, Empty, ListRow, Listbox } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { userAddress, type Address } from "@mini/types";
 import type { Column, Person, Task } from "./core";

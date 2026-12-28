@@ -10,7 +10,7 @@ import type { lookMessages } from "../state/appLooks";
 
 /** Every `type` of the union. The `Record` makes the compiler fail when the union gains or loses a member. */
 const KNOWN = {
-  hello: true, init: true, "events.sub": true, "host.event": true, "events.status": true, "handoff.done": true, "handoff.mode": true, setTitle: true, "sidebar.shows": true, "phone.show": true, "phone.press": true, "words.want": true, "words.open": true, words: true, "shared.show": true, "shared.ask": true, "shared.open": true, "shared.pick": true, "shared.picked": true, "shared.set": true, "shared.set.result": true, "shared.look": true, "shared.looked": true, "shared.find": true, "shared.found": true, "shared.changed": true, "shared.did": true, "shared.gone": true, "shared.linkable": true, "shared.linked": true, "shared.info": true, island: true, openView: true, closeView: true, toast: true, focus: true, requestRect: true,
+  hello: true, init: true, "events.sub": true, "host.event": true, "events.status": true, "handoff.done": true, "handoff.mode": true, setTitle: true, "sidebar.shows": true, "phone.show": true, "phone.press": true, "words.want": true, "words.open": true, words: true, "shared.show": true, "shared.ask": true, "shared.roles": true, "shared.rolesOpen": true, "shared.handed": true, typing: true, "shared.open": true, "shared.pick": true, "shared.picked": true, "shared.set": true, "shared.set.result": true, "shared.look": true, "shared.looked": true, "shared.find": true, "shared.found": true, "shared.changed": true, "shared.did": true, "shared.gone": true, "shared.linkable": true, "shared.linked": true, "shared.info": true, island: true, openView: true, closeView: true, toast: true, focus: true, requestRect: true,
   theme: true, accent: true, contrast: true, appearance: true, pack: true, context: true, team: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true, "token.refused": true, "token.refused.result": true,
   sidebar: true, motion: true, audience: true, room: true, command: true, commandResult: true, occlude: true, keepClear: true, "seam.crossed": true, "seam.lifted": true, "seam.changed": true, "action.did": true, "surface.hello": true, "surface.put": true, "surface.edit": true, "surface.seen": true, "surface.unlink": true, "surface.open": true, "surface.restore": true, "surface.long": true, "surface.choose": true, selection: true, "lasso.run": true, "glass.panels": true, contextMenu: true,
   "intent.send": true, "intent.result": true,
@@ -25,7 +25,7 @@ const KNOWN = {
   "island.mode": true, "island.dock": true, "island.start": true, "island.state": true, "island.act": true, "island.hold": true,
   "link.hello": true, "link.bye": true, "link.ping": true, "link.publish": true, "link.call": true, "link.result": true,
   "link.status": true, "link.data": true,
-  "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, "collab.who": true, "collab.keeps": true, announce: true, "app.error": true, unsaved: true,
+  "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, "collab.who": true, "collab.away": true, "collab.keeps": true, announce: true, "app.error": true, unsaved: true,
   "toolbar.state": true, "toolbar.omnibox": true, "toolbar.page": true, "shell.key": true, "shell.hyper": true, "shell.keys": true, "shell.runkeys": true, "shell.appkeys": true, "shell.run": true, "shell.recents": true, "shell.labkey": true, "shell.chords": true, "shell.glide": true, "shell.dismiss": true, "calls.show": true, "calls.open": true, "calls.tile": true, "shell.chrome": true, "shell.busy": true, "shell.swipes": true, "shell.swipe": true, "ink.watch": true, "ink.stroke": true, "tail.watch": true, "tail.at": true,
   "point.at": true, "point.end": true, "point.part": true, "point.list": true, "point.parts": true, "point.hold": true, "point.held": true, "point.focus": true, "point.focused": true,
   "bar.preview": true, "bar.preview.end": true, "bar.preview.shown": true, "bar.fill": true, "bar.fill.shown": true,
@@ -35,7 +35,8 @@ const KNOWN = {
   "layoutEdit.ready": true, "layoutEdit.selected": true, "layoutEdit.change": true, "layoutEdit.changes": true, "layoutEdit.regions": true, "layoutEdit.key": true,
   "layoutEdit.sites": true, "layoutEdit.sitesWanted": true, "layoutEdit.siteRevert": true, "layoutEdit.siteEdit": true, "layoutEdit.page": true,
   "overlay.rects": true, "overlay.live": true, "webview.bounds": true, "webview.bounds.clear": true,
-  "places.count": true, "places.count.result": true, "places.read": true, "places.read.result": true, "places.look": true, "places.look.result": true, "places.take": true, "places.take.result": true,
+  "appRecords.kinds": true, "appRecords.kinds.result": true, "appRecords.read": true, "appRecords.read.result": true, "appRecords.change": true, "appRecords.change.result": true, "appRecords.changed": true,
+  "places.count": true, "places.count.result": true, "places.read": true, "places.read.result": true, "places.look": true, "places.look.result": true, "places.take": true, "places.take.result": true, "work.move": true, "work.move.result": true,
   "beside.list": true, "beside.list.result": true, "beside.note": true, "beside.item": true, "pages.into": true, "files.into": true, "files.carry": true, "files.offer": true, "files.offer.result": true, pieces: true,
 } satisfies Record<BridgeMessage["type"], true>;
 const known = (t: string) => t in KNOWN;

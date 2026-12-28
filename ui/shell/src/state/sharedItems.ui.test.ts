@@ -128,6 +128,10 @@ describe("the messages", () => {
     expect(read({ type: "shared.ask", act: "delete" })).toBeNull();
     // Whom to hand it to is one person by id and name, or nobody.
     expect(read({ type: "shared.ask", act: "handOver", to: { id: "usr_b", name: " Ben  Ode ", role: "owner" } })).toEqual({ type: "shared.ask", act: "handOver", to: { id: "usr_b", name: "Ben Ode" } });
+    expect(read({ type: "shared.ask", act: "handOver", note: " Also yours\nnow:  Birch. " })).toEqual({ type: "shared.ask", act: "handOver", note: "Also yours now: Birch." });
+    expect(read({ type: "shared.ask", act: "handOver", note: "n".repeat(900) })).toEqual({ type: "shared.ask", act: "handOver", note: "n".repeat(500) });
+    for (const more of [{ note: 5 }, { note: "\u200b" }]) expect(read({ type: "shared.ask", act: "handOver", ...more })).toEqual({ type: "shared.ask", act: "handOver" });
+    expect(read({ type: "shared.ask", act: "discuss", note: "Hi" })).toEqual({ type: "shared.ask", act: "discuss" });
     for (const to of ["usr_b", { id: "usr_b" }, { id: "", name: "Ben" }, { id: "usr_b", name: "\u200b" }]) expect(read({ type: "shared.ask", act: "handOver", to })).toEqual({ type: "shared.ask", act: "handOver" });
   });
 });

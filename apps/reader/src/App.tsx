@@ -8,7 +8,8 @@ import { progressLine, readFraction, timeLeft, wordsLeftByPage } from "./reading
 import { Button, Dialog, EmptyState, Icon, inProjectFirst, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useMakeApp, useProjectHere, ADD_TO_PROJECT, addToProject, useCanAddToProject, useLeaving, Waiting } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
-import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
+import { Appearance, Menu, FindAll, StudyPanel, FindPdf, Thumbnails } from "./later";
+import { Bar, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
 import { useKeepFocus } from "./keepFocus";
@@ -23,7 +24,6 @@ import { passageSeed, pdfSeed } from "./makeAppFrom";
 import { cardsFromPassage, cardsFromPdf } from "./makeCardsFrom";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
-import { FindAll } from "./findall/FindAll";
 import { listPdfs, useFindAll, type FindAllApi } from "./findall/useFindAll";
 import { ProjectShelf, type MarksList } from "./shelf/Shelf";
 import { useKeepPages } from "./shelf/keep";
@@ -80,12 +80,10 @@ import { withLines } from "./learn/known";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import { toTask } from "./toTask";
 import { useStudy, useStudyLab } from "./study/useStudy";
-import { StudyPanel } from "./study/StudyPanel";
 import { useAllStudies } from "./study/useAllStudies";
 import { useStudyReading } from "./study/ReadingMarks";
 import { readingExcerpt } from "./study/readingExcerpt";
 import { arrivedFrom } from "./home/home";
-import { FindPdf } from "./home/FindPdf";
 import { useLibrary, type LibraryApi } from "./library/useLibrary";
 import { LibraryWays } from "./library/Ways";
 import { pagesShown, useReadingLog, wordsOn } from "./log/useReadingLog";
@@ -121,7 +119,6 @@ import type { DocProperties } from "./view/docinfo";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { stepPage, type PageBox } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
-import { Thumbnails } from "./view/Thumbnails";
 import { rotated, spreadsAllowed, viewOf } from "./view/viewState";
 
 const LibraryScreen = lazyPanel(() => import("./library/Library").then((m) => m.LibraryScreen));
@@ -2313,7 +2310,7 @@ export function App() {
           web={home.web && { ...home.web, open: () => { closeProperties(); openWebPage(); }, copy: () => void copyWebAddress(), remove: home.forgetWeb }}
           onClose={cancelPropertiesOpening}
           loading={<Sheet title="Properties" sub={s.name} onClose={cancelPropertiesOpening}
-            footer={<Button kind="ghost" onClick={cancelPropertiesOpening}>Cancel</Button>}>
+            footer={<Button onClick={cancelPropertiesOpening}>Cancel</Button>}>
             <p role="status">Opening Properties…</p>
           </Sheet>}
           onLoadFailed={() => {
@@ -2327,7 +2324,7 @@ export function App() {
         onPrint={(pages) => { if (currentPrintOpening()) print.start(pages); }} onCancel={closePrint} onClose={closePrint}
         onSaveCopy={() => { if (currentPrintOpening()) { closePrint(); copy.start(); } }} onRetry={print.reset}
         loading={<Dialog title="Print" width={420} onClose={cancelPrintOpening}
-          footer={<Button kind="ghost" onClick={cancelPrintOpening}>Cancel</Button>}>
+          footer={<Button onClick={cancelPrintOpening}>Cancel</Button>}>
           <p role="status">Opening print options…</p>
         </Dialog>}
         onLoadFailed={() => {

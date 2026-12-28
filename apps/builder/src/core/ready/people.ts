@@ -1,6 +1,6 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: these strings are pieces of the app's own script, whose template literals run there
 // Ready-made apps about people and their time (spec.ts says what each part is): looking for a job, a rota, lessons and a guest list.
-import { at, js, NOTE_LOOK, NOTES, on, type ReadySpec, STYLES } from "./spec";
+import { at, HUE, js, NOTE_LOOK, NOTES, on, type ReadySpec, STYLES } from "./spec";
 
 const jobsearch: ReadySpec = {
   id: "jobsearch", name: "Job search", icon: "deal", style: STYLES.jobsearch,
@@ -19,13 +19,13 @@ const jobsearch: ReadySpec = {
       filters: { Stage: js("(r) => r.stage") }, order: { Stage: ["Interested", "Applied", "Interview", "Offer", "Closed"] }, sort: js('newestFirst("appliedOn")'), empty: ["No jobs yet", "Add the first one you like the look of."] },
   },
   show: {
-    applications: { sub: js("(r) => line(r.company, isWaiting(r) && r.nextStep)"), tag: js("(r) => r.stage"), due: js('(r) => (r.stage === "Closed" ? null : r.nextDate)') },
+    applications: { lead: js("(r) => mark(\"\", r.company)"), sub: js("(r) => line(r.company, isWaiting(r) && r.nextStep)"), tag: js("(r) => r.stage"), due: js('(r) => (r.stage === "Closed" ? null : r.nextDate)') },
     notes: NOTE_LOOK,
   },
   pages: {
     applications: { sub: js("(r) => line(r.company, r.place)"), quick: ["stage"], facts: ["nextStep", "nextDate", "appliedOn", "advert"], texts: ["about"], lists: [{ table: "notes", by: "application", sort: js('newestFirst("date")'), notes: true }] },
   },
-  tones: { Interested: "calm", Applied: "wait", Closed: "calm" },
+  hues: { Interested: HUE.grey, Applied: HUE.blue, Interview: HUE.violet, Offer: HUE.green, Closed: HUE.grey },
   headline: js(`() => {
   const open = rows("applications").filter((r) => !["Interested", "Closed"].includes(r.stage)).length;
   const talks = rows("applications").filter((r) => r.stage === "Interview").length;
@@ -71,27 +71,30 @@ const rota: ReadySpec = {
   },
   main: "shifts",
   views: {
-    week: { kind: "list", label: "Next 7 days", about: "every shift from today on, day by day", table: "shifts", keep: js("(r) => daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7"),
+    week: { kind: "list", label: "Next 7 days",
+      top: js('() => rows("shifts").length > 0 && weekStrip((date) => [...new Set(rows("shifts").filter((r) => day(r.starts) === date).sort((a, b) => !!a.person - !!b.person).map((r) => nameOf("people", r.person)))], "No shifts")'),
+      about: "every shift from today on, day by day", table: "shifts", keep: js("(r) => daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7"),
       search: js('(r) => [r.shift, nameOf("people", r.person), r.notes]'), filters: { Person: js('(r) => nameOf("people", r.person) || "Nobody yet"') }, sort: js('byDate("starts")'), group: js("(r) => dayGroup(r.starts)"),
       empty: ["No shifts this week", "Add one, or press a day under Month."] },
     open: { kind: "list", label: "Needs somebody", about: "coming shifts that nobody has yet", table: "shifts", keep: js("isOpen"), search: js("(r) => [r.shift, r.notes]"), sort: js('byDate("starts")'), group: js("(r) => dayGroup(r.starts)"),
       empty: ["Every shift has somebody", "A shift with no person shows here until someone takes it."] },
-    month: { kind: "month", label: "Month", about: "all shifts on a calendar; press a day to add one", table: "shifts", date: "starts", day: js("(date) => ({ starts: `${date}T09:00` })") },
-    people: { kind: "list", label: "People", about: "each person with their hours in the next 7 days", table: "people", search: js("(r) => [r.name, r.canWork]"), sort: js('byName("name")'), empty: ["No people yet", "Add everyone who can take a shift."] },
+    month: { kind: "month", label: "Month", about: "all shifts on a calendar; press a day to add one", table: "shifts", date: "starts", tint: js('(r) => nameOf("people", r.person) || "Nobody yet"'), day: js("(date) => ({ starts: `${date}T09:00` })") },
+    people: { kind: "list", label: "People", cards: true, about: "each person with their hours in the next 7 days", table: "people", search: js("(r) => [r.name, r.canWork]"), sort: js('byName("name")'), empty: ["No people yet", "Add everyone who can take a shift."] },
   },
   show: {
-    people: { sub: js('(r) => line(count(coming(r).length, "shift", "shifts") + " this week", r.phone)'), side: js('(r) => (coming(r).length ? hoursWords(total(coming(r), (s) => s.hours)) : "")') },
-    shifts: { sub: js('(r, from) => line(from === "people" && dateWords(day(r.starts)), times(r), from !== "people" && nameOf("people", r.person))'), tag: js('(r) => (r.person ? "" : "Nobody yet")') },
+    people: { lead: js("(r) => face(r.name)"), sub: js('(r) => line(count(coming(r).length, "shift", "shifts") + " this week", r.phone)'), side: js('(r) => (coming(r).length ? hoursWords(total(coming(r), (s) => s.hours)) : "")') },
+    shifts: { lead: js('(r, from) => (from === "people" ? leaf(day(r.starts)) : face(nameOf("people", r.person)))'), sub: js('(r, from) => line(from === "people" && dateWords(day(r.starts)), times(r), from !== "people" && nameOf("people", r.person))'), tag: js('(r) => (r.person ? "" : "Nobody yet")') },
   },
   pages: {
     people: { figures: js('(r) => [["Next 7 days", hoursWords(total(coming(r), (s) => s.hours)), count(coming(r).length, "shift", "shifts")], ["This month", hoursWords(total(linked("shifts", "person", r.id).filter((s) => day(s.starts).slice(0, 7) === today().slice(0, 7)), (s) => s.hours)), "all shifts"]]'),
       facts: ["phone"], texts: ["canWork"], lists: [{ table: "shifts", by: "person", sort: js('newestFirst("starts")'), empty: "No shifts yet." }] },
   },
   tones: { "Nobody yet": "hot" },
+  hues: { "Nobody yet": HUE.red },
   headline: js(`() => {
   const open = rows("shifts").filter(isOpen).length;
   const now = rows("shifts").filter((r) => r.person && day(r.starts) === today()).map((r) => nameOf("people", r.person));
-  return line(now.length ? \`Today: \${[...new Set(now)].join(", ")}\` : "Nobody works today", open > 0 && \`\${count(open, "shift needs", "shifts need")} somebody\`);
+  return line(now.length ? \`Today: \${few([...new Set(now)])}\` : "Nobody works today", open > 0 && \`\${count(open, "shift needs", "shifts need")} somebody\`);
 }`),
   helpers: js(`const isOpen = (r) => !nameOf("people", r.person) && daysTo(day(r.starts)) >= 0;
 const hoursWords = (n) => count(Math.round(n * 10) / 10, "hour", "hours");
@@ -149,16 +152,18 @@ const lessons: ReadySpec = {
   },
   main: "lessons",
   views: {
-    coming: { kind: "list", label: "Coming up", about: "the lessons still to teach, day by day", table: "lessons", keep: js("(r) => !r.taught"), search: js('(r) => [nameOf("students", r.student), r.topic, r.practice]'),
+    coming: { kind: "list", label: "Coming up",
+      top: js('() => rows("lessons").length > 0 && weekStrip((date) => rows("lessons").filter((r) => day(r.starts) === date).sort(byDate("starts")).map((r) => nameOf("students", r.student)), "No lessons")'),
+      about: "the lessons still to teach, day by day", table: "lessons", keep: js("(r) => !r.taught"), search: js('(r) => [nameOf("students", r.student), r.topic, r.practice]'),
       filters: { Student: js('(r) => nameOf("students", r.student)') }, sort: js('byDate("starts")'), group: js('(r) => (daysTo(day(r.starts)) < 0 ? "Not ticked off yet" : dayGroup(r.starts))'), empty: ["No lessons coming up", "Add one for a student, with its day and time."] },
-    month: { kind: "month", label: "Month", about: "all lessons on a calendar; press a day to add one", table: "lessons", date: "starts", day: js("(date) => ({ starts: `${date}T16:00` })") },
-    students: { kind: "list", label: "Students", about: "each student and their next lesson", table: "students", search: js("(r) => [r.name, r.learning, r.goal]"), filters: { Learning: js("(r) => r.learning") }, sort: js('byName("name")'), empty: ["No students yet", "Add a student, then plan their first lesson."] },
+    month: { kind: "month", label: "Month", about: "all lessons on a calendar; press a day to add one", table: "lessons", date: "starts", tint: js('(r) => nameOf("students", r.student)'), day: js("(date) => ({ starts: `${date}T16:00` })") },
+    students: { kind: "list", label: "Students", cards: true, about: "each student and their next lesson", table: "students", search: js("(r) => [r.name, r.learning, r.goal]"), filters: { Learning: js("(r) => r.learning") }, sort: js('byName("name")'), empty: ["No students yet", "Add a student, then plan their first lesson."] },
     taught: { kind: "list", label: "Taught", about: "lessons that are done, with what to practise", table: "lessons", keep: js("(r) => r.taught"), search: js('(r) => [nameOf("students", r.student), r.topic, r.practice, r.howItWent]'),
       filters: { Student: js('(r) => nameOf("students", r.student)') }, sort: js('newestFirst("starts")'), empty: ["Nothing taught yet", "Tick a lesson off when it is over, and it moves here."] },
   },
   show: {
-    students: { sub: js("(r) => line(r.learning, r.level)"), side: js('(r) => { const next = nextOf(r); return next ? `${nearWords(day(next.starts))}, ${clock(next.starts)}` : "No lesson planned"; }') },
-    lessons: { title: js('(r, from) => (from === "students" ? r.topic || "Lesson" : nameOf("students", r.student))'), sub: js('(r, from) => line(from !== "students" && r.topic, r.practice && `Practise ${r.practice}`)'),
+    students: { lead: js("(r) => face(r.name)"), sub: js("(r) => line(r.learning, r.level)"), side: js('(r) => { const next = nextOf(r); return next ? `${nearWords(day(next.starts))}, ${clock(next.starts)}` : "No lesson planned"; }') },
+    lessons: { lead: js('(r, from) => (from === "students" ? leaf(day(r.starts)) : face(nameOf("students", r.student)))'), title: js('(r, from) => (from === "students" ? r.topic || "Lesson" : nameOf("students", r.student) || "Removed student")'), sub: js('(r, from) => line(from !== "students" && r.topic, r.practice && `Practise ${r.practice}`)'),
       side: js('(r, from) => (from === "students" || r.taught ? dateWords(day(r.starts)) : clock(r.starts))'), done: js("(r) => r.taught"), tick: js("(r) => ({ taught: !r.taught })"), tickWord: "Taught" },
   },
   pages: {
@@ -212,9 +217,9 @@ const guests: ReadySpec = {
   },
   main: "guests",
   views: {
-    guests: { kind: "list", label: "Guests", about: "everyone invited, with search and a filter by reply", table: "guests", search: js('(r) => [r.name, r.food, r.notes, nameOf("tables", r.table)]'),
+    guests: { kind: "list", label: "Guests", top: js('() => mixBar("guests", "reply", people)'), about: "everyone invited, with search and a filter by reply", table: "guests", search: js('(r) => [r.name, r.food, r.notes, nameOf("tables", r.table)]'),
       filters: { Reply: js("(r) => r.reply"), Table: js('(r) => nameOf("tables", r.table) || "No table"') }, order: { Reply: ["Coming", "No answer yet", "Not coming"] }, sort: js('byName("name")'), empty: ["Nobody invited yet", "Add the first guest. A family can be one, with how many they are."] },
-    tables: { kind: "list", label: "Tables", about: "each table with who sits there and the seats left", table: "tables", search: js("(r) => [r.name]"), sort: js('byName("name")'), empty: ["No tables yet", "Add a table with its seats, then choose it for a guest."] },
+    tables: { kind: "list", label: "Tables", cards: true, about: "each table with who sits there and the seats left", table: "tables", search: js("(r) => [r.name]"), sort: js('byName("name")'), empty: ["No tables yet", "Add a table with its seats, then choose it for a guest."] },
     replies: { kind: "summary", label: "Replies", about: "how many come, what they eat and who has not answered", table: "guests", of: js(`() => {
       const by = (reply) => heads(rows("guests").filter((r) => r.reply === reply));
       const coming = rows("guests").filter(isComing);
@@ -229,14 +234,15 @@ const guests: ReadySpec = {
     }`) },
   },
   show: {
-    guests: { sub: js('(r, from) => line(people(r) > 1 && `${people(r)} people`, from !== "tables" && nameOf("tables", r.table), r.food)'), tag: js("(r) => r.reply") },
-    tables: { sub: js('(r) => seated(r).map((g) => g.name).join(", ") || "Nobody yet"'), tag: js('(r) => (r.seats === null ? "" : heads(seated(r)) > r.seats ? "Too many" : heads(seated(r)) === r.seats ? "Full" : "")'), side: js('(r) => (r.seats === null ? "" : `${heads(seated(r))} of ${r.seats} seats`)') },
+    guests: { lead: js("(r) => face(r.name)"), sub: js('(r, from) => line(people(r) > 1 && `${people(r)} people`, from !== "tables" && nameOf("tables", r.table), r.food)'), tag: js("(r) => r.reply") },
+    tables: { lead: js("(r) => (r.seats ? ring(heads(seated(r)) / r.seats) : mark(\"\", r.name))"), sub: js('(r) => seated(r).map((g) => g.name).join(", ") || "Nobody yet"'), tag: js('(r) => (r.seats === null ? "" : heads(seated(r)) > r.seats ? "Too many" : heads(seated(r)) === r.seats ? "Full" : "")'), side: js('(r) => (r.seats === null ? "" : `${heads(seated(r))} of ${r.seats} seats`)') },
   },
   pages: {
     guests: { quick: ["reply"], facts: ["howMany", "table", "food", "contact"], texts: ["notes"] },
     tables: { figures: js('(r) => [["Seated", heads(seated(r)), "people"], ...(r.seats === null ? [] : [["Seats left", Math.max(0, r.seats - heads(seated(r))), `of ${r.seats}`]])]'), facts: [], texts: [], lists: [{ table: "guests", by: "table", sort: js('byName("name")'), empty: "Nobody sits here yet." }] },
   },
-  tones: { "No answer yet": "wait", "Not coming": "calm", "Too many": "hot", Full: "calm" },
+  tones: { "Too many": "hot" },
+  hues: { Coming: HUE.green, "No answer yet": HUE.amber, "Not coming": HUE.grey, Full: HUE.green },
   headline: js(`() => {
   const waiting = heads(rows("guests").filter((r) => r.reply === "No answer yet"));
   return line(\`\${heads(rows("guests").filter(isComing))} coming\`, waiting > 0 && \`\${waiting} still to answer\`);

@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, type ShellApp } from "../../api/client";
 import { AGENT_APP, LABS, type Lab } from "../../state/labs";
+import { labTold } from "../../state/labsTold";
 import { apps, boot } from "../../state/store";
 import { Labs, labRowId } from "./Labs";
 import { labGroupId } from "./labsGroups";
@@ -111,7 +112,7 @@ describe("Settings › Advanced › Labs, the Agent's labs", () => {
     expect(api.saveSettings).toHaveBeenLastCalledWith(AGENT_APP, { [key]: true });
     expect(api.saveCoreSettings).not.toHaveBeenCalled();
     expect(toggle(id).getAttribute("aria-checked")).toBe("true");
-    expect(toast).toHaveBeenLastCalledWith(`${lab(id).name} is on. Look in ${lab(id).where}.`, { label: "Open Agent", run: expect.any(Function) });
+    expect(toast).toHaveBeenLastCalledWith(`${lab(id).name} is on. Look in ${labTold(lab(id)).where}.`, { label: "Open Agent", run: expect.any(Function) });
 
     await act(async () => { toggle(id).click(); });
     await flush();

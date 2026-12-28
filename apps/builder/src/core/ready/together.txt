@@ -1,0 +1,283 @@
+// ---- Small parts ----
+const $ = (id) => document.getElementById(id);
+/** make("p", "sub", "Nothing yet") */
+function make(tag, name, ...inside) {
+  const el = document.createElement(tag);
+  if (name) el.className = name;
+  el.append(...inside.flat().filter((x) => x !== null && x !== undefined && x !== false && x !== ""));
+  return el;
+}
+/** `key` keeps the keyboard on it when the screen is drawn again. */
+function button(words, name, press, key) {
+  const el = make("button", name === "press" ? name : `button ${name}`, words);
+  el.type = "button";
+  if (key) el.dataset.key = key;
+  el.addEventListener("click", press);
+  return el;
+}
+function named(el, words) { el.setAttribute("aria-label", words); el.title = words; return el; }
+const count = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
+const line = (...parts) => parts.filter(Boolean).join(" \u00b7 ");
+const short = (words) => (words.length > 48 ? `${words.slice(0, 47).trimEnd()}\u2026` : words);
+
+// Dates are kept as "2026-03-31", times as "2026-03-31T09:00".
+const two = (n) => String(n).padStart(2, "0");
+const dayOf = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const timeOf = (d) => `${dayOf(d)}T${two(d.getHours())}:${two(d.getMinutes())}`;
+const asDate = (date) => new Date(`${date}T12:00`);
+const addDays = (date, n) => { const d = asDate(date); d.setDate(d.getDate() + n); return dayOf(d); };
+const today = () => dayOf(new Date());
+const inDays = (n) => addDays(today(), n);
+const daysTo = (date) => Math.round((asDate(date) - asDate(today())) / 86400000);
+const dateWords = (date) => (date ? asDate(date).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: Math.abs(daysTo(date)) < 180 ? undefined : "numeric" }) : "");
+/** "Today", "Friday", or a date further away. */
+function nearWords(date) {
+  if (!date) return "";
+  const n = daysTo(date);
+  if (n >= -1 && n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
+  return n > 1 && n < 7 ? asDate(date).toLocaleDateString(undefined, { weekday: "long" }) : dateWords(date);
+}
+/** The same inside a sentence: "today". */
+const nearly = (date) => nearWords(date).replace(/^(Yesterday|Today|Tomorrow)$/, (w) => w.toLowerCase());
+const clock = (at) => (at ? new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "");
+/** "45 min", "2 h 5 min", "3 days". */
+function lasts(minutes) {
+  const m = Math.max(0, Math.round(minutes));
+  if (m < 60) return `${m} min`;
+  if (m < 48 * 60) return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+  return count(Math.round(m / 1440), "day");
+}
+
+// ---- Records ----
+const SAID = JSON.parse(document.querySelector("script[data-mini-tables]").textContent);
+const rows = (table) => TABLES[table].all();
+/** The records that belong to one: partsOf("areas", "launch", id). */
+const partsOf = (table, field, id) => rows(table).filter((r) => r[field] === id);
+const titleOf = (table, r) => r[SAID[table].title] || `Untitled ${SAID[table].one}`;
+
+/** Adds a record. What belongs to an example is an example too. */
+function add(table, values) {
+  const [field, type] = Object.entries(SAID[table].fields).find(([, t]) => t.startsWith("link")) || [];
+  if (!field || !TABLES[type.split(": ")[1]].get(values[field])?.demo) return TABLES[table].add(values);
+  const id = `try${Date.now()}${rows(table).length}`;
+  TABLES[table].examples([{ ...values, id }]);
+  return TABLES[table].get(id);
+}
+/** Removes a record and what belongs to it (PARTS). Undo puts all of it back. */
+function remove(table, id) {
+  const name = titleOf(table, TABLES[table].get(id));
+  const gone = [];
+  const take = (from, one) => {
+    for (const [part, field] of PARTS[from] || []) for (const r of partsOf(part, field, one)) take(part, r.id);
+    gone.push([from, TABLES[from].remove(one)]);
+  };
+  take(table, id);
+  undoToast(`Removed ${short(name)}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
+}
+/** Changes several records with one Undo: [[id, values], ...]. */
+function changeAll(table, changes, said, opened) {
+  const done = changes.map(([id, values]) => [table, TABLES[table].get(id), TABLES[table].update(id, values, opened)]);
+  if (!said) return;
+  undoToast(said, () => takeBack(done));
+  told = { changes, done, line: document.querySelector("[data-mini-toast]") };
+}
+/** The line with Undo, gone when somebody else was first. */
+let told = null;
+function untell() {
+  if (told?.changes.some(([, values], i) => { const [table, , now] = told.done[i], r = now && TABLES[table].get(now.id); return now && Object.keys(values).some((k) => String(r?.[k] ?? "") !== String(now[k] ?? "")); })) { told.line?.remove(); told = null; }
+}
+/** Undo of changes, [[table, before, after], ...]. What somebody else changed since stays. */
+function takeBack(done) {
+  if (done.filter(([table, was, now]) => !TABLES[table].restore(was, now)).length) undoToast("What somebody changed since stays");
+}
+
+// ---- People ----
+/** The teammates as Mini knows them, and everyone who is named here (WHO). */
+const teammates = () => (mini.people ? mini.people() : []);
+const everyone = () => [...new Set([...teammates().map((p) => p.name), ...Object.entries(WHO).flatMap(([table, fields]) => rows(table).flatMap((r) => fields.map((f) => r[f])))].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+const me = () => teammates().find((p) => p.me)?.name || load("me", "");
+/** "Priya" and "Priya Nair" are the same person. */
+const isMe = (name) => { const [a, b] = [name, me()].map((x) => (x || "").trim().toLowerCase()); return !!a && !!b && (a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `)); };
+function face(name) {
+  const el = make("span", "face", name ? name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "?");
+  el.setAttribute("aria-hidden", "true");
+  el.toggleAttribute("data-me", isMe(name));
+  el.toggleAttribute("data-none", !name);
+  // Everyone keeps one colour, also when only their first name was typed.
+  el.style.setProperty("--hue", [...(name || "").trim().toLowerCase().split(/\s/)[0]].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 200));
+  return el;
+}
+const person = (name, none = "Nobody yet") => make("span", "person", face(name), make("span", name ? "" : "sub", name || none));
+/** Some teammates may only look, or only add. */
+const may = (what, table, id) => mini.can?.(what, table, id) !== false;
+/** Mini hides what somebody may not do. */
+function needs(el, what, table, id) { el.dataset.miniNeeds = `${what} ${table}`; if (id) el.dataset.miniRecord = id; return el; }
+const adder = (words, name, table, press, key) => needs(button(words, name, press, key), "add", table);
+const changer = (words, name, table, id, press, key) => needs(button(words, name, press, key), "edit", table, id);
+/** The name of a record. Pressed, it can be changed. */
+const nameOf = (table, r, words, then) => (may("edit", table, r.id) ? named(button(words, "press", () => edit(table, { id: r.id, then }), `${table} ${r.id}`), `Change ${words}`) : make("span", "", words));
+/** A box to tick a record off. */
+function ticker(table, r, words, press) {
+  const box = named(make("input", "box"), `Done: ${words}`);
+  box.type = "checkbox";
+  box.checked = r.done;
+  box.disabled = !may("edit", table, r.id);
+  box.dataset.key = `tick ${r.id}`;
+  box.addEventListener("change", press || (() => changeAll(table, [[r.id, { done: !r.done }]], !r.done && `Done: ${short(words)}`)));
+  return box;
+}
+/** Who has a part. One that nobody has can be taken with one press. */
+function taker(table, id, name, what, take, words = "Take it", none, key = id) {
+  if (name || !me() || !may("edit", table, id)) return person(name, none);
+  const el = named(button("", "press", take, `take ${key}`), `${words}: ${what}. Nobody has it yet`);
+  el.className = "person take";
+  el.append(face(""), make("span", "", words));
+  return el;
+}
+/** Everyone's or one's own. Before the app is shared, a name is typed once. */
+let mine = load("mine", false) === true;
+const forMe = (name) => !mine || isMe(name);
+function drawWhose(el) {
+  if (!el.firstChild) {
+    el.append(button("Only mine", "", () => { mine = !mine; save("mine", mine); redraw(); if (mine && !me()) el.lastChild.focus(); }, "mine"), named(make("input", "field"), "Your name"));
+    el.lastChild.addEventListener("change", (e) => { save("me", e.target.value.trim()); redraw(); });
+  }
+  const [press, name] = el.children;
+  press.setAttribute("aria-pressed", String(mine));
+  name.placeholder = "Your name";
+  name.setAttribute("list", "people");
+  name.hidden = !mine || teammates().some((p) => p.me);
+  if (document.activeElement !== name) name.value = load("me", "");
+}
+/** Handed over in Mini: its name stands here too (HOLDS: a field, or which one for a record), and taking it back puts back who had it. */
+const gave = new Map();
+mini.handed?.((table, id, to) => {
+  const r = TABLES[table]?.get(id), held = typeof HOLDS !== "undefined" && HOLDS[table], field = r && (typeof held === "function" ? held(r) : held), before = gave.get(id);
+  if (!field || (!to && before?.to !== r[field])) return;
+  if (to) gave.set(id, { to, had: r[field] ?? "" }); else gave.delete(id);
+  TABLES[table].update(id, { [field]: to || before.had });
+});
+/** Its task on the team's Board, once there is one. The form adds it. */
+function onBoard(table, r) {
+  const at = mini.links?.(table, r.id);
+  return at?.task && at.board && named(button(`Board: ${at.task.column}`, "quiet", at.board, `board ${r.id}`), `Open the task for ${titleOf(table, r)}, ${at.task.column} on the Board`);
+}
+function talk(table, r) {
+  const said = mini.comments?.(table, r.id);
+  if (!said) return [];
+  return [make("span", "talk", onBoard(table, r),
+    named(button(said.count ? count(said.count, "comment") : "Comment", "quiet", said.open, `talk ${r.id}`), `Comments on ${titleOf(table, r)}`),
+    said.hand && named(button("Hand over", "quiet", said.hand, `hand ${r.id}`), `Hand over ${titleOf(table, r)}`))];
+}
+
+// ---- Adding and editing ----
+let editing = null, form = null;
+/** Opens the form on record `id`, or a new one from `given`. `then` gets what was saved. */
+function edit(table, { id, given = {}, title, why = "", then } = {}) {
+  const opened = id ? TABLES[table].get(id) : null;
+  editing = { table, id, opened, given, then };
+  $("editor-name").textContent = title || `${opened ? "Change" : "New"} ${SAID[table].one}`;
+  $("editor-why").textContent = why;
+  $("editor-remove").hidden = !opened;
+  const at = opened && mini.links?.(table, id), board = $("editor-board");
+  board.hidden = !at?.board;
+  board.textContent = at?.task ? "Open its task" : "Add to the Board";
+  board.onclick = () => { $("editor").close(); at.board(); };
+  form = fields($("editor-fields"), table, opened || given);
+  const input = (name) => $("editor-fields").querySelector(`[name="${name}"]`);
+  // What the app sets itself is not asked for.
+  for (const name of QUIET[table] || []) if (input(name)) input(name).closest(".label").hidden = true;
+  if (typeof MOMENTS !== "undefined") for (const [name, type] of Object.entries(MOMENTS[table] || {})) input(name).type = type;
+  for (const name of WHO[table] || []) input(name)?.setAttribute("list", "people");
+  $("editor").showModal();
+  [...$("editor-fields").querySelectorAll(".field")].find((el) => !el.closest("[hidden]"))?.focus();
+}
+$("editor-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!editing) return;
+  const { table, id, opened, given, then } = editing;
+  try {
+    const values = form.read();
+    const wrong = CHECK[table]?.(values);
+    if (wrong) throw new Error(wrong);
+    const saved = id ? TABLES[table].update(id, values, opened) : add(table, { ...given, ...values });
+    $("editor").close();
+    then?.(saved, opened);
+  } catch (err) {
+    form.error(err.message);
+  }
+});
+$("editor-cancel").addEventListener("click", () => $("editor").close());
+$("editor-remove").addEventListener("click", () => { $("editor").close(); remove(editing.table, editing.id); });
+// Escape does not throw away what was typed.
+$("editor").addEventListener("cancel", (e) => {
+  if (!form?.dirty()) return;
+  e.preventDefault();
+  form.error("This is not saved yet. Press Save to keep it, or Cancel to leave it.");
+});
+
+// ---- Copying as text ----
+function copyText(name, text) {
+  $("copy-name").textContent = name;
+  $("copy-text").value = text;
+  $("copy-said").textContent = "For a mail or a chat.";
+  $("copy").showModal();
+  $("copy-go").focus();
+}
+$("copy-go").addEventListener("click", async () => {
+  let ok = false;
+  try { if (navigator.clipboard) { await navigator.clipboard.writeText($("copy-text").value); ok = true; } } catch { /* The marked text is copied. */ }
+  if (!ok) {
+    $("copy-text").focus();
+    $("copy-text").select();
+    try { ok = !!document.execCommand && document.execCommand("copy"); } catch { ok = false; }
+  }
+  $("copy-said").textContent = ok ? "Copied." : "The text is marked. Press Ctrl and C, or Command and C, to copy it.";
+});
+$("copy-close").addEventListener("click", () => $("copy").close());
+
+// ---- Drawing ----
+const TABS = [...document.querySelectorAll('[role="tab"]')];
+let view = TABS.some((t) => t.dataset.view === load("view", "")) ? load("view", "") : TABS[0].dataset.view;
+function show(name) { view = name; save("view", name); redraw(); }
+TABS.forEach((tab, i) => {
+  tab.addEventListener("click", () => show(tab.dataset.view));
+  tab.addEventListener("keydown", (e) => {
+    const step = { ArrowLeft: TABS.length - 1, ArrowRight: 1 }[e.key];
+    if (!step) return;
+    const next = TABS[(i + step) % TABS.length];
+    show(next.dataset.view);
+    next.focus();
+  });
+});
+/** Everything on screen, after every change by anybody. */
+function redraw() {
+  const held = document.activeElement?.dataset?.key;
+  for (const tab of TABS) { const on = tab.dataset.view === view; tab.setAttribute("aria-selected", String(on)); tab.tabIndex = on ? 0 : -1; }
+  for (const part of document.querySelectorAll("[data-tab]")) part.hidden = part.dataset.tab !== view;
+  const eg = $("examples");
+  eg.hidden = !Object.keys(TABLES).some((t) => rows(t).some((r) => r.demo));
+  eg.textContent = Object.keys(TABLES).some((t) => may("add", t)) ? (eg.dataset.own ??= eg.textContent) : "These are examples. What your team adds shows here.";
+  $("people").replaceChildren(...everyone().map((n) => new Option(n, n)));
+  draw();
+  untell();
+  tellMini();
+  if (!held || document.activeElement?.dataset?.key === held) return;
+  // The keyboard stays with its record.
+  const at = document.querySelector(`[data-key="${CSS.escape(held)}"]`) || (held.startsWith("take ") && document.querySelector(`[data-key$=" ${CSS.escape(held.split(" ").pop())}"]`));
+  if (at) at.focus({ preventScroll: true });
+}
+/** The widget and the reminders, never of examples. */
+function tellMini() {
+  const own = (table) => rows(table).filter((r) => !r.demo);
+  if (Object.keys(TABLES).every((t) => own(t).length === 0) && !load("widget", null)) return;
+  save("widget", widget(own));
+  const now = Date.now();
+  save("reminders", reminders(own).filter((x) => x.at > now).sort((a, b) => a.at - b.at).slice(0, 100));
+}
+/** Pressed in Mini's search, the widget or a link. */
+mini.onOpen((r, table) => {
+  if (document.querySelector("dialog[open]")) return false;
+  openRecord(table, r);
+});
+for (const table of Object.values(TABLES)) table.onChange(redraw);

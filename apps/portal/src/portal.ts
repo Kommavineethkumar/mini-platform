@@ -1186,7 +1186,7 @@ export const deleteProject = (p: string) => req("DELETE", `/projects/${enc(p)}`)
 
 export function normScopeMember(r: any): ScopeMember {
   const u = r?.user ?? {};
-  return { userId: String(r?.userId ?? u.id ?? r?.id ?? ""), email: String(r?.email ?? u.email ?? ""), name: String(r?.name ?? u.name ?? r?.email ?? ""), role: String(r?.role ?? "member") };
+  return { userId: String(r?.userId ?? u.id ?? r?.id ?? ""), email: String(r?.email ?? u.email ?? ""), name: String(r?.name ?? u.name ?? r?.email ?? ""), role: String(r?.role ?? "member"), ...(typeof r?.fromWorkspace === "string" ? { fromWorkspace: r.fromWorkspace } : {}) };
 }
 export type MemberScopeKind = "workspace" | "project";
 const scopePath = (k: MemberScopeKind, id: string) => (k === "workspace" ? `/workspaces/${enc(id)}/members` : `/projects/${enc(id)}/members`);
@@ -1708,6 +1708,10 @@ export const shelvedItems = (targetAccount: string, o: string, scope: { kind: "w
 /** What people did to the items of a workspace or project, from the shell too: projectChanges.ts checks each. */
 export const changedInScope = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }) =>
   mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/core/activity`);
+
+/** A room that an app's team keeps in a workspace or project. Teammates write what is in it: whoever reads it checks each entry. */
+export const roomInScope = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }, app: string, room: string) =>
+  mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/${enc(app)}/${enc(room)}`);
 
 /** One page of the organisation's feed of changes after `since`: only what the caller may see, and only what this Portal still holds. */
 export const changeFeed = (targetAccount: string, o: string, since: number, limit: number) =>
@@ -2319,9 +2323,10 @@ export const savedMessages = async (targetAccount: string, o: string): Promise<S
 /** Saves a message for oneself, with a reminder or without, or takes it out; it as it is saved then. */
 export const saveMessage = async (targetAccount: string, o: string, conversation: string, message: string, to: { on: boolean; remindAt?: number }): Promise<Saved | null> =>
   parseSaved((await req<any>("POST", `${messagePath(o, conversation, message)}/saved`, to, targetAccount))?.saved);
-/** Gives a channel another name, for everyone in it; the name as the portal keeps it. */
-export const renameChannel = async (targetAccount: string, o: string, conversation: string, title: string): Promise<string> => {
-  const now = (await req<any>("PATCH", `/orgs/${enc(o)}/conversations/${enc(conversation)}`, { title }, targetAccount))?.conversation?.title;
+/** Gives a channel another name, for everyone in it; the name as the portal keeps it. `was`: the name the person saw, so that one
+ *  somebody else gave it meanwhile is not written over (`409`; an older portal does not look at it). */
+export const renameChannel = async (targetAccount: string, o: string, conversation: string, title: string, was?: string): Promise<string> => {
+  const now = (await req<any>("PATCH", `/orgs/${enc(o)}/conversations/${enc(conversation)}`, { title, ...(was ? { was } : {}) }, targetAccount))?.conversation?.title;
   return typeof now === "string" ? now : title;
 };
 /** One message as it reads now; what is wrong is thrown, the same for one that is gone and one this person may not read. */

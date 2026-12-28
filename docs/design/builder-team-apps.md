@@ -28,7 +28,7 @@ It is there where Builder is open in a workspace or project, and nothing about i
    forward. **Mark the comments on the app**, under it, turns the marks off for someone who wants to try it undisturbed. For the maker,
    **See them on the app** shows the same, and **Change this** goes from there back to their own app with the comment in the box.
 4. The maker sees one line on the working screen, "There is a new comment on this app from your team", and **Read** opens them.
-   **Change this** puts the comment in the box to read and send, as any other ask; **Mark as done** ticks it off for everyone.
+   **Change this** puts the comment in the box to read and send, as any other ask (one on a part goes in the [list](builder-point.md#several-parts-each-with-its-own-words) above it); **Mark as done** ticks it off for everyone.
    When more than one is open, **Change all 3** puts them in the box as one list, to shorten before it is sent.
    **Reply** answers it: the answer stands under the comment, for the maker and for the team. On a teammate's first screen, an app says
    "1 new reply" when someone answered them, and "new version" when the maker showed another one since they last opened it.
@@ -133,6 +133,9 @@ For when someone goes on leave, changes teams or has done their part.
 4. Asha's app and the chat with Builder behind it stay where they are. When the app keeps records, its key for shared ones goes along
    ([shared records](builder-team-data.md)): what the workspace shares in it opens in Ben's too.
 
+This hands over the work in Builder. The app that people already added stays its owner's; passing on that one, so that people get its next
+version from Ben, is in Share: [Who looks after an app](builder-share.md#who-looks-after-an-app).
+
 ### Rules for the team's apps
 
 What all the apps made in one place should have in common, like how dates are written or what a customer is called, is said once.
@@ -171,21 +174,40 @@ Under the apps shown, **Asked for in Garden** has what someone needs an app for 
 
 An app made in one workspace can go on in another: see [Copy an app to another workspace](builder-carry.md).
 
-### Suggesting a change to an app the team uses
+### Asking for a fix or a change in an app the team uses
 
-Most apps are used by people who did not make them. What they would change got back to the maker in a chat, or not at all.
+Most apps are used by people who did not make them. What is wrong in one, or what they would change, got back to the maker in a chat, or
+not at all.
 
-1. An app that shares its records has **Suggest a change to this app…** under **Manage**, in Mini's own line. **Change in Builder**, in
-   Mini's menu for any app, says when the app is not among one's own apps and offers **Suggest a change…**. It takes a sentence or two.
-2. The suggestion stands in **Asked for in Garden** as "A change to Habits". Teammates can press **I want this too**. Nobody is
-   offered to make an app of it.
-3. Whoever keeps that app in their Builder reads it there and when they open the app: "Ben suggests a change to this app.", with who
-   wants it too. **Change this** puts the words in the app's box, to read before they are sent. The cross leaves it for later.
-4. Once the app was changed with those words, one line offers **Tell them**. Where the maker used other words, **It's in the app** in
-   the list does the same. Ben then reads "Asha says that it is in the newest version", and takes the suggestion off the list.
+1. **Report a problem or ask for a change…** is in the app's menu in the sidebar, in its settings in Library and in the command bar, and
+   under **Manage** in Mini's own line in an app that shares its records. The app's page in Library ([Library](library-made.md)) has it too,
+   and says there how many people open it when it is one's own. It opens over the app: **Something is wrong** or **Something
+   should change**, a box, and what others in the team asked already, each with **I want this too**.
+2. **Send** puts it on the team's list and sends it to the maker as a message from the person, with the version they have. The maker's
+   inbox has the message, with **See what people ask for in Habits**. Somebody who may only look can't write on the team's list: theirs goes
+   as the message alone, and the window says so before they send. A guest can't write messages either: they copy the words and send them their own way.
+3. The maker has the same window as **What people ask for…**, on the computer where the app is made. **Change this…** opens the app in
+   Builder with the words in its box, to read before they are sent, and the list then says that they are working on it.
+4. **Answer…** says that it is in the app, or not now, with the reason. In Builder, **Tell them** after the change, **It's in the app** and
+   **Not now…** do the same. Everyone who asked or wanted it gets the answer as a message from the maker, ten people at most, and "Fixed, in version 0.3.0" stands
+   on the list. When they can't get that version yet, the message says that it comes with the next one.
+5. **It still happens…** and **Ask again…** put an answered one back among those that wait, with new words. **Take back** takes away one's own.
+
+**Change in Builder**, in Mini's menu for any app, offers **Suggest a change…** where the app is not among one's own apps. That goes on the
+same list, and so does all that was suggested before. In Builder, the list is **Asked for in Garden**, where it says "A change to
+Habits" or "A problem in Habits". Nobody is offered to make an app of it.
 
 It goes by the app's id in Mini, which everyone who has the app shares. People keep the version they have until the maker sends the new
-one, as with any change. A teammate who made a copy of their own has another app: suggestions do not go there.
+one, as with any change. A teammate who made a copy of their own has another app: what is asked of this one does not go there.
+
+### Whether it is used
+
+The maker's window starts with how many people opened the app last week and the week before, and a small picture of up to eight weeks.
+
+- They are totals for everywhere the app is shared, and never say who. One or two people read as "fewer than 3 people". The maker is not counted.
+- Mini tells Portal once a day that a person has the app open, only in a team's place, and only while **Show teammates what I have open** is on. Someone who turns that off is not counted. The window says both.
+- Portal keeps who was counted until that week is over, to count each person once, and then the number alone. Only the person who
+  shared the app can read it (`GET /packages/{id}/use`, [Portal API](../PORTAL_API.md)). A Portal from before this does not count, and the window says that.
 
 ### Before two people make the same app
 
@@ -206,12 +228,37 @@ half the time is not read. It does not find two descriptions that say the same i
 The open app is one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open, keep its discussion and hand it
 to a teammate. Only an app that its maker shows is ever named there.
 
+### Building it together
+
+Until here the team tries one person's app, or each goes on with a copy. This is for two or more people who build the same app at the
+same time. Each has the whole app in their own Builder, and there is one app that they all have.
+
+1. In the maker's window: **Build it together…**. It says what the others get, and that nobody sees the chat or what was kept in the
+   app. A teammate who can add to the place finds **Build it with Asha** on the app, and gets it as it is there now.
+2. A line over the app says one thing at a time, the most pressing first: what the others added that is not here yet, what somebody made
+   that is in nobody else's app yet, what somebody is asking Builder for at this moment, or that this is the newest version.
+3. What a person makes is shown to the others as soon as it is a version, before it is in the app: "Ben made “A list with checks”. It
+   isn't in the app yet." **See it** opens it to try, beside one's own and both together. From there it can be put into one's own app, or
+   added for everyone.
+4. **Add mine to the app** gives it to everyone. Nothing changes in the others' apps by that: they see it first too, and **Bring it in**
+   puts it into theirs. Undo goes back to before.
+5. When both changed the app at once, one of them is first. The other is told, and brings that in before adding. Where they changed
+   different parts, both stay, and **Together** shows what comes out. Where they changed the same part, the person chooses for each such
+   place between their own, the other's, or both where both only added something. Nothing is chosen for them, and the button waits.
+   What was made is never thrown away: it stays a version in the app of whoever made it, and the others read that a choice was made.
+6. The button with the people on it lists who is here, what is not in the app yet and what was added by whom. There a person leaves, or
+   the maker stops it for everyone. Everyone keeps their app as it is.
+7. Offline, people go on with their own app. What they made is shown to the others, and can be added, once they are back.
+
 ## What goes where
 
 | Part | Where |
 | --- | --- |
 | The rooms, and what is taken from them | `apps/builder/src/core/teamApps.ts` |
 | What is asked for, who wants it and who makes it | `src/core/teamAsks.ts`, `src/ui/TeamAsks.tsx` |
+| The entries that ask for a fix or a change, as Builder and Mini's window read them | `sdk/types/appAsks.ts` |
+| Asking and answering from inside an app | `ui/shell/src/state/appAsksStore.ts`, `ui/shell/src/frame/AppAsksDialog.tsx`, `InboxAppAsk.tsx` |
+| Whether an app is used | `ui/shell/src/state/appUse.ts`, `crates/mini-portal/src/service/app_use.rs` |
 | Saying that the team has one like it | `src/core/teamSame.ts`, `src/ui/TeamSame.tsx` |
 | The marks on the parts that were commented on | `src/core/teamSpots.ts` |
 | Who does which comment, and in which version it is | `src/core/teamWork.ts` |
@@ -227,6 +274,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 | The app in its frame, and what changed in it | `src/ui/TeamPreview.tsx`, `src/core/whereChanged.ts` |
 | A copy of one's own, and what it started from | `src/core/teamCopy.ts`, `teamBase.ts` |
 | Two people's changes in one page | `src/core/teamMerge.ts` |
+| Building it together: the room, one's own app beside it, the line and the look | `src/core/teamBuild.ts` (pages in `teamPages.ts`), `teamOwn.ts`, `src/ui/useTeamBuild.ts`, `BuildTogether.tsx` |
 | The ask that comments make, and which of them a version answers | `src/core/teamTodo.ts` |
 | Suggesting that copy back, and using it | `src/core/teamSuggest.ts`, `src/ui/TeamSuggested.tsx` |
 
@@ -248,6 +296,8 @@ to a teammate. Only an app that its maker shows is ever named there.
   else. Builder decides: at most 300 records of 8 KB, and 40 changes in ten seconds from one person, so an app that answers each change
   with another one stops there and says why. The records go out under the name of the person who pressed **Try it together**. A viewer
   sees them and can't change them.
+- **Which version is the newest** while an app is built together: one entry names it, and it is written only if nobody else wrote it in
+  the meantime, so two people who add at the same moment can't both be first. A version is never changed once it is there.
 - **What is read:** names, comments, icons and headers are checked and cut to length, and a page that does not match its card is not run.
 
 ## Limits
@@ -255,6 +305,10 @@ to a teammate. Only an app that its maker shows is ever named there.
 - Rules count from when the team's room has opened, a moment after Builder. Whether an app keeps to them is up to the model; nothing
   checks it. The styles that an admin sets have their own rules, which the [vibe check](builder-styles.md) does look at.
 - An ask says that someone is making it until they say otherwise or show the app. That they stopped is not noticed by itself.
+- What was asked of an app is read on the list of each place that has it, up to twelve places. A message that did not reach someone is said
+  so and not sent again by itself.
+- What people ask for is offered as the maker's on the computer that has the app in its Builder. On another one of theirs, the window opens the same
+  list from the app's menu, without **Change this…**.
 - What a person has read is kept on each device, so an app can be new again on another one.
 - **Show what changed** compares what each version shows when it starts. A change further in, behind a press, is not found, and what the
   person typed doesn't count. The team has no page of an older version, so someone who opens the app after the maker showed a newer one
@@ -274,4 +328,9 @@ to a teammate. Only an app that its maker shows is ever named there.
   version to use. A copy keeps one page of the maker's beside its own versions, the last that it took in.
 - A copy that took in a version doesn't know what the maker's app asked for then. When the next one is put together with it, everything
   that either asks for stays, also what one of them took away.
+- An app that is built together keeps the pages of its newest versions; an older one can be read about and not opened.
+  When the page that two apps both came from is not on the device any more, the choice is between the two whole apps.
+- Building together shares the page. The app's name and icon stay each person's own. The version that the team tries and comments on is
+  still the one that its maker shows. To take something out for everyone, take it out of one's own and add that.
+- Someone who builds with an older Mini sees none of this, and nothing of theirs is lost by it.
 - Someone who may arrange a workspace can remove any entry in its rooms, as in every room.

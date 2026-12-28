@@ -276,9 +276,12 @@ describe("one of the team's dishes", () => {
 describe("when the dishes cannot be changed or reached", () => {
   it("lets a viewer read, cook and keep them, and offers nothing else", async () => {
     team.say(team.scope({ role: "viewer" }));
+    const who = vi.fn(); Object.assign(team.collab, { who });
     await run("cookbook.dish.add.v1", { name: "Soup" }); await dish("a1");
     await open("Shared");
     expect(text()).toContain("You can look at these dishes but not change them.");
+    await press("Ask for access…");
+    expect(who).toHaveBeenCalledWith({ ask: true });
     expect(has("Share your dishes")).toBe(false); expect(has("I’d like Dal")).toBe(false);
     await press("More for Dal");
     expect(["Save to your dishes", "Plan for a day", "Take off the shared dishes"].map(has)).toEqual([true, false, false]);

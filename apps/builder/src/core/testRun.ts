@@ -4,6 +4,7 @@
 import type { MadeFill } from "./testData";
 import { problemWords } from "./app/problemWords";
 import type { SmokeProblem } from "./app/engine";
+import { isTestCode, testFailWords } from "./app/jobTests";
 import type { SeenKind } from "./testFrame";
 
 export type SizeId = "phone" | "tablet" | "wide" | "own";
@@ -38,9 +39,33 @@ export function fitScale(room: { w: number; h: number }, sizes: readonly { px: n
   return s > 0 && Number.isFinite(s) ? s : 0;
 }
 
-export type Kind = SeenKind | "vanish" | "error" | "start" | "check" | "chart" | "example";
+export type Kind = SeenKind | "vanish" | "error" | "start" | "check" | "chart" | "example" | "job";
 export type Severity = "broken" | "hard" | "minor";
 export const SEVERITY_WORD: Record<Severity, string> = { broken: "Doesn't work", hard: "Hard to use", minor: "Could be better" };
+
+/** What the look with a keyboard and a screen reader found (app/ease.ts) that the copies do not see for themselves. */
+const EASE: Readonly<Record<string, readonly [says: string, means: string, severity: Severity]>> = {
+  "ease.reach": ["can be pressed with a mouse only", "Somebody who works with the keyboard can't get to it, and a screen reader does not say that it can be pressed.", "hard"],
+  "ease.keys": ["does nothing when Enter is pressed", "Somebody who works with the keyboard gets there and can't go on.", "hard"],
+  "ease.dialog": ["is hard to use from the keyboard", "Somebody who works with the keyboard or a screen reader may not get into it, or not out of it.", "hard"],
+  "ease.ring": ["looks the same when the keyboard is on it", "Somebody who works with the keyboard can't see where they are.", "hard"],
+  "ease.lost": ["loses the keyboard's place when it is pressed", "Somebody who works with the keyboard starts at the top of the page again.", "hard"],
+  "ease.said": ["is not said by a screen reader", "Somebody who can't see the screen does not hear that it worked.", "hard"],
+  "ease.state": ["does not say its state", "A screen reader can't say whether it is on, chosen or done.", "hard"],
+  "ease.picture": ["A picture has no words", "Somebody who can't see it does not hear what it shows.", "minor"],
+  "ease.order": ["is out of order for the Tab key", "The keyboard jumps about on the page.", "minor"],
+  "ease.heading": ["A screen has no heading", "A screen reader can't say what the screen is.", "minor"],
+  // Its empty, waiting and failed screens (app/clear.ts).
+  "clear.failed": ["does not say well that it failed", "Without a connection, or when the answer does not come, people can't tell what happened or what to do.", "hard"],
+  "clear.wait": ["does not say that it is waiting", "On a slow connection it looks as if nothing happened, and people press again.", "hard"],
+  "clear.again": ["can't be tried again after it failed", "People have to close the app and open it again.", "hard"],
+  "clear.raw": ["is a word of the code, on the page", "It means nothing to the people who use the app.", "hard"],
+  "clear.blank": ["is empty and does not say so", "Somebody who opens the app for the first time sees a gap and can't tell what goes there.", "hard"],
+  "clear.none": ["A search that finds nothing leaves a gap", "People can't tell whether nothing matches or something is broken.", "minor"],
+  "clear.wrong": ["A search that finds nothing says that the app is empty", "People may think that what they kept is gone.", "hard"],
+  "clear.start": ["The empty screen has no way to begin", "Somebody who opens the app for the first time can't tell what to do.", "hard"],
+  "clear.barred": ["can be pressed by people who may only look", "They fill in a form, and it can't be saved.", "hard"],
+};
 
 /** One thing one copy saw, as it came out of the frame and was checked. */
 export interface Seen {
@@ -247,6 +272,12 @@ export function problemFindings(problems: readonly SmokeProblem[]): Finding[] {
     if (p.code === "app.timeout") return [{ ...base, key: "start", kind: "start", severity: "broken", title: "The app takes too long to start", means: "People see an empty window and close it.", exact }];
     if (p.code === "layout.plot" || p.code === "layout.nomarks") return [{ ...base, key: `chart|${p.message}`, kind: "chart", severity: "hard", title: p.code === "layout.plot" ? "Some words of a chart fall outside it" : "A chart shows no bars, lines or dots", means: "The chart can't be read as it is.", exact }];
     if (p.code === "try.failed") return [{ ...base, key: "example", kind: "example", severity: "hard", title: "An example did not come out as planned", means: "The app was tried with an everyday example, and the answer was another one than its plan says.", exact }];
+    const ease = EASE[p.code];
+    if (ease) {
+      const [says, means, severity] = ease, part = /^[^"]*"([^"]+)"/.exec(p.message)?.[1];
+      return [{ ...base, key: `${p.code}|${part ?? p.message}`, kind: "check", severity, title: /^(?:A|The) /.test(says) ? says : !part ? `A part ${says}` : `“${part}” ${says}`, means, exact }];
+    }
+    if (isTestCode(p.code)) return [{ ...base, key: p.code, kind: "job", severity: "broken", title: testFailWords(p.code), means: "This is one of the things the app is for, and it does not come out right.", exact }];
     if (p.severity === "warn" || p.code.startsWith("layout.") || p.code.startsWith("try.") || p.code.startsWith("data.")) return [];
     return [{ ...base, key: `check|${p.code}|${p.message}`, kind: "check", severity: "broken", title: problemWords(p).replace(/\.$/, ""), means: "This part does not work for the people who use the app.", exact }];
   });

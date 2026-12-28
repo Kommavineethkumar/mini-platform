@@ -19,7 +19,7 @@ import {
   systemPrompt,
 } from "../src/core/app/prompt";
 import { storedBrief } from "../src/core/app/plan";
-import { ACCENTS, DEFAULT_STYLE, DENSITIES, DISPLAYS, LAYOUTS, parseStyle, readStyle } from "../src/core/app/look";
+import { DEFAULT_STYLE, DENSITIES, LAYOUTS, parseStyle, readStyle } from "../src/core/app/look";
 import { tryLines } from "../src/core/app/planread";
 
 const BRIEF = `APP: Tally - Count things as they happen.
@@ -67,6 +67,9 @@ function turn(model: TurnRequest["model"], extra: Partial<TurnRequest> = {}) {
   return { req, lines };
 }
 
+/** The look of a new app whose plan names none (vibe/styles.ts `styleFor`). */
+const NEW_STYLE = { ...DEFAULT_STYLE, soft: true } as const;
+
 describe("the meta-prompt", () => {
   it("tells the planner what Mini offers and how to call it, and leaves sizes and budgets to code", () => {
     const text = briefSystemPrompt();
@@ -104,13 +107,16 @@ describe("the meta-prompt", () => {
     expect(tryLines(`TRY:\n${example.replace("Example:\n", "")}`)).toHaveLength(5);
   });
 
-  it("asks the planner for one STYLE line of four table values, and nothing else about looks", () => {
+  it("asks the planner for one STYLE line of table values and a LOOK in plain words, and nothing else about looks", () => {
     const text = briefSystemPrompt();
-    expect(text).toContain(`STYLE: <${LAYOUTS.join("|")}>, then only what the person named: <${ACCENTS.join("|")}|#rrggbb> <${DENSITIES.join("|")}> <${DISPLAYS.join("|")}>`);
-    // Every app has a house style, so a colour, size or typeface is written only when the person named one (vibe/styles.ts).
-    expect(text).toContain("leave them out unless the person named one: then write the closest value");
-    // The person's own colour wins over the four accents, as planner rule 2 says ("every ... colour ... stays, exactly").
-    expect(text).toContain("a colour as one #rrggbb in place of the accent word");
+    expect(text).toContain(`STYLE: <${LAYOUTS.join("|")}> <#rrggbb> <${DENSITIES.join("|")}>`);
+    expect(text).toContain("LOOK: <");
+    // What the person named, or the house style they work in, wins over the planner's choice (vibe/styles.ts holds it in code).
+    expect(text).toContain("When the person or their house style asks for another look, that wins.");
+    // The colours it is offered, one for each kind of subject, are ones that code reads.
+    const colours = [...text.matchAll(/#[0-9a-f]{6}/g)].map((m) => m[0]);
+    expect(new Set(colours).size).toBeGreaterThanOrEqual(8);
+    for (const c of colours) expect(parseStyle(`focus ${c} regular`)).toMatchObject({ accent: c });
     expect(text).not.toContain("layout, colour, size or typeface, pick the closest value");
     expect(text).not.toContain("RECIPE");
     expect(text).not.toContain("art director");
@@ -165,8 +171,8 @@ describe("runTurn with plan", () => {
     expect(calls[1].messages[0].content).toBe(systemPrompt());
     expect(calls[1].messages[1].content).toContain(BRIEF);
     expect(calls[1].messages[1].content).not.toContain("STYLE");
-    expect(calls[1].messages[1].content).toContain(pageText(parseStyle("board")));
-    expect(readStyle(result.draft.app?.html ?? "")).toEqual(parseStyle("board blue regular sans @mini")); // the person named no colour, size or typeface
+    expect(calls[1].messages[1].content).toContain(pageText(parseStyle("board teal compact book plain soft")));
+    expect(readStyle(result.draft.app?.html ?? "")).toEqual(parseStyle("board teal compact book plain soft @mini")); // Mini standard takes the look the plan chose
     expect(lines.slice(0, 3)).toEqual([PROGRESS.reading, PROGRESS.planning, PROGRESS.writing]);
     // The person's own words are what the turn keeps, not the brief.
     expect(result.draft.app?.turns[0].ask).toBe("A tally counter");
@@ -175,9 +181,9 @@ describe("runTurn with plan", () => {
   it("makes a new app in the style it is given, and the person's own words come first", async () => {
     const house = { id: "house", name: "House", look: { accent: "#0e7490", density: "compact" }, rules: ["Say technician"] } as const;
     const made = async (ask: string, line: string) => { const { model } = fakeModel([`${BRIEF}\nSTYLE: ${line}`, APP]); return readStyle((await runTurn({ ...turn(model).req, ask, house })).draft.app?.html ?? ""); };
-    expect(await made("A tally counter", "board teal")).toEqual(parseStyle("board #0e7490 compact sans @house"));
-    expect(await made("A tally counter in dark green", "board #14532d")).toEqual(parseStyle("board #14532d compact sans @house"));
-    expect(await made("A tally counter, colourful", "board")).toEqual(parseStyle("board #0e7490 compact sans @house"));
+    expect(await made("A tally counter", "board teal")).toEqual(parseStyle("board #0e7490 compact sans plain soft @house"));
+    expect(await made("A tally counter in dark green", "board #14532d")).toEqual(parseStyle("board #14532d compact sans plain soft @house"));
+    expect(await made("A tally counter, colourful", "board")).toEqual(parseStyle("board #0e7490 compact sans plain soft @house"));
   });
 
   it("writes the app from the request alone, in the default style, when the plan fails or says nothing", async () => {
@@ -190,8 +196,8 @@ describe("runTurn with plan", () => {
       expect(result).toMatchObject({ status: "done", committed: true });
       expect(calls).toHaveLength(script.length);
       const build = calls.at(-1)?.messages[1].content ?? "";
-      expect(build).toBe(`A tally counter\n\n${pageText(DEFAULT_STYLE)}`);
-      expect(readStyle(result.draft.app?.html ?? "")).toEqual({ ...DEFAULT_STYLE, of: "mini" });
+      expect(build).toBe(`A tally counter\n\n${pageText(NEW_STYLE)}`);
+      expect(readStyle(result.draft.app?.html ?? "")).toEqual({ ...NEW_STYLE, of: "mini" });
     }
   });
 

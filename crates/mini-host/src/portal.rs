@@ -137,20 +137,34 @@ impl PortalResponse {
 /// The account status for a pending device (see [`call`]); `online` and `offline` are the others.
 pub const STATUS_PENDING: &str = "pending_approval";
 
+static AGENT: Mutex<Option<ureq::Agent>> = Mutex::new(None);
+
 /// Pooled clients: a fresh `ureq::Agent` per call would rebuild its connection / TLS pool every time.
 fn agent() -> MiniResult<ureq::Agent> {
-    static AGENT: OnceLock<MiniResult<ureq::Agent>> = OnceLock::new();
-    AGENT
-        .get_or_init(|| {
-            tls::build_agent(
-                ureq::Agent::config_builder()
-                    .http_status_as_error(false)
-                    .timeout_global(Some(Duration::from_secs(30)))
-                    .build(),
-            )
-        })
-        .clone()
+    let mut kept = AGENT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(agent) = kept.as_ref() {
+        return Ok(agent.clone());
+    }
+    let agent = tls::build_agent(
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(30)))
+            .build(),
+    )?;
+    Ok(kept.insert(agent).clone())
 }
+
+/// The computer slept: the next call opens a connection of its own, because the ones kept from before look open and answer
+/// nothing. A call that is out there already gets [`LAST_WORD`] to be answered.
+fn forget_connections() {
+    *AGENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    WOKE.notify_waiters();
+}
+
+static WOKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+/// What a call from before a sleep still gets, in case its connection lived through it.
+const LAST_WORD: Duration = Duration::from_secs(2);
+const CUT_BY_SLEEP: &str = "The connection to the portal was lost while this computer slept.";
 
 fn sse_client() -> MiniResult<&'static reqwest::Client> {
     static CLIENT: OnceLock<MiniResult<reqwest::Client>> = OnceLock::new();
@@ -225,17 +239,14 @@ fn blocking_request(
         .and_then(parse_retry_after);
     let from_app = resp.headers().contains_key("x-mini-from-app");
     let mut resp = resp;
-    let body = resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_BODY)
-        .read_to_vec()
-        .map_err(|e| {
-            MiniError::new(
-                ErrorCode::UpstreamError,
-                format!("Portal answer was cut off: {e}"),
-            )
-        })?;
+    let cut = |e: String| MiniError::new(ErrorCode::UpstreamError, format!("Portal answer was cut off: {e}"));
+    // The client's own limit counts what arrives. A packed answer is held to the same size once unpacked.
+    let mut body = Vec::new();
+    let answer = resp.body_mut().with_config().limit(MAX_BODY).reader();
+    std::io::Read::read_to_end(&mut std::io::Read::take(answer, MAX_BODY + 1), &mut body).map_err(|e| cut(e.to_string()))?;
+    if body.len() as u64 > MAX_BODY {
+        return Err(cut("it is too large".into()));
+    }
     Ok(PortalResponse {
         status,
         content_type,
@@ -252,10 +263,32 @@ pub async fn request(
     body: Option<(Vec<u8>, String)>,
 ) -> MiniResult<PortalResponse> {
     let method = method.to_ascii_uppercase();
-    let a = agent()?;
-    tokio::task::spawn_blocking(move || blocking_request(&method, &url, token.as_deref(), body, a))
-        .await
-        .map_err(|e| MiniError::internal(e.to_string()))?
+    // Asking for something once more is safe. Whether a change arrived is for its sender to find out, as after a timeout.
+    let again = (method == "GET").then(|| (url.clone(), token.clone()));
+    match answer_or_wake(method.clone(), url, token, body).await {
+        Some(answer) => answer,
+        None => {
+            let cut = || MiniError::new(ErrorCode::UpstreamError, CUT_BY_SLEEP);
+            let Some((url, token)) = again else { return Err(cut()) };
+            answer_or_wake(method, url, token, None).await.unwrap_or_else(|| Err(cut()))
+        }
+    }
+}
+
+/// The portal's answer, or nothing when the computer slept meanwhile and no answer came right after it woke.
+async fn answer_or_wake(method: String, url: String, token: Option<String>, body: Option<(Vec<u8>, String)>) -> Option<MiniResult<PortalResponse>> {
+    let woke = WOKE.notified();
+    tokio::pin!(woke);
+    woke.as_mut().enable();
+    let a = match agent() {
+        Ok(a) => a,
+        Err(e) => return Some(Err(e)),
+    };
+    let asked = tokio::task::spawn_blocking(move || blocking_request(&method, &url, token.as_deref(), body, a));
+    tokio::select! {
+        answer = asked => Some(answer.unwrap_or_else(|e| Err(MiniError::internal(e.to_string())))),
+        _ = async { woke.await; tokio::time::sleep(LAST_WORD).await } => None,
+    }
 }
 
 fn json_body(v: &Value) -> Option<(Vec<u8>, String)> {
@@ -343,7 +376,8 @@ pub async fn call(
             Ok(r)
         }
         Err(e) => {
-            if e.code == ErrorCode::UpstreamError {
+            // A call that a sleep cut off says nothing about the portal now.
+            if e.code == ErrorCode::UpstreamError && e.message != CUT_BY_SLEEP {
                 set_status(state, acct, "offline");
             }
             Err(e)
@@ -825,9 +859,14 @@ pub fn account_tree(a: &AccountRow) -> Value {
                         "portalId": w["id"],
                         "name": w["name"],
                         "role": w["role"],
-                        "projects": w["projects"].as_array().cloned().unwrap_or_default().into_iter().map(|p| json!({
-                            "id": p["id"], "name": p["name"], "role": p["role"]
-                        })).collect::<Vec<_>>(),
+                        "projects": w["projects"].as_array().cloned().unwrap_or_default().into_iter().map(|p| {
+                            let mut project = json!({ "id": p["id"], "name": p["name"], "role": p["role"] });
+                            // Another workspace's project this one takes part in, or whom its own is shared with.
+                            for key in ["sharedFrom", "sharedWith"] {
+                                if !p[key].is_null() { project[key] = p[key].clone(); }
+                            }
+                            project
+                        }).collect::<Vec<_>>(),
                     });
                     if let Some(slug) = w["slug"].as_str() { node["slug"] = json!(slug); }
                     node
@@ -1498,7 +1537,11 @@ pub(crate) struct CatalogRead {
 }
 
 /// Drop cached portal catalog snapshots (called on account changes, publish, SSE `catalog.changed`, or `?refresh=1`).
+///
+/// The count goes up before anything is dropped: an answer asked for before this moment is older than what the drop is
+/// about, and `store_catalog_cache` (and the catalog body in api.rs) leaves it out by that count.
 pub(crate) fn invalidate_catalog_cache(state: &crate::state::HostState) {
+    state.caches.portal_catalog_drops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     if let Ok(mut cache) = state.caches.portal_catalog.write() {
         cache.clear();
     }
@@ -1573,6 +1616,16 @@ fn parse_catalog_items(acct_id: &str, resp: &Value) -> Option<Vec<Value>> {
         if let Some(rollout) = it.get("rollout") {
             entry["rollout"] = rollout.clone();
         }
+        // shared with chosen people, not with everyone there
+        if it["forPeople"] == true {
+            entry["forPeople"] = json!(true);
+        }
+        // The maker's own words, for the offer of an update. Only text, and no longer than a package may write it.
+        let said = |key: &str, max: usize| it["listing"][key].as_str().map(|t| t.chars().take(max).collect::<String>());
+        let (summary, whats_new) = (said("summary", crate::listing::SUMMARY_MAX), said("whatsNew", crate::listing::WHATS_NEW_MAX));
+        if summary.is_some() || whats_new.is_some() {
+            entry["listing"] = json!({ "summary": summary, "whatsNew": whats_new });
+        }
         // versions the portal operator blocked (version and `blockedAt` only); `updates::decorate` marks an installed copy on one
         let blocked: Vec<Value> = it["blockedVersions"]
             .as_array()
@@ -1588,8 +1641,18 @@ fn parse_catalog_items(acct_id: &str, resp: &Value) -> Option<Vec<Value>> {
     Some(out)
 }
 
-fn store_catalog_cache(state: &crate::state::HostState, key: (String, String), entries: Vec<Value>) {
+/// How often the snapshots were dropped so far: read it before asking a portal, and hand it to `store_catalog_cache`.
+pub(crate) fn catalog_drops(state: &crate::state::HostState) -> u64 {
+    state.caches.portal_catalog_drops.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Keeps a portal's answer, unless the snapshots were dropped after it was asked for: two apps shared one right after the
+/// other would leave the list without the second until the snapshot aged.
+fn store_catalog_cache(state: &crate::state::HostState, key: (String, String), entries: Vec<Value>, drops: u64) {
     let Ok(mut cache) = state.caches.portal_catalog.write() else { return };
+    if catalog_drops(state) != drops {
+        return;
+    }
     if cache.len() >= PORTAL_CATALOG_CACHE_MAX && !cache.contains_key(&key) {
         if let Some(oldest) = cache.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| k.clone()) {
             cache.remove(&oldest);
@@ -1600,6 +1663,7 @@ fn store_catalog_cache(state: &crate::state::HostState, key: (String, String), e
 }
 
 async fn fetch_account_catalog(state: &S, acct: &AccountRow, path: &str, strict: bool) -> MiniResult<Option<Vec<Value>>> {
+    let drops = catalog_drops(state);
     let resp = match call(state, acct, "GET", path, None).await {
         Ok(r) if r.ok() => r.json(),
         Ok(r) if strict => r.into_result()?,
@@ -1618,7 +1682,7 @@ async fn fetch_account_catalog(state: &S, acct: &AccountRow, path: &str, strict:
     let Some(entries) = parse_catalog_items(&acct.id, &resp) else {
         return Ok(None);
     };
-    store_catalog_cache(state, (acct.id.clone(), path.to_string()), entries.clone());
+    store_catalog_cache(state, (acct.id.clone(), path.to_string()), entries.clone(), drops);
     Ok(Some(entries))
 }
 
@@ -1986,8 +2050,14 @@ const DEFAULT_POLL_MS: i64 = 5_000;
 /// After a failed poll (offline portal, 5xx, signed out) the wait doubles from the poll spacing up to this.
 const FAILURE_BACKOFF_MAX_MS: i64 = 60_000;
 /// A portal says something on an open event stream at least every 15 s (its keepalive). Quiet for three of those: the
-/// connection is dead, as after sleep or a change of network, and nothing will ever arrive on it, so it is opened again.
+/// connection is dead, as after a change of network, and nothing will ever arrive on it, so it is opened again.
 const STREAM_SILENCE: Duration = Duration::from_secs(45);
+/// How often an open stream looks whether the computer slept. The silence above is counted on a clock that stands still during
+/// sleep on macOS and Linux, so without this a woken Mini would look live for up to 45 s while it hears nothing.
+const WAKE_CHECK: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(5) };
+/// The time of day ran ahead of the steady clock by this much: the computer slept. A clock that is merely set right moves less,
+/// and a wrong guess only opens the stream once more.
+const SLEPT: Duration = Duration::from_secs(20);
 /// The wait while the portal cannot be reached at all goes no further than this (jitter aside). A try that finds nothing
 /// there asks nothing of a portal, and every team room on this Mini shows itself offline until one gets through.
 const UNREACHABLE_BACKOFF_MAX_MS: i64 = 10_000;
@@ -2049,6 +2119,34 @@ impl OrgEvent {
             target_id: text("targetId").or_else(|| nested("target", "id")),
             detail,
         })
+    }
+
+    /// Names the workspace this person has the project in. A project two workspaces share is in the tree of the workspace
+    /// that takes part (`account_tree`), but its events say the one that owns it, and every reader compares both ids: without
+    /// this, people of the second workspace never hear who is here or what changed. The project id stays, and decides alone.
+    fn seen_from(mut self, me: &Value, org: &str) -> OrgEvent {
+        let Some(project) = self.project_id.as_deref() else {
+            return self;
+        };
+        let mut other = None;
+        for w in me["orgs"].as_array().into_iter().flatten()
+            .filter(|o| o["id"].as_str() == Some(org))
+            .flat_map(|o| o["workspaces"].as_array().into_iter().flatten())
+        {
+            let holds = w["projects"].as_array().into_iter().flatten()
+                .any(|p| p["id"].as_str() == Some(project));
+            if !holds {
+                continue;
+            }
+            if w["id"].as_str() == self.workspace_id.as_deref() {
+                return self;
+            }
+            other = other.or(w["id"].as_str());
+        }
+        if let Some(w) = other {
+            self.workspace_id = Some(w.into());
+        }
+        self
     }
 
     /// The payload of the host event `portal.event`.
@@ -2898,6 +2996,9 @@ async fn handle_sse_frame(
     ready_epoch: &mut Option<i64>,
 ) -> MiniResult<()> {
     let me_id = acct.user["id"].as_str();
+    // The stream outlives changes to the tree (a project shared since it opened), so each event goes by the newest one kept.
+    let accounts = state.cached_accounts().unwrap_or_default();
+    let tree = accounts.iter().find(|a| a.id == acct.id).map_or(&acct.me, |a| &a.me);
     // Fast path for ephemeral collab.presence: never touches SQLite cursor/live_apps on the async SSE loop.
     if frame.event == "collab.presence" {
         if let Ok(mut payload) = serde_json::from_str::<Value>(&frame.data) {
@@ -2906,7 +3007,7 @@ async fn handle_sse_frame(
                     object.insert("type".into(), json!("collab.presence"));
                 }
                 if let Some(event) = OrgEvent::parse(&payload) {
-                    emit_collab(state, &event, &acct.id, org, me_id);
+                    emit_collab(state, &event.seen_from(tree, org), &acct.id, org, me_id);
                 }
             }
         }
@@ -2956,7 +3057,7 @@ async fn handle_sse_frame(
             if !object.contains_key("type") && !object.contains_key("action") {
                 object.insert("type".into(), json!(event_type));
             }
-            let Some(mut event) = OrgEvent::parse(&payload) else {
+            let Some(mut event) = OrgEvent::parse(&payload).map(|e| e.seen_from(tree, org)) else {
                 return Ok(());
             };
             if let Some(id) = frame.id.as_deref().and_then(|s| s.parse::<u64>().ok()) {
@@ -3071,10 +3172,32 @@ async fn wait_to_reopen(weak: &std::sync::Weak<crate::state::HostState>, key: &K
     }
 }
 
+/// Both clocks at one moment, to tell afterwards whether the computer slept in between.
+#[derive(Clone, Copy)]
+struct Clocks {
+    day: std::time::SystemTime,
+    steady: std::time::Instant,
+}
+
+impl Clocks {
+    fn now() -> Clocks {
+        let day = std::time::SystemTime::now();
+        #[cfg(test)]
+        let day = day + tests::SLEPT_FOR.get();
+        Clocks { day, steady: std::time::Instant::now() }
+    }
+
+    fn slept_until(&self, now: Clocks) -> bool {
+        let day = now.day.duration_since(self.day).unwrap_or_default();
+        day.saturating_sub(now.steady.saturating_duration_since(self.steady)) >= SLEPT
+    }
+}
+
 async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
     let mut failures = 0u32;
     let mut last_portal_url = String::new();
     loop {
+        let mut woke = false;
         let Some(state) = weak.upgrade() else { return };
         let Some(acct) = active_account(&state, &key.0, &key.1) else {
             return;
@@ -3104,6 +3227,7 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                 let mut ready_epoch = None;
                 let mut seen = None;
                 let mut heard = tokio::time::Instant::now();
+                let mut clocks = Clocks::now();
                 'stream: loop {
                     // Registered before the mark is read, so an account change in between still wakes this loop.
                     let kicked = sync_kick().notified();
@@ -3138,6 +3262,16 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                         },
                         // An account changed: checked at the top of the loop.
                         _ = &mut kicked => {}
+                        _ = tokio::time::sleep(WAKE_CHECK), if heard.elapsed() + WAKE_CHECK < STREAM_SILENCE => {
+                            let now = Clocks::now();
+                            if clocks.slept_until(now) {
+                                tracing::info!(account=%key.0, org=%key.1, "the computer slept; opening the portal SSE again");
+                                forget_connections();
+                                woke = true;
+                                break 'stream;
+                            }
+                            clocks = now;
+                        }
                         _ = tokio::time::sleep_until(heard + STREAM_SILENCE) => {
                             tracing::info!(account=%key.0, org=%key.1, "portal SSE went silent; opening it again");
                             break 'stream;
@@ -3181,6 +3315,11 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                 tracing::debug!(account=%key.0, org=%key.1, error=%e.message, "portal SSE connection failed");
                 failures = failures.saturating_add(1);
             }
+        }
+        if woke {
+            // One computer woke, so there is no crowd to spread out.
+            wait_to_reopen(&weak, &key, RETRY_FLOOR).await;
+            continue;
         }
         let base = (poll_interval_ms() << failures.saturating_sub(1).min(10))
             .clamp(100, if unreachable { UNREACHABLE_BACKOFF_MAX_MS } else { FAILURE_BACKOFF_MAX_MS });
@@ -3353,6 +3492,7 @@ pub async fn poll_org_events(
             .events
             .into_iter()
             .filter(|e| out.since.is_none() || e.seq > out.cursor)
+            .map(|e| e.seen_from(&acct.me, org_id))
             .collect();
         let top = fresh
             .last()
@@ -3607,6 +3747,19 @@ pub fn spawn_event_sync(state: &S) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_listing_says_when_it_is_for_chosen_people() {
+        let read = |extra: Value| {
+            let mut item = json!({ "packageId": "com.a.lunch", "version": "1.0.0", "scopeKind": "workspace", "scopeId": "ws_1" });
+            item.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            parse_catalog_items("acc", &json!({ "items": [item] })).unwrap().remove(0)
+        };
+        assert_eq!(read(json!({ "forPeople": true }))["forPeople"], true);
+        for other in [json!({}), json!({ "forPeople": false }), json!({ "forPeople": "yes" })] {
+            assert!(read(other).get("forPeople").is_none());
+        }
+    }
+
     #[tokio::test]
     async fn generic_portal_proxy_reserves_the_agent_progress_namespace() {
         let dir = tempfile::tempdir().unwrap();
@@ -3628,6 +3781,27 @@ mod tests {
         // A neighboring project request is still handled by ordinary account lookup.
         let error = proxy(&host.state, "disposable", "GET", "projects/fixture/research-packets/packet", None, None).await.err().expect("the generic proxy must refuse the request");
         assert_eq!(error.message, "No such portal account.");
+    }
+
+    #[tokio::test]
+    async fn an_answer_asked_for_before_the_snapshots_were_dropped_is_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile"))
+            .detect_agents(false).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let key = || ("acct".to_string(), "catalog".to_string());
+        let kept = || host.state.caches.portal_catalog.read().unwrap().get(&key()).map(|(_, e)| e.clone());
+
+        // Two apps are shared one right after the other: the read for the first is still on its way when the second drops it.
+        let asked = catalog_drops(&host.state);
+        invalidate_catalog_cache(&host.state);
+        store_catalog_cache(&host.state, key(), vec![json!({"packageId": "first"})], asked);
+        assert_eq!(kept(), None);
+
+        // The read the second one starts is kept, and so is another account's answer beside it.
+        let asked = catalog_drops(&host.state);
+        store_catalog_cache(&host.state, ("other".into(), "catalog".into()), vec![], asked);
+        store_catalog_cache(&host.state, key(), vec![json!({"packageId": "first"}), json!({"packageId": "second"})], asked);
+        assert_eq!(kept().map(|e| e.len()), Some(2));
     }
 
     fn resp(status: u16, body: Value) -> PortalResponse {
@@ -4132,6 +4306,32 @@ mod tests {
     }
 
     #[test]
+    fn an_event_of_a_shared_project_names_the_workspace_the_person_has_it_in() {
+        let event = |ws: Value, project: Value| OrgEvent::parse(&json!({"seq": 7, "type": "collab.presence", "actorId": "u_ben",
+            "scope": {"kind": "project", "workspaceId": ws, "projectId": project}, "target": {"kind": "collab", "id": "core/people"}, "data": {}})).unwrap();
+        let me = json!({"orgs": [
+            {"id": "org_2", "workspaces": [{"id": "ws_far", "projects": [{"id": "p_far"}]}]},
+            {"id": "org_1", "workspaces": [
+                {"id": "ws_north", "projects": [{"id": "p_own"}, {"id": "p_launch", "sharedFrom": "Studio"}]},
+                {"id": "ws_east", "projects": []},
+            ]},
+        ]});
+        let seen = |ws: Value, project: Value| event(ws, project).seen_from(&me, "org_1").workspace_id;
+        // Studio's project, which North takes part in: the person has it in North.
+        assert_eq!(seen(json!("ws_studio"), json!("p_launch")).as_deref(), Some("ws_north"));
+        // Their own project, a workspace's own event, another organisation's and an unknown project stay as the Portal said them.
+        assert_eq!(seen(json!("ws_north"), json!("p_own")).as_deref(), Some("ws_north"));
+        assert_eq!(seen(json!("ws_studio"), Value::Null).as_deref(), Some("ws_studio"));
+        assert_eq!(seen(json!("ws_studio"), json!("p_far")).as_deref(), Some("ws_studio"));
+        assert_eq!(seen(json!("ws_studio"), json!("p_other")).as_deref(), Some("ws_studio"));
+        // Whoever has the project in the workspace that owns it reads the event as before.
+        let both = json!({"orgs": [{"id": "org_1", "workspaces": [{"id": "ws_north", "projects": [{"id": "p_launch"}]}, {"id": "ws_studio", "projects": [{"id": "p_launch"}]}]}]});
+        assert_eq!(event(json!("ws_studio"), json!("p_launch")).seen_from(&both, "org_1").workspace_id.as_deref(), Some("ws_studio"));
+        let heard = event(json!("ws_studio"), json!("p_launch")).seen_from(&me, "org_1").collab_payload("acc", "org_1", None);
+        assert_eq!(heard["scope"], json!({"kind": "project", "workspaceId": "ws_north", "projectId": "p_launch"}));
+    }
+
+    #[test]
     fn who_is_here_is_remembered_for_the_place_a_worker_asks_about() {
         let dir = tempfile::tempdir().unwrap();
         let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
@@ -4470,6 +4670,34 @@ mod tests {
     }
 
     #[test]
+    fn the_contexts_tree_says_which_projects_two_workspaces_share_and_nothing_about_the_others() {
+        let tree = account_tree(&AccountRow {
+            id: "acc_1".into(),
+            portal_url: "http://127.0.0.1:1".into(),
+            user: json!({"id": "u1"}),
+            me: json!({"orgs": [{"id": "org_1", "name": "Acme", "role": "member", "workspaces": [
+                {"id": "ws_1", "name": "Design", "role": "member", "projects": [
+                    {"id": "p_1", "name": "Handover", "role": "member", "sharedFrom": "Support"},
+                    {"id": "p_2", "name": "Launch", "role": "member", "sharedWith": ["Sales"]},
+                    {"id": "p_3", "name": "Hiring", "role": "member"},
+                ]},
+            ]}]}),
+            status: "online".into(),
+            token_item: None,
+            created_at: 0,
+            updated_at: 0,
+        });
+        assert_eq!(
+            tree["orgs"][0]["workspaces"][0]["projects"],
+            json!([
+                {"id": "p_1", "name": "Handover", "role": "member", "sharedFrom": "Support"},
+                {"id": "p_2", "name": "Launch", "role": "member", "sharedWith": ["Sales"]},
+                {"id": "p_3", "name": "Hiring", "role": "member"},
+            ])
+        );
+    }
+
+    #[test]
     fn an_unnamed_messages_call_goes_by_the_context_on_a_host_with_a_personal_portal() {
         let dir = tempfile::tempdir().unwrap();
         let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).personal_portal(true).build().unwrap();
@@ -4627,6 +4855,31 @@ mod tests {
             axum::serve(listener, router).await.unwrap();
         });
         url
+    }
+
+    #[tokio::test]
+    async fn a_packed_answer_reads_the_same_and_is_held_to_the_same_size() {
+        use axum::{routing::get, Router};
+        use std::io::Write as _;
+        fn packed(bytes: &[u8]) -> impl axum::response::IntoResponse {
+            let mut to = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            to.write_all(bytes).unwrap();
+            ([("content-type", "application/json"), ("content-encoding", "gzip")], to.finish().unwrap())
+        }
+        let router = Router::new()
+            .route("/board", get(|headers: axum::http::HeaderMap| async move {
+                assert_eq!(headers["accept-encoding"], "gzip");
+                packed(br#"{"tasks":[1,2,3]}"#)
+            }))
+            .route("/endless", get(|| async { packed(&vec![b' '; MAX_BODY as usize + 1]) }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let answer = request("GET", format!("{url}/board"), None, None).await.unwrap();
+        assert_eq!(answer.body, br#"{"tasks":[1,2,3]}"#);
+        let refused = request("GET", format!("{url}/endless"), None, None).await.err().unwrap();
+        assert_eq!(refused.message, "Portal answer was cut off: it is too large");
     }
 
     fn sync_host() -> (tempfile::TempDir, crate::Host) {
@@ -4812,6 +5065,104 @@ mod tests {
         assert!(!next_feed(&mut rx, "acct_feed").await, "the first word is that it stopped, not that it started");
         assert!(next_feed(&mut rx, "acct_feed").await, "then that it is back");
         assert_eq!(OPENED.load(SeqCst), 2);
+    }
+
+    thread_local! {
+        /// How long this test's computer has slept: the time of day runs ahead by it.
+        pub(super) static SLEPT_FOR: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+    }
+
+    #[test]
+    fn sleep_is_told_from_time_that_passed_and_from_a_clock_that_was_set() {
+        let before = Clocks::now();
+        let after = |day: u64, steady: u64| Clocks {
+            day: before.day + Duration::from_secs(day),
+            steady: before.steady + Duration::from_secs(steady),
+        };
+        assert!(before.slept_until(after(300, 5)), "five minutes went by and the steady clock counted five seconds");
+        assert!(!before.slept_until(after(300, 300)), "the loop was only slow to look");
+        assert!(!before.slept_until(after(8, 5)), "the clock was set right by three seconds");
+        let set_back = Clocks { day: before.day - Duration::from_secs(3600), steady: before.steady + Duration::from_secs(5) };
+        assert!(!before.slept_until(set_back));
+    }
+
+    #[tokio::test]
+    async fn a_woken_computer_opens_the_stream_again_without_waiting_for_silence() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let opened = Arc::new(AtomicUsize::new(0));
+        let count = opened.clone();
+        let router = axum::Router::new().route("/portal/v1/orgs/org_1/events", axum::routing::get(move || async move {
+            count.fetch_add(1, SeqCst);
+            // Every stream stays open and says nothing more, like one whose network went away during sleep.
+            let open = futures_util::stream::once(async { Ok::<_, std::convert::Infallible>(axum::body::Bytes::from_static(b": open\n\n")) });
+            axum::response::Response::builder().header("content-type", "text/event-stream")
+                .body(axum::body::Body::from_stream(futures_util::StreamExt::chain(open, futures_util::stream::pending()))).unwrap()
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let (_dir, host) = sync_host();
+        org_member(&host.state, "acct_sleep", &url);
+        set_event_cursor(&host.state, "acct_sleep", "org_1", 1);
+        let mut rx = host.state.events.subscribe();
+        spawn_event_sync(&host.state);
+        until("the stream is open", || opened.load(SeqCst) == 1).await;
+        tokio::time::sleep(WAKE_CHECK * 3).await;
+        assert_eq!(opened.load(SeqCst), 1, "a quiet stream is left alone while the computer is awake");
+        SLEPT_FOR.set(Duration::from_secs(300));
+        let woke = std::time::Instant::now();
+        assert!(!next_feed(&mut rx, "acct_sleep").await);
+        assert!(next_feed(&mut rx, "acct_sleep").await);
+        assert!(woke.elapsed() < Duration::from_secs(4), "{:?}", woke.elapsed());
+        tokio::time::sleep(WAKE_CHECK * 3).await;
+        assert_eq!(opened.load(SeqCst), 2, "once for one sleep");
+    }
+
+    #[tokio::test]
+    async fn calls_cut_off_by_sleep_end_soon_and_a_read_is_asked_again() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        // The first two calls are never answered, as on a connection that a sleep killed.
+        let answer = || async {
+            if ASKED.fetch_add(1, SeqCst) < 2 { std::future::pending::<()>().await }
+            axum::Json(json!({"ok": true}))
+        };
+        let router = axum::Router::new().route("/portal/v1/x", axum::routing::get(answer).post(answer));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let (_dir, host) = sync_host();
+        let acct = org_member(&host.state, "acct_cut", &url);
+        let started = std::time::Instant::now();
+        let (read, write, _) = tokio::join!(
+            call(&host.state, &acct, "GET", "x", None),
+            call(&host.state, &acct, "POST", "x", json_body(&json!({}))),
+            async {
+                until("both calls are out", || ASKED.load(SeqCst) == 2).await;
+                forget_connections();
+            }
+        );
+        assert_eq!(read.unwrap().status, 200);
+        let lost = write.err().expect("nobody can say whether a change arrived");
+        assert_eq!((lost.code, lost.message.as_str()), (ErrorCode::UpstreamError, CUT_BY_SLEEP));
+        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+        assert_eq!(host.state.cached_account("acct_cut").unwrap().unwrap().status, "online");
+    }
+
+    #[tokio::test]
+    async fn a_stream_opened_again_over_http2_has_a_connection_of_its_own() {
+        use axum::{body::Body, extract::ConnectInfo, response::Response, routing::get, Router};
+        let router = Router::new().route("/", get(|ConnectInfo(from): ConnectInfo<std::net::SocketAddr>| async move {
+            Response::builder().header("x-from", from.port()).body(Body::from_stream(futures_util::stream::pending::<Result<axum::body::Bytes, std::convert::Infallible>>())).unwrap()
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.unwrap() });
+        let client = tls::sse_client_from(reqwest::Client::builder().no_proxy().http2_prior_knowledge()).unwrap();
+        let first = client.get(&url).send().await.unwrap();
+        assert_eq!(first.version(), reqwest::Version::HTTP_2);
+        let again = client.get(&url).send().await.unwrap();
+        assert_ne!(first.headers()["x-from"], again.headers()["x-from"], "the dead connection would have been asked again");
     }
 
     #[tokio::test]

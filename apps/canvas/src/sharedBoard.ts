@@ -11,6 +11,7 @@ import { isOwnBoard } from "./boards";
 import { isChatBoard } from "./chatBoard";
 import { CANVAS_ROOM, type CanvasRoom } from "./collab";
 import type { DocOp } from "./model";
+import { followMoved } from "./move/away";
 import { TEAM_BOARD_ELSEWHERE, isTeamBoard } from "./teamBoards";
 import { BOARD_LABEL } from "./widgets";
 
@@ -91,8 +92,9 @@ export function useSharedBoard(o: {
     const h = now.current, own = mineId(k);
     if (own !== null) {
       const missing = () => h.toast(OWN_BOARD_GONE);
+      const away = () => void followMoved(own).then((went) => { if (!went) missing(); });
       if (own === CANVAS_ROOM ? !h.home || h.team() : isChatBoard(own)) missing();
-      else h.openMine(own === CANVAS_ROOM ? null : own, missing);
+      else h.openMine(own === CANVAS_ROOM ? null : own, away);
     } else if (k !== CANVAS_ROOM && !isTeamBoard(k)) h.toast(SHARED_BOARD_GONE);
     else if (!h.team()) h.toast(SHARED_BOARD_ELSEWHERE);
     else h.openShared(isTeamBoard(k) ? k : null);

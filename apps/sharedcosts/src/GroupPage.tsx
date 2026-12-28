@@ -1,5 +1,6 @@
 // One group: its costs by day, and beside them (behind a tab in a narrow pane) who pays whom and each one's balance.
-import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, LinkButton, Popover, RollingTally, Segmented, SETTLE_SM, Skeleton, useKeepFocus, useListMotion, useSettle, RollingFigures } from "@mini/kit";
+import { AskForAccess, Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, LinkButton, Popover, RollingTally, Segmented, SETTLE_SM, Skeleton, useKeepFocus, useListMotion, useSettle, RollingFigures } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useRef, useState } from "preact/hooks";
 import type { PayOut } from "./answers";
 import { BudgetBar } from "./BudgetPart";
@@ -47,9 +48,9 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
         <div class="head-text">
           <h1 class="mini-home-figure" tabIndex={-1}>{g.name}</h1>
           <p class="muted" aria-hidden="true"><RollingFigures text={state} /></p><p class="sr-only" aria-live="polite">{state}</p>
-          {g.shared && <p class="muted shared"><Icon name="users" size={13} /><span>{sharedLine(g.shared, fixed, !!sharing?.offline)}</span></p>}
+          {g.shared && <p class="muted shared"><Icon name="users" size={13} /><span>{sharedLine(g.shared, fixed, !!sharing?.offline)}{fixed && !sharing?.offline && <>{" "}<AskForAccess collab={mini.collab} /></>}</span></p>}
           {/* In a team, a group of teammates' names reads as theirs too. It is not, until it is shared. */}
-          {!g.shared && sharing && <p class="muted shared"><Icon name="lock" size={13} /><span>Only you can see this group.</span></p>}
+          {!g.shared && sharing && <p class="muted shared"><Icon name="lock" size={13} /><span>Only you can see this group.{sharing.canWrite && !g.archived && <>{" "}<LinkButton haspopup="dialog" onClick={() => onAsk("share")}>{`Share with ${sharing.place}…`}</LinkButton></>}</span></p>}
         </div>
         <div class="head-acts">
           {!waiting && g.costs > 0 && <Button class="to-insights" icon="chart" label="Insights" title="See where the money went" onClick={onInsights}><span>Insights</span></Button>}

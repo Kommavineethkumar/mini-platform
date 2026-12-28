@@ -1,6 +1,8 @@
 // A drawing is one ordinary PNG: any program shows it. What was drawn goes with it, in a text part of the same file (`iTXt`, which
 // other programs pass over), so that it opens again to be changed. Pure.
 
+import { fromBase64 } from "../../bring/pictures";
+
 const KEYWORD = "Mini drawing";
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -45,10 +47,9 @@ export function withDrawing(png: Uint8Array, held: Held): Uint8Array<ArrayBuffer
 /** How wide a drawing is on its page, from its picture as a `data:` address; null for any other. A picture has more dots than that. */
 export function drawnWidth(data: string): number | null {
   const at = data.indexOf(",") + 1;
-  if (!data.startsWith("data:image/png;base64,") || typeof atob !== "function") return null;
-  // Its size stands first, right after the picture's head (`withDrawing`).
-  let head: string;
-  try { head = atob(data.slice(at, at + 160)); } catch { return null; }
+  if (!data.startsWith("data:image/png;base64,")) return null;
+  // Its size stands first, right after the picture's head (`withDrawing`). A worker has no `atob`.
+  const head = String.fromCharCode(...fromBase64(new TextEncoder().encode(data.slice(at, at + 160))));
   const w = /^[\s\S]{37}iTXtMini drawing\0{5}\{"w":(\d{1,5}),/.exec(head)?.[1];
   return w ? Number(w) : null;
 }

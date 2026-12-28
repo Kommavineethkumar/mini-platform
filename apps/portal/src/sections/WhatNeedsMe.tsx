@@ -127,5 +127,5 @@ export function DocRow({ item, place, onOpen }: { item: Extract<NeedItem, { type
 
 /** The one calm empty state: nothing waits. */
 export function NeedsEmpty() {
-  return <p class="muted pt-need-empty">You are all caught up.</p>;
+  return <p class="muted pt-need-empty pt-need-clear">You are all caught up.</p>;
 }

@@ -22,6 +22,11 @@ Options:
   everyday things it calls for (`wants`). `varied` has short, long and vague requests, another language, and apps that keep nothing.
 - `--by-file` writes each request to `<app dir>/calls/NNN.request.md` and waits for the reply in `NNN.reply.txt` beside it.
   Write the reply under another name and rename it, so a half-written one is never read. A label run again picks up the replies it has.
+- `--then "Add a due date | Make it teal | Remove the search box"` asks for these changes one after another once the app is there.
+  `record.json` then has a `chain`: for each change what it lost that it was not asked to (`core/app/kept.ts`), since the change
+  before and since the start, and what the person was told of. Each version is kept as `change-N.html`.
+  `tests` and `left` say what the app's own tests came to after it (`core/app/jobTests.ts`).
+- `--from app.html` starts from a finished app in place of building one, so a chain needs no first build.
 - `--samples N` runs each prompt N times.
 - `--concurrency K` sets how many run at once (default 1). Stellar is a shared box, so keep it low.
 - `--model` (env `BUILDER_EVAL_MODEL`, default `qwen4:35b-a3b`).
@@ -41,6 +46,8 @@ Options:
 ```sh
 node tools/builder-eval/use.mjs app.html           # add, reopen, change, search, remove, undo: what works and what does not
 node tools/builder-eval/use.mjs --ready            # the same for every ready-made app Builder ships
+node tools/builder-eval/ease.mjs app.html          # with a keyboard and a screen reader in mind, and its colours (--ready, --fix)
+node tools/builder-eval/ease.mjs --clear app.html  # with nothing in it, a search without a result, a slow website, and for a person who may only look
 node tools/builder-eval/compare.mjs base-1 try-x   # two labels side by side, with their scores
 ```
 

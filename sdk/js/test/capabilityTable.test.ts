@@ -1,7 +1,7 @@
 // The one table of what each capability means to a person (sdk/types/capabilities.ts), shared by the shell and Builder.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CAPABILITY_IDS, CAPABILITY_REACH, actionApps, actionsInWords, capabilityInfo, capabilitySummary, constraintsOf, wideHost } from "@mini/types";
+import { CAPABILITY_IDS, CAPABILITY_REACH, actionApps, actionInApp, actionsInWords, capabilityInfo, capabilitySummary, constraintsOf, wideHost } from "@mini/types";
 
 const rust = readFileSync(new URL("../../../crates/mini-contract/src/lib.rs", import.meta.url), "utf8");
 const NOT_RECOGNISED = "Not recognised by this version of Mini, so it cannot say what this reaches";
@@ -65,6 +65,8 @@ describe("capabilityInfo", () => {
     expect(actionsInWords(actions)).toBe("Spending (add, linked update), Agent (ask) and Keepintouch (people list)");
     expect(actionApps(actions, actionNames)).toBe("Spending, Agent and Keep in touch");
     expect(actionApps(["*.kept.list.v1", ...actions], actionNames)).toBe("Spending, Agent, Keep in touch and other apps");
+    expect(["Add a client to Client book", "Bring many clients into Client book", "Change a client shared in Client book", "Open Client book"].map((title) => actionInApp({ app: "Client book", title })))
+      .toEqual(["add a client", "bring many clients into it", "change a client shared there", "open Client book"]);
     expect(actionsInWords(["a.one.v1", "a.two.v1", "a.three.v1", "a.four.v1", "a.five.v1"])).toBe("A (one, two, three, four and 1 more)");
   });
   it("shows an id it does not recognise as sensitive, with the reason when there is one", () => {

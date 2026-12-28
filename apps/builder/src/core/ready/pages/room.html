@@ -9,28 +9,28 @@ body { --floor: #f4ebdb; --wall: #40362d; --wood: #dcbd91; --cloth: #b8ccc0; --l
 :root.dark body, :root[data-theme="dark"] body { --floor: #2b2621; --wall: #cdbda9; --wood: #6e5334; --cloth: #465b50; --linen: #63766b; --rug: #6e4838; --ink: #c9b8a3; --on-item: #fbf5ec; }
 @media (prefers-color-scheme: dark) { :root:not(.light):not([data-theme="light"]) body { --floor: #2b2621; --wall: #cdbda9; --wood: #6e5334; --cloth: #465b50; --linen: #63766b; --rug: #6e4838; --ink: #c9b8a3; --on-item: #fbf5ec; } }
 
-section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
-.which { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+section[data-tab], .sheet, .beside { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+section[data-tab] { gap: var(--gap, 20px); }
+.which, .layouts, .free, .lead-in { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.shapes, .cards, .notes { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.size, .away-size, .piece text { text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .which .field { flex: 1 1 200px; width: auto; max-width: 340px; font-size: 16px; font-weight: 600; }
 .which .steps { display: flex; gap: 4px; margin-inline-start: auto; }
-.layouts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.layouts .button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .layouts .button { max-width: 100%; border-radius: 18px; white-space: normal; }
 
 /* The plan: the drawing is the page, the rest stands beside it. */
 .work { display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 24px; align-items: start; }
-.sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .floor { display: block; width: 100%; height: auto; max-height: min(70vh, 640px); user-select: none; }
 .floor .walls { fill: var(--wall); }
 .floor .bare { fill: var(--floor); }
 .floor .boards { stroke: color-mix(in srgb, var(--ink) 16%, var(--floor)); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.floor .size { fill: var(--muted); text-anchor: middle; dominant-baseline: central; }
+.floor .size { fill: var(--muted); }
 .piece { cursor: grab; touch-action: none; outline: none; }
 .piece * { vector-effect: non-scaling-stroke; }
 .piece .top { stroke: var(--ink); stroke-width: 1.25; }
 .piece .in { fill: none; stroke: var(--ink); stroke-width: 1; opacity: .75; }
 .wood { fill: var(--wood); } .cloth { fill: var(--cloth); } .linen { fill: var(--linen); } .rug { fill: var(--rug); } .plain { fill: var(--card); }
-.piece text { fill: var(--on-item); font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.piece text { fill: var(--on-item); font-weight: 600; }
 .piece[data-wrong] .top { stroke: var(--danger); stroke-width: 2.5; }
 .ring { fill: none; stroke: transparent; stroke-width: 2; }
 .piece[data-on] .ring, .piece:focus-visible .ring { stroke: var(--accent); }
@@ -42,26 +42,25 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: v
 .opening .hit { fill: transparent; }
 .opening[data-on] .gap, .opening[data-on] .glass { fill: var(--accent); }
 .away { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; pointer-events: none; }
-.away-size { fill: var(--accent); font-weight: 700; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: var(--floor); pointer-events: none; }
+.away-size { fill: var(--accent); font-weight: 700; paint-order: stroke; stroke: var(--floor); }
 
-.free { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.free { align-items: baseline; }
 .free strong { font-size: 30px; line-height: 1.1; letter-spacing: -.02em; }
-.notes { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .notes button { width: 100%; min-height: 40px; padding: 8px 12px; border: 0; border-inline-start: 4px solid var(--danger); border-radius: 8px; background: color-mix(in srgb, var(--danger) 9%, var(--card)); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
 .notes .fine { color: var(--muted); }
 
-.beside { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .chosen { display: grid; gap: 14px; }
 .chosen h2 { overflow-wrap: anywhere; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
 .add-top { margin-bottom: 12px; }
-.shapes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
-.shapes button { display: grid; justify-items: center; align-content: space-between; gap: 6px; width: 100%; min-height: 84px; padding: 10px 4px 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.shapes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.layouts .button[aria-pressed="true"] { border-color: var(--accent); }
+.shapes button { display: grid; justify-items: center; align-content: space-between; gap: 6px; width: 100%; min-height: 84px; padding: 10px 4px 8px; border: 0; border-radius: 12px; background: var(--page); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
 .shapes button:hover { border-color: var(--accent); }
 .shapes svg { width: 100%; height: 42px; pointer-events: none; }
 
-.lead-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.lead-in { justify-content: space-between; }
+.cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 16px; }
 .cards > li { display: grid; gap: 14px; }
 .cards .floor { height: 210px; pointer-events: none; }
 .cards h3 { margin: 0 0 2px; font-size: 17px; overflow-wrap: anywhere; }
@@ -152,7 +151,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: v
       <button class="button quiet danger" type="button" id="f-remove">Remove room</button>
       <span class="grow"></span>
       <button class="button quiet" type="button" id="f-cancel">Cancel</button>
-      <button class="button primary">Save</button>
+      <button type="submit" class="button primary">Save</button>
     </div>
   </form>
 </dialog>
@@ -215,7 +214,7 @@ function long(cm) {
 }
 const area = (cm2) => unit === "m" ? `${number(cm2 / 1e4, 1)} m²` : `${number(cm2 / 929.03, 0)} sq ft`;
 const ownPiece = (i) => !i.wall;
-/** What a person typed, in centimetres; 0 when it is no length. A room is typed in metres or feet, a piece in cm or inches. */
+/** What a person typed, in centimetres; 0 when it is no length. Rooms are in metres or feet, pieces in cm or inches. */
 function read(text, big) {
   const said = String(text).trim().toLowerCase().replace(/,/g, "."), parts = (said.match(/\d+(\.\d+)?/g) || []).map(Number);
   if (!parts.length || /-\s*\d/.test(said)) return 0;
@@ -248,7 +247,7 @@ function wrongs(r, l) {
   }
   return found;
 }
-/** Floor with nothing on it. Rugs do not count, and where two things overlap it is counted once. */
+/** Floor with nothing on it. Rugs do not count; an overlap counts once. */
 function freeFloor(r, l) {
   const all = l.items.filter((i) => i.kind !== "rug").map(boxOf).map((b) => ({ x1: clamp(b.x, 0, r.w), x2: clamp(b.x + b.w, 0, r.w), y1: clamp(b.y, 0, r.h), y2: clamp(b.y + b.h, 0, r.h) }));
   const xs = [...new Set(all.flatMap((b) => [b.x1, b.x2]))].sort((a, b) => a - b), ys = [...new Set(all.flatMap((b) => [b.y1, b.y2]))].sort((a, b) => a - b);

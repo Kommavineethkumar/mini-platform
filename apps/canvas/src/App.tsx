@@ -4,9 +4,10 @@ import type { Doc, DocOp, SketchedPart } from "./model";
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, parseIntentBack, serveWorkHere, sourceView, workCardsSource, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type MiniSidebar, type UiHandlerCtx, type WorkCardsSource, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts } from "@mini/sdk";
-import { doorwayLab, frameHidden, keepTrail, mayWriteHere, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, TrailArrive, armTrailSendOff, trailSendOff, useCollabRoom, useDoorway, useTrailHere, withTrail, withTrailFrom, type TrailStop } from "@mini/kit";
+import { doorwayLab, frameHidden, keepTrail, mayWriteHere, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, TrailArrive, armTrailSendOff, trailSendOff, useCanMoveWork, useCollabRoom, useDoorway, useTrailHere, withTrail, withTrailFrom, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { chatRoomOf, conversationIn, mentionIn, wantsChat } from "./chat";
+import { withReplies } from "./asks";
 import { useAsks } from "./useAsks";
 import { namesHere, useBoardSince } from "./useBoardSince";
 import type { WorkshopEntry } from "./workshop";
@@ -16,7 +17,7 @@ import { collabScopeKey, type CollabScope } from "@mini/types";
 import { isTeamWorkspace, type WorkspaceAt } from "@mini/types/workspace";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
-import { frameOf, frameTitle, layerName, layerRowName, layerWhere, pinTally, shapeName, } from "./review";
+import { frameOf, frameTitle, layerName, layerRowName, layerWhere, pinTally, shapeName } from "./review";
 import { viewShowing, walkOrder, walkStep } from "./shapeWalk";
 import { deletedWords, landedWords, movedWords, orderedOut, orderWords, tidiedWords, travelWords, walkedWords } from "./boardSay";
 import { COMMENT_GLIDE_MS, viewToShow } from "./commentMotion";
@@ -31,7 +32,7 @@ import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, heard, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, MAX_TEXT, center, descendants, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, removeOps, toLocal,
-  textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
+  textOf, topLevel, validShape, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
 import { DEFAULT_SIZE, isInkTool, KIND_NAME, TOOL_ENTRIES, type PlacedKind } from "./kinds";
 import { NIBS, useInkChoices } from "./ink/choices";
@@ -178,9 +179,10 @@ import { scopeIds, type ExportScope } from "./exportScope";
 import { diagramOn } from "./diagramAsk";
 import { useMindMap } from "./mindmap";
 import { boardOnDevice } from "./linkBoard";
+import { followMoved, keyOf } from "./move/away";
 import { encodeLink, linkOfParams, placeOf } from "./links";
 import { isTyping, useNavigation } from "./navigation";
-import { boardDid, frameDid, useSharedBoard } from "./sharedBoard";
+import { boardDid, frameDid, linkableBoardOf, useSharedBoard } from "./sharedBoard";
 import { forgetPast, useBoardHistory, type BoardHistory } from "./useBoardHistory";
 import { WayBar } from "./WayBar";
 import { DELETE_NOTICE_MS, deletedText, hiddenText } from "./deleteNotice";
@@ -188,7 +190,6 @@ import {
   APP_NAME, APPS_PATH, AS_NOTES, CARD_SUB, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalCard, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, hasWords, readBoardArrival, readSeen, sentRefusal,
   openApp, selectionOutline, SENDER_ICON, sendTo, sourceLine, toBuilder, toCreative, type Back, type CanvasBack, type SenderKey,
 } from "./handoff";
-import { extractFlowBlueprint } from "./flowBlueprint";
 import { ADD_BOARD_LABEL, ADD_WORK_LABEL, BOARD_APP, ONLY_HERE, addWork, boardTitle, onlyHere, planWork } from "./addWork";
 import { isSourceLine } from "./fromLine";
 import { selectionScreen } from "./sketchToApp";
@@ -211,7 +212,7 @@ import { pictureBlob, pictureSource, readSentPicture, smallPicture, type SmallPi
 import { readSentBoard, readSentPictureBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
-import { useFrameStates } from "./FrameState";
+import { type LandedMore, useFrameStates } from "./FrameState";
 import { sharedPlace, splitThings, thingOf, wentPlain } from "./things";
 import { pageCards, PAGES_MAX, pagesWords } from "./pages/page";
 import type { PagesNow } from "./pages/pageDraw";
@@ -287,6 +288,8 @@ const reviewIdentity = (s: CollabScope) => s.kind !== "personal" && s.account &&
 
 /** How long after the last arrow key a moved selection says where it is. */
 const NUDGE_REST_MS = 500;
+/** How long a move to another workspace waits for the last edits to be kept. */
+const MOVE_SAVE_MS = 4000;
 const TOOLS = TOOL_ENTRIES;
 /** Quick-add: Alt/Option with an arrow key adds a connected copy of the selected shape on that side. */
 const STATUS_LOADING = { kind: "neutral" as const, text: "Loading" };
@@ -709,14 +712,16 @@ export function App() {
     copy: ownBoard && roomRef.current && roomRef.current.status !== "loading" ? { board: ownBoard, doc: store.current.doc } : null,
     mark: (frame, name, board, sketched) => madeActs.current(frame, name, board, sketched),
   }));
-  const views = useMemo(
+  const threadViews = useMemo(
     () => threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame"),
     [fs.entries, rs.entries],
   );
+  const views = useMemo(() => withReplies(threadViews, chat.items), [threadViews, chat.items]);
   // Review round (Labs, off by default): with the switch off, none of it renders and markers stay on frames.
   const reviewOn = useReviewRoundSwitch(mini);
   const shapeExists = (id: ShapeId) => store.current.doc.has(id);
   const pins = useMemo(() => (reviewOn ? pinTally(views, shapeExists) : tally(views)), [views, reviewOn]);
+  const openTally = useMemo(() => tally(views), [views]);
   const openThreads = useMemo(() => views.reduce((n, v) => n + (v.value.resolved && !v.pending ? 0 : 1), 0), [views]);
   const me = { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" };
   const workshop = useWorkshopRoom(collab, room);
@@ -2110,7 +2115,30 @@ export function App() {
   });
 
   // More boards (boards.ts, teamBoards.ts): the team's others and the person's own, beside the shared one, each a row in Mini's sidebar.
+  // "Move or copy to another workspace" (move/steps.ts): Mini's window reads the board as it is kept, so what is being typed or saved goes first.
+  const placeNow = contextNow() as { workspace?: string; project?: string } | null;
+  const canMove = useCanMoveWork(mini, `${placeNow?.workspace ?? ""}|${placeNow?.project ?? ""}`);
+  const moveBoard = async (key: string, title: string, shown: boolean): Promise<void> => {
+    try {
+      if (shown) {
+        if (editing) finishText(editing, draft);
+        await new Promise((ok) => setTimeout(ok));
+        for (const end = Date.now() + MOVE_SAVE_MS; roomRef.current?.entries().some((e) => e.pending); await new Promise((ok) => setTimeout(ok, 50))) {
+          if (Date.now() > end) { setToast("This board is still being saved. Try again when you are online."); return; }
+        }
+      }
+      if (!await mini.places?.move?.({ key, title })) setToast("Mini could not open that now. Try again.");
+    } catch (e) { setToast(explain(e)); }
+  };
+  /** Whether a board a link names is here to go to: one that was moved away opens where it is now. */
+  const reachBoard = async (board: string | null): Promise<boolean | "followed"> => {
+    if (board === null || isChatBoard(board)) return boardOnDevice(collabApi(), board);
+    const here = isTeamBoard(board) ? (await teamBoards.ready()) && teamBoards.find(board) : null, moved = isTeamBoard(board) ? !here || !!here.gone?.moved : await boards.away(board);
+    if (!moved && (here || await boardOnDevice(collabApi(), board))) return true;
+    return await followMoved(board) ? "followed" : !!here;
+  };
   const boards = useBoards({
+    canMove, move: (board, title) => void moveBoard(keyOf(board), title, board === copyBoard),
     room, roomRef, copyBoard, openBoard: setCopyBoard, team: teamBoards, shareOps: () => { const src = (dupDeps.current as DuplicateDeps).refusal() ? null : dupDeps.current?.source(); return src ? teamCopyOps(src.doc) : null; }, notes: () => hasNotes(store.current.doc), openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
     kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, toastDone, explain,
     made: tellBoardMade, forget: async (board) => { await kvApi()?.delete(memoKey(board)); await kvApi()?.delete(workMemoKey(board)); await kvApi()?.delete(broughtKey(board)); await forgetPast(kvApi(), board); },
@@ -2257,7 +2285,7 @@ export function App() {
     commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     skipStillPending: id => roomRef.current?.get(id)?.pending === true,
     // Links (navigation.tsx): where this board lives, going to another board, and keeping what is being typed before a link is followed.
-    place: () => placeOf(contextNow()), boardOnDevice: async (board) => (isTeamBoard(board) ? (await teamBoards.ready()) && !!teamBoards.find(board) : boardOnDevice(collabApi(), board)), openBoard: setCopyBoard,
+    place: () => placeOf(contextNow()), boardOnDevice: reachBoard, openBoard: setCopyBoard,
     linkCopyTarget: readableCopyTarget,
     inlineLinkHold: editing !== null || cardOpen ? "editing"
       : inlineTextWrites.some(write => write.room === room && write.epoch === boardEpoch.current) ? "saving"
@@ -2387,6 +2415,7 @@ export function App() {
   };
   linkOpen.current = (params) => { nav.openParams(params); const back = backArrived(params, trailRef.current); if (back) setBoardArrival(back); };
   retirePresentation.current = nav.retirePresentation;
+  const movable = linkableBoardOf(room, copyBoard === null ? roomBoard : copyBoard, boards.removed ? null : boards.title, !isTeamWorkspace(contextNow() as WorkspaceAt | null));
   useSharedBoard({ room, board: copyBoard === null ? roomBoard : copyBoard, title: boards.removed ? null : boards.title, team: () => { const c = collabApi(); return !!c && c.scope().kind !== "personal"; }, openShared: (board) => { if (copyBoard !== board) nav.openParams({ params: board ? { board } : {} }); }, toast: setToast,
     home: !isTeamWorkspace(contextNow() as WorkspaceAt | null), openMine: (board, missing) => { if (board === null) nav.openParams({ params: {} }); else if (board !== copyBoard) boards.open(board, missing); } });
   const describeShape = (id: ShapeId) => {
@@ -3495,6 +3524,8 @@ export function App() {
   const tasks = useBoardTasks({
     collab, room: team && !ownBoard && roomBoard === copyBoard && rs.status !== "loading" ? room : null, doc: store.current.doc, selection, readOnly: readOnly || past.open,
     layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
+    threads: views, frameName: (id) => frameTitle(store.current.doc.get(id), frameName(id)),
+    moved: (text, undo) => { setDeleted(null); setLanded({ text, sub: "On the Board", from: "canvas", icon: "kanban", at: Date.now(), undo }); },
   });
   // A meeting from Schedule has a frame here, made on the first "Open its board" (MeetingBoard.tsx): on the place's own board only.
   const meetings = useMeetingBoard({
@@ -3527,7 +3558,18 @@ export function App() {
       return counted + (c && isBox(f) ? checkedWidth(f.w * vp.zoom, (nameWide(checkedWords(c)) * CHECKED_SIZE) / FRAME_LABEL.size, counted) : 0);
     },
     nameOf: (id) => frameTitle(store.current.doc.get(id), frameName(id)), say: (text) => sayDone(text, false), did: frameDid,
-    landed: (text, icon, undo) => { setDeleted(null); setLanded({ text, sub: "", from: "canvas", icon, at: Date.now(), undo }); },
+    landed: (text, icon, undo, more) => {
+      const put = (m?: LandedMore) => ({ text, sub: m?.sub ?? "", from: "canvas" as const, icon, undo, ...(m?.open ? { open: { label: m.open.label, act: () => { setLanded(null); m.open?.act(); } } } : {}) });
+      const first = { ...put(more), at: Date.now() };
+      setDeleted(null); setLanded(first);
+      return (m) => setLanded((l) => (l === first ? { ...first, ...put(m) } : l));
+    },
+    // Asking teammates to look at a frame, on the boards of a team (useFrameLooks.tsx).
+    ...(team && !ownBoard ? { looks: {
+      chat, asks, board: teamBoardTitle() ?? room?.scope.label.project ?? room?.scope.label.workspace ?? "team", where: room?.scope.label.project ?? room?.scope.label.workspace ?? "this workspace", arrival,
+      comments: (id: ShapeId) => openTally.get(id)?.open ?? 0, openComments: (id: ShapeId) => { showFrame(id); setFeedbackOpen(true); }, tell: (text: string) => sayDone(text, true),
+    } } : {}),
+    taskStep: (id) => tasks.step(id),
     go: (id) => { const b = store.current.bounds(id), s = stageRef.current; if (b && s?.clientWidth && s.clientHeight) easeTo(viewToShow(b, s.clientWidth, s.clientHeight, vpRef.current, ZOOM_MIN, ZOOM_MAX), { ms: COMMENT_GLIDE_MS }); },
     openList: () => { setSelection([]); setFeedbackOpen(true); }, focus: () => canvasRef.current?.focus({ preventScroll: true }),
   });
@@ -3662,7 +3704,7 @@ export function App() {
       }}
       boardName={boards.title && roomBoard === copyBoard ? <BoardName key={copyBoard} title={boards.title} naming={boards.naming} fixed={!boards.canRename} onRename={boards.rename} onDone={() => { boards.named(); canvasRef.current?.focus(); }} /> : null}
       {...(boards.can ? { newBoard: () => void boards.create() } : {})}
-      {...(boards.createForTeam ? { newTeamBoard: boards.createForTeam } : {})} goodToast={goodToast} {...(boards.share ? { shareBoard: boards.share } : {})} removed={roomBoard === copyBoard ? boards.removed : null}
+      {...(boards.createForTeam ? { newTeamBoard: boards.createForTeam } : {})} goodToast={goodToast} {...(boards.share ? { shareBoard: boards.share } : {})} {...(canMove && movable ? { moveBoard: () => void moveBoard(movable.key, movable.title, true) } : {})} removed={roomBoard === copyBoard ? boards.removed : null}
       undoLanded={landed?.ask ? landed.ask.act : undoArrival} dismissLanded={() => { landed?.ask?.no(); setLanded(null); }} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       boardDock={<>{runView.layer}{filmView.node ?? boardTalk}</>}
       cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard} viewOnly={readOnly}

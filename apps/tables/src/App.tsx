@@ -8,14 +8,18 @@ import { libraryPage, takenWords } from "./access";
 import { Ask, litRows, RowsLine } from "./Ask";
 import { capBack, capLost, everyPlace, listenToasts, placeOf, workspaceNow, type Place } from "./api";
 import { Bar, sheetName, SheetTabs } from "./Bar";
-import { Bring, type Bringing } from "./Bring";
+import { Bring, PasteDialog, AppsView, AppsViewSetup, RowPanel, OutDialog, TeamTable, TidyPanel, AddMenu, WorkDialog } from "./later";
+import type { Bringing } from "./Bring";
 import { useCells } from "./cells/useCells";
 import type { OpenFile } from "./desk";
 import { EXAMPLE_QUESTION, exampleTable } from "./example";
 import { MAX_BYTES, Stopped, TooBig } from "./disk";
 import { tableSeed } from "./makeAppFrom";
-import { MadeDialog, madeLine, PasteDialog, RefusedDialog } from "./Making";
+import { MadeDialog, madeLine, RefusedDialog } from "./Making";
 import { readGiven } from "./made";
+import { appsSource } from "./appsSource";
+import { viewItem, viewOfItem } from "./AppsView";
+import type { ListedView } from "./appsModel";
 import { useAnswerRoom, useSwapped } from "./motion";
 import { boardPath, useOnBoards } from "./onBoards";
 import { FollowLine, MOMENT, useFollowed } from "./Followed";
@@ -24,24 +28,21 @@ import { ColumnMenu, Grid, grouped, type GridRowsMore, pasted, RowMenu, usesOf }
 import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
 import { useSaveFolder } from "./SaveFolder";
-import { RowPanel } from "./row/Panel";
 import { stopIn, useOpenRow } from "./row/useOpenRow";
 import { useRows } from "./rows";
 import { openSource } from "./openSource";
-import { OutDialog } from "./out/Out";
 import { rowSource } from "./sourceFile";
 import { ShareTable } from "./ShareTable";
 import { Start } from "./Start";
-import { TeamTable } from "./TeamTable";
 import type { copyOf, Listed } from "./teamTables";
-import { TidyPanel } from "./Tidy";
 import { told } from "./told";
 import { roomWords, useTeam } from "./useTeamRoom";
 import { useTeamTables } from "./useTeamTables";
+import { useKinds } from "./useAppsRecords";
+import { useTeamViews } from "./useTeamViews";
 import { BackToCharts } from "./views/charts/back";
 import { TABLE } from "./views/look";
 import { viewOf } from "./views/registry";
-import { AddMenu, WorkDialog } from "./Working";
 import { count, type Way } from "./words";
 
 /** The path a hand-off names: view params (`{path}`), or the standard `open.file` intent (`{intent, data: {path}}`). */
@@ -103,10 +104,15 @@ export function App() {
   /** Sharing is being asked about. */
   const [sharing, setSharing] = useState(false);
   const scope = useTeam(workspace), team = useTeamTables(scope);
+  /** The views over the apps the team made, and what those apps share. Neither is asked for while a file is in front. */
+  const beside = desk.front ? undefined : scope, views = useTeamViews(beside), [asks, askAgain] = useReducer((n: number) => n + 1, 0), kinds = useKinds(beside ? appsSource : undefined, asks);
+  const [makingView, setMakingView] = useState(false);
   /** The team's table that is open, and the workspace it is of. */
   const [joined, setJoined] = useState<{ id: string; ws: string | undefined } | null>(null);
   /** A copy of the team's table that waits for a name: without one it does not stay. */
   const copyOfTeam = useRef<OpenFile | null>(null);
+  /** What still waited in the table of the team that was open last. */
+  const waits = useRef({ id: "", rows: 0 });
   /** How often Mini asked for the first step (`startWith: "first"`): the start screen shows it while nothing is open. */
   const [first, setFirst] = useState(0);
   const [sourceSeen, setSourceSeen] = useState<string[]>([]);
@@ -228,6 +234,15 @@ export function App() {
       place.undo(`Took ${t.name} off`, () => { back().then(() => comeBack(0), (e) => mini.ui.toastError(`${roomWords(e)} The table was not put back.`)); });
     } catch (e) { mini.ui.toastError(`${roomWords(e)} The table was not taken off.`); }
   };
+  const takeViewOff = async (v: ListedView) => {
+    if (!views) return;
+    home();
+    try {
+      const back = await views.takeOff(v);
+      told("took it off", { key: viewItem(v.id), title: v.name });
+      place.undo(`Took ${v.name} off`, () => { back().catch((e) => mini.ui.toastError(`${roomWords(e)} The view was not put back.`)); });
+    } catch (e) { mini.ui.toastError(`${roomWords(e)} The view was not taken off.`); }
+  };
   /** Whether this file takes columns is asked before the person has chosen any. */
   const bring = async (what: Bringing) => { if (what === "compare" || await desk.takesColumns()) setBringing(what); };
   const startAsk = () => { askInput.current?.focus(); askInput.current?.select(); };
@@ -293,7 +308,8 @@ export function App() {
 
   // The team's table that is on screen: a file that comes to the front stands before it.
   const wantedTable = !file && joined && joined.ws === workspace ? joined : null, teamTable = wantedTable ? team?.tables?.find((t) => t.id === wantedTable.id) : undefined;
-  useEffect(() => { mini.ui.setTitle(file ? `${file.name}${unsaved ? " •" : ""}` : teamTable?.name ?? "Tables", file?.path ? folderOf(file.path) || undefined : teamTable ? team?.place : undefined); }, [file?.name, file?.path, unsaved > 0, teamTable?.name, team?.place]);
+  const wantedView = wantedTable ? viewOfItem(wantedTable.id) : null, teamView = wantedView ? views?.views?.find((v) => v.id === wantedView) : undefined;
+  useEffect(() => { mini.ui.setTitle(file ? `${file.name}${unsaved ? " •" : ""}` : teamTable?.name ?? teamView?.name ?? "Tables", file?.path ? folderOf(file.path) || undefined : teamTable || teamView ? team?.place : undefined); }, [file?.name, file?.path, unsaved > 0, teamTable?.name, teamView?.name, team?.place]);
 
   // ---- keys ------------------------------------------------------------------------------------------------
   useEffect(() => {
@@ -335,7 +351,7 @@ export function App() {
       if (holdsFiles(e)) { e.preventDefault(); void openFiles(e.dataTransfer?.files ?? []); return; }
       if (!mayBeUngiven(e) || e.dataTransfer?.getData("text/uri-list")) return;
       e.preventDefault();
-      const first = file || teamTable ? `Press ${formatShortcut("Mod+O")}, then` : "Press";
+      const first = file || teamTable || teamView ? `Press ${formatShortcut("Mod+O")}, then` : "Press";
       mini.ui.toastError(`Linux doesn't hand Tables a dropped file. ${first} the button to open a file from this computer.`);
     },
   };
@@ -382,9 +398,15 @@ export function App() {
   useAnswerRoom(side, answerBox, asked, onScreen);
   useMakesRoom(gathered, ready && view?.asked ? (view?.chosen != null ? "rows" : "") : ready && view?.only.length ? "only" : "");
 
+  if (teamView && views && scope) return (
+    <div ref={root} class="tables" {...drop}>
+      <AppsView key={`${scope.key}\n${teamView.id}`} views={views} view={teamView} source={appsSource} kinds={kinds} keep={place.links} onHome={home} onTakeOff={(v) => void takeViewOff(v)} onAgain={() => askAgain(0)} say={{ undo: place.undo, error: (t) => mini.ui.toastError(t) }} />
+      {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
+    </div>
+  );
   if (teamTable && team && scope) return (
     <div ref={root} class="tables" {...drop}>
-      <TeamTable key={`${scope.key}\n${teamTable.id}`} scope={scope} team={team} table={teamTable} onHome={home} onCopy={(from) => void copyTeam(from)} onTakeOff={(t) => void takeOff(t)} say={{ toast: (t) => mini.ui.toast(t), undo: place.undo }} />
+      <TeamTable key={`${scope.key}\n${teamTable.id}`} scope={scope} team={team} table={teamTable} onHome={home} onCopy={(from) => void copyTeam(from)} onTakeOff={(t) => void takeOff(t)} onWaiting={(id, rows) => { waits.current = { id, rows }; }} say={{ toast: (t) => mini.ui.toast(t), undo: place.undo }} />
       {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
     </div>
   );
@@ -399,8 +421,8 @@ export function App() {
       <div ref={lineBox} class="line">{news}</div>
       {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}
       <main ref={work} class="work" data-answer={asked ? "" : undefined} data-rows={asked && view?.chosen !== null ? "" : undefined} data-row={opened.at ? "" : undefined} aria-label={file ? file.name : "Tables"}>
-        {wantedTable ? <Gone waiting={!!team && !team.tables && !team.unreachable} place={team?.place} onHome={home} />
-          : !file ? <Start key={workspace ?? ""} place={place} turn={turn} taken={gate.closed} onOpen={(p) => void open(p)} onPick={() => fileInput.current?.click()} onNew={() => void begin()} onPaste={() => void startPaste()} onMade={(m) => void desk.make(m)} first={first} onExample={() => void tryExample()} team={team} onTeam={(t) => join(t.id)} />
+        {wantedTable ? <Gone what={wantedView ? "view" : "table"} waiting={wantedView ? !!views && !views.views && !views.unreachable : !!team && !team.tables && !team.unreachable} place={team?.place} kept={waits.current.id === wantedTable.id && waits.current.rows > 0} onHome={home} />
+          : !file ? <Start key={workspace ?? ""} place={place} turn={turn} taken={gate.closed} onOpen={(p) => void open(p)} onPick={() => fileInput.current?.click()} onNew={() => void begin()} onPaste={() => void startPaste()} onMade={(m) => void desk.make(m)} first={first} onExample={() => void tryExample()} team={team} onTeam={(t) => join(t.id)} apps={views && { views, kinds, onView: (v) => join(viewItem(v.id)), onMake: () => setMakingView(true) }} />
           : file.status === "opening" ? <Opening file={file} onStop={() => { desk.stopOpening(file); comeBack(0); }} />
             : file.status === "failed" ? <div class="center" role="alert"><Icon name="warn" size={22} /><p>{file.problem}</p>
               <div class="center-ways">{file.path && <Button kind="primary" onClick={() => void open(file.path)}>Try again</Button>}<Button onClick={() => { desk.close(file); home(); }}>Choose another file</Button></div></div>
@@ -434,6 +456,7 @@ export function App() {
       {copying && <CopyDialog file={copying} disk={place.disk} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}
       {naming && <MadeDialog file={naming} disk={place.disk} onClose={() => { const f = copyOfTeam.current; copyOfTeam.current = null; setNaming(null); if (f && desk.files.includes(f)) { desk.close(f, { quiet: true, drop: true }); desk.show(null); } }} save={(name) => desk.saveMade(name, naming)} />}
       {sharing && ready && file && view && team && <ShareTable file={file} view={view} team={team} onClose={() => setSharing(false)} onDone={({ id, table }) => { told("shared it", { key: id, title: table.name }); mini.ui.toast(`Shared with ${team.place}`); join(id); }} />}
+      {makingView && !file && views && kinds && <AppsViewSetup views={views} kinds={kinds} onClose={() => setMakingView(false)} onDone={(v) => { told("made it", { key: viewItem(v.id), title: v.name }); join(viewItem(v.id)); }} />}
       {pasting && <PasteDialog onClose={() => setPasting(false)} paste={paste} />}
       {file?.refused && <RefusedDialog file={file} canCopy={file.refused.copy && !gate.closed} onCopy={() => void desk.copyAsCsv(file)} onClose={() => desk.understood()} />}
       {closing && <Dialog alert title={`Close ${closing.name} without saving?`} sub={`Your ${count(desk.unsaved(closing), "change")} are too many to keep for later, so they would be lost.`} width={400} onClose={() => setClosing(null)}
@@ -446,10 +469,12 @@ export function App() {
 function Checking() { return useDelayed(true, 400) ? <Banner layout="bleed" tone="info" role="status">Looking through the workbook for formulas and charts that use these cells…</Banner> : null; }
 
 /** A table of the team that was asked for and is not on screen: on its way, or not there. */
-function Gone({ waiting, place, onHome }: { waiting: boolean; place?: string; onHome: () => void }) {
+function Gone({ what, waiting, place, kept, onHome }: { what: "table" | "view"; waiting: boolean; place?: string; /** Changes of this person's did not get there before it went. */ kept: boolean; onHome: () => void }) {
   const slow = useDelayed(true, 250);
-  if (waiting) return slow ? <div class="center" role="status"><Spinner size={18} label="" /><p>Opening the table…</p></div> : null;
-  return <div class="center" role="status"><Icon name="grid" size={22} /><p>{place ? `This table is not in ${place} any more. Somebody may have taken it off.` : "This table belongs to a team, and it cannot be reached from here."}</p><Button kind="primary" onClick={onHome}>All tables</Button></div>;
+  if (waiting) return slow ? <div class="center" role="status"><Spinner size={18} label="" /><p>Opening the {what}…</p></div> : null;
+  return <div class="center" role="status"><Icon name="grid" size={22} /><p>{place ? `This ${what} is not in ${place} any more. Somebody may have taken it off.` : `This ${what} belongs to a team, and it cannot be reached from here.`}</p>
+    {kept && place && <p>What you changed while you were offline is kept, and is in the table if somebody brings it back from “Recently deleted tables”.</p>}
+    <Button kind="primary" onClick={onHome}>All tables</Button></div>;
 }
 
 function Opening({ file, onStop }: { file: OpenFile; onStop: () => void }) {

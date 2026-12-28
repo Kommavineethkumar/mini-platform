@@ -21,7 +21,7 @@ import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, LINK_NO_TEAM_BOARD
 import { frameOf } from "./review";
 import { easeInOutCubic, SLIDE_EASE_MS } from "./motion";
 import { selectable } from "./layerFlags";
-import { drawnOrder, textOf, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
+import { textOf, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
 import { lateView } from "./late";
 import type { PresentModeProps } from "./PresentMode";
 import { slideOrder, slidesSkipped, toggleSkip, type PresentState } from "./slides";
@@ -78,7 +78,8 @@ export interface NavigationHost {
   /** Keep clipboard fallback and feedback on the reviewed readable opening, including its board generation. */
   linkCopyTarget: () => (() => boolean) | null;
   /** Checking a copy may take time. Only the current link may switch boards after the check. */
-  boardOnDevice: (board: string | null) => Promise<boolean>;
+  /** "followed": it moved to another workspace, and Mini opened it there. */
+  boardOnDevice: (board: string | null) => Promise<boolean | "followed">;
   openBoard: (board: string | null) => void;
   /** Put away what a link would otherwise lose or hide before it is followed: the text being typed is kept, board history is left. */
   settle: () => void;
@@ -448,6 +449,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     const noBoard = isTeamBoard(arrived.board) ? LINK_NO_TEAM_BOARD : LINK_NO_BOARD;
     void h.boardOnDevice(arrived.board).then((ok) => {
       if (!currentLink(arrived)) return;
+      if (ok === "followed") return;
       if (!ok) { live.current.toast(noBoard); return; }
       setChecked(arrived);
     }, () => { if (currentLink(arrived)) live.current.toast(noBoard); });

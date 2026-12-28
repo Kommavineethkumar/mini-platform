@@ -3,6 +3,7 @@ import "./focusBack";
 import "./pageFocus";
 import "./fieldFocus";
 import "./focusInView";
+import "./listSaid";
 import "./dropTaken";
 import "./tokens.css";
 import "./motion.css";
@@ -90,6 +91,7 @@ export { countedDown, countedText, countsDownTo, leftText, saysLeft, ticksOf, us
 export * from "./bringUp";
 export * from "./oneAsk";
 export * from "./mayWrite";
+export * from "./moveWork";
 export * from "./workingDays";
 export * from "./connection";
 export * from "./codeInput";

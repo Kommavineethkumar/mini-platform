@@ -227,16 +227,19 @@ describe("when it cannot be changed", () => {
     expect(has("Add a subscription")).toBe(false);
     await press("Keep or cancel Hosting");
     for (const no of ["I use it", "Keep it", "More for Hosting"]) expect(has(no)).toBe(false);
+    expect(text()).not.toContain("Say below whether you use it");
     // A viewer without bills of their own can still be reminded.
     await press("More"); await press("Remind me in the morning");
     expect(text()).toContain("also for a team subscription you look after");
   });
   it("offers a viewer of an empty list a way to ask, and nothing they may not do", async () => {
+    const who = vi.fn(); Object.assign(team.collab, { who });
     await mount(team.scope("viewer"));
     await press("Studio");
     expect(text()).toContain("Nothing is listed yet.");
     expect(text()).not.toContain("can ask for a new one");
-    expect(has("Ask for access…")).toBe(true);
+    await press("Ask for access…");
+    expect(who).toHaveBeenCalledWith({ ask: true });
   });
   it("shows the last list while offline", async () => {
     team.put("u1", "s:1", hosting);

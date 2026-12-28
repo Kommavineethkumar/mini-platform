@@ -147,8 +147,17 @@ describe("a team's records", () => {
     const d = await live({ joined: true, refuse: "forbidden", copy: { leads: { a: { company: "Acme", stage: "New" } } } }).read();
     expect([d.kind, d.items, d.empty?.text]).toEqual(["empty", undefined, "These leads are not shared with you any more."]);
     expect(JSON.stringify(d)).not.toContain("Acme");
+    // Their own are still there, as in the app.
+    const own = await live({ joined: true, refuse: "forbidden", mine: LEADS, copy: { leads: { t: { company: "Team lead", stage: "New" } } } }).read();
+    expect([own.value, own.items?.map((i) => i.title)]).toEqual([3, ["Cedar", "Acme", "Dune"]]);
     const never = await live({ refuse: "forbidden" }).read();
     expect(never.empty?.text).toBe("No leads yet. Open Crm to add one.");
+  });
+  it("a time a teammate wrote in another time zone is that moment on this person's clock", async () => {
+    const at = new Date(2027, 2, 10, 16, 0), away = new Date(at.getTime() + (at.getTimezoneOffset() + 330) * 60_000), two = (n: number) => String(n).padStart(2, "0");
+    const theirs = `${away.getFullYear()}-${two(away.getMonth() + 1)}-${two(away.getDate())}T${two(away.getHours())}:${two(away.getMinutes())}`;
+    const d = await live({ joined: true, team: { calls: { c: { who: "Jo", starts: theirs, "~at:starts": `${theirs}+05:30` } } } }).read("calls:next");
+    expect(d.items?.map((i) => i.subtitle)).toEqual([expect.stringMatching(/^Today, 4:00\sPM$/)]);
   });
   it("records somebody stopped sharing are out of sight here too, with nobody opening the app", async () => {
     const team: Rows = { leads: { t: { company: "Team lead", stage: "New", createdAt: 5 } } };

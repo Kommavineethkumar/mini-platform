@@ -75,7 +75,7 @@ function notesHere(now: number): TeamNote[] {
     return !(n.kind === "task_work" && scope.self && n.assignee.startsWith(`bot:${scope.self.id}/`));
   };
   return group(contexts.value, inboxHeard.value.filter(mine), now, noteWords).flatMap((g) => g.items).map((v): TeamNote => {
-    const n = v.item.note, app = "packageId" in n || n.kind === "announcement" || n.kind === "time_away";
+    const n = v.item.note, app = "packageId" in n || n.kind === "announcement" || n.kind === "time_away" || n.kind === "project_share";
     return {
       id: v.id, stamp: n.id, at: n.createdAt, who: v.who, what: v.what, title: v.title, inline: !app, appId: targetOf(v.item).appId,
       ...(n.kind === "task_assigned" ? { given: true as const } : {}), ...("taskId" in n ? { thing: { appId: TEAMBOARD_APP, key: n.taskId, title: v.title } } : {}),
@@ -83,8 +83,8 @@ function notesHere(now: number): TeamNote[] {
   });
 }
 
-/** What teammates did in the place in front. Reads signals, so a component that calls it follows them. */
-export function teamNews(look: Look | null, covered: (t: Thing) => boolean, now: number): TeamRow[] {
+/** What teammates did in the place in front, without the inbox's work (`workKey`) in `asked`. Reads signals, so a component that calls it follows them. */
+export function teamNews(look: Look | null, covered: (t: Thing) => boolean, now: number, asked?: ReadonlySet<string>): TeamRow[] {
   const scope = activeTeamScope.value;
   if (!scope?.self) return [];
   const me = scope.self.id, layout = layoutHere();
@@ -97,7 +97,7 @@ export function teamNews(look: Look | null, covered: (t: Thing) => boolean, now:
     entries: scope.capabilities.canWrite ? [...(indexOf(scope)?.entries.values() ?? [])].filter((e) => e.app !== CORE && !muted.has(bare(e.conversation))) : [],
     unread: (e) => unreadIn(e, readSeq(scope, e.conversation), me),
     yours: (e) => yours(scope, e.id, e),
-    notes: notesHere(now),
+    notes: notesHere(now).filter((n) => !asked?.has(n.id)),
     layout: layout && layout.rev !== ownLayoutRev.value ? layout : null,
     ago: (at) => ago(at, now), appName: (id) => (id === CORE ? "Library" : appName(id)),
   });

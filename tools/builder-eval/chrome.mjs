@@ -11,9 +11,9 @@ export async function securePage(page, html) {
 }
 
 
-/** `runSmoke` for one browser: `(html, signal) => SmokeResult`, everyday use included. */
-export function smokeRunner(browser, smokeMod) {
-  async function smokePass(html, seed, signal, everyday) {
+/** One frame of the try-out: `(html, seed, signal, mode) => SmokePass`. */
+export function passRunner(browser, smokeMod) {
+  return async function smokePass(html, seed, signal, mode) {
     if (signal.aborted) throw signal.reason;
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
@@ -43,12 +43,17 @@ export function smokeRunner(browser, smokeMod) {
           });
           frame.srcdoc = doc;
           document.body.append(frame);
-        }, { doc: smokeMod.smokeDoc(html, seed, channel, undefined, undefined, everyday), channel, style: smokeMod.SMOKE_FRAME_STYLE, sandbox: smokeMod.SMOKE_SANDBOX, max: smokeMod.MAX_REPORT_CHARS }))
+        }, { doc: smokeMod.smokeDoc(html, seed, channel, undefined, undefined, mode), channel, style: mode?.kind === "narrow" ? smokeMod.SMOKE_NARROW_STYLE : smokeMod.SMOKE_FRAME_STYLE, sandbox: smokeMod.SMOKE_SANDBOX, max: smokeMod.MAX_REPORT_CHARS }))
           .catch(reject);
       });
     } finally {
       await ctx.close().catch(() => {});
     }
-  }
-  return (html, signal) => smokeMod.runSmoke((seed, s, everyday) => smokePass(html, seed, s, everyday), { signal, everyday: true });
+  };
+}
+
+/** `runSmoke` for one browser: `(html, signal) => SmokeResult`, everyday use, the look at a narrow window and ease included. `tests` reads an app's own tests (core/app/jobTests.ts), to run them too. */
+export function smokeRunner(browser, smokeMod, tests) {
+  const smokePass = passRunner(browser, smokeMod);
+  return (html, signal) => smokeMod.runSmoke((seed, s, mode) => smokePass(html, seed, s, mode), { signal, narrow: true, everyday: true, ease: true, clear: html, ...(tests ? { tests: tests(html) } : {}) });
 }

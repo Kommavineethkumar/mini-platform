@@ -106,7 +106,12 @@ describe("styleCss", () => {
     expect(css).toMatch(/^body\{--accent:#0b7069;--on-accent:#ffffff;/);
     expect(css).toContain(':root.dark body,:root[data-theme="dark"] body{--accent:#3cc7b4;--on-accent:#04211d;');
     expect(css).toContain('@media (prefers-color-scheme:dark){:root:not(.light):not([data-theme="light"]) body{--accent:#3cc7b4');
-    for (const name of APP_KIT_LAYOUT_VARS) expect(css, name).toMatch(new RegExp(`${name}:`));
+    // The corners are for a look with a ground: an app from before it keeps the kit's own values.
+    for (const name of APP_KIT_LAYOUT_VARS) {
+      if (name.startsWith("--r-")) expect(css, name).not.toContain(`${name}:`);
+      else expect(css, name).toMatch(new RegExp(`${name}:`));
+      expect(styleCss({ layout: "board", accent: "teal", density: "compact", display: "book", soft: true }), name).toMatch(new RegExp(`${name}:`));
+    }
     expect(css).toContain("--page-max:1040px");
     expect(css).toContain("h1,h2{font-family:");
   });
@@ -184,7 +189,7 @@ describe("frameFor", () => {
       expect(markup.split("\n").length).toBeLessThanOrEqual(25);
       const used = [...markup.matchAll(/class="([^"]+)"/g)].flatMap((m) => (m[1] ?? "").split(/\s+/));
       expect(used.filter((c) => !kitClasses.has(c))).toEqual([]);
-      expect(markup.match(/button primary/g)).toHaveLength(1);
+      expect(markup.replace(/<dialog[\s\S]*?<\/dialog>/g, "").match(/button primary/g)).toHaveLength(1);
       expect(markup).toMatch(/^<main class="page">/);
     });
   }
@@ -194,10 +199,11 @@ describe("frameFor", () => {
     expect(m("focus")).toContain('class="result big"');
     expect(m("list-detail")).toMatch(/pane-index[\s\S]*pane-detail[\s\S]*class="button quiet back"/);
     // The board and the chart are drawn by Mini's own blocks, so the structure shows where, not a copy to finish by hand.
-    expect(m("board")).toMatch(/<div id="board"><\/div><!-- board\([\s\S]*fields\(/);
+    expect(m("board")).toMatch(/<div id="find"[^>]*><\/div>.*<\/div><!-- finder\([\s\S]*<div id="board"><\/div><!-- board\(/);
+    expect(m("list-detail")).toContain('<div id="find"></div><!-- finder(find, ...) -->');
     const dash = m("dashboard");
     expect(dash.indexOf('class="result"')).toBeLessThan(dash.indexOf("chart(perDay"));
-    expect(dash.indexOf("chart(perDay")).toBeLessThan(dash.indexOf("history"));
+    expect(dash.indexOf("chart(perDay")).toBeLessThan(dash.indexOf("<h2>History"));
     expect(m("canvas")).toMatch(/class="stage"[\s\S]*class="panel inspector"/);
   });
 

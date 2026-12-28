@@ -34,7 +34,7 @@ describe("a step that is done", () => {
   it("is said in the summary and left out of a follow-up", () => {
     const e = [step(1, "Book the room", me, asha, "w", at(5)), step(2, "Write it up", ben, asha, "w", at(5)), tick(1, me, asha)], left = readLeft(e, homesOf(e, events), new Map(), at(20))("w", "2024-02-05");
     expect(summaryText({ title: "Weekly", when: "Mon", points: [], left, over: true })).toContain("- Book the room (Rico, done)\n- Write it up (Ben)");
-    expect(followNotes({ left, points: [], when: "Mon" })).not.toContain("Book the room");
+    expect(followNotes({ left, points: [], when: "Mon", visibility: "me" })).not.toContain("Book the room");
   });
 });
 

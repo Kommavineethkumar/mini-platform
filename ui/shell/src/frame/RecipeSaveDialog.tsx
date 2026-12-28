@@ -23,7 +23,7 @@ export function RecipeSaveDialog() {
   };
   return (
     <Dialog title="Save this workspace as a template" sub="Its apps and their arrangement, never their content, to start a new workspace from." width={420} onClose={close}
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={save}>Save</Button></>}>
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" onClick={save}>Save</Button></>}>
       <div ref={box}>
         <Field label="Template name" value={name} onInput={(v) => { setName(v); setErr(""); }} autoFocus onEnter={save} error={err || undefined} />
       </div>

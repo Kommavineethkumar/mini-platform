@@ -1537,6 +1537,7 @@
         },
         "output": {
           "type": "object",
+          "x-shared": "k3y9k3y9",
           "properties": {
             "item": {
               "type": "object",
@@ -1665,6 +1666,7 @@
         },
         "output": {
           "type": "object",
+          "x-shared": "k3y9k3y9",
           "properties": {
             "item": {
               "type": "object",
@@ -1782,6 +1784,21 @@
             "shared": {
               "type": "boolean",
               "description": "The records the workspace shares, also for someone who has not opened the app since"
+            },
+            "me": {
+              "type": "object",
+              "description": "Who asks, so that a shared record that is theirs says so",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 80
+                }
+              },
+              "additionalProperties": false
             }
           },
           "required": [
@@ -2080,6 +2097,71 @@
         "title": "Tasks"
       }
     },
+    "sharedData": [
+      {
+        "id": "customers",
+        "title": "Customers",
+        "description": "The name, since and stage of each customer.",
+        "fields": [
+          {
+            "id": "name",
+            "name": "Name",
+            "kind": "text"
+          },
+          {
+            "id": "since",
+            "name": "Since",
+            "kind": "date"
+          },
+          {
+            "id": "stage",
+            "name": "Stage",
+            "kind": "text"
+          }
+        ],
+        "record": {
+          "kind": "customer",
+          "one": "customer",
+          "name": "name",
+          "table": "customers"
+        }
+      },
+      {
+        "id": "orders",
+        "title": "Orders",
+        "description": "The what, customer and price of each order.",
+        "fields": [
+          {
+            "id": "what",
+            "name": "What",
+            "kind": "text"
+          },
+          {
+            "id": "customer",
+            "name": "Customer",
+            "kind": "text"
+          },
+          {
+            "id": "price",
+            "name": "Price",
+            "kind": "number"
+          }
+        ],
+        "record": {
+          "kind": "order",
+          "one": "order",
+          "name": "what",
+          "table": "orders"
+        }
+      }
+    ],
+    "intents": [
+      {
+        "intent": "show.record",
+        "title": "Open in Tasks",
+        "view": "main"
+      }
+    ],
     "capabilities": [
       {
         "id": "storage.kv",

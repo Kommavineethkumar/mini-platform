@@ -4,11 +4,11 @@ import { parseCollabScope, type ContextsTree } from "@mini/types";
 import { appCollabMode, collabStatus, focusedCollab, forgetCollabStatus, frameCollabScopes, parseRelay, recordCollabStatus, resetCollab, resolveCollabScope, scopeFor, setAppCollabMode } from "./collabScope";
 import { contexts, focusedId, layout } from "./store";
 
-const tree = (active: ContextsTree["active"], roles: { org?: string; ws?: string; prj?: string } = {}): ContextsTree => ({
+const tree = (active: ContextsTree["active"], roles: { org?: string; ws?: string; prj?: string; sharedFrom?: string } = {}): ContextsTree => ({
   local: [{ id: "home", name: "Home" }],
   accounts: [{
     id: "acc", portalUrl: "https://portal.example", user: { id: "u1", email: "asha@example.com", name: "Asha" },
-    orgs: [{ id: "org", name: "Acme", role: roles.org ?? "member", workspaces: [{ id: "ws", name: "Design review", role: roles.ws ?? "member", projects: [{ id: "prj", name: "Launch", role: roles.prj ?? "member" }] }] }],
+    orgs: [{ id: "org", name: "Acme", role: roles.org ?? "member", workspaces: [{ id: "ws", name: "Design review", role: roles.ws ?? "member", projects: [{ id: "prj", name: "Launch", role: roles.prj ?? "member", ...(roles.sharedFrom ? { sharedFrom: roles.sharedFrom } : {}) }] }] }],
   }],
   active,
 });
@@ -17,6 +17,13 @@ const team = { account: "acc", org: "org", workspace: "ws" };
 afterEach(() => { resetCollab(); contexts.value = null; });
 
 describe("scopeFor", () => {
+  it("goes by the project's own role where another workspace shares it, and says whose it is", () => {
+    const at = { ...team, project: "prj" }, look = scopeFor(tree(at, { ws: "admin", prj: "viewer", sharedFrom: "Studio" }))!;
+    expect(look).toMatchObject({ role: "viewer", sharedFrom: "Studio", capabilities: { canRead: true, canWrite: false } });
+    expect(parseCollabScope(look)).toEqual({ ok: true, scope: look });
+    expect(scopeFor(tree(at, { ws: "viewer", prj: "member", sharedFrom: "Studio" }))!.capabilities.canWrite).toBe(true);
+    expect(scopeFor(tree(at, { ws: "admin" }))).not.toHaveProperty("sharedFrom");
+  });
   it("has no scope before a workspace is known", () => {
     expect(scopeFor(null)).toBeNull();
     expect(scopeFor(tree({ workspace: "" }))).toBeNull();
@@ -47,6 +54,14 @@ describe("scopeFor", () => {
     const s = scopeFor(tree(team, { org: role, ws: role }))!;
     expect(s.role).toBe(role);
     expect(s.capabilities).toMatchObject({ canRead: true, canWrite: false, canArrange: false });
+  });
+
+  it("says who is a guest of the organisation, also where they were given a role in the place", () => {
+    expect(scopeFor(tree(team, { org: "guest", ws: "viewer" }))!).toMatchObject({ role: "viewer", guest: true });
+    expect(scopeFor(tree(team, { org: "guest" }))!).toMatchObject({ role: "guest", guest: true });
+    // An app reads the same: it hides what a guest cannot do from this.
+    expect(parseCollabScope(scopeFor(tree(team, { org: "guest", ws: "viewer" })))).toMatchObject({ ok: true, scope: { role: "viewer", guest: true } });
+    for (const org of ["member", "viewer", "admin", "wizard"]) expect(scopeFor(tree(team, { org }))!).not.toHaveProperty("guest");
   });
 
   it("fails closed: an unknown role, or a context missing from the tree, is a viewer", () => {

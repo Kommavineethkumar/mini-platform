@@ -131,7 +131,7 @@ await run(async () => {
     must((await words(box)).includes("The phone of each lead"), "Share does not warn");
     await asha.picture("5-share-warns");
     await box.getByRole("button", { name: "Ask Builder to keep it" }).click();
-    must((await builder().locator("textarea").first().inputValue()).includes('Keep the field "phone" of "leads"'), "the ask is not in the box");
+    await until("the ask in the box", async () => (await builder().locator("textarea").first().inputValue()).includes('Keep the field "phone" of "leads"'));
     must((await asha.has(id)) === (await ravi.has(id)), "it went out all the same");
     replies(["CHANGE: keep the phone, beside the mobile.\n", written("Sales leads", page({ ...V1, mobile: "text", value: "number" }, { ask: true }), ["storage.kv", "model"])]);
     await builder().locator("textarea").first().press("Enter");

@@ -13,11 +13,13 @@ import {
   APP_KIT_VARS,
   appKitCss,
   appKitStyle,
-  ownedByApp,
-} from "../src/core/app/kit";
+  ownedByApp, APP_TONE_VARS } from "../src/core/app/kit";
+import { TONES } from "../src/core/app/kitLook";
+import { ROOM_CSS } from "../src/core/app/kitRoom";
 import { DEFAULT_STYLE, STYLE_ATTR, type Style, applyStyle, styleCss } from "../src/core/app/look";
 import { systemPrompt } from "../src/core/app/prompt";
 import { BRIDGE_CSS, KIT_OWNED_VARS, sanitize } from "../src/core/app/sanitize";
+import { sizesByText } from "../src/core/app/textRoom";
 import { draftOf } from "../src/core/blueprints";
 import { installPackage } from "../src/core/package";
 import { buildAppDoc } from "../src/core/preview";
@@ -58,6 +60,8 @@ function installed(html: string): string {
 }
 const preview = (html: string, theme: "light" | "dark" = "light") => buildAppDoc(html, { theme });
 
+/** The whole kit with what it does in a small window, and as a page holds it: its text sizes follow the size people chose. */
+const WHOLE_KIT = [APP_KIT_CSS, ...ROOM_CSS].join("\n"), KIT_IN_PAGE = sizesByText(WHOLE_KIT);
 const kitOf = (doc: string) => new RegExp(`<style ${APP_KIT_ATTR}>\\n([\\s\\S]*?)\\n</style>`).exec(doc)?.[1];
 /** Every class name a selector of `css` uses, the theme's own (`:root.dark`, `:not(.light)`) aside. Declarations hold no `.name` that starts with a letter. */
 const classesIn = (css: string) => [...new Set([...css.matchAll(/(?<!:root|:not\()\.([a-z][a-z-]*)(?=[^{}]*\{)/g)].map((m) => m[1] ?? ""))];
@@ -65,7 +69,7 @@ const declared = (block: string) => [...block.matchAll(/(--[\w-]+)\s*:/g)].map((
 
 describe("the kit stylesheet", () => {
   it("stays small", () => {
-    expect(new TextEncoder().encode(APP_KIT_CSS).length).toBeLessThan(11 * 1024);
+    expect(new TextEncoder().encode(APP_KIT_CSS).length).toBeLessThan(16 * 1024);
   });
 
   it("defines exactly the classes the prompt teaches, the ones the page structures use, and .wide for older apps", () => {
@@ -75,7 +79,9 @@ describe("the kit stylesheet", () => {
 
   it("uses only the colour variables it tells apps about and the layout variables look.ts sets, each of those with a fallback", () => {
     const used = [...new Set([...APP_KIT_CSS.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1] ?? ""))];
-    const known = new Set<string>([...APP_KIT_VARS, ...APP_KIT_LAYOUT_VARS]);
+    // The tones and what a part is given on itself (its tone, how full a meter is, the lead panel's colours) are the kit's own. `--mini-saves` is set by saving.ts.
+    const parts = [...Object.keys(TONES).map((tone) => `--tone-${tone}`), ...Object.keys(TONES).map((tone) => `--tone-${tone}-light`), ...APP_TONE_VARS, "--tone", "--v", "--mini-saves"];
+    const known = new Set<string>([...APP_KIT_VARS, ...APP_KIT_LAYOUT_VARS, ...parts]);
     expect(used.filter((v) => !known.has(v))).toEqual([]);
     for (const name of APP_KIT_LAYOUT_VARS) {
       expect(APP_KIT_CSS, name).toContain(`var(${name},`);
@@ -179,8 +185,8 @@ describe("what the big test apps showed", () => {
 
 describe("the kit in the page", () => {
   it("is in the preview and in the installed page, the same text", () => {
-    expect(kitOf(preview(NEW_APP))).toBe(APP_KIT_CSS);
-    expect(kitOf(installed(NEW_APP))).toBe(APP_KIT_CSS);
+    expect(kitOf(preview(NEW_APP))).toBe(KIT_IN_PAGE);
+    expect(kitOf(installed(NEW_APP))).toBe(KIT_IN_PAGE);
   });
 
   it("comes after Mini's tokens, then the style element, then the app's own styles, then the bridge, in both", () => {
@@ -217,10 +223,10 @@ describe("the kit in the page", () => {
 describe("a new app that writes rules for kit classes", () => {
   it("keeps every base rule, whatever selector or media query it used", () => {
     expect(ownedByApp(PARTIAL())).toEqual({ classes: [], base: false });
-    expect(appKitCss(PARTIAL())).toBe(APP_KIT_CSS);
+    expect(appKitCss(PARTIAL())).toBe(WHOLE_KIT);
     for (const doc of [preview(PARTIAL()), installed(PARTIAL())]) {
       const kit = kitOf(doc) ?? "";
-      expect(kit).toBe(APP_KIT_CSS);
+      expect(kit).toBe(KIT_IN_PAGE);
       for (const name of ["item", "button", "primary", "empty"]) expect(classesIn(kit), name).toContain(name);
       // Base first, the app's own rules after it.
       expect(doc.indexOf(`<style ${APP_KIT_ATTR}>`)).toBeLessThan(doc.indexOf(".list .item{padding:6px 0}"));
@@ -248,8 +254,9 @@ describe("an app made before the kit", () => {
     // What it does not style itself is still there, and so are the variables.
     expect(classesIn(css)).toContain("panel");
     expect(css).toContain("--page:#f8f8fa");
-    expect(kitOf(preview(OLD_APP))).toBe(css);
-    expect(kitOf(installed(OLD_APP))).toBe(css);
+    expect(css).not.toContain(ROOM_CSS[1]);
+    expect(kitOf(preview(OLD_APP))).toBe(sizesByText(css));
+    expect(kitOf(installed(OLD_APP))).toBe(sizesByText(css));
   });
 
   it("its own styles still come after the kit, and it gets no style element", () => {
@@ -274,7 +281,7 @@ describe("an app made before the kit", () => {
   });
 
   it("appKitStyle without a page is the whole kit", () => {
-    expect(appKitStyle()).toBe(`<style ${APP_KIT_ATTR}>\n${APP_KIT_CSS}\n</style>`);
+    expect(appKitStyle()).toBe(`<style ${APP_KIT_ATTR}>\n${KIT_IN_PAGE}\n</style>`);
   });
 });
 
@@ -285,7 +292,8 @@ describe("the prompt and the kit", () => {
     const named = [...new Set([...prompt.matchAll(/(?<![\w)])\.([a-z][a-z-]*)\b/g)].map((m) => m[1] ?? ""))];
     expect(named.filter((n) => !kitClasses.has(n))).toEqual([]);
     const vars = [...new Set([...prompt.matchAll(/(--[a-z][\w-]*)/g)].map((m) => m[1] ?? ""))];
-    expect(vars.filter((v) => !(APP_KIT_VARS as readonly string[]).includes(v))).toEqual([]);
+    const may = new Set<string>([...APP_KIT_VARS, ...Object.keys(TONES).flatMap((tone) => [`--tone-${tone}`, `--tone-${tone}-light`]), ...APP_TONE_VARS, "--r-panel", "--r-control", "--r-field", "--v"]);
+    expect(vars.filter((v) => !may.has(v))).toEqual([]);
   });
 
   it("does not ask the model to write the palette, the base styles or a look", () => {

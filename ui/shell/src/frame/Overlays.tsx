@@ -1,6 +1,6 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { ComponentChildren, ComponentType } from "preact";
+import type { ComponentType } from "preact";
 import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, Segmented, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision, MiniEvent, QuestionAnswer } from "@mini/types";
 import { api, decideShown, explain } from "../api/client";
@@ -832,7 +832,7 @@ export function NewWorkspaceDialog() {
   };
   return (
     <Dialog title="New personal workspace" sub={at.kind === "remote" ? `Only you use it. It stays on ${at.name.trim() || "the remote computer"}.` : "Only you use it. It stays on this computer."} width={440} onClose={close}
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={go}>Create</Button></>}>
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={go}>Create</Button></>}>
       <Field label="Name" value={name} onInput={setName} error={errs.name} placeholder="Mini planning" autoFocus onEnter={go} />
       <FolderField label="Folder (optional)" value={folder} onInput={setFolder} error={errs.folder} hint="Apps that work with files start here." onEnter={go} />
       <ErrorNote error={err} />
@@ -849,7 +849,7 @@ export function ConfirmDialog() {
   const cancel = () => { c.cancel?.(); close(); };
   return (
     <Dialog title={c.title} width={420} onClose={cancel} alert={c.danger}
-      footer={<><Button kind="ghost" onClick={cancel}>Cancel</Button><Button kind={c.danger ? "danger" : "primary"} disabled={busy} onClick={async () => { setBusy(true); try { await c.run(); } finally { close(); } }}>{c.confirm}</Button></>}>
+      footer={<><Button onClick={cancel}>Cancel</Button><Button kind={c.danger ? "danger" : "primary"} disabled={busy} onClick={async () => { setBusy(true); try { await c.run(); } finally { close(); } }}>{c.confirm}</Button></>}>
       <div style={{ fontSize: "var(--fs-body)" }}>{c.body}</div>
       {c.list && c.list.length > 0 && <ul class="confirm-list" style={{ margin: "var(--sp-2) 0 0", paddingLeft: "var(--sp-5)", fontSize: "var(--fs-body)" }}>{c.list.map((l, i) => <li key={i}>{l}</li>)}</ul>}
     </Dialog>

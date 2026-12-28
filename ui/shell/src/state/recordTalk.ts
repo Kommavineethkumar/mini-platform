@@ -8,12 +8,11 @@
 // discussion carries the message's id as its own (`m-…`), and neither is brought back.
 import type { Person } from "@mini/sdk/conversations";
 import { namedIn } from "@mini/sdk/atNames";
-import { recordName } from "@mini/sdk/madeRecords";
 import { parseConversation, parseMessage, type CollabScope, type Message, type MiniEvent } from "@mini/types";
 import { parseCoreDoc } from "@mini/types/coreRoom";
 import { discussionTitle, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { QUESTION_SUBJECT } from "@mini/types/itemQuestion";
-import { commentsRoom, recordKeyOf } from "@mini/types/recordLinks";
+import { commentsRoom, recordKeyOf, whoFieldOf } from "@mini/types/recordLinks";
 import { api } from "../api/client";
 import { readTeamRoom, writeTeamRoom } from "./coreRooms";
 import { membersIn } from "./firstDayStore";
@@ -21,7 +20,7 @@ import { HAVE, plainWords } from "./inboxAnswerLogic";
 import { bareId, entryOf, indexOf, loadIndex, orgPath, teamOfRow } from "./itemDiscussions";
 import type { DiscussedItem } from "./itemDiscussionsLogic";
 import { sendKept } from "./itemThread";
-import { recordAt, readRecord, setRecord, type SharedTable, sharedTables } from "./madeRecords";
+import { nameForAll, recordAt, readRecord, setRecord, type SharedTable, sharedTables } from "./madeRecords";
 import { placePath } from "./starters";
 import { randomWord } from "./starterValues";
 import { toast } from "./store";
@@ -96,7 +95,7 @@ async function forward(scope: CollabScope, app: string, key: string, comment: { 
   if (!text || !table || !str(v.r) || !me || !scope.capabilities.canWrite) return;
   const record = await readRecord(scope, table, str(v.r));
   if (!record) return;
-  const item: DiscussedItem = { scope, appId: app, key: recordKeyOf({ table: table.table, id: str(v.r) }), title: recordName(table, record.value) };
+  const item: DiscussedItem = { scope, appId: app, key: recordKeyOf({ table: table.table, id: str(v.r) }), title: await nameForAll(scope, table, record.value) };
   const at = /(?:^|[^\p{L}\p{N}@])@[\p{L}\p{N}]/u.test(text), team = at ? await membersIn(scope, placePath(scope)).catch(() => null) : [];
   if (!team) { toast("Your comment is there, but Mini could not reach your team, so nobody it names was told.", { icon: "warn" }); return; }
   const people = team.map((m) => ({ id: m.userId, name: m.name }));
@@ -151,10 +150,9 @@ async function keepComment(scope: CollabScope, r: TalkedRecord, m: Message, agai
   await writeTeamRoom(scope, r.item.appId, room, session, [text ? { op: "set", id, value: { t: r.table.table, r: r.id, text, ...(scope.self?.name ? { by: scope.self.name.slice(0, 80) } : {}) }, ifSeq: have?.seq ?? 0 } : { op: "del", id, ifSeq: have?.seq ?? 0 }]);
 }
 
-const WHO = /^(?:owner|assignee|assigned|assigned to|who|person|responsible|in charge|taken by|handled by|lead|done by|with)$/;
 /** "I have this", said to whoever handed the record over: the field that says whose it is follows, unless somebody else is in it. */
 async function take(scope: CollabScope, r: TalkedRecord, from: string): Promise<void> {
-  const field = r.table.fields.find((f) => f.type === "text" && f.name !== r.table.title && WHO.test(f.words.toLowerCase())), me = scope.self?.name;
+  const field = whoFieldOf(r.table.fields, r.table.title), me = scope.self?.name;
   if (!field || !me || !scope.capabilities.canWrite) return;
   await withNames(scope, r, [`user:${from}`]);
   const now = (await readRecord(scope, r.table, r.id))?.value[field.name] ?? null, plain = (v: unknown) => str(v).replace(/\s+/g, " ").trim().toLowerCase();

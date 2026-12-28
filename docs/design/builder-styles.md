@@ -15,7 +15,7 @@ why, how it works, and what is enforced where.
 
 | Part | What was there | What was missing |
 | --- | --- | --- |
-| The standard | One kit of parts and one table of colours, spacing and typefaces, written by code and never by the model ([app kit](builder-app-kit.md)) | The planner picked a colour and a typeface for each app, so two apps made in one place did not match |
+| The standard, when this was made | One kit of parts and one table of colours, spacing and typefaces, written by code and never by the model ([app kit](builder-app-kit.md)) | The planner picked a colour and a typeface for each app, so two apps made in one place did not match |
 | The person's taste | A named colour wins; Quick style; App notes | |
 | The team's taste | [Rules for the team's apps](builder-team-apps.md#rules-for-the-teams-apps): eight lines that anyone may change | No look, no choice between styles, and "nothing checks it" was a stated limit |
 | Before sharing | The app is started out of sight and its errors stop it. An admin may be asked ([sharing](builder-share.md)) | Nobody is told whether it fits the place. An admin sees a name and permissions |
@@ -61,8 +61,11 @@ is checked.**
 
 1. **Start** shows the style beside the box, "Style: Mini standard". A press lists what there is: the workspace's own first, or
    Mini's four (Mini standard, Compact, Friendly, Document).
-2. The style gives the colour, spacing and typeface, and its rules go to the model. The plan picks the layout for the job, and
-   nothing else about the look unless the person named it.
+2. **Mini standard** gives every app the same calm, soft look, in a colour that suits its subject, the one its icon would have
+   ([app kit](builder-app-kit.md#the-soft-look)).
+   **Any other style** gives its colour, spacing and typeface to every app made in it, and the plan picks only the layout for the job.
+   So a workspace that wants its apps in one colour sets a style, and nothing changes for one that has.
+   The style's rules go to the model either way.
 3. **The person's words win.** "Make it green" gives a green app in any style.
 4. Later, the style over the box changes it. The colour, spacing and typeface change at once as a version of their own, with Undo.
 5. **Vibe check** is a button beside Share and Publish. It says what the last check of the version on screen found, and opens it.
@@ -108,7 +111,7 @@ Approvals show the same answer. The Portal app does not have the app's file in h
 
 `apps/builder/src/core/vibe/`. One engine for all three: the person's, the admin's and the bot's.
 
-1. **Measured by code:** whether the app has the style's colour, spacing and typeface, colours written by hand, words meant for a
+1. **Measured by code:** whether the app has the style's colour, spacing and typeface (in Mini standard: whether they are from Mini's set), colours written by hand, words meant for a
    checker, and whether all of the app could be read.
 2. **Read by the model:** Mini's five basics and the style's rules, once, with no tools. It answers for each rule whether the app
    keeps to it and which words in the app show that.

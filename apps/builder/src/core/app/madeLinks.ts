@@ -5,12 +5,11 @@
 // Both only read. A shared record is changed by Mini's window as the person using it, never from here.
 // `linkAnswers` is serialised into the worker with `toString()`: it may reference nothing outside its own body.
 // Pure: no DOM, no Preact.
-import { type StatusField, saysDone, statusFieldOf } from "@mini/types/recordLinks";
+import { type StatusField, saysDone, statusFieldOf, whoFieldOf } from "@mini/types/recordLinks";
 import type { kvRecordStore, recordTools, TableSpec } from "./records";
 
 /** The builder's lines (prompt.ts, below the other lines about records). Kept short: everything else here needs no code. */
-export const MADE_LINKS_BUILD_TEXT = `- Mini's own apps work with shared records: a record becomes a task on the Board and the two move together, its dates stand on Schedule, and it can be a card in Canvas or a note. So give work that is tracked a choice "status" with an option for finished ("Done", "Won"), and what happens on a day a date field ("start" and "end" for a span).
-- mini.links("leads", id) -> { task: { title, column, done, who? } or null, approval: { state: "asked", "approved" or "changes", by } or null, board?(), approve?() } or null. A record's page says both in one quiet line, with "Add to the Board" and "Ask for approval" while board and approve are there.`;
+export const MADE_LINKS_BUILD_TEXT = `- Give tracked work a choice "status" with one for finished ("Done"), and dated things a date field: the Board and Schedule use both.`;
 
 /** The segments an action of these two interfaces may have (sdk/js/src/dates.ts, linked.ts). */
 const NAMESPACE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
@@ -40,6 +39,8 @@ export interface LinkWorkerConfig {
   dated: Record<string, DateFields[]>;
   /** What says how far a record's work is, and the value for "finished". */
   status: Record<string, StatusField & { done: string | true }>;
+  /** What says whose a shared record is, by table. */
+  who?: Record<string, string>;
 }
 
 export function linkWorkerConfig(ns: string, tables: readonly TableSpec[], prefix: string, team?: string): LinkWorkerConfig | null {
@@ -49,8 +50,12 @@ export function linkWorkerConfig(ns: string, tables: readonly TableSpec[], prefi
     const f = statusFieldOf(t.fields.filter((x) => !x.works));
     return f ? [[t.name, { ...f, done: f.kind === "yesno" ? (true as const) : (f.options.find(saysDone) ?? "") }]] : [];
   }));
+  const who = Object.fromEntries(team ? tables.flatMap((t) => {
+    const f = whoFieldOf(t.fields.filter((x) => !x.works).map((x) => ({ name: x.name, type: x.type, words: x.label ?? wordsOf(x.name) })), t.title);
+    return f ? [[t.name, f.name]] : [];
+  }) : []);
   const dates = Object.keys(dated).length ? `${ns}.dates.list.v1` : undefined, linked = team ? `${ns}.linked.items.v1` : undefined;
-  return dates || linked ? { tables: [...tables], prefix, dated, status, ...(team ? { team } : {}), ...(dates ? { dates } : {}), ...(linked ? { linked } : {}) } : null;
+  return dates || linked ? { tables: [...tables], prefix, dated, status, ...(team ? { team, who } : {}), ...(dates ? { dates } : {}), ...(linked ? { linked } : {}) } : null;
 }
 
 /** The two actions, as the manifest declares them. */
@@ -58,7 +63,7 @@ export function linkManifestActions(ns: string, app: string, tables: readonly Ta
   const cfg = linkWorkerConfig(ns, tables, "", team), out: Record<string, unknown>[] = [];
   if (cfg?.dates) out.push({
     id: cfg.dates, title: `Dates in ${app}`, description: `The dates in what ${app} keeps, for the person's Schedule.`,
-    input: { type: "object", properties: { from: { type: "string", description: "The first day, YYYY-MM-DD" }, to: { type: "string", description: "The last day, YYYY-MM-DD" }, ...(team ? { shared: { type: "boolean", description: "The records the workspace shares, also for someone who has not opened the app since" } } : {}) }, required: ["from", "to"], additionalProperties: false },
+    input: { type: "object", properties: { from: { type: "string", description: "The first day, YYYY-MM-DD" }, to: { type: "string", description: "The last day, YYYY-MM-DD" }, ...(team ? { shared: { type: "boolean", description: "The records the workspace shares, also for someone who has not opened the app since" }, me: { type: "object", description: "Who asks, so that a shared record that is theirs says so", properties: { id: { type: "string", maxLength: 200 }, name: { type: "string", maxLength: 80 } }, additionalProperties: false } } : {}) }, required: ["from", "to"], additionalProperties: false },
     output: { type: "object", properties: { dates: { type: "array", items: { type: "object" } } } }, sideEffect: "none", handler: "worker",
   });
   if (cfg?.linked) out.push({
@@ -94,14 +99,24 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
   if (cfg.dates) out[cfg.dates] = async (input, ctx) => {
     // Only the person and their Schedule: another app, or an assistant, reads what the app's own lists give it.
     if ((typeof ctx.task === "string" && ctx.task) || !(ctx.actor?.kind === "user" || (ctx.actor?.kind === "app" && ctx.actor.appId === "dev.mini.schedule"))) throw no("These dates are only for the person and their Schedule.", "forbidden");
-    const q = (input && typeof input === "object" ? input : {}) as { from?: unknown; to?: unknown; shared?: unknown };
+    const q = (input && typeof input === "object" ? input : {}) as { from?: unknown; to?: unknown; shared?: unknown; me?: { id?: unknown; name?: unknown } };
     const from = dayOf(q.from), to = dayOf(q.to), long = (Date.parse(to) - Date.parse(from)) / 86_400_000;
     if (!from || !to || !(long >= 0 && long < 400)) throw no("Give from and to as days (YYYY-MM-DD), at most 400 days in all.", "invalid_input");
     const store = storeOf(ctx), shared = await store.shared(q.shared === true), dates: Record<string, unknown>[] = [];
+    const plain = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().toLowerCase() : ""), me = plain(q.me?.name), self = typeof q.me?.id === "string" ? q.me.id : "";
+    // Whose it is: the name in the field for it, and where the table has none, whoever added it.
+    const yours = (t: TableSpec, r: Row) => { const f = cfg.who?.[t.name]; return f ? me !== "" && plain(r[f]) === me : self !== "" && (r as Record<string, unknown>).addedById === self; };
     for (const t of cfg.tables) {
       const fields = cfg.dated[t.name];
       if (!fields) continue;
       const s = cfg.status[t.name];
+      // A loan is called "Ben", so its date says of what as well, and which one it is where a record has several: "Ben, ThinkPad: due back".
+      const links = t.fields.filter((f) => f.type === "link"), on = links.length === 1 ? cfg.tables.find((o) => o.name === links[0]?.table) : undefined;
+      const names = new Map(!on ? [] : kept(on, await (shared ? shared(on.name) : store.load(on.name)).catch(() => [])).map((r) => [r.id, tools.title(on, r)] as const));
+      const called = (r: Row, f: DateFields) => {
+        const other = on ? names.get(String(r[links[0]?.name ?? ""])) : "", which = fields.length > 1 ? `: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}` : "";
+        return `${titled(t, r)}${other ? `, ${other}` : ""}`.slice(0, 120 - which.length) + which;
+      };
       for (const r of kept(t, shared ? await shared(t.name) : await store.load(t.name))) {
         for (const f of fields) {
           const start = r[f.day], day = dayOf(start), end = f.until ? r[f.until] : null, last = dayOf(end);
@@ -111,10 +126,11 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
           // Whose word it is to change it: Mini's window, for what the workspace shares; the app's own worker, for the person's own.
           const by = shared ? { record: key } : { action: `${String(cfg.dates).replace(/dates\.list\.v1$/, t.name)}.update.v1`, input: { id: r.id } };
           dates.push({
-            id: `${t.name}:${r.id}:${f.day}`.slice(0, 128), title: titled(t, r).slice(0, 120), day,
+            id: `${t.name}:${r.id}:${f.day}`.slice(0, 128), title: called(r, f), day,
             ...(span ? { until: last } : time ? { time, ...(minutes ? { minutes } : {}) } : {}),
             detail: [f.label, how?.label].filter(Boolean).join(", ").slice(0, 120),
             open: { view: "main", params: shared ? { sharedItem: key } : { table: t.name, record: r.id } },
+            ...(shared && yours(t, r) ? { yours: true } : {}),
             // What ends at a time on another day, or before it starts, is moved in the app itself.
             ...(f.timed && f.until && end && !minutes ? {} : { move: { ...by, day: f.day, ...(f.until && end ? { until: f.until } : {}), ...(f.timed ? { timed: true } : {}) } }),
             ...(s && how && !how.done && s.done ? { done: { label: "Mark done", said: "Marked done", ...(shared ? { record: key, set: { [s.name]: s.done } } : { action: `${String(cfg.dates).replace(/dates\.list\.v1$/, t.name)}.update.v1`, input: { id: r.id, [s.name]: s.done } }) } } : {}),
@@ -135,6 +151,12 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
     const words = tools.text(q.query ?? "", 200, false).toLowerCase().split(" ").filter(Boolean);
     if (!keys && !words.length) throw no("Give keys or a query.", "invalid_input");
     const read = await storeOf(ctx).shared(true), items: Record<string, unknown>[] = [], most = keys ? 100 : Math.min(20, typeof q.limit === "number" && q.limit > 0 ? q.limit : 20);
+    // What is found by its name is put where the whole workspace reads: not by that name while somebody there may not see it.
+    let limited = false;
+    if (!keys && read) {
+      const said = (await ctx.cap("collab.room", "read", { room: `${cfg.team}.sharing`, scope: "workspace" }).catch(() => null)) as { live?: unknown; entries?: { id?: unknown; tomb?: unknown; value?: { all?: unknown; can?: unknown } }[] } | null;
+      limited = said?.live !== true || !Array.isArray(said.entries) || said.entries.some((e) => e.tomb !== true && ((e.id === "roles" && e.value?.all === "none") || (String(e.id).startsWith("role-") && e.value?.can === "none")));
+    }
     for (const t of cfg.tables) {
       const start = `record:${t.name}:`;
       if (!read || items.length >= most || (keys && !keys.some((k) => k.startsWith(start)))) continue;
@@ -142,7 +164,7 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
         const key = `${start}${r.id}`, title = titled(t, r).slice(0, 120);
         if (keys ? !keys.includes(key) : !words.every((w) => `${title} ${t.one}`.toLowerCase().includes(w))) continue;
         const how = stands(t, r), facts = (cfg.dated[t.name] ?? []).flatMap((f) => (dayOf(r[f.day]) ? [{ label: f.label.slice(0, 24), value: dayOf(r[f.day]) }] : [])).slice(0, 4);
-        items.push({ key, title, kind: (t.one.charAt(0).toUpperCase() + t.one.slice(1)).slice(0, 24), ...(how ? { state: { label: how.label, tone: how.done ? "ok" : "progress" } } : {}), ...(facts.length ? { facts } : {}) });
+        items.push({ key, title, kind: (t.one.charAt(0).toUpperCase() + t.one.slice(1)).slice(0, 24), ...(how ? { state: { label: how.label, tone: how.done ? "ok" : "progress" } } : {}), ...(facts.length ? { facts } : {}), ...(limited ? { limited: true } : {}) });
         if (items.length >= most) break;
       }
     }

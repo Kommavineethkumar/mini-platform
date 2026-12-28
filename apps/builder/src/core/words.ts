@@ -281,3 +281,6 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
     if (!on || wait) { hide(); close(!wait); }
   });
 }
+
+/** "Vault", "Vault and Files", "Vault, Files and Git". */
+export const andList = (xs: readonly string[]): string => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);

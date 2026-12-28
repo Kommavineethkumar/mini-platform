@@ -85,7 +85,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one hands everything over, the other fi
 
     // She takes it back: hers again, the discussion as Ben had handed it, and nothing on his Home.
     scope = await be(asha);
-    expect(canTakeBack(scope, gave)).toBe(true);
+    expect(canTakeBack(scope, gave)).toBe("all");
     await undoHand(scope, gave);
     expect(toasts.value.at(-1)?.text).toBe("It is all yours again");
     work = await readWork(scope);
@@ -112,12 +112,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one hands everything over, the other fi
     await t.admin("DELETE", `/orgs/${t.org}/members/${cal.id}`);
     scope = await be(asha);
     work = await readWork(scope);
-    expect(work.gone).toEqual([{ id: cal.id, name: "Cal", n: 3 }]);
+    expect(work.gone).toEqual([{ id: cal.id, name: "Cal", names: ["Cal"], n: 3 }]);
     expect(work.people.map((p) => p.name)).toEqual(["Ben"]);
     expect(await readLeft(scope)).toEqual(work.gone);
     const left = await handWork(scope, work.gone[0], who(ben, "Ben"), mine(work, cal.id), "");
     expect(left).toMatchObject({ stayed: [], tasks: [{ id: demo }, { id: venue }] });
-    expect(canTakeBack(scope, left)).toBe(false);
+    expect(canTakeBack(scope, left)).toBeNull();
     expect([(await readWork(scope)).gone, await readLeft(scope)]).toEqual([[], []]);
     scope = await be(ben);
     await lookHanded();

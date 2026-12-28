@@ -50,6 +50,10 @@ pub struct Due {
     pub announcements: bool,
     /// Somebody's time away ended long enough ago to be deleted.
     pub time_away: bool,
+    /// A week of app use is over and its marks are still kept.
+    pub app_use: bool,
+    /// What a shared record was before is older than it is kept for.
+    pub collab_past: bool,
     #[cfg(feature = "agent-progress-checkpoints")]
     pub agent_progress: bool,
 }
@@ -58,7 +62,7 @@ impl Due {
     /// Every job, for when the check itself could not be made.
     const ALL: Due = Due {
         offboarding: true, snapshots: true, leases: true, held_reports: true, escalations: true, tokens: true,
-        webhook_deliveries: true, deleted_tasks: true, announcements: true, time_away: true,
+        webhook_deliveries: true, deleted_tasks: true, announcements: true, time_away: true, app_use: true, collab_past: true,
         #[cfg(feature = "agent-progress-checkpoints")]
         agent_progress: true,
     };
@@ -66,7 +70,7 @@ impl Due {
     pub fn any(self) -> bool {
         #[cfg(feature = "agent-progress-checkpoints")]
         if self.agent_progress { return true; }
-        self.offboarding || self.snapshots || self.leases || self.held_reports || self.escalations || self.tokens || self.webhook_deliveries || self.deleted_tasks || self.announcements || self.time_away
+        self.offboarding || self.snapshots || self.leases || self.held_reports || self.escalations || self.tokens || self.webhook_deliveries || self.deleted_tasks || self.announcements || self.time_away || self.app_use || self.collab_past
     }
 }
 
@@ -84,6 +88,8 @@ pub struct Swept {
     pub deleted_tasks: Option<u64>,
     pub announcements: Option<usize>,
     pub time_away: Option<usize>,
+    pub app_use: Option<usize>,
+    pub collab_past: Option<u64>,
     #[cfg(feature = "agent-progress-checkpoints")]
     pub agent_progress: Option<u64>,
 }
@@ -101,6 +107,8 @@ pub fn due(tx: &mut Tx<'_>, now: i64) -> MiniResult<Due> {
         deleted_tasks: tx.any_deleted_task_before(now - tasks::deleted::KEEP_MS)?,
         announcements: !tx.announcements_due(now)?.is_empty(),
         time_away: service::time_away::any_over(tx, now)?,
+        app_use: service::app_use::week_over(tx, now)?,
+        collab_past: service::collab::collab_past::any_old(tx, now)?,
         #[cfg(feature = "agent-progress-checkpoints")]
         agent_progress: tx.any_agent_progress_expired(now - service::agent_progress::RETENTION_MS)?,
     })
@@ -175,6 +183,12 @@ pub async fn run_once(store: &Store, now: i64) -> Swept {
     }
     if due.time_away {
         out.time_away = done("time away", store.write(move |tx| service::time_away::forget(tx, now)).await);
+    }
+    if due.app_use {
+        out.app_use = done("app use", store.write(move |tx| service::app_use::close_weeks(tx, now)).await);
+    }
+    if due.collab_past {
+        out.collab_past = done("shared record history", store.write(move |tx| service::collab::collab_past::expire(tx, now)).await);
     }
     #[cfg(feature = "agent-progress-checkpoints")]
     if due.agent_progress {

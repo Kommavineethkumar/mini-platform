@@ -22,6 +22,18 @@
       "reason": "The stylesheet Mini supplies to generated html apps: it is CSS for those apps' own pages, with the palette names and sizes their prompt has always taught, not styles Builder itself uses."
     },
     {
+      "path": "apps/builder/src/core/app/design.ts",
+      "reason": "Words for the model that writes an app: the colours are examples it may pick for the generated app, not Mini."
+    },
+    {
+      "path": "apps/builder/src/core/app/kitLook.ts",
+      "reason": "The CSS of generated apps, as in kit.ts: it is written into the app, not drawn in Mini."
+    },
+    {
+      "path": "apps/builder/src/core/app/kitRoom.ts",
+      "reason": "The CSS of generated apps, as in kit.ts: it is written into the app, not drawn in Mini."
+    },
+    {
       "path": "apps/builder/src/core/app/look.ts",
       "reason": "The look block Mini writes into each generated html app: its fallback palettes, shadows and font stacks are values for those apps' own pages, checked for contrast by code, not styles Builder itself uses."
     },
@@ -30,12 +42,36 @@
       "reason": "The line Mini draws in a generated html app when it cannot save: it is in that app's own page, in a shadow root, which has the app kit's variables and none of Mini's tokens."
     },
     {
+      "path": "apps/builder/src/core/app/fileView.ts",
+      "reason": "The viewer Mini draws over a generated html app for a record's file: it is in that app's own page, in a shadow root, which has the app kit's variables and none of Mini's tokens."
+    },
+    {
       "path": "apps/belongings/src/printPlace.ts",
       "reason": "The sheet that is printed for a place, where none of Mini's tokens are: white paper with dark ink in every theme, in a shadow root of its own, so it brings its own colours and sizes."
     },
     {
       "path": "apps/checkin/src/sharePaper.ts",
       "reason": "The page that is saved, printed and pasted outside Mini, where none of Mini's tokens are: it stands alone, on white paper in every theme, so it brings its own colours."
+    },
+    {
+      "path": "apps/builder/src/core/agentHarnessApp.ts",
+      "reason": "Writes a whole html app for an Agent setup: its CSS is for that app's own page, with the names and sizes the app kit teaches, not styles Builder itself uses."
+    },
+    {
+      "path": "apps/builder/src/core/moldableExport.ts",
+      "reason": "Writes a Moldable script or view out as a whole html app: its CSS is for that app's own page, with the names and sizes the app kit teaches, not styles Builder itself uses."
+    },
+    {
+      "path": "apps/trips/src/storyFile.ts",
+      "reason": "The page of a trip that is kept as one file and opened outside Mini, where none of Mini's tokens are: it brings its own colours and sizes, light and dark."
+    },
+    {
+      "path": "apps/editor/src/codelook/model.ts",
+      "reason": "The colour themes for code that a person picks from: the colours are the thing itself, each checked for contrast on its own ground by test/codelook.test.ts. The Mini theme follows the tokens."
+    },
+    {
+      "path": "apps/notes/src/pictures/draw/paint.ts",
+      "reason": "The pens of a drawing and the paper they are on: the picture that is kept has to look the same whatever Mini looks like. test/drawing.test.ts measures each of them on its paper."
     }
   ]
 }

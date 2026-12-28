@@ -9,6 +9,7 @@ import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { TOOLS_COMMANDS, TOOLS_PALETTE_COMMANDS } from "./toolsCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
+import { HOME_ACROSS_COMMANDS, HOME_ACROSS_PALETTE_COMMANDS } from "./homeAcrossCommands";
 import { ARRANGE_COMMANDS, ARRANGE_PALETTE_COMMANDS } from "./homeArrangeCommands";
 import { KEPT_COMMANDS, KEPT_PALETTE_COMMANDS } from "./homeKeptCommands";
 import { ACROSS_MOVE, acrossPaletteCommands, runAcrossCommand } from "./acrossCommands";
@@ -31,6 +32,7 @@ import { CODING_COMMANDS, CODING_PALETTE_COMMANDS } from "./codingCommands";
 import { BARS_COMMANDS, BARS_PALETTE_COMMANDS } from "./bars/barsCommands";
 import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
 import { COLLECTION_PREFIX, collectionPaletteCommands, runCollectionCommand } from "./collectionCommands";
+import { madePaletteCommands, runMadeCommand } from "./madeCommands";
 import { runSpaceCommand, SPACE_PREFIX, SPACES_COMMANDS, SPACES_PALETTE_COMMANDS, spacePaletteCommands } from "./spacesCommands";
 import { PEOPLE_COMMANDS, PEOPLE_PALETTE_COMMANDS, PEOPLE_PREFIX, peoplePaletteCommands, runPeopleCommand } from "./peopleCommands";
 import { SIDEBAR_KEY_COMMANDS, SIDEBAR_KEY_PALETTE_COMMANDS } from "./sidebarKey";
@@ -356,7 +358,7 @@ export const COMMANDS: Record<string, () => void> = {
   ...PROJECTS_COMMANDS,
   // Keep things on Home (labs.keptOnHome; frame/homeKeptCommands.ts).
   ...KEPT_COMMANDS,
-  ...ARRANGE_COMMANDS,
+  ...ARRANGE_COMMANDS, ...HOME_ACROSS_COMMANDS,
   // "Change it by pointing" (labs.point; frame/layoutEdit/pointCommands.ts).
   ...POINT_COMMANDS,
   // Cairn: the stones list and "Leave a stone here" (labs.cairn; frame/cairnCommands.ts).
@@ -530,6 +532,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...PROJECTS_PALETTE_COMMANDS,
   ...KEPT_PALETTE_COMMANDS,
   ...ARRANGE_PALETTE_COMMANDS,
+  ...HOME_ACROSS_PALETTE_COMMANDS,
   ...POINT_PALETTE_COMMANDS,
   ...CAIRN_PALETTE_COMMANDS,
   ...RECEIPT_PALETTE_COMMANDS,
@@ -606,6 +609,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...activityPagePaletteCommands(),
     // Collections of apps in the Library (frame/collectionCommands.ts).
     ...collectionPaletteCommands(),
+    // The apps this team made, in the Library (frame/madeCommands.ts).
+    ...madePaletteCommands(),
     // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts): the one step to take now, and Not now.
     ...firstWeekPaletteCommands(),
     // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): open the field, and Undo arrangement.
@@ -700,6 +705,7 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(PEOPLE_PREFIX)) return runPeopleCommand(name);
   if (name.startsWith(ACTIVITY_PREFIX)) return runActivityCommand(name);
   if (name.startsWith(COLLECTION_PREFIX)) return runCollectionCommand(name);
+  if (name.startsWith("made.")) return runMadeCommand(name);
   // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts).
   if (name === FIRST_WEEK_DO || name === FIRST_WEEK_SKIP) return runFirstWeekCommand(name);
   // Start by goal (frame/goalCommands.ts): the goal's apps, side by side.

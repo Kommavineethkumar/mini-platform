@@ -3,10 +3,10 @@
 // The rows are the Portal's own (`GET /orgs/{org}/notifications`); nothing here invents a notification type.
 
 import * as MINI from "@mini/types/appIds";
-import { addressParts, appNotificationWords, isAppNotification, isOwnNotice, isThanks, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
+import { addressParts, appNotificationWords, isAppNotification, isKeepingNotification, isOwnNotice, isThanks, notificationWords, type AppKeepingNotification, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
 import { conversationPhrase, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import type { ItemLink } from "@mini/types/itemLink";
-import { askedOf, asksHowOf, handedOver, isQuestion, linkedIn, outcomeOf, requestIn, saidIn, type Asked, type Outcome } from "./inboxAnswerLogic";
+import { askedOf, asksHowOf, handedOver, isQuestion, linkedIn, outcomeOf, requestIn, saidIn, taskIn, type Asked, type Outcome } from "./inboxAnswerLogic";
 import { dueWords } from "./crossSources";
 
 export const TEAMBOARD_APP = MINI.teamboard;
@@ -48,6 +48,8 @@ export interface InboxView {
   /** What they wrote, for a mention or a hand-over. */
   said?: string | undefined;
   where: string;
+  /** `where` as the row shows it: without what the reader can see from where they are. */
+  away: string;
   /** The date of a task that waits on the reader, in words, and whether it is past. */
   due?: { day: string; words: string; late: boolean } | undefined;
   when: string;
@@ -69,11 +71,11 @@ const plain = (n: InboxNote): boolean => isOwnNotice(n) || isThanks(n);
 
 /**
  * The work a notification is about, within its account and organisation: the task (its assignment, its review request,
- * mentions in its comments and its bot work), the conversation (mentions in its messages), the app (shared, asked about, answered), or the announcement. Rows group by it.
+ * mentions in its comments, its bot work and what Board says of it to who follows it), the conversation (mentions in its messages), the app (shared, asked about, answered), or the announcement. Rows group by it.
  */
 export function workKey(item: InboxItem): string {
   const n = item.note;
-  return `${item.account}\u0000${item.org}\u0000${n.kind === "time_away" ? `away:${n.id}` : n.kind === "announcement" ? `announcement:${n.announcementId}` : isAppNotification(n) ? `app:${n.kind}:${n.packageId}` : n.kind === "message" ? (plain(n) ? `own:${n.id}` : `conversation:${n.conversationId}`) : `task:${n.taskId}`}`;
+  return `${item.account}\u0000${item.org}\u0000${n.kind === "time_away" ? `away:${n.id}` : n.kind === "project_share" ? `share:${n.id}` : n.kind === "announcement" ? `announcement:${n.announcementId}` : isAppNotification(n) ? `app:${n.kind}:${n.packageId}` : n.kind === "message" ? (plain(n) ? `own:${n.id}` : taskIn(n) ? `task:${taskIn(n)}` : `conversation:${n.conversationId}`) : `task:${n.taskId}`}`;
 }
 
 /** A mention in a Canvas room's chat: the channel Canvas keeps for the room (`canvas:<room>`, apps/canvas/src/chat.ts). */
@@ -92,7 +94,7 @@ export function leadsTo(n: InboxNote, words?: NoteWords): ItemLink | null {
 
 /** Whether a notification waits on this person: it is given to them, so it comes first and no mute keeps it back. */
 export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
-  if (isAppNotification(n)) return n.kind === "time_away" || (n.kind === "announcement" ? n.confirm : n.kind === "app_review");
+  if (isAppNotification(n)) return n.kind === "time_away" || n.kind === "project_share" || (n.kind === "announcement" ? n.confirm : n.kind === "app_review" || n.kind === "app_offer" || n.kind === "app_alone");
   switch (n.kind) {
     case "message": case "task": return isOwnNotice(n) || (!isThanks(n) && (handedOver(n, me) !== null || ["returned", "stuck"].includes(outcomeOf(n, me)?.came ?? "") || askedOf(n, me) !== null || asksHowOf(n, me)));
     case "task_assigned": return addressParts(n.assignee)?.kind !== "bot"; // their bot's task is the bot's to do
@@ -197,25 +199,38 @@ export const dayOf = (at: number): string => { const d = new Date(at); return `$
 export const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d\d-\d\d$/.test(v);
 
 /** Where it happened, from the connected tree: "Project X in Workspace Y", "Workspace Y", or the organisation's name. */
-export function placeText(tree: ContextsTree | null, item: InboxItem): string {
+export const placeText = (tree: ContextsTree | null, item: InboxItem): string => placeNames(tree, item).words;
+function placeNames(tree: ContextsTree | null, item: InboxItem): { words: string; project?: string } {
   const { workspaceId, projectId } = item.note;
   const org = tree?.accounts.find((a) => a.id === item.account)?.orgs.find((o) => o.id === item.org || bare(o.id) === bare(item.org));
   const ws = workspaceId ? org?.workspaces.find((w) => bare(w.id) === bare(workspaceId)) : undefined;
   const wsName = ws?.name ?? null;
   const project = projectId ? ws?.projects.find((p) => bare(p.id) === bare(projectId)) : undefined;
-  if (project && wsName) return `${project.name} in ${wsName}`;
-  if (wsName) return wsName;
-  return item.orgName;
+  if (project && wsName) return { words: `${project.name} in ${wsName}`, project: project.name };
+  return { words: wsName ?? item.orgName };
+}
+
+/** A place as the ids it is made of, `null` where it is the team's or the workspace's own. */
+export interface PlaceIds { account?: string | null | undefined; org?: string | null | undefined; workspace?: string | null | undefined; project?: string | null | undefined }
+/**
+ * What of a place a row still has to say to someone who is at `at`: nothing of the place they are in, a project's own name in their
+ * workspace, and `words` in full from anywhere else.
+ */
+export function placeFrom(at: PlaceIds | undefined, to: PlaceIds, words: string, project?: string): string {
+  const same = (k: keyof PlaceIds) => bare(at?.[k]) === bare(to[k]);
+  if (!at?.account || !to.workspace || !same("account") || !same("org") || !same("workspace")) return words;
+  return same("project") ? "" : to.project && project ? project : words;
 }
 
 /** An app nobody here can name is left out of the button's words. */
 const openInApp = (appId: string, words?: NoteWords): string => { const name = words?.app(appId)?.trim(); return name ? `Open in ${name}` : "Open"; };
-const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) || leadsTo(n, words) ? openInApp(discussed(n)?.appId ?? leadsTo(n, words)?.app ?? "core", words) : n.kind === "time_away" ? (n.asks ? "Answer" : "Choose someone else") : n.kind === "announcement" ? (n.confirm ? "Read and confirm" : "Read it") : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
+const KEEPING_OPENS: Record<AppKeepingNotification["kind"], string> = { app_offer: "Answer", app_passed: "See the app", app_declined: "Choose someone else", app_given: "See the app", app_alone: "Choose someone", app_retired: "See what changes" };
+const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) || leadsTo(n, words) ? openInApp(discussed(n)?.appId ?? leadsTo(n, words)?.app ?? "core", words) : n.kind === "time_away" ? (n.asks ? "Answer" : "Choose someone else") : n.kind === "project_share" ? "Answer" : n.kind === "announcement" ? (n.confirm ? "Read and confirm" : "Read it") : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isKeepingNotification(n) ? KEEPING_OPENS[n.kind] : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
 
 /** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben took back", "Ben finished", "Ben said “Looks good” to". */
 const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", retaken: "took back", finished: "finished", looked: "said “Looks good” to", help: "can help with", track: "is on track with", slow: "has a new date for", stuck: "is stuck on" };
 /** And what a teammate asks of the reader about a task: "Ana wants you to look at", "Ana wants back", "Ana sent back", and as a reminder "Ana is still waiting for your look at". */
-const ASKS: Record<Asked["asks"], string> = { review: "wants you to look at", return: "wants back", change: "sent back", look: "is still waiting for your look at", answer: "is still waiting for your answer on", decision: "is still waiting for your decision on" };
+const ASKS: Record<Asked["asks"], string> = { review: "wants you to look at", return: "wants back", change: "sent back", fit: "finished", look: "is still waiting for your look at", answer: "is still waiting for your answer on", decision: "is still waiting for your decision on" };
 
 /** A row for the notifications about one piece of work (`all`, newest first, at least one). */
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number, words?: NoteWords): InboxView {
@@ -226,7 +241,10 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const cameOf = (i: InboxItem) => (isAppNotification(i.note) || plain(i.note) ? undefined : outcomeOf(i.note, words?.me?.(i.account))?.came);
   const since = (...came: Outcome["came"][]) => Math.max(0, ...all.filter((i) => came.includes(cameOf(i) as Outcome["came"])).map((i) => i.note.createdAt));
   const settled = since("taken", "retaken", "finished"), going = since("track", "slow");
-  const open = fresh.filter((i) => i.note.createdAt >= settled && !(cameOf(i) === "stuck" && i.note.createdAt < going));
+  // "Is this what you needed?" is asked because it is finished: that answers nothing. It goes when the task moves on.
+  const fits = (i: InboxItem) => !isAppNotification(i.note) && !plain(i.note) && askedOf(i.note, words?.me?.(i.account))?.asks === "fit";
+  const moved = Math.max(0, ...all.filter((i) => !isAppNotification(i.note) && taskIn(i.note) && /^(?:@\{[^{}]+\}: )?(?:Finished: moved|Moved) from /.test("body" in i.note ? i.note.body : "")).map((i) => i.note.createdAt));
+  const open = fresh.filter((i) => (fits(i) ? i.note.createdAt >= moved : i.note.createdAt >= settled) && !(cameOf(i) === "stuck" && i.note.createdAt < going));
   // A question waits too, as does a request to read something, though a mute still keeps it back; work that was given leads it, since it has answers of its own.
   const given = open.find((i) => waitsOnMe(i.note, words?.me?.(i.account))) ?? open.find((i) => !isAppNotification(i.note) && !plain(i.note) && (isQuestion(i.note) || requestIn(i.note) !== null));
   const item = answered("open") ?? given ?? fresh[0] ?? answered("done") ?? all[0];
@@ -238,9 +256,12 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const request = isAppNotification(n) || plain(n) ? null : requestIn(n);
   const action = request ? `asks you to ${request.to}` : came ? CAME[came] : asks ? ASKS[asks] : isAppNotification(n) || plain(n) ? did : handedOver(n, me) ? "handed you" : isQuestion(n) ? "asked you in" : did;
   const via = action === "handed you" ? words?.via?.(item)?.trim() : n.kind === "task_assigned" && typeof n.via === "string" ? n.via.trim() : undefined, by = via ? `${who} via ${via}` : who;
-  const said = isAppNotification(n) ? undefined : saidIn(n, me);
+  // What was done, when they wrote it on the task, stands before the question.
+  const wrote = asks === "fit" ? all.find((i) => cameOf(i) === "finished" && !isAppNotification(i.note) && outcomeOf(i.note, me)?.note) : undefined;
+  const said = isAppNotification(n) ? undefined : [wrote && !isAppNotification(wrote.note) && saidIn(wrote.note, me)?.replace(/[\p{L}\p{N}”")]$/u, "$&."), saidIn(n, me)].filter(Boolean).join(" ") || undefined;
   const title = request?.what ?? noteTitle(item, words);
-  const where = placeText(tree, item);
+  const place = placeNames(tree, item), where = place.words;
+  const away = placeFrom(tree?.active, { account: item.account, org: item.org, workspace: n.workspaceId, project: n.projectId }, where, place.project);
   const when = whenText(n.createdAt, now);
   const unreadCount = fresh.length;
   const unread = unreadCount > 0;
@@ -249,7 +270,7 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const more = all.length > 1 ? ` ${all.length} updates${unreadCount > 1 ? `, ${unreadCount} unread` : ""}.` : "";
   return {
     id: workKey(item), item, keys: all.map((i) => i.key), yours: !!given, count: all.length, unreadCount,
-    who, by, what: action, title, said, where, when, due, unread,
+    who, by, what: action, title, said, where, away, when, due, unread,
     label: `${unread ? "Unread. " : ""}${by} ${action} ${title}. ${unread && said ? `${/[.!?…]$/.test(said) ? said : `${said}.`} ` : ""}${due ? `${due.words}. ` : ""}${where}. ${when}.${more}`,
     openLabel: openLabelOf(n, words),
   };
@@ -299,6 +320,7 @@ export function targetOf(item: InboxItem): OpenTarget {
     ? { account: item.account, org: bare(item.org), workspace: item.account ? `${item.account}/${ws}` : ws, ...(project ? { project } : {}) }
     : undefined;
   if (n.kind === "time_away") return { appId: PORTAL_APP, viewId: "main", params: { section: "people", view: "away" } };
+  if (n.kind === "project_share") return { appId: PORTAL_APP, viewId: "main", params: { section: "projects" } };
   if (n.kind === "announcement") return { appId: PORTAL_APP, viewId: "main", params: { section: "announcements", announcement: n.announcementId } };
   // The Library with the add window for this app open. An app asked about is answered in a window of its own (`openInboxItem`).
   if (isAppNotification(n)) return n.kind === "app_decided" ? { appId: BUILDER_APP, viewId: "main", params: {}, context }
@@ -344,8 +366,15 @@ export type PresenceBook = ReadonlyMap<string, Teammate & { scope: string; accou
 export interface PresenceEvent {
   account?: unknown; orgId?: unknown; mine?: unknown;
   scope?: { kind?: unknown; workspaceId?: unknown; projectId?: unknown };
-  data?: { session?: unknown; bye?: unknown; peer?: { id?: unknown; name?: unknown } };
+  /** `ago`: how long (ms) before this it was heard, for who was here already when this window or its host began to listen. */
+  data?: { session?: unknown; bye?: unknown; ago?: unknown; peer?: { id?: unknown; name?: unknown } };
 }
+
+/** When a heartbeat was heard: now, or as long ago as it says. */
+export const heardAt = (ev: PresenceEvent, now: number): number => {
+  const ago = ev.data?.ago;
+  return typeof ago === "number" && ago > 0 ? now - Math.min(ago, PRESENCE_TTL_MS) : now;
+};
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -361,7 +390,9 @@ export function applyPresence(book: PresenceBook, ev: PresenceEvent, now: number
   const key = `${account}|${org}|${workspace}|${project}|${id}`;
   const next = new Map(book);
   if (ev.data?.bye === true) { next.delete(key); return next; }
-  next.set(key, { id, name: str(ev.data?.peer?.name).trim() || "A teammate", seenAt: now, scope: key, account, org, workspace, project });
+  const seenAt = heardAt(ev, now);
+  if ((book.get(key)?.seenAt ?? 0) > seenAt) return book;
+  next.set(key, { id, name: str(ev.data?.peer?.name).trim() || "A teammate", seenAt, scope: key, account, org, workspace, project });
   return next;
 }
 

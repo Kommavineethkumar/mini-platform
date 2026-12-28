@@ -10,6 +10,7 @@ import { follow, followersHere, following, goToPerson, peopleHere, peopleOpen, s
 import { announce } from "../state/announce";
 import { placeOf, type Person } from "../state/peopleHereLogic";
 import { activeLabel } from "../state/store";
+import { openProjectPage, projectHere } from "../state/projectPage";
 import { openActivity } from "../state/teamActivity";
 import { openShelf } from "../state/teamShelf";
 import { awayWithStatus, beforeGo, statusClock, statusFailed, statusForm, statusOf } from "../state/teamStatus";
@@ -18,7 +19,7 @@ import { theirTime } from "../state/teamZone";
 import { openTeam } from "../state/aboutStore";
 import { openWhoSees } from "../state/whoCanSeeStore";
 import { openAsk } from "../state/whoToAskStore";
-import { openCanDo } from "../state/canDoStore";
+import { looksOnly, openCanDo } from "../state/canDoStore";
 import { canGoAway, openAway } from "../state/coverStore";
 import { openGoals } from "../state/goalsStore";
 import { openRules } from "../state/teamRulesOpen";
@@ -173,7 +174,7 @@ function TeamMore({ onClose }: { onClose: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null), rows = useRef<HTMLFieldSetElement>(null);
   useEffect(() => { if (open) { rows.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }); rows.current?.scrollIntoView({ block: "nearest" }); } }, [open]);
-  const scope = activeTeamScope.value;
+  const scope = activeTeamScope.value, project = projectHere.value;
   if (!scope) return null;
   const go = (then: () => void) => () => { onClose(); then(); };
   // Escape in the rows folds them, and the panel stays (`data-own-escape`).
@@ -185,8 +186,10 @@ function TeamMore({ onClose }: { onClose: () => void }) {
       {open && (
         <fieldset class="people-more" aria-label="More for your team" ref={rows}>
           <Button size="sm" kind="ghost" icon="chat" onClick={go(openDiscussionList)}>Discussions</Button>
-          <Button size="sm" kind="ghost" icon="history" onClick={go(() => openActivity())}>What changed</Button>
-          <Button size="sm" kind="ghost" icon="bookmark" onClick={go(() => openShelf())}>Team shelf</Button>
+          {/* A project's page has what changed and what the team works from, so it stands in for those two there. */}
+          {project ? <Button size="sm" kind="ghost" icon="flag" title={`Everything about ${project.name} in one place`} onClick={go(openProjectPage)}>Project page</Button>
+            : <><Button size="sm" kind="ghost" icon="history" onClick={go(() => openActivity())}>What changed</Button>
+              <Button size="sm" kind="ghost" icon="bookmark" onClick={go(() => openShelf())}>Team shelf</Button></>}
           {scope.self && <Button size="sm" kind="ghost" icon="flag" title="What you are working toward together, and how far it is" onClick={go(() => openGoals())}>Goals…</Button>}
           {scope.self && <Button size="sm" kind="ghost" icon="zap" title="What Mini does by itself when somebody finishes, adds or hands on a task" onClick={go(() => openRules())}>Team rules…</Button>}
           {scope.self && <Button size="sm" kind="ghost" icon="user" title="What everybody does, and how to reach them" onClick={go(() => openTeam())}>Meet your team…</Button>}
@@ -194,7 +197,7 @@ function TeamMore({ onClose }: { onClose: () => void }) {
           <Button size="sm" kind="ghost" icon="eye" title="Who can see and change what is shared here" onClick={go(() => openWhoSees())}>Who can see this…</Button>
           {canHand.value && <Button size="sm" kind="ghost" icon="users" title="Give what you do here to a teammate" onClick={go(() => openHand())}>Hand over your work…</Button>}
           {canGoAway.value && <Button size="sm" kind="ghost" icon="cal" title="Say until when, and who covers for you" onClick={go(openAway)}>Going away…</Button>}
-          <Button size="sm" kind="ghost" icon="info" title="The everyday things a team does in Mini" onClick={go(() => openCanDo(scope))}>What your team can do…</Button>
+          <Button size="sm" kind="ghost" icon="info" title={looksOnly(scope) ? "What you can open, read and keep for yourself" : "The everyday things a team does in Mini"} onClick={go(() => openCanDo(scope))}>{looksOnly(scope) ? "What you can do…" : "What your team can do…"}</Button>
         </fieldset>
       )}
     </div>

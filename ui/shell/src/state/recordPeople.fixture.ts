@@ -72,9 +72,7 @@ export const portal = async (by: string, method: string, path: string, sent: Rec
   if (path.endsWith("/members")) return { members: Object.entries(world.names).map(([userId, name]) => ({ userId, name, role: "member" })) };
   const [, id, rest = ""] = /^orgs\/org\/conversations(?:\/([^/?]+))?(.*)$/.exec(path) ?? [];
   if (!id) {
-    const since = Number(/since=(\d+)/.exec(path)?.[1] ?? 0);
-  if (method === "GET" && since) return { head: world.seq, since, ops: Object.entries(roomOf(app, name)).filter(([, e]) => e.seq > since).map(([id, e]) => ({ op: "set", id, ...structuredClone(e) })) };
-  if (method === "GET") return { conversations: world.talks.filter((t) => t.members.has(`user:${by}`)).map(conversation) };
+    if (method === "GET") return { conversations: world.talks.filter((t) => t.members.has(`user:${by}`)).map(conversation) };
     if (world.viewers.has(by)) return NOT(403, "read_only");
     let t = world.talks.find((x) => x.title === sent.title);
     if (!t) { t = { id: `cnv_${world.talks.length + 1}`, title: String(sent.title), members: new Set(), messages: [] }; world.talks.push(t); }

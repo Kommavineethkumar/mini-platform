@@ -25,6 +25,7 @@
 // must not reference anything outside its own body: constants come in through `config`.
 
 import { printBootSource } from "./print";
+import { easeBootSource } from "./easeHelp";
 import { pressBootSource } from "./press";
 import { jobBootSource } from "./jobs";
 import { toolBootSource } from "./tools";
@@ -33,10 +34,14 @@ import type { OpenedAt } from "./openRecord";
 import { agentWorkBootSource } from "./agentSetup";
 import { type SendAnswer, sendBootSource } from "./sends";
 import { showBootSource } from "./shows";
+import { SAMPLES_KEY } from "./sampleRecords";
 import { watchBootSource } from "./watch";
+import { changeBootSource } from "./crossChange";
 import { siteBootSource } from "./siteCalls";
 import { webReaderSource } from "./webData";
 import { sharedDataBootSource } from "./sharedData";
+import { recordLinksPart, usesRecordLinks } from "./sharedRecordLinks";
+import { sharedRecordsBootSource } from "./sharedRecords";
 import { type AppSurfaces, surfaceBootSource, WIDGET_KEY } from "./surfaces";
 import { RECORD_PREFIX, SEEDED_KEY, type RecordStore } from "./records";
 import { type CallHow, SAVE_LIMITS, type SaveError, saveNotice, saveQueue } from "./saving";
@@ -66,7 +71,7 @@ export interface AppHost {
   /** Moves one of the app's own daily triggers to another time (jobs.ts); null puts the app's own time back. */
   moveTime?(trigger: string, at: string | null): Promise<unknown>;
   /** For an app that keeps records: the store its page works over once its workspace can share them (docs/design/builder-team-data.md). */
-  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; many?: string; title: string; fields?: { name: string; type: string }[] }>): Promise<RecordStore>;
+  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; many?: string; title: string; fields?: { name: string; type: string }[]; read?(value: unknown): Record<string, unknown> | null }>): Promise<RecordStore>;
   /** For an app whose records can be shared: answers its actions that need the page. */
   onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
   /** For an app that keeps records: what Mini opened the app at (openRecord.ts), also while it is open. */
@@ -76,7 +81,7 @@ export interface AppHost {
   /** Asks Mini to hand a task, a note or an event to another app (sends.ts). Absent in the preview and the smoke run. */
   send?(intent: string, data: Record<string, unknown>): Promise<SendAnswer>;
   /** Asks Mini to open one thing in its own app (shows.ts). Absent in the preview and the smoke run. */
-  show?(intent: string, data: Record<string, unknown>): Promise<OpenAnswer>;
+  show?(intent: string, data: Record<string, unknown>, to?: string): Promise<OpenAnswer>;
 }
 
 /** Posted to the parent when the app's own code fails. `line` is in the model's file, when known. */
@@ -94,6 +99,7 @@ interface BootConfig {
   sources: string;
   /** Prefix of the keys records are kept under (records.ts). */
   records: string;
+  shelf: string;
   limit: number;
   save: typeof SAVE_LIMITS;
   valueMax: number;
@@ -105,11 +111,11 @@ interface BootConfig {
 
 /** The source the generated page runs before the model's script. `panel`: what draws the way into Mini's Records window, in an installed app (recordsPanel.ts). */
 export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends" | "shows" | "watches" | "web" | "sharedRead">, html = "", panel = ""): string {
-  const config: BootConfig = { prefix: KV_PREFIX, sources: SOURCES_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
+  const config: BootConfig = { prefix: KV_PREFIX, sources: SOURCES_PREFIX, records: RECORD_PREFIX, shelf: SAMPLES_KEY, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts),
-  // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts), `mini.web` (webData.ts) or `mini.shared` (sharedData.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${surfaces?.sharedRead ? sharedDataBootSource(html) : ""}${siteBootSource(html)}${agentWorkBootSource(html)}${pressBootSource(html)}`;
+  // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts), `mini.web` (webData.ts), `mini.shared` (sharedData.ts), `mini.records` (sharedRecords.ts) or `mini.change` (crossChange.ts).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${surfaces?.sharedRead ? sharedDataBootSource(html) : ""}${sharedRecordsBootSource(html, usesRecordLinks(html, surfaces?.tables ?? []) ? [recordLinksPart()] : [])}${siteBootSource(html)}${changeBootSource(html)}${agentWorkBootSource(html)}${pressBootSource(html)}${easeBootSource()}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
@@ -136,6 +142,32 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
       // A detached frame has nowhere to report to.
     }
   };
+  // A browser may refuse a framed page the clipboard. What the app copies is then copied as a selection, so its own Copy works there too.
+  const clip = win.navigator?.clipboard as Clipboard | undefined, direct = clip?.writeText?.bind(clip);
+  const writeText = async (text: string) => {
+    try {
+      if (!direct) throw new Error("The clipboard is not available here.");
+      await direct(text);
+    } catch (err) {
+      const from = doc.activeElement as HTMLElement | null, box = doc.createElement("textarea");
+      box.value = String(text);
+      box.setAttribute("aria-hidden", "true");
+      box.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+      // Inside the dialog that is open, if one is: nothing outside it can be selected.
+      (Array.from(doc.querySelectorAll("dialog[open]")).pop() ?? doc.body).appendChild(box);
+      box.select();
+      const ok = doc.execCommand?.("copy") === true;
+      box.remove();
+      from?.focus?.({ preventScroll: true });
+      if (!ok) throw err;
+    }
+  };
+  try {
+    if (clip) Object.defineProperty(clip, "writeText", { value: writeText, configurable: true });
+    else Object.defineProperty(win.navigator, "clipboard", { value: { writeText }, configurable: true });
+  } catch {
+    // A browser that lets neither be set keeps its own.
+  }
   const errors: Array<{ message: string; line: number | null; trigger?: string }> = [];
   let lineMap: LineMap | null = null;
   let trigger = "";
@@ -368,7 +400,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
   };
 
   // Records (records.ts) are kept beside localStorage, under their own keys: a seed and a dump name them as they are.
-  const own = (key: string) => key.startsWith(config.records);
+  const own = (key: string) => key.startsWith(config.records) || key === config.shelf;
   const memory = (seed?: Record<string, unknown>, sampleUse?: (action: string, input?: unknown) => string | undefined | Promise<string>) => {
     const data = new Map<string, unknown>();
     for (const [k, v] of Object.entries(seed ?? {})) data.set(own(k) ? k : config.prefix + k, v);
@@ -610,7 +642,8 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
                   if (over) return;
                   const msg = e instanceof Error && e.message ? e.message : typeof e === "string" ? e : "The shared data could not be read.";
                   const code = (e as { code?: unknown } | null)?.code;
-                  onProblem?.(msg, code === "request_denied" ? "said_no" : fallbackWhy);
+                  const reason = String((e as { detail?: { reason?: unknown } | null } | null)?.detail?.reason);
+                  onProblem?.(msg, code === "request_denied" || ["said_no", "not_let", "not_allowed_yet"].includes(reason) ? "said_no" : reason === "not_offered" ? reason : fallbackWhy);
                 };
                 const refresh = async () => {
                   const mine = ++turn;
@@ -682,6 +715,10 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
                   if (!hidden()) void startWatch();
                 };
                 doc.addEventListener("visibilitychange", onVis);
+                // Mini marks the page of an app in a tab that is not on screen, which raises no event of its own.
+                const Observer = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+                const seen = Observer ? new Observer(onVis) : null;
+                seen?.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-frame-hidden"] });
                 void startWatch();
                 return () => {
                   if (over) return;
@@ -689,6 +726,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
                   clearTimeout(timer);
                   offEv?.();
                   doc.removeEventListener("visibilitychange", onVis);
+                  seen?.disconnect();
                   if (watchId !== null) void h.cap("shared.data", "unwatch", { watchId }).catch(() => undefined);
                 };
               },

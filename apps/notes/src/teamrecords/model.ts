@@ -54,9 +54,9 @@ export const appOf = (r: RecordRef, record?: RecordCard): string => record?.appN
 /** A status as it is sent: with the value it had, so a teammate's change in between stays. */
 export const setTo = (r: RecordCard, field: string, to: RecordChoice["value"] | null, from: RecordChoice["value"] | null) => ({ app: r.app, key: r.key, fields: { [field]: to }, expect: { [field]: from } });
 
-/** The line that shows this record. In a note a whole project reads the app is named and not the record: somebody there may not be in the workspace. */
+/** The line that shows this record. In a note a whole project reads the app is named and not the record: somebody there may not be in the workspace. Nor where not everyone may see the record. */
 export function lineFor(r: RecordCard, workspace: string, project: boolean): string | null {
-  const link = itemLink({ app: r.app, key: r.key, workspace: bare(workspace) }), name = project ? `A record in ${r.appName}` : r.title;
+  const link = itemLink({ app: r.app, key: r.key, workspace: bare(workspace) }), name = project || r.limited ? `A record in ${r.appName}` : r.title;
   return link && `[${name.replace(/[[\]\\`*_]/g, " ").replace(/\s+/g, " ").trim() || "Record"}](${link})`;
 }
 /** The line put in at the caret, on a line of its own, with the caret under it. */

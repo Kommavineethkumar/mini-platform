@@ -51,15 +51,16 @@ describe("app styles", () => {
 
   it("gives a new app the style's look, and the person's own words come first", () => {
     const plan = parseStyle("board rust compact book");
-    expect(styleFor(plan, "a tracker for our leads", STANDARD)).toEqual({ layout: "board", accent: "blue", density: "regular", display: "sans", of: "mini" });
+    expect(styleFor(plan, "a tracker for our leads", STANDARD)).toEqual({ ...plan, soft: true, of: "mini" }); // Mini standard fits each app
+    expect(styleFor(parseStyle("board rust compact book paper round"), "a tracker for our leads", HOUSE)).toEqual({ layout: "board", accent: "#0e7490", density: "compact", display: "sans", soft: true, of: "house" });
     expect(styleFor(plan, "a tracker for our leads, in dark red", HOUSE)).toMatchObject({ accent: "rust", density: "compact", display: "sans", of: "house" });
-    expect(styleFor(plan, "with an elegant font", STANDARD)).toMatchObject({ accent: "blue", display: "book" });
+    expect(styleFor(plan, "with an elegant font", STANDARD)).toMatchObject({ accent: "rust", display: "book" });
     expect(styleFor(plan, "வாடிக்கையாளர் பட்டியல், சிவப்பு நிறத்தில்", STANDARD)).toMatchObject({ accent: "rust" }); // said in words the lists cannot read
   });
 
   it("the page keeps which style it was made in, and nothing a model writes gets in that way", () => {
     const html = page("<main></main>");
-    expect(styleIn(html)).toEqual({ layout: "focus", accent: "#0e7490", density: "compact", display: "sans", of: "house" });
+    expect(styleIn(html)).toEqual({ layout: "focus", accent: "#0e7490", density: "compact", display: "sans", soft: true, of: "house" });
     expect(sanitize(html).html).toBe(html);
     expect(styleLine(DEFAULT_STYLE)).toBe("focus blue regular sans");
     expect(parseStyle('board @house"><script> @')).toEqual({ ...DEFAULT_STYLE, layout: "board" });

@@ -11,6 +11,7 @@ import { keptLine, parseKeptList } from "@mini/sdk/kept";
 import { parseLinkedAnswer } from "@mini/sdk/linked";
 import { sourceKey, sourceUrl } from "@mini/sdk/source";
 import { taskLinkTitle } from "@mini/sdk/taskLink";
+import { parseItemLink } from "@mini/types/itemLink";
 import { recordOfKey } from "@mini/types/recordLinks";
 import { SHARED_PARAM } from "@mini/types/sharedItem";
 import { WORK_APPS, forTeam, rec, wayTo } from "./linkedWork";
@@ -172,10 +173,11 @@ const MADE_MOST = 20;
  * The records that made apps share with the workspace, by a word of their name. Only while something is typed, for that is all such an
  * app can be asked, and only for a team: what is found is what everyone in the workspace can open.
  */
-const madeSources = (actions: unknown): Source[] => madeProviders(actions).slice(0, MADE_MOST).map(({ appId, action }) => ({ app: appId, asks: (a) => (a.q && a.place.team ? [{
+const madeSources = (actions: unknown): Source[] => madeProviders(actions).slice(0, MADE_MOST).map(({ appId, appName, action }) => ({ app: appId, asks: (a) => (a.q && a.place.team ? [{
   action, input: { query: a.q, limit: MOST },
+  // A task is read by everyone on the board: where not all of them may see the record, the task says only its app. The person sees which it is.
   // The word for how it stands tells two of the same name apart; without one, what it is does.
-  read: (out) => (parseLinkedAnswer(out) ?? []).map((r) => (recordOfKey(r.key) ? thing(a.place, appId, { [SHARED_PARAM]: r.key }, r.title, words(r.state?.label ?? r.kind)) : null)),
+  read: (out) => (parseLinkedAnswer(out) ?? []).map((r) => (recordOfKey(r.key) ? thing(a.place, appId, { [SHARED_PARAM]: r.key }, r.limited ? `A record in ${appName}` : r.title, words([...(r.limited ? [r.title] : []), r.state?.label ?? r.kind].join(" · "))) : null)),
 }] : []) }));
 
 /** What a typed or pasted text is, when it is a web address: the page, or why it cannot be one. Null for words. */
@@ -186,6 +188,7 @@ export function typedAddress(text: string): Typed {
   const whole = /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : /^(?:www\.[^/?#@:]+\.[a-z]{2,}|[^/?#@:]+\.[a-z]{2,}(?=\/))(?::\d+)?(?:[/?#].*)?$/i.test(t) ? `https://${t}` : "";
   if (!whole) return null;
   const url = sourceUrl(whole);
+  if (!url && parseItemLink(whole)) return { problem: "A link to something in Mini goes in the notes of the task. It opens from there with one press." };
   return url ? { url } : { problem: "Only a web address can be added this way. It starts with https:// or http://." };
 }
 /** The page at an address as a row, called `title` when Browser knows it. */

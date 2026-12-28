@@ -73,22 +73,65 @@ A new app also gets small tested helpers its script may call instead of writing 
 `demo`, `real`, `days`, `ticks` (kit.ts `APP_HELPERS`). The sanitiser adds the ones the script calls and does not
 declare, at the end of the script, so the app stays one file.
 
-### Blocks
+## The soft look
+
+Every new app has the same calm look, made to go with the app icons Builder draws: a light page with the app's name as its title, white
+cards, plain headings, and one colour in soft tones. What makes the icons soft is what the page takes from them:
+
+| In an icon | In an app |
+| --- | --- |
+| One hue in a light, middle, strong and deep tone | `--accent-light`, `--accent-mid`, `--accent-strong`, `--accent-deep`, made from the one colour on the STYLE line (`softColours` in look.ts, in OKLCH, so no hue turns muddy) |
+| Light from the top left | A faint light on the page, and the main button, row marks and bars go from a lighter tone to a stronger one |
+| Big round corners | `--r-panel` 22px on cards, `--r-control` and `--r-field` 12px |
+| Soft depth, no outlines | A faint edge and a wide shadow in the colour's deep tone, where a grey line would be |
+| A few big solid shapes | Rings, strips and bars are thick, with round ends and no tick marks |
+
+The STYLE line is `<layout> <colour> <regular|compact> <sans|book|rounded> soft`. The planner chooses the layout, the size and the
+colour, from a short list by subject, and changes the typeface only when the person asks. Code writes every value and fits the colour to
+light and dark, so text on it, and it on the page, can be read. `core/app/design.ts` holds what the planner and the writer are told.
+
+The kit has parts for it: `.lead-panel` (a light fill for the one figure or picture the app is about), `.stat-row`, `.mark-tile`,
+`.two-line`, `.meter-bar`, `.notice-bar`, `.wait-row`, `data-tone` in seven colours and three for a state (good, warn, bad) and
+`data-new` for a row that was just added. Each has its light and dark colours, and each stops moving for people who want no motion.
+
+**Which apps have it.** The kit is put into a page each time it opens, so a change to it reaches every app. The soft rules are therefore
+only in the style element of an app whose STYLE line says `soft`; an app from before it keeps its look. For part of 28 December 2026 new
+apps got a look each, with coloured bands, paper backgrounds and heavy or bookish titles. That was turned down as too loud. Those apps
+carry the words `plain`, `tint`, `paper`, `band`, `crisp` or `round`, which now all read as `soft`.
+
+## The design review
+
+A new app that works is looked at once before it is handed over (`core/app/designReview.ts`). A model that takes text cannot see a picture,
+so it gets a measured outline of the first screen: each line of text with its place, size and weight, the panels and drawings, and
+where the content ends, at 1280 px and at 390 px. Faults that the numbers show by themselves are named first: five or more open
+fields, nothing larger than the rest, panels in panels, a bare lower half, a narrow window that starts with buttons.
+
+It may change how the app looks and nothing else. An edit is dropped, and the app stays as it was, when an id, a saved key, a function, an
+event or a button is gone, when the app no longer runs or its worked example fails, or when the measured layout is worse than before.
+
+## Blocks
 
 The parts models most often get wrong by hand are supplied whole (`core/app/blocks.ts`): `fields` (an edit form drawn from the
 app's own table declaration, with errors beside the field they name), `board` (lanes with counts; drag with a mouse, a Move menu
-for touch and keyboard, `[` and `]` on a card), `month` (a calendar with the week start of the person's language, "2 more" on a
-full day, a list of days where there is little room), `chart` (bars, a line or shares of a total, on a round axis, each value
+for touch and keyboard, `[` and `]` or Alt and an arrow on a card), `month` (a calendar with the week start of the person's
+language, "2 more" on a full day, a list of days where there is little room; with `onMove`, drag to another day, and Alt and an
+arrow for a day or a week), `chart` (bars, a line or shares of a total, on a round axis, each value
 readable by pointer, arrow keys and screen reader), `picker` (a filter) and `undoToast`. The signatures are `HELPER_SIGNATURES`
 in `look.ts`; the `board` and `dashboard` structures show where each goes.
+
+`finder`, which searches, filters and sorts a table, also keeps what it shows under a name: [saved views](builder-app-views.md).
 
 - **Where they are.** Not in the app's html. `preview.ts` `appPage` adds the ones the script calls after the script's own
   lines, for the preview, the smoke run and the installed page alike. So they cost none of the app's size, are never sent back
   to the model with a change, and an app gets the current ones each time it is published. All six with the pieces they share are
-  about 35 KB in that page, one alone 3 to 11 KB. The prompts for a change and for the review say these functions are Mini's.
+  about 40 KB in that page, one alone 3 to 14 KB. The prompts for a change and for the review say these functions are Mini's.
 - **Drawing again** is calling again: the block redraws in place, and `miniKeep` puts the focus (by `data-k`) and the sideways
   scroll back. `fields` is the exception in meaning: a call starts the form again from its values, so an app calls it when the
   form opens.
+- **Moving** is one thing in both (`miniDrag`, `miniMoved`). The block says where a record went and offers Undo, unless the app
+  shows a toast of its own; Undo calls `onMove` again with the old value, or the function `onMove` gave back. Ctrl or Cmd and Z
+  presses the Undo that is showing. Several key presses in a row are one move. `month` works out the new values itself: a
+  time of day stays, and an `end` moves along. While something is held over the calendar's arrows, the month turns.
 - **Text** from records goes in through `textContent` and attributes only. No block calls `mini` in a way that asks for anything:
   `fields` reads linked records and keeps a chosen file, which the declared table already allows.
 - **Style.** Kit classes first. The few rules a block needs of its own (`mk-…`) are put in once, after the kit and before the
@@ -102,6 +145,11 @@ The model is not given a list of the kit's classes. The build prompt says to use
 controls, to keep one style block for what is particular to this app, and to leave the base classes and colours as
 they are; the classes it needs arrive in the PAGE markup for its layout. Tests hold the system prompt and every page
 structure to classes and variables the kit has.
+
+## Small windows and larger text
+
+The kit ends with what a small window needs, and its text sizes follow Settings, General, Text size: see
+[Made apps in a small window and with larger text](builder-room.md).
 
 ## Apps made before the kit
 
@@ -139,6 +187,7 @@ element are put in by Mini, so none of those bytes count against the app.
 
 - `apps/builder/src/core/app/kit.ts`: the stylesheet, the class and variable tables, `appKitCss`, `appKitStyle`.
 - `apps/builder/src/core/app/look.ts`: the STYLE line, its four tables, the page structures and the style element.
+- `apps/builder/src/core/app/kitLook.ts`, `design.ts`, `designReview.ts`, `seen.ts`: the newer parts, what the models are told about design, the review and what it reads.
 - `apps/builder/src/core/app/blocks.ts`, `scope.ts`: the blocks, and which names a script uses.
 - `apps/builder/src/core/preview.ts`, `core/package.ts`: where it is put in the page.
 - `apps/builder/src/core/app/prompt.ts`: the DESIGN BRIEF and the size sums.

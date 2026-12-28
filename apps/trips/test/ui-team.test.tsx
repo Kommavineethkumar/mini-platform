@@ -722,10 +722,14 @@ describe("a teammate", () => {
     await ashaShares();
     const tram = [...team.room(`trip.${lisbon}`).values()].find((e) => e.value.text === "Tram 28")?.id.slice(2) ?? "";
     await asha.trips.want(lisbon, tram, true);
-    await open(team.person("u3", "Vic", "viewer"));
+    const vic = team.person("u3", "Vic", "viewer"), who = vi.fn();
+    Object.assign(vic.collab, { who });
+    await open(vic);
     await says("Also in Mini HQ");
     await act(async () => { shell.opener?.(lisbon); });
     await says("You can look at it, not change it.");
+    await press("Ask for access…");
+    expect(who).toHaveBeenCalledWith({ ask: true });
     await says("Tram 28");
     await says("Asha wants this");
     expect(names().filter((n) => /^(Add|More for|I’m going|I want)/.test(n))).toEqual([]);

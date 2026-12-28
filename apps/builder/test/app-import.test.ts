@@ -3,7 +3,8 @@
 // spreadsheet an app saves, and the copy of everything. docs/design/builder-app-import.md
 import { describe, expect, it } from "vitest";
 import { cellReader, COPY_KIND, type TakeOptions, recordWriter, rowTaker } from "../src/core/app/bring";
-import { type AppRecord, RECORD_LIMITS, recordTools, tablesOf } from "../src/core/app/records";
+import { sheetWriter } from "../src/core/app/takeOut";
+import { type AppRecord, RECORD_LIMITS, recordTools, type TableField, type TableSpec, tablesOf } from "../src/core/app/records";
 import { inferColumns, readSheetText, sheetTable } from "../src/core/sheet";
 import { columnReader } from "../src/core/sheet/columns";
 
@@ -79,11 +80,40 @@ describe("columns to fields", () => {
     const t = sheetTable(readSheetText([head, ...rows].join("\n")));
     return cells.guess(leads, inferColumns([t.headers, ...t.rows], "en-GB"));
   };
+  it("knows a list by the words in the column, whatever it is called", () => {
+    const [desk] = tablesOf(`<script type="application/json" data-mini-tables>{"requests":{"one":"request","title":"request","fields":{"request":"text!","takenBy":"text","urgency":"choice: Normal | Urgent | Can wait","status":"choice: New | Waiting | Done"}}}</script>`) as [(typeof tables)[number]];
+    const of = (...rows: string[]) => { const t = sheetTable(readSheetText(rows.join("\n"))); return cells.guess(desk, inferColumns([t.headers, ...t.rows], "en-GB")); };
+    expect(of("Request,Assigned,Priority", "Badges,Ben,Urgent", "Desk,Priya,Normal")).toEqual(["request", "takenBy", "urgency"]);
+    expect(of("Request,How bad", "Badges,urgent", "Desk,can wait")).toEqual(["request", "urgency"]);
+    // One word that is not in the list, or two columns that would both do: it is left to the person.
+    expect(of("Request,How bad", "Badges,Urgent", "Desk,Terrible")).toEqual(["request", null]);
+    expect(of("Request,First,Second", "Badges,Urgent,Normal", "Desk,Normal,Urgent")).toEqual(["request", null, null]);
+  });
   it("guesses by name, by words that mean the same, and by what is in them", () => {
     expect(guess("Company;Status;Deal value;Next call;Contact;Labels;Comments;Card", "A;New;5;2026-01-02;Jo;x;y;z")).toEqual(["company", "stage", "value", "followUp", "contact", "tags", "notes", null]);
     expect(guess("Organisation,E-mail\nAcme,a@b.co")).toEqual(["company", null]);
     // A column of words is no number, whatever a like name says.
     expect(guess("Company,Amount\nA,31/12/2026\nB,30/11/2026")).toEqual(["company", "followUp"]);
+  });
+  it("reads the list that another tool saved: a number is no name, and its words are matched to ours", () => {
+    const [desk] = tablesOf(`<script type="application/json" data-mini-tables>{"requests":{"one":"request","title":"title","fields":{"title":"text!","from":"text!","reach":"text","text":"long","topic":"choice: How to | Something broken | Money | Wish","urgent":"yesno","who":"text","came":"text","state":"choice: To answer | Waiting for them | Done","ended":"text"},"labels":{"title":"what they need","from":"who asks","reach":"how to reach them"}}}</script>`) as TableSpec[];
+    const t = sheetTable(readSheetText(["Ticket #,Subject,Requester,Requester email,Description,Created at,Status,Priority,Assignee,Category,Solved at", '2041,Cannot sign in,Ines,ines@x.example,"The code is wrong, always.",27/12/2026 09:14,Open,High,Priya,Bug,', "2040,Old address,Tom,tom@x.example,We moved.,26/12/2026 16:40,Pending,Normal,Ben,Billing,", "2039,A second user?,Lena,lena@x.example,Where?,22/12/2026 11:02,Solved,Low,Priya,Question,22/12/2026 13:30"].join("\n")));
+    const map = cells.guess(desk, inferColumns([t.headers, ...t.rows], "en-GB"));
+    expect(map).toEqual([null, "title", "from", "reach", "text", "came", "state", "urgent", "who", "topic", "ended"]);
+    const near = (field: string) => cells.unknown(cells.goes(desk, map).find((g) => g.field.name === field) as never, t.rows, () => false).map((w) => w.near);
+    expect(near("state").sort()).toEqual(["Done", "To answer", "Waiting for them"]);
+    expect(near("topic").sort()).toEqual(["How to", "Money", "Something broken"]);
+    const field = (name: string) => desk.fields.find((f) => f.name === name) as TableField;
+    const how = { order: "day" as const, comma: false };
+    expect([cells.value(field("urgent"), "High", how), cells.value(field("urgent"), "Low", how), cells.value(field("urgent"), "yes", how)]).toEqual([true, false, true]);
+    expect(() => cells.value(field("urgent"), "Blue", how)).toThrow("not yes or no");
+    // A column of dates in a field of words can be read by everybody; words that only look like one stay as they are.
+    expect(cells.value(field("came"), "27/12/2026 09:14", { ...how, dates: true })).toBe("2026-12-27 09:14");
+    expect(cells.value(field("came"), "27/12/2026 09:14", how)).toBe("27/12/2026 09:14");
+    // With nothing else to call it by, the number is its name.
+    const few = sheetTable(readSheetText("Ticket #\nA-1\nA-2"));
+    expect(cells.guess(desk, inferColumns([few.headers, ...few.rows], "en-GB"))).toEqual(["title"]);
+    expect(cells.needs(desk, [field("title"), field("from")])).toBe('Choose a column for "what they need" and "who asks": each request needs them.');
   });
   it("joins a first and a last name", () => {
     const t = sheetTable(readSheetText("First name,Last name,Mail\nJo,Park,jo@x.co"));
@@ -98,11 +128,11 @@ describe("columns to fields", () => {
 });
 
 describe("a table as a spreadsheet", () => {
-  const writer = recordWriter(tools, COPY_KIND);
   const here = [lead("a", 'Ann "A", Co', { value: -5, contact: "p1", hot: true, followUp: "2026-03-31", tags: ["x, y", "z"], notes: "one\ntwo", card: { id: "f1234567", name: "card.png", type: "image/png", size: 3 } }), lead("b", "=HYPERLINK(1)", { notes: "+44 20 7946", contact: "gone" }), lead("c", "@cmd", { notes: "-1+cmd|x" })];
   const rowsOf = (n: string) => (n === "leads" ? here : PEOPLE);
+  const csv = () => sheetWriter(tools, tables, rowsOf).csv({ t: leads, fields: leads.fields, records: here });
   it("opens right in Excel, and no text runs as a formula", () => {
-    const text = writer.csv(tables, leads, rowsOf);
+    const text = csv();
     expect(text.startsWith("\ufeffCompany,Stage,Value,Follow up,Hot,Contact,Tags,Notes,Card\r\n")).toBe(true);
     expect(text).toContain('"Ann ""A"", Co",New,-5,2026-03-31,Yes,Jo Park,"x, y; z","one\ntwo",card.png\r\n');
     expect(text).toContain("\r\n'=HYPERLINK(1),New,,,No,,,+44 20 7946,\r\n'@cmd,");
@@ -110,7 +140,7 @@ describe("a table as a spreadsheet", () => {
   });
   it("comes back the same", () => {
     const cells = cellReader(tools, columnReader("en-GB"));
-    const t = sheetTable(readSheetText(writer.csv(tables, leads, rowsOf)));
+    const t = sheetTable(readSheetText(csv()));
     const cols = inferColumns([t.headers, ...t.rows], "en-GB");
     const map = cells.guess(leads, cols);
     expect(map).toEqual(["company", "stage", "value", "followUp", "hot", "contact", "tags", "notes", null]);

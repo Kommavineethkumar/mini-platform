@@ -9,14 +9,17 @@
 // MAX_SNAPSHOTS sources and APP_BUDGET_BYTES of JSON as it is stored (core/app/pack.ts), and a single source over MAX_SOURCE_BYTES is
 // refused before it is ever stored. The first and the current sources are never pruned.
 // Pure apart from `commit`, which hashes with Web Crypto (in the worker, which has none, by itself). No DOM, no Preact.
+import { type JobTally, readTally } from "./jobTests";
+import { type Leftover, readLeftovers } from "./leftover";
 import { sha256Hex } from "@mini/sdk/sha256";
 import { readIcon } from "@mini/draw";
 import type { AppHeader, AppPermission } from "./format";
 import { reviveIcon } from "../appIcon";
 import { readTook } from "../carried";
+import { carryMoved } from "./moved";
 import { packApp, pageOrder, unpackPages } from "./pack";
 import { isTeamKey, newTeamKey } from "./team";
-import type { AppDraft, Draft, PastTurn, Turn, TurnStatus } from "../types";
+import type { AppDraft, Draft, PastTurn, Said, Turn, TurnStatus } from "../types";
 import { reviveUses } from "./uses";
 
 /** Most distinct sources kept. */
@@ -52,6 +55,10 @@ export interface TurnInput {
   status: TurnStatus;
   fixes?: number;
   added?: readonly string[];
+  /** What Builder found not to work by using the app, and could not put right. */
+  left?: readonly Leftover[];
+  /** How the app's own tests came out. */
+  tests?: JobTally;
   /** The model's raw reply, kept as `lastReply`. */
   reply?: string;
   /** Plan first: the brief (first turn) or the change plan (a large change) this turn was made from. Kept on the turn. */
@@ -62,6 +69,10 @@ export interface TurnInput {
   took?: { from: NonNullable<Turn["took"]>; page: string };
   /** The page came from the person's own ask here. The turn is marked so only when every one before it is (`Turn.mine`). */
   mine?: boolean;
+  /** What the change took away that its ask did not name (`Turn.gone`). */
+  gone?: readonly string[];
+  /** What the change means for the people who use the app (`Turn.said`). */
+  said?: Said;
   at?: number;
 }
 
@@ -97,13 +108,15 @@ function setAside(app: AppDraft | undefined): PastTurn[] {
  * `head` are set aside first. Throws when the source is too large to store.
  */
 export async function commit(app: AppDraft | undefined, input: TurnInput): Promise<AppDraft> {
-  const bytes = byteLength(input.html);
+  // A field that got another name some versions ago is still that field (moved.ts).
+  const html = app ? carryMoved(app.html, input.html) : input.html;
+  const bytes = byteLength(html);
   if (bytes > MAX_SOURCE_BYTES) {
     throw new Error(`The app is too large to save (${Math.ceil(bytes / 1024)} KB). Keep it under ${MAX_SOURCE_BYTES / 1024} KB.`);
   }
   const header = input.header ?? app?.header;
   if (!header) throw new Error("The first turn of an app needs its header.");
-  const sha = await snapshotSha(input.html);
+  const sha = await snapshotSha(html);
   const kept = app ? app.turns.slice(0, app.head + 1) : [];
   const parent = kept[kept.length - 1]?.sha;
   const past = setAside(app);
@@ -118,19 +131,23 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
     status: input.status,
     fixes: input.fixes ?? 0,
     added: [...(input.added ?? [])],
+    ...(input.left?.length ? { left: [...input.left] } : {}),
+    ...(input.tests ? { tests: input.tests } : {}),
     ...(input.plan?.trim() ? { plan: planOf(input.plan, kept.length === 0) } : {}),
     ...(input.naming ? { naming: input.naming } : {}),
     ...(input.took ? { took: input.took.from } : {}),
     ...(input.mine && (kept.length === 0 || kept[kept.length - 1]?.mine) ? { mine: true as const } : {}),
+    ...(input.gone?.length ? { gone: [...input.gone] } : {}),
+    ...(input.said ? { said: input.said } : {}),
   };
   const turns = [...kept, turn];
   const reply = input.reply ?? app?.lastReply;
   return prune({
-    html: input.html,
+    html,
     header,
     turns,
     head: turns.length - 1,
-    snapshots: { ...app?.snapshots, ...(input.took ? { [input.took.from.page]: input.took.page } : {}), [sha]: input.html },
+    snapshots: { ...app?.snapshots, ...(input.took ? { [input.took.from.page]: input.took.page } : {}), [sha]: html },
     ...(app?.kept?.length ? { kept: app.kept } : {}),
     ...(past.length ? { past } : {}),
     ...(reply !== undefined ? { lastReply: reply } : {}),
@@ -265,9 +282,15 @@ function reviveNaming(raw: unknown): Turn["naming"] {
   return from && to ? { from, to } : undefined;
 }
 
+function reviveSaid(raw: unknown): Said | undefined {
+  if (!isRecord(raw) || !isString(raw.records) || !raw.records.trim()) return undefined;
+  const people = Array.isArray(raw.people) ? raw.people.filter(isString).slice(0, 4).map((p) => p.slice(0, 300)) : [];
+  return { people, records: raw.records.slice(0, 600), ...(raw.goes === true ? { goes: true as const } : {}) };
+}
+
 function reviveTurn(raw: unknown, index: number): Turn | undefined {
   if (!isRecord(raw) || !isString(raw.id) || !isString(raw.ask) || !isString(raw.sha) || !isString(raw.status) || !STATUSES.has(raw.status)) return undefined;
-  const naming = reviveNaming(raw.naming), took = readTook(raw.took), called = calledOf(raw.called);
+  const naming = reviveNaming(raw.naming), took = readTook(raw.took), called = calledOf(raw.called), left = readLeftovers(raw.left), said = reviveSaid(raw.said), tests = readTally(raw.tests);
   return {
     id: raw.id,
     at: typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : 0,
@@ -279,11 +302,15 @@ function reviveTurn(raw: unknown, index: number): Turn | undefined {
     status: raw.status as TurnStatus,
     fixes: typeof raw.fixes === "number" && Number.isInteger(raw.fixes) && raw.fixes >= 0 ? raw.fixes : 0,
     added: Array.isArray(raw.added) ? raw.added.filter(isString) : [],
+    ...(left.length ? { left } : {}),
+    ...(tests ? { tests } : {}),
     ...(isString(raw.plan) && raw.plan.trim() ? { plan: planOf(raw.plan, index === 0) } : {}),
     ...(naming ? { naming } : {}),
     ...(took ? { took } : {}),
     ...(raw.mine === true ? { mine: true as const } : {}),
     ...(called ? { called } : {}),
+    ...(Array.isArray(raw.gone) && raw.gone.some(isString) ? { gone: raw.gone.filter(isString).slice(0, 8).map((g) => g.slice(0, 200)) } : {}),
+    ...(said ? { said } : {}),
   };
 }
 

@@ -19,7 +19,7 @@ export function HighlightsList({ app, sample, setSample, back, onEdit, onImport 
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [said, setSaid] = useState(back.said ?? "");
   const go = (id: string | undefined) => requestAnimationFrame(() => { (id && body.current?.querySelector<HTMLElement>(`[data-rule="${id}"] .hl-row`) || body.current?.closest<HTMLElement>("[role=dialog]")?.querySelector<HTMLElement>(".df .primary"))?.focus(); });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as it opens
+  // Once, as it opens
   useEffect(() => { if (back.focus) go(back.focus); }, []);
   const left = readyLeft(rules), used = useMemo(() => rules.filter((r) => r.on && !app.isSlow(r.id)), [rules, app]);
   const lines = sampleLines(app, sample), { matched } = useMemo(() => look(used, lines), [used, lines]);

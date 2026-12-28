@@ -129,7 +129,7 @@ import {
 import { closeFloating as closeFloatingPalette, handOver as dispatchPalettePayload, holdFloating } from "./palette/floating";
 import { FloatSaid } from "./palette/FloatSaid";
 import { useFloating } from "./palette/useFloating";
-import { isWayBack } from "../state/backstage";
+import { isForMini, isWayBack } from "../state/backstage";
 import { heldLine } from "../state/clipKeep";
 import { loadClipKeep, setKeepClipboard } from "../state/clipKeepStore";
 import { mayRun, runnable, usableAppActions } from "../state/teamWrites";
@@ -393,7 +393,7 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   out.push(...appCommandRows(commandApps), ...ownCommandRows(launcherSettings.value.commands));
   const screens = screenActions(commandApps);
   for (const a of offeredHere(actions, (x) => x.appId, needs, phone)) {
-    if (screens.has(`action:${a.id}`) || isWayBack(a)) continue;
+    if (screens.has(`action:${a.id}`) || isWayBack(a) || isForMini(a)) continue;
     const source = actionSource(a.appId, apps.value);
     const named = commandFor(a.appId, a.id);
     const unread = addOnReadFailed.peek().has(a.appId);
@@ -663,7 +663,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
   // With the bar's lab on, Escape first backs out of a confirm step, then clears what was typed, and only then closes
   // (SRC-17). The focus scope keeps its first handler, so it calls through this ref.
-  const escape = useRef<() => void>(close);
+  const onEscape = useRef<() => void>(close);
   // Where a row was stepped into (frame/picker/Place.tsx), the Actions menu of the selected row, and what Escape closes first.
   const [places, setPlaces] = useState<Place[]>([]);
   const [rowActions, setRowActions] = useState<{ title: string; find?: string; actions: RowAction[] } | null>(null);
@@ -689,7 +689,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { if (standalone) { setPlaces([]); setRowActions(null); void loadLauncherSettings(true); } }, [standalone, session.seq, locked]);
   // Focus goes back to what had it before ⌘K (see the layout effect below), not to what useFocusScope would see first:
   // by the time its effect runs, the field already has focus.
-  useFocusScope(root, { onEscape: () => escape.current(), trap: true, autofocus: false, restore: false });
+  useFocusScope(root, { onEscape: () => onEscape.current(), trap: true, autofocus: false, restore: false });
   // Closing leaves a fading copy behind (kit exit.ts; motion.css says how far it travels). The palette itself is gone at once.
   const scrim = useRef<HTMLDivElement>(null);
   useExit(root);
@@ -1527,7 +1527,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (i >= 0 && i !== sel) setSel(i);
   });
   useEffect(() => walk.near(cur), [walk.shown, cur?.id]);
-  escape.current = () => {
+  onEscape.current = () => {
     // The Actions menu, then each place stepped into, one at a time.
     const layer = layers.current[layers.current.length - 1];
     if (layer) { layer(); return; }
@@ -2570,8 +2570,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               {wordsSaid && <div class="muted" style={{ fontSize: "var(--fs-sm)" }} data-bar-words="shown">{wordsSaid}</div>}
               {paneFillSaid && <div class="muted" style={{ fontSize: "var(--fs-sm)" }} data-pane-fill="shown" role="status">{paneFillSaid}</div>}
               {confirm?.itemId === cur.id ? (
+                // One string and not two: where the line breaks between two, WebKit reads them out with no space ("Board.Run it?").
                 <div ref={keepConfirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why" data-destructive={a.sideEffect === "destructive" ? "" : undefined}>
-                  <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{confirmWhy(a, isPastedRow(confirm.itemId))} Run it?</div>
+                  <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{`${confirmWhy(a, isPastedRow(confirm.itemId))} Run it?`}</div>
                   {pastedWhere && <div class="muted" style={{ fontSize: "var(--fs-sm)" }} data-testid="pal-pasted-control">{controlSentence(pastedWhere.match)} Mini points to it once the line has run.</div>}
                   {pastedWhere?.match.exact && <div id="pal-perform-why" class="muted" style={{ fontSize: "var(--fs-sm)" }} data-testid="pal-perform-why">Or let Mini's hand press it there so you see where it runs. Esc stops it before the press.</div>}
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
@@ -2636,7 +2637,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {cur.kind === "system" && ask?.itemId !== cur.id && <div><Button kind="primary" size="sm" onClick={() => run(cur)}>Run command</Button></div>}
       {ask?.itemId === cur.id && (
         <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${ask.name ?? ask.label}`} aria-describedby="pal-ask-why" data-destructive={ask.danger ? "" : undefined}>
-          <div id="pal-ask-why" class="pal-confirm-why"><Icon name={ask.danger ? "danger" : ask.question ? "refresh" : "warn"} size={14} />{ask.sentence}{ask.question ? "" : " Run it?"}</div>
+          <div id="pal-ask-why" class="pal-confirm-why"><Icon name={ask.danger ? "danger" : ask.question ? "refresh" : "warn"} size={14} />{ask.question ? ask.sentence : `${ask.sentence} Run it?`}</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
             <Button kind={ask.danger ? "danger" : "primary"} size="sm" onClick={() => { const go = ask.go; setAsk(null); go(); }}>{ask.label}</Button>
             <Button size="sm" class="pal-back" onClick={() => { setAsk(null); input.current?.focus(); }}>Back</Button>
@@ -2734,7 +2735,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             {undoShownLine && <div class="pal-app-preview-pane" data-undo-pane="shown">{undoShownLine}</div>}
             {asking ? (
               <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why" data-destructive={a.sideEffect === "destructive" ? "" : undefined}>
-                <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{riskSentence(a)} Run it?</div>
+                <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{`${riskSentence(a)} Run it?`}</div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
                   <Button kind={a.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={runConfirmed}>Run {a.title}</Button>
                   <Button size="sm" class="pal-back" onClick={() => { setConfirm(null); input.current?.focus(); }}>Back</Button>

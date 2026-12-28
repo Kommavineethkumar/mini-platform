@@ -43,6 +43,7 @@ A date is:
 | `time?`, `minutes?` | Local time, `HH:mm`, and how long it lasts (5 to 1440; 30 when left out). |
 | `detail?` | A few more words, at most 120 characters. |
 | `open` | `{ view, params? }` in your own app, as for `kept.items`: where a press goes. |
+| `yours?` | `true` when it is the asking person's own to do: their name is on it. Leave it out otherwise. See "On Home". |
 | `done?` | `{ label, said, action, input? }`: how a person ticks it off without opening your app. See below. |
 | `move?` | `{ action, input?, day, until?, timed? }`: how a person puts it on another day without opening your app. See below. |
 
@@ -63,6 +64,12 @@ The launcher shows the same dates when the person asks it about a day or a week.
 A date over several days (`until`) is what Schedule reads as being away: an event on one of those days says so to the person, and its menu lists their events on them. One with a `time` is named when an event falls on the same hour.
 
 The person can also ask for one note in the morning with that day's dates, by `title` alone: a date over several days is named the day before it starts and on its first day. If your app has a morning reminder of its own, leave it off until it is asked for.
+
+## On Home
+
+A person in several workspaces can turn on "Your work across workspaces" (a Labs switch): one list on Home of what is theirs in each of them. Home asks apps that did not come with Mini for the next seven days, as the person, in each workspace, four apps a workspace at most, and only while that page is in front. It keeps nothing.
+
+In a personal workspace all your dates are shown. In a team's workspace only those with `yours: true` are, so a team's whole plan does not fill one person's list. Set it when the record names the person who asks by their id, never by guessing from a name in the text.
 
 ## Ticking a date off
 
@@ -95,7 +102,7 @@ Your action gets `input` with those names filled in, and Undo runs it once more 
 
 ## A team's records
 
-An app made in Builder that shares its records answers `dates.list` with two differences.
+An app made in Builder names a date for what it is about: the record, the record it is linked to where it has one such link, and which date it is where a record has several ("Ben, ThinkPad 14: due back"). One that shares its records answers `dates.list` with two more differences.
 
 * **It may be asked for the workspace's records**, `{ from, to, shared: true }`: also for a person who has not opened the app. Schedule asks no other app that way.
 * **`move` and `done` name the record, not an action**: `move: { record, day, until?, timed? }` and `done: { label, said, record, set }`, where `record` is the shared item's key (`record:<table>:<id>`) and `set` is one field and its value. Mini changes the record as the person who pressed, only while the field still says what they saw, and says why when it does not. Schedule takes a `record` only from an app the team made, and only for a table that app shares.

@@ -1,12 +1,12 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: these strings are pieces of the app's own script, whose template literals run there
 // Ready-made apps for a small business (spec.ts says what each part is): stock, orders, hours for clients, and suppliers.
-import { js, on, type ReadySpec, STYLES } from "./spec";
+import { HUE, js, on, type ReadySpec, STYLES } from "./spec";
 
 const stock: ReadySpec = {
   id: "stock", name: "Shop stock", icon: "shop", style: STYLES.stock,
   description: "What you have, how many are left, and what is running low.",
   tables: {
-    items: { one: "item", many: "items", title: "item", fields: { item: "text!", kind: "text", inStock: "number!", lowAt: "number", price: "number", orderFrom: "text", place: "text", notes: "long" } },
+    items: { one: "item", many: "items", title: "item", fields: { item: "text!", kind: "text", inStock: "number!", lowAt: "number", price: "number", currency: "text", orderFrom: "text", place: "text", notes: "long" } },
   },
   main: "items",
   views: {
@@ -23,11 +23,12 @@ const stock: ReadySpec = {
       };
     }`) },
   },
-  show: { items: { sub: js("(r) => line(r.place, r.price !== null && money(r.price))"), tag: js('(r) => (r.inStock <= 0 ? "None left" : isLow(r) ? "Low" : "")'), steps: { field: "inStock", less: "One less", more: "One more" } } },
+  show: { items: { lead: js("(r) => mark(r.kind)"), sub: js("(r) => line(r.place, r.price !== null && money(r.price))"), tag: js('(r) => (r.inStock <= 0 ? "None left" : isLow(r) ? "Low" : "")'), steps: { field: "inStock", less: "One less", more: "One more" } } },
   pages: {
     items: { sub: js("(r) => r.kind"), figures: js('(r) => [["In stock", r.inStock, r.lowAt === null ? "" : `low at ${r.lowAt}`], ...(r.price === null ? [] : [["Worth", money(worth(r)), `${money(r.price)} each`]])]'), facts: ["orderFrom", "place"], texts: ["notes"] },
   },
-  tones: { "None left": "hot", Low: "wait" },
+  hues: { "None left": HUE.red, Low: HUE.amber, Bath: HUE.teal, Home: HUE.orange, Kitchen: HUE.green, "For the shop": HUE.grey },
+  marks: { Bath: "soap", Home: "home", Kitchen: "coffee", "For the shop": "shop", Food: "food", Drinks: "glass", Clothes: "bag", Books: "book", Toys: "game", Gifts: "gift", Tools: "tools", Garden: "plant" },
   headline: js(`() => {
   const low = rows("items").filter(isLow).length;
   return line(count(rows("items").length, "item", "items"), low ? \`\${low} running low\` : "nothing running low");
@@ -65,7 +66,7 @@ const orders: ReadySpec = {
   id: "orders", name: "Orders and deliveries", icon: "truck", style: STYLES.orders,
   description: "Each order with what is in it, what it costs and when it goes out.",
   tables: {
-    orders: { one: "order", many: "orders", title: "customer", fields: { customer: "text!", status: "choice: New | Getting ready | On its way | Delivered", deliverOn: "date", paid: "choice: Not paid | Paid", address: "text", phone: "text", notes: "long" } },
+    orders: { one: "order", many: "orders", title: "customer", fields: { customer: "text!", status: "choice: New | Getting ready | On its way | Delivered", deliverOn: "date", paid: "choice: Not paid | Paid", address: "text", phone: "text", currency: "text", notes: "long" } },
     lines: { one: "item", many: "items", title: "item", fields: { order: "link!: orders", item: "text!", amount: "number!", price: "number" } },
   },
   main: "orders",
@@ -78,14 +79,14 @@ const orders: ReadySpec = {
       filters: { Status: js("(r) => r.status"), Payment: js("(r) => r.paid") }, order: { Status: ["New", "Getting ready", "On its way", "Delivered"] }, sort: js('newestFirst("deliverOn")'), empty: ["No orders yet", "Add the first order, then what is in it."] },
   },
   show: {
-    orders: { sub: js('(r) => line(itemsOf(r).map((l) => `${l.amount} × ${l.item}`).join(", ") || "Nothing in it yet", r.paid === "Not paid" && "not paid")'), tag: js("(r) => r.status"), due: js("(r) => r.deliverOn"), side: js("(r) => money(costOf(r))"), done: js("(r) => !isOpen(r)") },
+    orders: { lead: js("(r) => mark(\"\", r.customer)"), sub: js('(r) => line(itemsOf(r).map((l) => `${l.amount} × ${l.item}`).join(", ") || "Nothing in it yet", r.paid === "Not paid" && "not paid")'), tag: js("(r) => r.status"), due: js("(r) => r.deliverOn"), side: js("(r) => money(costOf(r))"), done: js("(r) => !isOpen(r)") },
     lines: { sub: js("(r) => (r.price === null ? String(r.amount) : `${r.amount} at ${money(r.price)}`)"), side: js("(r) => (r.price === null ? \"\" : money(r.amount * r.price))") },
   },
   pages: {
     orders: { sub: js("(r) => r.deliverOn && `To deliver ${dateWords(r.deliverOn)}`"), quick: ["status", "paid"], figures: js('(r) => [["Total", money(costOf(r)), count(itemsOf(r).length, "item", "items")]]'), facts: ["address", "phone"], texts: ["notes"],
       lists: [{ table: "lines", by: "order", sort: js("(a, b) => a.createdAt - b.createdAt"), empty: "Nothing in this order yet. Add the first item." }] },
   },
-  tones: { New: "hot", "On its way": "wait", Delivered: "calm" },
+  hues: { New: HUE.violet, "Getting ready": HUE.amber, "On its way": HUE.blue, Delivered: HUE.green, "Not paid": HUE.red, Paid: HUE.green },
   headline: js(`() => {
   const open = rows("orders").filter(isOpen);
   const owed = total(rows("orders").filter((r) => r.paid === "Not paid"), costOf);
@@ -133,7 +134,7 @@ const hours: ReadySpec = {
   id: "hours", name: "Client hours", icon: "timer", style: STYLES.hours,
   description: "The hours you work for each client, and how much there is to invoice.",
   tables: {
-    clients: { one: "client", many: "clients", title: "name", fields: { name: "text!", hourlyRate: "number", contact: "text", notes: "long" } },
+    clients: { one: "client", many: "clients", title: "name", fields: { name: "text!", hourlyRate: "number", currency: "text", contact: "text", notes: "long" } },
     work: { one: "entry", many: "entries", title: "what", fields: { what: "text!", client: "link!: clients", date: "date!", hours: "number!", invoiced: "yesno" } },
   },
   main: "work",
@@ -153,8 +154,8 @@ const hours: ReadySpec = {
     clients: { kind: "list", label: "Clients", about: "each client with their rate", table: "clients", search: js("(r) => [r.name, r.contact]"), sort: js('byName("name")'), empty: ["No clients yet", "Add a client with what an hour costs."] },
   },
   show: {
-    clients: { sub: js("(r) => line(r.hourlyRate === null ? \"No rate yet\" : `${money(r.hourlyRate)} an hour`, openOf(r).length ? `${hoursWords(openOf(r))} to invoice` : \"all invoiced\")"), side: js('(r) => (due(r) ? money(due(r)) : "")') },
-    work: { sub: js('(r, from) => line(dateWords(r.date), from !== "clients" && nameOf("clients", r.client), hoursWords([r]))'), side: js("(r) => (worth(r) ? money(worth(r)) : \"\")"), done: js("(r) => r.invoiced"), tick: js("(r) => ({ invoiced: !r.invoiced })"), tickWord: "Invoiced" },
+    clients: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.hourlyRate === null ? \"No rate yet\" : `${money(r.hourlyRate)} an hour`, openOf(r).length ? `${hoursWords(openOf(r))} to invoice` : \"all invoiced\")"), side: js('(r) => (due(r) ? money(due(r)) : "")') },
+    work: { lead: js("(r, from) => (from === \"clients\" ? leaf(r.date) : mark(\"\", nameOf(\"clients\", r.client)))"), sub: js('(r, from) => line(dateWords(r.date), from !== "clients" && nameOf("clients", r.client), hoursWords([r]))'), side: js("(r) => (worth(r) ? money(worth(r)) : \"\")"), done: js("(r) => r.invoiced"), tick: js("(r) => ({ invoiced: !r.invoiced })"), tickWord: "Invoiced" },
   },
   pages: {
     clients: { sub: js("(r) => r.contact"), figures: js('(r) => [["To invoice", money(due(r)), hoursWords(openOf(r))], ["All hours", hoursWords(linked("work", "client", r.id)), "since you started"]]'), facts: [["Hourly rate", js("r.hourlyRate === null ? \"\" : money(r.hourlyRate)")]], texts: ["notes"],
@@ -203,7 +204,7 @@ const contracts: ReadySpec = {
   description: "Who you buy from, what each contract costs, and the last day to cancel it.",
   tables: {
     suppliers: { one: "supplier", many: "suppliers", title: "name", fields: { name: "text!", whatFor: "text", contact: "text", email: "email", phone: "text", notes: "long" } },
-    contracts: { one: "contract", many: "contracts", title: "contract", fields: { contract: "text!", supplier: "link!: suppliers", yearlyCost: "number", renewsOn: "date!", daysOfNotice: "number", plan: "choice: Not decided | Keep | Cancel", signedPaper: "file", notes: "long" } },
+    contracts: { one: "contract", many: "contracts", title: "contract", fields: { contract: "text!", supplier: "link!: suppliers", yearlyCost: "number", currency: "text", renewsOn: "date!", daysOfNotice: "number", plan: "choice: Not decided | Keep | Cancel", signedPaper: "file", notes: "long" } },
   },
   main: "contracts",
   views: {
@@ -214,8 +215,8 @@ const contracts: ReadySpec = {
     suppliers: { kind: "list", label: "Suppliers", about: "everyone you buy from and what they cost a year", table: "suppliers", search: js("(r) => [r.name, r.whatFor, r.contact, r.email, r.notes]"), sort: js('byName("name")'), empty: ["No suppliers yet", "Add who you buy from, then their contract."] },
   },
   show: {
-    suppliers: { sub: js("(r) => line(r.whatFor, r.contact)"), side: js('(r) => { const cost = total(linked("contracts", "supplier", r.id), (c) => c.yearlyCost); return cost ? `${money(cost)} a year` : ""; }') },
-    contracts: { sub: js('(r, from) => line(from !== "suppliers" && nameOf("suppliers", r.supplier), daysTo(r.renewsOn) < 0 ? `renewed ${dateWords(r.renewsOn)}` : r.plan === "Cancel" ? `ends ${dateWords(r.renewsOn)}` : r.plan === "Keep" ? `renews ${dateWords(r.renewsOn)}` : `cancel by ${dateWords(cancelBy(r))}`)'),
+    suppliers: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.whatFor, r.contact)"), side: js('(r) => { const cost = total(linked("contracts", "supplier", r.id), (c) => c.yearlyCost); return cost ? `${money(cost)} a year` : ""; }') },
+    contracts: { lead: js('(r) => (r.plan === "Not decided" ? leaf(cancelBy(r), daysTo(cancelBy(r)) <= 30) : mark("", nameOf("suppliers", r.supplier)))'), sub: js('(r, from) => line(from !== "suppliers" && nameOf("suppliers", r.supplier), daysTo(r.renewsOn) < 0 ? `renewed ${dateWords(r.renewsOn)}` : r.plan === "Cancel" ? `ends ${dateWords(r.renewsOn)}` : r.plan === "Keep" ? `renews ${dateWords(r.renewsOn)}` : `cancel by ${dateWords(cancelBy(r))}`)'),
       tag: js('(r) => (daysTo(r.renewsOn) < 0 ? "Date has passed" : r.plan)'), side: js('(r) => (r.yearlyCost === null ? "" : `${money(r.yearlyCost)} a year`)') },
   },
   pages: {
@@ -223,7 +224,8 @@ const contracts: ReadySpec = {
     contracts: { sub: js('(r) => nameOf("suppliers", r.supplier)'), quick: ["plan"], figures: js('(r) => [["Last day to cancel", dateWords(cancelBy(r)), daysTo(cancelBy(r)) < 0 ? "has passed" : count(daysTo(cancelBy(r)), "day left", "days left")], ["Renews", dateWords(r.renewsOn), r.daysOfNotice ? `${count(r.daysOfNotice, "day", "days")} of notice` : "no notice needed"], ...(r.yearlyCost === null ? [] : [["Costs", money(r.yearlyCost), "a year"]])]'),
       facts: ["signedPaper"], texts: ["notes"] },
   },
-  tones: { Keep: "calm", "Not decided": "wait", "Date has passed": "hot", Cancel: "hot" },
+  tones: { "Date has passed": "hot" },
+  hues: { "Not decided": HUE.amber, Keep: HUE.green, Cancel: HUE.red },
   headline: js(`() => {
   const cost = total(rows("contracts").filter((r) => r.plan !== "Cancel"), (r) => r.yearlyCost);
   return line(count(rows("contracts").length, "contract", "contracts"), cost > 0 && \`\${money(cost)} a year\`);

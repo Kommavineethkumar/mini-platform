@@ -31,7 +31,7 @@ export function OpenDialog({ ctl, pages, file, onAnother, onClose }: { ctl: Remo
   const [busy, setBusy] = useState(false);
   if (!read.ok) {
     return (
-      <Dialog title="Open from a file" width={460} onClose={onClose} class="pg-dialog" footer={<Button kind="ghost" onClick={onClose}>Close</Button>}>
+      <Dialog title="Open from a file" width={460} onClose={onClose} class="pg-dialog" footer={<Button onClick={onClose}>Close</Button>}>
         <EmptyPanel size="compact" icon="warn" announce title={read.title} body={read.why} action={{ label: "Choose another file", onClick: onAnother }} />
       </Dialog>
     );
@@ -73,7 +73,7 @@ export function OpenDialog({ ctl, pages, file, onAnother, onClose }: { ctl: Remo
       sub="Look at what each button does, and untick what you don't want. Nothing in the file runs by itself."
       footer={<>
         <span class="pg-foot-start ps-count" role="status">{over ? (room ? `There is room for ${plural(room, "more page", "more pages")}. Untick ${needs - room}.` : "") : chosen.length ? `${one ? "" : `${plural(chosen.length, "page")}, `}${plural(buttons, "button")} ticked` : "Nothing is ticked"}</span>
-        <Button kind="ghost" onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>Cancel</Button>
         <Button kind="primary" disabled={waiting || busy || over || !chosen.length} onClick={() => void add()}>{chosen.length > 1 ? `Add ${chosen.length} pages` : names[0]?.instead ? "Replace page" : "Add page"}</Button>
       </>}>
       <div class="pg-form">

@@ -45,13 +45,17 @@ export interface InstallTarget {
   version?: string;
   /** What the listing asks for, when the catalogue says: the Confirm step says whether a permission review follows. */
   asks?: CapabilityRequest[];
-  /** BLD-10: a build the Builder made on this computer. It installs for you alone, the review says "Local build · just you", and
-   *  it ends on a note that says it is on this computer only and not signed. */
+  /** Somebody else's app whose review the host shows whatever it asks for: nothing is confirmed before it (installSteps.ts). */
+  reviewed?: boolean;
+  /** BLD-10: a build the Builder made on this computer. It installs for you alone, the review says so, and
+   *  it ends on a note that says it is on this computer only. */
   local?: boolean;
   /** A local build of an app that is here, sent only to change its name or icon. It decides the words, never what is asked. */
   naming?: boolean;
   /** Someone here shared it (docs/design/builder-share.md): `by` is who. It is added for the person alone, with one press, and ends on Open. */
   shared?: { by: string };
+  /** The line that says who in the team shared it, for someone who chooses who it is for. */
+  team?: string;
   /** What the app says it is, in its own words. */
   about?: string;
 }
@@ -61,13 +65,15 @@ export const INSTALLING_AFTER_MS = 400;
 
 /** BLD-10: the words of a local build's review and of the note after it. */
 export const LOCAL_BUILD = {
-  sub: "Local build · just you",
-  title: (name: string, version?: string) => `Install ${name}${version ? ` ${version}` : ""}?`,
+  sub: "From Builder on this computer, for you only.",
+  title: (name: string) => `Add ${name} to your Mini?`,
+  /** In place of the warning for a stranger's file: it is no stranger's, and still nobody has checked it. */
+  unchecked: "Mini has not checked this app. What it can do is below.",
   update: (name: string) => `Update ${name}?`,
   rename: (from: string, to: string) => (from === to ? `Change the icon of ${to}?` : `Rename ${from} to ${to}?`),
-  kept: "Local build · just you. What it keeps stays, and so does what you allowed.",
+  kept: "From Builder, for you only. What it keeps stays, and so does what you allowed.",
   renamed: (from: string, to: string) => (from === to ? `${to} has its new icon` : `${from} is now ${to}`),
-  note: "Installed on this computer only. Not signed, not shared.",
+  note: "It is on this computer only.",
   next: "To give it to other people, press Share in Builder.",
   updated: "Updated on this computer only. If you shared it, press Share in Builder to send people this version.",
 } as const;
@@ -94,9 +100,9 @@ function InstallSteps(props: InstallFlowProps) {
   // An app from the catalogue, on a Mini with one workspace and that one the person's own: both answers mean the same, so it is not asked.
   const alone = !fromFile && !target.updating && !target.local && !target.shared && Boolean(target.version) && findActive(tree)?.local === true && (tree?.local.length ?? 0) < 2;
   const fixed: Scope | undefined = target.updating?.scope ?? (target.local || target.shared || solo || alone ? { kind: "user" } : undefined);
-  // A shared app that asks for something goes straight to its review, which has the Install press. One that asks for nothing would
+  // A shared app that is looked over goes straight to its review, which has the Install press. One that asks for nothing would
   // install at once, so it waits for a press here.
-  const pressFirst = Boolean(target.shared) && needsConsent(target.asks) !== true;
+  const pressFirst = Boolean(target.shared) && !target.reviewed && needsConsent(target.asks) !== true;
   const [pick, setPick] = useState(firstEnabled(opts)?.value ?? "user");
   const [review, setReview] = useState<{ r: InstallReview; lines: ReviewLine[]; had?: ShellApp } | undefined>();
   /** Set when the host refused because the package's app id belongs to an app from someone else (SEC1). */
@@ -128,7 +134,7 @@ function InstallSteps(props: InstallFlowProps) {
     if (had && target.naming) { props.toast(LOCAL_BUILD.renamed(had.manifest.name, app?.manifest?.name || target.name)); props.onDone(app); return; }
     const said = () => props.toast(target.updating || had ? `${target.name} updated` : `${target.name} installed`);
     if (target.updating && target.appId) noteUpdated(target.appId, app?.version || review?.r.app.version || target.updateOffer?.version, target.updating.version);
-    if (target.local && !target.updating) { said(); setLocal(app); return; }
+    if (target.local && !target.updating) { setLocal(app); return; } // Its window says that it is in.
     // A service from outside Mini does nothing until it is turned on: the ready screen says so and offers it.
     const offers = review?.r.background?.needsEnable ?? (Boolean(app?.manifest?.background) && (app as { firstParty?: boolean }).firstParty !== true);
     // Its own screen says that it is in, so no notice says it again.
@@ -217,9 +223,11 @@ function InstallSteps(props: InstallFlowProps) {
     );
   }
 
-  const confirmable = (!fixed || alone) && !target.updating && Boolean(target.version);
+  // A teammate's app that is looked over next has its Install press there, so no window before it says the same.
+  const lookedOver = target.reviewed || (Boolean(target.team) && needsConsent(target.asks) === true);
+  const confirmable = (!fixed || alone) && !target.updating && Boolean(target.version) && !lookedOver;
   if (confirming && confirmable && target.version) {
-    const copy = confirmCopy({ name: target.name, version: target.version, where, asks: target.asks, alone });
+    const copy = confirmCopy({ where, asks: target.asks, alone });
     const final = copy.button !== "Continue";
     return (
       <Dialog title={`Install ${target.name}?`} sub={`Version ${target.version}`} width={480} onClose={close}
@@ -426,7 +434,7 @@ export function ReviewDialog(props: {
   const lab = labTouch.value;
   const needsMore = props.updating && hasNew;
   // What the Builder sends for an app it made here is no stranger's file.
-  const fromFile = !props.updating && !replaces && !(target.local && props.had) && review.source === "file";
+  const fromFile = !props.updating && !replaces && !target.local && review.source === "file";
   const from = props.updating ? target.updating?.version || review.update?.from || undefined : undefined;
   const mapLines = props.updating ? withDropped(touchLines(lines), props.previous) : touchLines(lines);
   const diff = lab && props.updating ? diffSentences(updateDiff(mapLines), review.app.version, from) : [];
@@ -435,18 +443,27 @@ export function ReviewDialog(props: {
   // A local build of an app that is here. A change of name or icon is called that only when it asks for nothing more.
   const had = localBuild ? props.had : undefined;
   const renaming = Boolean(had && target.naming && !hasNew);
-  const title = replaces ? `Replace ${replaces.name}` : had ? (renaming ? LOCAL_BUILD.rename(had.manifest.name, review.app.name) : LOCAL_BUILD.update(review.app.name)) : localBuild ? LOCAL_BUILD.title(review.app.name, review.app.version) : needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : alone ? `Install ${review.app.name}?` : "Review install";
+  const title = replaces ? `Replace ${replaces.name}` : had ? (renaming ? LOCAL_BUILD.rename(had.manifest.name, review.app.name) : LOCAL_BUILD.update(review.app.name)) : localBuild ? LOCAL_BUILD.title(review.app.name) : needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : alone || target.team ? `Install ${review.app.name}?` : "Review install";
   const plainSub = had ? (hasNew ? "Added access is marked. Nothing changes until you accept." : LOCAL_BUILD.kept) : localBuild ? LOCAL_BUILD.sub : needsMore ? "Added access is marked. Nothing installs until you accept."
     : fromFile ? "From a file · publisher not verified. Nothing changes until you accept."
-    : props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : alone ? "Nothing changes until you press Install." : "Nothing changes until you accept.";
+    : props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : target.team ? `${target.team}. Nothing changes until you accept.` : alone ? "Nothing changes until you press Install." : "Nothing changes until you accept.";
   // Flow LIB-06: a review raised outside this window names that in its heading, unless a replace or added access is the headline.
   const away = props.elsewhere && !replaces && !needsMore && !localBuild
     ? elsewhereHeading({ name: review.app.name, version: review.app.version, source: review.source, updating: props.updating, where }) : undefined;
   const sub = away?.sub ?? plainSub;
   const working = lab ? (props.updating ? "Updating…" : "Installing…") : "Working…";
   const permsHead = `perms-${useId()}`;
+  // Where there is nothing to allow, what the app does with no window open is why Mini asks at all: it stands first.
+  const background = review.background && (
+    <div data-testid="background-review">
+      <h3 class="cap" style={CAP_HEADING}>Works in the background</h3>
+      <ul style={REVIEW_LIST}>
+        {review.background.lines.map((l) => <li key={l}>{l}</li>)}
+      </ul>
+    </div>
+  );
   const primary = props.busy ? working : replaces ? "Replace and install" : props.updating ? (needsMore ? "Accept and update" : "Update and allow")
-    : had ? (renaming ? (had.manifest.name === review.app.name ? "Change icon" : "Rename") : "Update") : localBuild ? "Install" : fromFile ? "Install anyway" : alone ? "Install" : lab ? `Install for ${forWhom(where)}` : n ? "Install and allow" : "Install";
+    : had ? (renaming ? (had.manifest.name === review.app.name ? "Change icon" : "Rename") : "Update") : localBuild ? "Add" : fromFile ? "Install anyway" : alone ? "Install" : lab ? `Install for ${forWhom(where)}` : n ? "Install and allow" : "Install";
   return (
     <Dialog title={away?.title ?? title} sub={sub} width={600} onClose={props.onClose}
       footer={<>
@@ -478,7 +495,8 @@ export function ReviewDialog(props: {
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{review.app.publisher}{fromFile ? " (not verified)" : ""}{props.updating && from ? ` · updating from ${from}` : ""}</div>
         </div>
       </div>
-      {review.source && <div class="muted" data-testid="install-source" style={{ fontSize: "var(--fs-sm)" }}>Comes from {sourceText(review.source)}.</div>}
+      {localBuild ? !had && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{LOCAL_BUILD.unchecked}</div>
+        : review.source && !target.team && <div class="muted" data-testid="install-source" style={{ fontSize: "var(--fs-sm)" }}>Comes from {sourceText(review.source)}.</div>}
       {diff.length > 0 && <p data-testid="update-diff" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{diff.join(" ")}</p>}
       {lines.length > 0 && (
         <p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>
@@ -486,6 +504,7 @@ export function ReviewDialog(props: {
         </p>
       )}
       <NeedsNote names={props.target.needs} />
+      {!asking.length && background}
       {/* Without the lab, the permission rows are a <fieldset> (a group) named by the heading above them, with no fieldset frame. */}
       {lab ? <div class="lib-touch"><CapabilityMap lines={mapLines} appName={review.app.name} brief onToggle={stale ? undefined : toggle} busy={props.busy} /></div> : (
         <fieldset aria-labelledby={permsHead} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
@@ -493,7 +512,7 @@ export function ReviewDialog(props: {
           {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: "var(--fs-sm)" }}>It asks for no permissions.</div>}
         </fieldset>
       )}
-      {lab && <FourCells cells={reviewCells({
+      {lab && !localBuild && <FourCells cells={reviewCells({
         lines: mapLines, name: review.app.name, version: review.app.version, where, scopeKind: scope.kind,
         updating: props.updating ? { from, keptReady: Boolean(props.target.updating) && props.target.updating?.source !== "dev", rollBack: labLibRollBack.value } : undefined, replaces: replaces ? { name: replaces.name } : undefined,
       })} />}
@@ -503,14 +522,7 @@ export function ReviewDialog(props: {
           <ul style={{ margin: 0 }}>{review.asksLess.map((t) => <li key={t}>{t}</li>)}</ul>
         </Banner>
       )}
-      {review.background && (
-        <div data-testid="background-review">
-          <h3 class="cap" style={CAP_HEADING}>Works in the background</h3>
-          <ul style={REVIEW_LIST}>
-            {review.background.lines.map((l) => <li key={l}>{l}</li>)}
-          </ul>
-        </div>
-      )}
+      {asking.length > 0 && background}
       {review.downloads && (
         <div data-testid="downloads-review">
           <h3 class="cap" style={CAP_HEADING}>Mini downloads this once</h3>

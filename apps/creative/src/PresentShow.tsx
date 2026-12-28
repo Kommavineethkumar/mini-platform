@@ -58,7 +58,7 @@ export function PathSheet({ board, stacks, names, veiled, saved, onStart, onClos
   return (
     <Dialog title={PRESENT_LABEL} sub="Everyone here follows along and can react as you go." width={520} onClose={onClose} class="show-sheet"
       footer={<>
-        <Button kind="ghost" onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>Cancel</Button>
         <Button kind="primary" icon="play" disabled={stops.length === 0} onClick={() => onStart(stops)}>{START_TEXT}</Button>
       </>}>
       <Segmented items={items} value={choice} onChange={pick} label="Path" />

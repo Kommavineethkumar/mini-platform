@@ -29,7 +29,7 @@
 import * as MINI from "@mini/types/appIds";
 import type { Context, ContextsTree } from "@mini/types";
 import { ITEM_LINK_PARAM, ITEM_LINK_PLACE, LINK_APP_ID as APP_ID, LINK_MAX_LENGTH, LINK_UNSEEN as UNSEEN, LINK_VIEW_ID as VIEW_ID, parseLinkKey } from "@mini/types/itemLink";
-import { PERSONAL_ACCOUNT_ID } from "@mini/types/workspace";
+import { isPersonalWorkspaceId, PERSONAL_ACCOUNT_ID } from "@mini/types/workspace";
 import { resolveContext } from "./contextSwitch";
 
 /** The longest text read as a link. Canvas's longest (24 shapes, a board, a workspace and a project) is under 1000 characters. */
@@ -262,6 +262,8 @@ export function linkContext(tree: ContextsTree | null | undefined, active: Conte
  * account they work in.
  */
 export function itemLinkContext(tree: ContextsTree | null | undefined, active: Context | null | undefined, place: LinkPlace): Context | null {
+  // One of the person's own, on this computer: what was moved out of it still leads back there.
+  if (isPersonalWorkspaceId(place.workspace)) return resolveContext(tree, { workspace: place.workspace, ...(place.project ? { project: place.project } : {}) });
   if (active?.account && active.account !== PERSONAL_ACCOUNT_ID && tail(active.workspace) === place.workspace && (active.project ? tail(active.project) : "") === (place.project ?? "")) return active;
   const accounts = (tree?.accounts ?? []).filter((a) => a.id !== PERSONAL_ACCOUNT_ID);
   for (const a of [...accounts.filter((x) => x.id === active?.account), ...accounts.filter((x) => x.id !== active?.account)]) {

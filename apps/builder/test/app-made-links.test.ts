@@ -3,7 +3,7 @@
 // with the SDK's own readers, as Schedule and Mini read it.
 import { describe, expect, it } from "vitest";
 import { movedTo, parseDatesList } from "@mini/sdk/dates";
-import { madeTables, recordName } from "@mini/sdk/madeRecords";
+import { changesFor, madeTables, recordName } from "@mini/sdk/madeRecords";
 import { dateFieldsOf } from "../src/core/app/madeLinks";
 import { tablesOf } from "../src/core/app/records";
 import { draftOf } from "../src/core/blueprints";
@@ -25,13 +25,14 @@ const html = (tables: object = TABLES) => `<!doctype html><html><head><title>Crm
 const draft = (tables: object = TABLES): Draft => ({ ...draftOf("live"), id: ID, name: "Crm", teamKey: TEAM, app: { html: html(tables), header: { name: "Crm", description: "Leads", icon: "users", permissions: [] }, turns: [], head: 0 } }) as unknown as Draft;
 
 type Rows = Record<string, Record<string, object>>;
-function answers(shared: Rows | null, mine: Rows = {}, d = draft(), joined = shared !== null) {
+function answers(shared: Rows | null, mine: Rows = {}, d = draft(), joined = shared !== null, levels?: object) {
   const text = unzipStored(installPackage(d))["worker.js"] ?? "";
   const table = new Function(`return ${text.replace(/^\/\/.*\nexport default /, "").replace(/;\s*$/, "")}`)() as Record<string, (i: unknown, c: unknown) => Promise<unknown>>;
-  const kv = new Map(Object.entries(mine).flatMap(([t, rows]) => Object.entries(rows).map(([id, v]) => [`tb:${t}:${id}`, { id, createdAt: 1, updatedAt: 1, ...v }] as const)));
+  const kv = new Map<string, unknown>(Object.entries(mine).flatMap(([t, rows]) => Object.entries(rows).map(([id, v]) => [`tb:${t}:${id}`, { id, createdAt: 1, updatedAt: 1, ...v }] as const)));
   const cap = async (c: string, op: string, a: Record<string, unknown> = {}) => {
     if (c === "collab.room") {
       if (!shared) return { live: false, entries: [] };
+      if (a.room === `${TEAM}.sharing` && levels) return { live: true, entries: Object.entries(levels).map(([id, value]) => ({ id, value, seq: 1, by: "u", at: 1 })) };
       const t = /^k3y9k3y9\.t-(.+)$/.exec(String(a.room))?.[1];
       const rows = a.room === `${TEAM}.sharing` ? { sharing: { on: true, by: { id: "u", name: "Sam" }, at: 1 } } : t ? (shared[t] ?? {}) : {};
       return { live: true, entries: Object.entries(rows).map(([id, value]) => ({ id, value, seq: 1, by: "u", at: 1 })) };
@@ -40,7 +41,7 @@ function answers(shared: Rows | null, mine: Rows = {}, d = draft(), joined = sha
     if (op === "get") return { value: a.key === "team/v1/in-use" && joined ? { at: "team/v1/ws/" } : kv.get(String(a.key)) };
     if (op === "getMany") return { values: {} };
     if (op === "list") return { keys: [...kv.keys()] };
-    if (op === "set") kv.set(String(a.key), a.value as never);
+    if (op === "set") kv.set(String(a.key), a.value);
     return { ok: true };
   };
   const call = (name: string, input: unknown, actor: object = { kind: "user" }, task?: string) => (table[`${ID}.${name}.v1`] as (i: unknown, c: unknown) => Promise<unknown>)(input, { cap, actor, ...(task ? { task } : {}) });
@@ -79,9 +80,30 @@ describe("what is in the package", () => {
     expect(leads?.fields.find((f) => f.name === "stage")?.options).toEqual(["New", "Talking", "Won"]);
     expect(leads && recordName(leads, { company: " Acme " })).toBe("Acme");
   });
+  it("a field that holds a record of another app reads as its name, and only the app chooses another", () => {
+    const list = (draftToManifest(draft({ deals: { one: "deal", title: "name", fields: { name: "text!", customer: "record: customer" } } })) as { actions: object[] }).actions.map((a) => ({ ...a, appId: ID, appName: "Crm" }));
+    const deals = madeTables(list as never).find((t) => t.table === "deals");
+    expect(deals?.fields.map((f) => [f.name, f.type, f.fixed])).toEqual([["name", "text", undefined], ["customer", "text", true]]);
+    expect(deals && changesFor(deals, { customer: "Birch" })).toBeNull();
+    expect(deals && changesFor(deals, { name: "Birch" })).toEqual({ name: "Birch" });
+  });
+  it("a link says what it leads to, and a record named by its long text can be given one line", () => {
+    const more = draftToManifest(draft({ requests: { one: "request", title: "what", fields: { what: "text!" } }, notes: { one: "note", title: "text", fields: { text: "long!", request: "link!: requests", more: "long" } } })) as { actions: object[] };
+    const notes = madeTables(more.actions.map((a) => ({ ...a, appId: ID, appName: "Desk" })) as never).find((t) => t.table === "notes");
+    expect(notes?.fields.find((f) => f.name === "request")).toMatchObject({ type: "link", to: "request" });
+    expect(notes?.required).toEqual(["text", "request"]);
+    expect(notes && changesFor(notes, { text: "Lamp swapped" })).toEqual({ text: "Lamp swapped" });
+    for (const bad of [{ text: "a\nb" }, { more: "x" }, { request: "r1" }]) expect(notes && changesFor(notes, bad), JSON.stringify(bad)).toBeNull();
+  });
 });
 
 describe("the dates, for Schedule", () => {
+  it("say which date it is where a record has several, and what else it is about", async () => {
+    const tables = { items: { one: "item", title: "name", fields: { name: "text!" } }, loans: { one: "loan", title: "who", fields: { who: "text!", item: "link: items", since: "date", dueBack: "date" } } };
+    const rows = { items: { i: { name: "ThinkPad 14" } }, loans: { a: { who: "Ben", item: "i", since: "2027-03-01", dueBack: "2027-03-09" }, b: { who: "Priya", item: "gone", dueBack: "2027-03-10" } } };
+    const said = ["Ben, ThinkPad 14: since", "Ben, ThinkPad 14: due back", "Priya: due back"];
+    for (const a of [answers(rows, {}, draft(tables)), answers(null, rows, draft(tables))]) expect(parseDates(await a.call("dates.list", MARCH)).dates.map((d) => d.title)).toEqual(said);
+  });
   it("of the workspace's records: each opens its record, and is moved and finished as the person", async () => {
     const read = parseDates(await answers(ROWS).call("dates.list", MARCH));
     expect(read.dates.map((d) => [d.day, d.title, d.detail, d.until ?? d.time ?? ""])).toEqual([
@@ -112,6 +134,19 @@ describe("the dates, for Schedule", () => {
     expect(await titles({ shared: true })).toEqual(["Oslo", "Acme", "Jo", "Late"]);
   });
 
+  it("a shared one says when it is the asker's: by the name in its field for that, else by who added it", async () => {
+    const tables = { leads: { ...TABLES.leads, fields: { ...TABLES.leads.fields, takenBy: "text" } }, trips: TABLES.trips };
+    const rows: Rows = {
+      leads: { a: { company: "Acme", followUp: "2027-03-04", takenBy: "sam  lee", addedById: "u2" }, b: { company: "Birch", followUp: "2027-03-05", takenBy: "Ben", addedById: "u1" }, c: { company: "Cedar", followUp: "2027-03-06", addedById: "u1" } },
+      trips: { t: { to: "Oslo", start: "2027-03-07", addedById: "u1" }, v: { to: "Rome", start: "2027-03-08", addedById: "u2" } },
+    };
+    const theirs = async (input: object, a = answers(rows, {}, draft(tables))) => parseDates(await a.call("dates.list", { ...MARCH, ...input })).dates.filter((d) => d.yours).map((d) => d.title);
+    expect(await theirs({ me: { id: "u1", name: "Sam Lee" } })).toEqual(["Acme", "Oslo"]);
+    expect(await theirs({ me: { id: "", name: "" } })).toEqual([]);
+    expect(await theirs({})).toEqual([]);
+    // Nothing is shared: what is there is the person's own, and nobody needs telling.
+    expect(await theirs({ me: { id: "u1", name: "Sam Lee" } }, answers(null, { leads: { a: { company: "Acme", followUp: "2027-03-04", takenBy: "Sam Lee" } } }, draft(tables)))).toEqual([]);
+  });
   it("only for the person and their Schedule, and never the example records", async () => {
     const a = answers(ROWS);
     for (const actor of [{ kind: "agent" }, { kind: "app", appId: "local.other" }, { kind: "external" }]) await expect(a.call("dates.list", MARCH, actor)).rejects.toMatchObject({ code: "forbidden" });
@@ -122,6 +157,13 @@ describe("the dates, for Schedule", () => {
 });
 
 describe("what a shared record is called", () => {
+  it("found by its name, it says so when not everyone may see it, since a task is read by the whole board", async () => {
+    const said = async (levels: object) => ((await answers(ROWS, {}, draft(), true, { sharing: { on: true, by: { id: "u", name: "Sam" }, at: 1 }, ...levels }).call("linked.items", { query: "acme" })) as { items: { limited?: true }[] }).items.map((i) => i.limited);
+    expect(await said({})).toEqual([undefined]);
+    expect(await said({ roles: { all: "view" }, "role-b": { can: "edit" } })).toEqual([undefined]);
+    expect(await said({ roles: { all: "none" } })).toEqual([true]);
+    expect(await said({ roles: { all: "edit" }, "role-v": { can: "none" } })).toEqual([true]);
+  });
   it("to the Board, for the records on its tasks, and to no other app, and to the Board in nobody's run", async () => {
     const a = answers(ROWS), ask = { keys: ["record:leads:a"] };
     expect(await a.call("linked.items", ask, { kind: "app", appId: "dev.mini.teamboard" })).toMatchObject({ items: [{ title: "Acme", state: { label: "Talking" } }], live: true });

@@ -19,21 +19,29 @@ export function needsConsent(asks: readonly Pick<CapabilityRequest, "id">[] | un
   return asks.some((c) => !AUTO_GRANTED.has(c.id));
 }
 
+/** Whether the host shows its review although nothing needs a yes (apps.rs, `force_review`): somebody else's app that works in the
+ *  background or puts alerts in the top bar. The review has the Install press, so nothing is asked before it. */
+export function reviewComes(e: { manifest?: unknown }): boolean {
+  const m = e.manifest as { background?: unknown; topbar?: { activities?: unknown } } | undefined;
+  return Boolean(m?.background) || Boolean(m?.topbar?.activities);
+}
+
 /** Who an install is for, inside a sentence: "Just me" loses its capital, a workspace's or organisation's name keeps its own. */
 export const forWhom = (where: string): string => (where === "Just me" ? "just me" : where);
 
 /** Who has it, said to the person: "you only" for an app that is theirs alone, else the workspace or organisation. */
 export const forYou = (where: string): string => (where === "Just me" ? "you only" : where);
 
-/** The Confirm step's words (LIB-03): the app, its version and who it is for, and what the press does next. */
+/** The Confirm step's words (LIB-03): who gets the app, and what the press does next. */
 export interface ConfirmCopy { line: string; next: string; button: string }
 /** `alone`: nobody else could be meant, so nothing says who it is for. */
-export function confirmCopy(o: { name: string; version: string; where: string; alone?: boolean; asks?: readonly Pick<CapabilityRequest, "id">[] }): ConfirmCopy {
+export function confirmCopy(o: { where: string; alone?: boolean; asks?: readonly Pick<CapabilityRequest, "id">[] }): ConfirmCopy {
   const consent = needsConsent(o.asks);
   const where = forWhom(o.where);
-  const line = `Install ${o.name} ${o.version}${o.alone ? "" : ` for ${where}`}.`, button = o.alone ? "Install" : `Install for ${where}`;
+  // The title has the app's name and the line under it the version, so this says only what they leave out.
+  const line = o.alone ? "It is added to your Mini." : o.where === "Just me" ? "Only you will have it." : `Everyone in ${where} will have it.`, button = o.alone ? "Install" : `Install for ${where}`;
   if (consent) return { line, next: "Next you see what it can reach and choose what to allow. Nothing installs until you accept.", button: "Continue" };
-  if (consent === false) return { line, next: "It asks for nothing you need to allow, so it installs when you press Install.", button };
+  if (consent === false) return { line, next: o.asks?.length ? "None of that needs your OK." : "It asks for no access.", button };
   return { line, next: "If it asks for any permission, you choose what to allow before anything installs.", button };
 }
 

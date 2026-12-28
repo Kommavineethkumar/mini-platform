@@ -47,8 +47,8 @@
 .stacks, .books, .lib-add { list-style: none; margin: 0; padding: 0; }
 .stacks { display: flex; gap: var(--sp-3); margin: 0 calc(-1 * var(--sp-1)) var(--sp-5); padding: var(--sp-1); overflow-x: auto; scrollbar-width: thin; }
 .stacks > li { flex: none; }
-.stack { display: grid; box-sizing: border-box; gap: var(--sp-05); width: 148px; padding: var(--sp-25); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background: linear-gradient(color-mix(in srgb, var(--lib-hue, transparent) 10%, transparent), color-mix(in srgb, var(--lib-hue, transparent) 5%, transparent)), var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; text-align: start; cursor: pointer; transition: box-shadow var(--dur-fast) var(--ease); }
-.stack:hover { box-shadow: var(--hover-shadow); }
+.stack { display: grid; box-sizing: border-box; gap: var(--sp-05); width: 148px; padding: var(--sp-25); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background-color: var(--c-card-c, var(--raised)); background-image: linear-gradient(color-mix(in srgb, var(--lib-hue, transparent) 10%, transparent), color-mix(in srgb, var(--lib-hue, transparent) 5%, transparent)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; text-align: start; cursor: pointer; transition: box-shadow var(--dur-fast) var(--ease); }
+.stack:hover { box-shadow: var(--c-card-sh, var(--hover-shadow)); }
 .stack:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .stack-covers { display: flex; align-items: flex-end; justify-content: center; height: 66px; margin-bottom: var(--sp-15); color: var(--muted); }
 .stack-covers > .cover { width: 46px; margin-inline: calc(-1 * var(--sp-2)); transition: transform var(--dur-layout) var(--ease); }

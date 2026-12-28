@@ -2,11 +2,12 @@
 // Three of the ready-made pages used as a person uses them: what their plans say under DONE WHEN is what happens.
 import type { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
+import { makeReady } from "../src/core/ready";
 import { composePage } from "../src/core/ready/made";
 import habits from "../src/core/ready/pages/habits";
 import invoice from "../src/core/ready/pages/invoice";
 import split from "../src/core/ready/pages/split";
-import { runApp } from "./smokeRun";
+import { openApp, runApp } from "./smokeRun";
 
 type Words = (selector: string) => string | undefined;
 /** Runs a page, hands it over, and says what broke. */
@@ -86,5 +87,24 @@ describe("the ready-made pages in use", () => {
       by.press('[data-view="year"]');
       expect(by.all("rect.yes")).toHaveLength(2);
     });
+  });
+  it("keeps what a list is narrowed to as a view", { timeout: 60_000 }, async () => {
+    const { win, close } = await openApp((await makeReady("desk")).html, {}), by = hands(win), rows = () => win.document.querySelectorAll("main .item.row").length, all = rows();
+    const settle = () => new Promise((r) => setTimeout(r, 20)), views = () => by.all('[aria-label="View"] option');
+    by.type('[data-filter="Status"]', "Waiting");
+    const few = rows();
+    expect(few).toBeGreaterThan(0);
+    expect(few).toBeLessThan(all);
+    by.press(".mk-view-keys button");
+    by.type(".mk-view input", "Waiting on others");
+    by.send(".mk-view form");
+    await settle();
+    expect(views()).toEqual(["Everything", "View: Waiting on others"]);
+    const id = win.document.querySelectorAll('[aria-label="View"] option')[1]?.getAttribute("value") ?? "";
+    by.type('[aria-label="View"]', "");
+    expect([rows(), views()]).toEqual([all, ["Views", "Waiting on others"]]);
+    by.type('[aria-label="View"]', id);
+    expect([rows(), by.all(".mk-view-keys button")]).toEqual([few, ["Edit view"]]);
+    await close();
   });
 });

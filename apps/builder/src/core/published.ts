@@ -5,9 +5,9 @@
 import { changeLines, summaryOf } from "./app/changes";
 import { commit, keepSource, reviveHeader, reviveNamed, snapshotSha, withApp } from "./app/history";
 import { type Loss, lossesBetween } from "./app/keeps";
-import { newsStart, type Note, reviveNotes } from "./app/news";
+import { MAX_NEWS, newsStart, type Note, reviveNotes } from "./app/news";
 import { lookOf, namingOf, sentTurn, withNaming } from "./naming";
-import { splitPointed } from "./point";
+import { onOneLine, splitPointed } from "./point";
 import type { AppDraft, Draft, SentTo, SentVersion } from "./types";
 
 /** Sent versions kept with a draft. */
@@ -71,6 +71,8 @@ export const livePage = (d: Draft): string | undefined => { const live = liveVer
 const wentOut = (x: SentVersion): boolean => x.out?.some((to) => to !== "asked") ?? false;
 /** Its package left Builder for other people, or waits with their admin: what this version holds can no longer change. */
 export const isGiven = (x: SentVersion): boolean => x.out?.some((to) => to !== "mini") ?? false;
+/** Other people use this app: it was shared with them. One that was only added to this Mini, saved as a file or asked of an admin is not known to have a team. */
+export const peopleUse = (d: Pick<Draft, "sent">): boolean => d.sent?.some((x) => x.out?.includes("shared")) ?? false;
 /** The version other people were last given. */
 export const givenVersion = (d: Pick<Draft, "sent">): SentVersion | undefined => d.sent?.find(isGiven);
 
@@ -111,7 +113,7 @@ export interface Since {
 }
 const SHOWN = 3;
 const LINE = 90;
-const short = (ask: string) => { const s = splitPointed(ask).said.trim().replace(/\s+/g, " "); return s.length > LINE ? `${s.slice(0, LINE - 1).trimEnd()}…` : s; };
+const short = (ask: string) => { const s = onOneLine(splitPointed(ask).said); return s.length > LINE ? `${s.slice(0, LINE - 1).trimEnd()}…` : s; };
 
 /** What is different on screen from the version people have, in the person's own words where the chat still has them. Null when nothing is. */
 export function sinceLive(d: Draft, live: SentVersion): Since | null {
@@ -143,6 +145,17 @@ function notesBefore(d: Draft, app: AppDraft, theirs: SentVersion): readonly Not
   return theirs.news ?? [];
 }
 
+/** What was said of each change since `theirs` before it was made (core/app/sayFirst.ts), as one note. "" when one of them has no such words: it would be left out. */
+function saidSince(d: Draft, app: AppDraft, theirs: SentVersion): string {
+  const at = sentTurn(d, theirs.version);
+  if (at < 0 || at >= app.head) return "";
+  const turns = app.turns.slice(at + 1, app.head + 1).filter((t) => t.sha !== t.parent);
+  if (turns.length === 0 || turns.some((t) => !t.said?.people.length)) return "";
+  let text = "";
+  for (const line of new Set(turns.flatMap((t) => t.said?.people ?? []))) if (text.length + line.length < MAX_NEWS) text += `${text ? " " : ""}${line}`;
+  return text;
+}
+
 /**
  * What to ask before the app on screen goes to people who have `theirs`: what is new in it. `text` is what was written for this
  * version already, or a first go at it; `asked` is what the maker asked Builder for since. Null when they have this one.
@@ -153,7 +166,7 @@ export function newsToTell(d: Draft, theirs: SentVersion | undefined): { text: s
   // Written since: an earlier version that is on screen again has words people read when it was new.
   const mine = d.sent?.slice(0, d.sent.indexOf(theirs)).find((x) => x.news && isOnScreen(d, x));
   const had = pageOf(app, theirs), since = sinceLive(d, theirs);
-  const text = mine ? mine.news?.find((n) => n.version === mine.version)?.text ?? "" : had === undefined ? "" : newsStart(had, app.html);
+  const text = mine ? mine.news?.find((n) => n.version === mine.version)?.text ?? "" : saidSince(d, app, theirs) || (had === undefined ? "" : newsStart(had, app.html));
   return { text, asked: since?.way === "new" && sentTurn(d, theirs.version) >= 0 ? since.lines : [], before: notesBefore(d, app, theirs) };
 }
 

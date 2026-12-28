@@ -91,8 +91,8 @@ const scrub = async (to: number) => {
   await act(async () => { input.value = String(to); input.dispatchEvent(new Event("input", { bubbles: true })); });
   await tick(10);
 };
-const key = async (k: string, o: KeyboardEventInit = {}) => {
-  await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); });
+const key = async (k: string, o: KeyboardEventInit = {}, at: Element = document.body) => {
+  await act(async () => { at.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); });
   await tick(10);
 };
 
@@ -271,7 +271,8 @@ describe("opening the history view", () => {
       await tick(40);
       expect(await board(), label).toBe(before);
       await closeMenu();
-      await key("Escape");
+      // Pressed where the focus is: a sheet that a command opened may have its own field, and closes from there.
+      await key("Escape", {}, document.activeElement ?? document.body);
     }
   });
   it("says so when nothing has been recorded yet", async () => {
@@ -535,7 +536,7 @@ describe("putting back only what was picked", () => {
     expect(document.body.textContent).toContain("Put back 1 item");
     const r = await openBoard();
     expect(r.get(R)?.value).toEqual(rect);
-    expect((r.get(F1)?.value as BoxShape).x).toBe(50);
+    expect((r.get(F1)?.value as BoxShape | undefined)?.x).toBe(50);
     r.close();
     await click("Undo");
     await tick(60);

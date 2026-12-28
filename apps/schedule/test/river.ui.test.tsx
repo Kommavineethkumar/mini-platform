@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { askAgain } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { Occurrence, ScheduleEvent } from "../src/model";
+import { standInRoom } from "./standInRoom";
 
 // Monday 5 February 2024, 9:30 in the morning.
 const at = (hour: number, minute = 0) => new Date(2024, 1, 5, hour, minute).getTime();
@@ -20,6 +21,7 @@ const mock = vi.hoisted(() => ({
   room: vi.fn(),
   call: vi.fn(),
   refreshOverlays: undefined as (() => void) | undefined,
+  beats: new Set<() => void>(),
   installed: [{ id: "dev.mini.teamboard" }],
   inventoryError: undefined as Error | undefined,
   setTitle: vi.fn(),
@@ -40,12 +42,13 @@ vi.mock("@mini/sdk", async (load) => ({
       mock.onSettings = cb;
       return () => { mock.onSettings = undefined; };
     },
-    collab: { room: mock.room, onScope: (fn: typeof mock.onScope) => { mock.onScope = fn; return () => { mock.onScope = undefined; }; } },
+    collab: { room: (...asked: unknown[]) => standInRoom(mock.room(...asked)), onScope: (fn: typeof mock.onScope) => { mock.onScope = fn; return () => { mock.onScope = undefined; }; } },
     ui: { setTitle: mock.setTitle, openView: mock.openView },
     activeInterval: (fn: () => void, ms: number, o?: { immediate?: boolean }) => {
-      if (ms === 5 * 60_000) mock.refreshOverlays = fn;
+      // Schedule asks more than one thing on this beat (what other apps have due, and the dates of the team's own apps): all of them are asked.
+      if (ms === 5 * 60_000) { mock.beats.add(fn); mock.refreshOverlays = () => { for (const f of [...mock.beats]) f(); }; }
       if (o?.immediate) fn();
-      return () => {};
+      return () => { mock.beats.delete(fn); };
     },
     cap: mock.cap,
     call: mock.call,
@@ -104,6 +107,7 @@ afterEach(async () => {
   mock.setTitle.mockClear();
   mock.openView.mockReset();
   mock.refreshOverlays = undefined;
+  mock.beats.clear();
   mock.account = "fixture";
   mock.org = undefined;
   mock.workspace = "team:first";

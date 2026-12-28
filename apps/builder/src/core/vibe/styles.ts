@@ -20,6 +20,8 @@ export interface HouseStyle {
   rules: readonly string[];
   /** Where it was set. Mini's own have none. */
   from?: Level;
+  /** Mini standard only: each app gets the look that its plan chose for it, all from the same kit. */
+  fit?: true;
 }
 
 export const MAX_STYLES = 12;
@@ -39,7 +41,7 @@ const BASICS = [
 
 /** Mini's own. The ids are the server's too (`OWN_STYLES`); test/vibe.test.ts keeps them equal. */
 export const OWN_STYLES: readonly HouseStyle[] = [
-  { id: "mini", name: "Mini standard", about: "Clear and calm, like Mini itself", look: { accent: "blue", density: "regular", display: "sans" }, rules: BASICS },
+  { id: "mini", name: "Mini standard", about: "Mini's own parts, in colours that fit each app", look: {}, fit: true, rules: BASICS },
   { id: "compact", name: "Compact", about: "More on the screen at once, for work with long lists", look: { accent: "blue", density: "compact", display: "sans" }, rules: BASICS },
   { id: "friendly", name: "Friendly", about: "Round and warm, for apps used now and then", look: { accent: "rust", density: "regular", display: "rounded" }, rules: [...BASICS, "Sentences are short and warm"] },
   { id: "document", name: "Document", about: "Reads like a page, for text and reports", look: { accent: "teal", density: "regular", display: "book" }, rules: [...BASICS, "The text comes first, with few boxes around it"] },
@@ -128,34 +130,47 @@ export const fullLook = (s: Pick<HouseStyle, "look">): Required<HouseLook> => ({
 // Words that say somebody named a colour, a size or a typeface themselves. A plan's own idea of one is not a wish.
 const COLOUR = /#[0-9a-f]{6}\b|\b(?:colou?r(?:s|ful|ed)?|dark|light|bright|pastel|palette|theme|brand|red|rust|orange|amber|yellow|gold(?:en)?|lime|green|olive|mint|teal|turquoise|cyan|aqua|blue|navy|indigo|violet|purple|magenta|pink|rose|coral|maroon|burgundy|brown|beige|cream|gr[ae]y|silver|black|white)\b/i;
 const SIZE = /\b(?:compact|dense|tight|small(?:er)?|condensed|spacious|roomy|airy|large(?:r)?|big(?:ger)?|more on (?:the )?screen)\b/i;
-const FACE = /\b(?:fonts?|typefaces?|lettering|serif|sans|book(?:ish)?|rounded|elegant|classic|playful|editorial|newspaper)\b/i;
+const FACE = /\b(?:fonts?|typefaces?|lettering|serif|sans|book(?:ish)?|rounded|elegant|classic|playful|editorial|newspaper|bold|heavy|mono(?:space)?|typewriter|poster)\b/i;
 /** Written in letters that the lists above cannot read: then the plan is believed about what the person named. */
 const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
 
+/** Every new app is drawn with the kit's soft look (app/kitLook.ts), whatever its style. */
+const NEW = { soft: true } as const;
+
 /**
- * The look of a new app: the layout its plan chose for the job, and everything else from the style, except what the person named
- * in their own words, where the plan's reading of it stands.
+ * The look of a new app. In Mini standard it is the one its plan chose to fit the app. In any other style the plan chooses the
+ * layout for the job and the style everything else, except what the person named in their own words, where the plan's reading
+ * of it stands.
  */
 export function styleFor(planned: Style, said: string, house: HouseStyle): Style {
+  if (house.fit) return { ...NEW, ...planned, of: house.id };
   const look = fullLook(house), all = OTHER_SCRIPT.test(said);
   return {
     layout: planned.layout,
     accent: all || COLOUR.test(said) ? planned.accent : look.accent,
     density: all || SIZE.test(said) ? planned.density : look.density,
     display: all || FACE.test(said) ? planned.display : look.display,
+    ...NEW,
     of: house.id,
   };
 }
 
-/** The app's look brought over to a style: its layout stays. */
-export const restyled = (now: Style | null, house: HouseStyle): Style => ({ layout: now?.layout ?? "focus", ...fullLook(house), of: house.id });
+/**
+ * The app's look brought over to a style: its layout stays, and so does the older or newer way it is drawn. An app that was in no
+ * other style keeps its look in Mini standard.
+ */
+export function restyled(now: Style | null, house: HouseStyle): Style {
+  if (house.fit && now && (!now.of || now.of === house.id)) return { ...now, of: house.id };
+  return { layout: now?.layout ?? "focus", ...fullLook(house), ...(!now || now.soft ? NEW : {}), of: house.id };
+}
 
 /** The ask that brings the words and the workings of an app in line with a style, once its look has been. */
 export const inLineAsk = (house: Pick<HouseStyle, "name" | "rules">): string =>
   `Go through the rules of the style “${house.name}” and change what doesn't keep to them. Leave everything else as it is.\n${house.rules.map((r) => `- ${r}`).join("\n")}`;
 
 /** In a few words, for a row under a style's name. */
-export function lookWords(s: Pick<HouseStyle, "look">): string {
+export function lookWords(s: Pick<HouseStyle, "look" | "fit">): string {
+  if (s.fit) return "A look that fits each app";
   const l = fullLook(s), colour = isHex(l.accent) ? "Its own colour" : l.accent[0]?.toUpperCase() + l.accent.slice(1);
   return [colour, l.density === "compact" ? "compact" : "", l.display === "book" ? "bookish headings" : l.display === "rounded" ? "round headings" : ""].filter(Boolean).join(", ");
 }

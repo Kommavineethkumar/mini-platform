@@ -15,6 +15,7 @@ import { closeOpenApp, openRows } from "../state/openApps";
 import { fillWithPair, pairApps, pairChoices, pairMenuFor, restorePair } from "../state/pair";
 import { newLabel } from "../state/teamWrites";
 import { menuRows, setSurface, surfaces, wireSurfaces } from "../state/surfaces";
+import { asksLabel, canAskAbout, openAppAsks } from "../state/appAsksOpen";
 import { canChangeApp, canCustomiseApp, changeAppInBuilder, customiseAppInBuilder, hasLocalHome, nameAppInBuilder } from "../state/builderHook";
 import { folds } from "./menuFold";
 import { MoreFold } from "./MoreFold";
@@ -40,8 +41,9 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   // Open, Open beside, Fill or Restore, the apps to pair with, the pin and Settings stay; the surfaces' rows are the rest.
   const mine = canChangeApp(a);
   const customise = canCustomiseApp(a) && (!mine || !hasLocalHome(a.id));
+  const asks = canAskAbout(a);
   const pinned = isPinned(a.id);
-  const core = 4 + (mine ? 2 : 0) + (customise ? 1 : 0) + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
+  const core = 4 + (mine ? 2 : 0) + (asks ? 1 : 0) + (customise ? 1 : 0) + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
   const where = rows.length > 0 && (
     <>
       <MenuSep />
@@ -63,6 +65,7 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
       {mine && <MenuItem icon="wand" onClick={() => { onClose(); changeAppInBuilder(a.id); }}>Change in Builder</MenuItem>}
       {mine && <MenuItem icon="edit" onClick={() => { onClose(); nameAppInBuilder(a.id); }}>Name and icon…</MenuItem>}
       {customise && <MenuItem icon="wand" onClick={() => { onClose(); customiseAppInBuilder(a); }}>{mine ? "Customise a copy…" : "Customise in Builder…"}</MenuItem>}
+      {asks && <MenuItem icon="chat" onClick={() => { onClose(); openAppAsks(a.id); }}>{asksLabel(a.id)}</MenuItem>}
       <MenuItem icon="pin" onClick={() => { onClose(); if (pinned) togglePin(a); else pinInSight([a.id]); }}>{pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</MenuItem>
       <TileMoves a={a} onClose={onClose} />
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("library", "", { appId: a.id }); }}>Settings and permissions</MenuItem>

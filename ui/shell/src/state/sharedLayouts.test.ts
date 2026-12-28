@@ -19,6 +19,7 @@ const host = vi.hoisted(() => ({
   invoked: [] as { action: string; input: unknown }[],
   settings: [] as Record<string, unknown>[],
   calls: [] as string[],
+  meanwhile: undefined as (() => void) | undefined,
 }));
 const NAMES: Record<string, string> = { "user:usr_v": "Vinny", "user:usr_r": "Rahul" };
 
@@ -51,22 +52,26 @@ vi.mock("../api/client", async (importOriginal) => {
       return { messages: c.messages };
     }
     if (route === "orgs/acme/people") return { people: [{ userId: "usr_v", name: "Vinny" }, { userId: "usr_r", name: "Rahul" }] };
+    if (method === "GET" && path.endsWith("/apps/dev.mini.dashboard/config")) return configAt(parts[0] === "projects" ? ["workspace", "project"] : ["workspace"]);
     if (method === "PUT" && path.endsWith("/apps/dev.mini.dashboard/config")) {
       const values = body!.values as Record<string, unknown>;
+      host.meanwhile?.(); host.meanwhile = undefined;
       if (host.oldPortal && "shellLayout" in values) throw new Error("'shellLayout' is not a setting of Dashboard.");
       if (host.me !== "usr_v") throw new Error("You do not have permission to do that.");
-      const level = parts[0] === "projects" ? "project" : "workspace";
+      const level = parts[0] === "projects" ? "project" : "workspace", here = configAt(level === "project" ? ["workspace", "project"] : ["workspace"]).values;
+      for (const [k, was] of Object.entries((body!.base ?? {}) as Record<string, unknown>)) if (JSON.stringify(was) !== JSON.stringify(here[k] ?? null)) throw new real.HostError(409, { code: "conflict", message: "Changed", detail: { reason: "field_conflict", field: k, current: here[k] ?? null } } as never);
       host.config.set(level, { ...(host.config.get(level) ?? {}), ...structuredClone(values) });
       return {};
     }
     throw new Error(`unexpected ${method} ${path}`);
   };
-  const orgConfig = async () => {
+  const orgConfig = async () => configAt(["workspace", "project"]);
+  function configAt(levels: string[]) {
     const values: Record<string, unknown> = { layout: { items: [] }, layoutMode: "suggested", shellLayout: {}, shellLayoutMode: "suggested" };
     const sources: Record<string, string> = {};
-    for (const level of ["workspace", "project"]) for (const [k, v] of Object.entries(host.config.get(level) ?? {})) { values[k] = v; sources[k] = level; }
-    return { values, sources };
-  };
+    for (const level of levels) for (const [k, v] of Object.entries(host.config.get(level) ?? {})) { values[k] = v; sources[k] = level; }
+    return structuredClone({ values, sources });
+  }
   const invoke = async (r: { action: string; input: unknown }) => {
     host.invoked.push(r);
     if (r.action === "dashboard.widgets.list.v1") return { status: "ok", output: { widgets: [], layout: { items: [{ widget: "builtin:clock", size: "s" }] } }, invocation: "i" };
@@ -85,7 +90,7 @@ import { saved as myLayout, teamLook } from "./layoutEdit";
 import { SAVED_LAYOUTS_KEY, applySavedLayout, captureLayout, savedLayouts } from "./savedLayouts";
 import {
   PORTAL_TOO_OLD, acceptProposal, applyBundle, followTeam, resetSharedLayoutsForTests, arrangementOf, bundleFor, captureCurrent, cloneTeam, decodeHere, following, keepMine, loadReceived, loadTeam, ownLayoutRev,
-  parseArrangement, propose, proposals, publishTeam, readTeam, saveCopy, shareTo, sharedWithMe, targets, team, teamTargets, wireSharedLayouts, type Bundle,
+  parseArrangement, propose, proposals, publishTeam, readTeam, replacesWords, saveCopy, shareTo, sharedWithMe, targets, team, teamNow, teamTargets, wireSharedLayouts, type Bundle,
 } from "./sharedLayouts";
 import { apps, confirmDlg, contexts, layout, toasts, winW } from "./store";
 import { emptyLayout } from "./layout";
@@ -146,6 +151,10 @@ describe("who may publish where", () => {
     as("usr_r");
     expect(teamTargets(contexts.value).map((t) => t.canManage)).toEqual([false, false]);
     expect(teamTargets(null)).toEqual([]);
+    as("usr_v");
+    const tree = structuredClone(contexts.value)!;
+    Object.assign(tree.accounts[0].orgs[0].workspaces[0].projects[0], { sharedFrom: "Studio" });
+    expect(teamTargets({ ...tree, active: { ...tree.active, project: "prj_1" } }).map((t) => t.canManage)).toEqual([true, false]);
   });
 });
 
@@ -242,6 +251,24 @@ describe("team layout for a workspace or project", () => {
     await vi.waitFor(() => expect(team.value?.level).toBe("project"));
     await Promise.resolve();
     expect(ownLayoutRev.value).toBe(mine);
+  });
+
+  it("does not write over a team layout that somebody else published since it was shown", async () => {
+    const [workspace] = targets.value;
+    if (!workspace) throw new Error("no target");
+    await publishTeam(workspace, bundle("First"), "suggested");
+    const shown = await teamNow(workspace), theirs = () => host.config.set("workspace", { ...host.config.get("workspace"), shellLayout: bundle("Theirs") });
+    expect(replacesWords(shown, ["shell"], "Eng")).toBe("This replaces “First”, the team layout Eng has now.");
+    theirs();
+    const r = await publishTeam(workspace, bundle("Mine"), "suggested", undefined, shown);
+    expect(r).toMatchObject({ ok: false, message: "Somebody else changed the team layout of Eng just now, so nothing was published. It is “Theirs” now. Publish again to replace it with yours." });
+    expect((host.config.get("workspace")?.shellLayout as LayoutBundle | undefined)?.name).toBe("Theirs");
+    // Seen now, so the next press means it.
+    expect((await publishTeam(workspace, bundle("Mine"), "suggested", undefined, r.now)).ok).toBe(true);
+    // In the moment between looking and writing.
+    host.meanwhile = theirs;
+    expect((await publishTeam(workspace, bundle("Mine 2"), "suggested")).message).toContain("It is “Theirs” now.");
+    expect((host.config.get("workspace")?.shellLayout as LayoutBundle | undefined)?.name).toBe("Theirs");
   });
 
   it("someone with their own layout keeps it until they switch", async () => {
@@ -354,9 +381,10 @@ describe("clone and propose", () => {
     await loadTeam();
     await propose(cloneTeam()!);
     as("usr_v");
-    await publishTeam(targets.value[0], bundle("Team v2"), "suggested");
     await loadTeam();
     await loadReceived();
+    // Changed by another manager after this Mini last looked.
+    host.config.set("workspace", { ...host.config.get("workspace"), shellLayout: encodeBundle({ name: "Team v2", parts: { shell: look } }) });
     const pending = acceptProposal(proposals.value[0]);
     await vi.waitFor(() => expect(confirmDlg.value?.title).toBe("The team layout changed since this copy"));
     confirmDlg.value!.cancel!();

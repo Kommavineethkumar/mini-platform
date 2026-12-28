@@ -59,8 +59,10 @@ export const statusWords = (s: Words, now: number): string => { const said = [s.
 /** Beside a choice that is about a teammate: "Leo says: Back on Monday". Their words, marked as theirs. */
 export const statusSays = (name: string, s: Words, now: number): string => `${name} says: ${statusWords(s, now)}`;
 
+/** The other workspaces a status is told to: "Research", or how many. */
+export const othersWords = (others: readonly string[], org: string | undefined): string => (others.length > 1 ? `${others.length} other workspaces${org ? ` of ${org}` : ""}` : others[0] ?? "");
 /** Who hears a status, as a sentence. `others`: the names of the other workspaces it goes to. */
 export function whoSees(place: string, others: readonly string[], org: string | undefined): string {
-  const also = others.length === 0 ? "" : others.length === 1 ? ` and ${others[0]}` : ` and ${others.length} other workspaces${org ? ` of ${org}` : ""}`;
-  return `Everyone in ${place}${also} sees this, also while you are away.`;
+  const also = othersWords(others, org);
+  return `Everyone in ${place}${also && ` and ${also}`} sees this, also while you are away.`;
 }

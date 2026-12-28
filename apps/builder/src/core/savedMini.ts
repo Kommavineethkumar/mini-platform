@@ -15,6 +15,8 @@ const AT_ONCE = 4;
 /** One call, under what an action takes. */
 const PART_MAX = 700_000;
 
+/** A record of another app as an action takes it: its ref with its name behind it, or the name alone. */
+const otherSaid = (v: unknown) => (v && typeof v === "object" ? `${(v as { ref?: string }).ref ?? ""} ${(v as { name?: string }).name ?? ""}`.trim() : v);
 const said = (e: unknown) => (e instanceof Error && e.message ? e.message : "Mini did not answer.");
 async function each<T>(list: readonly T[], run: (x: T) => Promise<void>): Promise<void> {
   let at = 0;
@@ -33,8 +35,14 @@ export class MiniData {
     if (!item || typeof item !== "object") return null;
     const given = item as Record<string, unknown>;
     const out: Record<string, unknown> = { id: given.id, createdAt: given.createdAt, updatedAt: given.updatedAt };
-    for (const f of t.fields) if (!f.works && given[f.name] !== undefined) out[f.name] = given[f.name];
+    for (const f of t.fields) if (!f.works && given[f.name] !== undefined) out[f.name] = f.type === "record" && given[`${f.name}Ref`] ? { ref: given[`${f.name}Ref`], name: given[f.name] } : given[f.name];
     return tools.read(t, out);
+  }
+
+  /** One page of a table's records: enough to see how it is used. */
+  async first(t: TableSpec): Promise<AppRecord[]> {
+    const answer = (await this.call(this.ids(t.name).list, { limit: RECORD_LIMITS.pageMax, skip: 0 })) as { items?: unknown } | null;
+    return (Array.isArray(answer?.items) ? answer.items : []).flatMap((item) => this.record(t, item) ?? []);
   }
 
   /** Every record of a table, a page at a time, oldest first. */
@@ -91,7 +99,7 @@ export class MiniData {
     const id = (v: unknown) => (typeof v === "string" ? done.ids.get(v) ?? v : v);
     /** The fields as the actions take them: links to what got another id on the way are put right. */
     const values = (t: TableSpec, r: AppRecord, only?: readonly string[]) =>
-      Object.fromEntries(t.fields.flatMap((f) => (f.works || f.type === "file" || (only ? !only.includes(f.name) : tools.blank(r[f.name])) ? [] : [[f.name, f.type === "link" ? id(r[f.name]) : r[f.name]]])));
+      Object.fromEntries(t.fields.flatMap((f) => (f.works || f.type === "file" || (only ? !only.includes(f.name) : tools.blank(r[f.name])) ? [] : [[f.name, f.type === "link" ? id(r[f.name]) : f.type === "record" ? otherSaid(r[f.name]) : r[f.name]]])));
     try {
       const adds = fit.moves.filter((m) => !m.from && m.to);
       // A list goes in before the ones that link to it.
@@ -113,7 +121,7 @@ export class MiniData {
         const t = this.tables.find((x) => x.name === m.table) as TableSpec;
         const r = m.from as AppRecord;
         // Its file cannot be put back from here, so it is not deleted from here.
-        if (t.fields.some((f) => f.type === "file" && r[f.name])) { done.left.push({ name: nameOf(t, r), message: "has a file in it. Delete it in the app." }); tick(); return; }
+        if (t.fields.some((f) => f.type === "file" && !tools.blank(r[f.name]))) { done.left.push({ name: nameOf(t, r), message: "has a file in it. Delete it in the app." }); tick(); return; }
         try { await this.call(this.ids(t.name).remove, { id: r.id }); done.moves.push(m); }
         catch (e) { this.refused(e, nameOf(t, r), done); }
         tick();
@@ -165,7 +173,7 @@ export class MiniData {
       try {
         const patch = values(t, to, fields.map((f) => f.name));
         const empty = fields.filter((f) => tools.blank(patch[f.name]) && ["number", "date", "datetime"].includes(f.type));
-        for (const f of fields) if (tools.blank(patch[f.name]) && f.type === "link") patch[f.name] = "";
+        for (const f of fields) if (tools.blank(patch[f.name]) && (f.type === "link" || f.type === "record")) patch[f.name] = "";
         for (const f of empty) delete patch[f.name];
         // The app's change action takes no empty number or date. Its import does, for the one record of a name. It goes first: when it
         // cannot, nothing of this record was written.

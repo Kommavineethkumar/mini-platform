@@ -28,7 +28,7 @@ export function SaveCopy({ desk, to, onClose }: { desk: DrawDesk; to: CopyTo; on
   const pages = markedPages(desk.marks).length;
   return (
     <Dialog title="Save a marked copy" sub={`${plural(desk.marks.length, "mark")} on ${plural(pages, "page")}`} width={480} onClose={saving ? undefined : onClose} class="draw-dialog"
-      footer={<><Button kind="ghost" disabled={saving} onClick={onClose}>Cancel</Button><Button kind="primary" disabled={saving || !stands || !!stands.stop || !desk.marks.length} onClick={() => void save()}>{saving ? <><Spinner size={12} label="" /> Saving…</> : "Save a marked copy"}</Button></>}>
+      footer={<><Button disabled={saving} onClick={onClose}>Cancel</Button><Button kind="primary" disabled={saving || !stands || !!stands.stop || !desk.marks.length} onClick={() => void save()}>{saving ? <><Spinner size={12} label="" /> Saving…</> : "Save a marked copy"}</Button></>}>
       {stands?.stop ? <p class="draw-warn" role="status"><Icon name="warn" size={15} /><span>{stands.stop}</span></p> : <>
         {stands?.signed && <p class="draw-warn"><Icon name="warn" size={15} /><span>Someone has signed this PDF with a certificate. Their signature will show that the copy was changed after they signed. The original stays as it is.</span></p>}
         <Field label="Name" value={name} onInput={setName} trailing={<span class="muted">.pdf</span>} disabled={saving} />

@@ -10,13 +10,14 @@ pub mod escalation;
 pub mod workspace_access;
 pub mod profiles;
 pub mod project_access_request;
+pub mod project_shares;
 pub mod external_review;
 pub mod review_coverage;
 pub mod sqlite;
 pub mod time_away;
 pub mod vibe;
 pub mod webhook_inbox;
-pub use sqlite::deleted_tasks;
+pub use sqlite::{app_keeping, collab_past, deleted_tasks};
 
 use crate::events::EventHub;
 use crate::model::*;

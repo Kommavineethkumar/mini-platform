@@ -39,6 +39,8 @@ describe("what is kept on the board", () => {
   it("names it on the workspace's board, and on a project's only its app: not everyone there is in the workspace", () => {
     expect(recordThing(record(), HERE, { workspace: "ws_1" })).toEqual({ ...LEAD, place: HERE });
     expect(recordThing(record(), HERE, { workspace: "ws_1", project: "p" }).title).toBe("A record in Sales");
+    // Nor does everyone in the workspace see it: the board keeps no name.
+    expect(recordThing({ ...record(), limited: true }, HERE, { workspace: "ws_1" }).title).toBe("A record in Sales");
     expect(keptOn({ kind: "task", id: "t", title: "Fix" }, { workspace: "ws_1", project: "p" }).title).toBe("Fix");
     // The Agent and a copy read what is kept.
     expect(thingName(LEAD)).toBe("Record: Acme, in Sales");

@@ -1,5 +1,5 @@
 // Many records at once, in and out (docs/design/builder-app-import.md): rows checked against a table as `mini.table` checks one,
-// a spreadsheet's cells made into values, a table written as a spreadsheet, and a copy of everything written and read back.
+// a spreadsheet's cells made into values, and a copy of everything written and read back.
 //
 // Each of these is one closed function, serialised with `toString()` like recordTools (records.ts): `rowTaker` into the page of a
 // made app and into its worker, the other two into the page. None may reference anything outside its own body.
@@ -104,7 +104,8 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
       note(spec, indexOf(spec), r);
       return r;
     },
-    take: (row: number, given: unknown): void => {
+    /** Answers with the record as it will be, or with what becomes of the row without one. */
+    take: (row: number, given: unknown): AppRecord | "skipped" | "problem" => {
       try {
         if (!given || typeof given !== "object" || Array.isArray(given)) throw new Error("This is not a record.");
         const values = { ...given } as Record<string, unknown>;
@@ -126,7 +127,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
           const said = tools.blank(values[by.name]) ? "" : key(tools.value([...tables], by, values[by.name], near));
           if (said && o.found === "skip" && matches.has(said)) {
             out.skipped++;
-            return;
+            return "skipped";
           }
           const has = said ? (matches.get(said) ?? fresh.get(said)) : undefined;
           if (said && has === undefined && matches.has(said)) throw new Error(`Several ${t.many} have the ${tools.say(by)} "${tools.text(values[by.name], 80, false)}", so it is not clear which one is meant.`);
@@ -140,7 +141,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
           const fields = tools.make([...tables], t, values, start, near, o.whole, held.find);
           if (t.fields.every((f) => JSON.stringify(fields[f.name]) === JSON.stringify(start[f.name]))) {
             out.skipped++;
-            return;
+            return "skipped";
           }
           const to = { ...start, ...fields, updatedAt: now } as AppRecord;
           keep(to);
@@ -149,14 +150,16 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
             out.added[mine] = to;
             if (by) fresh.set(key(to[by.name]), to);
           } else changed.set(from.id, { from: before?.from ?? from, to });
-          return;
+          return to;
         }
         const r = { ...tools.make([...tables], t, values, null, near, o.whole, held.find), id: tools.id(), createdAt: at++, updatedAt: now } as AppRecord;
         keep(r);
         out.added.push(r);
         if (by && o.each && key(r[by.name])) fresh.set(key(r[by.name]), r);
+        return r;
       } catch (err) {
         out.problems.push({ row, message: err instanceof Error ? err.message : String(err) });
+        return "problem";
       }
     },
     done: (): Taken => {
@@ -189,22 +192,46 @@ export interface Goes {
 /** Which column goes to which field, and a cell as a value of its field. */
 export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader>) {
   const bare = (s: string) => tools.say(s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  /** What a record is called when it is about something: surer than a name, which can be somebody else's. */
+  const CALLED = ["title", "subject", "summary", "headline", "name", "question"];
   const ALIKE = [
     ["name", "full name", "title", "customer", "client", "contact"],
     ["company", "organisation", "organization", "business", "account", "firm"],
     ["email", "e mail", "mail", "email address", "e mail address"],
     ["phone", "telephone", "tel", "mobile", "cell", "phone number", "mobile number"],
     ["url", "website", "web", "link", "site", "homepage"],
-    ["notes", "note", "comment", "comments", "remarks", "description", "details", "about"],
+    ["notes", "note", "comment", "comments", "remarks", "description", "details", "about", "text", "message", "body"],
     ["amount", "value", "price", "total", "cost", "sum"],
     ["quantity", "qty", "count", "units", "stock"],
     ["due", "due date", "deadline", "due on"],
     ["date", "day", "when", "on"],
+    ["from", "customer", "client", "contact", "requester", "requested by", "reporter", "reported by", "raised by", "submitted by", "asked by", "sender", "user"],
+    ["reach", "email", "e mail", "mail", "email address", "e mail address", "phone", "telephone", "mobile", "phone number", "mobile number", "address"],
+    ["came", "created", "created at", "created on", "date created", "opened", "opened at", "opened on", "received", "received at", "received on", "submitted", "submitted at", "reported at", "requested at", "asked on"],
+    ["ended", "closed", "closed at", "closed on", "date closed", "solved at", "resolved", "resolved at", "resolved on", "completed at", "completed on", "finished", "finished on", "done on", "end"],
     ["status", "state", "stage"],
-    ["category", "type", "kind", "group"],
+    ["category", "type", "kind", "group", "topic"],
     ["tags", "labels", "keywords"],
-    ["owner", "assignee", "assigned to", "responsible", "who"],
+    ["owner", "assignee", "assigned", "assigned to", "responsible", "taken by", "who", "agent", "handled by", "answered by"],
+    ["priority", "urgency", "importance", "urgent", "important"],
+    ["job", "position", "role", "vacancy", "job title"],
+    ["source", "found through", "how they found us", "came through", "heard through", "channel"],
   ];
+  // Words of a list that say the same in most tools. The person sees where each one goes, and can change it.
+  const HIGH = [["urgent", "critical", "highest", "blocker", "emergency", "p0", "p1"], ["high", "important", "major"]];
+  const LOW = [["normal", "medium", "moderate", "p2"], ["low", "lowest", "minor", "can wait", "p3", "p4"]];
+  const SAME = [
+    ["new", "open", "to do", "todo", "to answer", "not started", "backlog", "unanswered", "received"],
+    ["in progress", "doing", "started", "working on it", "under way", "active"],
+    ["waiting", "pending", "on hold", "hold", "blocked", "awaiting reply", "paused"],
+    ["done", "closed", "solved", "resolved", "completed", "complete", "finished", "answered", "over"],
+    ["money", "billing", "invoice", "invoices", "payment", "payments", "finance"],
+    ["bug", "something broken", "broken", "problem", "incident", "error", "fault", "defect", "issue"],
+    ["how to", "question", "questions"],
+    ["wish", "feature request", "feature", "idea", "suggestion", "enhancement"],
+    ...HIGH, ...LOW,
+  ];
+  const isOf = (list: readonly string[], word: string) => list.includes(word) || list.some((w) => word.startsWith(`${w} `));
 
   /** How sure it is that a column belongs to a field, 0 when it cannot. */
   const score = (t: TableSpec, f: TableField, c: SheetColumn): number => Math.max(scoreAs(f.name, t, f, c), f.label ? scoreAs(f.label, t, f, c) : 0);
@@ -212,9 +239,13 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
     if (f.type === "file" || f.works) return 0;
     const a = bare(name);
     const b = bare(c.header);
+    // "Requester email" is an email address, and "Customer name" is the customer.
+    const [, whose = "", what = ""] = /^(requester|customer|client|contact|reporter|sender|user) (.+)$/.exec(b) ?? [];
+    const plain = what === "name" ? whose : what;
     let n = 0;
     if (a.replace(/ /g, "") === b.replace(/ /g, "")) n = 100;
-    else if (ALIKE.some((list) => list.includes(a) && list.includes(b))) n = 70;
+    else if (f.name === t.title && CALLED.includes(a) && CALLED.includes(b)) n = 75;
+    else if (ALIKE.some((list) => list.includes(a) && (list.includes(b) || list.includes(plain)))) n = 70;
     else if (f.name === t.title && (b === bare(t.one) || b === `${bare(t.one)} name`)) n = 80;
     else if (` ${b} `.includes(` ${a} `) || ` ${a} `.includes(` ${b} `)) n = 50;
     // An email address goes to an email field whatever the column is called.
@@ -245,6 +276,10 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
       const to = t.fields.filter((f) => !used.has(f.name) && !f.works && (f.type === kind || (kind === "date" && f.type === "datetime")));
       if (from.length === 1 && to.length === 1) out[from[0] ?? 0] = to[0]?.name ?? null;
     }
+    // A column that only holds words of one free list belongs to that list, when no other column and no other list would do.
+    const lists = t.fields.filter((f) => f.type === "choice" && !used.has(f.name) && !out.includes(f.name) && !f.works);
+    const suits = cols.flatMap((c, i) => (out[i] === null && c.samples.length > 1 ? lists.filter((f) => c.samples.every((w) => (f.options ?? []).some((o) => wordOf(o) === wordOf(w)))).map((f) => ({ i, f })) : []));
+    for (const m of suits) if (suits.filter((o) => o.i === m.i || o.f === m.f).length === 1) out[m.i] = m.f.name;
     const title = t.fields.find((f) => f.name === t.title);
     if (title?.type === "text") {
       // "First name" and "Last name" make one name.
@@ -254,7 +289,9 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
       if (free(first) && free(family) && !out.some((name, i) => name === title.name && i !== first && i !== family)) out[first] = out[family] = title.name;
       // Nothing for the name of the record: the first column of words that is still free.
       if (!out.includes(title.name)) {
-        const i = cols.findIndex((c, at) => out[at] === null && c.filled > 0 && (c.type === "text" || c.type === "choice"));
+        // A number or a code tells records apart, but nobody knows one by it: only when there is nothing else.
+        const free = cols.flatMap((c, at) => (out[at] === null && c.filled > 0 && (c.type === "text" || c.type === "choice") ? [at] : []));
+        const i = free.find((at) => !/#|(^| )(id|no|nr|number|key|ref|reference|code)$/.test(`${cols[at]?.header.includes("#") ? "#" : ""}${bare(cols[at]?.header ?? "")}`)) ?? free[0] ?? -1;
         if (i >= 0 && title.required) out[i] = title.name;
       }
     }
@@ -279,7 +316,7 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
       if (had) had.times++;
       else {
         const w = bare(cell);
-        const near = g.field.options?.find((o) => bare(o) === w) ?? (w.length > 2 ? g.field.options?.find((o) => bare(o).startsWith(w) || w.startsWith(bare(o))) : undefined);
+        const near = g.field.options?.find((o) => bare(o) === w) ?? (w.length > 2 ? g.field.options?.find((o) => bare(o).startsWith(w) || w.startsWith(bare(o))) : undefined) ?? SAME.filter((list) => isOf(list, w)).map((list) => g.field.options?.find((o) => isOf(list, bare(o)))).find(Boolean);
         seen.set(wordOf(cell), { word: cell, times: 1, ...(near ? { near } : {}) });
       }
     }
@@ -287,7 +324,7 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
   };
 
   /** A cell as its field takes it; undefined when there is nothing in it. Throws what is wrong with it, for the person. */
-  const value = (f: TableField, cell: string, how: { order: "day" | "month"; comma: boolean }): unknown => {
+  const value = (f: TableField, cell: string, how: { order: "day" | "month"; comma: boolean; dates?: boolean }): unknown => {
     const s = cell.trim();
     if (!s) return undefined;
     const short = `"${s.length > 40 ? `${s.slice(0, 39)}…` : s}"`;
@@ -302,17 +339,25 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
       return f.type === "date" ? d.day : `${d.day}T${d.time || "00:00"}`;
     }
     if (f.type === "yesno") {
-      const b = columns.yesNo(s);
+      const b = columns.yesNo(s) ?? (/^(urgent|important|urgency|priority)$/.test(bare(f.name)) ? (HIGH.some((list) => isOf(list, bare(s))) ? true : LOW.some((list) => isOf(list, bare(s))) ? false : null) : null);
       if (b === null) throw new Error(`${short} is not yes or no.`);
       return b;
     }
     if (f.type === "email" && !/^[^\s@]+@[^\s@]+$/.test(s)) throw new Error(`${short} is not an email address.`);
     if (f.type === "list") return s.split(/[;\n]/.test(s) ? /[;\n]/ : /,/).map((x) => x.trim()).filter(Boolean);
-    // What `csvOf` puts in front so that a spreadsheet does not run it.
+    // A column of dates in a field of words: written the one way that everybody and every app reads the same.
+    if (how.dates && f.type === "text") {
+      const d = columns.date(s, how.order);
+      if (d) return `${d.day}${d.time ? ` ${d.time}` : ""}`;
+    }
+    // What `sheetWriter` (takeOut.ts) puts in front so that a spreadsheet does not run it.
     return /^'[=+\-@]/.test(s) ? s.slice(1) : s;
   };
 
-  return { guess, goes, cellOf, wordOf, unknown, value };
+  /** What is still missing before the rows can come in, as words for the person. */
+  const needs = (t: TableSpec, missing: readonly TableField[]) => `Choose a column for ${tools.or(missing.map((f) => `"${tools.say(f)}"`)).replace(" or ", " and ")}: each ${t.one} needs ${missing.length === 1 ? "one" : "them"}.`;
+
+  return { guess, goes, cellOf, wordOf, unknown, value, needs };
 }
 
 // ---- out ------------------------------------------------------------------------------------------------
@@ -331,31 +376,6 @@ export interface RecordsCopy {
 }
 
 export function recordWriter(tools: Tools, kind: string) {
-  /** A table as a spreadsheet file: it opens right in Excel, and no text in it runs as a formula there. */
-  const csv = (tables: readonly TableSpec[], t: TableSpec, rowsOf: (table: string) => AppRecord[]): string => {
-    const names = new Map<string, Map<string, string>>();
-    for (const f of t.fields) {
-      const to = f.type === "link" ? tables.find((x) => x.name === f.table) : undefined;
-      if (to && !names.has(to.name)) names.set(to.name, new Map(rowsOf(to.name).map((r) => [r.id, tools.title(to, r)])));
-    }
-    const cell = (v: unknown, f?: TableField): string => {
-      let s = v === null || v === undefined ? "" : f?.type === "yesno" ? (v ? "Yes" : "No") : f?.type === "link" ? (names.get(String(f.table))?.get(String(v)) ?? "") : f?.type === "datetime" ? String(v).replace("T", " ") : "";
-      if (Array.isArray(v)) s = v.join(v.some((x) => String(x).includes(",")) ? "; " : ", ");
-      else if (f?.type === "file") s = String((v as { name?: unknown } | null)?.name ?? "");
-      else if (!s && f?.type !== "link" && v !== null && v !== undefined) s = String(v);
-      // A phone number starts with a plus and is no formula.
-      if (typeof v !== "number" && /^[=+\-@\t\r]/.test(s) && !/^[+-]?[\d\s().,/-]*$/.test(s)) s = `'${s}`;
-      return /[",;\n\r\t]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-    const lines = [t.fields.map((f) => cell(capital(tools.say(f)))).join(",")];
-    for (const kept of rowsOf(t.name)) {
-      const r = tools.work(t, kept);
-      lines.push(t.fields.map((f) => cell(r[f.name], f)).join(","));
-    }
-    return `\ufeff${lines.join("\r\n")}\r\n`;
-  };
-
   const copy = (app: string, tables: readonly TableSpec[], rowsOf: (table: string) => AppRecord[], files: Record<string, string>): string => {
     const out: RecordsCopy = { kind, version: 1, app, savedAt: new Date().toISOString(), tables: Object.fromEntries(tables.map((t) => [t.name, rowsOf(t.name)])) };
     if (Object.keys(files).length > 0) out.files = files;
@@ -422,5 +442,5 @@ export function recordWriter(tools: Tools, kind: string) {
     };
   };
 
-  return { csv, copy, read };
+  return { copy, read };
 }

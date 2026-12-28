@@ -15,7 +15,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("reminds each person of their own check-
     expect(await run(a)).toEqual({ shown: false, why: "nothing_new" });
 
     const path = `projects/${t.project}`;
-    await a.portal.request(asha.account, "POST", `${path}/tasks`, { title: "Very private title", column: "done", assignee: "me" });
+    await a.portal.request(asha.account, "POST", `${path}/tasks`, { title: "Very private title", column: "done", assignee: `user:${asha.id}` });
     const shown = await run(a);
     expect(shown).toMatchObject({ shown: true, card: { title: "Time to check in on Website", subtitle: "1 thing finished in the last 7 days" } });
     expect(JSON.stringify(shown)).not.toContain("private title");

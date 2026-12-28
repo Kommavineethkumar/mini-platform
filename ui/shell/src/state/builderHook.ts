@@ -1,9 +1,12 @@
 // Opens Builder with a widget prefill, or with a sentence for an app to build, and receives requests for the normal install review.
+import { ASK_ID } from "@mini/types/appAsks";
 import * as MINI from "@mini/types/appIds";
 import { signal } from "@preact/signals";
 import type { Context } from "@mini/types";
 import { type CarryParcel, readParcel } from "./carryApp";
 import { resolveContext, sameContext } from "./contextSwitch";
+import { movedFrom, followedWords } from "./moveWork";
+import { copyPlaces } from "./placeCopy";
 import { activeContext, appById, contexts, focusedId, layout, openView, switchContext, toast } from "./store";
 import { addUserPack, setThemePack, themePackPref } from "./themePack";
 
@@ -89,8 +92,7 @@ const homes = (): Record<string, Home> => {
     return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Home>) : {};
   } catch { return {}; }
 };
-function noteHome(appId: unknown): void {
-  const at = activeContext.peek();
+export function noteHome(appId: unknown, at: Context | null | undefined = activeContext.peek()): void {
   if (typeof appId !== "string" || !APP_ID.test(appId) || !at?.workspace) return;
   const { [appId]: _was, ...rest } = homes();
   const kept = Object.entries(rest).slice(-(HOMES_KEPT - 1));
@@ -104,20 +106,38 @@ function homeOf(appId: string): Context | undefined {
 /** True when this device recorded a local Builder workspace home for `appId`. */
 export const hasLocalHome = (appId: string): boolean => homeOf(appId) !== undefined;
 
+type MadeLike = { id: string; source?: string; manifest: { publisher?: { id?: string } } };
 /** An app made by describing it in the Builder: its id ends in the six hex digits it got when it was first added, and it came from a file. */
-export const madeInBuilder = (a: { id: string; source?: string; manifest: { publisher?: { id?: string } } }): boolean =>
+export const madeInBuilder = (a: MadeLike): boolean =>
   a.source === "file" && a.manifest.publisher?.id === "acme" && /^[a-z0-9.-]+-[0-9a-f]{6}$/.test(a.id);
+/** The same for an app that reached this Mini another way too: a teammate who has it from the workspace. */
+export const sharedFromBuilder = (a: MadeLike): boolean => madeInBuilder({ ...a, source: "file" });
 /** Whether the Builder can be asked to change this app: it made it, and it is here. It says so itself when it no longer keeps the app. */
-export const canChangeApp = (a: Parameters<typeof madeInBuilder>[0]): boolean => builderInstalled() && (madeInBuilder(a) || homeOf(a.id) !== undefined);
+export const canChangeApp = (a: MadeLike): boolean => builderInstalled() && (madeInBuilder(a) || homeOf(a.id) !== undefined);
 /** Whether the installed package carries editable Builder source (`builder-source.json`) so the person can customise a copy in any workspace. */
 export const canCustomiseApp = (a: { customisable?: boolean }): boolean => builderInstalled() && a.customisable === true;
 /** Installed app the person asked to customise in Builder (frame/CustomiseApp.tsx). */
-export interface CustomiseRequest { appId: string; name: string }
+export interface CustomiseRequest {
+  appId: string; name: string;
+  /** Not a copy: the person looks after this very app now and goes on making it. `newest` is the version people can get. */
+  carryOn?: { newest: string };
+}
 export const builderCustomiseRequest = signal<CustomiseRequest | null>(null);
 /** Opens the Customise in Builder sheet for an installed app that carries editable source. */
 export function customiseAppInBuilder(a: { id: string; customisable?: boolean; manifest: { name: string } }): boolean {
   if (!canCustomiseApp(a)) return false;
   builderCustomiseRequest.value = { appId: a.id, name: a.manifest.name.trim() || "App" };
+  return true;
+}
+/** Whether whoever looks after this app can go on making it here: it is kept in one of their Builders, or its installed copy carries what it is made of. */
+export const canCarryOn = (appId: string): boolean => builderInstalled() && (homeOf(appId) !== undefined || appById.value.get(appId)?.customisable === true);
+/** Opens an app the person looks after now (docs/design/builder-share.md, "Who looks after an app"): where they make it already, or else the sheet that brings it into their Builder as the same app. */
+export function carryOnInBuilder(appId: string, name: string, newest: string): boolean {
+  if (!canCarryOn(appId)) return false;
+  // One they made here themselves. After another person made versions of it, the draft here is behind, and the sheet brings it up.
+  const own = appById.peek().get(appId);
+  if (homeOf(appId) && (!own?.customisable || (own.source === "file" && own.version === newest))) return changeAppInBuilder(appId);
+  builderCustomiseRequest.value = { appId, name, carryOn: { newest } };
   return true;
 }
 /** Name and icon for an app the Builder made (docs/design/builder-app-icons.md). They are part of the app, so the Builder changes them. */
@@ -132,6 +152,10 @@ export function changeAppInBuilder(appId: string): boolean {
 export function fixVibeInBuilder(appId: string): boolean {
   // Mini opens a view again with what it was opened with: `once` keeps the fix from being made a second time then.
   return openMade(appId, { fixVibe: appId, once: crypto.randomUUID().replaceAll("-", "").slice(0, 16) });
+}
+/** Opens the app where it is made, with what somebody asked for in its box, to be read and changed before it is sent (frame/AppAsksDialog.tsx). `ask` is which of the team's asks it is. */
+export function changeAskedInBuilder(appId: string, words: string, ask: string): boolean {
+  return openMade(appId, { changeApp: appId, words, ask, once: crypto.randomUUID().replaceAll("-", "").slice(0, 16) });
 }
 /** Opens the Builder on one of its apps, in the workspace the app was made in. */
 function openMade(appId: string, params: Record<string, string>): boolean {
@@ -150,6 +174,10 @@ function openIn(home: Context | undefined, params: Record<string, string>): bool
 }
 /** A new app for a project (docs/design/projects.md): Start, with the project named by the box. A Builder that is building opens another view of itself. */
 export const startInBuilder = (forProject: { id: string; name: string; color: string; about?: string }): boolean => builderInstalled() && openInBuilder({ start: true, forProject });
+/** Start, for a new app. */
+export const makeAppInBuilder = (): boolean => builderInstalled() && openInBuilder({ start: true });
+/** An app shown to the team while it is being made, by its key in Builder's room (apps/builder/src/core/handoff.ts `teamAppParam`). */
+export const openTeamAppInBuilder = (key: string): boolean => builderInstalled() && openInBuilder({ teamApp: key });
 /** Opens Builder straight onto one of its guided makers (theme, add-on, Agent setup, or widget). */
 export function openBuilderMaker(kind: "theme" | "addon" | "agentsetup" | "widget", opts?: { app?: string; point?: string }): boolean {
   if (!builderInstalled()) return false;
@@ -195,6 +223,8 @@ export function tellBuilderSent(appId: string, version: string, to: "shared" | "
 }
 /** An app the Builder asks to share: the shell's Share window takes it from here, and nothing is sent before a press there. */
 export const builderShareRequest = signal<{appId:string;version:string;name:string;base64:string;records:boolean}|null>(null);
+/** What somebody asked for in an app was answered in the Builder: those who asked get a message (state/appAsksWire.ts). It names the ask and no more: the answer is read from the team's list. */
+export const builderAnswered = signal<{appId:string;ask:string}|null>(null);
 /** An installed app the Builder asks to settle in (docs/design/builder-settle-in.md). It names the app and no more: Mini reads what the app has, draws the switches, and changes nothing before a press on one. */
 export const builderSettleRequest = signal<{appId:string}|null>(null);
 /** The Builder pane that sent this message, or null: only its own frame, in a pane that is the Builder app, while it is on. */
@@ -202,7 +232,7 @@ const fromBuilderFrame = (source: MessageEventSource | null): boolean => {
   const frame=[...document.querySelectorAll<HTMLIFrameElement>("iframe[data-item]")].find(frame=>frame.contentWindow===source);
   return !!frame && layout.peek().items.some(item=>item.id===frame.dataset.item&&item.appId===BUILDER_APP) && builderInstalled();
 };
-/** An app the Builder asks to copy to another workspace, and the workspace it is in: the shell's own window asks where (frame/CarryApp.tsx). */
+/** An app the Builder asks to take to another workspace, and the workspace it is in: the shell's own window asks where (frame/CarryApp.tsx). */
 export interface CarryRequest { parcel: CarryParcel; from: string }
 export const builderCarryRequest = signal<CarryRequest | null>(null);
 const THEME_MAX = 64*1024;
@@ -228,7 +258,15 @@ if (typeof window !== "undefined") window.addEventListener("message", (event:Mes
     const from = activeContext.peek()?.workspace;
     if (!fromBuilderFrame(event.source) || !from) return;
     const parcel = readParcel(value as Record<string, unknown>);
-    if (parcel) builderCarryRequest.value = { parcel, from }; else toast("This app could not be read, so it can't be copied from here.", { icon: "warn" });
+    if (parcel) builderCarryRequest.value = { parcel, from }; else toast("This app could not be read, so it can't go to another workspace.", { icon: "warn" });
+    return;
+  }
+  // Builder does not have the app that a link or a tab asked for. Mini knows where it is when it was moved from here (docs/design/builder-carry.md).
+  if (value.type==="mini.builder.where") {
+    const key="project" in value?value.project:undefined, tree=contexts.peek(), from=resolveContext(tree,{workspace:activeContext.peek()?.workspace??""});
+    if (!fromBuilderFrame(event.source)||typeof key!=="string"||!from) return;
+    const went=movedFrom(BUILDER_APP,from,{key}), to=went&&resolveContext(tree,went.to);
+    if (went&&to) toast(followedWords(went.title,copyPlaces(tree,to)?.from.name??"the other workspace"),{icon:"move",private:true,action:"Open it there",onAction:()=>{openAppIn(to,went.toKey);}});
     return;
   }
   if (value.type==="mini.builder.share") {
@@ -238,6 +276,12 @@ if (typeof window !== "undefined") window.addEventListener("message", (event:Mes
     const ok=typeof v.base64==="string"&&typeof v.appId==="string"&&APP_ID.test(v.appId)&&typeof v.version==="string"&&/^\d+\.\d+\.\d+$/.test(v.version);
     if (ok) noteHome(v.appId);
     if (ok) builderShareRequest.value={appId:v.appId as string,version:v.version as string,name:typeof v.name==="string"&&v.name.trim()?v.name.trim().slice(0,80):"Your app",base64:v.base64 as string,records:v.records===true};
+    return;
+  }
+  if (value.type==="mini.builder.answered") {
+    const v=value as Record<string,unknown>;
+    if (!fromBuilderFrame(event.source)||typeof v.appId!=="string"||!APP_ID.test(v.appId)||typeof v.ask!=="string"||!ASK_ID.test(v.ask)) return;
+    builderAnswered.value={appId:v.appId,ask:v.ask};
     return;
   }
   if (value.type==="mini.builder.settle") {

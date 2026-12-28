@@ -64,7 +64,7 @@ export const mapped = (j: Job, at: number, name: string | null): Job =>
 export const meaning = (j: Job, field: string, word: string, means: WordMeans): Job =>
   ({ ...j, words: new Map([...j.words, [field, new Map([...(j.words.get(field) ?? []), [word, means]])]]) });
 /** Dates in figures that could be read both ways. */
-export const bothWays = (j: Job) => j.cols.some((c, i) => c.assumed && /^date/.test(j.t.fields.find((f) => f.name === j.map[i])?.type ?? ""));
+export const bothWays = (j: Job) => j.cols.some((c, i) => c.assumed && /^(date|text$)/.test(j.t.fields.find((f) => f.name === j.map[i])?.type ?? ""));
 export const orderOf = (j: Job): "day" | "month" => j.order ?? j.cols.find((c) => c.assumed)?.order ?? "day";
 
 /** Why it cannot go on, or "". */
@@ -73,7 +73,7 @@ export function whyNot(j: Job): string {
   if (j.sheet.more || rows > SHEET_LIMITS.rows) return `This sheet has more than ${num(SHEET_LIMITS.rows)} rows. Split it into smaller ones, and bring them in one after the other.`;
   if (rows === 0) return "There are no rows under the names of the columns.";
   const missing = j.t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno" && !j.map.includes(f.name));
-  if (missing.length > 0) return `Choose the column with the ${tools.or(missing.map((f) => tools.say(f))).replace(" or ", " and the ")} of each ${j.t.one}.`;
+  if (missing.length > 0) return cells.needs(j.t, missing);
   return j.map.some(Boolean) ? "" : "Choose where at least one column goes.";
 }
 
@@ -159,7 +159,7 @@ export async function planImport(given: Job, tables: readonly TableSpec[], rows:
           loose.push({ row: at, message: `The ${tools.say(f)} is cut to ${num(most)} characters.` });
           cell = cell.slice(0, most);
         }
-        values[f.name] = cells.value(f, cell, { order: orders[k] ?? "day", comma: comma[k] ?? false });
+        values[f.name] = cells.value(f, cell, { order: orders[k] ?? "day", comma: comma[k] ?? false, dates: /^date/.test(j.cols[g.columns[0] ?? 0]?.type ?? "") });
       } catch (e) {
         if (f.required) { fits = false; late.push({ row: at, message: said(e) }); }
         else loose.push({ row: at, message: `${label(f)}: ${said(e)}` });

@@ -14,7 +14,8 @@ at once, with no model. It is what **Select a part** does in the no-code view, s
   Two colors that are hard to read together get a warning. In a drawn list the title is "Rows like this" and a change is for all of them.
 - **Behavior:** a press opens a screen, opens a website, or shows or hides a part you press next; it can ask first. A field in the page can be
   required, take an email, phone, web address or numbers, and start with a value. A drawn field sends to Fields, which owns it.
-- **Or ask for something else** sends words about just that part to the model, as [Point](builder-point.md) does.
+- **Or say it:** a plain ask ("make it red", "move it up") is done at once; anything else goes to the model about just that part, by itself
+  or in a list with other parts. See [Point](builder-point.md#say-it-and-it-happens).
 - Undo takes back one change, Undo all takes back all of them, Done keeps them as one version. Escape, Try it, another tool and a press
   outside the app keep them too: nothing is lost by leaving. Undo in the header takes the changes in hand first, then versions.
 - "3 changed by hand", under the app, lists every look and press made by hand, each with **Put back** or **Show again**.

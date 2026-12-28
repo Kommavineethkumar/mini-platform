@@ -1,24 +1,29 @@
-// Copy an app to another workspace (Labs, docs/design/builder-carry.md). Builder keeps an app in one workspace and cannot see the
-// person's others, so it hands the shell a parcel, the shell asks where it goes, and the Builder of that workspace takes it here, in
-// the worker, whether or not it is open. A parcel is plain data: the page as it is now and what draws its name and icon. Never the
-// chat, the other versions, what people put in the app, or what a team said about it. Pure apart from the storage it is given.
+// Move or copy an app to another workspace (docs/design/builder-carry.md; the steps that only a move has are in carryMove.ts). Builder
+// keeps an app in one workspace and cannot see the person's others, so it hands the shell a parcel, the shell asks where it goes, and
+// the Builder of that workspace takes it here, in the worker, whether or not it is open. A parcel is plain data: the page as it is now
+// and what draws its name and icon. Never the chat, the other versions, what people put in the app, or what a team said about it. Pure
+// apart from the storage it is given.
 import { appColour, faceOf, faceUrl, type IconChoice, reviveIcon } from "./appIcon";
-import { usedActions } from "./app/crossApp";
+import { usedActions, usedChanges } from "./app/crossApp";
 import type { AppHeader } from "./app/format";
 import { commit, MAX_SOURCE_BYTES, reviveHeader, snapshotSha, withApp } from "./app/history";
 import { packDraft } from "./app/pack";
 import { deriveCaps } from "./app/permissions";
 import { sanitize } from "./app/sanitize";
+import { isTeamKey } from "./app/team";
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
 import { type CarriedFrom, readCarried, readTooks, sameApp, type Took, type TookAt } from "./carried";
 import { MAX_NAME } from "./draftCreate";
 import { duplicateName } from "./duplicateName";
 import { revive } from "./edit";
 import { lookOf, namingOf, withNaming } from "./naming";
-import { type KvLike, withRow } from "./persist";
+import { AWAY_KEY, type KvLike, withRow } from "./persist";
+import { sentEntry, withSent } from "./published";
 import { together } from "./teamMerge";
 import type { AppDraft, Draft } from "./types";
 import { uniqueId } from "./visual";
+import { asNew, type Away, awayNow, markOf } from "./away";
+import { isGiven } from "./published";
 import { projectKey, projectRows, PROJECTS_KEY } from "../widgets";
 
 /** What Builder hands the shell (ui/shell/src/state/carryApp.ts reads it again). */
@@ -50,6 +55,10 @@ export interface CarryParcel {
   since: number;
   /** Builder is making a change to it now, so no other version can be put in it yet. */
   busy?: boolean;
+  /** A version of it went to other people, or waits with their admin: it can't be moved away from here. */
+  given?: boolean;
+  /** This person's own Mini has a version of it. */
+  inMini?: boolean;
 }
 
 /** What the app as it is now has taken in from other workspaces: Undo takes that back, so only what is in its present history counts.
@@ -76,8 +85,9 @@ export async function parcelOf(d: Draft, shown = false, busy = false): Promise<C
   return {
     project: d.projectId, name: d.name.trim() || header.name, about: header.description || d.description, picture: faceUrl(face),
     ...(Object.keys(icon).length ? { icon } : {}), header, html, number: head + 1, version: await snapshotSha(html),
-    keeps: deriveCaps(html, [], []).caps.includes("storage.kv"), uses: usedActions(html).ids, fromTeam: Boolean(d.fromTeam), shown,
+    keeps: deriveCaps(html, [], []).caps.includes("storage.kv"), uses: [...usedActions(html).ids, ...usedChanges(html).ids], fromTeam: Boolean(d.fromTeam), shown,
     ...(d.carried ? { origin: { workspace: d.carried.workspace, app: d.carried.app } } : {}), ...tookOf(d), ...(busy ? { busy } : {}),
+    ...(d.sent?.some(isGiven) ? { given: true } : {}), ...(d.sent?.length ? { inMini: true } : {}),
   };
 }
 
@@ -110,8 +120,14 @@ export interface TakeInput extends Known {
   at?: string;
   /** Put this together with what was changed here, instead of on top of it. */
   both?: boolean;
+  /** Not a copy: the very app, for whoever looks after it now (docs/design/builder-share.md, "Who looks after an app"). It keeps its id,
+   *  its version and what its shared records are kept under, so what is sent next is an update for everybody who has it. */
+  same?: { id: string; version: string; teamKey?: string };
+  /** The press that asks. Asked again with the same one, because the answer was lost, the copy it made is found and no second one is made. */
+  token?: string;
 }
-export interface TakeOutput { project: string; name: string; number: number }
+/** `mark`, for a press with a `token`: the app as it was put here (`markOf`), so that Undo can tell whether anything was done with it since. */
+export interface TakeOutput { project: string; name: string; number: number; mark?: string }
 export interface CopyRow {
   project: string; name: string;
   /** The version of the other app that it has, and the sha of that page here. */
@@ -124,6 +140,10 @@ export interface CopyRow {
   now: number; at: string;
   /** Not a copy: the app that the other one was copied from. */
   source?: true;
+  /** It was moved away from here. Bringing it to a version brings it back, with its chat and versions. */
+  away?: true;
+  /** This person's own Mini has a version of it. */
+  inMini?: true;
   /** The first row, when both were changed: whether both sets of changes fit in one page. */
   both?: boolean;
   /** The first row, when only this one was changed: the app as it is here, for the other workspace to take. */
@@ -131,16 +151,16 @@ export interface CopyRow {
 }
 export interface CopiesInput extends Known { workspace: string; app: string; origin?: string; version?: string; header?: AppHeader; html?: string }
 
-const failed = (code: string, message: string) => Object.assign(new Error(message), { code });
+export const failed = (code: string, message: string) => Object.assign(new Error(message), { code });
 const oneLine = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
 /** Only the person, through Mini's own window. An app or an agent could otherwise put a page of its choosing among the person's apps, or read which of them are copies. */
 export function personOnly(actor: { kind?: unknown } | null | undefined): void {
-  if (actor?.kind !== "user") throw failed("forbidden", "Only you can copy an app to another workspace, from Mini's own menus.");
+  if (actor?.kind !== "user") throw failed("forbidden", "Only you can take an app to another workspace, from Mini's own menus.");
 }
 
-interface Note { workspace: string; app: string; project: string }
-const readNotes = (raw: unknown): Note[] => (Array.isArray(raw) ? raw : []).filter((n): n is Note =>
+export interface Note { workspace: string; app: string; project: string; token?: string }
+export const readNotes = (raw: unknown): Note[] => (Array.isArray(raw) ? raw : []).filter((n): n is Note =>
   !!n && typeof n === "object" && typeof n.workspace === "string" && typeof n.app === "string" && typeof n.project === "string");
 
 /** The version that an app here and one of another workspace had in common last: the last time that either took in the other's, unless
@@ -172,6 +192,9 @@ export async function copiesOf(kv: KvLike, input: Partial<Record<keyof CopiesInp
   const origin = typeof input?.origin === "string" ? input.origin : "", ids = [...new Set([...(origin ? [origin] : []), ...notes])];
   if (ids.length === 0) return { copies: [] };
   const rows = new Map(projectRows(await kv.get(PROJECTS_KEY)).map((r) => [r.id, r]));
+  // The app it was copied from, when it was moved away: only that one, so that a move back finds its chat and versions again.
+  const gone = origin && !rows.has(origin) ? (await awayNow(kv)).find((a) => a.app === origin && !a.back) : undefined;
+  if (gone) rows.set(origin, gone.row);
   const copies: CopyRow[] = [];
   // One at a time: a draft can be most of a megabyte, and the worker has little memory.
   for (const project of ids) {
@@ -182,7 +205,7 @@ export async function copiesOf(kv: KvLike, input: Partial<Record<keyof CopiesInp
     const changed = same ? false : shared ? shared.changed : source || at !== draft.carried?.version, news = !same && (shared?.news ?? true);
     const last = tookOf(draft).took.filter((t) => sameApp(t, input)).pop() ?? draft.carried;
     copies.push({
-      project, name: row.name, number: last?.number ?? app.head + 1, version: draft.carried?.version ?? at, changed, news, now: app.head + 1, at, ...(source ? { source } : {}),
+      project, name: row.name, number: last?.number ?? app.head + 1, version: draft.carried?.version ?? at, changed, news, now: app.head + 1, at, ...(source ? { source } : {}), ...(source && gone ? { away: true as const } : {}), ...(draft.sent?.length ? { inMini: true as const } : {}),
       // Worked out for the one that the window asks about.
       ...(!copies.length && changed && news ? { both: fits(app, shared, input) } : {}),
       ...(!copies.length && changed && !news && shared ? { newer: await parcelOf(here) } : {}),
@@ -193,6 +216,40 @@ export async function copiesOf(kv: KvLike, input: Partial<Record<keyof CopiesInp
 function fits(app: AppDraft, shared: Shared | undefined, input: { header?: unknown; html?: unknown } | null | undefined): boolean {
   const read = reviveHeader(input?.header), page = read && typeof input?.html === "string" ? cleanPage(read, input.html) : undefined;
   return Boolean(page && bothOf(app, shared, page));
+}
+
+/** The app with this id here, when there is one. One at a time, as in `copiesOf`. */
+async function madeHere(kv: KvLike, list: unknown, id: string): Promise<(Draft & { app: AppDraft; projectId: string }) | undefined> {
+  for (const { id: project } of projectRows(list)) {
+    const kept = await kv.get(projectKey(project));
+    if (!kept || typeof kept !== "object" || (kept as { id?: unknown }).id !== id) continue;
+    const draft = revive(kept, DEFAULT_BLUEPRINT);
+    if (draft.app) return { ...draft, app: draft.app, projectId: project };
+  }
+  return undefined;
+}
+interface Same { id: string; version: string; teamKey?: string }
+function readSame(raw: unknown): Same | undefined {
+  const s = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof Same, unknown>>;
+  if (typeof s.id !== "string" || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(s.id) || s.id.length > 100 || typeof s.version !== "string" || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(s.version)) return undefined;
+  return { id: s.id, version: s.version, ...(isTeamKey(s.teamKey) ? { teamKey: s.teamKey } : {}) };
+}
+const partsOf = (v: string) => v.split(".", 3).map((n) => Number.parseInt(n, 10) || 0);
+const olderThan = (a: string, b: string) => { const x = partsOf(a), y = partsOf(b), i = x.findIndex((n, at) => n !== y[at]); return i >= 0 && x[i] < y[i]; };
+
+/** The very app in this Builder, at the version people have. Undefined when the one here is that far already, or further: it is opened as it is. */
+async function carriedOn(here: (Draft & { app: AppDraft; projectId: string }) | undefined, same: Same, page: { header: AppHeader; html: string }, look: { name: string; about: string; icon?: IconChoice }, now: number): Promise<(Draft & { projectId: string }) | undefined> {
+  if (here && !olderThan(here.version, same.version)) return undefined;
+  const { header, html } = page, icon = look.icon ? { icon: look.icon } : {};
+  const app = await commit(here?.app, {
+    html, header, status: "done", at: now, ask: `Go on with ${look.name}, version ${same.version}.`,
+    say: `This is the app that people have. Change what you like, then share it: everyone who has ${look.name} gets that as an update, and their records stay.`,
+  });
+  const base: Draft = here ?? { ...draftOf(DEFAULT_BLUEPRINT), id: same.id };
+  const draft = { ...withApp({ ...base, name: look.name, version: same.version, ...(look.about ? { description: look.about } : {}), ...icon, ...(same.teamKey ? { teamKey: same.teamKey } : {}) }, app), projectId: here?.projectId ?? uniqueId() };
+  // What people have is this version, so the next one that is sent gets the number after it.
+  const turn = draft.app?.turns[draft.app.head]?.id;
+  return turn ? { ...draft, sent: withSent(here?.sent, { ...await sentEntry(draft, turn, undefined, now), out: ["shared"] }) } : draft;
 }
 
 /** Storage that writes several values together or not at all (`storage.kv` `setMany`), so that nothing is half made. */
@@ -207,15 +264,29 @@ export async function takeApp(kv: KvAll, raw: unknown, now = Date.now()): Promis
   if (!page) throw failed("invalid_input", "This app is too big to copy.");
   const { html, header } = page, about = oneLine(input.about, 400);
   const name = oneLine(input.name, MAX_NAME) || header.name.slice(0, MAX_NAME) || "Untitled app", icon = reviveIcon(input.icon);
-  const list = await kv.get(PROJECTS_KEY), notes = readNotes(await kv.get(CARRIED_KEY));
+  const list = await kv.get(PROJECTS_KEY), notes = readNotes(await kv.get(CARRIED_KEY)), token = typeof input.token === "string" && input.token ? input.token.slice(0, 60) : undefined;
+  const before = token && notes.find((n) => n.token === token && projectRows(list).some((r) => r.id === n.project));
+  if (before) {
+    const d = revive(await kv.get(projectKey(before.project)), DEFAULT_BLUEPRINT);
+    return { project: before.project, name: d.name, number: (d.app?.head ?? 0) + 1, mark: await markOf(d) };
+  }
   const taken = (but?: string) => projectRows(list).filter((r) => r.id !== but).map((r) => r.name);
   const has = (names: readonly string[]) => names.some((n) => n.trim().toLowerCase() === name.toLowerCase());
   const sha = await snapshotSha(html), carried: CarriedFrom = { ...from, version: sha }, took = { from: { ...from, page: sha } satisfies Took, page: html };
 
-  let draft: Draft & { projectId: string };
-  if (input.onto !== undefined) {
-    const onto = typeof input.onto === "string" ? input.onto : "", kept = onto && projectRows(list).some((r) => r.id === onto) ? await kv.get(projectKey(onto)) : null;
-    const copy = kept ? revive(kept, DEFAULT_BLUEPRINT) : null;
+  let draft: Draft & { projectId: string }, away: Away[] | undefined;
+  if (input.same !== undefined) {
+    const same = readSame(input.same);
+    if (!same) throw failed("invalid_input", "This app could not be read, so nothing was opened.");
+    const here = await madeHere(kv, list, same.id), on = await carriedOn(here, same, page, { name, about, icon }, now);
+    if (!on) return { project: here?.projectId ?? "", name: here?.name ?? name, number: (here?.app.head ?? 0) + 1 };
+    draft = on;
+  } else if (input.onto !== undefined) {
+    const onto = typeof input.onto === "string" ? input.onto : "", listed = projectRows(list).some((r) => r.id === onto), all = listed ? [] : await awayNow(kv), gone = all.find((a) => a.app === onto && !a.back);
+    const kept = onto && (listed || gone) ? await kv.get(projectKey(onto)) : null, found = kept ? revive(kept, DEFAULT_BLUEPRINT) : null;
+    // It comes back from where it was put. What was published went along with the move, and comes back only with another one.
+    const copy = found && gone?.was ? asNew(found, uniqueId()) : found;
+    if (gone) away = all.flatMap((a) => (a !== gone ? [a] : token ? [{ ...a, back: token }] : []));
     // Only a copy of that very app, or the app it was copied from.
     const isCopy = sameApp(copy?.carried, from);
     if (!copy?.app || !(isCopy || onto === input.origin)) throw failed("not_found", `That ${onto === input.origin ? "app" : "copy"} is not there any more. Close this and start again.`);
@@ -250,11 +321,12 @@ export async function takeApp(kv: KvAll, raw: unknown, now = Date.now()): Promis
   try {
     await kv.setAll({
       [projectKey(draft.projectId)]: packDraft(draft),
-      ...(draft.carried === carried ? { [CARRIED_KEY]: [...notes.filter((n) => n.project !== draft.projectId), { workspace: from.workspace, app: from.app, project: draft.projectId }].slice(-MAX_CARRIED) } : {}),
+      ...(draft.carried === carried ? { [CARRIED_KEY]: [...notes.filter((n) => n.project !== draft.projectId), { workspace: from.workspace, app: from.app, project: draft.projectId, ...(token && input.onto === undefined ? { token } : {}) }].slice(-MAX_CARRIED) } : {}),
+      ...(away ? { [AWAY_KEY]: away } : {}),
       [PROJECTS_KEY]: withRow(list, draft, now),
     });
   } catch (e) {
     throw failed("internal", `The copy could not be saved, so nothing was added there. ${e instanceof Error ? e.message : "Try again in a moment."}`);
   }
-  return { project: draft.projectId, name: draft.name, number: (draft.app?.head ?? 0) + 1 };
+  return { project: draft.projectId, name: draft.name, number: (draft.app?.head ?? 0) + 1, ...(token ? { mark: await markOf(revive(packDraft(draft), DEFAULT_BLUEPRINT)) } : {}) };
 }

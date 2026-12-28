@@ -83,7 +83,6 @@ import { useBrought } from "@mini/bring/brought";
 import { BookmarksPage, broughtBookmarks, HistoryPage, StartPage, type StartSearchDraft } from "./Pages";
 import { canPlace, type Owners } from "../core/ownership";
 import { IdentityChip } from "./IdentityChip";
-import { XraySection } from "./XraySection";
 import { AgentStorageSection } from "./AgentStorageSection";
 import { ForgetSite } from "./ClearData";
 import { AgentStorageView } from "./AgentStorageView";
@@ -135,6 +134,7 @@ const LazyPacketDialog = lazyModule(() => import("./PacketDialog").then((m) => m
 const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughBar));
 const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
 // BRW-19: mini://extensions, the v1 answer to "add an extension".
+const LazyXraySection = lazyModule(() => import("./XraySection").then((m) => m.XraySection));
 const LazyNoticeSection = lazyModule(() => import("./NoticeSection").then((m) => m.NoticeSection));
 const LazyTranslateBar = lazyModule(() => import("./TranslateBar").then((m) => m.TranslateBar));
 const LazyExtensionsPage = lazyModule(() => import("./ExtensionsPage").then((m) => m.ExtensionsPage));
@@ -2722,7 +2722,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
       </div>
       {/* Labs, Say no to cookie notices: what Mini did here, and its switch for this site. Never for an Agent tab. */}
       {noticesOn.value && native && !tab.agent && isWebUrl(tab.url) && <LazyNoticeSection tab={tab} onClose={onClose} />}
-      {settings.value.labsXray && wvId && <XraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} address={tab.url} loading={loading} storageTab={tab} />}
+      {settings.value.labsXray && wvId && <LazyXraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} address={tab.url} loading={loading} storageTab={tab} />}
       <DarkPageSection tabId={tab.id} />
       {/* Labs, Keep what you type: its switch for this site. */}
       {typedOn.value && native && mayKeepTyped(tab) && <LazyTypedSection tab={tab} />}

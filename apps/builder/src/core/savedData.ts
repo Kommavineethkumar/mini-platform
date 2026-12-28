@@ -5,6 +5,7 @@
 // An act is a list of `Move`s (records.ts), and `ValueMove`s for what an app keeps outside its tables. Applying one looks at what is
 // there now: only the fields it is about are written, and what someone else changed since stays. Undo is the same, backwards.
 // Pure: no DOM, no Preact.
+import { SAMPLES_KEY } from "./app/sampleRecords";
 import { recordBulk } from "./app/bulk";
 import { type AppRecord, type Move, RECORD_LIMITS, RECORD_PREFIX, recordTools, SEEDED_KEY, type TableField, type TableSpec } from "./app/records";
 
@@ -111,7 +112,7 @@ export function fitMoves(tables: readonly TableSpec[], moves: readonly Move[], n
       continue;
     }
     const mine = fields.filter((f) => !alike(here[f.name], m.to?.[f.name]));
-    if (mine.length > 0) out.push({ table: t.name, from: here, to: { ...here, ...Object.fromEntries(mine.map((f) => [f.name, m.to?.[f.name]])), updatedAt: Date.now() } });
+    if (mine.length > 0) out.push({ table: t.name, from: here, to: { ...here, ...tools.along(t, Object.fromEntries(mine.map((f) => [f.name, m.to?.[f.name]])), here), updatedAt: Date.now() } });
   }
   return { moves: out, left };
 }
@@ -137,7 +138,7 @@ export function undoMoves(tables: readonly TableSpec[], done: readonly Move[], r
     else {
       const fields = changedFields(t, m);
       const mine = fields.filter((f) => alike(here[f.name], m.to?.[f.name]));
-      if (mine.length > 0) back.push({ table: t.name, from: here, to: { ...here, ...Object.fromEntries(mine.map((f) => [f.name, m.from?.[f.name]])), updatedAt: Date.now() } });
+      if (mine.length > 0) back.push({ table: t.name, from: here, to: { ...here, ...tools.along(t, Object.fromEntries(mine.map((f) => [f.name, m.from?.[f.name]])), here), updatedAt: Date.now() } });
       if (mine.length < fields.length) stays++;
     }
   }
@@ -236,7 +237,7 @@ export function makeRecord(tables: readonly TableSpec[], t: TableSpec, given: Re
 // ---- what an app keeps outside its tables ------------------------------------------------------------
 
 /** Marks that Mini and the app set for themselves. */
-const MARKS = new Set([SEEDED_KEY]);
+const MARKS = new Set([SEEDED_KEY, SAMPLES_KEY]);
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 /** `raw`: words kept as they are, not as JSON. */
 export interface PlainValue { key: string; name: string; value: Json; raw: boolean }

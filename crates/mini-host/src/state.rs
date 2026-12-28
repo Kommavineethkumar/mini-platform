@@ -478,6 +478,8 @@ pub struct HostCaches {
     pub portal_catalog_refreshing: Mutex<HashSet<(String, String)>>,
     /// Monotonic generation bumped whenever `portal_catalog` changes or is invalidated.
     pub portal_catalog_gen: std::sync::atomic::AtomicU64,
+    /// Bumped only when the snapshots are dropped, so that an answer asked for before then is not kept (portal.rs).
+    pub(crate) portal_catalog_drops: std::sync::atomic::AtomicU64,
     /// Pre-serialized and pre-gzipped `/api/v1/catalog` body (`?swr=1` / `?local=1`) keyed by mode + context + revisions.
     pub catalog_swr_body: RwLock<Option<CachedCatalogBody>>,
     /// `(app_revision, (app_id, workspace, project, org) -> visible Arc<InstalledApp>)` — eliminates
@@ -567,6 +569,8 @@ pub struct HostState {
     pub webapi: crate::webapi::WebApi,
     /// Who watches the data other apps share (`shareddata.rs`).
     pub shareddata: crate::shareddata::SharedData,
+    /// Changes in other made apps the person said no to a moment ago (made_access.rs).
+    pub made_refused: crate::made_access::Refused,
     /// Live Portal collab room subscriptions held by app workers/views (`collab_cap.rs`).
     pub collab_subs: crate::collab_cap::CollabRoomSubs,
     /// Task id → owner (`app:<id>` or `external:<agentId>`), first agentic user wins (CR: endTask).

@@ -3,6 +3,7 @@
 import { LAB_ASKS } from "../../state/labAsks";
 import { LAB_SETS } from "../../state/labSets";
 import { BROWSER_APP, LAB_APP_NAMES, READER_APP, labById, labPlaceOf, type Lab } from "../../state/labs";
+import { labTold } from "../../state/labsTold";
 import { SETTINGS_NAV, sectionPath } from "./nav";
 
 export interface LabApp { id: string; name: string }
@@ -13,7 +14,7 @@ const APPS: readonly LabApp[] = Object.entries(LAB_APP_NAMES).map(([id, name]) =
  * counts only with a capital inside a sentence, never as a sentence's first word.
  */
 export function labApps(lab: Lab): LabApp[] {
-  const place = labPlaceOf(lab), text = `${lab.sentence} ${lab.where}`;
+  const place = labPlaceOf(lab), told = labTold(lab), text = `${told.sentence} ${told.where}`;
   const named = APPS.filter((a) => {
     // "Reader" in a Browser lab is the browser's own reading view.
     if (a.id === place || (a.id === READER_APP && place === BROWSER_APP)) return false;
@@ -40,13 +41,14 @@ export const labSetNames = (lab: Lab): string[] => LAB_SETS.filter((s) => s.labs
 /** Where in Mini the lab shows, when that is a place a button can lead to. */
 export type LabWay = { kind: "app"; id: string; name: string } | { kind: "palette" } | { kind: "library" } | { kind: "settings"; section: string; path: string };
 export function labWay(lab: Lab, canOpen: (appId: string) => boolean): LabWay | undefined {
-  const at = /^Settings › ([^,.:(]+)/.exec(lab.where)?.[1]?.trim();
+  const { where } = labTold(lab);
+  const at = /^Settings › ([^,.:(]+)/.exec(where)?.[1]?.trim();
   if (at) {
     const tab = SETTINGS_NAV.flatMap((i) => i.tabs).find((t) => t.section !== "labs" && sectionPath(t.section) && (at === sectionPath(t.section) || at.startsWith(`${sectionPath(t.section)} ›`)));
     if (tab) return { kind: "settings", section: tab.section, path: sectionPath(tab.section) ?? tab.label };
   }
-  if (/^(?:The )?command bar/i.test(lab.where)) return { kind: "palette" };
-  if (/^(?:The )?Library\b/.test(lab.where)) return { kind: "library" };
+  if (/^(?:The )?command bar/i.test(where)) return { kind: "palette" };
+  if (/^(?:The )?Library\b/.test(where)) return { kind: "library" };
   const app = APPS.find((a) => a.id === labPlaceOf(lab));
   return app && canOpen(app.id) ? { kind: "app", ...app } : undefined;
 }
