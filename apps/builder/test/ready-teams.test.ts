@@ -637,6 +637,77 @@ describe("the ready-made apps for a team", () => {
       expect(words).not.toMatch(/Two people/);
     }, { "app:me": JSON.stringify("Tom Reed") });
   });
+  /** A page whose `mini.records("idea")` is played by the test: `found(rows, state)` is what the other app answers. */
+  const looking = (page: Parameters<typeof use>[0]) => ({ ...page, html: page.html.replaceAll('mini.records("idea")', "(window.other ??= { watch(f) { window.found = f; }, choose() { window.looked = true; }, show(x) { window.shown = x; } })").replace("const TABLES = {", "const TABLES = window.kept = {") });
+  type Looking = { found(rows: unknown[], info: unknown): void; looked?: boolean; shown?: { ref: string }; kept: Record<string, { all(): Array<Record<string, unknown>>; add(v: object): { id: string } }> };
+  it("takes over what was decided to build in another app, once, and opens it there", { timeout: 60_000 }, async () => {
+    await use(looking(roadmap), async (by) => {
+      const win = by.win as unknown as Looking, items = () => win.kept.items.all().filter((i) => !i.demo);
+      const found = async (rows: unknown[], state = "ready") => { win.found(rows, { state, sources: [{ appName: "User research" }] }); await drawn(); };
+      const idea = (name: string, decision: string, more: object = {}) => ({ ref: `local.research/ideas/${name}`, name, appName: "User research", values: { idea: name, decision, finding: "People forget", size: "Not known", decidedBy: "Mira Olsen", done: false, ...more } });
+      const all = [idea("A message", "Build it", { size: "Small", who: "Sam Lee" }), idea("A poster", "Later"), idea("A sign", "Build it"), idea("A bell", "Build it", { done: true }), idea("A map", "Build it")];
+      await by.press("Roadmap");
+      expect(by.text("#decided")).toBe("");
+      await found([], "choose");
+      expect(by.text("#decided")).toContain("Do you decide what to build in User research?");
+      await by.press("Look there");
+      expect(win.looked).toBe(true);
+      win.kept.items.add({ title: "a sign ", stage: "Later" });
+      await found(all);
+      expect(by.all("#decided strong")).toEqual(["A message", "A sign", "A map"]);
+      expect(by.text("#decided")).toMatch(/People forget \u00b7 decided by Mira Olsen \u00b7 User research/);
+      await by.press("Take over: A message");
+      expect(items().find((i) => i.title === "A message")).toMatchObject({ stage: "New", why: "People forget", who: "Sam Lee", size: "Small", from: "local.research/ideas/A message" });
+      await by.press("Undo");
+      expect(by.all("#decided strong")).toEqual(["A message", "A sign", "A map"]);
+      await by.press("Take over: A message");
+      // The same idea was here under its name: it is that one, with its place on the roadmap.
+      await by.press("Take over: A sign");
+      expect(items().filter((i) => /sign/i.test(String(i.title)))).toEqual([expect.objectContaining({ stage: "Later", from: "local.research/ideas/A sign" })]);
+      await by.press("Leave it: A map");
+      expect(by.text("#decided")).toBe("");
+      await by.press("Open A message");
+      await by.press("A message in User research: Build it");
+      expect(win.shown?.ref).toBe("local.research/ideas/A message");
+      // Decided again there: it says so here.
+      await found([idea("A message", "Not now")]);
+      expect(by.text("#one")).toMatch(/Decided in User researchNow: Not now/);
+    }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+  it("says where an idea stands on the roadmap of another app", { timeout: 60_000 }, async () => {
+    await use(looking(research), async (by) => {
+      const win = by.win as unknown as Looking, { kept } = win;
+      const found = async (rows: unknown[], state = "ready") => { win.found(rows, { state, sources: [{ appName: "Product roadmap" }] }); await drawn(); };
+      const s = kept.studies.add({ ask: "What next?" }), f = kept.findings.add({ what: "It is slow", study: s.id }), t = kept.talks.add({ who: "Noor", study: s.id });
+      kept.notes.add({ said: "I wait", talk: t.id, finding: f.id });
+      const open = kept.ideas.add({ idea: "A cache", finding: f.id, decision: "Open" });
+      await by.press("What to build");
+      await found([], "choose");
+      // Nothing is decided yet, so there is nothing to follow.
+      expect(by.text("#plan")).toBe("");
+      await by.press("Decide: A cache");
+      await by.press("Build it");
+      await by.fill({ "say-text": "It is quick" });
+      expect(by.text("#plan")).toContain("Do you plan in Product roadmap?");
+      await by.press("Look there");
+      expect(win.looked).toBe(true);
+      const plan = (stage: string, release: string | null = null) => ({ ref: "local.roadmap/items/1", name: "A cache", appName: "Product roadmap", values: { title: "A cache", stage, release, from: `local.research/ideas/${open.id}` } });
+      await found([{ ref: "local.roadmap/items/2", name: "A cache", appName: "Product roadmap", values: { stage: "Now", from: null } }]);
+      expect(by.text("#build")).not.toContain("Product roadmap");
+      await found([plan("Next", "Spring release")]);
+      expect(by.text("#plan")).toBe("");
+      expect(by.text("#build")).toContain("Product roadmap: Next, Spring release");
+      await by.press("A cache in Product roadmap: Next");
+      expect(win.shown?.ref).toBe("local.roadmap/items/1");
+      await found([plan("Live", "Spring release")]);
+      await by.press("It is out: A cache");
+      expect(by.text("#build")).toMatch(/Tell Noor: they asked for it\./);
+      // "No, thanks" is kept.
+      await found([], "choose");
+      await by.press("Open it again: A cache");
+      expect(by.text("#plan")).toBe("");
+    }, { "app:me": JSON.stringify("Tom Reed") });
+  });
   it("sorts a request again when its idea is removed, and tells a customer each answer", { timeout: 60_000 }, async () => {
     await use({ ...roadmap, html: roadmap.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
       const { items, asks } = (by.win as unknown as { kept: Record<"items" | "asks", { all(): Record<string, string>[]; add(v: object): { id: string }; update(id: string, v: object): void }> }).kept;

@@ -101,6 +101,8 @@ describe("checkApp: each code fires on a minimal sample", () => {
     // A ready-made app for a team carries the script those share, and is large from 80 KB on.
     const team = (kb: number) => run(doc({ body: filler(kb), script: "function drawWhose(el) { el.hidden = true; }" })).map((p) => p.code);
     expect([team(70), team(82)]).toEqual([[], ["html.size"]]);
+    // Also one that has no use for the row of names, and so goes without it.
+    expect(run(doc({ body: filler(70), script: "let all = 0;\nfunction redrawAll() { all += 1; }" }))).toEqual([]);
     // One written from a spec carries the script of its kind, and is large from 56 KB on.
     const list = (kb: number) => run(doc({ body: filler(kb), script: "const DRAW = { list: drawList };\nfunction drawList(el) { el.hidden = true; }" })).map((p) => p.code);
     expect([list(52), list(58)]).toEqual([[], ["html.size"]]);
