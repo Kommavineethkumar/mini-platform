@@ -224,7 +224,7 @@ function Fill({ scope, may, adds, form: now, onBack, onSent, onStale }: { scope:
       footer={<><Button disabled={busy} onClick={onBack}>Back</Button><span class="grow" />{may && <Button kind="primary" busy={busy} disabled={!open} onClick={() => void send()}>Send request</Button>}</>}>
       <div ref={box} class="mf">
         {!may && (adds ? <Banner role="note" icon="lock">You can look at the {t.many} in {t.app} and not add to them. Whoever manages the app says who can.</Banner> : <LookOnly scope={scope} />)}
-        {may && !open && <Banner tone="warn" icon="pause">{state === "gone" ? "Somebody removed this form while it was open. What you wrote is still here to copy." : "This form takes no requests for now."}</Banner>}
+        {may && !open && <Banner tone="warn" icon="pause">{state === "gone" ? "This form is not here any more. You can still copy what you wrote." : "This form takes no requests for now."}</Banner>}
         {may && open && state === "changed" && <Banner role="note">This form was changed while it was open. Check your answers, then send them.</Banner>}
         <p class="mf-seen" data-tells><Icon name="users" size={14} /><span>It becomes {aOne(t.one)} in {t.app}. Everyone who can see the {t.many} there sees your answers and your name.</span></p>
         {form.asks.map((a) => <div key={a.id} data-wrong={tried && wrong[a.id] ? "" : undefined}><Ask scope={scope} form={form} ask={a} value={answers[a.id] ?? ""} error={tried ? wrong[a.id] : undefined} disabled={busy || !may} onInput={(v) => setAnswers((x) => ({ ...x, [a.id]: v }))} /></div>)}
