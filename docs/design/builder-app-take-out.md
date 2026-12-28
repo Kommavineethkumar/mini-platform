@@ -46,6 +46,8 @@ window closes. Where a page cannot print, it is saved as a web page that any bro
 - A real `.xlsx`: dates are dates, numbers are numbers, one sheet for each table, the names of the columns in bold and kept in sight,
   with filters. No text in it can run as a formula. A date before March 1900, which Excel does not count right, is written as text.
 - In a `.csv`, a text that would run as a formula gets a `'` in front, which the import takes off again.
+- In a `.csv`, a long text is plain words ([builder-app-long-text.md](builder-app-long-text.md)); an update from it keeps the headings and
+  links of every line that is the same. The `.xlsx` has the text as it was typed.
 - Linked records are there by name, worked-out fields with their value, files by their name.
 - **What goes out comes back in**: the import finds every column by its name and reads every value as it was, files aside. A list with
   a comma inside one of its words is parted by `;`.

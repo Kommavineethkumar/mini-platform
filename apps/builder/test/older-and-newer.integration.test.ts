@@ -48,10 +48,10 @@ const page = (fields: Record<string, string>, more: object = {}) =>
 const WAS = page({ company: "text!", phone: "text", client: "text", notes: "long" });
 const NOW = page({ company: "text!", mobile: "text", customer: "record: customer", notes: "long", photo: "file" }, { moved: { mobile: "phone", customer: "client: text" } });
 /** The app as Builder of that version packs it, from this page. */
-async function packOf(v: Version, id: string, version: string, html: string, news?: string): Promise<string> {
+async function packOf(v: Version, id: string, version: string, html: string, news?: string, teamKey?: string): Promise<string> {
   const part = <T>(name: string) => moduleOf<T>(v, `apps/builder/src/core/${name}.ts`);
   const { installPackage } = await part<typeof Package>("package"), { draftOf } = await part<typeof Blueprints>("blueprints"), { withApp } = await part<typeof History>("app/history");
-  const draft = { ...draftOf("focus"), id, name: "Leads", version, ...(news ? { sent: [{ version, at: 1, news: [{ version, at: 1, text: news }] }] } : {}) } as never;
+  const draft = { ...draftOf("focus"), id, name: "Leads", version, ...(teamKey ? { teamKey } : {}), ...(news ? { sent: [{ version, at: 1, news: [{ version, at: 1, text: news }] }] } : {}) } as never;
   const file = join(dir, `${v}-${id}-${version}.minipkg`);
   writeFileSync(file, installPackage(withApp(draft, { html, header: { name: "Leads", description: "Who might buy.", icon: "", permissions: [] }, turns: [], head: -1, snapshots: {} } as never)));
   return file;
@@ -441,6 +441,34 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
       expect([a.lost, b.lost, inLondon.lost]).toEqual([[], [], []]);
       expect(inLondon.r.clashes()).toEqual([]);
     } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+  }), 240_000);
+
+  it.each(VERSIONS)("an app with a live view of its records, with a Portal that is %s and in a Mini from before: both read the same there, and nobody more than the app shows them", (portal) => withTeam({ ben: "older", portal }, async (t, opened) => {
+    const html = `<!doctype html><html><head><title>Deals</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify({ deals: { one: "deal", title: "name", fields: { name: "text!", stage: "choice: New | Doing | Done", note: "text" } } })}</script><script>mini.table("deals");</script></body></html>`;
+    const file = await packOf("newer", APP, "0.2.0", html, undefined, "k3y9");
+    for (const p of t.people) await p.install(file);
+    const card = (who: string, show = "now") => t.of(who).action(`${APP}.live.v1`, { show }), open = async (who: string) => ((await card(who)).items ?? []).map((i: { title: string }) => i.title).sort();
+    const a = await sit(t, "Asha", opened), deal = (name: string, stage = "New") => ({ name, stage, note: "" });
+    await a.r.share({ copy: false });
+    await a.r.store("deals").set("acme", deal("Acme"));
+    // Ben has never opened it.
+    await until("Acme on Ben's Dashboard", async () => (await open("Ben")).includes("Acme"), WAIT);
+    const b = await sit(t, "Ben", opened, "newer");
+    await joined(b);
+    await b.r.store("deals").set("beta", deal("Beta"));
+    await until("both deals on both", async () => { for (const p of t.people) expect(await open(p.name)).toEqual(["Acme", "Beta"]); return true; }, WAIT);
+    await b.r.store("deals").set("acme", deal("Acme", "Done"), deal("Acme"));
+    await until("what Ben finished to be off both", async () => { for (const p of t.people) expect(await open(p.name)).toEqual(["Beta"]); return true; }, WAIT);
+    if (portal === "newer") {
+      await a.r.setRole({ can: "none" });
+      await until("nothing of the team's on Ben's", async () => !/Acme|Beta/.test(JSON.stringify([await card("Ben"), await card("Ben", "deals:new")])), WAIT);
+      expect(await open("Asha")).toEqual(["Beta"]);
+      await a.r.setRole({ can: "edit" });
+      await until("Beta on Ben's again", async () => (await open("Ben")).includes("Beta"), WAIT);
+    }
+    b.r.close();
+    await t.of("Ben").update();
+    await until("the same once he is updated", async () => (await open("Ben")).join() === "Beta", WAIT);
   }), 240_000);
 
   it("an app that shows what a record was before, in a Mini that cannot ask for it yet", () => withTeam({ ben: "older", portal: "newer" }, async (t, opened) => {

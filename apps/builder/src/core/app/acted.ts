@@ -32,7 +32,7 @@ export function actedLine(doc: Document, words: Words, acts: RuleTools) {
   const said = (t: TableSpec, r: AppRecord, nameOf: NameOf): string => {
     const field = (name: string) => t.fields.find((f) => f.name === name);
     const value = (name: string): string => {
-      const f = field(name), v = f ? words.said(f, r, nameOf).replace(/\s+/g, " ").trim() : "";
+      const f = field(name), v = f ? (f.type === "long" ? words.plain(r[name]) : words.said(f, r, nameOf)).replace(/\s+/g, " ").trim() : "";
       const short = v.length > 80 ? `${v.slice(0, 79).trimEnd()}…` : v;
       return !short ? "empty" : f?.type === "long" || (f?.type === "text" && short.length > 24) ? `“${short}”` : short;
     };

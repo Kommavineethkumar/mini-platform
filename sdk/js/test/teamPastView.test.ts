@@ -63,6 +63,16 @@ describe("the past of a record", () => {
     expect(s.did).toHaveBeenCalledWith("deals", 1);
     expect(root?.querySelector(".say")?.textContent).toBe("Put back.");
   });
+  it("says that one was moved by hand or pinned, with nothing to put back", async () => {
+    const was = { name: "Acme", stage: "New" }, moved = { ...was, "~:at": "k" }, pinned = { ...moved, "~:pin": true };
+    const s = setup({ a: pinned }, [ben(1, { before: was, after: moved }), ben(2, { before: moved, after: pinned }), ben(3, { before: pinned, after: { ...moved, "~:pin": null } })]);
+    s.win.open({ table: "deals", id: "a" }); await settle();
+    expect(text()).toContain("Moved in the order the team gave by hand.");
+    expect(text()).toContain("Pinned to the top.");
+    expect(text()).toContain("Unpinned.");
+    expect(text()).not.toContain("does not show here");
+    expect(root?.querySelectorAll("[data-key^='put ']")).toHaveLength(0);
+  });
   it("tells two files with one name apart, and says when an old one may be gone", async () => {
     const photo = (id: string) => ({ id, name: "door.jpg", type: "image/jpeg", size: 9 }), week = 8 * 86_400_000;
     const words = { deals: { ...WORDS.deals, fields: [...WORDS.deals.fields, { name: "photo", type: "file" }] } };
@@ -199,6 +209,10 @@ it("says a value so that two of them can be told apart", () => {
   const linked = (_: string, id: unknown) => (id === "k" ? "Kim" : "");
   expect(pastValue("", { name: "a", type: "text" }, linked)).toBe("empty");
   expect(pastValue(["x", "y"], { name: "a", type: "list" }, linked)).toBe("x, y");
+  // An app that keeps a day or a time as words is read the same way.
+  expect(pastValue("2026-12-29", { name: "a", type: "text" }, linked)).toBe(pastValue("2026-12-29", { name: "a", type: "date" }, linked));
+  expect(pastValue("2026-12-29T09:00", { name: "a", type: "text" }, linked)).toBe(pastValue("2026-12-29T09:00", { name: "a", type: "datetime" }, linked));
+  expect(pastValue("2026-12-29 or later", { name: "a", type: "text" }, linked)).toBe("2026-12-29 or later");
   expect(pastValue("k", { name: "a", type: "link", table: "people" }, linked)).toBe("Kim");
   expect(pastValue("gone", { name: "a", type: "link", table: "people" }, linked)).toBe("one that was removed");
   expect(pastValue({ name: "plan.pdf" }, { name: "a", type: "file" }, linked)).toBe("plan.pdf");

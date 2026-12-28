@@ -104,21 +104,25 @@ describe("the script it was taken with", () => {
   // The list of these apps as it was before views, word for word; every one of them had this text.
   const shown = "  now.views.shown(found);\n";
   const LIST = /function drawList\([\s\S]*?\n\}\n[\s\S]*?function startList\([\s\S]*?\n\}\n/;
-  const before = (html: string) => { expect(html).toMatch(LIST); return html.replace(LIST, () => `const PART = 100;\n${old}`); };
+  const before = (html: string) => { expect(html).toMatch(LIST); return html.replace(LIST, () => `const PART = 100;\n${old}`).replace("  savedViews.pin?.(table, id);\n", ""); };
+  /** Taken before a list could be put in order by hand. */
+  const unordered = (html: string) => (SCRIPT_STEPS.find((s) => s.key === "hand")?.lines ?? []).reduce((out, [gone, line]) => { expect(out.split(line)).toHaveLength(2); return out.replace(line, () => gone); }, html);
   it.each(SPECS.filter((s) => Object.values(s.views).some((v) => v.kind === "list")).map((s) => s.id))("%s gets views and selecting several, and has both once", (id) => {
     const now = today(id), was = before(now);
     expect(was).not.toContain("now.views");
     const got = gainedSince(was, now, name(id));
-    expect(got?.idea.ask).toBe("Save a list's search and filters as a view and select several at once");
-    for (const s of SCRIPT_STEPS) for (const [gone, line] of s.lines) {
-      expect(got?.html).not.toContain(line.includes(gone) ? "\0" : gone);
-      if (line) expect(got?.html.split(line)).toHaveLength(2);
+    expect(got?.idea.ask).toBe("Save a list's search and filters as a view, select several at once and order a list by hand");
+    const plain = unordered(got?.html ?? "");
+    for (const s of SCRIPT_STEPS.filter((x) => x.key !== "hand")) for (const [gone, line] of s.lines) {
+      expect(plain).not.toContain(line.includes(gone) ? "\0" : gone);
+      if (line) expect(plain.split(line)).toHaveLength(2);
     }
     expect(gainedSince(got?.html ?? "", now, name(id))).toBeNull();
     // Taken when it had views but no selecting yet.
-    const later = gainedSince((got?.html ?? "").replace(shown, ""), now, name(id));
+    const later = gainedSince(plain.replace(shown, ""), now, name(id));
     expect(later?.html).toBe(got?.html);
-    expect(later?.idea.ask).toBe("Select several from a list at once");
+    expect(later?.idea.ask).toBe("Select several from a list at once and order a list by hand");
+    expect(gainedSince(unordered(now), now, name(id))?.html).toBe(now);
   });
   it("is left alone where a line of it was changed, or it had them once", () => {
     const was = before(today("desk"));

@@ -78,7 +78,9 @@ as someone else's word.
 - **One task goes with a record.** A record can be on more tasks, and those only show it. When the first is deleted, or the record is taken
   off it, the next one goes with it.
 - **Two records made one.** The one that stays goes with the task of the other, unless it has its own, and that task, a card or a
-  link of the other shows it (the task: in an app published since it answers for both). Undo gives each its own task again. An open ask for approval of the one that went is dropped.
+  link of the other shows it (the task: in an app published since it answers for both). Undo gives each its own task again. What was asked of the one that went stays open:
+  each ask keeps its own entry, and the record that stays is read with all of them (`asOne`). An ask that is open comes first, so it is approved once every one is,
+  and "Answer…" opens the discussion it was asked in. An ask is dropped only when its record is removed. Whoever hears what is new on the one that went goes on with the one that stays.
 - A task that was there before works the same: the record is linked, and from then on the two follow each other.
 - Someone who may only look sees and opens the record. A link they make is only theirs, and moves nothing.
 - What the app does by itself at a stage (`builder-app-records.md`, "What happens by itself") goes along with the same change, as the person, and the app says why

@@ -219,6 +219,10 @@ left out in the last seven days), for a reception, a practice, a library or volu
 The fourteenth is **Campaigns** (what goes out when and where, each piece from the first draft to a yes, the pictures with who made them and until
 when they may be used, and what it brought), for a marketing team. It publishes nothing: the words are copied to where they go out.
 
+**Articles** (each article from the first idea through writer, editor and last reader, every word that changed marked, release days with the
+articles in their order, pictures with who has to be named, and corrections) is for a small publisher, a magazine or a club letter. It publishes
+nothing either.
+
 The fifteenth is **Field jobs** (who goes to which customer, who is there now, what was done with its photos, what is left for the next shift,
 and the parts from the van), for a team that works at other people's places. "I am here", "Not finished" and "Done" are entries with their time,
 so whatever is written without a connection falls into its place later, and the last thing said holds.
@@ -234,6 +238,8 @@ the last move-in), for whoever looks after rented homes. "Site visits" (`upkeep.
 The nineteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
 product team. Bugs and feedback stays the place for what is broken and who mends it, and Launch check for whether everything is ready on the day.
 User research stays the place for conversations, findings and votes.
+For a small construction firm there is **Site diary** (which crews were on each building site, what they did with photos, what held them up, and
+the materials a site still needs). Faults to put right stay in Site visits, and crews are planned in Branch shifts.
 
 For people who plan trips for others there is **Client trips** (each trip with its bookings, which one is on hold until when, the papers of the
 travellers, and the changes the client must hear of). Mini's own Trips app is for people who go together; here the client and the travellers are
@@ -285,7 +291,8 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
 - **They stay quick with thousands of records.** Every change by anybody draws the page again, so a page reads, sorts and groups a table once
   for each drawing (`once`, `rows`, `partsOf`, `partsBy`, `get` in `together.txt`), never again for each row, and draws long lists a hundred at
   a time (`upTo`, or `firstOf` where a list stands in groups). What is copied as text is given to `copyText` as a function,
-  so it reads as quickly. `node tools/builder-eval/big.mjs --ready <id>` says how long a new page takes
+  so it reads as quickly. A page with several views draws the one in front (`draw` in `interviews.html`): what the others would show is
+  worked out once they are opened. `node tools/builder-eval/big.mjs --ready <id>` says how long a new page takes
   with 5,000 records: it should open in under a second.
 - **Two people can do the same thing at once.** In Support, whoever writes a reply hears that somebody else has the request, or replied first.
   What a record says of itself can be older than what stands with it (a teammate was offline, a task was moved on the Board), so where it
@@ -313,6 +320,10 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   every answer stays, and a change that was wanted is worked into the next draft, which starts from the words of the last one. A yes
   asked for in the inbox counts the same way, for the words the draft had when it was asked. Nobody is
   offered a yes to their own piece unless they are the one who is asked, and a yes that somebody gave elsewhere is written down in their name.
+- **A last read is for exactly one text, and nobody writes over anybody.** In Articles the last read keeps a short mark of the text it was given
+  to, so a comma changed later asks for it again. What the next person changes is a version of its own, shown against the one it was written from.
+  Two versions written from the same text at once both stay: the newer one shows what the other changed, until somebody says that it is in.
+  Whoever hands in a first text has met its day, so that date goes and the release day's counts from there.
 - **What people say is a record, so two at once both count.** In Branch stock nobody writes how many there are: what came in, went out, was
   sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
   take it" are answers of their own, so somebody who may only add can say them, and whoever plans gives the shift. A swap changes both
@@ -340,6 +351,8 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   so, and go when the records do. Whoever changes a day or a time that was booked writes the change down by saving it. Times are those of the
   place, as on a ticket, so they are text and the same for everybody, and a flight may land before it left. Whoever has the form for a booking
   open while somebody else books it reads that there before saving.
+- **A crew has one entry a day on a site.** In Site diary the form says who already wrote it. When two people wrote it at once, or offline, both
+  stay to read, the hours of the first count, and it says so. A working day without an entry shows as a gap once the diary has begun.
 - **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
