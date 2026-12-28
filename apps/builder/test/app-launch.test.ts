@@ -135,6 +135,15 @@ describe("the screen of one table", () => {
     expect(bo?.actions?.find((a) => a.title === "Delete customer")).toMatchObject({ do: "run", tone: "danger", action: "com.acme.shop.customers.remove.v1", input: { id: "c1" } });
   });
 
+  it("says a long text in plain words, finds it by them and by where a link goes, and edits what was typed", async () => {
+    const notes = "# Wedding\n- white roses\n- [the plan](https://plan.example/hall)";
+    const { screen } = worker(new Map([["tb:customers:c", rec("c", { name: "Asha", notes })]]));
+    const [asha] = (await screen({ table: "customers" })).items;
+    expect((asha?.detail as { text: string }).text).toBe("Wedding\n\u2022 white roses\n\u2022 the plan");
+    expect(asha?.actions?.find((a) => a.do === "form")).toMatchObject({ input: { notes } });
+    for (const query of ["wedding roses", "plan.example"]) expect((await screen({ table: "customers", query })).items[0]?.title).toBe("Asha");
+  });
+
   it("names what a record belongs to, and gives the form that name", async () => {
     const { screen } = worker(seed());
     const [order] = (await screen({ table: "orders" })).items;

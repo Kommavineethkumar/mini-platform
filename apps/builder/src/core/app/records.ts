@@ -14,6 +14,7 @@
 // Like surfaces.ts this is one plain script on both sides, serialised with `toString()`: none of `recordTools`,
 // `kvRecordStore`, `bootRecords` and `recordActions` may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
+import { plainLong } from "@mini/types/plainLong";
 import { timesHere } from "@mini/types/recordTimes";
 import { REPEAT_OPTIONS, type RepeatPlan, repeatPlanOf, type RepeatRules, repeatRules, type Rolled } from "@mini/types/recordRepeat";
 import { readRules as readActs, type RecordRule, rulesText, type RuleTools, ruleTools } from "@mini/types/recordRules";
@@ -476,7 +477,7 @@ type Held = (f: TableField, value: unknown, but?: string) => AppRecord | undefin
  * What both sides do with a record, so the page and the Agent keep the same rules. Everything that does not fit is an
  * Error whose message is a plain sentence for the person. Serialised into both.
  */
-export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null, acts: RuleTools | null = null) {
+export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null, acts: RuleTools | null = null, plainer: typeof plainLong | null = plainLong) {
   /** A field as a person reads it: its label, else its name in words. */
   const say = (f: string | Pick<TableField, "name" | "label">) =>
     typeof f !== "string" && f.label ? f.label : (typeof f === "string" ? f : f.name).replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase();
@@ -493,8 +494,10 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   const blank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
   const empty = (f: TableField): unknown =>
     f.type === "choice" ? (f.options?.[0] ?? "") : f.type === "yesno" ? false : f.type === "list" || f.many ? [] : f.type === "number" || f.type === "date" || f.type === "datetime" || f.type === "link" || f.type === "file" || f.type === "record" ? null : "";
+  /** A long text without its marks (sdk/types/plainLong.ts). Nothing in the page makes it plain where no table has one. */
+  const plain = (v: unknown, file?: boolean): string => (plainer ? plainer(String(v ?? ""), file) : String(v ?? ""));
   const title = (t: TableSpec, r: Record<string, unknown>): string => {
-    const v = r[t.title];
+    const v = plainer && typeof r[t.title] === "string" && t.fields.some((f) => f.name === t.title && f.type === "long") ? plain(r[t.title]) : r[t.title];
     // A record named after a record of another app says that one's name.
     return v === null || v === undefined ? "" : text(typeof v === "object" && !Array.isArray(v) ? ((v as { name?: unknown }).name ?? "") : v, 120, false);
   };
@@ -1210,12 +1213,12 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, older, start, id, order, read, act, roll, linked, nextId, newest, acts };
+  return { say, text, or, same, plain, title, pick, blank, empty, value, work, unworked, total, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, older, start, id, order, read, act, roll, linked, nextId, newest, acts };
 }
 /** `kvRecordStore` for a page or a worker. */
 export const recordStoreSource = (): string => `((h,p,q,t)=>(${kvRecordStore.toString()})(h,p,q,t,(${timesHere.toString()})))`;
 /** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
-export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}${tables.some((t) => t.repeats) ? `,(${repeatRules.toString()})()` : tables.some((t) => t.rules) ? ",null" : ""}${tables.some((t) => t.rules) ? `,(${ruleTools.toString()})()` : ""})`;
+export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)},${tables.some((t) => t.repeats) ? `(${repeatRules.toString()})()` : "null"},${tables.some((t) => t.rules) ? `(${ruleTools.toString()})()` : "null"},${tables.some((t) => t.fields.some((f) => f.type === "long")) ? `(${plainLong.toString()})` : "null"})`;
 
 // ---- where records are kept --------------------------------------------------------------------------
 

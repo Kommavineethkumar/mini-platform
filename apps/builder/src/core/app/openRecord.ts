@@ -79,6 +79,7 @@ export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWo
     an: (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`),
     label: (f: TableField) => cap(tools.say(f)),
     title: tools.title,
+    plain: tools.plain,
     /** A text of the window in the app's language, with what goes into it. */
     say: (en: string, ...of: unknown[]): string => (own?.words[en] ?? en).replace(/\{(\d)\}/g, (_, n) => String(of[Number(n)] ?? "")),
     /** A field's name inside a sentence: a small letter where English has one, as it is elsewhere. */
