@@ -112,6 +112,7 @@ const toContractId = (raw: string): string => {
 const humanLabel = (name: string): string => {
   const words = name
     .replace(/[_-]+/g, " ")
+    .replace(/([a-z0-9])([A-Z])(?![A-Z])/g, (_all, before: string, next: string) => `${before} ${next.toLowerCase()}`)
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/\s+/g, " ")
     .trim();
