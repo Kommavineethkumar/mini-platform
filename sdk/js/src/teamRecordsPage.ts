@@ -170,7 +170,10 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     if ("mine" in record && typeof record.addedById !== "string") ownMine.add(t);
     const { mine, ...rest } = valueIn(record);
     const value = mine !== undefined && ownMine.has(t) ? { ...rest, mine } : rest;
-    return seen(t).has(record.id) ? value : signed(value, team.me());
+    const was = seen(t).get(record.id);
+    if (!was) return signed(value, team.me());
+    // The page changes a record it has just added before it hears that it was signed: who added it stays.
+    return "addedById" in was && !("addedById" in value) ? { ...value, addedBy: was.addedBy, addedById: was.addedById } : value;
   };
   let tell: Parameters<PageStore["watch"]>[0] = () => {};
   /** The page already shows the change: say why it did not hold, and have the page read what is there. */
