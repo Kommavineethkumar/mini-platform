@@ -23,6 +23,7 @@
 // it reaches a widget, a notification or the app's own callback.
 // Pure: no DOM at module level, no Preact.
 import type { AppDraft, Draft } from "../types";
+import { daysSource } from "./days";
 import { agentSetupAction, agentSetupNote, agentSetupOf, agentSetupWorkerSource } from "./agentSetup";
 import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs";
 import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
@@ -124,7 +125,7 @@ const TYPE_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 const JS_TYPES = new Set(["", "text/javascript", "application/javascript", "module", "text/ecmascript", "application/ecmascript"]);
 
 /** The page's runnable inline scripts and its jobs, joined (the same reading as permissions.ts: a data block uses nothing). */
-function scriptText(html: string): string {
+export function scriptText(html: string): string {
   const bodies: string[] = [];
   for (const m of html.matchAll(SCRIPT_RE)) {
     if ((m[1] ?? "").match(/(?:^|\s)src(?:\s*=|\s|$)/i)) continue;
@@ -712,7 +713,9 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
     table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()}),{sums:(${recordSums.toString()})(tools,${ASKED_LIMITS.groups}),undo:(${recordUndo.toString()})(${data(config.tables)},tools,store,${data(ASKED_LIMITS)})}`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools),(${quickActs.toString()}))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}${live ? `,(${liveAnswers.toString()})(${data(live)},tools,store)` : ""}))(${recordToolsSource(config.tables.tables)},${recordStoreSource()})`;
   }
   if (extra.length === 0) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
-  return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\nexport default Object.assign(${table},\n${extra.join(",\n")});\n`;
+  // The days its jobs and tools work with (days.ts).
+  const days = jobs || tools ? daysSource(pagelessScripts(app.html).map((s) => s.body).join("\n"), Boolean(uses.tables), "globalThis") : "";
+  return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\n${days ? `${days}\n` : ""}export default Object.assign(${table},\n${extra.join(",\n")});\n`;
 }
 
 /**

@@ -213,7 +213,17 @@ two moments, so a shared record also says which one was meant.
 - **Before this.** A time without the words beside it is shown as it was written, as before. A Mini from before this ignores them, and when it
   changes the field they no longer match it and count for nothing. They still go along with every save as they are, because the Portal
   compares the whole record: the time can be changed again, and the next one who does puts their own words there.
-- A `date` is a day and not a moment: it reads the same everywhere. Private records keep no zone.
+- **Whose time it is.** Every time is in the reader's own time. While somebody's times come from another zone (`TeamRecords.abroad`), the line
+  that says who shares the records adds "Times are in your own time.", a form says so under each field for a time, and a record's window gives
+  what the other clock shows under each such time ("21:00 where it was written"). In a team in one zone none of this appears. An app's own code
+  asks with `mini.written(table, id)`, the times of that record that came from another zone.
+- A `date` is a day and not a moment: it reads the same everywhere. JavaScript reads "2026-12-31" as midnight in London, which is still the day
+  before in New York, so an app's own script gets a `Date` of its own (`core/app/days.ts`): a day alone says that day in every zone, by its parts
+  and in words, and is over when the reader's own day is. "Today", cut from `toISOString()`, is the day on the reader's clock. Times are left as
+  they are, and so is Mini's own code in the page. An app that names no `Date` gets none of it.
+- The ready-made shift, helper and room apps keep an end as an hour alone ("17:00"). `mini.ends`
+  (`core/app/ends.ts`) reads it on the clock its start was written on, and puts it back as it came.
+- Private records keep no zone.
 
 ## Files
 

@@ -96,9 +96,9 @@
 </script>
 <script>
 // ---- What this app keeps ----
-// What somebody says about a room is a record of its own, so people who may only add can say it, and two at once are both kept.
+// What somebody says about a room is a record of its own, so whoever may only add can say it, and two at once are kept.
 const TABLES = { rooms: mini.table("rooms"), uses: mini.table("uses"), marks: mini.table("marks") };
-/** What goes with a record, its fields with a name of a person, the ones the app sets itself, what a box takes in, and who a record is handed to. */
+/** What goes with a record, fields with a person's name, those the app sets, what a box takes in, and who has a record. */
 const PARTS = { rooms: [["uses", "room"], ["marks", "room"]] };
 const WHO = { uses: ["who"], marks: ["whoSaid"] };
 const QUIET = { marks: ["line", "room", "says"] };
@@ -112,6 +112,7 @@ const CHECK = {
 };
 
 //together
+TABLES.uses = mini.ends?.("uses", "until", "starts") ?? TABLES.uses;
 
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 const rooms = () => once("rooms in order", () => rows("rooms").sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));

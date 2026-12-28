@@ -14,6 +14,7 @@ import clienttrips from "../src/core/ready/pages/clienttrips";
 import courses from "../src/core/ready/pages/courses";
 import daily from "../src/core/ready/pages/daily";
 import frontdesk from "../src/core/ready/pages/frontdesk";
+import { endsByStart } from "../src/core/app/ends";
 import helpers from "../src/core/ready/pages/helpers";
 import homes from "../src/core/ready/pages/homes";
 import incident from "../src/core/ready/pages/incident";
@@ -38,8 +39,8 @@ import { openApp } from "./smokeRun";
 const day = (n: number) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv"); };
 /** Runs a page and hands it over; what `as` finds wrong fails the test. The run that presses everything (smokeRun.ts) stays out of it. */
 async function use(page: Parameters<typeof composePage>[0], as: (by: ReturnType<typeof hands>) => Promise<void>, seed: Record<string, string> = {}) {
-  // `mini.can` and `mini.links` are asked of the window here, so that a test can say what somebody may do.
-  const { win, close } = await openApp(composePage(page).html.replace("mini.can?.(", "window.can?.(").replaceAll("mini.links?.(", "window.links?.("), seed);
+  // `mini.can`, `mini.links` and whose times `mini.ends` goes by are asked of the window here, so that a test can say what somebody may do.
+  const { win, close } = await openApp(composePage(page).html.replace("mini.can?.(", "window.can?.(").replaceAll("mini.links?.(", "window.links?.(").replaceAll("mini.ends?.(", `((name, end, start) => (${endsByStart})(mini.table(name), end, start, (id) => window.written?.(name, id)))(`), seed);
   try { await as(hands(win)); } finally { await close(); }
 }
 /** A page draws again a moment after its records changed. */
@@ -792,6 +793,40 @@ describe("the ready-made apps for a team", () => {
       await by.press("Sam Lee still comes");
       expect(by.text("#days .changed")).toBe("");
     } finally { await close(); }
+  });
+  it("says until when on the reader's clock too, when a teammate planned it in another time zone", { timeout: 60_000 }, async () => {
+    // Planned in India for 14:30 to 16:30; this person is in London, 4 and a half hours before.
+    await use(helpers, async (by) => {
+      let there: Record<string, string> | null = { at: `${day(5)}T14:30+05:30` };
+      Object.assign(by.win, { written: () => there });
+      const again = async () => { await by.press("Who helped"); await by.press("Help wanted"); };
+      await again();
+      expect(by.text("main")).toContain("10:00 AMto 12:00 PM");
+      // What somebody in India said yes to is still the same time.
+      expect(by.text("main")).not.toContain("before this changed");
+      // A word changed: the end stays as it was written. The start moved: both are on this clock from then on.
+      const edit = () => by.press("Change");
+      await by.press("Cake stall"); await edit();
+      expect((by.win.document.querySelector('[name="until"]') as unknown as HTMLInputElement).value).toBe("12:00");
+      await by.fill({ note: "Bring a knife" });
+      const asKept = async () => { const was = there; there = null; await again(); const said = by.text("main"); there = was; await again(); return said; };
+      expect(await asKept()).toContain("10:00 AMto 4:30 PM");
+      expect(by.text("main")).toContain("10:00 AMto 12:00 PM");
+      await edit(); await by.fill({ at: `${day(5)}T11:00`, until: "13:00" });
+      expect(await asKept()).toContain("11:00 AMto 1:00 PM");
+      expect(by.text("#days .changed")).toMatch(/^Lena Moss said yes before this changed/);
+    }, { "tb:jobs:s1": JSON.stringify({ id: "s1", createdAt: 5, updatedAt: 5, what: "Cake stall", at: `${day(5)}T10:00`, until: "16:30", needed: 2, lead: "Asha Rao" }), "tb:names:n1": JSON.stringify({ id: "n1", createdAt: 6, updatedAt: 6, title: "Cake stall", job: "s1", who: "Lena Moss", state: "Coming", since: new Date().toISOString(), agreed: `${new Date(`${day(5)}T10:00`).toJSON()}|${new Date(`${day(5)}T12:00`).toJSON()}|` }) });
+  });
+  it("shows a room that was booked in another time zone until the right hour, past midnight too", { timeout: 60_000 }, async () => {
+    // Booked in India from 23:30 to 1:00; this person is in London, 5 and a half hours before.
+    await use(rooms, async (by) => {
+      Object.assign(by.win, { written: (_t: string, id: string) => (id === "u1" ? { starts: `${day(1)}T23:30+05:30` } : null) });
+      await by.press("Day after"); await by.press("Day before"); await by.press("Day after");
+      expect(by.text("#plan .use")).toBe("Late call6 PM to 7:30 PM \u00b7 Asha Rao");
+    }, {
+      "tb:rooms:r1": JSON.stringify({ id: "r1", createdAt: 5, updatedAt: 5, name: "Room 1", seats: 4 }),
+      "tb:uses:u1": JSON.stringify({ id: "u1", createdAt: 6, updatedAt: 6, what: "Late call", room: "r1", who: "Asha Rao", starts: `${day(1)}T18:00`, until: "01:00" }),
+    });
   });
   it("puts one's name down, keeps the next one in reserve, and gives a free place on", { timeout: 60_000 }, async () => {
     await use(helpers, async (by) => {
