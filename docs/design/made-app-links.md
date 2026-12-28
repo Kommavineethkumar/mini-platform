@@ -51,6 +51,9 @@ as someone else's word.
   which is for Mini's own apps only.
 - **Once.** The Mini of whoever did something does the rest of it. Others only hear of the result.
 - **Never in a circle.** A side is changed only while the two do not `agree`. A team with more options than columns keeps its finer word.
+- **Who touched nothing changes nothing.** A phone, an agent or an older Mini sets one side and leaves the other, so the two can differ for a
+  while. `task:<table>:<id>` keeps what the record's own status was when they were last brought together (`says`), so new words on the
+  task or a new date on the record undo nothing that a teammate said in between.
 - **The record is the workspace's, a project is not.** A task on a project's board is told of by the record's own name and its column,
   never by the task's title or who has it.
 - **A no stays a no.** When the Board asks for a review first, the record keeps what the person said, and Mini says why the task did not move.
