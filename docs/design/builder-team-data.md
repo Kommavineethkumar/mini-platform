@@ -62,7 +62,8 @@ While records are shared, the one a person has open is a shared item of Mini's, 
   linked to: **Copy link** in the view's options, and it can be put in a message in any app.
 - **Hand to a teammate…** is under a record's comments, on its page in a ready-made app, in the window Mini draws for a record, and in the
   view's options. Mini's own form opens: who gets it, and a note. They have it in their inbox, and a press there opens the app at that record.
-- Naming someone in a comment tells them in the app. When they do not have it open, the line says so and points to handing it over.
+- Naming someone in a comment with an "@" puts it in their inbox in Mini, and an answer there stands with the comments (`made-app-links.md`). A name
+  without one tells them in the app only; when they do not have it open, the line says so and points to handing it over.
 - Putting a teammate's name on a record ("Owner: Ben") does the same: **You put Ben's name on Acme.** with **Hand it to Ben…** and **Not now**, for two
   minutes, when Ben does not have the app open. Only for a change made by hand that the Portal has; two names get a button each.
 - The form then has Ben chosen already, and so it has from any of the ways above in the app when Ben is the one teammate named on the record. The app gives
@@ -71,7 +72,8 @@ While records are shared, the one a person has open is a shared item of Mini's, 
   teammates' names under it while the records are shared (`teamNames.ts`). Anything else can still be typed, and an app's own list for a box stays.
 - Whoever is sent a record and still keeps their own in this app reads "What you opened is in the records Asha shares with Design.", with
   **Open the shared records** and **Not now**. Nothing is joined without the press. When the records are not shared any more, it says that.
-- The talk about a record stays in the app's comments. Mini's own discussion of the item holds only what goes with a hand-over or a look.
+- The talk about a record is one conversation in two places: the app's comments and, once somebody is named or something is handed over or asked,
+  Mini's own discussion of the item. Each person's Mini brings what they say along.
 
 ## How it works
 

@@ -1978,6 +1978,20 @@ is not said here: that is the line of `landedOn.ts`, which comes first.
 
 Tests: `apps/schedule/test/rest-of-day.test.ts`, `rest-of-day.ui.test.tsx`, `day.test.ts`, `apps/focus/test/betweenMeetings.ui.test.tsx`.
 
+## Records of made apps, in the inbox
+
+A team's own app and Mini's inbox, for one shared record (`made-app-links.md`). Nothing goes to the Portal that was not there before: the app's rooms,
+the record's discussion and the room of answers. All of it is written as the person who said it.
+
+| Way | What crosses | Where it is checked |
+|---|---|---|
+| A comment in the app names a teammate with "@", or the record has a discussion already (`ui/shell/src/state/recordTalk.ts`) | the comment's words, with the mention, into the record's discussion in the workspace, and so into the inbox | the record has to be in the shared room; one member of the workspace has to have that name; the comment's id is the message's `clientId`, so it goes once |
+| Something is said in that discussion, from the inbox too | the same words into `<key>.comments`, as that person's | only the workspace's own open channel, by its title; not what an agent wrote, nor a question; only by someone who may change the records |
+| "I have this" in the inbox | their name into the record's field for who has it | the field is empty or has the name of whoever handed it over; `setRecord` |
+| An ask for approval, its answers, its end (`recordApproval.ts`) | `approval:<table>:<id>` in `<key>.links`: how it stands, names and their words; and the table's own option for it | only the answers of the people asked; written with `ifSeq`, and only when it says something else. For somebody who may only look, the Mini of whoever asked writes it |
+
+Tests: `ui/shell/src/state/recordTalk.test.ts`, `recordApproval.test.ts`, `sdk/js/test/atNames.test.ts`, `teamBar.test.ts`.
+
 ## Studio integration mesh: Agent, Canvas, Creative and Builder
 
 Agent (`dev.mini.agent`), Canvas (`dev.mini.canvas`), Creative (`dev.mini.creative`) and Builder (`dev.mini.builder`) integrate exclusively through host-mediated seams (`actions.invoke`, `mini.ui.openView`, `sharedData` / `offerData`, and shared pure contracts in `@mini/types` and `@mini/sdk`) so every one of the 16 installed/absent combinations works cleanly with zero shared mutable state:
