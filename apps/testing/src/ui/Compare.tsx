@@ -45,7 +45,7 @@ export function CompareView({ m, set, values }: { m: Tests; set: Collection; val
       {asking && (
         <Dialog title={changing.length === 1 ? "One request changes data" : `${changing.length} requests change data`} width={480} onClose={() => setAsking(false)}
           sub={`Comparing sends ${changing.length === 1 ? "it" : "each of them"} for real: twice to ${a.name} and once to ${b.name}.`}
-          footer={<><Button kind="ghost" onClick={() => setAsking(false)}>Cancel</Button><span class="ts-gap" /><Button onClick={() => { setAsking(false); void m.compare.run(true); }}>Send to both servers</Button><Button kind="primary" onClick={() => { setAsking(false); void m.compare.run(false); }}>Leave {changing.length === 1 ? "it" : "them"} out</Button></>}>
+          footer={<><Button onClick={() => setAsking(false)}>Cancel</Button><span class="ts-gap" /><Button onClick={() => { setAsking(false); void m.compare.run(true); }}>Send to both servers</Button><Button kind="primary" onClick={() => { setAsking(false); void m.compare.run(false); }}>Leave {changing.length === 1 ? "it" : "them"} out</Button></>}>
           <ul class="ts-look">{changing.map((r) => <li key={r.id}><span class="ts-verb">{r.method}</span><span><strong class="ell">{labelOf(r)}</strong><span class="ell mono" title={r.url}>{r.url}</span></span></li>)}</ul>
         </Dialog>
       )}

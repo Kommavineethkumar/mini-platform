@@ -98,7 +98,7 @@ export function GoalDialog({ id }: { /** The goal to change (its key). */ id?: s
   return (
     <Dialog title={title} width={440} onClose={() => close(true)}
       sub={`${was ? `${whoDid(was, team.me(), now)}. ` : ""}Everyone in ${team.place()} sees it on their Dashboard, ${rule ? "and it moves when tasks are finished on Board" : "and members can move it on and change it"}.`}
-      footer={<><Button kind="ghost" onClick={() => close(false)}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void save()}>{was ? "Save" : "Add"}</Button></>}>
+      footer={<><Button onClick={() => close(false)}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void save()}>{was ? "Save" : "Add"}</Button></>}>
       <div class="nd" ref={box}>
         <Field label="Goal" name="goal-title" value={form.title} placeholder="Customers interviewed" error={err("title")} onInput={(v) => set({ title: v })} onEnter={() => void save()} />
         {(rule || team.tasks.here.value !== false) && (
