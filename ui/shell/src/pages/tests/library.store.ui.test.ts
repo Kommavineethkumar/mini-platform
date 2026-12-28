@@ -1105,7 +1105,7 @@ describe("Library · libstore", () => {
       const { toast } = mountFlow([{ id: "notify" }]);
       await press("Continue");
       expect(install).not.toHaveBeenCalled();
-      expect(document.body.querySelector('[data-testid="install-confirm"]')?.textContent).toBe("Install Terminal Buddy 0.9.2 for just me.");
+      expect(document.body.querySelector('[data-testid="install-confirm"]')?.textContent).toBe("Only you will have it.");
       await act(async () => { button("Install for just me")?.click(); });
       expect(install).toHaveBeenCalledTimes(1);
       // An app that is added at once shows no window in between: the pressed button says it until the wait is felt.
@@ -1154,6 +1154,20 @@ describe("Library · libstore", () => {
       await act(async () => { resolve({ status: "installed", app: installed() }); });
       await flush();
       expect(document.body.textContent).toContain("Terminal Buddy is ready");
+    });
+
+    it("a teammate's app that is looked over goes from who it is for to its review, which says who shared it", async () => {
+      labTouch.value = true;
+      const review = { reviewId: "r2", app: { id: "local.interviews", name: "Interviews", version: "0.1.0", publisher: "Made in Builder" }, scope: { kind: "user" }, source: "portal:acme",
+        capabilities: [{ id: "storage.kv", autoGranted: true }], background: { lines: ["Starts its work each time Mini starts."] } } as unknown as InstallReview;
+      vi.spyOn(api, "install").mockResolvedValue({ status: "review", review });
+      act(() => render(h(InstallFlow, { target: { source: { catalog: "local.interviews" }, name: "Interviews", version: "0.1.0", asks: [{ id: "storage.kv" }] as never, reviewed: true, team: "Shared by Priya" }, tree: undefined, onDone: vi.fn(), onClose: () => {}, toast: vi.fn() }), env.root));
+      await press("Continue");
+      expect(document.body.querySelector('[data-testid="install-confirm"]')).toBeNull();
+      expect(document.body.textContent).toContain("Install Interviews?");
+      expect(document.body.textContent).toContain("Shared by Priya. Nothing changes until you accept.");
+      expect(document.body.querySelector('[data-testid="install-source"]')).toBeNull();
+      expect(button("Install for just me")).toBeDefined();
     });
 
     it("returns to the Confirm step with the error when the install fails", async () => {

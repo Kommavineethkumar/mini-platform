@@ -11,7 +11,7 @@
 @container columns (max-width: 33em) { .columns-row:is([data-n="3"], [data-n="4"]) { grid-template-columns: minmax(0, 1fr); } }
 
 /* The way to change it waits in the space beside the columns until they are pointed at or it is reached. */
-.columns-tool { position: absolute; z-index: 1; top: 0; inset-inline-end: 0; display: inline-flex; border-radius: var(--r-sm); background: var(--ground); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.columns-tool { position: absolute; z-index: 1; top: 0; inset-inline-end: 0; display: inline-flex; border-radius: var(--r-sm); background: var(--ground); opacity: 0; transition: opacity var(--dur-fast) var(--ease); } /* style-ok: over the columns it belongs to */
 .md-columns:hover > .columns-tool, .columns-tool:focus-within, .columns-tool:has([aria-expanded="true"]) { opacity: 1; }
 /* Where nothing can be pointed at it is always there, so it takes a place of its own and covers no words. */
 @media (hover: none) { .columns-tool { position: static; opacity: 1; display: flex; justify-content: flex-end; background: none; } }

@@ -16,7 +16,7 @@
 .canvas-app .stack-grips[data-hot="gap"] .stack-space[data-what="gap"]::before, .canvas-app .stack-grips[data-hot="pad"] .stack-space[data-what="pad"]::before { opacity: .14; }
 .canvas-app .stack-grip { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 16px; height: 32px; pointer-events: auto; touch-action: none; cursor: ew-resize; outline: none; }
 .canvas-app .stack-grip[data-along="y"] { width: 32px; height: 16px; cursor: ns-resize; }
-.canvas-app .stack-pill { display: block; width: 4px; height: 20px; border-radius: var(--r-pill); background: var(--accent); box-shadow: 0 0 0 1.5px var(--ground-solid); opacity: .55; transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.canvas-app .stack-pill { display: block; width: 4px; height: 20px; border-radius: var(--r-pill); background: var(--accent); box-shadow: 0 0 0 var(--bw-md) var(--ground-solid); opacity: .55; transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .canvas-app .stack-grip[data-along="y"] .stack-pill { width: 20px; height: 4px; }
 .canvas-app .stack-grip:is(:hover, :active, :focus-visible) .stack-pill { opacity: 1; transform: scale(1.2); }
 .canvas-app .stack-grip:focus-visible .stack-pill { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
