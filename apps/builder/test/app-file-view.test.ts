@@ -100,15 +100,61 @@ describe("mini.viewFile", () => {
   it("says why a file is not there, and tries again", async () => {
     const files: Record<string, string | Error> = { a: new Error("This file has not reached the team yet.") };
     const v = setup(files);
-    v.view(file("a", "scan.pdf", "application/pdf"));
+    v.view(file("a", "scan.zip", "application/zip"));
     await settle();
     expect(v.text()).toContain("This file has not reached the team yet.");
     expect(v.q("a.save").hidden).toBe(true);
-    files.a = data("application/pdf", "x");
+    files.a = data("application/zip", "x");
     v.q(".say button").click();
     await settle();
     expect(v.text()).toContain("There is no preview for this kind of file");
     expect(v.q("a.save").hidden).toBe(false);
+  });
+
+  it("hands a PDF or an Office file to Mini's script for documents, fetched once, and ends it when the person goes on", async () => {
+    const v = setup({ a: data("application/pdf", "%PDF"), b: data("", "PK"), c: data("text/plain", "hi") });
+    const files = [file("a", "Lease.pdf", ""), file("b", "Costs.XLSX", ""), file("c", "c.txt", "text/plain")];
+    const log: string[] = [];
+    let fail: (words: string) => void = () => undefined;
+    const script = () => v.win.document.querySelector("head script") as any;
+    // The page has no server here, so the script does not come by itself.
+    const add = v.win.document.head.append.bind(v.win.document.head);
+    v.win.document.head.append = (s: any) => { log.push(`${s.getAttribute("crossorigin")} ${s.type} ${s.getAttribute("src")}`); s.removeAttribute("src"); s.type = "x"; add(s); };
+    v.view(files[0], files);
+    await settle();
+    expect(log.splice(0)).toEqual(["anonymous module /shared/v1/documents.js"]);
+    (v.win as any).miniDocuments = { show: (o: any) => { fail = o.fail; log.push(`${o.name} ${new TextDecoder().decode(o.bytes)}`); o.into.textContent = o.name; return { end: () => { log.push("end"); } }; } };
+    script().onload();
+    await settle();
+    expect(v.text()).toBe("Lease.pdf");
+    expect(v.q("a.save").download).toBe("Lease.pdf");
+    v.key("ArrowRight");
+    await settle();
+    v.key("ArrowRight");
+    await settle();
+    expect(log).toEqual(["Lease.pdf %PDF", "end", "Costs.XLSX PK", "end"]);
+    fail("It stopped.");
+    expect(v.text()).toBe("hi");
+    v.key("ArrowRight");
+    await settle();
+    fail("<b>It stopped.");
+    expect(v.text()).toBe("<b>It stopped.");
+    expect(v.q(".hold b")).toBeNull();
+    v.press("Close");
+    expect(log.slice(4)).toEqual(["Lease.pdf %PDF", "end"]);
+  });
+
+  it("says so in a sentence, with Save, where there is no such script, and asks for it again next time", async () => {
+    const v = setup({ a: data("application/pdf", "%PDF") });
+    let asked = 0;
+    v.win.document.head.append = (s: any) => { asked++; setTimeout(() => s.onerror()); };
+    v.view(file("a", "Lease.pdf", "application/pdf"));
+    await settle();
+    expect(v.text()).toBe("This file can't be shown here. Save it to open it in another app.");
+    expect(v.q("a.save").hidden).toBe(false);
+    v.view(file("a", "Lease.pdf", "application/pdf"));
+    await settle();
+    expect(asked).toBe(2);
   });
 
   it("opens a file by itself once it can be had, and stops asking when it is closed", async () => {

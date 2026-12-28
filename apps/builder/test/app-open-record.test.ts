@@ -333,7 +333,7 @@ describe("the files of a record in Mini's own window", () => {
     // The viewer is the last shadow root made.
     expect(a.dialog().textContent).toContain("taxi.pdf");
     expect(a.dialog().textContent).toContain("1 of 2");
-    expect(a.dialog().textContent).toContain("There is no preview for this kind of file");
+    expect(a.dialog().textContent).toContain("This file can't be shown here");
     a.press("Next file");
     await settle();
     expect(a.dialog().querySelector("img").alt).toBe("desk.png");
