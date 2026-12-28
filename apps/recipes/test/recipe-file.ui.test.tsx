@@ -268,7 +268,7 @@ it("exports routines when ticked and imports them paused without running anythin
   const rt = {
     id: "rt_1", kind: "recipe" as const, recipeId: RECIPE.id, createdBy: "you" as const,
     label: "Morning digest", inputs: { q: "Asha's plans" }, schedule: { kind: "daily" as const, at: "09:00" },
-    enabled: true, createdAt: 1, updatedAt: 2, history: [],
+    enabled: true, createdAt: 1, updatedAt: 2, history: [], tzOffsetMinutes: 0, notify: "when-needed" as const, allow: ["notes.list.v1"],
   };
   let blob: Blob | undefined;
   vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { blob = b as Blob; return "blob:r"; });
@@ -294,6 +294,6 @@ it("exports routines when ticked and imports them paused without running anythin
   expect(text(s)).toContain("Add this routine (paused)");
   await press("Add recipe", s ?? undefined);
   expect(savedRoutines).toHaveLength(1);
-  expect(savedRoutines[0]).toMatchObject({ label: "Morning digest", enabled: false, schedule: { kind: "daily", at: "09:00" } });
+  expect(savedRoutines[0]).toMatchObject({ label: "Morning digest", enabled: false, allow: [], schedule: { kind: "daily", at: "09:00" } });
   expect(toasts.at(-1)).toContain("1 paused routine");
 });

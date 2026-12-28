@@ -10,7 +10,7 @@
 //
 // Pure: no DOM, nothing stored, nothing called.
 import { type Mode, type Recipe, type RecipeInput, type RecipeStep, type Routine, type ScheduleForm, type SideEffect, AGENT_APP, APP_ID, APP_INFO, BOT_TRIGGER, STEP_EVENT, allowed, defaultCatchUp, mayRun, newId, OWN_THINGS, slugify, validateRecipe, validateSchedule } from "./core";
-import { knownEvent, FINISHED, RECORD, PAGE_CHANGED } from "./events";
+import { knownEvent, FINISHED, RECORD, PAGE_EVENT } from "./events";
 import { listedOf, practiceRight } from "./practice";
 import { type QuestionInput, answerWords, isQuestion } from "./question";
 import { eachAsks, eachLong, whenWords } from "./stepEach";
@@ -32,7 +32,7 @@ const MAX_FILE_ROUTINES = 10;
 const MAX_DEPTH = 8;
 const MAX_ACTIONS = 100;
 const NOTIFY_MODES: ReadonlySet<unknown> = new Set(["toast", "island", "when-needed", "none"]);
-const PERSONAL_EVENTS: ReadonlySet<string> = new Set([FINISHED, RECORD, PAGE_CHANGED]);
+const PERSONAL_EVENTS: ReadonlySet<string> = new Set([FINISHED, RECORD, PAGE_EVENT]);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -337,6 +337,8 @@ export function routinesToAdd(opened: OpenedRecipe, recipe: Recipe, tzOffsetMinu
     ...(r.respectFocus ? { respectFocus: true } : {}),
     catchUp: r.catchUp ?? defaultCatchUp(r.schedule),
     notify: r.notify ?? "when-needed",
+    // A file carries no routine-specific action override; use the recipe’s reviewed allowance.
+    allow: [],
     tzOffsetMinutes,
     enabled: false,
     pausedReason: "Imported from a recipe file — turn it on when you are ready.",
