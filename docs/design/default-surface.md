@@ -75,6 +75,11 @@ The Library's Apps tab opens with one shelf of collections over the apps ([libra
 is part of the page a person opens to find an app, one line of covers that folds to its heading and stays folded. Nothing of it shows
 anywhere else until the person makes a collection or searches for one.
 
+## Apps that a team made, in the Library
+
+[Made by your team](library-made.md) is a page of the Library, not a lab. Nothing of it shows in a personal workspace. In a team's, the
+Library gains one link beside "Shared with you", there only while something is shared, and one row in its menu.
+
 ## Adding to the list
 
 Mark a lab `defaultOn` only when it meets the rule above, add its name here in the same change, and keep the total at ten

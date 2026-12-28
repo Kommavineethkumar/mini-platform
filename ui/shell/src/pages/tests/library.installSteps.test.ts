@@ -2,7 +2,7 @@
 // list's rows, and what Update all does and says.
 import { describe, expect, it } from "vitest";
 import { noteCatalog, resetActionNamesForTest } from "../../state/actionNames";
-import { addedLines, askedOf, confirmCopy, needsConsent, updateAllNote, updateAllPlan, updateAllSummary, updateRow, versionMove } from "../library/installSteps";
+import { addedLines, askedOf, confirmCopy, needsConsent, reviewComes, updateAllNote, updateAllPlan, updateAllSummary, updateRow, versionMove } from "../library/installSteps";
 
 describe("the Confirm step (LIB-03)", () => {
   it("names the app, version and scope, and installs at once when it asks for nothing to allow", () => {
@@ -26,6 +26,11 @@ describe("the Confirm step (LIB-03)", () => {
     expect(askedOf({ capabilities: [{ id: "notify" } as never] })?.map((c) => c.id)).toEqual(["notify"]);
     expect(askedOf({ manifest: { capabilities: [{ id: "net.fetch" }, null, { nope: 1 }] } })?.map((c) => c.id)).toEqual(["net.fetch"]);
     expect(askedOf({})).toBeUndefined();
+  });
+  it("knows when the host shows its review although nothing needs a yes: background work or top bar alerts", () => {
+    expect(reviewComes({ manifest: { background: { triggers: [] } } })).toBe(true);
+    expect(reviewComes({ manifest: { topbar: { activities: [{ id: "due" }] } } })).toBe(true);
+    expect([{}, { manifest: null }, { manifest: { topbar: {} } }].map(reviewComes)).toEqual([false, false, false]);
   });
 });
 

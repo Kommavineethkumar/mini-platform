@@ -19,6 +19,13 @@ export function needsConsent(asks: readonly Pick<CapabilityRequest, "id">[] | un
   return asks.some((c) => !AUTO_GRANTED.has(c.id));
 }
 
+/** Whether the host shows its review although nothing needs a yes (apps.rs, `force_review`): somebody else's app that works in the
+ *  background or puts alerts in the top bar. The review has the Install press, so nothing is asked before it. */
+export function reviewComes(e: { manifest?: unknown }): boolean {
+  const m = e.manifest as { background?: unknown; topbar?: { activities?: unknown } } | undefined;
+  return Boolean(m?.background) || Boolean(m?.topbar?.activities);
+}
+
 /** Who an install is for, inside a sentence: "Just me" loses its capital, a workspace's or organisation's name keeps its own. */
 export const forWhom = (where: string): string => (where === "Just me" ? "just me" : where);
 

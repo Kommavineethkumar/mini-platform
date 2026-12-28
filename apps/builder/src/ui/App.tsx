@@ -112,7 +112,7 @@ import type { TaskLink } from "@mini/sdk/taskLink";
 import { askTitle, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
 import { buildingIn } from "../core/sideRows";
 import {
-  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, suggestParam, handoffId, fixVibeParam, nameAppParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
+  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, suggestParam, teamAppParam, handoffId, fixVibeParam, nameAppParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
 } from "../core/handoff";
 import { type ForProject, forProjectParam, projectBackground } from "../core/forProject";
 import { rowOf } from "../core/sideRows";
@@ -2015,6 +2015,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (!a.mine) { setTeamKey(a.key); return; }
     void openTeamOwn((id) => team?.keyOf(id) === a.key).then((here) => { if (!here) setTeamKey(a.key); });
   };
+  // Mini's page of the apps this team made sends people here for one in the making. It waits until the team's apps are open.
+  const [teamAsked, setTeamAsked] = useState<string | null>(null);
+  useEffect(() => {
+    if (!teamAsked || !team) return;
+    setTeamAsked(null);
+    void openTeamOwn((id) => team.keyOf(id) === teamAsked).then((here) => { if (!here) setTeamKey(teamAsked); });
+  }, [teamAsked, team]);
   const makeAsked = (a: TeamAsk) => {
     setArrivalProblem(undefined);
     setArrival({ id: `team-${a.id}`, from: "team", title: a.by, prefill: a.text, asked: a.id });
@@ -2155,6 +2162,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     }
     // Mini's own menu for an installed app: Change in Builder. It opens where the app is made, on the version last worked on.
     // The line in a shared app sends its people here too, to say what they would change. Whoever makes it goes on building it.
+    const shown = teamAppParam(params);
+    if (shown) {
+      if (runCtl.current && host.another) { host.another({ teamApp: shown }); return; }
+      if (host.model) toStart();
+      setTeamAsked(shown);
+      return;
+    }
     const wants = suggestParam(params), change = wants ?? changeAppParam(params);
     if (change) {
       await catchUp.current();
@@ -2789,7 +2803,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             startTyped.current.set(startKey, ""); startTyped.current.set(id, text); keptWords.put(START_WORDS, "");
             setArrivalProblem(undefined); setArrival({ id, from: "team", title: a.by, prefill: text, asked: a.id });
           } }) } : {})}
-          {...(team && (teamShelfMod || teamAsksMod || teamRulesMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} canWrite={team.canWrite()} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} />}
+          {...(team && (teamShelfMod || teamAsksMod || teamRulesMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} canWrite={team.canWrite()} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} {...(host.openView ? { onAll: () => host.openView?.({ app: "core", view: "library", params: { made: "all", at: Date.now() } }) } : {})} />}
             {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} keeps={(app) => Object.values(appIds).includes(app)} onChange={(a) => { void changeAsked(a); }} onChanged={changedAsked}
               about={suggesting ? { app: suggesting.app, name: suggesting.name } : null} onAboutEnd={() => { setOthers(null); setAppsNotice((n) => n === NOT_HERE ? undefined : n); }} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
             {rulesHere && teamRulesMod && <teamRulesMod.TeamRulesNote team={team.name} rules={team} canWrite={team.canWrite()} onOpen={() => setRulesOpen(true)} />}</> } : {})}
