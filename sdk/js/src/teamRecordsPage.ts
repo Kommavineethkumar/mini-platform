@@ -13,6 +13,7 @@ import type { TeamReads } from "./teamJoin";
 import { namesFor, offerNames } from "./teamNames";
 import { pastWindow } from "./teamPastView";
 import { everyoneSees } from "./teamRoles";
+import { mountMeetings, type Listing } from "./teamMeetView";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 import type { TeamKept } from "./teamKept";
 import type { TeamReports } from "./teamReports";
@@ -119,6 +120,8 @@ export interface PageStore {
   handed?(fn: (table: string, id: string, to: string | null) => void): void;
   /** The person has this record's page open, or none any more. Teammates see who has a shared one open; a private one is told to nobody. */
   showing?(on: { table: string; id: string } | null, by: "page" | "sheet"): void;
+  /** A list of the app shows these records now, in this order: what a meeting can go through (teamMeetView.ts). */
+  listing?(list: Listing): void;
   /** The app was opened at a record that this page does not have. True: it may be in the shared ones, and the line above the app offers those. */
   missing?(on: { table: string; id: string }): boolean;
   /** Many changes at once, settled when all are kept; `saved` hears of each part as it is (records.ts `RecordStore`). */
@@ -339,13 +342,17 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   });
   const past = pastWindow(o.doc ?? document, team, { ...(o.words ? { words: o.words } : {}), tables: o.tables, did: (table, many) => did("put back", table, many) });
   const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown, (on, was, now) => kept?.(on, was, now), () => counts?.(), (on) => past.open(on));
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
-    onShow: (on) => shown.at("line", on ?? null), can: shown.can, hand: shown.hand, history: (on) => past.open(on), ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
+  // The line offers a meeting or a way into one, so it is drawn again when that changes.
+  let drawLine = () => {};
+  const meet = mountMeetings(team, o.doc ?? document, { ...(o.words ? { words: o.words } : {}), tables: o.tables, ...(o.open ? { open: o.open } : {}), did: (table) => did("commented on", table) }, () => drawLine());
+  for (const t of o.tables) team.store(t).subscribe(() => meet.again());
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, onMeet: (cb) => { drawLine = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
+    onShow: (on) => shown.at("line", on ?? null), meet: () => meet.offer(), can: shown.can, hand: shown.hand, history: (on) => past.open(on), ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
   const words = o.words;
   const others = () => team.people().filter((p) => p.id !== team.me().id);
-  return { ...store,
+  return { ...store, listing: (list) => meet.listing(list), showing: (on, by) => { store.showing?.(on, by); meet.showing(on, by); },
     handTo: () => { const s = team.state(); return s.using !== "team" || s.readOnly || s.offline || s.opening ? [] : [...new Set(others().map((p) => p.name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); },
     handOver(t, ids, to) {
       const [first, ...rest] = ids.map((id) => ({ table: t, id })).filter(shown.can);

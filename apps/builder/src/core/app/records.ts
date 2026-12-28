@@ -1048,6 +1048,8 @@ export interface RecordStore {
   handed?(fn: (table: string, id: string, to: string | null) => void): void;
   /** The person has the page of this record open, or none any more: while records are shared, teammates see who has one open. */
   showing?(on: { table: string; id: string } | null, by: "page" | "sheet"): void;
+  /** A list of the page shows these records now, in this order: what a team can go through in a meeting (docs/design/builder-app-meetings.md). */
+  listing?(list: { table: string; ids: string[]; el?: Element | null }): void;
   /** The app was opened at a record that is not here. True: it may be in the records a teammate shares, and Mini's line above the app offers those. */
   missing?(on: { table: string; id: string }): boolean;
   changeShared?(table: string, id: string, record: AppRecord | null): Promise<void>;
@@ -1977,6 +1979,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           return !!t && (store?.missing?.({ table: t.name, id: String(id) }) ?? false);
         },
         handed: (fn: unknown) => { if (typeof fn === "function") hands.push(fn as (table: string, id: string, to: string | null) => void); },
+        // For the finder and the ready-made lists: what is on screen now, so that a meeting can go through just that.
+        listing: (name: unknown, records: unknown, el?: unknown) => {
+          const t = byName(String(name));
+          if (t && Array.isArray(records)) store?.listing?.({ table: t.name, ids: records.flatMap((r: { id?: unknown } | null) => (r && typeof r.id === "string" && !isSample(t.name, r.id) ? [r.id] : [])), el: el instanceof Element ? el : null });
+        },
         // `sheet`: Mini's own window of a record (openRecord.ts), which can stand over the page of another one.
         viewing: (name?: unknown, id?: unknown, sheet?: unknown) => {
           const t = name === undefined || name === null ? null : byName(String(name));
