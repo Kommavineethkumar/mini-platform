@@ -13,8 +13,7 @@ import {
   APP_KIT_VARS,
   appKitCss,
   appKitStyle,
-  ownedByApp,
-} from "../src/core/app/kit";
+  ownedByApp, APP_TONE_VARS } from "../src/core/app/kit";
 import { TONES } from "../src/core/app/kitLook";
 import { DEFAULT_STYLE, STYLE_ATTR, type Style, applyStyle, styleCss } from "../src/core/app/look";
 import { systemPrompt } from "../src/core/app/prompt";
@@ -77,7 +76,7 @@ describe("the kit stylesheet", () => {
   it("uses only the colour variables it tells apps about and the layout variables look.ts sets, each of those with a fallback", () => {
     const used = [...new Set([...APP_KIT_CSS.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1] ?? ""))];
     // The tones and what a part is given on itself (its tone, how full a meter is, the lead panel's colours) are the kit's own.
-    const parts = [...Object.keys(TONES).map((tone) => `--tone-${tone}`), "--tone", "--v", "--lead", "--on-lead", "--lead-cta", "--on-lead-cta"];
+    const parts = [...Object.keys(TONES).map((tone) => `--tone-${tone}`), ...Object.keys(TONES).map((tone) => `--tone-${tone}-light`), ...APP_TONE_VARS, "--tone", "--v"];
     const known = new Set<string>([...APP_KIT_VARS, ...APP_KIT_LAYOUT_VARS, ...parts]);
     expect(used.filter((v) => !known.has(v))).toEqual([]);
     for (const name of APP_KIT_LAYOUT_VARS) {
@@ -288,7 +287,7 @@ describe("the prompt and the kit", () => {
     const named = [...new Set([...prompt.matchAll(/(?<![\w)])\.([a-z][a-z-]*)\b/g)].map((m) => m[1] ?? ""))];
     expect(named.filter((n) => !kitClasses.has(n))).toEqual([]);
     const vars = [...new Set([...prompt.matchAll(/(--[a-z][\w-]*)/g)].map((m) => m[1] ?? ""))];
-    const may = new Set<string>([...APP_KIT_VARS, ...Object.keys(TONES).map((tone) => `--tone-${tone}`), "--v"]);
+    const may = new Set<string>([...APP_KIT_VARS, ...Object.keys(TONES).flatMap((tone) => [`--tone-${tone}`, `--tone-${tone}-light`]), ...APP_TONE_VARS, "--r-panel", "--r-control", "--r-field", "--v"]);
     expect(vars.filter((v) => !may.has(v))).toEqual([]);
   });
 

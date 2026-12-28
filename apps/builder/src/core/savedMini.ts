@@ -39,6 +39,12 @@ export class MiniData {
     return tools.read(t, out);
   }
 
+  /** One page of a table's records: enough to see how it is used. */
+  async first(t: TableSpec): Promise<AppRecord[]> {
+    const answer = (await this.call(this.ids(t.name).list, { limit: RECORD_LIMITS.pageMax, skip: 0 })) as { items?: unknown } | null;
+    return (Array.isArray(answer?.items) ? answer.items : []).flatMap((item) => this.record(t, item) ?? []);
+  }
+
   /** Every record of a table, a page at a time, oldest first. */
   async load(t: TableSpec, part?: (rows: AppRecord[], total: number) => void, live: () => boolean = () => true): Promise<AppRecord[]> {
     const rows = new Map<string, AppRecord>();

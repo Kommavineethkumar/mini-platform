@@ -14,6 +14,7 @@
 
 import { EVERYDAY_BLOCKS, EVERYDAY_NEEDS, EVERYDAY_PARTS } from "./everyday";
 import { RECORD_LIMITS } from "./records";
+import { VIEWS_BLOCK, VIEWS_NEEDS } from "./views";
 
 const r = String.raw;
 
@@ -717,6 +718,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
  * declaration has them, so one that was added, renamed or hidden by hand (core/fieldsEdit.ts) changes the whole app by itself.
  */
 export const COMPOSED: Readonly<Record<string, string>> = {
+  savedViews: VIEWS_BLOCK,
   /** A record's file: a picture small, or its name. A press opens it large in Mini's viewer (fileView.ts), which goes on to the others in `all`. Several of one field stand beside each other. */
   miniFile: r`function miniFile(v, small, all) {
   miniCss("file", ${css.file});
@@ -798,6 +800,7 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   month: ["miniEl", "miniCss", "miniKeep", "miniDay", "miniWide", "miniDrag", "miniMoved"],
   chart: ["miniEl", "miniCss", "miniKeep", "miniWide"],
   tableFields: ["miniEl", "miniFile"],
+  savedViews: VIEWS_NEEDS,
   picker: ["miniEl", "miniCss", "miniKeep"],
   undoToast: ["miniEl"],
   ...EVERYDAY_NEEDS,

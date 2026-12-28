@@ -27,7 +27,7 @@ const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   editor: JSON.stringify(".mk-edit form{display:grid;gap:16px}.mk-edit .mk-end{justify-content:flex-end}.mk-edit .mk-end>.danger{margin-inline-end:auto}"),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:1 1 180px;width:auto}.mk-find>select{flex:0 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}"),
+  finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:1 1 180px;width:auto;min-width:0}.mk-find>select{flex:0 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}"),
 };
 
 export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
@@ -88,7 +88,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   if (el.miniFinder) return el.miniFinder;
   miniCss("finder", ${css.finder});
   const s = miniSpec(tableName), o = options || {}, table = mini.table(s.key), known = (n) => s.fields.find((f) => f.name === n), changed = () => { if (o.onChange) o.onChange(); };
-  const title = known(s.title), box = miniEl("input", "field", null, { type: "search", placeholder: "Search", "aria-label": "Search " + (o.label || s.key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()), autocomplete: "off", "data-k": "q" });
+  const own = o.also, base = own ? own.get() : undefined, title = known(s.title), box = miniEl("input", "field", null, { type: "search", placeholder: "Search", "aria-label": "Search " + (o.label || s.key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()), autocomplete: "off", "data-k": "q" });
   const flat = (v) => String(v).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(), where = "app:find:" + s.key;
   const by = (o.by || s.fields.filter((f) => f.shown && f.type === "choice").slice(0, 2).map((f) => f.name)).map(known).filter((f) => f && /^(choice|link|yesno)$/.test(f.type));
   const sorts = [["", "Newest first"], [s.title, title.label + ", A to Z"]];
@@ -98,43 +98,70 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     const to = miniSpec(f.more), x = id ? mini.table(to.key).get(id) : null;
     return x ? String(miniPlain(x[to.title]) || "") : "";
   };
-  let sort = o.sort || "";
-  try { sort = JSON.parse(localStorage.getItem(where)) ?? sort; } catch {}
-  if (!sorts.some((x) => x[0] === sort)) sort = "";
+  const kept = () => {
+    let x = o.sort || "";
+    try { x = JSON.parse(localStorage.getItem(where)) ?? x; } catch {}
+    return sorts.some((s) => s[0] === x) ? x : "";
+  };
+  let sort = kept();
   const picks = by.map((f) => {
-    const e = miniEl("select", "field", null, { "aria-label": f.label, "data-k": "by:" + f.name });
-    const fill = () => {
-      const was = e.value, list = f.type === "link" ? [...new Map(mini.table(miniSpec(f.more).key).all().map((x) => [String(x.id), titleOf(f, x.id)]))].sort((a, b) => a[1].localeCompare(b[1])) : f.type === "yesno" ? [["true", f.label], ["false", "Not " + f.label.toLowerCase()]] : f.more.split("|").map((x) => x.trim()).filter(Boolean).map((x) => [x, x]);
-      const all = [["", f.type === "yesno" ? "All" : f.label + ": all"], ...list], key = JSON.stringify(all);
-      if (e.miniKey === key) return;
+    const e = miniEl("select", "field", null, { "aria-label": f.label, "data-k": "by:" + f.name }), p = { f, e, want: "" };
+    p.fill = () => {
+      const was = p.want || e.value, list = f.type === "link" ? [...new Map(mini.table(miniSpec(f.more).key).all().map((x) => [String(x.id), titleOf(f, x.id)]))].sort((a, b) => a[1].localeCompare(b[1])) : f.type === "yesno" ? [["true", f.label], ["false", "Not " + f.label.toLowerCase()]] : f.more.split("|").map((x) => x.trim()).filter(Boolean).map((x) => [x, x]);
+      const all = [["", f.type === "yesno" ? "All" : f.label + ": all"], ...list];
+      if (p.want && !all.some((x) => x[0] === p.want)) all.push([p.want, f.type === "link" ? f.label + ": not here any more" : p.want]);
+      const key = JSON.stringify(all);
+      if (e.miniKey === key) {
+        if (p.want) e.value = p.want;
+        return;
+      }
       e.miniKey = key;
       e.replaceChildren(...all.map((x) => miniEl("option", "", x[1], { value: x[0] })));
       e.value = all.some((x) => x[0] === was) ? was : "";
     };
-    e.addEventListener("change", changed);
-    return { f, e, fill };
+    e.addEventListener("change", () => { p.want = ""; changed(); });
+    return p;
   });
   const order = miniEl("select", "field", null, { "aria-label": "Sort", "data-k": "sort" });
   order.append(...sorts.map((x) => miniEl("option", "", x[1], { value: x[0] })));
   order.value = sort;
   order.addEventListener("change", () => {
     sort = order.value;
-    try { localStorage.setItem(where, JSON.stringify(sort)); } catch {}
+    if (!views.select.value) try { localStorage.setItem(where, JSON.stringify(sort)); } catch {}
     changed();
   });
   const line = miniEl("div", "mk-found"), says = miniEl("span", "", "", { role: "status" }), clear = miniEl("button", "button quiet", "Clear", { type: "button" });
+  const show = (s) => {
+    box.value = s.q || "";
+    for (const p of picks) {
+      p.want = (s.by || {})[p.f.name] || "";
+      p.e.value = "";
+      p.fill();
+    }
+    sort = order.value = sorts.some((x) => x[0] === s.sort) ? s.sort : kept();
+    if (own) own.set(s.also ?? base);
+  };
+  const words = () => picks.filter((p) => p.e.value).map((p) => p.e.selectedOptions[0].textContent), typed = () => box.value.trim();
+  const views = savedViews({
+    table: s.key, show, draw: changed, clear: () => show({}),
+    now: () => {
+      const by = picks.filter((p) => p.e.value).map((p) => [p.f.name, p.e.value]), also = own ? own.get() : undefined;
+      return JSON.parse(JSON.stringify({ q: typed() || undefined, by: by.length ? Object.fromEntries(by) : undefined, sort, also: also ?? undefined }));
+    },
+    name: () => [...words(), typed()].filter(Boolean).join(", ").slice(0, 40),
+    words: (x) => [...picks.filter((p) => (x.by || {})[p.f.name]).map((p) => p.f.label + ": " + ([...p.e.options].find((n) => n.value === x.by[p.f.name]) || { textContent: x.by[p.f.name] }).textContent), x.q ? '"' + x.q + '"' : "", (sorts.find((n) => n[0] === x.sort) || [])[1]].filter(Boolean).join(" · "),
+  });
   clear.addEventListener("click", () => {
-    box.value = "";
-    for (const p of picks) p.e.value = "";
+    views.leave();
     changed();
     box.focus();
   });
-  line.append(says, clear);
+  line.append(says, views.keys, clear);
   line.hidden = true;
   box.addEventListener("input", changed);
   el.classList.add("mk-find");
   el.setAttribute("role", "search");
-  el.replaceChildren(box, ...picks.map((p) => p.e), order, line);
+  el.replaceChildren(views.select, box, ...picks.map((p) => p.e), order, line);
   const value = (x) => {
     const n = sort.replace(/^-/, ""), v = miniPlain(x[n]);
     return v === null || v === undefined || v === "" ? null : v;
@@ -143,6 +170,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     active: false,
     apply: (records) => {
       for (const p of picks) p.fill();
+      views.sync();
       const words = flat(box.value).split(/\s+/).filter(Boolean), out = records.filter((x) => {
         if (picks.some((p) => p.e.value && String(x[p.f.name] ?? (p.f.type === "yesno" ? false : "")) !== p.e.value)) return false;
         if (!words.length) return true;
@@ -157,8 +185,9 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
         return down * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: "base" }));
       });
       api.active = words.length > 0 || picks.some((p) => p.e.value !== "");
-      el.hidden = records.length < 2 && !api.active;
-      line.hidden = !api.active;
+      const on = api.active || Boolean(own) && JSON.stringify(own.get() ?? null) !== JSON.stringify(base ?? null), saved = views.look(on);
+      el.hidden = records.length < 2 && !on && !saved;
+      line.hidden = !on && !saved;
       const text = !api.active ? "" : out.length ? out.length + " of " + records.length : "Nothing matches" + (box.value.trim() ? ' "' + box.value.trim() + '"' : "") + ".";
       if (says.textContent !== text) says.textContent = text;
       return out;
@@ -170,13 +199,13 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
 
 export const EVERYDAY_NEEDS: Readonly<Record<string, readonly string[]>> = {
   editor: ["miniEl", "miniCss", "miniSpec", "miniPlain", "fields", "undoToast"],
-  finder: ["miniEl", "miniCss", "miniSpec", "miniPlain"],
+  finder: ["miniEl", "miniCss", "miniSpec", "miniPlain", "savedViews"],
 };
 
 /** How the model calls them (look.ts `HELPER_SIGNATURES`). */
 export const EVERYDAY_SIGNATURES: readonly string[] = [
   'editor("leads", lead) opens the whole dialog to change one record; editor("leads") or editor("leads", { stage: "New" }) adds one, with those values filled in. It has the form, checks, Save, Cancel and Remove with Undo, and the table\'s onChange redraws. A third argument may give { title: "Log a call", skip: ["position"] for what the app sets itself, check: (values) => "Due is before the start" or "", onDone: (lead) => ... }. Use it for every table and write no such dialog yourself',
-  'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as records that link to it; skip: ["position"]); each redraw then lists found.apply(leads.all()). It says itself when nothing matches: while found.active, leave your own empty state hidden',
+  'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as records that link to it; skip: ["position"]); each redraw then lists found.apply(leads.all()). It says itself when nothing matches: while found.active, leave your own empty state hidden. It also keeps what is shown as a named view, for the person or for everyone who shares the records: write no saved filters yourself, and give a filter of your own beside it (such as only mine) as also: { get: () => who, set: (x) => { who = x || ""; } }, so that a view keeps it too',
 ];
 
 /** What every app that keeps records does, whether or not the person asked. Goes in the build prompt under RECORDS. */
