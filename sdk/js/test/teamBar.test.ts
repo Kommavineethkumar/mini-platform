@@ -192,7 +192,14 @@ describe("what the line says", () => {
     expect(bar()?.textContent).toContain("Your own 3 records stay on this device");
   });
   it("asks a teammate, and says their own records stay theirs", () => {
-    expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Keep using mine"] });
+    expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Open them with my 1 record", "Keep using mine"] });
+  });
+  it("somebody who began before they saw the question may take their records along, where they may add and are online", () => {
+    const asked = { shared: true, undecided: true, sharedBy: "Sam", there: "add" as const };
+    expect(says(asked, "none", 2)?.buttons).toEqual(["Open the shared records", "Open them with my 2 records", "Keep using mine"]);
+    expect(says({ ...asked, undecided: false }, "none", 1)?.buttons).toEqual(["Open the shared records", "Open them with my 1 record"]);
+    for (const no of [{ ...asked, there: "view" as const }, { ...asked, offline: true }]) expect(says(no, "none", 2)?.buttons).toEqual(["Open the shared records", "Keep using mine"]);
+    expect(says(asked, "none", 0)?.buttons).toEqual(["Open the shared records", "Keep using mine"]);
   });
   it("leads everyone, those who may only look too, to where a problem or a change to the app is told, and says why when that did not open", async () => {
     const on = { shared: true, using: "team" as const }, team = fakeTeam(on).team, state = team.state();

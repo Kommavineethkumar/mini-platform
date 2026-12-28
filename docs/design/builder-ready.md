@@ -140,7 +140,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; fourteen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; fifteen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -156,6 +156,9 @@ The tenth is **Sign-offs** (what each client asked for, what they have seen, wha
 agency or somebody who works alone.
 The eleventh is **On call** (who can be reached now and until when, the times nobody has, and what one shift hands over to the next). It rings
 nobody: it says whom to tell. What is still open can name an incident of the team's Incidents app, and goes along at every handover until it is done.
+The twelfth is **Contract desk** (who asks for a contract, each draft with its document, who said yes to which draft, what the other company
+answered, and after it is signed the last day to cancel and what was promised), for a legal team or the one person who looks after contracts.
+"Suppliers and contracts" (`trade.ts`) stays for whoever only wants a list of what is paid for and when it renews.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together
@@ -204,6 +207,12 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   sends nothing. The page says that whoever can open the app sees every client in it and each round before it is sent, so it stays with the team, and
   "Copy where it stands" gives one client's work without a word about another. Each change
   the client wants is a record of its own, so two people can tick them off at once. Removing a client takes the pieces, their rounds and their changes along, and Undo brings all of it back.
+- **A yes is for one draft.** In Contract desk who has to say yes is asked for a draft and not for the contract, so nobody agrees to words they have
+  not seen: a new draft waits for new answers, and the same people are asked again with one press. How far a contract is, is worked out from its
+  last draft and the answers to it, and is never set by hand. Answers are records of their own, so people who may only add can give them, and several
+  at once. For somebody who is not in the team whoever looks after contracts writes the answer down, and it says so. Mini signs and sends
+  nothing. The page says that everybody who can open the app reads every contract in it, and that a second copy of it, shared with fewer people, is the
+  place for the others.
 - **What people say is a record, so two at once both count.** In Branch stock nobody writes how many there are: what came in, went out, was
   sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
   take it" are answers of their own, so somebody who may only add can say them, and whoever plans gives the shift. A swap changes both
