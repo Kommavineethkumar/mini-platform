@@ -149,6 +149,14 @@ function drawWhose(el) {
   name.hidden = !mine || teammates().some((p) => p.me);
   if (document.activeElement !== name) name.value = load("me", "");
 }
+/** Handed over in Mini: its name stands here too (HOLDS), and taking it back puts back who had it. */
+const gave = new Map();
+mini.handed?.((table, id, to) => {
+  const field = typeof HOLDS !== "undefined" && HOLDS[table], r = field && TABLES[table].get(id), before = gave.get(id);
+  if (!r || (!to && before?.to !== r[field])) return;
+  if (to) gave.set(id, { to, had: r[field] ?? "" }); else gave.delete(id);
+  TABLES[table].update(id, { [field]: to || before.had });
+});
 /** Its task on the team's Board, once there is one. The form adds it. */
 function onBoard(table, r) {
   const at = mini.links?.(table, r.id);

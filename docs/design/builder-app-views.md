@@ -16,7 +16,8 @@ for oneself or for everyone who shares the records.
   as new view**. Nothing is kept by itself, so looking further never changes what a teammate sees.
 - **Edit view** renames, changes who it is for, or removes. Remove has Undo.
 - When a teammate changes a team's view, it changes for everyone who has it open and has not picked something else since. Who has
-  keeps what is on screen.
+  keeps what is on screen, and **Show the new version** stands where Save for everyone did, so that nobody writes over a change they
+  have not seen. **Save as new view** keeps their own beside it.
 - A view that asks for something that is gone (a client who was removed) finds nothing and says "not here any more". Showing every
   record under the view's name would be wrong without a word.
 
@@ -56,7 +57,8 @@ views and can keep any small named thing beside a team's records. The Portal hol
 
 - A change goes straight to the Portal and says so when it did not arrive: "You are offline. Try again when you are connected." It is
   not queued, because a view that changes for everyone hours later is a surprise. One's own views work offline.
-- Two people who change the same view: the second is told that someone else changed it first.
+- Two people who change the same view: the second is told that someone else changed it first, also when they come back online with it,
+  or had it open in **Edit view** meanwhile.
 - They end with the sharing: deleting the shared records deletes them, and "Use only my own records" leaves the person with their own.
 
 ## Limits

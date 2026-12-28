@@ -208,14 +208,14 @@ function drawOne(p) {
   $("verdict").replaceChildren(make("div", "", make("h3", "", title), r?.said && stage === "Signed off" && make("p", "words", r.said), why && make("p", "sub", why)), make("div", "toolbar", acts(), r && pageLink(r)));
 
   $("one-wishes").hidden = !wants.length && stage !== "Changes to make";
-  $("one-wishes").replaceChildren(make("div", "head", make("h3", "grow", "What they want changed"), adder("Add a change", "quiet", "wishes", () => edit("wishes", { given: { piece: p.id, who: p.who } }), "wish")), make("ul", "wishes", wants.map((w) => make("li", "", ticker("wishes", w, w.wish), make("span", `grow ${w.done ? "was" : ""}`, nameOf("wishes", w, w.wish)), taker("wishes", w.id, w.who, w.wish, () => changeAll("wishes", [[w.id, { who: me() }]], `Yours: ${short(w.wish)}`))))));
+  $("one-wishes").replaceChildren(make("div", "head", make("h3", "grow", stage === "Signed off" ? "What they wanted changed" : "What they want changed"), adder("Add a change", "quiet", "wishes", () => edit("wishes", { given: { piece: p.id, who: p.who } }), "wish")), make("ul", "wishes", wants.map((w) => make("li", "", ticker("wishes", w, w.wish), make("span", `grow ${w.done ? "was" : ""}`, nameOf("wishes", w, w.wish)), taker("wishes", w.id, w.who, w.wish, () => changeAll("wishes", [[w.id, { who: me() }]], `Yours: ${short(w.wish)}`))))));
 
   $("rounds-name").hidden = !r;
   $("rounds").replaceChildren(...all.map((x, i) => make("li", "", x.file && shot(x, all, "small"), make("div", "grow", make("span", "", nameOf("rounds", x, `Round ${i + 1}: ${x.what}`)),
     make("span", "sub", line(x.checked && `${x.checked} looked first`, x.sentOn && `Sent ${nearly(x.sentOn)}`, x.saidOn ? `${x.saidBy || says} ${x.state === "Signed off" ? "signed it off" : "wanted changes"} ${nearly(x.saidOn)}` : x !== r && x.sentOn && "A newer round went out", !x.sentOn && x !== r && "Never sent")),
     x.said && make("span", "words", x.said)))).reverse());
 }
-const change = (r, values, words) => { changeAll("rounds", [[r.id, values]], `${words}: ${short(r.what)}`); };
+const change = (r, values, words) => { changeAll("rounds", [[r.id, values]], `${words}: ${short(TABLES.pieces.get(r.piece)?.piece || r.what)}`); };
 const newRound = (p) => edit("rounds", { given: { piece: p.id, what: wishesOf(p).length ? "With the changes" : roundsOf(p).length ? "" : "First ideas" }, title: `Round ${roundsOf(p).length + 1}: ${p.piece}` });
 
 // ---- As text, to send ----

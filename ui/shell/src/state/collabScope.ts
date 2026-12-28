@@ -4,7 +4,7 @@
 //
 // Fails closed: a team context whose role the shell cannot find is `viewer` (read-only), never an editor.
 import { computed, signal } from "@preact/signals";
-import { capabilitiesFor, collabScopeKey, effectiveRole, personalCollabScope, type CollabScope, type ContextsTree } from "@mini/types";
+import { capabilitiesFor, collabScopeKey, effectiveRole, personalCollabScope, rolesInPlace, type CollabScope, type ContextsTree } from "@mini/types";
 import { framesOf, post, type FrameCtx } from "../frame/bridge";
 import type { CollabStatusReport } from "./bridgeMsg";
 import { selfWindowId } from "./runtimeBus";
@@ -39,7 +39,7 @@ export function scopeFor(tree: ContextsTree | null | undefined, mode?: CollabMod
   // A local workspace, or the personal copy of a team one: owner, full access, nothing leaves the device.
   if (!act.account || mode === "personal") return personalCollabScope(act.workspace, label);
   const kind = act.project ? "project" : "workspace";
-  const role = effectiveRole({ org: org?.role, workspace: ws?.role, project: prj?.role }, kind);
+  const role = effectiveRole(rolesInPlace(org?.role, ws?.role, prj), kind);
   const ids = { account: act.account, orgId: act.org, workspaceId: act.workspace, projectId: act.project };
   const name = acct?.user.name || acct?.user.email || "";
   // Taken out of it: an account that is online lists every place its person is in. What an open view shows from there goes too.
@@ -47,6 +47,7 @@ export function scopeFor(tree: ContextsTree | null | undefined, mode?: CollabMod
   return {
     kind, key: collabScopeKey(kind, ids), account: act.account, ...(act.org ? { orgId: act.org } : {}), workspaceId: act.workspace,
     ...(act.project ? { projectId: act.project } : {}),
+    ...(prj?.sharedFrom ? { sharedFrom: prj.sharedFrom } : {}),
     label, role, ...(org?.role === "guest" ? { guest: true } : {}), capabilities: { ...capabilitiesFor(role, kind), ...(gone ? { canRead: false } : {}) },
     ...(acct?.user.id ? { self: { id: acct.user.id, name } } : {}),
   };

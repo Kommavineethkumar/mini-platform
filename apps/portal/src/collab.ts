@@ -217,7 +217,7 @@ function scopeRoles(scope: SkillScope, org: Pick<MeOrg, "workspaces">): { ws?: s
   for (const w of org.workspaces) {
     if (scope.kind === "workspace" && bare(w.id) === bare(scope.id)) return { ws: w.role };
     const p = scope.kind === "project" ? w.projects.find((x) => bare(x.id) === bare(scope.id)) : undefined;
-    if (p) return { ws: w.role, project: p.role };
+    if (p) return { ws: p.sharedFrom ? undefined : w.role, project: p.role };
   }
   return {};
 }
