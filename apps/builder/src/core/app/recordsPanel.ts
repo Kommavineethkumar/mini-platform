@@ -828,8 +828,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
         const can = !spec.fields.some((o) => o.required && o.name !== spec.title && o.type !== "choice" && o.type !== "yesno") && spec.fields.some((o) => o.name === spec.title && ["text", "long"].includes(o.type));
         const add = can && "add" in (answers?.get("") ?? { add: true });
         const some = list.slice(0, 5).map((w) => w.word).join(", ");
-        return el("section", {}, el("h3", {}, `${num(list.length)} ${are(list.length, "name is", "names are")} not in ${spec.many} yet`), el("p", { class: "sub" }, `${some}${list.length > 5 ? ` and ${num(list.length - 5)} more` : ""}${can ? "" : `. The ${tools.say(f)} is left empty there.`}`),
-          can && choose(`Names not in ${spec.many}`, [{ label: `Add them to ${spec.many}`, value: { add: true } as WordMeans }, { label: `Leave the ${tools.say(f)} empty`, value: { empty: true } }], add ? 0 : 1, (v) => set(f.name, "", v)));
+        return el("section", {}, el("h3", {}, `${num(list.length)} ${are(list.length, "name is", "names are")} not in ${spec.many} yet`), el("p", { class: "sub" }, `${some}${list.length > 5 ? ` and ${num(list.length - 5)} more` : ""}${can ? "" : f.required ? `. Add ${are(list.length, "it", "them")} to ${spec.many} first: every ${j.t.one} needs one.` : `. The ${tools.say(f)} is left empty there.`}`),
+          can && choose(`Names not in ${spec.many}`, [{ label: `Add them to ${spec.many}`, value: { add: true } as WordMeans }, { label: f.required ? `Leave out ${are(list.length, "the row with it", "the rows with them")}` : `Leave the ${tools.say(f)} empty`, value: { empty: true } }], add ? 0 : 1, (v) => set(f.name, "", v)));
       }
       const usual = f.options?.[0] ?? "";
       const options: { label: string; value: WordMeans }[] = [{ label: usual, value: { empty: true } }, ...(f.options ?? []).slice(1).map((option) => ({ label: option, value: { option } }))];

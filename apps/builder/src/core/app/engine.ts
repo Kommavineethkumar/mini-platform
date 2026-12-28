@@ -30,13 +30,14 @@ import {
   clip,
   doneWhen,
   isLargeChange,
-  planQuestion,
+  planQuestions,
   REVIEW_MAX_TOKENS,
   reviewHolds,
   reviewMessages,
   storedBrief,
 } from "./plan";
 import { type HouseStyle, restyled, STANDARD, styleFor } from "../vibe/styles";
+import { BARE_QUESTIONS, howMuchItSays, type PlanQuestion } from "./questions";
 import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines } from "./planread";
 import { armTries } from "./tries";
 import type { EaseFinding, EaseReport } from "./ease";
@@ -145,14 +146,14 @@ export interface TurnRequest {
    */
   plan?: boolean;
   /**
-   * With `plan`: the planner may answer a new app's request with one question in place of a plan, when the request cannot
-   * be built sensibly without it. Nothing is written then; the result carries `question` and hands the ask back. Never
-   * for a small-memory model. Absent: the planner decides everything itself.
+   * With `plan`: a new app's request that says too little may be answered with one or two questions in place of a plan.
+   * Nothing is written then; the result carries `questions` and hands the ask back. Never for a request that says enough
+   * (`howMuchItSays`) nor for a small-memory model. Absent: the planner decides everything itself.
    */
   clarify?: boolean;
   /**
-   * The question the planner asked last time. `ask` is then the person's first words with their answer under them
-   * (`withAnswer` in plan.ts), and the planner may not ask again, whatever `clarify` says.
+   * What was asked last time (`askedText`). `ask` is then the person's first words with their answer under them
+   * (`withAnswer`), and the planner may not ask again, whatever `clarify` says.
    */
   answered?: string;
   /**
@@ -237,8 +238,8 @@ export interface TurnResult {
   problems: RepairProblem[];
   /** Plain notes for the person (the small-memory note, what the sanitiser changed). */
   notes: string[];
-  /** The planner's one question, when it asked in place of planning (`clarify`). Nothing was committed; `ask` is handed back. */
-  question?: string;
+  /** What Builder asks first, in place of making the app (`clarify`). Nothing was committed; `ask` is handed back. */
+  questions?: PlanQuestion[];
   /** Watch it work: the SEARCH texts of edits that were really left out, so the person is told only what is true. */
   leftOut?: string[];
 }
@@ -419,7 +420,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     let changePlan: string | undefined;
     if (!app && planning) {
       const planned = await planBrief(request);
-      if (planned.question) return { ...unchanged("stopped"), question: planned.question };
+      if (planned.questions) return { ...unchanged("stopped"), questions: planned.questions };
       brief = planned.brief;
     } else if (app && !small) {
       brief = storedBrief(app);
@@ -734,20 +735,22 @@ function otherApps(request: TurnRequest): string {
 }
 
 /**
- * The planning turn (plan first): the request worked out into a build brief, or, when the request allows it, the one
- * question the planner needs answered first. A stop or a refusal from the host ends the turn as it would on any request;
+ * The planning turn (plan first): the request worked out into a build brief, or, when it says too little, the one or two
+ * questions to answer first. A stop or a refusal from the host ends the turn as it would on any request;
  * any other failure, or a reply with no plan in it, gives neither and the app is written from the request alone. A model Mini
  * has already asked several times is not asked again: the turn ends there, and the person says when to try again.
  */
-async function planBrief(request: TurnRequest): Promise<{ brief?: string; question?: string }> {
+async function planBrief(request: TurnRequest): Promise<{ brief?: string; questions?: PlanQuestion[] }> {
+  // Asked once at most: an ask that already carries an answer may not be met with another question, and one that says enough with none.
+  const says = request.clarify && !request.answered ? howMuchItSays(request.ask, { material: Boolean(request.material), background: Boolean(request.background) }) : "clear";
+  if (says === "bare") return { questions: [...BARE_QUESTIONS] };
+  const mayAsk = says !== "clear";
   request.emit(PROGRESS.planning);
-  // One question at most, ever: an ask that already carries an answer may not be met with another.
-  const mayAsk = Boolean(request.clarify) && !request.answered;
   try {
-    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) }, otherApps(request), request.background, materialFor(request));
+    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, thin: says === "thin", ...(request.answered ? { answered: request.answered } : {}) }, otherApps(request), request.background, materialFor(request));
     const reply = await stream(request, messages, "", { limit: BRIEF_MAX_TOKENS, thinking: PLANNING_THINKING });
-    const question = mayAsk ? planQuestion(reply) : null;
-    if (question) return { question };
+    const questions = mayAsk ? planQuestions(reply) : [];
+    if (questions.length > 0) return { questions };
     // Thinking can use up the whole reply limit and leave no plan; one retry without thinking, with room for the plan.
     const brief = cleanBrief(reply) || cleanBrief(await stream(request, messages, "", { limit: 4000 }));
     return brief ? { brief: clip(brief, MAX_PLAN_CHARS) } : {};
