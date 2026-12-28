@@ -18,6 +18,7 @@ import { activeTeamScope, eventIn } from "./itemDiscussions";
 import { readAnew } from "./sameRead";
 import { randomWord } from "./starterValues";
 import { appById, contexts, eventTaps } from "./store";
+import { ownName } from "./toldApart";
 
 const ROOM_ID = `${MINI.builder}/${APP_ASKS_ROOM}`;
 const session = `app-asks-${randomWord(12)}`;
@@ -226,7 +227,8 @@ export async function answerAsk(app: AskedApp, a: PlacedAsk, to: Answer): Promis
 
 /** The Builder says that an ask was answered there. What was said is read from the team's list, and goes to those who asked. */
 export async function answeredInBuilder(appId: string, ask: string): Promise<{ told: number; missed: number }> {
-  const app = await readAskedApp(appId, appById.peek().get(appId)?.manifest.name ?? "your app"), front = activeTeamScope.peek();
+  const asked = appById.peek().get(appId);
+  const app = await readAskedApp(appId, (asked ? ownName(asked) : "your app")), front = activeTeamScope.peek();
   // The Builder writes in the place in front, which may not be one that the app is shared in.
   const places = front && !app.places.some((p) => p.key === front.key) ? [...app.places, front] : app.places;
   // What the Builder wrote may still be on its way to the Portal.
