@@ -9,6 +9,7 @@ import { MiniApiError } from "./errors";
 import { isRecord, sameData } from "./protocol";
 import { didWords, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
 import type { OwnFiles } from "./teamFiles";
+import type { TeamReads } from "./teamJoin";
 import { offerNames } from "./teamNames";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 import type { TeamKept } from "./teamKept";
@@ -246,7 +247,11 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     views: () => (shared() && !team.state().opening ? team.views : null),
     may: (what, t, id) => team.may(what, t, id),
     reports: () => (shared() ? team.reports : null),
-    people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
+    /** Whoever may only look is not among the names others can choose. The page still knows who they are, to say what is theirs. */
+    people() {
+      const me = team.me(), all = team.people().map((p) => ({ name: p.name, me: p.id === me.id }));
+      return all.some((p) => p.me) || !me.id || !me.name || !team.state().readOnly || team.state().using !== "team" ? all : [...all, { name: me.name, me: true }];
+    },
     comments(t, id) {
       const s = team.state();
       if (!talk || s.using !== "team" || !s.talk || !team.records().some((r) => r.table === t && r.id === id)) return null;
@@ -285,12 +290,20 @@ const OPEN_WAIT_MS = 2500;
 /** How long Mini has to open its window for who can do what. */
 const ROLES_WAIT_MS = 3000;
 
+/** How the app reads a table's records: which stored names belong to one field, with the marks (`~name`, `~~name`) that stand beside it. */
+export function readsOf(w: TableWords[string] | undefined): TeamReads | undefined {
+  const read = w?.read;
+  if (!read) return undefined;
+  const now = new Map((w.fields ?? []).flatMap((f) => (f.was ?? []).map((old) => [old, f.name] as const)));
+  return { field: (name) => { const bare = name.replace(/^~+/, ""); return now.get(bare) ?? bare; }, read: (value) => read(value) ?? value };
+}
+
 /** Opens the app's shared records, draws the line that says who can see them, and answers with the store its page works over. */
 export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; open?(table: string, id: string): void; doc?: Document }): Promise<PageStore> {
   const mine = new Map<string, RecordStore>(), fields = Object.fromEntries(o.tables.map((t) => [t, (o.words?.[t]?.fields ?? []).filter((f) => f.type === "file" || f.type === "files").map((f) => f.name)]));
   let who = () => ({ id: "", name: "" });
   const { version } = bridge.init();
-  const team = await openTeamRecords(pageHost(bridge), { key: o.key, ...(version ? { version } : {}), tables: o.tables, ...(o.store.ownFiles ? { files: { fields, own: o.store.ownFiles } } : {}), mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
+  const team = await openTeamRecords(pageHost(bridge), { key: o.key, ...(version ? { version } : {}), tables: o.tables, ...(o.store.ownFiles ? { files: { fields, own: o.store.ownFiles } } : {}), reads: (t) => readsOf(o.words?.[t]), mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
   who = team.me;
   // The shared records are the whole workspace's, also where the app is open in a project: `whole` has Mini tell it there.
   // One line for a table and never which record: the list is for all the team's apps, and what it says stays there after sharing ends.

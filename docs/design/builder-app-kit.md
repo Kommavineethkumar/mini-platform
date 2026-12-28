@@ -146,6 +146,11 @@ controls, to keep one style block for what is particular to this app, and to lea
 they are; the classes it needs arrive in the PAGE markup for its layout. Tests hold the system prompt and every page
 structure to classes and variables the kit has.
 
+## Small windows and larger text
+
+The kit ends with what a small window needs, and its text sizes follow Settings, General, Text size: see
+[Made apps in a small window and with larger text](builder-room.md).
+
 ## Apps made before the kit
 
 They carry their own full CSS and must look as they did. Three things keep that true:

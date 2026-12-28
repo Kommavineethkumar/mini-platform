@@ -17,7 +17,7 @@ import { ownWords } from "./ownWords";
 import { isRecord, sameData } from "./protocol";
 import { teamKept, type TeamKept } from "./teamKept";
 import { teamFiles, type TeamFiles, type TeamFilesOptions } from "./teamFiles";
-import { addClash, asksOf, readClashes, takeApart, wantedIn, type Clash, type TeamClash } from "./teamJoin";
+import { addClash, asksOf, readClashes, takeApart, wantedIn, withMine, type Clash, type TeamClash, type TeamReads } from "./teamJoin";
 import { teamReports, type TeamReports } from "./teamReports";
 import { atLeast, isLevel, isOwn, levelOf, readRoles, ROLE, ROLES, type TeamLevel, type TeamRoles } from "./teamRoles";
 
@@ -198,6 +198,8 @@ export interface TeamRecordsOptions {
   version?: string;
   /** Which fields hold a file, and where this device keeps those. */
   files?: TeamFilesOptions;
+  /** How the app reads a table's records, where that is not as they are stored. */
+  reads?(table: string): TeamReads | undefined;
 }
 
 const KEY_RE = /^[a-z0-9]{2,16}$/;
@@ -676,7 +678,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   // ---- changes made with no connection
 
   /** What this person and somebody else both changed, until this person says which stays. By `<table>/<id>`. */
-  let clashing = new Map<string, Clash>();
+  let clashing = new Map<string, Clash>(), clashesKept: Promise<void> = Promise.resolve();
   async function recallClashes(s: CollabScope, round = known.sharing?.at ?? 0) {
     try { const x = await host.kv.get(clashKey(s), workspace()); if (team?.key === s.key) clashing = readClashes(x, round); } catch { /* the workspace moved on */ }
   }
@@ -684,7 +686,12 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const s = team, round = known.sharing?.at;
     clashing = next;
     if (!s || round === undefined) return;
-    try { await (next.size ? host.kv.set(clashKey(s), { round, rows: [...next.values()] }, workspace()) : host.kv.delete(clashKey(s), workspace())); } catch { /* storage is full, or the workspace moved on: known while the app stays open */ }
+    // One write after another: two that go out at once may arrive the other way round, and the question that came last would be gone.
+    const write = async () => {
+      try { await (next.size ? host.kv.set(clashKey(s), { round, rows: [...next.values()] }, workspace()) : host.kv.delete(clashKey(s), workspace())); } catch { /* storage is full, or the workspace moved on: known while the app stays open */ }
+    };
+    clashesKept = clashesKept.then(write);
+    await clashesKept;
     host.post?.("collab.local", { room: CONTROL, scopeKey: s.key, payload: { k: "clash" } });
   }
   /** A change was not taken because somebody else changed the same record. True when it is looked after here, and nothing has to be given back. */
@@ -716,7 +723,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   }
   const clashes = (): TeamClash[] => (using !== "team" || !rooms ? [] : [...clashing.values()].sort((a, b) => a.at - b.at).flatMap((c) => {
     const room = rooms?.get(c.table), now = room?.get(c.id), by = now?.by ?? room?.removedBy?.(c.id)?.by ?? c.by;
-    return room ? asksOf(c, now?.value, by === team?.self?.id ? c.name : nameOf(by, now?.value)) : [];
+    return room ? asksOf(c, now?.value, by === team?.self?.id ? c.name : nameOf(by, now?.value), opts.reads?.(c.table)) : [];
   }));
   /** How often the part nobody else touched was sent again lately, by record. */
   const joins = new Map<string, { times: number; at: number }>();
@@ -1311,7 +1318,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       const keys = typeof key === "string" ? [key] : key, [ask, ...more] = clashes().filter((c) => keys.includes(c.key));
       if (!ask) return;
       const fields = [ask, ...more].filter((c) => c.kind === "field" && c.table === ask.table && c.id === ask.id);
-      const { table: t, id } = ask, k = `${t}/${id}`, room = roomOf(t), now = room?.get(id);
+      const { table: t, id } = ask, k = `${t}/${id}`, room = roomOf(t), now = room?.get(id), as = opts.reads?.(t);
       if (keep !== "theirs") {
         if (!room) throw new Error(OPENING);
         if (room.readOnly) throw new Error(READ_ONLY);
@@ -1320,14 +1327,14 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
           if (ask.kind === "removed") await room.remove(id, { seen: true });
           else if (ask.kind === "gone") { backing.add(k); try { await room.update(id, ask.value, { ifSeq: 0 }); } finally { setTimeout(() => backing.delete(k), 0); } }
           else if (now && fields.length) {
-            const both = (c: TeamClash) => (keep === "both" && typeof c.mine === "string" && typeof c.theirs === "string" ? `${c.theirs.trimEnd()}\n\n${c.mine.trimStart()}` : c.mine);
-            await room.update(id, { ...now.value, ...Object.fromEntries(fields.map((c) => [c.field, both(c) ?? null])) }, { base: now.value });
+            const mine = clashing.get(k)?.mine ?? {}, both = (c: TeamClash) => (keep === "both" && !c.one && c.field && typeof c.mine === "string" && typeof c.theirs === "string" ? { [c.field]: `${c.theirs.trimEnd()}\n\n${c.mine.trimStart()}` } : {});
+            await room.update(id, fields.reduce<RecordValue>((v, c) => ({ ...withMine(v, mine, c.field ?? "", as), ...both(c) }), now.value), { base: now.value });
           }
         } catch (e) { throw plain(e); }
       }
       const c = clashing.get(k);
       if (c) {
-        const next = new Map(clashing), left = c.fields.filter((f) => !fields.some((x) => x.field === f));
+        const next = new Map(clashing), left = c.fields.filter((f) => !fields.some((x) => x.field === (as?.field(f) ?? f)));
         if (ask.kind === "field" && left.length) next.set(k, { ...c, fields: left }); else next.delete(k);
         await keepClashes(next);
       }

@@ -90,7 +90,7 @@ li[data-on] .lane-of i { background: var(--accent); }
   .rings:not([data-n="1"]) .knobs { gap: 5px; } .rings:not([data-n="1"]) .knob { padding: 0 8px; min-width: 44px; }
   .first, .dish { grid-template-columns: minmax(0, 1fr) 108px; } .first .button, .dish .button { grid-column: 1 / -1; }
   .meal { grid-template-columns: minmax(0, 1fr); padding: 20px; border-radius: 22px; } .meal .knob { justify-self: start; }
-  .bars li { grid-template-columns: minmax(0, 1fr) auto; } .bars .lane-of { grid-column: 1 / -1; grid-row: 2; height: 14px; }
+  .bars li { grid-template-columns: minmax(0, 1fr) fit-content(50%); } .does { flex-wrap: wrap; justify-content: flex-end; } .bars .lane-of { grid-column: 1 / -1; grid-row: 2; height: 14px; }
 }
 @media (pointer: coarse) { .keys { display: none; } .button, .name, .corner button { min-height: 44px; } }
 </style>

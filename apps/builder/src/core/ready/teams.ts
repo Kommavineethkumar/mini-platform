@@ -31,4 +31,8 @@ export const TEAMS: readonly ReadyApp[] = [
     text: "Hire somebody together: each job has who decides and what we look for, each candidate has interviews with a person and a time, and after each one that person says yes or no and why. Show who still has to answer, decide with a reason, and keep who has to be told.",
     has: ["Everybody says what they think before they see the others", "An offer or Not now, with who decided and why", "The next candidate gets the same interviews"],
     next: ["Add the questions we ask in each interview", "Count how candidates found us on a chart", "Add a short task that candidates send back"] },
+  { id: "helpers", name: "Helpers", group: "Team", find: "volunteers volunteering sign up signup sheet who can help helping parents school fair club scouts church charity community association places bring reserve", icon: "heart",
+    text: "For a school, a club or any group where many people help now and then: what there is to do, when, and how many people it takes. Everybody puts their own name down with one press, whoever comes when all places are taken is in reserve, and I see at once where people are still needed. Say thank you to everybody who helped.",
+    has: ["Put your name down, or say you can't come", "Where people are still needed, to copy into a chat", "Plan the same day again with every job on it"],
+    next: ["Let somebody bring children or friends along", "Show each day as a page to print for the door", "Add what each helper has to bring"] },
 ];

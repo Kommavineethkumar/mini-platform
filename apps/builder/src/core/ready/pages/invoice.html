@@ -54,7 +54,7 @@ textarea.field { min-height: 74px; padding-block: 9px; resize: vertical; }
 .sums dd { margin: 0; text-align: end; }
 .sums .all { padding-top: 8px; margin-top: 3px; border-top: 1.5px solid var(--ink); font-size: 19px; font-weight: 700; }
 .stamp { position: absolute; inset-block-start: 118px; inset-inline-end: 34px; padding: 4px 16px; border: 3px solid var(--stamp); border-radius: 8px; color: var(--stamp); font-size: 22px; font-weight: 700; transform: rotate(-9deg); opacity: .82; }
-@container (max-width: 430px) { .goods .each { display: none; } .stamp { inset-block-start: 24px; font-size: 17px; } }
+@container (max-width: 430px) { .goods .each { display: none; } .goods :is(th, td):first-child { min-width: 7em; } .stamp { inset-block-start: 24px; font-size: 17px; } }
 
 /* All of them. */
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
