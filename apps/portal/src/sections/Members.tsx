@@ -406,6 +406,9 @@ export const inviteMessage = (o: { org: string; url?: string; token: string; por
     : `Join ${o.org} in Mini.\n\n${o.portal ? `Portal address: ${o.portal}\n` : ""}Invite code: ${o.token}\n\nIn Mini, choose “I have an invite” during setup, or in Settings › Accounts › Join an organisation. Paste this whole message there. The code ${only}`;
 };
 
+/** What a guest gets with a workspace. Clients who are not to see each other's work need a place each. */
+export const GUEST_SEES = "A guest sees everything in a workspace you tick, with all its projects. If two clients should not see each other's work, make a workspace for each of them.";
+
 /** What the people will get, said before anything is made. */
 export const inviteGives = (o: { people: number; org: string; role: OrgRole; workspaces: string[]; projects: number; days: number }): string => {
   const places = [...o.workspaces.slice(0, 2), ...(o.workspaces.length > 2 ? [plural(o.workspaces.length - 2, "more workspace")] : []), ...(o.projects ? [plural(o.projects, "project")] : [])];
@@ -919,12 +922,13 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={labelsById.get(bare(w.id)) ?? w.name} onChange={(on) => selectAccess("wsIds", bare(w.id), on)} />)}</div>
         )}
       </div>
+      {role === "guest" && wsIds.length > 0 && <p class="hint" role="status">{GUEST_SEES}</p>}
       {ambiguous && !wsFailure && <p class="hint">Some workspaces share a name. Confirm which workspace you mean before including it in an invitation.</p>}
       {offered.length > 0 && (
         <div>
           <div class="lbl">Projects</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{offered.map((p) => <Checkbox key={p.id} disabled={busy} checked={chosen.includes(p.id)} label={p.name} sub={wsIds.length > 1 ? labelsById.get(p.workspaceId) ?? p.ws : undefined} onChange={(on) => selectAccess("projectIds", p.id, on)} />)}</div>
-          <div class="hint">They join the projects you tick as a member when they accept.</div>
+          <div class="hint">{role === "guest" ? "They see every project of a workspace you ticked, also the ones you leave out here." : "They join the projects you tick as a member when they accept."}</div>
         </div>
       )}
       <details class="adm-tech">

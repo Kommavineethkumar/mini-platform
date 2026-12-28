@@ -143,6 +143,9 @@ Added 2026-12-24. "What guests can see…" in the command bar, and "See what eac
 - **For whoever runs the organisation** (its owners and admins), since only they can read, and change, every place in it. Nobody else is offered it.
 - **Ending it is one press and a question**: out of one place, or out of everything. The question says what stays open: somebody taken out of a workspace still sees a project they were added to by name. A project they also see through its workspace has no button of its own, since that would end nothing. Each can be undone from the toast, with the role they had. When a part of it fails, what is over stays over and the toast says that the rest is not.
 - **Whole, or not at all.** The dialog reads the list of every place, six at a time and only when there is a guest. If one cannot be read it says so and shows nobody, because a missing list would say that a guest can open less than they can. Nothing is kept, and it is read again after every change.
+- **Said before a guest is invited.** Added 2026-12-29. A guest of a workspace sees all of it, with every project in it, so the Portal's invite form says so
+  as soon as Guest is chosen and a workspace is ticked, and that two clients who should not see each other's work need a workspace each. Under the
+  projects it says that a guest sees the ones left out as well.
 
 `state/guests.ts` has the rules, `state/guestsStore.ts` reads and changes, `frame/GuestsDialog.tsx` shows it. `state/guests.e2e.test.ts` holds it against what the Portal then lets the guest read.
 

@@ -4,7 +4,7 @@
 // Nothing leaves the Reader before the person's press on the slip's one button, and never the file or where it is kept.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Icon, Kbd, MenuSep, Popover } from "@mini/kit";
+import { Icon, Kbd, mayWriteHere, MenuSep, Popover } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { explain } from "../api";
@@ -92,7 +92,8 @@ export function PassOn(p: PassOnProps) {
   const { shelf, marks, statuses, at, change, setStatus } = kept;
   const now = useRef({ kept, here });
   now.current = { kept, here };
-  const kinds = useMemo(() => KINDS.filter((k) => here.has(NEEDS[k])), [here]);
+  // No task for somebody whose access to the team's board is view only: it would be refused.
+  const mayTask = here.has(NEEDS.task) && mayWriteHere(mini), kinds = useMemo(() => KINDS.filter((k) => (k === "task" ? mayTask : here.has(NEEDS[k]))), [here, mayTask]);
 
   // ---- the pill, and the slip it turns into ----------------------------------------------------------------------------
   const [slip, setSlip] = useState<Open | null>(null);
@@ -267,7 +268,7 @@ export function PassOn(p: PassOnProps) {
   }, [asked]);
 
   // ---- what the App draws ---------------------------------------------------------------------------------------------------------
-  const count = marks.length, rotation = s.rotation, open = !!slip || !!cardMark, canTask = can && here.has(NEEDS.task);
+  const count = marks.length, rotation = s.rotation, open = !!slip || !!cardMark, canTask = can && mayTask;
   const making = useRef(begin);
   making.current = begin;
   const task = useMemo<PassApi["task"]>(() => (!canTask ? null : {

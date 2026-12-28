@@ -42,6 +42,7 @@ textarea.field { min-height: 74px; padding-block: 9px; resize: vertical; }
 .top h2 { margin: 0 0 4px; font-size: 21px; color: var(--ink); overflow-wrap: anywhere; }
 .top .word { font-size: 27px; font-weight: 700; letter-spacing: -.02em; }
 .facts { display: grid; grid-template-columns: auto auto; gap: 3px 14px; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+#copy { margin-inline-start: auto; }
 .facts dt { color: var(--soft-ink); }
 .facts dd { margin: 0; text-align: end; }
 .goods { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -57,7 +58,7 @@ textarea.field { min-height: 74px; padding-block: 9px; resize: vertical; }
 
 /* All of them. */
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-.figure { display: grid; gap: 2px; padding: 14px 16px; border-radius: 12px; background: var(--card); border: 1px solid var(--border); }
+.figure { display: grid; gap: 2px; padding: 14px 16px; }
 .figure strong { font-size: 24px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .figure[data-late] strong { color: var(--danger); }
 .paper-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--border); }
@@ -117,7 +118,7 @@ textarea.field { min-height: 74px; padding-block: 9px; resize: vertical; }
         </section>
       </form>
       <div class="holder">
-        <div class="toolbar"><button class="button primary" type="button" id="print">Print or save PDF</button><button class="button" type="button" id="paid"></button><span class="grow"></span>
+        <div class="toolbar"><button class="button primary" type="button" id="print">Print or save PDF</button><button class="button" type="button" id="paid"></button>
           <button class="button quiet" type="button" id="copy">Use again</button><button class="button quiet" type="button" id="drop">Remove</button></div>
         <article class="sheet" id="sheet" aria-label="The invoice as your customer sees it"></article>
       </div>
@@ -376,7 +377,7 @@ $("text-close").addEventListener("click", () => $("text-out").close());
 // ---- All of them ----------------------------------------------------------------------------------
 function drawAll() {
   const year = today().slice(0, 4), open = invoices.filter((v) => !v.paid), late = open.filter((v) => stateOf(v).is === "late"), paid = invoices.filter((v) => v.paid.startsWith(year));
-  $("figures").replaceChildren(...[["Still to be paid", open, false], ["Late", late, late.length > 0], [`Paid in ${year}`, paid, false]].map(([word, list, hot]) => el("div", { class: "figure", "data-late": hot }, el("span", { class: "sub" }, word), el("strong", null, together(list)), el("span", { class: "sub" }, count(list.length, "invoice", "invoices")))));
+  $("figures").replaceChildren(...[["Still to be paid", open, false], ["Late", late, late.length > 0], [`Paid in ${year}`, paid, false]].map(([word, list, hot]) => el("div", { class: "panel figure", "data-late": hot }, el("span", { class: "sub" }, word), el("strong", null, together(list)), el("span", { class: "sub" }, count(list.length, "invoice", "invoices")))));
   const q = $("find").value.trim().toLowerCase();
   const list = invoices.filter((v) => (only === "all" || stateOf(v).is === only || (only === "open" && !v.paid)) && `${v.to} ${v.no} ${v.lines.map((l) => l.what).join(" ")}`.toLowerCase().includes(q)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.no.localeCompare(a.no));
   $("find-bar").hidden = invoices.length < 2 && !q && only === "all";

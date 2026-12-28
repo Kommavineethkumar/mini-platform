@@ -277,6 +277,7 @@ export function App() {
   /** In a team scope, the person's own notes on this device are shown instead of the team's (ui/useOwnNotes.tsx). */
   const [own, setOwn] = useState(false);
   const reach = useRef<(id: string) => Promise<void>>(async () => {});
+  const mine = useRef<() => Promise<boolean>>(async () => false);
   const hearMeeting = useRef<(params: unknown) => boolean>(() => false);
   const [noteHidden, setNoteHidden] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -909,13 +910,13 @@ export function App() {
     if (a.journal === true) showJournal.current();
     if (typeof a.ask === "string" && typeof a.noteId !== "string") { setViewScope("notes"); askFill.current(a.ask); }
     // `{ fresh: true }` (the palette's "Add a note beside"): a new, empty note, ready to type in.
-    if (a.fresh === true && typeof a.noteId !== "string") void acts.current.startNew();
+    if (a.fresh === true && typeof a.noteId !== "string") void acts.current.startHere();
     // `{ startWith: "note" }` (the shell's list of things to start): the same, once. A new note still empty is the one asked for.
     else if (a.startWith === "note" && typeof a.noteId !== "string") {
       const title = startTitle(a);
-      if (title) void acts.current.startNamed(title);
+      if (title) void acts.current.startHere(title);
       else if (selRef.current.kind === "new" && !pending.current && !draftRef.current) setTimeout(() => taRef.current?.focus(), 0);
-      else void acts.current.startNew();
+      else void acts.current.startHere();
     }
     if (typeof a.noteId === "string") { setShowAs(askedToShow(p, Date.now())); setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openAtTodo(a.noteId, openParamOf(a.todo) ?? openParamOf(a.line), boardAsked(p, Date.now()), p, a.made === "app", a.write === true)); }
   }
@@ -1063,6 +1064,11 @@ export function App() {
     draftRef.current = text; setDraft(text);
     setTimeout(() => taRef.current?.setSelectionRange(text.length, text.length), 0);
   };
+  /** Asked for from outside this view ("Write something down"), or by its view-only line. Where the team's notes are view only the note is the person's own, and is started among those. */
+  const startHere = async (title?: string | null) => {
+    if (readOnlyRef.current) { if (!await mine.current()) return; readOnlyRef.current = false; }
+    await (title ? startNamed(title) : startNew());
+  };
   const startFrom = async (text: string, caret = text.length) => {
     if (!await startNew()) return false;
     onInput(text);
@@ -1096,7 +1102,7 @@ export function App() {
   const back = () => backIf();
   const listAgainRef = useRef<Pick<ReturnType<typeof useListAgain>, "undo" | "forget">>({ undo: () => false, forget: () => {} });
   const cardsRef = useRef<Pick<ReturnType<typeof useCards>, "undo" | "forget">>({ undo: () => false, forget: () => {} });
-  const acts = useRef({ startNew, startNamed, back, focusSearch, select, openTrashed: async (_n: NoteView) => {}, openTrash: async () => {}, undoDelete: async () => {} });
+  const acts = useRef({ startNew, startNamed, startHere, back, focusSearch, select, openTrashed: async (_n: NoteView) => {}, openTrash: async () => {}, undoDelete: async () => {} });
   /** Ask your notes (labs): puts a question handed over in view params in its box; only the person's press asks it. */
   const askFill = useRef((_question: unknown) => {});
   useEffect(() => {
@@ -1282,7 +1288,7 @@ export function App() {
   };
 
   const { purging, openTrash, closeTrash, openTrashed, restoreNote, undoDelete, purge } = useTrashActions(refs, { roomRef, connectGen, connecting, trashRequest, lastTrashed, purgeReview, trash, trashError, loadTrash, flush, upsert, setViewScope, setTag, setSel, setDraft, setSave, setSaveErr, setError, setTrash, setTrashError, setConfirmPurge });
-  acts.current = { startNew, startNamed, back, focusSearch, select, openTrashed, openTrash, undoDelete };
+  acts.current = { startNew, startNamed, startHere, back, focusSearch, select, openTrashed, openTrash, undoDelete };
 
   const { cableStateRef } = useCables(refs, { team, personalCopy, viewScope, beginNew, onInput, announce });
 
@@ -1482,8 +1488,8 @@ export function App() {
   useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, sync, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
 
   const { openCopy, backToTeam, toggleSort: toggleRoomSort, askFork, setAskFork } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
-  const ownNotes = useOwnNotes(refs, collabRefs, { own, setOwn, flush, load, connect, resetView, use, backToTeam, announce });
-  reach.current = ownNotes.reach;
+  const ownNotes = useOwnNotes(refs, collabRefs, { own, setOwn, connecting, flush, load, connect, resetView, use, backToTeam, announce });
+  reach.current = ownNotes.reach; mine.current = ownNotes.mine;
   // "Shared notes" on an event of the team's schedule: the one note the team has for that meeting (meeting/useTeamMeeting.ts).
   const teamMeeting = useTeamMeeting({
     team: () => (connecting.current || (notes === null && listError === null) ? null : teamRoom.current), personal: scope?.kind === "personal" && !connecting.current,
@@ -1825,7 +1831,7 @@ export function App() {
       )}
       {readOnly && !noteHidden && (
         <Banner class="view-only" layout="bleed" role="note" dismissLabel="Dismiss the view-only note" onDismiss={() => setNoteHidden(true)}
-          action={<Button size="sm" onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</Button>}>View only. You can still arrange your own view.</Banner>
+          action={<><Button size="sm" kind="ghost" icon="plus" title="Kept on this device. Only you see it." onClick={() => void startHere()}>Note of my own</Button><Button size="sm" onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</Button></>}>View only. You can still arrange your own view.</Banner>
       )}
       <BriefSlot shown={team && briefOpen} briefMod={briefMod} brief={brief} announce={announce} />
       <main class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>

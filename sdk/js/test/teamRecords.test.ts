@@ -328,6 +328,28 @@ describe("who uses the shared records", () => {
   });
 });
 
+describe("an answer that fails as the app opens", () => {
+  beforeEach(() => { vi.useFakeTimers({ now: 1_000_000 }); });
+  afterEach(() => { vi.useRealTimers(); });
+  it("the team's records are offered moments later, and a Portal that stays away is asked less and less", async () => {
+    const o = office(), kim = o.person("kim"), s = await o.person("sam").open(), pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    await s.share({ copy: false });
+    o.state.up = false;
+    const k = await kim.open();
+    await pass(1000);
+    expect(k.state().shared).toBe(false);
+    o.state.up = true; await pass(1500);
+    expect(k.state()).toMatchObject({ shared: true, undecided: true });
+    // Away for two minutes: a few looks, then one every half minute.
+    const ask = kim.host.host.request as (method: string, path: string, body?: unknown) => Promise<unknown>;
+    let looks = 0;
+    kim.host.host.request = (async (method: string, path: string, body?: unknown) => { if (method === "GET") looks++; return ask(method, path, body); }) as typeof kim.host.host.request;
+    o.state.up = false; kim.host.hostEmit("hello", {});
+    await pass(120_000);
+    expect(looks).toBeGreaterThan(4); expect(looks).toBeLessThan(9);
+  });
+});
+
 describe("what is new since this person was last here", () => {
   const MIN = 60_000;
   beforeEach(() => { vi.useFakeTimers({ now: 1_000_000 }); });
