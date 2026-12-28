@@ -68,7 +68,9 @@ async function saveDefault(key: string, handlerId: string | null) {
 /** How long the chooser waits to hear whether a phone is paired before it offers the handlers that need one as they are. */
 const FACTS_WAIT_MS = 1200;
 /** `handlers` as they can be offered now (`offered`). The host is asked only when one of them depends on it. */
-async function ready(handlers: IntentHandler[]): Promise<Offered[]> {
+async function ready(from: IntentHandler[]): Promise<Offered[]> {
+  // By the name each app goes by here: two apps with one name are told apart (state/toldApart.ts).
+  const handlers = from.map((h) => { const name = appById.peek().get(h.appId)?.manifest.name; return name && name !== h.appName ? { ...h, appName: name, ...(h.title === h.appName ? { title: name } : {}) } : h; });
   if (!needsFacts(handlers)) return handlers;
   const inTime = (asked: Promise<Fact>) => Promise.race([asked, new Promise<Fact>((done) => setTimeout(() => done("yes"), FACTS_WAIT_MS))]);
   // Remote's phones are paired with the computer itself: a Mini open on another device, or a host that will not say, cannot offer them.

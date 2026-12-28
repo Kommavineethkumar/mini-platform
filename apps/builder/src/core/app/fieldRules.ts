@@ -1,16 +1,10 @@
 // What a list says of its fields beside their kinds: what fits ("checks": {"rating": "1 to 5"}) and what a new record starts with
 // ("defaults": {"date": "today"}). Read here, kept in records.ts `recordTools` (`rules`, `start`), and shown beside the field while
 // the person types (blocks.ts `fields`, openRecord.ts). Design: docs/design/builder-app-forms.md. Pure: no DOM, no Preact.
+import type { FieldRule, FieldSays, RuleSide } from "@mini/types/recordSays";
 import type { TableField } from "./records";
 
-/** What a value is held against: a number, the day or moment it is, or another field of the same record. */
-export type RuleSide = { number: number } | { now: true } | { field: string };
-export interface FieldRule {
-  op: ">=" | ">" | "<=" | "<";
-  to: RuleSide;
-  /** Of a text: how long it is, not what it says. */
-  length?: true;
-}
+export type { FieldRule, RuleSide };
 export interface FieldRules {
   /** As it was declared, for the Agent: "1 to 5". */
   said: string;
@@ -127,4 +121,13 @@ export function fittingRules(def: { checks?: unknown; defaults?: unknown }, fiel
     return good.length ? { [kind]: Object.fromEntries(good) } : { [kind]: undefined };
   };
   return { ...kept("checks"), ...kept("defaults") };
+}
+
+/** What Mini's own window goes by when it adds or changes a shared record (sdk/types/recordSays.ts): "me" and "last" are known in the app alone. */
+export function fieldSays(fields: readonly TableField[]): { says?: Record<string, FieldSays> } {
+  const all = fields.flatMap((f): [string, FieldSays][] => {
+    const one: FieldSays = { ...(f.rules ? { checks: f.rules.all } : {}), ...(f.start === undefined || f.start === "last" || f.start === "me" ? {} : { start: f.start }), ...(f.was ? { was: f.was } : {}) };
+    return Object.keys(one).length ? [[f.name, one]] : [];
+  });
+  return all.length ? { says: Object.fromEntries(all) } : {};
 }

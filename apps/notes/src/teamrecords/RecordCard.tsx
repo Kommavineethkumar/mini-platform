@@ -46,7 +46,7 @@ function open(r: RecordLine, app: string): void {
 }
 
 function RecordCard({ line }: { line: RecordLine }) {
-  const cards = useContext(RecordCardsContext), now = cards?.states.get(refKey(line)), said = cards?.said.get(refKey(line));
+  const cards = useContext(RecordCardsContext), now = cards?.of(refKey(line)), said = cards?.said(refKey(line));
   const record = now?.is === "here" || now?.is === "away" ? now.record : undefined, app = appOf(line, record), title = record?.title ?? line.name ?? `A record in ${app}`;
   const why = now ? lookedWhy(now, app) : "", here = now?.is === "here" && record ? record : null, status = here?.status;
   const under = why || (here ? `${recordWords(here, Date.now())} · ${app}` : app);

@@ -246,6 +246,26 @@ describe("a meeting, as people see it", () => {
     expect(cy.view.offer()?.label).toBe("Join the meeting");
   });
 
+  it("keeps the words and their record in front of somebody who goes offline while writing", async () => {
+    const { hub, asha, ben } = await both(), box = () => ben.root.querySelector("textarea");
+    await ben.write("Rent one");
+    ben.to({ offline: true }); await settle();
+    expect(box()?.value).toBe("Rent one");
+    expect(ben.text()).toContain("What you wrote stays here");
+    expect(([...ben.root.querySelectorAll("button")].find((b) => b.textContent === "Save decision") as HTMLButtonElement).disabled).toBe(true);
+    await asha.press("Next");
+    ben.to({ offline: false }); await settle();
+    expect(ben.text()).toContain("Asha moved on to Chairs");
+    expect(box()?.value).toBe("Rent one");
+    await ben.press("Save decision");
+    expect(hub.comments).toMatchObject([{ id: "a", text: "Rent one" }]);
+    // The meeting ended before they were back.
+    await ben.write("And a spare");
+    ben.to({ offline: true }); await asha.press("End meeting"); await settle();
+    expect(box()?.value).toBe("And a spare");
+    ben.to({ offline: false }); await ben.press("Save decision");
+    expect(hub.comments).toMatchObject([{ id: "a" }, { id: "a", text: "And a spare" }]);
+  });
   it("waits while there is no connection, and goes away with the shared records", async () => {
     const { asha, ben } = await both();
     ben.view.close();

@@ -90,3 +90,12 @@ describe("a question", () => {
     for (const q of ["split a dinner", "write down expenses", "remember a birthday", "recipe", "where is my receipt"]) expect(isAsked(q), q).toBe(false);
   });
 });
+
+describe("an app a teammate shares", () => {
+  it("says whose it is before what it is for", () => {
+    const desk = { packageId: "local.desk", name: "Request desk", summary: "Keys and rooms.", publisher: "Priya" };
+    expect(getItem({ ...desk, source: "portal:acct_1", scopeKind: "workspace" }, "desk").sub).toBe("Shared by Priya · Keys and rooms.");
+    expect(getItem({ ...desk, source: "portal:acct_1", scopeKind: "public" }, "desk").sub).toBe("Keys and rooms.");
+    expect(getItem(desk, "desk").sub).toBe("Keys and rooms.");
+  });
+});

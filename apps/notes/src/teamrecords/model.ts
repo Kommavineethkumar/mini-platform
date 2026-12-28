@@ -4,7 +4,7 @@
 // more of it than they may, and nothing read is kept or written. The rules, without a view.
 import { appWords } from "@mini/types/itemDiscussion";
 import { itemLink, type ItemLink, parseItemLink } from "@mini/types/itemLink";
-import { type Looked, RECORD_LIMITS, type RecordCard, type RecordChoice, type RecordRef } from "@mini/types/recordCard";
+import { RECORD_LIMITS, type RecordCard, type RecordRef } from "@mini/types/recordCard";
 import { recordOfKey } from "@mini/types/recordLinks";
 import { gaps, lineFrom, type Edit } from "../insert/rules";
 
@@ -45,22 +45,8 @@ export function recordsIn(text: string, workspace: string | undefined): RecordRe
   return [...out.values()];
 }
 
-/** How each is now, by `refKey`. A record is missing until Mini has answered. */
-export type RecordStates = ReadonlyMap<string, Looked>;
-/** What was read, over what was known: out of reach, the last of it stays. `asked` without an answer could not be read. */
-export function nextStates(was: RecordStates, asked: readonly RecordRef[], looked: readonly Looked[] | null): RecordStates {
-  const next = new Map(was);
-  for (const r of asked) {
-    const now = looked?.find((l) => refKey(l) === refKey(r)) ?? { app: r.app, key: r.key, is: "away" as const }, then = was.get(refKey(r)), last = then?.is === "here" || then?.is === "away" ? then.record : undefined;
-    next.set(refKey(r), now.is === "away" && !now.record && last ? { ...now, record: last } : now);
-  }
-  return next;
-}
-
 /** The app's own name where the record was read, else by its id. */
 export const appOf = (r: RecordRef, record?: RecordCard): string => record?.appName ?? appWords(r.app);
-/** A status as it is sent: with the value it had, so a teammate's change in between stays. */
-export const setTo = (r: RecordCard, field: string, to: RecordChoice["value"] | null, from: RecordChoice["value"] | null) => ({ app: r.app, key: r.key, fields: { [field]: to }, expect: { [field]: from } });
 
 /** The line that shows this record. In a note a whole project reads the app is named and not the record: somebody there may not be in the workspace. Nor where not everyone may see the record. */
 export function lineFor(r: RecordCard, workspace: string, project: boolean): string | null {

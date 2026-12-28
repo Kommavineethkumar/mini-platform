@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { askHowBody, canHelpBody, handoverBody, movedBody, remindBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
 import type { AnnouncementNotification, AppKeepingNotification, AppListingNotification, AwayNotification, ProjectShareNotification, ContextsTree, OrgNotification } from "@mini/types";
-import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, placeFrom, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, PORTAL_APP, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
+import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, placeFrom, sameWork, workKey, onlineIn, packShares, presenceLabel, hush, pruneBook, PORTAL_APP, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type InboxItem, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
 const task = (id: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt, readAt, body: "hi", kind: "task", taskId: `t_${id}`, commentId: "c1" });
@@ -364,6 +364,39 @@ describe("rows about shared apps", () => {
     const [a, b, c] = toItems("acc", "org_1", "Acme", [app("a", "app_shared"), app("b", "app_review"), app("c", "app_shared")]).map(workKey);
     expect(a).toBe(c);
     expect(a).not.toBe(b);
+  });
+});
+
+describe("many apps shared with one place", () => {
+  const share = (id: string, over: Partial<AppListingNotification> = {}): AppListingNotification => ({ ...base, id, createdAt: Number(id), readAt: null, body: "", title: `App ${id}`, projectId: null, workspaceId: "ws_1", kind: "app_shared", listingId: `lst_${id}`, packageId: `local.app-${id}`, status: null, ...over } as AppListingNotification);
+  const rows = (all: InboxItem[]) => group(tree, all, 100).flatMap((g) => g.items);
+  const five = ["1", "2", "3", "4", "5"], items = (notes: AppListingNotification[]) => packShares(toItems("acc", "org_1", "Acme", notes));
+  it("is one row that names the newest, who shared them and how many", () => {
+    const all = items(five.map((id) => share(id, { sender: id === "5" ? "Lena" : "Asha" })));
+    expect(rows(all)).toHaveLength(1);
+    expect(rows(all)[0]).toMatchObject({ who: "Lena", by: "Lena and Asha", what: "shared 5 apps with you", title: "App 5, App 4 and 3 more", openLabel: "See the apps", count: 5, unread: true });
+    expect(unreadCount(all)).toBe(1);
+    expect(sameWork(all, all[0].key)).toHaveLength(5);
+    expect(rows(items(five.map((id) => share(id, { sender: `P${id}` }))))[0].by).toBe("P5 and 4 others");
+    expect(arrivalSentence(tree, all, 100)).toBe("Lena and Asha shared 5 apps with you: App 5, App 4 and 3 more.");
+  });
+  it("tells of the new ones alone, and names a single new one as any other", () => {
+    const one = rows(items(five.map((id) => share(id, id === "5" ? {} : { readAt: 9 }))))[0];
+    expect(one).toMatchObject({ what: "shared an app with you", title: "App 5", openLabel: "See the app", unread: true });
+    expect(rows(items(five.map((id) => share(id, Number(id) > 3 ? {} : { readAt: 9 }))))[0]).toMatchObject({ what: "shared 2 apps with you", title: "App 5 and App 4" });
+    expect(rows(items(five.map((id) => share(id, { readAt: 9 }))))[0]).toMatchObject({ what: "shared 5 apps with you", unread: false });
+  });
+  it("leaves a few apart, other places apart, and what is asked about an app apart", () => {
+    expect(rows(items(five.slice(0, 3).map((id) => share(id))))).toHaveLength(3);
+    expect(rows(items(five.map((id) => share(id, { workspaceId: Number(id) > 2 ? "ws_1" : "ws_2" }))))).toHaveLength(5);
+    expect(rows(items([...five.map((id) => share(id)), share("6", { kind: "app_review", status: "pending" })]))).toHaveLength(2);
+    // The same app told of four times is one app.
+    expect(items(["1", "2", "3", "4"].map((id) => share(id, { packageId: "local.app-1" }))).some((i) => i.pack)).toBe(false);
+  });
+  it("comes apart again when there are few", () => {
+    const all = items(five.map((id) => share(id)));
+    expect(packShares(all)).toEqual(all);
+    expect(packShares(all.slice(0, 2)).some((i) => i.pack)).toBe(false);
   });
 });
 
