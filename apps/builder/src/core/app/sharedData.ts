@@ -161,6 +161,15 @@ const saysMore = (f: TableField, tables: readonly TableSpec[]): Pick<SharedField
 };
 
 /** A table as a contract-valid `SharedSetSpec`: as its `shareData` says, or by itself. Trims field names within `NAMES_MAX`. */
+/** What a set holds, for the question Mini asks about it: "The name, city and stage of each customer." */
+function whatIsIn(fields: readonly SharedFieldSpec[], table: TableSpec): string {
+  const said = fields.slice(0, 4).map((f) => lowerFirst(f.name));
+  const last = fields.length > 4 ? "more" : (said.pop() ?? "");
+  return `The ${said.length ? `${said.join(", ")} and ` : ""}${last} of each ${table.one || "record"}.`.slice(0, SHARED_LIMITS.descMax);
+}
+/** "Due date" in the middle of a sentence; a name in capitals stays as it is. */
+const lowerFirst = (s: string) => (/^[A-Z][^A-Z]*$/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+
 function setFromTable(table: TableSpec, tables: readonly TableSpec[]): SharedSetSpec | null {
   const opt = table.shareData;
   if (opt === false) return null;
@@ -168,7 +177,7 @@ function setFromTable(table: TableSpec, tables: readonly TableSpec[]): SharedSet
   const id = toContractId(typeof cfg.id === "string" && cfg.id.trim() ? cfg.id : table.name);
   if (!SET_ID_RE.test(id)) return null;
   const title = clean(cfg.title, SHARED_LIMITS.titleMax) || humanLabel(table.many || table.name).slice(0, SHARED_LIMITS.titleMax);
-  const description = clean(cfg.description, SHARED_LIMITS.descMax) || `Live rows from ${table.many || table.name}.`;
+  const description = clean(cfg.description, SHARED_LIMITS.descMax);
   const wanted = Array.isArray(cfg.fields) ? cfg.fields.filter((f): f is string => typeof f === "string") : null;
   const asked = wanted && wanted.length > 0 ? table.fields.filter((f) => wanted.includes(f.name)) : opt ? table.fields : table.fields.filter((f) => f.name === table.title || describesIt(f));
   // The name of a record comes first, so that it is never the one the limits leave out. What is worked out is kept nowhere to be read.
@@ -190,7 +199,7 @@ function setFromTable(table: TableSpec, tables: readonly TableSpec[]): SharedSet
   }
   if (!fields.length) return null;
   const record = recordOf(table, fields, cfg.kind);
-  return { id, title, description, fields, from: { kind: "table", table: table.name }, ...(record ? { record } : {}) };
+  return { id, title, description: description || whatIsIn(fields, table), fields, from: { kind: "table", table: table.name }, ...(record ? { record } : {}) };
 }
 
 /** Reads every offered shared data set: tables that say how (`shareData`), then any `<script type="application/json" data-mini-shared>` block,
@@ -551,11 +560,12 @@ export function sharedDataNotes(tables: readonly TableSpec[], html: string): str
   const out: string[] = [];
   const offered = readOfferedSharedData(html, tables).sets;
   if (offered.length > 0) {
-    const titles = offered.slice(0, 3).map((s) => s.title).join(", ");
-    out.push(`Offers live data (${titles}${offered.length > 3 ? ` and ${offered.length - 3} more` : ""}) to other apps once you approve each one.`);
+    const titles = offered.slice(0, 3).map((s) => lowerFirst(s.title));
+    const last = offered.length > 3 ? "more" : (titles.pop() ?? "");
+    out.push(`Your other apps can use its ${titles.length ? `${titles.join(", ")} and ` : ""}${last}. Mini asks you about each app first.`);
   }
   if (usesSharedDataRead(html)) {
-    out.push("Reads live data shared by your other apps. Mini asks you for each one.");
+    out.push("It can read what your other apps share. Mini asks you about each one.");
   }
   return out;
 }

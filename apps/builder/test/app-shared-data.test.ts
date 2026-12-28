@@ -161,7 +161,7 @@ describe("Builder HTML apps live shared.data", () => {
     };
     const res = (await worker["shared.data.host.v1"]!({ set: "latest" }, ctx)) as { rows: Record<string, unknown>[] };
     expect(res.rows).toEqual([{ player: "Ada", points: 42 }]);
-    expect(sharedDataNotes([], OFFER_LS_HTML)).toContain("Offers live data (Latest scores) to other apps once you approve each one.");
+    expect(sharedDataNotes([], OFFER_LS_HTML)).toContain("Your other apps can use its latest scores. Mini asks you about each app first.");
   });
 
   it("derives shared.data capability, packages event bridging, and streams live updates via mini.shared.watch", async () => {
