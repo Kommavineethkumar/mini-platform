@@ -21,6 +21,9 @@ export const STYLES = { tracker: "board #6d4fd8 regular sans", desk: "list-detai
   // style-ok: as above
   invoice: "list-detail #24507a regular book", split: "dashboard #0e6d78 regular rounded", habits: "focus #35713b regular rounded" } as const;
 
+/** Places on the colour wheel, by what they are for. Status words use the same ones in every app: grey is not begun, blue is under way, amber waits, green is done. */
+export const HUE = { grey: null, red: 25, orange: 50, amber: 75, lime: 125, green: 150, teal: 190, blue: 250, indigo: 275, violet: 300, pink: 350 } as const;
+
 export interface ReadyTable {
   /** One and many of them, in words. */
   one: string;
@@ -43,6 +46,8 @@ interface AnyView {
   keep?: Js;
   /** What it says with nothing in it: a heading and one line on what to add. */
   empty?: readonly [string, string];
+  /** What stands above it: the week with who is on each day (weekStrip), or how many there are of each kind (mixBar). null: nothing. */
+  top?: Js;
 }
 export interface ListView extends AnyView {
   kind: "list";
@@ -53,6 +58,8 @@ export interface ListView extends AnyView {
   order?: Readonly<Record<string, readonly string[]>>;
   sort: Js;
   group?: Js;
+  /** Each is a card, side by side: for people and things that are looked up, not worked through. */
+  cards?: boolean;
   /** Only the records of one person, picked above the list and remembered. */
   whose?: Js;
   /** A line to type into above the list: its label, its hint, and the record a typed line becomes. */
@@ -61,14 +68,17 @@ export interface ListView extends AnyView {
   sweep?: string;
 }
 export interface BoardView extends AnyView { kind: "board"; by: string; sort: Js; sub: Js }
-export interface MonthView extends AnyView { kind: "month"; date: string; end?: string; day: Js }
-export interface SummaryView extends AnyView { kind: "summary"; of: Js; top?: Js }
+export interface MonthView extends AnyView { kind: "month"; date: string; end?: string; day: Js; /** What an entry's colour goes by. */ tint?: Js }
+export interface SummaryView extends AnyView { kind: "summary"; of: Js }
 export type ReadyView = ListView | BoardView | MonthView | SummaryView;
 
 /** How a record of a table looks in a list. */
 export interface ReadyShow {
   /** Its name is a longer text (a note), shown as one. */
   words?: boolean;
+  /** Its picture: a person's initials (face), a kind of thing (mark), a date (leaf), how far along it is (ring), a book (cover). `from` is
+   * the table whose page it stands on, "board" on a board and "page" on its own page. Decoration: what it says is in the words too. */
+  lead?: Js;
   title?: Js;
   sub?: Js;
   tag?: Js;
@@ -124,6 +134,10 @@ export interface ReadySpec {
   pages: Readonly<Record<string, ReadyPage>>;
   /** Words that are not in the accent: "hot" needs attention, "wait" is held up, "calm" is over. */
   tones?: Readonly<Record<string, "hot" | "wait" | "calm">>;
+  /** The colour of a word, as a place on the colour wheel (HUE); null is grey. */
+  hues?: Readonly<Record<string, number | null>>;
+  /** The picture of a kind of thing: a symbol of picture.ts (THINGS) or core/appIcon.ts. */
+  marks?: Readonly<Record<string, string>>;
   /** The line under the app's name. */
   headline: Js;
   /** Script of its own: what this app works out. */

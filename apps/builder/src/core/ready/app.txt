@@ -106,8 +106,89 @@ function tick(table, r) {
   if (!was) undoToast(`${SHOW[table].tickWord}: ${short(titleOf(table, r))}`, () => TABLES[table].update(r.id, before));
 }
 
+// ---- Colours and pictures ---------------------------------------------------------------
+/** Gives an element the colour of a word (HUES). A name that is not there always gets the same one; `known` leaves it as it is. */
+function tint(el, words, known) {
+  const has = Object.hasOwn(HUES, words);
+  if (known && !has) return el;
+  const hue = has ? HUES[words] : ([...String(words)].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 997, 7) % 12) * 30;
+  el.classList.add("tint");
+  el.style.setProperty("--hue", hue ?? 0);
+  if (hue === null) el.style.setProperty("--chroma", 0);
+  return el;
+}
+/** For the eye only: the words beside it say the same. */
+const unread = (el) => { el.setAttribute("aria-hidden", "true"); return el; };
+//#face
+/** A person as a circle with their initials. Nobody yet is an empty one. */
+function face(name) {
+  const words = (name || "").replace(/^the /i, "").split(/[\s,&]+/).filter((w) => /^\p{L}/u.test(w));
+  if (!words.length) return unread(make("span", "face nobody"));
+  return unread(tint(make("span", "face", [...new Set([words[0], words[words.length - 1]])].map((w) => [...w][0].toUpperCase()).join("")), name));
+}
+//#end
+//#faces
+/** A few people side by side, and how many more. */
+const faces = (names, most = 3) => make("span", "faces", ...names.slice(0, most).map(face), names.length > most ? unread(make("span", "sub", `+${names.length - most}`)) : null);
+//#end
+//#mark
+/** What kind of thing it is: the picture of its kind (MARKS), or a first letter. `by`: what its colour goes by. */
+function mark(kind, by = kind) {
+  const el = unread(tint(make("span", "mark"), by || ""));
+  /*#marks*/if (MARKS[kind]) el.innerHTML = `<svg viewBox="0 0 24 24"><use href="#mark-${MARKS[kind]}"></use></svg>`; else /*#end*/el.textContent = ([...(by || "")][0] || "").toUpperCase();
+  if (!by) el.classList.add("nobody");
+  return el;
+}
+//#end
+//#sign
+/** The picture or the colour of a word, in front of it as a heading. `plain`: its colour alone, when the lines below have pictures. */
+const sign = (words, plain) => /*#marks*/MARKS[words] && !plain ? mark(words) : /*#end*/Object.hasOwn(HUES, words) ? unread(tint(make("span", "dot"), words)) : null;
+//#end
+//#leaf
+/** A date as a leaf of a calendar. */
+function leaf(date, late) {
+  if (!date) return unread(make("span", "leaf nobody"));
+  const el = make("span", `leaf${late ? " hot" : date === today() ? " now" : ""}`, make("span", "", asDate(date).toLocaleDateString(undefined, { month: "short" })), make("strong", "digits", String(asDate(date).getDate())));
+  el.title = dateWords(date);
+  return el;
+}
+//#end
+//#ring
+/** How far along something is, from 0 to 1, as a ring with the share in it. */
+function ring(share) {
+  const part = Math.round(Math.max(0, Math.min(1, share)) * 100);
+  const el = make("span", `ring${part === 100 ? " full" : ""}`, make("span", "digits", String(part)));
+  el.setAttribute("role", "img");
+  el.setAttribute("aria-label", `${part}% done`);
+  el.style.setProperty("--part", `${part}%`);
+  return el;
+}
+//#end
+//#cover
+/** A book, in a colour of its own. */
+const cover = (title) => unread(tint(make("span", "cover", ([...title.replace(/^(?:the|an?) /i, "")][0] || "").toUpperCase()), title));
+//#end
+//#week
+/** Today and the six days after it, with who is on each: weekStrip((date) => names, "Nobody is away"). */
+const weekStrip = (of, nobody) => make("ol", "panel week", ...Array.from({ length: 7 }, (_, i) => {
+  const date = inDays(i), names = of(date);
+  const el = make("li", i ? "" : "now", make("span", "sub", asDate(date).toLocaleDateString(undefined, { weekday: "short" })), make("strong", "digits", String(asDate(date).getDate())), names.length ? faces(names, 2) : null, make("span", "unseen", names.map((x) => x || "Nobody yet").join(", ") || nobody));
+  el.title = names.map((x) => x || "Nobody yet").join(", ") || nobody;
+  return el;
+}));
+//#end
+//#mix
+/** How many there are of each word of a choice, as one line in parts. `of`: what one of them counts for. */
+function mixBar(table, by, of = () => 1) {
+  const parts = keeps(table).words(by).map((words) => [words, rows(table).filter((r) => r[by] === words).reduce((n, r) => n + of(r), 0)]).filter(([, n]) => n > 0);
+  if (!parts.length) return null;
+  const part = ([words, n]) => { const el = tint(make("i"), words); el.style.flexGrow = n; return el; };
+  return make("div", "panel mix", unread(make("div", "mix-line", ...parts.map(part))), make("ul", "list", ...parts.map(([words, n]) => make("li", "", unread(tint(make("span", "dot"), words)), words, make("strong", "digits", String(n))))));
+}
+//#end
+
 // ---- One record in a list -------------------------------------------------------------
-const tag = (words) => (words ? make("span", `tag ${TONES[words] || ""}`, words) : null);
+const tag = (words) => (words ? tint(make("span", `tag ${TONES[words] || ""}`, words), words, true) : null);
 function dueTag(date, done) {
   if (!date) return null;
   const late = !done && daysTo(date) < 0;
@@ -169,31 +250,37 @@ function row(table, r, from) {
     box.addEventListener("change", () => tick(table, r));
     li.append(make("label", "tick-box", box));
   }
+  // Its picture stands in front, or at the end where there is a box to tick.
+  const lead = show.lead?.(r, from);
+  if (lead && !show.tick) li.append(lead);
+  if (!from && page?.id === r.id) li.setAttribute("aria-current", "true");
   const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", line(show.sub && show.sub(r, from), keeps(table).worked?.(r)))/*#bar*/, show.bar && bar(show.bar(r))/*#end*/);
   open.type = "button";
   open.dataset.key = `open ${r.id}`;
   open.addEventListener("click", () => openRecord(table, r.id));
   li.append(open);
-  const side = [show.due && dueTag(show.due(r), done), show.side?.(r) && make("span", "due", show.side(r)), show.tag && tag(show.tag(r))/*#steps*/, show.steps && steps(table, r)/*#end*/].filter(Boolean);
+  const side = [show.due && dueTag(show.due(r), done), show.side?.(r) && make("span", "due", show.side(r)), show.tag && tag(show.tag(r))/*#steps*/, show.steps && steps(table, r)/*#end*/, show.tick && lead].filter(Boolean);
   if (side.length) li.append(make("span", "ends", ...side));
   return li;
 }
 /** Rows under headings, or plain rows when `group` is not given. `all`: what the headings count, when only a part is drawn. */
-function list(table, records, { group, from, all = records } = {}) {
+function list(table, records, { group, from, cards, all = records } = {}) {
   const parts = new Map();
   for (const r of records) {
     const name = group ? group(r) : "";
     parts.set(name, [...(parts.get(name) || []), r]);
   }
   return [...parts].map(([name, some]) => make("section", "part",
-    name ? make("h2", name === "Late" ? "part-name hot" : "part-name", name, make("span", "sub", String(all.filter((r) => group(r) === name).length))) : null,
-    make("ul", "list", ...some.map((r) => row(table, r, from)))));
+    name ? make("h2", name === "Late" ? "part-name hot" : "part-name"/*#sign*/, sign(name, SHOW[table].lead)/*#end*/, name, make("span", "sub", String(all.filter((r) => group(r) === name).length))) : null,
+    make("ul", cards ? "list cards" : "list", ...some.map((r) => row(table, r, from)))));
 }
 
 // ---- Views ----------------------------------------------------------------------------
 let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
 /** The record whose own page is open: { table, id }. */
 let page = null;
+/** Whether an open record stands beside its list, which takes a wide window, or in place of it. */
+const beside = () => !!page && VIEWS[view].kind === "list" && document.querySelector("main").clientWidth >= 940;
 /** The page that was open when its whole table went: sharing the records takes them away for a moment and brings them back. */
 let wasAt = null;
 /** The button's words as the page has them. A view of other records than the first one's names its own. */
@@ -245,7 +332,7 @@ function drawList(name, v) {
   box.hidden = found.length === 0;
   // A long list is drawn a part at a time: it is drawn again at every change.
   const left = found.length - (now.most ||= PART);
-  box.replaceChildren(...list(v.table, found.slice(0, now.most), { group: v.group, all: found }), ...(left > 0 ? [button(`Show ${Math.min(left, PART)} more of ${left}`, "", () => { now.most += PART; draw(); })] : []));
+  box.replaceChildren(...list(v.table, found.slice(0, now.most), { group: v.group, cards: v.cards, all: found }), ...(left > 0 ? [button(`Show ${Math.min(left, PART)} more of ${left}`, "", () => { now.most += PART; draw(); })] : []));
   $(`${name}-empty`).hidden = all.length > 0;
   $(`${name}-none`).hidden = all.length === 0 || found.length > 0;
 //#sweep
@@ -278,33 +365,44 @@ function startList(name, v) {
 //#board
 function drawBoard(name, v) {
   const all = rows(v.table).filter((r) => !v.keep || v.keep(r)).sort(v.sort);
+  const box = $(`${name}-board`);
   $(`${name}-empty`).hidden = all.length > 0;
-  $(`${name}-board`).hidden = all.length === 0;
-  board($(`${name}-board`), {
+  box.hidden = all.length === 0;
+  board(box, {
     columns: keeps(v.table).words(v.by), records: all, by: v.by,
     title: (r) => titleOf(v.table, r), sub: (r) => v.sub(r),
     onMove: (id, column) => change(v.table, id, { [v.by]: column }),
     onOpen: (id) => openRecord(v.table, id),
     empty: "Nothing here",
   });
+  for (const lane of box.querySelectorAll(".lane")) tint(lane, lane.dataset.lane, true);
+  for (const card of box.querySelectorAll(".mk-card")) {
+    const lead = SHOW[v.table].lead?.(TABLES[v.table].get(card.dataset.id), "board");
+    if (lead) card.querySelector(".mk-foot").prepend(lead);
+  }
 }
 //#end
 //#month
 let monthShown = today().slice(0, 7);
 function drawMonth(name, v) {
-  month($(`${name}-month`), {
+  const box = $(`${name}-month`);
+  month(box, {
     records: rows(v.table).filter((r) => !v.keep || v.keep(r)), date: v.date, end: v.end, title: (r) => titleOf(v.table, r), at: monthShown,
     onOpen: (id) => openRecord(v.table, id),
     onDay: (date) => edit(v.table, null, v.day(date)),
     onMonth: (m) => { monthShown = m; draw(); },
   });
+  if (!v.tint) return;
+  // The month draws itself again when "2 more" is pressed.
+  box.onclick = () => { for (const el of box.querySelectorAll('.mk-item[data-k^="i:"]')) tint(el, v.tint(TABLES[v.table].get(el.dataset.k.split(":").slice(2).join(":")) || {}) || ""); };
+  box.onclick();
 }
 //#end
 //#summary
 function drawSummary(name, v) {
   const { figures, charts, lists } = v.of();
   $(name).replaceChildren(
-    ...(v.top ? [v.top()] : []),
+    ...[v.top?.()].filter(Boolean),
     make("div", "figures", ...figures.map(figure)),
     ...charts.map((c) => {
       const box = make("div", "chart");
@@ -378,6 +476,7 @@ function openRecord(table, id) {
   page = { table, id };
   wasAt = null;
   draw();
+  if (beside()) return; // the list stays as it is
   scrollTo(0, 0);
   $("back").focus({ preventScroll: true });
 }
@@ -392,9 +491,10 @@ function drawRecord() {
   const { table, id } = page;
   const r = TABLES[table].get(id);
   const about = PAGES[table];
-  $("back-to").textContent = document.querySelector(`[data-view="${view}"]`)?.textContent || "Back";
+  $("back-to").textContent = beside() ? "Close" : document.querySelector(`[data-view="${view}"]`)?.textContent || "Back";
   $("record-name").textContent = titleOf(table, r);
   $("record-sub").textContent = about.sub ? about.sub(r) : "";
+  $("record-lead").replaceChildren(...[SHOW[table].lead?.(r, "page")].filter(Boolean));
   // The choices people change most; the rest is under Edit.
   $("record-quick").replaceChildren(...(about.quick || []).filter(keeps(table).has).map((field) => {
     const options = keeps(table).words(field);
@@ -405,7 +505,7 @@ function drawRecord() {
     select.setAttribute("aria-label", keeps(table).label(field));
     select.dataset.key = `quick ${field}`;
     select.addEventListener("change", () => change(table, id, { [field]: select.value }));
-    return select;
+    return tint(select, r[field], true);
   })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*/);
   // Teammates: comments, handing it over.
   const said = mini.comments?.(table, id), talk = $("record-said"), hand = $("record-hand");
@@ -426,7 +526,7 @@ function drawRecord() {
   $("record-lists").replaceChildren(...(about.lists || []).filter((l) => !l.notes).map((l, i) => {
     const all = linked(l.table, l.by, id).sort(l.sort);
     const words = WORDS[l.table];
-    const add = button(`Add ${words.one}`, i ? "" : "primary", () => edit(l.table, null, { [l.by]: id }));
+    const add = button(`Add ${words.one}`, i || beside() ? "" : "primary", () => edit(l.table, null, { [l.by]: id }));
     add.dataset.key = `add ${l.table}`;
     const head = make("div", "toolbar", make("h2", "grow", capital(words.many)), add);
 //#every
@@ -546,15 +646,27 @@ function draw() {
   }
   const v = VIEWS[view];
   $("headline").textContent = headline();
-  $("add").hidden = !!page || !!v.quick;
+  const both = beside();
+  document.querySelector("main").classList.toggle("beside", both);
   $("add").replaceChildren(v.table === ADD.table ? ADD.words : `New ${WORDS[v.table].one}`);
+  // With nothing there yet, the first one is added from the middle of the screen, and only there.
+  const start = $(`${view}-empty`)?.querySelector("[data-add]");
+  if (start) {
+    start.hidden = !!v.quick || rows(v.table).length > 0;
+    start.textContent = $("add").textContent;
+  }
+  $("add").hidden = (!!page && !both) || !!v.quick || (!!start && !start.hidden);
   $("examples").hidden = !!page || !rows(MAIN).some((r) => r.demo);
   for (const tab of document.querySelectorAll("[data-view]")) tab.setAttribute("aria-selected", String(tab.dataset.view === view));
   for (const section of document.querySelectorAll("[data-tab]")) section.hidden = !!page || section.dataset.tab !== view;
+  if (both) $(view).hidden = false;
   $("record").hidden = !page;
+//#top
+  if (v.top && $(`${view}-top`)) $(`${view}-top`).replaceChildren(...[v.top()].filter(Boolean));
+//#end
   mini.viewing?.(page?.table, page?.id);
   if (page) drawRecord();
-  else DRAW[v.kind](view, v);
+  if (!page || both) DRAW[v.kind](view, v);
   tellMini();
   // The control that was in use keeps the keyboard, though it was drawn again.
   if (held && document.activeElement?.dataset?.key !== held) document.querySelector(`[data-key="${held}"]`)?.focus({ preventScroll: true });
@@ -568,7 +680,8 @@ function show(name) {
 
 for (const tab of document.querySelectorAll("[data-view]")) tab.addEventListener("click", () => show(tab.dataset.view));
 for (const [name, v] of Object.entries(VIEWS)) if (v.kind === "list") startList(name, v);
-$("add").addEventListener("click", () => edit(VIEWS[view].table, null, VIEWS[view].given));
+for (const add of document.querySelectorAll("#add, [data-add]")) add.addEventListener("click", () => edit(VIEWS[view].table, null, VIEWS[view].given));
+addEventListener("resize", () => { if (page && beside() !== document.querySelector("main").classList.contains("beside")) draw(); });
 $("back").addEventListener("click", () => { const { id } = page; page = null; draw(); document.querySelector(`[data-key="open ${id}"]`)?.focus(); });
 $("record-edit").addEventListener("click", () => edit(page.table, page.id));
 //#money
