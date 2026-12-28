@@ -155,6 +155,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
   }));
   const first = firstOf(spec, tables);
   const quick = Object.values(spec.views).find((v): v is ListView => v.kind === "list" && !!v.quick)?.quick;
+  const cash = tables.filter((t) => t.fields.some((f) => f.name === "currency")).map((t) => t.name);
   const part = (comment: string, name: string, value: unknown) => `// ${comment}\nconst ${name} = ${print(value)};`;
   return [
     "// ---- What this app keeps, and how each thing looks --------------------------------------",
@@ -162,6 +163,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
     '// to the fields. A name in "hidden" is taken. A new field goes there and in PAGES.',
     `const TABLES = {\n${Object.keys(spec.tables).map((t) => `  ${t}: mini.table(${JSON.stringify(t)}),\n`).join("")}};`,
     `const MAIN = ${JSON.stringify(spec.main)};`,
+    ...(cash.length ? [part("Where the currency is kept.", "CASH", cash)] : []),
     part("One and many of each, and the field that names it.", "WORDS", Object.fromEntries(Object.entries(spec.tables).map(([t, d]) => [t, { one: d.one, ...(Object.values(first).some((f) => f.table === t) ? { a: `${/^[aeiou]/i.test(d.one) ? "an" : "a"} ${d.one}` } : {}), many: d.many, title: d.title }]))),
     ...(spec.helpers ? [`// What this app works out.\n${spec.helpers.js.trim()}`] : []),
     ...(tables.some((t) => t.fields.some((f) => f.type === "url")) ? [WEBSITE] : []),
@@ -199,7 +201,7 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set
   for (const show of Object.values(spec.show)) for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k);
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.every))) uses.add("every");
   // Helpers an app's own words call.
-  for (const [part, call] of [["money", /\bmoney\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/]] as const) if (call.test(own)) uses.add(part);
+  for (const [part, call] of [["money", /\bCASH\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/]] as const) if (call.test(own)) uses.add(part);
   return uses;
 }
 

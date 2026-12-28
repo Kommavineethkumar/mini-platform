@@ -360,6 +360,37 @@ describe("the ready-made apps for a team", () => {
       await by.press("Cancel");
     }, { "app:me": JSON.stringify("Tom Reed") });
   });
+  it("asks for a yes in the inbox, and says who gave it there", { timeout: 60_000 }, async () => {
+    await use({ ...purchases, html: purchases.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      let approval: object | null = null, now = 0;
+      (by.win as unknown as { links: unknown }).links = () => ({ task: null, approval, approve: () => { now++; } });
+      await by.press("Spent"); await by.press("Add a budget");
+      await by.fill({ name: "Office", owner: "Tom Reed", monthly: "300" });
+      await by.press("Ask to buy");
+      await by.fill({ what: "Desk lamp", cost: "40", askedBy: "Mina Park" });
+      await by.press("Ask in the inbox: Desk lamp");
+      expect(now).toBe(1);
+      const again = async () => { await by.press("Spent"); await by.press("Requests"); };
+      approval = { state: "asked", by: "Mina Park", to: ["Tom Reed"] };
+      await again();
+      expect(by.text("#waiting")).toMatch(/Mina Park asks · asked in the inbox/);
+      expect(by.text("#waiting")).not.toContain("Ask Tom");
+      // Mini writes the answer in the choice that has it, and nothing beside it.
+      const { buys } = (by.win as unknown as { kept: { buys: { all(): { id: string }[]; update(id: string, v: object): void } } }).kept;
+      const answer = (state: string) => buys.update(buys.all().at(-1)?.id ?? "", { state });
+      approval = { state: "changes", by: "Tom Reed", note: "Which one?" };
+      answer("Sent back"); await again();
+      expect(by.text("#back")).toMatch(/Tom Reed said not yet.*Which one\?/);
+      approval = { state: "approved", by: "Tom Reed" };
+      answer("Approved"); await again();
+      expect(by.text("#buy")).toContain("Tom Reed said yes");
+      // The same amount needs no new yes, more does.
+      await by.press("Change Desk lamp"); await by.fill({ where: "The shop next door" });
+      expect(by.text("#buy")).toContain("The shop next door");
+      await by.press("Change Desk lamp"); await by.fill({ cost: "60" });
+      expect(by.text("#waiting")).toContain("Desk lamp");
+    }, { "app:me": JSON.stringify("Mina Park") });
+  });
   it("closes a month with its list, keeps what it adds up to, and starts the next one the same", { timeout: 60_000 }, async () => {
     await use(purchases, async (by) => {
       await by.press("Spent");
@@ -368,7 +399,7 @@ describe("the ready-made apps for a team", () => {
       await by.press("Month end");
       // The month in the examples can be closed too. No month of one's own comes of it.
       expect(by.text("#close-left")).toBe("0 of 4 done");
-      expect(by.text("#loose")).toMatch(/Two label printers.*still waits for a yes/);
+      expect(by.text("#loose")).toMatch(/Label printers.*still waits for a yes/);
       for (const step of by.all("#steps .press")) await by.press(`Done: ${step}`);
       await by.press("Close the month");
       expect(by.all("#past .what")).toHaveLength(1);

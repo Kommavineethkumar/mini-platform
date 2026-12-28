@@ -39,7 +39,7 @@
   <section class="view" data-tab="asks">
     <h2 id="asks-name"></h2>
     <section class="panel" id="waiting-box"><h2>Waiting for a yes</h2><ul class="list" id="waiting"></ul></section>
-    <section class="panel" id="buy-box"><h2>To buy</h2><p class="sub">Order it where you usually do, then say here what it cost.</p><ul class="list" id="buy"></ul></section>
+    <section class="panel" id="buy-box"><h2>To buy</h2><p class="sub">Order it as you usually do, then say what it cost.</p><ul class="list" id="buy"></ul></section>
     <section class="panel" id="way-box"><h2>On its way</h2><ul class="list" id="way"></ul></section>
     <section class="panel" id="back-box"><h2>Sent back</h2><ul class="list" id="back"></ul></section>
     <div class="panel empty" id="asks-none"><h2>Nothing is asked for</h2><p>What you ask for shows here until it has arrived.</p></div>
@@ -51,11 +51,11 @@
     <div class="head"><h2 class="grow">Budgets</h2><button class="button" type="button" id="add-budget" data-mini-needs="add budgets">Add a budget</button></div>
     <div class="budgets" id="budgets"></div>
     <div class="head"><h2 class="grow">Bought</h2><button class="button" type="button" id="add-bought" data-mini-needs="add buys">Add something bought</button></div>
-    <section class="panel"><ul class="list" id="bought"></ul><p class="sub" id="bought-none">Nothing is bought in this month. What is ordered counts from the day it is ordered.</p></section>
+    <section class="panel"><ul class="list" id="bought"></ul><p class="sub" id="bought-none">Nothing is bought in this month.</p></section>
   </section>
 
   <section class="view" data-tab="close" hidden>
-    <div class="panel empty" id="calm"><h2>Close the month together</h2><p>What has to be done at the end of each month, and who does it. The next month starts with the same list.</p><p>It has four usual steps, to change to what you do.</p><button class="button primary" type="button" id="start" data-mini-needs="add months">Start a list</button></div>
+    <div class="panel empty" id="calm"><h2>Close the month together</h2><p>A list of what to do and who does it. It begins with four usual steps for you to change, and the next month starts with the same list.</p><button class="button primary" type="button" id="start" data-mini-needs="add months">Start a list</button></div>
     <div class="view" id="closing">
       <section class="panel"><div class="head"><div class="grow"><h2 id="close-name"></h2><p class="sub" id="close-due"></p></div><div class="acts" id="close-acts"></div></div><p class="big digits" id="close-left"></p><p class="sub" id="close-sum"></p></section>
       <section class="panel" id="loose-box"><h2>Look at these first</h2><ul class="list" id="loose"></ul></section>
@@ -100,7 +100,7 @@ const CHECK = {
 //together
 
 const on = (id, press) => $(id).addEventListener("click", press);
-/** A list, with its box gone while it is empty. */
+/** A list, and no box while it is empty. */
 const fill = (id, list, one) => { $(id).replaceChildren(...list.map(one)); $(`${id}-box`).hidden = !list.length; };
 const put = (id, words) => { $(id).textContent = words; };
 
@@ -108,21 +108,20 @@ const put = (id, words) => { $(id).textContent = words; };
 const monthOf = (date) => date.slice(0, 7);
 const addMonths = (key, n) => { const [y, m] = key.split("-").map(Number); return dayOf(new Date(y, m - 1 + n, 1, 12)).slice(0, 7); };
 const monthWords = (key) => asDate(`${key}-01`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
-/** The same day a month later, or the last one where a month is shorter. */
+/** The same day a month later, or the last one. */
 const monthLater = (date) => { const key = addMonths(monthOf(date), 1), d = asDate(`${addMonths(key, 1)}-01`); d.setDate(0); return `${key}-${two(Math.min(d.getDate(), Number(date.slice(8))))}`; };
 const oldest = (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1);
 const soonest = (day) => (a, b) => (a[day] || "9999").localeCompare(b[day] || "9999") || oldest(a, b);
-// Two people can start the same month at once. The first list stays, and whoever made the other takes theirs away (drawClose).
+// Two people can start a month at once: the first list stays, the other goes (drawClose).
 const lists = (key) => rows("months").filter((m) => m.month === key).sort(oldest);
 const closed = (key) => lists(key).some((m) => m.over);
 const going = () => rows("months").filter((m) => !closed(m.month)).sort(soonest("month"))[0];
-/** The month that something counts in when it is ordered today. A closed one stays as it is. */
+/** The month that what is ordered today counts in. */
 function monthNow() { let key = monthOf(today()); while (closed(key)) key = addMonths(key, 1); return key; }
 
-// Most start with their country, as in "en-GB".
 const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE = (navigator.language || "").split("-").pop();
 // Kept with the budgets, so that everybody reads the same amount.
-const currency = () => [...rows("budgets")].sort(oldest).find((b) => b.currency)?.currency || COINS.find((c) => c.slice(0, 2) === HERE) || (/^(DE|FR|ES|IT|NL|IE|AT|PT)$/i.test(HERE) ? "EUR" : "USD");
+const currency = () => [...rows("budgets")].sort(oldest).find((b) => COINS.includes(b.currency))?.currency || COINS.find((c) => c.slice(0, 2) === HERE) || (/^(DE|FR|ES|IT|NL|IE|AT|PT)$/i.test(HERE) ? "EUR" : "USD");
 const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { minimumFractionDigits: 0, maximumFractionDigits: 0 }) }).format(n || 0);
 const total = (list) => Math.round(list.reduce((n, r) => n + price(r), 0) * 100) / 100;
 
@@ -132,12 +131,12 @@ const price = (r) => r.paid ?? r.cost ?? 0;
 const budgets = () => [...rows("budgets")].sort((a, b) => a.name.localeCompare(b.name));
 const budgetOf = (r) => TABLES.budgets.get(r.budget) || { name: "A budget that is gone", owner: "" };
 const first = (name) => (name || "").trim().split(/\s+/)[0];
-/** Who says yes. Nobody does to what they ask for: when the owner asks, somebody else answers. */
+/** Who says yes: never the one who asks. */
 const ownerIn = (r) => { const { owner } = budgetOf(r); return same(r.askedBy, owner) ? "" : owner; };
 const forYes = (r) => r.state === "Waiting" && isMe(ownerIn(r)) && !isMe(r.askedBy);
 const inBudget = (r, budget) => !budget || r.budget === budget;
 const boughtIn = (key, budget) => rows("buys").filter((r) => isBought(r) && r.month === key && inBudget(r, budget));
-/** What has a yes and is not ordered yet. It counts in the month that is going on. */
+/** What has a yes and is not ordered yet: it counts in this month. */
 const promised = (key, budget) => (key === monthNow() ? rows("buys").filter((r) => r.state === "Approved" && inBudget(r, budget)) : []);
 function effect(r) {
   const b = budgetOf(r), key = monthNow();
@@ -148,8 +147,10 @@ function effect(r) {
 const leftWords = (n) => (n < 0 ? `${money(-n)} over` : `${money(n)} left`);
 const missing = (r) => isBought(r) && !r.receipt && !r.none;
 
+/** An answer in the inbox sets the state here, but not who gave it. */
+const inbox = (r) => mini.links?.("buys", r.id) || {}, said = (r) => r.answeredBy || inbox(r).approval?.by;
 const set = (r, values, said) => changeAll("buys", [[r.id, values]], said);
-/** Asks for a name when Mini knows none, and for a reason. */
+/** Asks for a reason, and for a name when Mini knows none. */
 let saying = null;
 function say(title, reason, then) {
   if (!reason && me()) return then(me(), "");
@@ -166,7 +167,7 @@ function say(title, reason, then) {
 $("say-form").addEventListener("submit", (e) => {
   e.preventDefault();
   if (!saying) return;
-  const text = $("say-text").value.trim(), who = me() || $("say-who").value.trim(), quiet = saying.reason && !text, wrong = quiet ? "Write a few words, so it is clear what to do next." : who ? "" : "Write your name.";
+  const text = $("say-text").value.trim(), who = me() || $("say-who").value.trim(), quiet = saying.reason && !text, wrong = quiet ? "Write a few words." : who ? "" : "Write your name.";
   put("say-error", wrong);
   $("say-error").hidden = !wrong;
   if (wrong) return $(quiet ? "say-text" : "say-who").focus();
@@ -178,7 +179,7 @@ on("say-cancel", () => $("say").close());
 
 // ---- Requests ----
 const input = (name) => $("editor-fields").querySelector(`[name="${name}"]`);
-/** The form with only what matters at this moment. */
+/** The form with only these fields. */
 function part(names, options) {
   edit("buys", options);
   for (const el of $("editor-fields").querySelectorAll("[name]")) if (!names.includes(el.name)) el.closest(".label").hidden = true;
@@ -191,13 +192,13 @@ const addBudget = (then, why = "") => edit("budgets", { given: { owner: me(), cu
 function withBudget(then) {
   const all = rows("budgets");
   if (all.length) return then(all.length === 1 ? all[0].id : undefined);
-  addBudget((b) => then(b.id), "Add the budget, and who says yes to what is bought from it.");
+  addBudget((b) => then(b.id), "Add the budget, and who says yes.");
 }
 on("ask", () => withBudget((budget) => part(ASKING, { given: { askedBy: me(), ...(budget && { budget }) }, title: "Ask to buy", why: "It goes to the one who looks after that budget.", then: (r) => { if (!r.demo) show("asks"); } })));
-/** A change to a request. More money, or another budget, needs a new yes. */
+/** More money, or another budget, needs a new yes. */
 function change(r) {
   part(isBought(r) ? BUYING : r.state === "Approved" ? [...ASKING, "who"] : ASKING, { id: r.id, then: (now, was) => {
-    const more = was.state === "Approved" && (now.cost > was.asked || now.budget !== was.budget);
+    const more = was.state === "Approved" && (now.cost > (was.asked ?? was.cost) || now.budget !== was.budget);
     if (!more && was.state !== "Sent back") return;
     TABLES.buys.update(r.id, { state: "Waiting", answer: "" });
     toast(more ? "It needs a new yes" : "Asked again");
@@ -215,16 +216,16 @@ function order(r) {
 }
 const arrived = (r) => set(r, { state: "Arrived" }, `Arrived: ${short(r.what)}`);
 
-/** A button on a record: what it does, and for a screen reader also to what. */
+/** A button that tells a screen reader also what it is for. */
 const act = (words, name, r, press, table = "buys") => named(changer(words, name, table, r.id, press, `${words} ${r.id}`), `${words}: ${titleOf(table, r)}`);
 function row(what, subs, sum, ...rest) {
   const more = rest.flat().filter(Boolean), isText = (x) => x.matches("p");
   return make("li", "item row", make("div", "grow", what, make("p", "sub", ...subs), ...more.filter(isText)), make("span", "sum", money(sum)), make("div", "acts", ...more.filter((x) => !isText(x))));
 }
-/** A purchase: its name, its budget with what else there is to say, what it costs, and what can be done. */
+/** A purchase: its name and budget, what it costs, and what can be done. */
 const buyRow = (r, words, more, ...rest) => row(may("edit", "buys", r.id) ? named(button(r.what, "press", () => change(r), `buys ${r.id}`), `Change ${r.what}`) : make("span", "what", r.what), [line(budgetOf(r).name, ...words), ...more], price(r), ...rest, talk("buys", r));
 const needed = (r) => r.by && (make("span", daysTo(r.by) < 0 ? "bad" : "", ` \u00b7 needed by ${nearly(r.by)}`));
-/** Where to buy it: a page that opens, or the words as they are. */
+/** Where to buy it: a page that opens, or words. */
 function at(r) {
   if (!/^https?:\/\/\S+$/.test(r.where)) return r.where && ` \u00b7 ${r.where}`;
   const a = make("a", "", "the shop page");
@@ -236,12 +237,12 @@ function drawAsks() {
   const waiting = of("Waiting").sort((a, b) => forYes(b) - forYes(a)), buy = of("Approved"), way = of("Ordered"), back = of("Sent back"), forYou = waiting.filter(forYes).length;
   put("asks-name", forYou ? `${count(forYou, "request")} ${forYou === 1 ? "waits" : "wait"} for your yes` : waiting.length ? `${count(waiting.length, "request")} waiting` : "Nothing waits for a yes");
   fill("waiting", waiting, (r) => {
-    const owner = ownerIn(r), other = owner && !isMe(owner) ? ` for ${first(owner)}` : "";
-    return buyRow(r, [`${r.askedBy} asks`], [needed(r), at(r)], make("p", "why", r.why), effect(r), !isMe(r.askedBy) && [act(`Approve${other}`, isMe(owner) ? "primary" : "", r, () => approve(r)), act("Send back", "quiet", r, () => sendBack(r))], person(owner, `Anybody but ${first(r.askedBy)}`));
+    const owner = ownerIn(r), other = owner && !isMe(owner) ? ` for ${first(owner)}` : "", { approve: ask, approval } = inbox(r), there = approval?.state === "asked";
+    return buyRow(r, [`${r.askedBy} asks`, there && "asked in the inbox"], [needed(r), at(r)], make("p", "why", r.why), effect(r), isMe(r.askedBy) ? ask && !there && named(button(`Ask ${first(owner) || "somebody"}`, "", ask, `ask ${r.id}`), `Ask in the inbox: ${r.what}`) : [act(`Approve${other}`, isMe(owner) ? "primary" : "", r, () => approve(r)), act("Send back", "quiet", r, () => sendBack(r))], person(owner, `Anybody but ${first(r.askedBy)}`));
   });
-  fill("buy", buy, (r) => buyRow(r, [`${r.answeredBy || "Somebody"} said yes`, `for ${r.askedBy}`], [needed(r), at(r)], make("p", "why", r.why), act("It is ordered", "", r, () => order(r)), taker("buys", r.id, r.who, r.what, () => set(r, { who: me() }, `You buy ${short(r.what)}`), "I will buy it", "Nobody buys it yet")));
+  fill("buy", buy, (r) => buyRow(r, [`${said(r) || "Somebody"} said yes`, `for ${r.askedBy}`], [needed(r), at(r)], make("p", "why", r.why), act("It is ordered", "", r, () => order(r)), taker("buys", r.id, r.who, r.what, () => set(r, { who: me() }, `You buy ${short(r.what)}`), "I will buy it", "Nobody buys it yet")));
   fill("way", way, (r) => buyRow(r, [`for ${r.askedBy}`, r.who && `ordered by ${r.who}`], [needed(r), at(r)], act("It has arrived", "", r, () => arrived(r))));
-  fill("back", back, (r) => buyRow(r, [`${r.askedBy} asked`, r.answeredBy && `${r.answeredBy} said not yet`], [], r.answer && make("p", "why", r.answer), isMe(r.askedBy) && act("Change and ask again", "", r, () => change(r))));
+  fill("back", back, (r) => buyRow(r, [`${r.askedBy} asked`, said(r) && `${said(r)} said not yet`], [], make("p", "why", r.answer || inbox(r).approval?.note), isMe(r.askedBy) && act("Change and ask again", "", r, () => change(r))));
   $("asks-none").hidden = waiting.length + buy.length + way.length + back.length > 0;
 }
 
@@ -253,7 +254,7 @@ function bar(spent, soon, whole) {
 }
 const receipt = (r) => (r.receipt ? miniFile(r.receipt, true) : r.none ? make("span", "sub", "No receipt for it") : act("Add the receipt", "quiet", r, () => part(["receipt", "none"], { id: r.id, title: "The receipt", why: r.what })));
 const above = (r) => r.asked != null && price(r) > r.asked && make("span", "bad", ` \u00b7 ${money(price(r) - r.asked)} more than was approved`);
-/** One with purchases in it stays, or the months would not add up. */
+/** One with purchases in it stays: the months add up. */
 function nameOfBudget(b) {
   const used = rows("buys").some((r) => r.budget === b.id);
   return may("edit", "budgets", b.id) ? named(button(b.name, "press", () => { edit("budgets", { id: b.id, why: used ? "It has purchases in it, so it is not removed." : "" }); if (used) $("editor-remove").hidden = true; }, `budgets ${b.id}`), `Change ${b.name}`) : make("span", "what", b.name);
@@ -272,7 +273,7 @@ function drawSpent() {
     const s = total(boughtIn(key, b.id)), p = total(promised(key, b.id)), left = b.monthly - s - p;
     return make("section", "panel", nameOfBudget(b), make("p", "sub", line(b.about, `${b.owner} says yes`)), bar(s, p, b.monthly), make("p", "digits", b.monthly == null ? `${money(s)} spent` : `${money(s)} of ${money(b.monthly)}`), b.monthly != null && make("p", left < 0 ? "bad" : "sub", line(leftWords(left), p && `${money(p)} still to order`)));
   }));
-  $("bought").replaceChildren(...list.map((r) => buyRow(r, [`for ${r.askedBy}`, r.answeredBy ? `${r.answeredBy} said yes` : "nobody was asked", r.state === "Ordered" && "on its way"], [above(r), at(r)], receipt(r))));
+  $("bought").replaceChildren(...list.map((r) => buyRow(r, [`for ${r.askedBy}`, said(r) ? `${said(r)} said yes` : "nobody was asked", r.state === "Ordered" && "on its way"], [above(r), at(r)], receipt(r))));
   $("bought-none").hidden = list.length > 0;
 }
 const turn = (n) => { shown = addMonths(shown || monthNow(), n); redraw(); };
@@ -299,7 +300,7 @@ function dropList() {
   TABLES.months.remove(made.id);
 }
 on("start", () => { const key = monthNow(), next = addMonths(key, 1); addList(key, `${next}-05`, USUAL.map(([step, d]) => ({ step, who: "", due: `${next}-${two(d)}` }))); });
-/** Closes the month, and gives the next one the same list a month later. */
+/** Closes the month. The next one gets the same list. */
 function close(m) {
   say("Close the month", false, (by) => {
     const next = addMonths(m.month, 1), starts = !m.demo && !lists(next).length;
@@ -319,7 +320,7 @@ function drawClose() {
   if (!m) return;
   const steps = partsOf("steps", "month", m.id).sort((a, b) => a.done - b.done || soonest("due")(a, b)), left = steps.filter((s) => !s.done).length, late = daysTo(m.due) < 0, open = loose(m.month);
   put("close-name", m.name);
-  put("close-due", `${late ? "It was to" : "To"} be closed by ${nearly(m.due)}`);
+  put("close-due", `To be closed by ${nearly(m.due)}`);
   $("close-due").className = late ? "bad" : "sub";
   put("close-left", left ? `${steps.length - left} of ${steps.length} done` : "Everything is done");
   put("close-sum", line(`${money(total(boughtIn(m.month)))} spent`, open.length && `${count(open.length, "purchase")} to look at`));
@@ -365,8 +366,8 @@ TABLES.budgets.examples([
 ]);
 const nowIn = monthOf(today()), nextIn = addMonths(nowIn, 1);
 TABLES.buys.examples([
-  { what: "Two label printers", budget: "b1", cost: 260, askedBy: "Tom Reed", by: inDays(6), where: "Harbour Supplies", why: "One is broken.", state: "Waiting" },
-  { what: "Chairs for the front desk", budget: "b2", cost: 310, askedBy: "Mira Olsen", why: "Visitors have nowhere to sit.", state: "Waiting" },
+  { what: "Label printers", budget: "b1", cost: 260, askedBy: "Tom Reed", by: inDays(6), why: "One is broken.", state: "Waiting" },
+  { what: "Chairs for the front desk", budget: "b2", cost: 310, askedBy: "Mira Olsen", state: "Waiting" },
   { what: "Banner for the spring fair", budget: "b3", cost: 140, askedBy: "Tom Reed", by: inDays(12), state: "Approved", asked: 140, answeredBy: "Priya Nair" },
   { what: "Sheets of birch plywood", budget: "b1", cost: 420, paid: 436.5, askedBy: "Mira Olsen", who: "Tom Reed", state: "Ordered", asked: 420, answeredBy: "Ana Costa", month: nowIn },
   { what: "Coffee and paper", budget: "b2", cost: 128, paid: 128, askedBy: "Jonas Berg", state: "Arrived", none: true, month: nowIn },
