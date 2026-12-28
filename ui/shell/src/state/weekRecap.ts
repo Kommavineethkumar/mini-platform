@@ -9,7 +9,7 @@ import type { CoreEntry } from "@mini/types/coreRoom";
 import type { DiscussionEntry } from "@mini/types/discussionIndex";
 import { oneLine as line } from "@mini/types/oneLine";
 import { farOf, farWords, isLate, type Goal, type Work } from "./goals";
-import { decidedInMeetings, decidedInPolls, decidedLine, decidedOnBoard, decidedOnItems } from "../../../../apps/schedule/src/decidedHere";
+import { decidedInMeetings, decidedInPolls, decidedLine, decidedOnBoard, decidedOnItems, openSteps } from "../../../../apps/schedule/src/decidedHere";
 import { dayFromKey, dayKey } from "./starterSets";
 import { storyOf, weekName, weekOf } from "./storySoFar";
 
@@ -85,7 +85,10 @@ export function linesFor(o: Offered, week: string, now: number): Lines {
   const today = dayKey(now), soon = dayKey(now + SOON_DAYS * DAY), due = (x: { title: string; due: string | null }) => `${line(x.title, 180)}, ${(x.due ?? "") < today ? "was due" : "due"} ${on(x.due ?? "")}`;
   const near = <T extends { done: boolean; due: string | null }>(all: Iterable<T>): T[] => [...all].filter((x) => !x.done && x.due !== null && x.due <= soon).sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
   const left = [...o.work.tasks].flatMap(([id, t]) => (t.done || board.has(id) ? [] : [t])), tasks = near(left), rest = left.length - tasks.length;
-  const open = [...near(o.work.milestones.values()).map((m) => `Milestone: ${due(m)}`), ...tasks.map(due)].slice(0, LINES_MAX - 1);
+  // What a meeting left to do and is on no board: said then or before, and nobody ticked it off. Whose it is stays in the meeting.
+  const steps = openSteps({ events: o.events ?? [], talk: o.talk ?? [] }, now).filter((s) => s.at < end).sort((a, b) => a.at - b.at)
+    .map((s) => { const title = `${s.about}: ${s.text}`; return s.due ? due({ title, due: s.due }) : title; });
+  const open = [...near(o.work.milestones.values()).map((m) => `Milestone: ${due(m)}`), ...tasks.map(due), ...steps].slice(0, LINES_MAX - 1);
   if (rest > 0) open.push(`${rest} ${tasks.length ? "more " : ""}open ${rest === 1 ? "task" : "tasks"} on the board`);
   return {
     goals: first([
