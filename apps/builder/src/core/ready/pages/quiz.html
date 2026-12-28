@@ -20,7 +20,7 @@ section[data-tab], #write { display: grid; grid-template-columns: minmax(0, 1fr)
 .night-button.lit { background: var(--lamp); border-color: var(--lamp); color: var(--night); }
 .night-button.lit:hover { filter: brightness(1.06); }
 .night-button:focus-visible, .answer:focus-visible, .team:focus-visible { outline: 3px solid var(--lamp); outline-offset: 3px; }
-.ticket { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 16px 14px 0; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.ticket { display: grid; grid-template-columns: max(64px, 4.6em) minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 16px 14px 0; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
 .ticket + .ticket { margin-top: 10px; }
 .stub { display: grid; justify-items: center; align-self: stretch; align-content: center; border-inline-end: 2px dashed var(--border); color: var(--muted); font-size: 11px; }
 .stub strong { color: var(--accent); font-size: 26px; line-height: 1.1; }
@@ -110,7 +110,7 @@ section[data-tab], #write { display: grid; grid-template-columns: minmax(0, 1fr)
 @media (max-width: 560px) {
   .marquee { padding: 22px 20px; }
   .marquee > svg { width: 130px; height: 130px; opacity: .45; }
-  .ticket { grid-template-columns: 56px minmax(0, 1fr); }
+  .ticket { grid-template-columns: max(56px, 4.2em) minmax(0, 1fr); }
   .ticket .toolbar { grid-column: 2; }
   .show-end > .night-button.lit { flex: 1 1 100%; min-height: 48px; }
 }
