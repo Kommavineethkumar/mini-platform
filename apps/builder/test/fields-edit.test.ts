@@ -85,6 +85,24 @@ describe("a change by hand", () => {
     expect(tablesOf(off)[1]).not.toHaveProperty("repeats");
     expect(done(off, read(off).map((t) => ({ ...t, rows: [...t.rows, ...t.hidden], hidden: [] })))).toMatch(/"repeats": ?"repeat: due"/);
   });
+  it("keeps what happens by itself in step with the words and fields it names", () => {
+    const plain = pageOf("tracker"), rules = { "status: Done": { due: "today", "owner?": "me" }, "status: Waiting": { due: "in 1 week" } };
+    const page = plain.replace('"projects": {', () => `"projects": {"rules": ${JSON.stringify(rules)},`), at = (h: string) => { expect(readTables(h).problems).toEqual([]); return tablesOf(h)[0]?.rules ?? []; };
+    expect(at(page)).toHaveLength(2);
+    expect(applyFields(page, read(page))).toEqual({ html: page });
+    const worded = done(page, edit(read(page), "projects", word("status", "Done", "Closed")));
+    expect(at(worded)).toHaveLength(2);
+    expect(worded).toContain("status: Done");
+    // A field that is hidden rests, and is set again once it is back.
+    const off = done(page, read(page).map((t) => (t.name !== "projects" ? t : { ...t, rows: t.rows.filter((r) => r.id !== "owner"), hidden: t.rows.filter((r) => r.id === "owner") })));
+    expect(at(off)).toHaveLength(2);
+    expect(JSON.stringify(at(off))).not.toContain("owner");
+    const back = done(off, read(off).map((t) => ({ ...t, rows: [...t.rows, ...t.hidden], hidden: [] })));
+    expect(JSON.stringify(at(back))).toContain("owner");
+    // A word that can no longer be chosen takes its part along.
+    const less = done(page, edit(read(page), "projects", (rows) => rows.map((r) => (r.id === "status" ? { ...r, options: r.options?.filter((o) => o.word !== "Waiting") } : r))));
+    expect(at(less)).toHaveLength(1);
+  });
   it("carries what records say over to a word that was typed over, also twice and back", () => {
     const one = done(html, edit(read(html), "customers", word("stage", "Talking", "In talks")));
     expect(one).toContain('"was": {"stage":{"Talking":"In talks"}}');

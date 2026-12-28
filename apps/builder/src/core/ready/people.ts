@@ -6,7 +6,7 @@ const jobsearch: ReadySpec = {
   id: "jobsearch", name: "Job search", icon: "deal", style: STYLES.jobsearch,
   description: "Jobs you apply for, how far each one is, and what to do next.",
   tables: {
-    applications: { one: "job", many: "jobs", title: "job", labels: { papers: "Letter and papers" }, fields: { job: "text!", company: "text", stage: "choice: Interested | Applied | Interview | Offer | Closed", nextStep: "text", nextDate: "date", appliedOn: "date", place: "text", advert: "url", about: "long", papers: "files" } },
+    applications: { one: "job", many: "jobs", title: "job", labels: { papers: "Letter and papers" }, rules: { "stage: Applied": { "appliedOn?": "today" }, "stage: Interview": { "appliedOn?": "today" }, "stage: Offer": { "appliedOn?": "today" } }, fields: { job: "text!", company: "text", stage: "choice: Interested | Applied | Interview | Offer | Closed", nextStep: "text", nextDate: "date", appliedOn: "date", place: "text", advert: "url", about: "long", papers: "files" } },
     notes: NOTES("application"),
   },
   main: "applications",
@@ -32,7 +32,6 @@ const jobsearch: ReadySpec = {
   return line(\`\${open} in progress\`, talks > 0 && count(talks, "interview", "interviews"));
 }`),
   helpers: js('const isWaiting = (r) => r.stage !== "Closed" && !!(r.nextDate || r.nextStep);'),
-  after: { applications: js('(v, was) => (v.stage && !["Interested", "Closed"].includes(v.stage) && !v.appliedOn && !was.appliedOn ? { appliedOn: today() } : {})') },
   widget: js(`(own) => {
   const next = own("applications").filter(isWaiting).sort(byDate("nextDate"));
   return next.length

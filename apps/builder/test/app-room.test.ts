@@ -102,7 +102,7 @@ describe("with larger text the breakpoints come sooner", () => {
 describe("what Mini adds to a made app", () => {
   // These carry their own styles into the page, and an app may not have Mini's type sizes.
   const app = "../src/core/app/", sdk = "../../../sdk/js/src/";
-  it.each([`${sdk}teamBar.ts`, `${sdk}teamPastView.ts`, ...["saving", "press", "fileView", "sampleRecords", "sharedRecords", "sharedRecordLinks", "openRecord", "news", "reach"].map((f) => `${app}${f}.ts`)])("%s writes every text size as a multiple of the text size", (file) => {
+  it.each([`${sdk}teamBar.ts`, `${sdk}teamPastView.ts`, ...["saving", "press", "fileView", "sampleRecords", "sharedRecords", "sharedRecordLinks", "openRecord", "acted", "news", "reach"].map((f) => `${app}${f}.ts`)])("%s writes every text size as a multiple of the text size", (file) => {
     const sizes = readFileSync(new URL(file, import.meta.url), "utf8").match(/font(?:-size)?:\s*[^;"'}]*\dpx[^;"'}]*/g) ?? [];
     expect(sizes.length).toBeGreaterThan(0);
     expect(sizes.filter((size) => !size.includes("--text-scale"))).toEqual([]);

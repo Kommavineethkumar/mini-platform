@@ -34,6 +34,8 @@ export interface ReadyTable {
   title: string;
   /** As the declaration in the page has them (core/app/records.ts): "text!", "choice: New | Done", "link!: projects". */
   fields: Readonly<Record<string, string>>;
+  /** What a record gets by itself when it reaches a stage (sdk/types/recordRules.ts): { "status: Done": { "finished?": "today" } }. */
+  rules?: Readonly<Record<string, Readonly<Record<string, string | number | boolean>>>>;
   /** What the person calls a field, when its name cannot say it. */
   labels?: Readonly<Record<string, string>>;
 }
