@@ -80,8 +80,8 @@ describe("the note list while the open note is typed in", () => {
     expect(rows().filter((r) => r.getAttribute("aria-current") === "true").map((r) => r.querySelector(".title")?.textContent)).toEqual(["Note 1"]);
     const before = mark(), requests = [apiMocks.list, apiMocks.search, apiMocks.trash].map((f) => f.mock.calls.length);
     for (let i = 1; i <= 10; i++) await type(`Note 1\nbody of 1, ${"x".repeat(i)}`);
-    // only the editor footer's "Last edited · ago" is still computed per keystroke; no row is
-    expect(rowWorkSince(before)).toEqual([0, 10]);
+    // no row's preview or time is worked out again
+    expect(rowWorkSince(before)).toEqual([0, 0]);
     expect([apiMocks.list, apiMocks.search, apiMocks.trash].map((f) => f.mock.calls.length)).toEqual(requests);
     expect(host.querySelector("textarea")!.value).toBe("Note 1\nbody of 1, xxxxxxxxxx");
   });
@@ -96,8 +96,8 @@ describe("the note list while the open note is typed in", () => {
     const row = (id: string) => rows().find((r) => r.querySelector(".title")?.textContent === id)!;
     expect(row("Note 1").querySelector(".sub")?.textContent).toBe("freshest words");
     expect(row("Note 2").querySelector(".sub")?.textContent).toBe("body of 2");
-    // one row preview, and two relative times: that row's, and the editor footer's for the one keystroke
-    expect(rowWorkSince(before)).toEqual([1, 2]);
+    // that row's preview and its time, once each
+    expect(rowWorkSince(before)).toEqual([1, 1]);
   });
 
   it("selecting a note refreshes only the row it leaves and the row it opens", async () => {
