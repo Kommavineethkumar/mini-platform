@@ -28,7 +28,7 @@ It is there where Builder is open in a workspace or project, and nothing about i
    forward. **Mark the comments on the app**, under it, turns the marks off for someone who wants to try it undisturbed. For the maker,
    **See them on the app** shows the same, and **Change this** goes from there back to their own app with the comment in the box.
 4. The maker sees one line on the working screen, "There is a new comment on this app from your team", and **Read** opens them.
-   **Change this** puts the comment in the box to read and send, as any other ask; **Mark as done** ticks it off for everyone.
+   **Change this** puts the comment in the box to read and send, as any other ask (one on a part goes in the [list](builder-point.md#several-parts-each-with-its-own-words) above it); **Mark as done** ticks it off for everyone.
    When more than one is open, **Change all 3** puts them in the box as one list, to shorten before it is sent.
    **Reply** answers it: the answer stands under the comment, for the maker and for the team. On a teammate's first screen, an app says
    "1 new reply" when someone answered them, and "new version" when the maker showed another one since they last opened it.
@@ -177,7 +177,8 @@ Most apps are used by people who did not make them. What is wrong in one, or wha
 not at all.
 
 1. **Report a problem or ask for a change…** is in the app's menu in the sidebar, in its settings in Library and in the command bar, and
-   under **Manage** in Mini's own line in an app that shares its records. It opens over the app: **Something is wrong** or **Something
+   under **Manage** in Mini's own line in an app that shares its records. The app's page in Library ([Library](library-made.md)) has it too,
+   and says there how many people open it when it is one's own. It opens over the app: **Something is wrong** or **Something
    should change**, a box, and what others in the team asked already, each with **I want this too**.
 2. **Send** puts it on the team's list and sends it to the maker as a message from the person, with the version they have. The maker's
    inbox has the message, with **See what people ask for in Habits**. Somebody who may only look can't write on the team's list: theirs goes

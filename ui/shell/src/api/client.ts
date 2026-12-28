@@ -982,6 +982,8 @@ export const api = {
   inspectPackage: (path: string) => req<PackageInspect>("POST", "/api/v1/packages/inspect", { path }),
   publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string }; people?: string[]; vibe?: { result: unknown; confirmed: boolean; note?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),
   /** Has Builder read an app against the style of the place it is for: a package in hand, or one that is shared or waits there. */
+  /** The page of an app that is listed but not added, to look at before adding it. */
+  listedSource: (b: { account: string; packageId: string; version: string }) => req<{ source: unknown }>("POST", "/api/v1/packages/source", b),
   vibeCheck: (b: { account: string; scope: { kind: string; id: string }; pkg?: string; listing?: { packageId: string; version: string } }) => req<{ sha256: string; result: unknown }>("POST", "/api/v1/vibe/check", b),
   devLink: (path: string) => req<any>("POST", "/api/v1/dev/link", { path }),
 

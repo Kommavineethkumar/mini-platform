@@ -1,0 +1,56 @@
+/* Library › Made in <workspace>: the team's own apps as cards, and one of them as a page with the app itself beside what there is to know. */
+.made-page { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
+.made-back { margin-block-end: calc(-1 * var(--sp-3)); margin-inline-start: calc(-1 * var(--sp-2)); }
+.made-page h1 { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; outline: none; }
+.made-page h2 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
+.made-sm { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.made-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-4); }
+.made-top-t { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.made-top-t p { margin: 0; font-size: var(--fs-body); }
+.made-note { margin: 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-sm); }
+.made-note[data-tone="warn"] { background: var(--warn-wash); }
+
+.made-group { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.made-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.made-card {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--sp-3); align-content: start; grid-template-rows: auto 1fr auto;
+  min-width: 0; padding: var(--sp-35); border-radius: var(--c-card-r, var(--r-3xl)); background: var(--raised); box-shadow: var(--c-card-sh, var(--card-lift));
+}
+.made-face { display: block; flex: none; }
+.made-card-t { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.made-card-n { overflow: hidden; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); text-align: start; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+/* The whole card opens the app's page; its own button stays above that. */
+button.made-card-n::after { content: ""; position: absolute; inset: 0; border-radius: var(--c-card-r, var(--r-3xl)); transition: background var(--dur-fast) var(--ease); }
+button.made-card-n:hover::after { background: var(--hover); }
+button.made-card-n:active::after { background: var(--press); }
+button.made-card-n:focus-visible { outline: none; }
+button.made-card-n:focus-visible::after { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
+.made-card-about { grid-column: 1 / -1; align-self: start; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin: 0; color: var(--ink2); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
+.made-card-foot { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit-sm); }
+.made-card-foot .btn { position: relative; flex: none; }
+.made-line { min-width: 0; color: var(--ink2); }
+.made-line[data-tone="accent"] { color: var(--link); }
+.made-line[data-tone="warn"] { color: var(--warn-ink); }
+
+.made-one { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 300px); gap: var(--sp-5); align-items: start; }
+.made-main, .made-side { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
+.made-about { margin: 0; font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; text-wrap: pretty; }
+.made-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-35); border-radius: var(--r-2xl); background: var(--fill); }
+.made-part h2 { font-size: var(--fs-title); }
+.made-facts { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); line-height: var(--lh); }
+.made-facts > li { display: flex; gap: var(--sp-2); overflow-wrap: anywhere; }
+.made-facts svg { flex: none; margin-block-start: var(--sp-05); color: var(--ink2); }
+.made-use { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); font-variant-numeric: tabular-nums; }
+/* Without the app to try, what there is to know stands side by side. */
+.made-one[data-plain] { grid-template-columns: minmax(0, 1fr); }
+.made-one[data-plain] .made-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); align-items: start; gap: var(--sp-3); }
+
+.made-try { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.made-try-stage { display: grid; block-size: clamp(320px, 62vh, 680px); border-radius: var(--r-2xl); overflow: hidden; background: var(--bg); box-shadow: var(--card-lift); }
+.made-try-stage > iframe { inline-size: 100%; block-size: 100%; border: 0; }
+.made-try-stage > :not(iframe) { place-self: center; margin: 0; padding: var(--sp-4); text-align: center; }
+.made-try-failed { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
+.made-try-failed p, .made-try-none { margin: 0; }
+.made-try-under { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.made-try-under p { margin: 0; }
+@container (max-width: 720px) { .made-one { grid-template-columns: minmax(0, 1fr); } }

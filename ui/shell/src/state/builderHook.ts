@@ -160,6 +160,10 @@ function openIn(home: Context | undefined, params: Record<string, string>): bool
 }
 /** A new app for a project (docs/design/projects.md): Start, with the project named by the box. A Builder that is building opens another view of itself. */
 export const startInBuilder = (forProject: { id: string; name: string; color: string; about?: string }): boolean => builderInstalled() && openInBuilder({ start: true, forProject });
+/** Start, for a new app. */
+export const makeAppInBuilder = (): boolean => builderInstalled() && openInBuilder({ start: true });
+/** An app shown to the team while it is being made, by its key in Builder's room (apps/builder/src/core/handoff.ts `teamAppParam`). */
+export const openTeamAppInBuilder = (key: string): boolean => builderInstalled() && openInBuilder({ teamApp: key });
 /** Opens Builder straight onto one of its guided makers (theme, add-on, Agent setup, or widget). */
 export function openBuilderMaker(kind: "theme" | "addon" | "agentsetup" | "widget", opts?: { app?: string; point?: string }): boolean {
   if (!builderInstalled()) return false;

@@ -2570,8 +2570,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               {wordsSaid && <div class="muted" style={{ fontSize: "var(--fs-sm)" }} data-bar-words="shown">{wordsSaid}</div>}
               {paneFillSaid && <div class="muted" style={{ fontSize: "var(--fs-sm)" }} data-pane-fill="shown" role="status">{paneFillSaid}</div>}
               {confirm?.itemId === cur.id ? (
+                // One string and not two: where the line breaks between two, WebKit reads them out with no space ("Board.Run it?").
                 <div ref={keepConfirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why" data-destructive={a.sideEffect === "destructive" ? "" : undefined}>
-                  <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{confirmWhy(a, isPastedRow(confirm.itemId))} Run it?</div>
+                  <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{`${confirmWhy(a, isPastedRow(confirm.itemId))} Run it?`}</div>
                   {pastedWhere && <div class="muted" style={{ fontSize: "var(--fs-sm)" }} data-testid="pal-pasted-control">{controlSentence(pastedWhere.match)} Mini points to it once the line has run.</div>}
                   {pastedWhere?.match.exact && <div id="pal-perform-why" class="muted" style={{ fontSize: "var(--fs-sm)" }} data-testid="pal-perform-why">Or let Mini's hand press it there so you see where it runs. Esc stops it before the press.</div>}
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
@@ -2636,7 +2637,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {cur.kind === "system" && ask?.itemId !== cur.id && <div><Button kind="primary" size="sm" onClick={() => run(cur)}>Run command</Button></div>}
       {ask?.itemId === cur.id && (
         <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${ask.name ?? ask.label}`} aria-describedby="pal-ask-why" data-destructive={ask.danger ? "" : undefined}>
-          <div id="pal-ask-why" class="pal-confirm-why"><Icon name={ask.danger ? "danger" : ask.question ? "refresh" : "warn"} size={14} />{ask.sentence}{ask.question ? "" : " Run it?"}</div>
+          <div id="pal-ask-why" class="pal-confirm-why"><Icon name={ask.danger ? "danger" : ask.question ? "refresh" : "warn"} size={14} />{ask.question ? ask.sentence : `${ask.sentence} Run it?`}</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
             <Button kind={ask.danger ? "danger" : "primary"} size="sm" onClick={() => { const go = ask.go; setAsk(null); go(); }}>{ask.label}</Button>
             <Button size="sm" class="pal-back" onClick={() => { setAsk(null); input.current?.focus(); }}>Back</Button>
@@ -2734,7 +2735,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             {undoShownLine && <div class="pal-app-preview-pane" data-undo-pane="shown">{undoShownLine}</div>}
             {asking ? (
               <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why" data-destructive={a.sideEffect === "destructive" ? "" : undefined}>
-                <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{riskSentence(a)} Run it?</div>
+                <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{`${riskSentence(a)} Run it?`}</div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
                   <Button kind={a.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={runConfirmed}>Run {a.title}</Button>
                   <Button size="sm" class="pal-back" onClick={() => { setConfirm(null); input.current?.focus(); }}>Back</Button>

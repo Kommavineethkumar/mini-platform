@@ -67,7 +67,7 @@ interface ListRowOwnProps<N extends string = string> {
   wrap?: boolean;
   /** Nesting depth (0 = top). Indents the row by --sp-3 per level; on role="treeitem" it also sets aria-level (level + 1). */
   level?: number;
-  /** Native tooltip (the title prop is the row's text). Defaults to the title when it is a string and the row truncates. */
+  /** Native tooltip (the title prop is the row's text). Without one, a title that is cut shows whole on hover. */
   tip?: string;
   /** On the outer `.mini-lr` box (the wrapper when `actions` is set). */
   class?: string;
@@ -116,6 +116,9 @@ export function ListRow<N extends string>(props: ListRowProps<N>) {
     if (active !== undefined) e.preventDefault();
   };
 
+  // A name that is cut shows whole on hover (cutTip.ts). On the name and not on the row, where a screen reader read it out a
+  // second time after the row's own words.
+  const cutTip = tip === undefined && !wrap && typeof title === "string" ? "" : undefined;
   const leadNode = lead ?? (icon ? <Icon name={icon} /> : null);
   const cls = ["mini-lr", extraClass].filter(Boolean).join(" ");
   // The indent is a custom property read by listRow.css, so the spacing stays a token.
@@ -137,7 +140,7 @@ export function ListRow<N extends string>(props: ListRowProps<N>) {
     ref: rowRef,
     class: boxed ? "mini-lr-main" : cls,
     style: rowStyle,
-    title: tip ?? (wrap || typeof title !== "string" ? undefined : title),
+    title: tip,
     "aria-selected": selectable ? (selected ? "true" : "false") : undefined,
     "aria-checked": checkable ? (selected ? "true" : "false") : undefined,
     "aria-current": !selectable && !checkable && selected ? (current ?? "true") : undefined,
@@ -151,7 +154,7 @@ export function ListRow<N extends string>(props: ListRowProps<N>) {
     <>
       {leadNode && <span class="mini-lr-lead" aria-hidden={icon && !lead ? "true" : undefined}>{leadNode}</span>}
       <span class="mini-lr-body">
-        <span class="mini-lr-title" dir="auto">{title}</span>
+        <span class="mini-lr-title" dir="auto" data-cut-tip={cutTip}>{title}</span>
         {state["data-two"] !== undefined && <span class="mini-lr-sub" dir="auto">{sub}</span>}
       </span>
       {present(meta) && <span class="mini-lr-meta">{meta}</span>}

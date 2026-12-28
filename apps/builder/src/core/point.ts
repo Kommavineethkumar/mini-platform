@@ -18,8 +18,10 @@ export function pointOn(settings: Record<string, unknown> | undefined | null): b
   return settings?.[POINT_SETTING] === true;
 }
 
-/** How many things can be pinned at once. More than three stops being "this" and becomes a redesign. */
+/** How many things can be pinned at once under the same words. More than three stops being "this" and becomes a redesign. */
 export const MAX_PINS = 3;
+/** How many parts can wait in the list with words of their own: each says what it wants, so a few more stay clear. */
+export const MAX_NOTED = 8;
 
 /** One thing the person pointed at, as the frame describes it. */
 export interface Pointed {
@@ -33,6 +35,12 @@ export interface Pointed {
   html: string;
   /** All of the words in it, where it has one piece of text and no more. */
   words?: string;
+  /** What should change about this part, in the person's words: it waits in the list with the others and goes as one change. */
+  said?: string;
+  /** The teammate whose comment it is. */
+  by?: string;
+  /** From a comment, and not found yet in the version on screen: its words go along, its place does not. */
+  seek?: true;
 }
 
 const MAX_TEXT = 40;
@@ -65,25 +73,99 @@ export function pinLabel(p: Pick<Pointed, "kind" | "text">): string {
   return p.text ? `${kind}: ${p.text}` : kind;
 }
 
-/** Adds a pin, or replaces the pins: Shift (add) keeps the others, up to MAX_PINS; the same place twice takes it off. */
+const noted = (pins: readonly Pointed[]) => pins.filter((x) => x.said);
+const bare = (pins: readonly Pointed[]) => pins.filter((x) => !x.said);
+
+/** Adds a pin, or replaces the pins: Shift (add) keeps the others, up to MAX_PINS; the same place twice takes it off. The parts that
+ *  have words of their own stay in the list, whatever is pointed at next. */
 export function pinNext(pins: readonly Pointed[], p: Pointed, add: boolean): Pointed[] {
-  if (pins.some((x) => x.path === p.path)) return pins.filter((x) => x.path !== p.path);
-  if (!add) return [p];
-  return [...pins, p].slice(-MAX_PINS);
+  if (pins.some((x) => x.path === p.path && !x.said)) return pins.filter((x) => x.path !== p.path);
+  if (pins.some((x) => x.path === p.path)) return [...pins];
+  return [...noted(pins), ...(add ? bare(pins).slice(1 - MAX_PINS) : []), p];
+}
+
+export const listFull = (pins: readonly Pointed[]): boolean => noted(pins).length >= MAX_NOTED;
+
+/** Puts a part in the list with what should change about it. Said again about the same part, the new words take the place of the old;
+ *  with `also` (another comment on it) they stand under them. A full list stays as it is. */
+export function notePin(pins: readonly Pointed[], p: Pointed, said: string, also = false): Pointed[] {
+  const words = said.replace(/[^\S\n]+/g, " ").trim(), had = pins.find((x) => x.path === p.path);
+  if (!words) return pins.filter((x) => x !== had || !x.said);
+  if (had?.said) return pins.map((x) => (x === had ? { ...x, ...p, said: also && !x.said?.split("\n").includes(words) ? `${x.said}\n${words}` : also ? x.said as string : words } : x));
+  if (listFull(pins)) return [...pins];
+  return [...noted(pins), { ...p, said: words }, ...bare(pins).filter((x) => x !== had)];
+}
+
+/** The part that a name like "Button: Add habit" is of (`pinLabel`, read back). */
+export function ofLabel(label: string): Pick<Pointed, "kind" | "text"> {
+  const at = label.indexOf(": "), kind = at < 0 ? label : label.slice(0, at);
+  return { kind: kind.charAt(0).toLowerCase() + kind.slice(1), text: at < 0 ? "" : label.slice(at + 2) };
+}
+
+/** A teammate's comment on a part, in the list: found again in the version on screen before its place goes along. */
+export function pinOfComment(c: { text: string; by: string; part: { label: string; path: string } }): Pointed {
+  return { ...ofLabel(c.part.label), path: c.part.path, html: "", said: c.text.replace(/\s+/g, " ").trim(), by: c.by, seek: true };
+}
+
+/** What the frame found of the parts it was asked for: `i` is the part's place in that list. */
+export interface Located { i: number; at: Pointed }
+export function readLocated(data: Record<string, unknown>): Located[] {
+  return (Array.isArray(data.found) ? data.found.slice(0, MAX_NOTED + MAX_PINS) : []).flatMap((f: unknown) => {
+    const o = (typeof f === "object" && f !== null ? f : {}) as Record<string, unknown>, at = readPointed(o);
+    return at && typeof o.i === "number" ? [{ i: o.i, at }] : [];
+  });
+}
+
+/** The pins where they are now. `asked` is what the frame was sent; a part it did not find keeps what was known of it (it may be on
+ *  another screen of the app). The same array when nothing moved. */
+export function relocate(pins: readonly Pointed[], asked: readonly Pointed[], found: readonly Located[]): readonly Pointed[] {
+  const got = new Map(found.filter((f) => asked[f.i]?.kind === f.at.kind && asked[f.i]?.text === f.at.text).map((f) => [asked[f.i]?.path, f.at]));
+  let moved = false;
+  const next = pins.map((p) => {
+    const at = got.get(p.path);
+    if (!at || (!p.seek && at.path === p.path && at.html === p.html)) return p;
+    moved = true;
+    const { seek: _s, ...rest } = p;
+    return { ...rest, path: at.path, html: at.html };
+  });
+  return moved ? next.filter((p, i) => next.findIndex((x) => x.path === p.path) === i || p.said) : pins;
 }
 
 /** The line that starts the part of an ask that says what was pointed at. `splitPointed` looks for it. */
 export const POINTED_HEAD = "About what I pointed at:";
 
+/** The line over several changes that each say which part they are about. */
+export const EACH_HEAD = "Make these changes:";
+
+/** What was said about each part and what stands in the box, as one text, and the parts as places alone. One part and nothing more is
+ *  its words; otherwise each change is a line of its own that names its part. */
+export function foldPointed(ask: string, pins: readonly Pointed[]): { said: string; pins: Pointed[] } {
+  const free = ask.trim(), own = noted(pins), rest = bare(pins);
+  if (own.length === 0) return { said: free, pins: [...pins] };
+  const places = pins.filter((p) => !p.seek).map(({ said: _s, by: _b, ...p }) => p);
+  const lines = own.flatMap((p) => (p.said ?? "").split("\n").map((l) => `On ${pointedName(p)}: ${l}`));
+  const only = own.length === 1 && lines.length === 1 && !own[0]?.seek && !own[0]?.by;
+  if (only && !free && rest.length === 0) return { said: own[0]?.said ?? "", pins: places };
+  if (lines.length === 1 && !free) return { said: lines[0] as string, pins: places };
+  const more = !free ? [] : rest.length ? [`On ${rest.map(pointedName).join(" and ")}: ${free}`] : [free];
+  return { said: [EACH_HEAD, ...[...lines, ...more].map((l) => (l.includes("\n") ? l : `- ${l}`))].join("\n"), pins: places };
+}
+
+/** What was asked for on one line, for a list of versions: several changes without the line over them. */
+export const onOneLine = (said: string): string =>
+  (said.startsWith(`${EACH_HEAD}\n`) ? said.slice(EACH_HEAD.length + 1).split("\n").map((l) => l.replace(/^- /, "").trim()).filter(Boolean).join("; ") : said).replace(/\s+/g, " ").trim();
+
 /**
  * The ask the engine gets: the person's words, then one line per pin with its place and the start of its markup, so the model
  * edits that element and nothing else. With no pins it is the words alone.
  */
-export function withPointed(ask: string, pins: readonly Pointed[]): string {
-  const said = ask.trim();
+export function withPointed(ask: string, list: readonly Pointed[]): string {
+  const { said, pins } = foldPointed(ask, list);
   if (pins.length === 0) return said;
+  // Words in the box with no part of their own, beside a list of parts, may be about the whole app.
+  const wider = ask.trim() !== "" && noted(list).length > 0 && bare(list).length === 0;
   const lines = pins.map((p, i) => `${i + 1}. ${pointedName(p)}, at ${p.path}${p.html ? `: ${p.html}` : ""}`);
-  return `${said}\n\n${POINTED_HEAD}\n${lines.join("\n")}\nChange only what I pointed at, unless the change needs more.`;
+  return `${said}\n\n${POINTED_HEAD}\n${lines.join("\n")}${wider ? "" : "\nChange only what I pointed at, unless the change needs more."}`;
 }
 
 /** One pin line: its name (quoted words may hold commas), then its path, then the start of its markup. */
@@ -169,7 +251,7 @@ export function tweaksFor(kind: string): Tweak[] {
 }
 
 /**
- * Serialised into an html app's preview (`buildAppDoc` with `point`): listens for `point` (on/off), `pins` (paths to number; `plain` leaves the number out) and
+ * Serialised into an html app's preview (`buildAppDoc` with `point`): listens for `point` (on/off), `pins` (paths to number; `plain` leaves the number out; `own` is one more, ringed without a number), `locate` (parts to find again by place and name, answered with `located`) and
  * `glow` (paths to light once), and posts `pointed` (what was clicked, and whether Shift was held) and `point-off` (Escape). It
  * must not close over anything: it runs from its source text inside the frame. `hand` (handFrame.ts) adds what the part is made of, for
  * the panel that changes it there; `step` moves from the part that was picked to the one around it, inside it or beside it.
@@ -205,9 +287,19 @@ export function bootPointer(win: Window, cfg: { channel: string }, hand?: HandHe
       const i = el as HTMLInputElement;
       return i.placeholder || (i.type === "submit" || i.type === "button" ? i.value : "");
     }
-    const t = (el.textContent || "").replace(/\s+/g, " ").trim();
-    return t.length > 40 ? `${t.slice(0, 39)}…` : t;
+    // Words of two blocks are two words, also where the page has no space between them.
+    const walk = doc.createTreeWalker(el, 4);
+    let t = "", was: Element | null = null;
+    for (let n = walk.nextNode(); n && t.length < 200; n = walk.nextNode()) {
+      const at = n.parentElement?.closest("address,article,aside,button,dd,div,dt,fieldset,footer,form,h1,h2,h3,h4,h5,h6,header,label,li,main,nav,ol,option,p,script,section,style,summary,table,td,th,tr,ul") ?? el;
+      if (at.matches("script,style")) continue;
+      if (was && at !== was) t += " ";
+      was = at;
+      t += n.nodeValue || "";
+    }
+    return cut(t);
   };
+  const cut = (words: string) => { const t = words.replace(/\s+/g, " ").trim(); return t.length > 40 ? `${t.slice(0, 39)}…` : t; };
   const pathOf = (el: Element): string => {
     const parts: string[] = [];
     let node: Element | null = el;
@@ -237,6 +329,7 @@ export function bootPointer(win: Window, cfg: { channel: string }, hand?: HandHe
   let pins: string[] = [];
   // Only one part at a time, and no number to tell it from others.
   let plain = false;
+  let own = "";
   const box = (style: string) => {
     const d = doc.createElement("div");
     d.setAttribute("data-mini-point", "");
@@ -260,14 +353,16 @@ export function bootPointer(win: Window, cfg: { channel: string }, hand?: HandHe
   const drawPins = () => {
     const l = ensure();
     for (const old of Array.from(l.querySelectorAll("[data-pin]"))) old.remove();
-    pins.forEach((p, i) => {
+    [...pins, ...(own ? [own] : [])].forEach((p, i) => {
       const el = find(p);
       if (!el) return;
       const r = el.getBoundingClientRect();
+      // On another screen of the app: there is nothing to put a ring around.
+      if (el.getClientRects().length === 0) return;
       const ring = box("position:fixed;border:2px solid var(--accent,#4f6bed);border-radius:6px;"); // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
       ring.setAttribute("data-pin", "");
       place(ring, r);
-      if (plain) { l.append(ring); return; }
+      if (plain || i >= pins.length) { l.append(ring); return; }
       const n = box(`position:fixed;left:${r.left - 10}px;top:${r.top - 10}px;width:18px;height:18px;border-radius:50%;background:var(--accent,#4f6bed);color:var(--on-accent,#fff);font:700 11px/18px system-ui,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.25);`); // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
       n.setAttribute("data-pin", "");
       n.textContent = String(i + 1);
@@ -315,6 +410,26 @@ export function bootPointer(win: Window, cfg: { channel: string }, hand?: HandHe
   };
   const move = (e: PointerEvent) => { held = null; outline(e.target); };
   const swallow = (e: Event) => { if (on) { e.preventDefault(); e.stopPropagation(); } };
+  /** Finds parts again: the one at its old place when it is still called the same, else the only one in the page that is. */
+  const locate = (parts: { path?: unknown; kind?: unknown; text?: unknown }[], again: boolean) => {
+    const found: Record<string, unknown>[] = [];
+    let all: Element[] | undefined;
+    parts.slice(0, 11).forEach((p, i) => {
+      if (typeof p?.path !== "string") return;
+      // What was pointed at in an earlier version of Builder has the words of its blocks run together.
+      const same = (el: Element) => kindOf(el) === p.kind && (wordsOf(el) === p.text || cut(el.textContent || "") === p.text);
+      let el = find(p.path);
+      if (!el || !same(el)) {
+        if (!all) all = Array.from(doc.body.querySelectorAll("*")).filter((x) => pick(x) === x);
+        const named = p.text ? all.filter(same) : [];
+        el = named.length === 1 ? named[0] : null;
+      }
+      if (el) found.push({ i, kind: p.kind, text: p.text, path: pathOf(el), html: el.outerHTML.split(' tabindex="00"').join("").slice(0, 200) });
+    });
+    if (found.length) post({ type: "located", found });
+    // An app may draw its rows a moment after it opens.
+    if (again && found.length < parts.length) win.setTimeout(() => locate(parts, false), 500);
+  };
   /** The part picked last, for the steps from it. */
   let last: Element | null = null;
   const can = (el: Element) => pick(el) === el;
@@ -363,8 +478,8 @@ export function bootPointer(win: Window, cfg: { channel: string }, hand?: HandHe
   const hide = () => { if (hover) hover.style.display = "none"; if (tag) tag.style.display = "none"; };
   win.addEventListener("focusin", (e) => { if (on) { held = e.target; outline(held); } }, true);
   win.addEventListener("focusout", () => { if (held) { held = null; hide(); } }, true);
-  win.addEventListener("scroll", () => { if (pins.length) drawPins(); if (held) outline(held); else hide(); }, true);
-  win.addEventListener("resize", () => { if (pins.length) drawPins(); });
+  win.addEventListener("scroll", () => { if (pins.length || own) drawPins(); if (held) outline(held); else hide(); }, true);
+  win.addEventListener("resize", () => { if (pins.length || own) drawPins(); });
   win.addEventListener("message", (e: MessageEvent) => {
     const d = e.data;
     if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel) return;
@@ -374,7 +489,8 @@ export function bootPointer(win: Window, cfg: { channel: string }, hand?: HandHe
       redrawn.disconnect();
       if (on) { if (doc.body) { reach(); redrawn.observe(doc.body, { childList: true, subtree: true }); } } else { held = null; hide(); unreach(); }
     } else if (d.type === "pins" && Array.isArray(d.paths)) {
-      pins = d.paths.filter((p: unknown): p is string => typeof p === "string").slice(0, 3);
+      pins = d.paths.filter((p: unknown): p is string => typeof p === "string").slice(0, 11);
+      own = typeof d.own === "string" ? d.own : "";
       plain = d.plain === true;
       if (plain) hide();
       drawPins();
@@ -383,21 +499,24 @@ export function bootPointer(win: Window, cfg: { channel: string }, hand?: HandHe
       if (to) { to.scrollIntoView({ block: "nearest" }); point(to, false); }
     } else if (d.type === "pick" && (typeof d.path === "string" || typeof d.src === "number")) {
       const el = typeof d.src === "number" ? hand?.at(d.src) ?? null : find(d.path);
-      if (el && typeof d.src === "number") el.scrollIntoView({ block: "nearest" });
+      if (el && (typeof d.src === "number" || d.key === true)) el.scrollIntoView({ block: "nearest" });
       if (el) point(el, false, { key: d.key === true, typing: d.typing === true });
     } else if (d.type === "lift" && typeof d.room === "number") {
       // A panel stands over the foot of the page: there is room under it to scroll, and the part comes above the panel.
       doc.body.style.paddingBottom = d.room > 0 ? `${Math.min(900, d.room)}px` : "";
       const r = last?.isConnected ? last.getBoundingClientRect() : null, free = win.innerHeight - d.room;
       if (d.room > 0 && r && r.bottom > free - 16) win.scrollBy(0, Math.min(r.bottom - free + 24, r.top - 16));
-      if (pins.length) drawPins();
+      if (pins.length || own) drawPins();
     } else if (d.type === "held") {
       if (last instanceof HTMLElement || last instanceof SVGElement) last.focus({ preventScroll: true });
     } else if (d.type === "hand") {
       // The changed part may have another size now.
-      win.setTimeout(() => { if (pins.length) drawPins(); }, 0);
+      win.setTimeout(() => { if (pins.length || own) drawPins(); }, 0);
+    } else if (d.type === "locate" && Array.isArray(d.parts)) {
+      if (doc.readyState === "complete") locate(d.parts, true);
+      else win.addEventListener("load", () => locate(d.parts, true), { once: true });
     } else if (d.type === "glow" && Array.isArray(d.paths)) {
-      const paths = d.paths.filter((p: unknown): p is string => typeof p === "string").slice(0, 3);
+      const paths = d.paths.filter((p: unknown): p is string => typeof p === "string").slice(0, 11);
       if (doc.readyState === "complete") glow(paths);
       else win.addEventListener("load", () => glow(paths), { once: true });
     }
