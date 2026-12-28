@@ -156,3 +156,10 @@ export function approvalValue(fields: readonly StatusFieldFrom[], state: "approv
   }
   return null;
 }
+
+/** The field that says which other record of its app a record belongs to: `one` is what that is called, "customer". None when it has two
+ *  such links: only a person knows which. */
+export function linkTo(t: { fields: readonly { name: string; type: string; to?: string }[] }, one: string): string | undefined {
+  const all = t.fields.filter((f) => f.type === "link" && f.to === one);
+  return all.length === 1 ? all[0]?.name : undefined;
+}

@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interviews</title>
+<style>
+/*together*/
+
+.who-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.who-list .part { padding: 10px 10px 2px; color: var(--muted); font-size: 12px; }
+.who-list button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px; border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.who-list button:hover { background: var(--faint); }
+.who-list button[aria-current] { background: var(--accent-soft); }
+.who-list strong { display: block; overflow-wrap: anywhere; }
+.mark { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); color: var(--card); font-size: 11px; font-weight: 700; }
+.mark.said { background: var(--muted); }
+.mark.good { background: var(--good); }
+.mark.bad { background: var(--danger); }
+
+#one-name { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+.far { color: var(--accent); font-weight: 600; }
+.note { padding: 12px 16px; border-radius: 14px; background: var(--faint); }
+.note, .talks p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.verdict { display: grid; gap: 12px; padding: 16px; border-radius: 16px; background: var(--accent-soft); }
+h3 { font-size: 16px; }
+.talks { margin: 0; padding: 0; list-style: none; }
+.talks > li { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid var(--border); }
+.talks .press { font-weight: 600; }
+.group h2 { padding: 14px 0 2px; font-size: 13px; }
+.todo { flex-wrap: wrap; }
+#say textarea { min-height: 72px; }
+.jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 20px; }
+.jobs .panel { display: grid; align-content: start; gap: 10px; }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Interviews</h1><p class="sub">Who talks to whom, what each of you thinks, and what you decide</p></div><button class="button primary" type="button" id="new" data-mini-needs="add candidates">New candidate</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a job of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="people">Candidates</button>
+    <button type="button" role="tab" data-view="todo">To do</button>
+    <button type="button" role="tab" data-view="jobs">Jobs</button>
+  </nav>
+
+  <section class="view" data-tab="people">
+    <div class="panel empty" id="none" hidden><h2>No job is open yet</h2><p>Add the job. Candidates and their interviews go under it.</p><button class="button primary" type="button" id="first" data-mini-needs="add jobs">Add a job</button></div>
+    <div class="head" id="job"></div>
+    <div class="panes" id="panes">
+      <section class="panel pane-index" aria-label="Candidates"><ul class="who-list" id="everybody"></ul><p class="sub" id="nobody">Nobody yet. Add the first candidate for this job.</p></section>
+      <section class="panel pane-detail" id="one" aria-labelledby="one-name">
+        <button class="button quiet back" type="button" id="back">Back</button>
+        <div><h2 id="one-name"></h2><p class="far" id="one-stage"></p></div>
+        <p class="note" id="one-note"></p>
+        <div class="toolbar" id="one-acts"></div>
+        <div class="verdict" id="verdict"></div>
+        <div class="head"><h3 class="grow">Interviews</h3><div class="toolbar" id="talk-acts"></div></div>
+        <ul class="talks" id="talks"></ul>
+      </section>
+    </div>
+  </section>
+  <section class="view" data-tab="todo" hidden>
+    <div class="head"><h2 class="grow" id="todo-name"></h2><div class="whose" id="whose"></div></div>
+    <div class="panel" id="todo"></div>
+  </section>
+  <section class="view" data-tab="jobs" hidden>
+    <div class="head"><h2 class="grow">Jobs</h2><button class="button" type="button" id="add-job" data-mini-needs="add jobs">Add a job</button></div>
+    <div class="jobs" id="jobs"></div>
+  </section>
+</main>
+<!--together-->
+<dialog class="dialog" id="say" aria-labelledby="say-name"><form id="say-form" autocomplete="off">
+  <div><h2 id="say-name"></h2><p class="sub" id="say-hint"></p></div>
+  <div class="toolbar" id="say-says" role="group" aria-label="Should we hire them?"></div>
+  <label class="label"><span id="say-label"></span><textarea class="field" id="say-text" maxlength="2000"></textarea></label>
+  <label class="label" id="say-doubt-row">What you doubt, or could not find out<textarea class="field" id="say-doubt" maxlength="2000"></textarea></label>
+  <label class="label">Your name<input class="field" id="say-who" list="people" maxlength="60"></label>
+  <p class="form-error" id="say-error" role="alert" hidden></p>
+  <div class="toolbar"><button class="button primary" id="say-go"></button><button class="button quiet" type="button" id="say-cancel">Cancel</button></div>
+</form></dialog>
+<script type="application/json" data-mini-tables>
+{"jobs":{"one":"job","many":"jobs","title":"job","fields":{"job":"text!","lead":"text","places":"number","by":"date","looks":"long","closed":"yesno"},"labels":{"job":"what is the job?","lead":"who decides","places":"how many people","by":"decide by","looks":"what we look for","closed":"we are not looking any more"}},
+ "candidates":{"one":"candidate","many":"candidates","title":"name","fields":{"name":"text!","job":"link!: jobs","source":"text","page":"url","cv":"file","note":"long","decision":"choice: Open | Offer | Hired | Not now | Said no","why":"long","decidedBy":"text","decidedOn":"text","told":"yesno"},"labels":{"source":"how they found us","page":"their work or profile","cv":"their CV","note":"good to know","told":"they know it"}},
+ "talks":{"one":"interview","many":"interviews","title":"about","fields":{"candidate":"link!: candidates","about":"text!","who":"text","at":"datetime","place":"text","says":"choice: Not yet | Strong yes | Yes | No | Strong no","good":"long","doubt":"long","saidOn":"text"},"labels":{"about":"what it is about","who":"who talks to them","at":"when","place":"where, or how","says":"should we hire them?","good":"what speaks for them","doubt":"what is in doubt"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { jobs: mini.table("jobs"), candidates: mini.table("candidates"), talks: mini.table("talks") };
+/** What goes with a record, its fields with a name of a person, and the ones the app sets itself. */
+const PARTS = { jobs: [["candidates", "job"]], candidates: [["talks", "candidate"]] };
+const WHO = { jobs: ["lead"], candidates: ["decidedBy"], talks: ["who"] };
+const QUIET = { candidates: ["decision", "why", "decidedBy", "decidedOn", "told"], talks: ["candidate", "says", "good", "doubt", "saidOn"] };
+const same = (a, b) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+const CHECK = {
+  jobs: (v) => (v.places === null || (Number.isInteger(v.places) && v.places > 0) ? "" : "Give how many people as a whole number, 1 or more."),
+  candidates: (v) => (partsOf("candidates", "job", v.job).some((c) => c.id !== editing.id && same(c.name, v.name)) ? `${v.name.trim()} is already a candidate for this job.` : ""),
+};
+/** The answers, and how many minutes an interview takes. */
+const SAYS = ["Strong yes", "Yes", "No", "Strong no"];
+const LONG = 45;
+/** What was answered and decided, if it was. */
+const said = (t) => (SAYS.includes(t.says) ? t.says : "");
+const made = (c) => (c.decision === "Open" ? "" : c.decision || "");
+
+//together
+
+// ---- Jobs and candidates ----
+const candidatesOf = (j) => partsOf("candidates", "job", j.id);
+const hiredFor = (j) => candidatesOf(j).filter((c) => made(c) === "Hired").length;
+const jobState = (j) => (j.closed ? "Closed" : hiredFor(j) >= (j.places || 1) ? "Filled" : "Open");
+const jobsInOrder = () => rows("jobs").sort((a, b) => (jobState(a) !== "Open") - (jobState(b) !== "Open") || (a.by || "9").localeCompare(b.by || "9") || a.createdAt - b.createdAt);
+const job = () => TABLES.jobs.get(load("job", "")) || jobsInOrder()[0];
+const talksOf = (c) => partsOf("talks", "candidate", c.id).sort((a, b) => (a.at || "9").localeCompare(b.at || "9") || a.createdAt - b.createdAt);
+const nameFor = (t) => TABLES.candidates.get(t.candidate)?.name || "somebody";
+const isOver = (t) => !!t.at && +new Date(t.at) + LONG * 60000 < Date.now();
+const toneOf = (t) => (!said(t) ? "none" : SAYS.indexOf(said(t)) < 2 ? "good" : "bad");
+function answers(c) {
+  const tones = talksOf(c).map(toneOf), [yes, no, left] = ["good", "bad", "none"].map((x) => tones.filter((y) => y === x).length);
+  return { all: tones.length, yes, no, left, words: line(yes && `${yes} yes`, no && `${no} no`, left && `${left} to come`) || "No interview yet" };
+}
+const STAGES = ["Ready to decide", "Offer", "Interviews", "New", "Hired", "Said no", "Not now"];
+function stageOf(c) { const { all, left } = answers(c); return made(c) || (!all ? "New" : left ? "Interviews" : "Ready to decide"); }
+/** The answers of the others stay closed until one's own is written. */
+const isClosed = (c) => !made(c) && talksOf(c).some((t) => isMe(t.who) && !said(t));
+const inOrder = () => candidatesOf(job() || {}).sort((a, b) => STAGES.indexOf(stageOf(a)) - STAGES.indexOf(stageOf(b)) || a.createdAt - b.createdAt);
+const current = () => { const all = inOrder(); return all.find((c) => c.id === load("open", "")) || all[0]; };
+const leadOf = (j) => taker("jobs", j.id, j.lead, j.job, () => changeAll("jobs", [[j.id, { lead: me() }]], `You decide: ${short(j.job)}`), "I decide", "Nobody decides yet");
+const jobWords = (j) => line(`${hiredFor(j)} of ${j.places || 1} hired`, jobState(j) === "Open" ? j.by && `Decide by ${nearly(j.by)}` : jobState(j));
+/** When and where, and what else is at that time. */
+function whenWords(t) {
+  const clash = t.at && !said(t) && rows("talks").find((o) => o.id !== t.id && o.at && !made(TABLES.candidates.get(o.candidate) || {}) && Math.abs(new Date(o.at) - new Date(t.at)) < LONG * 60000 && (o.candidate === t.candidate || same(o.who, t.who)));
+  return make("p", clash ? "sub bad" : "sub", line(t.at ? `${nearWords(t.at.slice(0, 10))}, ${clock(t.at)}` : "No time yet", t.place, clash && `At the same time as ${clash.about} with ${nameFor(clash)}`));
+}
+
+function drawPeople() {
+  const j = job(), c = current(), all = jobsInOrder();
+  $("none").hidden = !!j;
+  $("job").hidden = $("panes").hidden = $("new").hidden = !j;
+  mini.viewing?.(c ? "candidates" : undefined, c?.id);
+  if (!j) return;
+  let name = make("h2", "", j.job);
+  if (all.length > 1) {
+    name = named(make("select", "field", all.map((x) => new Option(line(x.job, jobState(x) !== "Open" && jobState(x)), x.id, false, x.id === j.id))), "The job");
+    name.dataset.key = "job";
+    name.addEventListener("change", () => { save("job", name.value); redraw(); });
+  }
+  $("job").replaceChildren(name, leadOf(j), make("span", "sub", jobWords(j)));
+  $("nobody").hidden = !!c;
+  $("one").hidden = !c;
+  let part = "";
+  $("everybody").replaceChildren(...inOrder().flatMap((x) => {
+    const shut = isClosed(x), stage = stageOf(x), head = stage !== part && make("li", "part", stage);
+    part = stage;
+    const el = button("", "", () => openCandidate(x), `open ${x.id}`);
+    el.className = "";
+    el.append(make("span", "grow", make("strong", "", x.name), make("span", "sub", made(x) ? line(dateWords(x.decidedOn), !x.told && "Not told yet") : shut ? "Say what you think first" : answers(x).words)),
+      ...talksOf(x).map((t) => { const tone = toneOf(t), mark = make("span", `mark ${shut && said(t) ? "said" : tone}`, !shut && { good: "+", bad: "\u2212" }[tone]); mark.setAttribute("aria-hidden", "true"); return mark; }));
+    if (x.id === c.id) el.setAttribute("aria-current", "true");
+    return [head, make("li", "", el)].filter(Boolean);
+  }));
+  if (c) drawOne(c);
+}
+
+// ---- One candidate ----
+const decided = (c, values, said) => changeAll("candidates", [[c.id, values]], `${said}: ${short(c.name)}`);
+const knowsIt = (c) => changer("They know it", "", "candidates", c.id, () => decided(c, { told: true }, "Told"), `told ${c.id}`);
+function drawOne(c) {
+  const all = talksOf(c), { yes, no, left, words } = answers(c), shut = isClosed(c), j = TABLES.jobs.get(c.job), what = made(c);
+  $("one-name").textContent = c.name;
+  $("one-stage").textContent = line(stageOf(c), c.source);
+  $("one-note").textContent = c.note;
+  $("one-note").hidden = !c.note;
+  const page = c.page && make("a", "button quiet", "Their work");
+  if (page) { page.href = c.page; page.target = "_blank"; page.rel = "noopener noreferrer"; }
+  $("one-acts").replaceChildren(...[...talk("candidates", c), c.cv && button("Their CV", "quiet", () => mini.viewFile(c.cv), "cv"), page, !shut && button("Copy as text", "quiet", () => copyText(`${c.name}, ${j?.job}`, asText(c)), "copy"), changer("Change", "quiet", "candidates", c.id, () => edit("candidates", { id: c.id }), "change")].filter(Boolean));
+
+  const [title, why] = what ? [{ Offer: "We make an offer", Hired: `${c.name} is hired`}[what] || what, line(c.decidedBy && `Decided by ${c.decidedBy}`, dateWords(c.decidedOn))]
+    : shut ? ["Your answer is missing", "You see what the others think once you have said it yourself."]
+      : !all.length ? ["Nobody has talked to them yet", "Add an interview: what it is about, and who talks to them."] : [words, left ? "You decide once everybody has said what they think." : `${j?.lead || "Whoever leads this job"} decides.`];
+  const act = (label, name, press) => changer(label, name, "candidates", c.id, press, label);
+  $("verdict").replaceChildren(make("div", "", make("h3", "", title), c.why && make("p", "", c.why), make("p", "sub", why)), make("div", "toolbar",
+    what === "Offer" && [act("They said yes", "primary", () => decided(c, { decision: "Hired", decidedOn: today(), told: true }, "Hired")), act("They said no", "", () => ask(c, "Said no"))],
+    what === "Not now" && !c.told && knowsIt(c),
+    what && act("Open it again", "quiet", () => decided(c, { decision: "Open", why: "", decidedBy: "", decidedOn: "", told: false }, "Open again")),
+    !what && !shut && all.length > 0 && act("Make an offer", left ? "" : "primary", () => ask(c, "Offer")),
+    !what && !shut && act("Not now", "", () => ask(c, "Not now"))));
+
+  // Everybody is asked about the same things.
+  const like = !all.length && j && candidatesOf(j).filter((x) => talksOf(x).length).pop();
+  $("talk-acts").replaceChildren(...(what ? [] : [like && adder(`The same as ${short(like.name)}`, "", "talks", () => { for (const { about, who, place } of talksOf(like)) add("talks", { candidate: c.id, about, who, place }); }, "same"),
+    adder("Add an interview", "", "talks", () => edit("talks", { given: { candidate: c.id }, title: `An interview with ${c.name}` }), "add-talk")].filter(Boolean)));
+  $("talks").replaceChildren(...all.map((t) => {
+    const hidden = shut && said(t) && !isMe(t.who);
+    return make("li", "", make("div", "head", make("span", "grow", nameOf("talks", t, t.about)), takeTalk(t), make("span", `state ${hidden ? "" : toneOf(t)}`, hidden ? "Has answered" : said(t) || (isOver(t) ? "No answer yet" : "To come"))), whenWords(t),
+      !hidden && t.good && make("p", "", t.good), !hidden && t.doubt && make("p", "", make("span", "sub", "In doubt: "), t.doubt),
+      make("div", "toolbar", !what && sayButton(t, "say"), ...talk("talks", t)));
+  }));
+}
+const takeTalk = (t) => taker("talks", t.id, t.who, t.about, () => changeAll("talks", [[t.id, { who: me() }]], `Yours: ${short(t.about)}`));
+/** Everybody answers for themselves, from the day of the interview. */
+const sayButton = (t, key) => (!me() || !t.who || isMe(t.who)) && (!t.at || daysTo(t.at.slice(0, 10)) <= 0) && changer(said(t) ? `Change ${isMe(t.who) ? "my" : "the"} answer` : "Say what you think", said(t) ? "quiet" : isOver(t) ? "primary" : "", "talks", t.id, () => ask(t, "says"), `${key} ${t.id}`);
+function asText(c) {
+  return [`${c.name}, ${TABLES.jobs.get(c.job)?.job}`, line(stageOf(c), c.decidedBy, dateWords(c.decidedOn)), c.why, ...talksOf(c).flatMap((t) => ["", line(t.about, t.who, said(t) || "To come"), t.good, t.doubt && `In doubt: ${t.doubt}`])].filter((x) => x || x === "").join("\n");
+}
+
+// ---- What somebody thinks, and the decision ----
+let asking = null, says = "";
+$("say-says").append(...SAYS.map((x) => button(x, "", () => choose(x))));
+function choose(x) { says = x; for (const el of $("say-says").children) el.setAttribute("aria-pressed", String(el.textContent === x)); }
+/** Asks what somebody thinks ("says"), or why it is decided so. */
+function ask(r, what) {
+  const talks = what === "says", left = talks ? [] : talksOf(r).filter((t) => !said(t)).map((t) => t.who || t.about);
+  asking = { r, what };
+  $("say-name").textContent = { says: `${r.about} with ${nameFor(r)}`, Offer: `Make ${r.name} an offer` }[what] || `${what}: ${r.name}`;
+  $("say-hint").textContent = talks ? "Write what you heard and saw. Everybody who uses this app can read it." : line(answers(r).words, left.length > 0 && `No answer yet: ${left.join(", ")}`);
+  $("say-says").hidden = $("say-doubt-row").hidden = !talks;
+  choose(said(r));
+  $("say-label").textContent = talks ? "What speaks for them" : what === "Said no" ? "What they said" : "Why?";
+  $("say-text").value = r.good || "";
+  $("say-doubt").value = r.doubt || "";
+  $("say-who").value = r.who || me();
+  $("say-go").textContent = { says: "Save", "Said no": "Save", Offer: left.length ? "Make it anyway" : "Make an offer" }[what] || what;
+  sayError("");
+  $("say").showModal();
+  (talks ? $("say-says").firstChild : $("say-text")).focus();
+}
+function sayError(words) { $("say-error").textContent = words; $("say-error").hidden = !words; }
+$("say-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!asking) return;
+  const { r, what } = asking, [text, doubt, who] = ["say-text", "say-doubt", "say-who"].map((x) => $(x).value.trim());
+  if (what === "says" && !says) return sayError("Choose one, from Strong yes to Strong no.");
+  if (!text && !doubt && what !== "Said no") return sayError(what === "says" ? "Write one thing you heard or saw." : "Write why, for everybody who talked to them.");
+  try {
+    if (what === "says") { TABLES.talks.update(r.id, { says, good: text, doubt, who, saidOn: today() }, r); redraw(); }
+    else decided(r, { decision: what, why: text, decidedBy: who, decidedOn: today(), told: what !== "Not now" }, what);
+    $("say").close();
+  } catch (err) { sayError(err.message); }
+});
+$("say-cancel").addEventListener("click", () => $("say").close());
+$("say").addEventListener("cancel", (e) => {
+  if (!asking || ($("say-text").value === (asking.r.good || "") && $("say-doubt").value === (asking.r.doubt || ""))) return;
+  e.preventDefault();
+  sayError("This is not saved yet. Press Save to keep it, or Cancel to leave it.");
+});
+
+// ---- To do ----
+const GROUPS = ["Say what you think", "Decide", "Tell them", "Today", "Needs a time", "Coming", "Still waiting for an answer"];
+function todo() {
+  const list = [];
+  for (const c of rows("candidates")) {
+    const j = TABLES.jobs.get(c.job), stage = stageOf(c), group = stage === "Ready to decide" ? "Decide" : stage === "Not now" && !c.told ? "Tell them" : !made(c) && j && jobState(j) !== "Open" ? "Still waiting for an answer" : "";
+    if (group) list.push({ group, who: j?.lead, c });
+    if (!made(c)) for (const t of talksOf(c)) if (!said(t)) list.push({ group: isOver(t) ? GROUPS[0] : !t.at ? "Needs a time" : daysTo(t.at.slice(0, 10)) > 0 ? "Coming" : "Today", who: t.who, c, t });
+  }
+  return list.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || (a.t?.at || "").localeCompare(b.t?.at || ""));
+}
+const titleFor = ({ c, t }) => (t ? `${t.about} with ${c.name}` : c.name);
+function drawTodo() {
+  drawWhose($("whose"));
+  const list = todo().filter((x) => forMe(x.who));
+  $("todo-name").textContent = list.length ? `${count(list.length, "thing")} to do` : "Nothing to do";
+  $("todo").replaceChildren(...(list.length
+    ? GROUPS.map((g) => list.filter((x) => x.group === g)).filter((some) => some.length).map((some) => make("section", "group", make("h2", "", some[0].group), make("ul", "list", some.map((x) => {
+      const { group, c, t } = x, j = TABLES.jobs.get(c.job);
+      return make("li", "item todo", make("div", "grow", button(titleFor(x), "press", () => openCandidate(c), `go ${(t || c).id}`), t ? whenWords(t) : make("p", "sub", line(j?.job, group === "Decide" && answers(c).words))), t ? takeTalk(t) : person(x.who, "Nobody decides yet"),
+        group === GROUPS[0] ? sayButton(t, "answer") : group === "Needs a time" ? changer("Set a time", "", "talks", t.id, () => edit("talks", { id: t.id }), `time ${t.id}`) : group === "Tell them" && knowsIt(c));
+    }))))
+    : [make("p", "sub", mine ? (me() ? "Nothing waits for you at the moment." : "Type your name to see what is yours.") : "Everybody has answered, and every candidate knows.")]));
+}
+
+// ---- Jobs, adding and opening ----
+function drawJobs() {
+  $("jobs").replaceChildren(...jobsInOrder().map((j) => {
+    const all = candidatesOf(j).map(stageOf);
+    return make("section", "panel", make("h3", "", nameOf("jobs", j, j.job)), leadOf(j), make("p", "sub", jobWords(j)), j.looks && make("p", "note", j.looks),
+      make("p", "", line(...STAGES.map((s) => [all.filter((x) => x === s).length, s]).filter(([n]) => n).map(([n, s]) => `${n} ${s.toLowerCase().replace("int", "in int")}`)) || "Nobody yet"),
+      make("div", "toolbar", named(button("See the candidates", "", () => { save("job", j.id); show("people"); }, `see ${j.id}`), `See the candidates: ${j.job}`), ...talk("jobs", j)));
+  }));
+}
+const newJob = () => edit("jobs", { given: { places: 1, lead: me() }, then: (j) => { save("job", j.id); show("people"); } });
+function openCandidate(c) { save("job", c.job); save("open", c.id); $("panes").dataset.view = "detail"; show("people"); scrollTo(0, 0); }
+function openRecord(table, r) {
+  const c = table === "talks" ? TABLES.candidates.get(r.candidate) : r;
+  if (table === "jobs") show("jobs"); else if (c) openCandidate(c);
+}
+$("back").addEventListener("click", () => { delete $("panes").dataset.view; document.querySelector(`[data-key="open ${current()?.id}"]`)?.focus(); });
+$("new").addEventListener("click", () => edit("candidates", { given: { job: job()?.id }, why: "Nothing about health, pay or papers: everybody who uses this app can read it.", then: openCandidate }));
+$("first").addEventListener("click", newJob);
+$("add-job").addEventListener("click", newJob);
+
+const widget = () => {
+  const list = todo().filter(({ c, t, who, group }) => !(t || c).demo && (!me() || isMe(who)) && (group !== "Coming" || daysTo(t.at.slice(0, 10)) <= 7));
+  return { label: "Interviews", caption: list.length ? `${count(list.length, "thing")} to do` : "Nothing to do", ...(list.length ? {} : { value: "0" }),
+    items: list.map((x) => ({ title: titleFor(x), subtitle: TABLES.jobs.get(x.c.job)?.job, badge: x.group === "Today" || x.group === "Coming" ? `${dateWords(x.t.at.slice(0, 10))}, ${clock(x.t.at)}` : x.group, table: x.t ? "talks" : "candidates", record: (x.t || x.c).id })) };
+};
+const reminders = (own) => own("talks").filter((t) => t.at && !said(t) && isMe(t.who)).flatMap((t) => [{ at: +new Date(t.at) - 1800000, text: `In half an hour: ${t.about} with ${nameFor(t)}` }, { at: +new Date(t.at) + LONG * 60000, text: `What do you think of ${nameFor(t)}? (${t.about})` }]);
+function draw() { drawPeople(); drawTodo(); drawJobs(); }
+/** What is over asks for an answer by itself. */
+setInterval(() => { if (!document.querySelector("dialog[open]")) redraw(); }, 60000);
+
+// ---- Examples ----
+TABLES.jobs.examples([{ id: "j1", job: "Customer support", lead: "Ana Costa", places: 1, by: inDays(9), looks: "Calm when it is busy.\nWrites so that anybody understands it." }]);
+TABLES.candidates.examples([
+  { id: "c1", name: "Noor Haddad", job: "j1", source: "Answered our advert" },
+  { id: "c2", name: "Leo Martins", job: "j1", source: "Tom knows them" },
+  { id: "c3", name: "Mina Park", job: "j1" },
+  { id: "c4", name: "Sam Okoro", job: "j1", decision: "Not now", why: "Wants to work at night.", decidedBy: "Ana Costa", decidedOn: inDays(-3) },
+]);
+TABLES.talks.examples([
+  { candidate: "c1", about: "Helping customers", who: "Tom Reed", at: `${inDays(-2)}T10:00`, says: "Strong yes", good: "Calmed a customer who had waited for weeks." },
+  { candidate: "c1", about: "A written answer", who: "Mira Olsen", at: `${inDays(-1)}T14:00`, says: "Yes", good: "Short and friendly.", doubt: "Did not ask what the customer had tried." },
+  { candidate: "c2", about: "Helping customers", who: "Tom Reed", at: `${inDays(-1)}T11:00`, says: "No", good: "Knows the product.", doubt: "Spoke about customers as a problem, twice." },
+  { candidate: "c2", about: "A written answer", who: "Mira Olsen", at: `${inDays(1)}T14:00`, place: "Video call" },
+]);
+redraw();
+</script>
+</body>
+</html>

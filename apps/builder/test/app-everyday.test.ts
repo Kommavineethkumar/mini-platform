@@ -236,6 +236,26 @@ describe("finder", () => {
     expect(names(f)).toEqual(["Zed 10"]);
   });
 
+  it("goes by the name of a record that another app keeps, to find one and to sort", () => {
+    // A job has no name of its own: it is called by its customer.
+    const jobs = [
+      { id: "j1", customer: { ref: "a", name: "Northwind" }, note: "Roof", createdAt: 3 },
+      { id: "j2", customer: { ref: "b", name: "Alder & Co" }, note: "Door", createdAt: 2 },
+      { id: "j3", customer: null, note: "Shed", createdAt: 1 },
+    ];
+    $("script[data-mini-tables]").textContent = JSON.stringify({ jobs: { one: "job", title: "customer", fields: { customer: "record: customer", note: "text" } } });
+    t.kept.jobs = jobs;
+    const f = b.finder($("#find"), "jobs"), notes = () => f.apply(jobs).map((r) => r.note);
+    expect(notes()).toEqual(["Roof", "Door", "Shed"]);
+    set(box(), "object");
+    expect(notes()).toEqual([]);
+    set(box(), "alder");
+    expect(notes()).toEqual(["Door"]);
+    set(box(), "");
+    set($<HTMLSelectElement>('#find [aria-label="Sort"]'), "customer", "change");
+    expect(notes()).toEqual(["Door", "Roof", "Shed"]);
+  });
+
   it("is made once, and stays out of the way of a list of one", () => {
     const f = make();
     expect(make()).toBe(f);

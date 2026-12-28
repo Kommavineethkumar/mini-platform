@@ -400,7 +400,7 @@ export function useThings(host: ThingsHost): Things {
   }, [sizeLabel]);
   useEffect(() => {
     if (!on) return;
-    return commands.register({ id: "thing.add", label: "Add from your apps…", keywords: ["task", "note", "event", "file", "board", "notes", "schedule", "files", "card", "insert"], enabled: (c: CommandContext) => !c.presenting && needsEditable(c), run: () => act.current.start() });
+    return commands.register({ id: "thing.add", label: "Add from your apps…", keywords: ["task", "note", "event", "file", "board", "notes", "schedule", "files", "record", "card", "insert"], enabled: (c: CommandContext) => !c.presenting && needsEditable(c), run: () => act.current.start() });
   }, [on]);
 
   /** What its buttons call it: a record's name now, since a project's board keeps it by its app alone. */

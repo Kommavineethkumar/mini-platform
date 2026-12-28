@@ -58,6 +58,8 @@ import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from 
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import { readCatalog, usesLine } from "../core/app/crossApp";
+import { readRecordSets } from "../core/app/recordsPrompt";
+import type { ListedSharedSet } from "../core/app/sharedData";
 import { readSiteCalls, type SiteCall } from "../core/app/siteCalls";
 import { readWebSources, webIdOk, type WebSource } from "../core/app/webData";
 import type { HostModel, ModelStatus } from "../core/app/model";
@@ -112,7 +114,7 @@ import type { TaskLink } from "@mini/sdk/taskLink";
 import { askTitle, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
 import { buildingIn } from "../core/sideRows";
 import {
-  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, suggestParam, teamAppParam, handoffId, fixVibeParam, nameAppParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
+  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, changeWordsParam, suggestParam, teamAppParam, handoffId, fixVibeParam, nameAppParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
 } from "../core/handoff";
 import { type ForProject, forProjectParam, projectBackground } from "../core/forProject";
 import { rowOf } from "../core/sideRows";
@@ -344,6 +346,8 @@ export interface Host extends TeamHost {
   readApp?: RealRead;
   /** Website data the person saved in the Browser (core/app/webData.ts): the list, and one's own description. No rows. Absent outside Mini. */
   webApi?: { list(): Promise<unknown> };
+  /** What other apps share: which kinds of record they keep, so that an app made here can use them. Names, never a record. */
+  sharedSets?: { list(): Promise<unknown> };
   webData?: { list(): Promise<unknown>; describe(id: string): Promise<Record<string, unknown>> };
   /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
   smoke?: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
@@ -365,6 +369,8 @@ export interface Host extends TeamHost {
   share?: (pkg: SharePackage) => void;
   /** Hands an app to Mini's window that copies it to another workspace (Labs), which asks where. Absent outside Mini. */
   carry?: (parcel: CarryParcel) => void;
+  /** An ask about an app, by its id in Mini, was answered in the team's room: Mini writes to whoever asked. */
+  answered?: (appId: string, ask: string) => void;
   /** Whether the person has another workspace, now and later: yes or no, never which. */
   onOtherWorkspace?: (f: (on: boolean, look?: boolean) => void) => () => void;
   /** Mini says where a version went once the person pressed there: shared, or saved as a file. Returns a way to stop listening. */
@@ -546,6 +552,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const siteCalls = useCallback(async (): Promise<SiteCall[]> => {
     const late = new Promise<null>((done) => { setTimeout(() => done(null), WEB_LIST_MS); });
     return host.webApi ? readSiteCalls(await Promise.race([host.webApi.list(), late]).catch(() => null)) : [];
+  }, [host]);
+  /** Which kinds of record the person's other apps keep, the same way. */
+  const recordSets = useCallback(async (but: string): Promise<ListedSharedSet[]> => {
+    const late = new Promise<null>((done) => { setTimeout(() => done(null), WEB_LIST_MS); });
+    return host.sharedSets ? readRecordSets(await Promise.race([host.sharedSets.list(), late]).catch(() => null), but) : [];
   }, [host]);
   const [webAtStart, setWebAtStart] = useState<WebSource[]>([]);
   const [firstLook, setFirstLook] = useState(() => { try { return labs()?.labsFirstLook === true; } catch { return false; } });
@@ -1114,7 +1125,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setPlanAsk(null);
     outcome.current = null;
     declined.current = false;
-    const [engine, web, calls] = await Promise.all([loadEngine(), webSaved(), siteCalls()]);
+    const [engine, web, calls, sharedSets] = await Promise.all([loadEngine(), webSaved(), siteCalls(), recordSets(base.id)]);
     const catalog = readCatalog(loadedActions, base.id);
     // Make an app from this: what the app is made from goes along until its first version is there, also after a reload.
     const material = base.app ? undefined : (await origins.find(base.projectId))?.material;
@@ -1199,7 +1210,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         },
         smoke: async (html, signal, aside) => {
           // The version before the change, run to compare with: nothing on screen is about it.
-          if (aside) return (await smokeRun(html, signal)).problems;
+          if (aside) { const r = await smokeRun(html, signal); return { problems: r.problems, ...(r.ease ? { ease: r.ease } : {}) }; }
           // The smoke run is the "Try it out" step: the stage's checklist hears it here, where it really starts.
           if (live()) setRunning((r) => r && { ...r, step: "checking" });
           // Build together: the stage's sketch follows each version Builder tries.
@@ -1207,7 +1218,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           const r = await smokeRun(html, signal);
           smoked.current = { html, result: r };
           if (live()) setSample(r.sample);
-          return { problems: r.problems, ...(r.seen ? { seen: r.seen } : {}) };
+          return { problems: r.problems, ...(r.seen ? { seen: r.seen } : {}), ...(r.ease ? { ease: r.ease } : {}) };
         },
         // Allow / Not now in the thread answer; a Stop counts as Not now, so the engine never waits on an answer that cannot come.
         approve: (added, asks) => new Promise<boolean>((resolve) => {
@@ -1231,6 +1242,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // Website data the person saved, asked about the same way.
         ...(web.length ? { web } : {}),
         ...(calls.length ? { calls } : {}),
+        ...(sharedSets.length ? { sharedSets } : {}),
         ...(host.webData ? { webRecipe: host.webData.describe } : {}),
         // Apps that add to your other apps (Labs): the models hear about `mini.send` only with the switch on.
         sends: sendsOn(labs()),
@@ -2063,10 +2075,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (currentDraft.current?.projectId !== id) return;
     setIdeasLater((l) => [...l, a.id]);
     setSide("chat"); fillBox(a.text);
+    // Whoever asked sees that somebody is on it. The words are in the box either way.
+    if (!(a.answer?.is === "doing" && a.answer.mine)) void team?.tell(a.id, id, { doing: true }).catch(() => {});
   };
-  const changedAsked = async (a: TeamAsk) => {
+  /** It is in the app, or not now and why; whoever asked hears it. */
+  const answerAsked = async (a: TeamAsk, no?: string) => {
     const id = a.about && await host.store.projectOf(a.about.app).catch(() => null);
-    if (id) await team?.changed(a.id, id);
+    if (!id || !a.about) return;
+    await team?.tell(a.id, id, no ? { no } : { in: true });
+    host.answered?.(a.about.app, a.id);
   };
   // In the app that a change is suggested to: first what is in it now and nobody was told, then what is still to be read.
   /** The teammate's app that a change is being written for, once their team can read it. */
@@ -2081,8 +2098,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     <Banner tone="info" role="status" title={`${origin.by} shows version ${origin.number} of ${origin.name}, which you copied.`}
       action={<Button size="sm" onClick={() => setTeamKey(origin.key)}>See it</Button>}>{origin.changed}</Banner>
   ) : idea && !teamOpen && !running ? (
-    <Banner key={idea.id} tone="info" role="status" title={ideaIn ? `The change that ${idea.by} suggested is in the app.` : `${idea.by} suggests a change to this app.`} onDismiss={() => setIdeasLater((l) => [...l, ideaIn ? `in ${idea.id}` : idea.id])} dismissLabel="Not now"
-      action={ideaIn ? <Button size="sm" onClick={() => { void changedAsked(idea).catch((e: unknown) => setSendNote(e instanceof Error ? e.message : "That didn't work. Try again in a moment.")); }}>Tell them</Button> : <Button size="sm" onClick={() => { void changeAsked(idea); }}>Change this</Button>}>
+    <Banner key={idea.id} tone="info" role="status" title={ideaIn ? `The ${idea.problem ? `fix that ${idea.by} asked for` : `change that ${idea.by} suggested`} is in the app.` : idea.problem ? `${idea.by} reports a problem in this app.` : `${idea.by} suggests a change to this app.`} onDismiss={() => setIdeasLater((l) => [...l, ideaIn ? `in ${idea.id}` : idea.id])} dismissLabel="Not now"
+      action={ideaIn ? <Button size="sm" onClick={() => { void answerAsked(idea).catch((e: unknown) => setSendNote(e instanceof Error ? e.message : "That didn't work. Try again in a moment.")); }}>Tell them</Button> : <Button size="sm" onClick={() => { void changeAsked(idea); }}>Change this</Button>}>
       {idea.text}{!ideaIn && askLine(idea) ? ` (${askLine(idea)}.)` : ""}
     </Banner>
   ) : null;
@@ -2195,13 +2212,25 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setTeamAsked(shown);
       return;
     }
-    const wants = suggestParam(params), change = wants ?? changeAppParam(params);
+    // From the list of what people ask of it, the words of one come along, for the box. Mini has the change noted as worked on.
+    const wants = suggestParam(params), change = wants ?? changeAppParam(params), wordsFor = changeWordsParam(params);
     if (change) {
       await catchUp.current();
-      if (currentDraft.current?.id === change && currentDraft.current.projectId) { if (atStart) await openApp(currentDraft.current.projectId); else if (!working && currentDraft.current.app) setWorking(true); return; }
-      if (runCtl.current && host.another) { host.another(wants ? params as Record<string, unknown> : { changeApp: change }); return; }
+      const put = async () => {
+        if (!wordsFor || currentDraft.current?.id !== change || handedIn.current.has(wordsFor.once)) return;
+        handedIn.current.add(wordsFor.once);
+        let seen: string[] = [];
+        try { seen = readSeen(await host.handoffsSeen?.get()); } catch { /* this view still remembers it */ }
+        if (seen.includes(wordsFor.once) || currentDraft.current?.id !== change) return;
+        void host.handoffsSeen?.set(addSeen(seen, wordsFor.once)).catch(() => {});
+        const { ask } = wordsFor;
+        if (ask) setIdeasLater((l) => [...l, ask]);
+        setSide("chat"); fillBox(wordsFor.words);
+      };
+      if (currentDraft.current?.id === change && currentDraft.current.projectId) { if (atStart) await openApp(currentDraft.current.projectId); else if (!working && currentDraft.current.app) setWorking(true); await put(); return; }
+      if (runCtl.current && host.another) { host.another(wants || wordsFor ? params as Record<string, unknown> : { changeApp: change }); return; }
       const id = await host.store.projectOf(change).catch(() => null);
-      if (id) { await openApp(id); return; }
+      if (id) { await openApp(id); await put(); return; }
       if (host.model) { setWorking(false); setAtStart(true); }
       const theirs = (await host.installed?.().catch(() => []))?.find((r) => r.id === change);
       setOthers(theirs?.name ? { app: change, name: theirs.name, open: wants !== null } : null);
@@ -2830,7 +2859,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             setArrivalProblem(undefined); setArrival({ id, from: "team", title: a.by, prefill: text, asked: a.id });
           } }) } : {})}
           {...(team && (teamShelfMod || teamAsksMod || teamRulesMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} canWrite={team.canWrite()} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} {...(host.openView ? { onAll: () => host.openView?.({ app: "core", view: "library", params: { made: "all", at: Date.now() } }) } : {})} />}
-            {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} keeps={(app) => Object.values(appIds).includes(app)} onChange={(a) => { void changeAsked(a); }} onChanged={changedAsked}
+            {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} keeps={(app) => Object.values(appIds).includes(app)} onChange={(a) => { void changeAsked(a); }} onAnswer={answerAsked}
               about={suggesting ? { app: suggesting.app, name: suggesting.name } : null} onAboutEnd={() => { setOthers(null); setAppsNotice((n) => n === NOT_HERE ? undefined : n); }} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
             {rulesHere && teamRulesMod && <teamRulesMod.TeamRulesNote team={team.name} rules={team} canWrite={team.canWrite()} onOpen={() => setRulesOpen(true)} />}</> } : {})}
           {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} style={styles.start} onTemplate={openTemplates} />

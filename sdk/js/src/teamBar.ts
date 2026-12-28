@@ -8,6 +8,7 @@ import { namedIn, namePicker, type NamePicker } from "./atNames";
 import { sameData } from "./protocol";
 import { type ImportNews, withImports } from "./teamImports";
 import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
+import { atLeast, type TeamRoles } from "./teamRoles";
 
 type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk" | "files";
 /** Where the line is: the record whose comments are open and the list they were opened from, and what stands in the box now. */
@@ -26,6 +27,7 @@ export type TableWords = Record<string, { one: string; many?: string; title: str
 const readAs = <V extends Record<string, unknown> | undefined>(w: TableWords[string] | undefined, value: V): V => (value && ((w?.read?.(value) ?? value) as V));
 /** What the line knows of the app it is in: its words, and how to open one of its records. */
 export interface BarApp { words?: TableWords; /** The version of the app that is open. */ version?: string; open?(table: string, id: string): void; /** Opens the place where a change to the app is suggested to whoever made it. */ suggest?(): Promise<void>;
+  /** Opens Mini's own window for who can do what. Rejects, in words for the person, when it did not open. */ roles?(): Promise<void>;
   /** Something was done from the line itself, for the team's "What changed". */ did?(what: DidWhat, table: string | null): void; /** Mini opened the app from there: `cb` opens the list of what is new. */ onNews?(cb: () => void): void; /** The page asks for the comments on one record: `cb` opens them. */ onTalk?(cb: (table: string, id: string) => void): void;
   /** The record whose comments are open, or none: teammates see who has it open. */ onShow?(on: BarAt["on"] | null): void;
   /** Whether this person can hand a record to a teammate now, and Mini's own window for it. */ can?(on: NonNullable<BarAt["on"]>): boolean; hand?(on: NonNullable<BarAt["on"]>, to?: SharedTo): void;
@@ -136,6 +138,12 @@ export function titleOf(table: string, value: TeamChange["value"], words: TableW
   const w = words?.[table], v = w ? readAs(w, value)?.[w.title] : undefined, one = w?.one || "record";
   return short(typeof v === "string" ? v : typeof v === "number" ? String(v) : "", 60) || `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`;
 }
+/** What a record is called in Mini's own places. "Second interview" says too little in an inbox: what it belongs to, as the candidate, is named with it. */
+export function itemTitle(records: readonly { table: string; id: string; value: TeamChange["value"] }[], table: string, value: TeamChange["value"], words: TableWords | undefined): string {
+  const t = titleOf(table, value, words), of = words?.[table]?.fields?.find((f) => f.type === "link" && f.table);
+  const up = of && records.find((r) => r.table === of.table && r.id === value[of.name]);
+  return t.charAt(0).toUpperCase() + t.slice(1) + (up ? ` · ${titleOf(up.table, up.value, words)}` : "");
+}
 const othersOf = (team: Pick<TeamRecords, "people" | "me">): string[] => team.people().filter((p) => p.id !== team.me().id).map((p) => p.name);
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 /**
@@ -209,9 +217,28 @@ export function linksLine({ task, approval }: RecordLinks): string {
     approval && (approval.state === "asked" ? `Waiting for approval${to?.length ? ` from ${namesOf(to.map(firstName))}` : ""}.` : `${namesOf(said.map(firstName).filter(Boolean)) || "Someone"} ${approval.state === "approved" ? "approved it" : "asked for changes"}${note ? `: ${short(note, 80)}` : ""}.`.replace(/([.!?])\.$/, "$1")),
   ].filter(Boolean).join(" ");
 }
+/** Who sees the shared records and who changes them, by what was said here. */
+export function whoSays(roles: TeamRoles | null, workspace: string): { see: string; change: string } {
+  const all = roles?.all ?? "edit", some = Object.values(roles?.people ?? {});
+  if (all === "none") return { see: "Only the people chosen for this app can see these records.", change: "" };
+  return {
+    see: some.some((p) => p.can === "none") ? `Not everyone in ${workspace} can see these records.` : `Everyone in ${workspace} can see these records.`,
+    change: all === "view" ? "Only the people chosen for it can change them. " : all === "add" ? "People change the ones they added. " : "Guests and viewers can look but not change them. ",
+  };
+}
+/** What sharing opens, before it is done. */
+const sharesWith = (roles: TeamRoles | null, files = false, project?: string): string => {
+  const all = roles?.all ?? "edit", too = files ? ", with the pictures and files in them" : "", whole = `Everyone in the workspace${project ? `, not only the people of ${project},` : ""}`;
+  return all === "none" ? `Only the people you chose can see them${too}.` : all === "view" ? `${whole} can see them${too}. Only the people you chose can change them.` : all === "add" ? `${whole} can see them${too}, add more, and change what they added. Guests and viewers can only look.` : `${whole} can see and change them${too}. Guests and viewers can only look.`;
+};
+/** How far this person goes, where that is less than changing everything. */
+const mineOnly = (s: TeamState): string | undefined => (s.can === "add" && !s.readOnly ? "You can add, and change what you added." : undefined);
+
 /** What the line says and offers, as plain data. */
-export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack" | "putAllBack" | "comments" | "comment" | "uncomment" | "records" | "people" | "files" | "links">, app: BarApp = {}, now = Date.now(), most = ROWS, at: BarAt = {}): BarView | null {
+export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack" | "putAllBack" | "comments" | "comment" | "uncomment" | "records" | "people" | "files" | "roles" | "may" | "links">, app: BarApp = {}, now = Date.now(), most = ROWS, at: BarAt = {}): BarView | null {
   const cancel: Choice = { label: "Cancel", go: "none" };
+  const who = whoSays(team.roles(), s.workspace), { roles } = app;
+  const set: Choice[] = s.canSetRoles && roles && !s.offline ? [{ label: "Who can do what…", run: () => roles(), leaves: true }] : [];
   const share = async (copy: boolean) => { await team.share({ copy }); app.did?.("shared", null); };
   const lost: Choice[] = s.unsent ? [{ label: "Send again", primary: true, run: () => team.resend() }, { label: "Let them go", danger: true, run: () => team.letGo() }] : [];
   // Someone who opened the comments gets those: what is to be said stands in them, and in the line again once they are closed.
@@ -231,7 +258,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
         rows: all.slice(0, most).map((c) => {
           if ("removed" in c) {
             const row = importRow(c, app.words, now);
-            return s.readOnly || s.offline || !c.removed.length ? row : { ...row, act: { label: c.removed.length === 1 ? "Put it back" : "Put them back", about: row.text, run: async () => {
+            return s.readOnly || s.offline || !c.removed.length || !c.removed.every((x) => team.may("remove", x.table, x.id)) ? row : { ...row, act: { label: c.removed.length === 1 ? "Put it back" : "Put them back", about: row.text, run: async () => {
               for (const t of new Set(c.removed.map((x) => x.table))) { await team.putAllBack(t, c.removed.filter((x) => x.table === t).map((x) => x.id)); app.did?.("put back", t); }
             } } };
           }
@@ -239,13 +266,13 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
           if (c.said) return { ...row, on };
           if (!c.gone) return { ...row, ...(open ? { open: () => open(c.table, c.id) } : {}), ...(s.talk && !s.readOnly ? { act: { label: "Comment", about: titleOf(c.table, c.value, app.words), on } } : {}) };
           // Removed for everyone, so it comes back for everyone: only for someone who may change the records, while the Portal answers.
-          return s.readOnly || s.offline ? row : { ...row, act: { label: "Put it back", about: row.text, run: async () => { await team.putBack(c.table, c.id); app.did?.("put back", c.table); } } };
+          return s.offline || !team.may("remove", c.table, c.id) ? row : { ...row, act: { label: "Put it back", about: row.text, run: async () => { await team.putBack(c.table, c.id); app.did?.("put back", c.table); } } };
         }),
         ...(all.length > most ? { rest: Math.min(all.length - most, MORE_ROWS) } : {}),
         choices: [{ label: "Got it", primary: true, run: () => team.readNews() }, { label: "Close", go: "none" }],
       };
     }
-    const everyone = s.readOnly ? "You can read these but not add to them." : `Everyone in ${s.workspace} can read these.`;
+    const everyone = s.readOnly ? "You can read these but not add to them." : who.see.startsWith("Everyone") ? `Everyone in ${s.workspace} can read these.` : "Everyone who can see these records can read these.";
     if (panel === "talks" && s.talk) {
       const last = new Map(team.comments().map((c) => [`${c.table}/${c.id}`, c])), find = (at.text?.() ?? "").trim().toLowerCase();
       // Where something was said comes first, then what changed last: the record someone wants to say something about is often that one.
@@ -253,7 +280,8 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
         .map((r) => ({ ...r, said: last.get(`${r.table}/${r.id}`) })).sort((a, b) => Number(!!b.said) - Number(!!a.said) || (b.said?.at ?? b.at) - (a.said?.at ?? a.at));
       return {
         icon: "team", text: "Comments", more: s.notice ?? (all.length ? everyone : find ? "Nothing here has that in its name." : "There is nothing to comment on yet."),
-        box: { kind: "find", key: "find", label: "Find by name", most: 80 },
+        // Nothing to look through yet: no box to look with.
+        ...(all.length || find ? { box: { kind: "find" as const, key: "find", label: "Find by name", most: 80 } } : {}),
         // A note goes by what it belongs to as well: several can start with the same words.
         rows: all.slice(0, most).map((r) => ({ r, of: fieldsOf({ ...r, by: "", added: true }, app.words?.[r.table], "", linked) })).map(({ r, of }) => ({
           key: `${r.table}/${r.id}`, text: titleOf(r.table, r.value, app.words), on: { table: r.table, id: r.id },
@@ -308,10 +336,11 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
       choices: [{ label: `Share ${n(held, "file")}`, primary: true, run: () => team.files?.shareHeld() ?? Promise.resolve() }, { label: held === 1 ? "Keep it here" : "Keep them here", run: () => team.files?.keepHeld() ?? Promise.resolve() }, cancel],
     };
     if (panel === "manage") return {
-      icon: "team", text: `Everyone in ${s.workspace} can see these records.`,
-      more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them. Everyone here can see your name when you have the app open or change something.${versionsOf(team, app.version, s.readOnly).more}`,
+      icon: "team", text: who.see,
+      more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}${mineOnly(s) ? `${mineOnly(s)} ` : who.change}Everyone here can see your name when you have the app open or change something.${versionsOf(team, app.version, s.readOnly).more}`,
       choices: [
-        ...(app.suggest && !s.readOnly && !s.offline ? [{ label: "Suggest a change to this app…", run: app.suggest }] : []),
+        ...set,
+        ...(app.suggest && !s.offline ? [{ label: "Report a problem or ask for a change…", run: app.suggest }] : []),
         { label: "Use only my own records", run: () => team.leave() },
         ...(s.canStop ? [{ label: "Stop sharing for everyone", go: "stop" as const }] : []),
         cancel,
@@ -330,7 +359,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     const fresh = s.news ? team.news() : [], yours = fresh.filter((c) => namesMe(c, app.words, team.me().name, othersOf(team))), named = yours.length;
     // One spreadsheet is one change, as in the list.
     const changes = s.news - fresh.length + yours.length + withImports(fresh.filter((c) => !yours.includes(c))).length;
-    const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : going ? `${n(going, "file")} ${going === 1 ? "is" : "are"} on the way to the team.` : [peers, versionsOf(team, app.version, s.readOnly).line].filter(Boolean).join(" ") || undefined;
+    const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : going ? `${n(going, "file")} ${going === 1 ? "is" : "are"} on the way to the team.` : [mineOnly(s), peers, versionsOf(team, app.version, s.readOnly).line].filter(Boolean).join(" ") || undefined;
     return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: newOf(changes, fresh.filter((c) => c.said).length) + (named ? `, ${changes > 1 ? `${named} ` : ""}with your name` : ""), go: "news" as const }] : []), ...(s.talk && !s.opening && (!s.readOnly || said) ? [{ label: said ? n(said, "comment") : "Comment", go: "talks" as const }] : []), ...(held ? [{ label: `Share ${n(held, "file")}`, go: "files" as const }] : []), { label: "Manage", go: "manage" }] };
   }
   if (s.shared && at.later) return {
@@ -340,19 +369,21 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
   };
   if (s.shared && s.undecided) return {
     icon: "team", text: `${s.sharedBy ?? "Someone"} shares this app's records with ${s.workspace}.`,
-    more: mine ? `Your own ${n(mine, "record")} stay${mine === 1 ? "s" : ""} on this device, and only you can see ${mine === 1 ? "it" : "them"}.` : s.canShare ? "What you add there, everyone in the workspace can see, with your name." : "You can look at them but not change them.",
+    more: mine ? `Your own ${n(mine, "record")} stay${mine === 1 ? "s" : ""} on this device, and only you can see ${mine === 1 ? "it" : "them"}.` : atLeast(s.there, "add") ? (who.see.startsWith("Everyone") ? "What you add there, everyone in the workspace can see, with your name." : "What you add there, everyone who sees these records can see too, with your name.") : "You can look at them but not change them.",
     choices: [{ label: "Open the shared records", primary: true, run: () => team.join() }, { label: "Keep using mine", run: () => team.leave() }],
   };
   if (panel === "share" && s.canShare) return {
     icon: "team", text: `Share this app's records with ${s.workspace}?`,
-    more: `Everyone in the workspace can see and change them${mine && team.files ? ", with the pictures and files in them" : ""}. Guests and viewers can only look.${s.kept ? " Records shared before come back too." : ""}`,
+    more: `${sharesWith(team.roles(), !!mine && !!team.files, s.project)}${s.kept ? " Records shared before come back too." : ""}`,
     choices: [
       ...(mine ? [{ label: `Share with my ${n(mine, "record")}`, primary: true as const, run: () => share(true) }, { label: "Share without them", run: () => share(false) }]
         : [{ label: `Share with ${s.workspace}`, primary: true as const, run: () => share(false) }]),
+      ...set,
       ...(s.kept && s.canDelete ? [{ label: "Delete the ones shared before", danger: true as const, run: () => team.deleteKept() }] : []),
       cancel,
     ],
   };
+  if (s.barred) return { icon: "mine", text: "Only you can see these records", more: `${s.sharedBy ?? "Someone"} shares records here with other people in ${s.workspace}. Ask them if you need to see those.`, choices: [] };
   if (s.shared) return { icon: "mine", text: "Only you can see these records", choices: [{ label: "Open the shared records", run: () => team.join() }] };
   return s.canShare && !s.offline ? { icon: "mine", text: "Only you can see these records", choices: [{ label: "Share", go: "share" }] } : null;
 }
@@ -440,9 +471,14 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     const spot = doc.querySelector("[data-mini-team]") ?? doc.querySelector(".page") ?? doc.body;
     if (spot && bar.parentNode !== spot) spot.prepend(bar);
   };
+  const plain = (e: unknown) => (e instanceof Error && e.message ? e.message : "That did not work. Try again.");
   const run = async (c: Choice) => {
     if (busy) return;
-    if (c.leaves) { await c.run?.(); await count(); draw(); return; }
+    if (c.leaves) {
+      error = "";
+      try { await c.run?.(); } catch (e) { error = plain(e); }
+      await count(); draw(); return;
+    }
     focusNext = true;
     error = "";
     // What is offered next names how many records there are now, not when the app opened.
@@ -466,7 +502,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
       // What was written on while it was being sent stays.
       if (c.sends && drafts.get(key) === sent) write(key, "");
     }
-    catch (e) { error = e instanceof Error && e.message ? e.message : "That did not work. Try again."; }
+    catch (e) { error = plain(e); }
     busy = false;
     await count();
     draw();

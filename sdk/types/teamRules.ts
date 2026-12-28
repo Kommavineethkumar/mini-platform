@@ -328,7 +328,7 @@ export function missingIn(r: RuleWords, place: { columns: readonly Column[]; peo
     if (!here) return `The table ${table.name} is no longer shared here.`;
     if (where && !here.columns.some((x) => x.id === where.id)) return `The column ${where.name} is no longer in ${here.name}.`;
   }
-  const { made } = place, lost = made && recordParts(r).map((x) => missingRecord(x, made)).find((x) => x);
+  const { made } = place, lost = made && recordParts(r).map((x) => missingRecord(x, made, r.when.on === "record" ? r.when : null)).find((x) => x);
   if (lost) return lost;
   return c ? `${c.name} is no longer on the board.` : p ? `${p.name} is no longer here.` : r.does.some((s) => s.do === "task") ? askedOfNew(place.needs) : null;
 }

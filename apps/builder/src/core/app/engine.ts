@@ -39,6 +39,8 @@ import {
 import { type HouseStyle, restyled, STANDARD, styleFor } from "../vibe/styles";
 import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines } from "./planread";
 import { armTries } from "./tries";
+import type { EaseFinding, EaseReport } from "./ease";
+import { asksColour, EASE_MAX_TOKENS, EASE_MIN_SCORE, easeByCode, easeMessages, easeScore, newFindings } from "./easeFix";
 import { designFindings, designMessages, sameWork } from "./designReview";
 import type { SeenScreens } from "./seen";
 import { fixingWords } from "./problemWords";
@@ -86,6 +88,7 @@ import { watchText } from "./watch";
 import { addedCalls, callsIn, callsInto, siteCatalog, type SiteCall, siteProblems, siteText, usedCalls, withoutCalls } from "./siteCalls";
 import { addedWeb, webCatalog, webProblems, webText } from "./webCatalog";
 import { usedWeb, webIn, webInto, type WebSource, withoutWeb } from "./webData";
+import { recordsPlanText, recordsText } from "./recordsPrompt";
 import { type ListedSharedSet, sharedDataProblems, sharedDataPromptText } from "./sharedData";
 import { tablesOf } from "./records";
 import { type AppUse, addedUses as addedDeclaredUses, checkUses, effectiveUses, usesCapabilities } from "./uses";
@@ -115,7 +118,7 @@ export interface TurnRequest {
   emit: (line: string) => void;
   /** Runs the app in a hidden frame (§1.10). Absent: no smoke run. `aside`: the version before this change is run, to compare with.
    *  With `seen`, the first screen as measured, a new app gets a design review. */
-  smoke?: (html: string, signal: AbortSignal, aside?: boolean) => Promise<readonly SmokeProblem[] | { problems: readonly SmokeProblem[]; seen?: SeenScreens }>;
+  smoke?: (html: string, signal: AbortSignal, aside?: boolean) => Promise<readonly SmokeProblem[] | { problems: readonly SmokeProblem[]; seen?: SeenScreens; ease?: EaseReport }>;
   /**
    * Asked when an edit gives the app a capability it did not have (§1.7), and when a new app or an edit
    * reaches the internet (one `net.fetch:<site>` per new website), uses the AI model (which Mini does
@@ -191,7 +194,7 @@ export interface TurnRequest {
   sends?: boolean;
   /** Open things in their own app (Labs, `labsOpens`; core/app/shows.ts): the same for `mini.show`. */
   shows?: boolean;
-  /** Live shared data sets offered by other installed apps on this Mini (`core/app/sharedData.ts`). */
+  /** What other apps on this Mini share (`core/app/sharedData.ts`): the models are told which kinds of record they keep (`recordsPrompt.ts`). */
   sharedSets?: readonly ListedSharedSet[];
   /** The ask is the person's own, typed here, and not one that a session sent (`Turn.mine`). */
   mine?: boolean;
@@ -261,6 +264,8 @@ export const PROGRESS = {
   designing: "Checking how it looks…",
   designFix: "Fixing how it looks…",
   polishing: "Tidying the layout…",
+  easing: "Checking it with a keyboard and a screen reader…",
+  easeFix: "Fixing it for people with a keyboard or a screen reader…",
   drawing: "Drawing the icon and the pictures…",
   shorter: "Making room in the app's file…",
   editMiss: "Fixing an edit that didn't fit…",
@@ -433,7 +438,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // A new app's icon and first picture need only the plan, so they are drawn while the app is written and hold nothing up.
     const early = request.draw && !small && !app ? drawNew(request, brief, style ?? DEFAULT_STYLE) : undefined;
     // What a change may read from other apps, told only when its words name some of it, and how an app hands things to them.
-    const others = app ? otherApps(request) : [watchText(brief), webText(brief, webOf(request)), siteText(brief, callsOf(request)), sendsText(request.sends), showsText(request.shows), agentSetupText(`${request.ask}\n${brief ?? ""}`), sharedDataPromptText(`${request.ask}\n${brief ?? ""}`, request.sharedSets)].filter(Boolean).join("\n\n");
+    const others = app ? otherApps(request) : [watchText(brief), webText(brief, webOf(request)), siteText(brief, callsOf(request)), sendsText(request.sends), showsText(request.shows), agentSetupText(`${request.ask}\n${brief ?? ""}`), sharedDataPromptText(`${request.ask}\n${brief ?? ""}`, request.sharedSets), recordsText(`${request.ask}\n${brief ?? ""}`, request.sharedSets)].filter(Boolean).join("\n\n");
     let sent = app
       ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes, {
           limit: sourceLimit(request.contextWindow),
@@ -583,6 +588,15 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       }
     }
 
+    // For everybody: what a person with a keyboard, a screen reader or tired eyes would trip over (ease.ts), put right.
+    if (request.smoke && problems.length === 0) {
+      const better = await makeEasy(request, candidate, app?.html, small, notes, style);
+      if (better) {
+        candidate = better;
+        fixes += 1;
+      }
+    }
+
     if (request.draw && !small) candidate = await withDrawings(request, candidate, draws, early, keptArt, style ?? DEFAULT_STYLE);
     else if (draws.length > 0 || keptArt.length > 0) candidate = { ...candidate, html: applyArt(candidate.html, keptArt) };
     if (app?.header.drawn && !candidate.header.drawn) candidate = { ...candidate, header: { ...candidate.header, drawn: app.header.drawn } };
@@ -713,7 +727,7 @@ function materialFor(request: TurnRequest): string | undefined {
 function otherApps(request: TurnRequest): string {
   const app = request.draft.app;
   const reads = catalogText(request.actions, request.ask, Boolean(app), !app);
-  return [knownFaultsText(app?.turns[app.head]?.left), reads || watchText(app?.html), webCatalog(webOf(request), request.ask, app ? usedWeb(app.html).ids : [], !app), siteCatalog(callsOf(request), request.ask, app ? usedCalls(app.html).ids : [], !app), sendsText(request.sends, app?.html), showsText(request.shows, app?.html), agentSetupText(request.ask, app?.html), sharedDataPromptText(request.ask, request.sharedSets, app?.html)].filter(Boolean).join("\n\n");
+  return [knownFaultsText(app?.turns[app.head]?.left), reads || watchText(app?.html), webCatalog(webOf(request), request.ask, app ? usedWeb(app.html).ids : [], !app), siteCatalog(callsOf(request), request.ask, app ? usedCalls(app.html).ids : [], !app), sendsText(request.sends, app?.html), showsText(request.shows, app?.html), agentSetupText(request.ask, app?.html), sharedDataPromptText(request.ask, request.sharedSets, app?.html), recordsPlanText(request.ask, request.sharedSets, app?.html)].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -867,8 +881,10 @@ async function putBack(
 async function faultsBefore(request: TurnRequest, known: readonly Leftover[]): Promise<ReadonlySet<string>> {
   const was = request.draft.app;
   if (!was || !request.smoke) return new Set();
-  const ran = await request.smoke(callsInto(webInto(was.html, webOf(request)), callsOf(request)), request.signal, true);
+  const page = callsInto(webInto(was.html, webOf(request)), callsOf(request));
+  const ran = await request.smoke(page, request.signal, true);
   check(request.signal);
+  if ("problems" in ran && ran.ease) knowEase(page, ran.ease.findings);
   return new Set(("problems" in ran ? ran.problems : ran).map((p) => p.code).filter((code) => EVERYDAY_CODES.has(code) && !known.some((k) => k.code === code)));
 }
 
@@ -944,6 +960,81 @@ async function reviewDesign(request: TurnRequest, candidate: Candidate, plan: st
     if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
     return undefined;
   }
+}
+
+/** What the look with a keyboard and a screen reader found in a page that was looked at before, by its html: the app before a change. */
+const easeKnown = new Map<string, readonly EaseFinding[]>();
+const EASE_KEPT = 4;
+function knowEase(html: string, findings: readonly EaseFinding[]) {
+  easeKnown.delete(html);
+  easeKnown.set(html, findings);
+  for (const old of easeKnown.keys()) if (easeKnown.size > EASE_KEPT) easeKnown.delete(old);
+}
+
+/**
+ * What a person with a keyboard, a screen reader or tired eyes would trip over (ease.ts) is put right: first by code, then, when
+ * enough is left, by one short turn of the model. Each is looked at again and kept only when the app still runs, keeps its work and
+ * has less wrong. A change to an app answers only for what it brought. Bounded and skippable like the reviews above.
+ */
+async function makeEasy(request: TurnRequest, candidate: Candidate, old: string | undefined, small: boolean, notes: string[], style: Style | undefined): Promise<Candidate | undefined> {
+  const first = await inspect(request, candidate);
+  if (!first.ease?.length || first.errors.length > 0) return undefined;
+  let before: readonly EaseFinding[] = [];
+  if (old !== undefined) {
+    const page = callsInto(webInto(old, webOf(request)), callsOf(request));
+    let known = easeKnown.get(page);
+    if (!known) {
+      const ran = await request.smoke?.(page, request.signal, true);
+      check(request.signal);
+      known = ran && "problems" in ran ? ran.ease?.findings : undefined;
+      // The app before the change could not be looked at: nothing says what is new.
+      if (!known) return undefined;
+      knowEase(page, known);
+    }
+    before = known;
+  }
+  // The person's own colours stay as they were asked for.
+  const mine = (all: readonly EaseFinding[] = []) => newFindings(all, before).filter((f) => f.kind !== "contrast" || !asksColour(request.ask));
+  let best = candidate, state = first, left = mine(first.ease);
+  const better = async (html: string): Promise<boolean> => {
+    const found: string[] = [];
+    const fixed = clean({ ...best, html }, found, style);
+    // A dialog that would not close on Escape has a listener too many.
+    const work = (page: string) => page.replace(/addEventListener(?=\s*\(\s*["'`]cancel["'`])/g, "");
+    if (fixed.html === best.html || !sameWork(work(best.html), work(fixed.html))) return false;
+    const now = await inspect(request, fixed);
+    const fresh = (list: readonly RepairProblem[], was: readonly RepairProblem[]) => list.some((p) => !was.some((q) => q.code === p.code));
+    if (now.errors.length > 0 || !now.ease || fresh(now.review, state.review) || fresh(now.everyday, state.everyday) || polishScore(now.polish) > polishScore(state.polish)) return false;
+    if (easeScore(mine(now.ease)) >= easeScore(left)) return false;
+    for (const note of found) if (!notes.includes(note)) notes.push(note);
+    best = fixed;
+    state = now;
+    left = mine(now.ease);
+    return true;
+  };
+  const byCode = async () => {
+    const quick = easeByCode(best.html, left);
+    if (quick.tried === 0) return;
+    request.emit(PROGRESS.easing);
+    await better(quick.html);
+  };
+  await byCode();
+  if (!small && easeScore(left) >= EASE_MIN_SCORE) {
+    const messages = easeMessages(best.html, left);
+    if (messages) {
+      request.emit(PROGRESS.easeFix);
+      try {
+        const reply = await stream(request, messages, best.html, { limit: EASE_MAX_TOKENS });
+        const parsed = reviewHolds(reply) ? undefined : parseReply(reply);
+        const edited = parsed?.kind === "edits" ? applyEdits(best.html, parsed.blocks) : undefined;
+        // What it drew anew may want the same small things as the rest.
+        if (edited?.ok && (await better(edited.html))) await byCode();
+      } catch (e) {
+        if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
+      }
+    }
+  }
+  return best === candidate ? undefined : best;
 }
 
 /**
@@ -1203,6 +1294,8 @@ interface Inspection {
   tried: RepairProblem[];
   /** The first screen as measured. */
   seen?: SeenScreens;
+  /** What a person with a keyboard, a screen reader or tired eyes would trip over (ease.ts). Absent: not looked at. */
+  ease?: readonly EaseFinding[];
   /** What did not work when the app was used the way a person does (flows.ts). */
   everyday: RepairProblem[];
   /** Whether it passed the checks and was started. */
@@ -1254,7 +1347,8 @@ async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<
     disarm();
   }
   check(request.signal);
-  const { problems: smoked, seen } = "problems" in ran ? ran : { problems: ran, seen: undefined };
+  const { problems: smoked, seen, ease } = "problems" in ran ? ran : { problems: ran, seen: undefined, ease: undefined };
+  if (ease) knowEase(page, ease.findings);
   const warned = (keep: (code: string) => boolean) =>
     smoked.filter((problem) => problem.severity === "warn" && keep(problem.code)).map(({ severity: _severity, ...problem }) => problem);
   return {
@@ -1263,6 +1357,7 @@ async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<
     review: [...review, ...warned((code) => REVIEW_CODES.has(code))],
     tried: warned((code) => code.startsWith("try.")),
     ...(seen ? { seen } : {}),
+    ...(ease ? { ease: ease.findings } : {}),
     everyday: warned((code) => EVERYDAY_CODES.has(code)),
     ran: !smoked.some((p) => p.code === "js.syntax"),
   };

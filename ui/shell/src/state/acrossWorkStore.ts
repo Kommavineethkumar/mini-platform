@@ -96,7 +96,12 @@ export async function readWork(places: readonly Place[], appsIn: (p: Place) => P
     })),
     Promise.all(places.map(async (p) => {
       const apps = await appsIn(p);
-      return apps && Promise.all(madeWithDates(apps).map(async (a) => [recordKey(p.context, a.appId), await askApp(p.context, a.list, { from: today, to, ...(a.asksWho && whoIn(p.context)) }, (out) => readRecords(out, { id: a.appId, name: a.appName }, p.context, today, !isPersonalWorkspaceId(p.context.workspace)))] as const));
+      return apps && Promise.all(madeWithDates(apps).map(async (a) => {
+        const read = (out: unknown) => readRecords(out, { id: a.appId, name: a.appName }, p.context, today, !isPersonalWorkspaceId(p.context.workspace));
+        const who = a.asksWho === "no" ? undefined : whoIn(p.context), got = await askApp(p.context, a.list, { from: today, to, ...who }, read);
+        // An app that knows nothing of who asks may refuse to be told.
+        return [recordKey(p.context, a.appId), who && got === "failed" && a.asksWho === "maybe" ? await askApp(p.context, a.list, { from: today, to }, read) : got] as const;
+      }));
     })),
   ]);
   return () => {
@@ -120,13 +125,13 @@ function whoIn(context: Context): { shared: true; me: { id: string; name: string
   return self ? { shared: true, me: { id: self.id, name: (self.name ?? "").slice(0, 80) } } : undefined;
 }
 
-/** The apps of a workspace that did not come with Mini and offer the days they know (`dates.items`). */
-function madeWithDates(apps: readonly ShellApp[]): { appId: string; appName: string; list: string; asksWho: boolean }[] {
+/** The apps of a workspace that did not come with Mini and offer the days they know (`dates.items`). A slim row does not say what an action takes: `maybe`. */
+function madeWithDates(apps: readonly ShellApp[]): { appId: string; appName: string; list: string; asksWho: "yes" | "no" | "maybe" }[] {
   const made = apps.filter((a) => a.enabled && a.firstParty !== true && !isMiniAppId(a.id));
   const actions = made.flatMap((a) => (a.manifest.actions ?? []).map((x) => ({ ...x, appId: a.id, appName: a.manifest.name })));
   return findDatesProviders(actions).slice(0, APPS_ASKED).map((p) => {
     const takes = (actions.find((x) => x.appId === p.appId && x.id === p.list)?.input as { properties?: Record<string, unknown> } | undefined)?.properties;
-    return { ...p, asksWho: !!takes?.me && !!takes.shared };
+    return { ...p, asksWho: !takes ? "maybe" : takes.me && takes.shared ? "yes" : "no" };
   });
 }
 

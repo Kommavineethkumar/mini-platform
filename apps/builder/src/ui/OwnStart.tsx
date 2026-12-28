@@ -78,7 +78,7 @@ function OwnStart({ onMake, onClose, words }: Pick<OwnStartProps, "onMake" | "wo
         onEnter={() => root.current?.querySelector<HTMLElement>(".bd-row input")?.focus()} {...(tried && !said.trim() ? { error: "Say what it is a list of." } : {})} />
       <div>
         <span class="lbl" id="bd-own-rows">What do you want to keep of each?</span>
-        <FieldRows rows={rows} onChange={setRows} label="What to keep of each" />
+        <FieldRows rows={rows} onChange={setRows} label="What to keep of each" records />
         {tried && used.length === 0 && <p class="bd-row-wrong" role="alert">Name at least one thing to keep.</p>}
       </div>
       {problem && <p class="bd-row-wrong" role="alert">{problem}</p>}

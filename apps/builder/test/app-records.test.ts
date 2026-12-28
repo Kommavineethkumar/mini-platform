@@ -80,7 +80,7 @@ interface Table {
   add(r: object): Rec;
   update(id: string, patch: object): Rec;
   remove(id: string): Rec | null;
-  restore(r: object): Rec;
+  restore(r: object, saved?: object): Rec;
   onChange(fn: (rows: Rec[]) => void): () => void;
   examples(list: object[]): void;
 }
@@ -181,6 +181,23 @@ describe("mini.table in the page", () => {
     expect(a.leads.get(acme.id)).toMatchObject({ company: "Acme", stage: "Won" });
     const again = await app(mini);
     expect(again.leads.all().map((r) => r.company)).toEqual(["Acme"]);
+  });
+
+  it("takes a change back only while nobody changed the same since", async () => {
+    const a = await app(fakeMini());
+    const jo = a.contacts.add({ name: "Jo" });
+    const lead = a.leads.add({ company: "Acme", value: 5, contact: jo.id });
+    const was = a.leads.get(lead.id) as Rec;
+    const saved = a.leads.update(lead.id, { stage: "Won", contact: null });
+    a.leads.update(lead.id, { notes: "From Ben" });
+    expect(a.leads.restore(was, saved)).toMatchObject({ stage: "New", contact: jo.id, notes: "From Ben", value: 5 });
+    const later = a.leads.update(lead.id, { stage: "Talking", value: 7 });
+    a.leads.update(lead.id, { stage: "Won" });
+    expect(a.leads.restore(was, later)).toBeNull();
+    expect(a.leads.get(lead.id)).toMatchObject({ stage: "Won", value: 7, notes: "From Ben" });
+    a.leads.remove(lead.id);
+    expect(a.leads.restore(was, saved)).toBeNull();
+    expect(a.leads.all()).toEqual([]);
   });
 
   it("keeps the order records were made in, and hands out copies", async () => {

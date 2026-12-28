@@ -9,8 +9,8 @@ import { type StatusField, saysDone, statusFieldOf, whoFieldOf } from "@mini/typ
 import type { kvRecordStore, recordTools, TableSpec } from "./records";
 
 /** The builder's lines (prompt.ts, below the other lines about records). Kept short: everything else here needs no code. */
-export const MADE_LINKS_BUILD_TEXT = `- Mini's own apps work with shared records: a record becomes a task on the Board and the two move together, its dates stand on Schedule, and it can be a card in Canvas or a note. So give work that is tracked a choice "status" with an option for finished ("Done", "Won"), and what happens on a day a date field ("start" and "end" for a span).
-- mini.links("leads", id) -> { task: { title, column, done, who? } or null, approval: { state: "asked", "approved" or "changes", by } or null, board?(), approve?() } or null. A record's page says both in one quiet line, with "Add to the Board" and "Ask for approval" while board and approve are there.`;
+export const MADE_LINKS_BUILD_TEXT = `- Mini's own apps work with shared records: a record becomes a task on the Board, its dates stand on Schedule, and a card shows it in Canvas or a note. So give tracked work a choice "status" with an option for finished ("Done"), and what is on a day a date field ("start" and "end" for a span).
+- mini.links("leads", id) -> { task: { title, column, done, who? } or null, approval: { state: "asked", "approved" or "changes", by } or null, board?(), approve?() } or null. A record's page says both in one line, with "Add to the Board" while board is there and "Ask for approval" while approve is.`;
 
 /** The segments an action of these two interfaces may have (sdk/js/src/dates.ts, linked.ts). */
 const NAMESPACE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;

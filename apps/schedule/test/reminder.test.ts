@@ -36,7 +36,7 @@ vi.mock("@mini/sdk", async (load) => ({
       host.onSettings = cb;
       return () => { host.onSettings = undefined; };
     },
-    collab: { room: host.room, onScope: (fn: typeof host.onScope) => { host.onScope = fn; return () => { host.onScope = undefined; }; } },
+    collab: { room: (await import("./hearing")).hearing(host.room), onScope: (fn: typeof host.onScope) => { host.onScope = fn; return () => { host.onScope = undefined; }; } },
     ui: { setTitle: () => {}, openView: () => {} },
     activeInterval: () => () => {},
     cap: host.cap,

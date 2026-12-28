@@ -17,6 +17,7 @@ import { CollabConflictError, CollabError, MiniApiError } from "./errors";
 import { ownWords } from "./ownWords";
 import { isRecord, sameData } from "./protocol";
 import { teamFiles, type TeamFiles, type TeamFilesOptions } from "./teamFiles";
+import { teamReports, type TeamReports } from "./teamReports";
 import { atLeast, isLevel, isOwn, levelOf, readRoles, ROLE, ROLES, type TeamLevel, type TeamRoles } from "./teamRoles";
 
 export type RecordValue = Record<string, unknown>;
@@ -39,6 +40,8 @@ export interface TeamState {
   available: boolean;
   /** The workspace's name, as people know it. */
   workspace: string;
+  /** The project the app is open in. Records are shared with the whole workspace all the same, which is said before they are. */
+  project?: string;
   shared: boolean;
   sharedBy?: string;
   using: "mine" | "team";
@@ -66,6 +69,8 @@ export interface TeamState {
   talk: boolean;
   /** How far this person goes with the shared records. While they are private there is nobody to ask: `manage`. */
   can: TeamLevel;
+  /** How far this person goes with the shared records, also while they use their own. */
+  there: TeamLevel;
   /** Who can do what can be said here: the Portal holds everybody to it, and this person may. */
   canSetRoles: boolean;
   /** The records are shared, and not with this person. */
@@ -158,6 +163,8 @@ export interface TeamRecords {
   letGo(): Promise<void>;
   /** The files that the shared records name, for an app that keeps some. */
   readonly files?: TeamFiles;
+  /** The reports on the shared records. */
+  readonly reports: TeamReports;
   /** The shared records this person had open last time are here again (or there were none). */
   readonly opened: Promise<void>;
   /** What the Portal says about sharing has been read once. */
@@ -316,7 +323,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   // Apart from what the person chose: this is written while they only look, and must never put an older choice back.
   const visitKey = (s: CollabScope) => `${memoryKey(s)}/visit`;
   const roomName = (table: string) => `${key}.t-${table}`;
-  const CONTROL = `${key}.sharing`, TALK = `${key}.comments`, LINKS = linksRoom(key);
+  const CONTROL = `${key}.sharing`, TALK = `${key}.comments`, LINKS = linksRoom(key), REPORTS = `${key}.reports`;
   const path = (s: CollabScope, room: string, action = "") => {
     const q = new URLSearchParams();
     if (s.account) q.set("account", s.account);
@@ -392,6 +399,12 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     try { return await host.request<R>(method, p, body); }
     catch (e) {
       if (e instanceof MiniApiError && e.status === 404 && known.seen) throw new MiniApiError(e.code, e.message, 404, { ...(isRecord(e.detail) ? e.detail : {}), code: "access_removed" });
+      // What waited goes out before this device read that the records are closed to this person. It is not refused: it waits
+      // on, and `sayWaiting` tells of it once that is read.
+      if (method === "POST" && e instanceof MiniApiError && e.status === 403 && isRecord(e.detail) && e.detail.can === "none") {
+        void check();
+        throw new MiniApiError("internal", e.message, 500);
+      }
       throw e;
     }
   }
@@ -480,6 +493,13 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const by = known.sharing?.by.id;
     return known.can ?? (known.canWrite !== true ? "view" : known.canManage === true || (!!by && by === team?.self?.id) ? "manage" : "edit");
   };
+  const reports = teamReports({
+    open: () => createCollabRoom<RecordValue>(teamHost, REPORTS, { scope: "team", presenceMs: 0, validate: (_id, v) => (isRecord(v) ? null : "a report is an object") }),
+    on: () => using === "team" && !!rooms,
+    offline: () => offline || [...(rooms?.values() ?? [])].some((r) => r.status === "offline"),
+    level, me: () => me(), nameOf: (id) => nameOf(id, {}), plain,
+    words: { readOnly: "You can look at this report but not change it.", offline: OFFLINE, closed: OPENING },
+  });
   /** Hand the role the Portal gave to the open rooms. */
   function narrow(s: CollabScope) {
     if (!known.role) return;
@@ -756,11 +776,12 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     shown = new Map(); was = new Map();
     files?.reset();
     for (const r of open) r.close();
+    reports.reset();
   }
   /** Take the shared records off this device. Changes that never reached the Portal stay, for the SDK to settle. */
   async function forget(s: CollabScope) {
     const ws = workspace();
-    for (const room of [...tables.map(roomName), TALK, LINKS]) {
+    for (const room of [...tables.map(roomName), TALK, LINKS, REPORTS]) {
       const prefix = `collab/v1/t/${s.key}/${room}`;
       try {
         const rows = [...await readKvPrefix(host.kv, `${prefix}/e/`, ws), ...await readKvPrefix(host.kv, `${prefix}/a/`, ws)];
@@ -846,7 +867,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     call(stateSubs);
     if (was !== using) for (const subs of tableSubs.values()) call(subs);
   }
-  const check = () => step(async () => { if (closed) return; await read(); if (closed) return; await settle(); if (team && using === "team" && rooms) { await enrol(team, true); await copyIn(team).catch((e) => { notice = plain(e).message; call(stateSubs); }); } });
+  /** Only an owner or admin can delete, so the files that an earlier Mini left when it deleted the records wait for one who has this one. */
+  const sweep = async () => { if (files && known.sharing?.gone && known.canWrite === true && known.canManage === true && !offline && !removed && Number.isFinite(stoppedAt)) await files.swept(stoppedAt).catch(() => {}); };
+  const check = () => step(async () => { if (closed) return; await read(); if (closed) return; await settle(); await sweep(); if (team && using === "team" && rooms) { await enrol(team, true); await copyIn(team).catch((e) => { notice = plain(e).message; call(stateSubs); }); } });
 
   /** The workspace this app is open in: what this device remembers of it. The Portal is asked after, so an app never waits for it to open. */
   async function enter() {
@@ -948,7 +971,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const canWrite = !!team && !removed && known.canWrite === true;
     const open = using === "team" && rooms ? [...rooms.values()] : [];
     return {
-      available: !!team && known.seen === true, workspace: team?.label.workspace ?? "", shared,
+      available: !!team && known.seen === true, workspace: team?.label.workspace ?? "", ...(host.scope().label.project ? { project: host.scope().label.project } : {}), shared,
       ...(shared && s.by.name ? { sharedBy: s.by.name } : {}),
       using, undecided: shared && !barred() && known.choice?.round !== s.at,
       readOnly: open.length > 0 && open.every((r) => r.readOnly), offline: offline || open.some((r) => r.status === "offline"), removed, opening: using === "team" && !rooms,
@@ -958,7 +981,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       ...(notice ? { notice } : {}),
       unsent: using === "team" ? everyRoom().reduce((n, r) => n + r.unsent().length, 0) : 0,
       news: news().length, here: here().map((p) => p.name), talk: using === "team" && !!talk,
-      can: using === "team" ? level() : "manage", barred: !!team && !removed && barred(),
+      can: using === "team" ? level() : "manage", there: level(), barred: !!team && !removed && barred(),
       canSetRoles: !!team && !removed && known.can !== undefined && canWrite && (level() === "manage" || (!shared && !known.roles)),
     };
   };
@@ -1008,7 +1031,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   }
   async function erase(s: CollabScope) {
     const left = "Sharing is off, but the shared records could not be deleted. Press Share to find Delete the ones shared before.";
-    try { await files?.erase(); for (const room of [TALK, LINKS, ...tables.map(roomName)]) await request("DELETE", path(s, room)); } catch { throw new Error(left); }
+    try { await files?.erase(); for (const room of [TALK, LINKS, REPORTS, ...tables.map(roomName)]) await request("DELETE", path(s, room)); } catch { throw new Error(left); }
     if (known.sharing && !(await write(s, { ...known.sharing, on: false, gone: true }).catch(() => false))) throw new Error(left);
     // Who could do what goes with the records: whoever shares next starts anew.
     if (known.roles) {
@@ -1185,7 +1208,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (!known.sharing?.on) {
         if (copy) await fits();
         // An app from before comments deleted the records alone: what was said about them must not come back with the same ones.
-        if (known.sharing?.gone) await Promise.all([TALK, LINKS].map((room) => request("DELETE", path(s, room)).catch(() => {})));
+        if (known.sharing?.gone) await Promise.all([TALK, LINKS, REPORTS].map((room) => request("DELETE", path(s, room)).catch(() => {})));
         const at = Math.max(Date.now(), (known.sharing?.at ?? 0) + 1);
         // The switch first, straight to the Portal: until everyone may see them, no record of this person leaves the device,
         // and none waits in a queue where a later share could send it.
@@ -1231,6 +1254,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (!can.canDelete) throw new Error("Only an owner or admin can delete the shared records.");
       await erase(s);
     }),
+    reports,
     opened: opened.then(() => {}), checked: checked.then(() => {}),
     say(message) { notice = message; call(stateSubs); },
     dismiss() { if (notice) { notice = undefined; call(stateSubs); } },

@@ -6,9 +6,12 @@ import { jobsOf } from "./app/jobs";
 import { NEWS_KEY, type NewsConfig, newsLine } from "./app/news";
 import { appKitStyle } from "./app/kit";
 import { PANEL_FILE, recordsPanelSource, recordsWaySource } from "./app/recordsPanel";
+import { REPORTS_FILE } from "./app/reports";
+import { reportsPanelSource } from "./app/reportsPanel";
 import { appBootSource, KV_PREFIX } from "./app/runtime";
 import { RECORD_PREFIX } from "./app/records";
 import { sanitize } from "./app/sanitize";
+import { usesRecordLinks } from "./app/sharedRecordLinks";
 import { teamKeyFor } from "./app/team";
 import { sourcesBootSource } from "./app/sources";
 import { effectiveUses } from "./app/uses";
@@ -81,7 +84,7 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const team = teamKeyFor(draft, surfaces);
   const jobs = jobsOf(page).length > 0;
   const watch = Boolean(surfaces.tables) || jobs;
-  const uses = { kv: caps.includes("storage.kv") || use.length > 0 || !!surfaces.recordsRead, notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.sharedRead || surfaces.recordsRead || caps.includes("shared.data") ? { shared: true } : {}), ...(surfaces.tables ? { records: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(surfaces.sends || setup ? { send: true } : {}), ...(surfaces.shows ? { show: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
+  const uses = { kv: caps.includes("storage.kv") || use.length > 0 || !!surfaces.recordsRead, notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.sharedRead || surfaces.recordsRead || caps.includes("shared.data") ? { shared: true } : {}), ...(surfaces.tables ? { records: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(surfaces.sends || setup ? { send: true } : {}), ...(surfaces.shows || usesRecordLinks(page, surfaces.tables ?? []) ? { show: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
   // What its maker says is new in this version. Which one a person read is kept in the app's own storage, so an app without any tells nothing.
   const told = draft.sent?.find((x) => x.version === draft.version)?.news ?? [], notes = caps.includes("storage.kv") ? told : [];
   const news: NewsConfig = { version: draft.version, notes, key: NEWS_KEY, own: [KV_PREFIX, RECORD_PREFIX] };
@@ -99,7 +102,7 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
     ...iconLayerFiles(draft),
     ...(source ? { [BUILDER_SOURCE_FILE]: source } : {}),
     ...(worker ? { "worker.js": worker } : {}),
-    ...(surfaces.tables ? { [`ui/${PANEL_FILE}`]: recordsPanelSource(draft.name.trim() || "App") } : {}),
+    ...(surfaces.tables ? { [`ui/${PANEL_FILE}`]: recordsPanelSource(draft.name.trim() || "App"), [`ui/${REPORTS_FILE}`]: reportsPanelSource(draft.name.trim() || "App") } : {}),
     // What it reads from websites is in the boot script by now.
     "ui/index.html": appPage(withoutCalls(withoutWeb(page)), `\n<meta charset="utf-8">\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),
   });

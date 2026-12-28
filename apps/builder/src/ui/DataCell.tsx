@@ -22,12 +22,13 @@ export function Value({ f, r, bulk, whole = false }: { f: TableField; r: AppReco
     const name = bulk.show(f, v);
     return name ? <span class="bd-dv-link"><Icon name="link" size={11} /><span>{name}</span></span> : <span class="muted">Deleted {f.name ? tools.say(f) : ""}</span>;
   }
+  if (f.type === "record") return <span class="bd-dv-link"><Icon name={(v as { ref?: string }).ref ? "link" : "edit"} size={11} /><span>{bulk.show(f, v)}</span></span>;
   if (f.type === "file") return <span class="bd-dv-link"><Icon name="file" size={11} /><span>{bulk.show(f, v)}</span></span>;
   return <span class={f.type === "number" ? "num" : f.type === "date" || f.type === "datetime" ? "num" : f.works ? "muted" : undefined}>{bulk.show(f, v)}</span>;
 }
 
 export const typedOf = (f: TableField, v: unknown): Typed =>
-  f.type === "yesno" ? v === true : Array.isArray(v) ? v.join(v.some((x) => String(x).includes(",")) ? "\n" : ", ") : v === null || v === undefined || typeof v === "object" ? "" : String(v);
+  f.type === "yesno" ? v === true : Array.isArray(v) ? v.join(v.some((x) => String(x).includes(",")) ? "\n" : ", ") : v === null || v === undefined ? "" : typeof v === "object" ? (f.type === "record" ? String((v as { name?: unknown }).name ?? "") : "") : String(v);
 /** What was typed, as the app's own check takes it: a list with commas in its words is one to a line. */
 export const givenOf = (f: TableField, v: Typed): unknown =>
   (f.type === "list" && typeof v === "string" ? v.split(v.includes("\n") ? /\n/ : /,/).map((s) => s.trim()).filter(Boolean) : v);

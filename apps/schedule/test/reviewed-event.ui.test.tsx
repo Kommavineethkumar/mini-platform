@@ -11,7 +11,7 @@ vi.mock("@mini/sdk", async load => ({
   ...await load<typeof import("@mini/sdk")>(),
   mini: {
     context: { account: "fixture", workspace: "team:fixture" },
-    collab: { room: fixture.room, onScope: () => () => {} },
+    collab: { room: (await import("./hearing")).hearing(fixture.room), onScope: () => () => {} },
     ui: { setTitle() {} }, activeInterval: () => () => {}, cap: async () => ({}),
   },
 }));

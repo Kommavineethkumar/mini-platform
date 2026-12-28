@@ -20,7 +20,7 @@ export { saysWho } from "./whoWords";
 /** An action as the host lists it. */
 export interface MadeAction { id: string; appId?: unknown; appName?: unknown; sideEffect?: unknown; input?: unknown; output?: unknown }
 export type MadeType = "text" | "long" | "number" | "date" | "datetime" | "yesno" | "choice" | "link" | "email" | "url" | "list";
-export interface MadeField { name: string; /** "next contact" */ words: string; type: MadeType; options?: string[] }
+export interface MadeField { name: string; /** "next contact" */ words: string; type: MadeType; options?: string[]; /** What a link leads to, as its table calls one: "customer". */ to?: string; /** It holds a record of another app, and reads as its name: only the app itself can choose another. */ fixed?: true }
 export interface MadeTable {
   appId: string; app: string; table: string;
   /** "customer", "customers". */
@@ -41,6 +41,8 @@ export interface MadeTable {
 const TYPES: ReadonlySet<string> = new Set(["text", "long", "number", "date", "datetime", "yesno", "choice", "link", "email", "url", "list"]);
 const LIST = /^([a-z][\w-]*(?:\.[\w-]+)*)\.list\.v1$/;
 const NAME = /^[A-Za-z]\w{0,39}$/;
+/** How an app says what one of its links takes (apps/builder/src/core/app/records.ts `fieldSchema`). */
+const LEADS_TO = /: the exact name of an? ([^:]{1,40}), or its id$/;
 const TEAM = /^[a-z0-9]{2,16}$/;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** One short line of an app's own words. */
@@ -69,7 +71,8 @@ export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
       // a field with the name of a record's own time hides it, so such a table can't be watched
       if (!NAME.test(name) || typeof type !== "string" || !TYPES.has(type)) return [];
       const choices = type === "choice" && isRecord(takes[name]) && Array.isArray(takes[name].enum) ? takes[name].enum.filter((o): o is string => typeof o === "string").slice(0, 24) : undefined;
-      return [{ name, words: wordsOf(name), type: type as MadeType, ...(choices ? { options: choices } : {}) }];
+      const take = takes[name], to = type === "link" && isRecord(take) && typeof take.description === "string" ? lower(appLine(LEADS_TO.exec(take.description)?.[1])) : "";
+      return [{ name, words: wordsOf(name), type: type as MadeType, ...(choices ? { options: choices } : {}), ...(to ? { to } : {}), ...(Array.isArray(said.elsewhere) && said.elsewhere.includes(name) ? { fixed: true } : {}) }];
     });
     if (!one || !many || !fields.some((f) => f.name === title) || fields.some((f) => f.name === "createdAt" || f.name === "updatedAt")) continue;
     const needs = (adds.get(`${a.appId} ${besideList(a.id, "add")}`) ?? []).filter((n): n is string => fields.some((f) => f.name === n));
@@ -98,13 +101,14 @@ const FITS: Partial<Record<MadeType, (v: unknown, f: MadeField) => boolean>> = {
   datetime: (v) => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d$/.test(v),
   choice: (v, f) => typeof v === "string" && !!f.options?.includes(v),
 };
-/** What may be set in a record from outside its app: fields the table has, each of its kind. Null when one is not. */
+/** What may be set in a record from outside its app: fields the table has, each of its kind. Null when one is not. A record named by its
+ *  long text, such as a note, takes one line there. */
 export function changesFor(t: MadeTable, fields: unknown): Record<string, string | number | boolean> | null {
   if (!isRecord(fields)) return null;
   const all = Object.entries(fields), out: Record<string, string | number | boolean> = {};
   for (const [name, v] of all) {
     const f = t.fields.find((x) => x.name === name);
-    if (!f || !FITS[f.type]?.(v, f)) return null;
+    if (!f || f.fixed || !FITS[f.type === "long" && name === t.title ? "text" : f.type]?.(v, f)) return null;
     out[name] = v as string | number | boolean;
   }
   return all.length && all.length <= 12 ? out : null;

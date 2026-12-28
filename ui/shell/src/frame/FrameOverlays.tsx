@@ -3,7 +3,7 @@
 // then does not pull the main frame in, and the frame does not pull the runtime window in.
 import { useEffect } from "preact/hooks";
 import { lazyComponent } from "./lazy";
-import { confirmDlg, incomingReviewId, moveDialogFor, newWorkspaceOpen, paletteOpen, reviewRequestId, shortcutsOpen } from "../state/store";
+import { confirmDlg, incomingReviewId, moveDialogFor, newWorkspaceOpen, paletteOpen, reviewRequestId, shortcutsOpen, toast } from "../state/store";
 import { updateReview } from "../state/updates";
 import { recipeLaunchId, recipeSaveOpen } from "../state/savedLayouts";
 import { menubarCustomizeOpen } from "../state/glanceBoot";
@@ -27,12 +27,16 @@ import { missingSheet } from "../state/stepsMissingStore";
 import { handSheet } from "../state/handWorkStore";
 import { teamSheet, wireAbout } from "../state/aboutStore";
 import { wireWords, wordsSheet } from "../state/teamWordsStore";
+import { rolesSheet } from "../state/appRolesStore";
 import { seeSheet } from "../state/whoCanSeeStore";
 import { guestsSheet } from "../state/guestsStore";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { goalsSheet } from "../state/goalsStore";
 import { wireAsked } from "../state/askedRoom";
 import { formsSheet, wireForms } from "../state/madeFormsOpen";
+import { appAsksSheet } from "../state/appAsksOpen";
+import { wireAppUse } from "../state/appUse";
+import { builderAnswered } from "../state/builderHook";
 import { pollsSheet, wirePolls } from "../state/pollsStore";
 import { looksSheet, wireLooks } from "../state/lookBackStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
@@ -134,6 +138,7 @@ const MeetTeamDialog = lazyComponent(() => import("./MeetTeamDialog").then((m) =
 const TeamWordsDialog = lazyComponent(() => import("./TeamWordsDialog").then((m) => m.TeamWordsDialog));
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
 const GuestsDialog = lazyComponent(() => import("./GuestsDialog").then((m) => m.GuestsDialog));
+const AppRolesDialog = lazyComponent(() => import("./AppRolesDialog").then((m) => m.AppRolesDialog));
 const WhoCanSeeDialog = lazyComponent(() => import("./WhoCanSeeDialog").then((m) => m.WhoCanSeeDialog));
 const CanDoDialog = lazyComponent(() => import("./CanDoDialog").then((m) => m.CanDoDialog));
 const MissingStepDialog = lazyComponent(() => import("./MissingStepDialog").then((m) => m.MissingStepDialog));
@@ -148,6 +153,7 @@ const GoalsDialog = lazyComponent(() => import("./GoalsDialog").then((m) => m.Go
 const InboxWalk = lazyComponent(() => import("./InboxWalk").then((m) => m.InboxWalk));
 const MadeFormsDialog = lazyComponent(() => import("./MadeFormsDialog").then((m) => m.MadeFormsDialog));
 const PollsDialog = lazyComponent(() => import("./PollsDialog").then((m) => m.PollsDialog));
+const AppAsksDialog = lazyComponent(() => import("./AppAsksDialog").then((m) => m.AppAsksDialog));
 const LookBackDialog = lazyComponent(() => import("./LookBackDialog").then((m) => m.LookBackDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
 const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
@@ -196,6 +202,19 @@ function ActivityMount() {
   return activitySheet.value ? <TeamActivity /> : null;
 }
 
+/** What people ask of an app that a teammate made, in any window; and whether such an app is used, told once a day. */
+function AppAsksMount() {
+  useEffect(() => whenIdle(wireAppUse), []);
+  const said = builderAnswered.value;
+  // Answered in the Builder: whoever asked gets a message.
+  useEffect(() => {
+    if (!said) return;
+    builderAnswered.value = null;
+    void import("../state/appAsksStore").then((m) => m.answeredInBuilder(said.appId, said.ask)).then(({ missed }) => { if (missed) toast("The answer is on the list, but not everyone could be sent a message.", { icon: "warn" }); }, () => toast("The answer is on the list, but Mini could not send it as a message.", { icon: "warn" }));
+  }, [said]);
+  return appAsksSheet.value ? <AppAsksDialog /> : null;
+}
+
 /** The team's rules: heard in every window, and looked at in the one that asks. */
 function RulesMount() {
   useEffect(() => whenIdle(() => { wireRules(); wireRecordLinks(); wireForms(); }), []);
@@ -235,6 +254,7 @@ export function Overlays() {
       <LinkedMount />
       <ActivityMount />
       <RulesMount />
+      <AppAsksMount />
       {starterSheet.value && <StarterDialog />}
       {shapeSheet.value && <KeepShapeDialog />}
       {storySheet.value && <StoryDialog />}
@@ -248,6 +268,7 @@ export function Overlays() {
       {missingSheet.value && <MissingStepDialog />}
       {askSheet.value && <WhoToAskDialog />}
       {seeSheet.value && <WhoCanSeeDialog />}
+      {rolesSheet.value && <AppRolesDialog />}
       {canDoSheet.value && <CanDoDialog />}
       {guestsSheet.value && <GuestsDialog />}
       {teamSheet.value && <MeetTeamDialog />}

@@ -280,7 +280,7 @@ export async function buildShellWithEsbuild(shellDir) {
     const first = await esbuild.build({ entryPoints: { index: entry }, ...options, write: false });
     // A main window loads its own code (windowModule.ts) right after the entry's, so both are its start.
     const { graph, split } = await inHalves(first.metafile, [entry, join(shellDir, "src/frame/WindowApp.tsx")]);
-    return buildInParts(entry, distDir, options, { first, graph, plugins: halfPlugins(split) });
+    return buildInParts(entry, distDir, options, { first, graph, front: split.front, plugins: halfPlugins(split) });
   };
   const [{ jsRel, cssRel, files, preload }, bootJson] = await Promise.all([
     inParts(),
@@ -322,11 +322,11 @@ function halfPlugins(split, narrow = new Map()) {
  * Builds a page a second time, with what it loads together put together (esbuild-parts.mjs). `first` is its first build, and
  * `graph` how the files of that one hang together. `plugins` are for the second time alone. Nothing is written.
  */
-async function buildInParts(entry, outdir, options, { first, graph, plugins = [] }) {
+async function buildInParts(entry, outdir, options, { first, graph, front, plugins = [] }) {
   const res = await esbuild.build({
     entryPoints: { index: entry },
     ...options,
-    plugins: [partsPlugin(first.metafile, planParts(graph)), ...plugins, ...createMiniEsbuildPlugins({})],
+    plugins: [partsPlugin(first.metafile, planParts(graph), { front }), ...plugins, ...createMiniEsbuildPlugins({})],
     write: false,
   });
   // The scripts are this build's. The styles are the first one's, whose order is that of the sources.
@@ -460,8 +460,9 @@ const sharedBuilds = new Map();
 /**
  * The files of the kit and the SDK that the runtime of `appDir`'s group has beside what it takes through their `index.ts`: the
  * ones an app asks for by their path that are, or use, a file which every app of the group has anyway and which does something
- * when it is read. In the app's own build they would bring a second copy of it, which listens on its own beside the first. Any
- * other stays with the app that asks for it, where what only a later part uses of it can come later (esbuild-split.mjs).
+ * when it is read, and the large ones that every app has. In the app's own build they would bring a second copy, which listens
+ * on its own beside the first. Any other stays with the app that asks for it, where what only a later part uses of it can come
+ * later (esbuild-split.mjs).
  */
 function sharedFiles(appDir) {
   const group = runtimeOf(appDir), parent = dirname(resolve(appDir)), key = `${parent}\0${group}`;
@@ -480,7 +481,7 @@ function sharedFiles(appDir) {
     };
     const has = reached("everyone");
     const acts = (f) => has.has(f) && runsAlone(realpathSync(resolve(f)));
-    return new Set(byPath.filter((m) => acts(resolved[m]) || [...reached(resolved[m])].some(acts)));
+    return new Set(byPath.filter((m) => acts(resolved[m]) || (has.has(resolved[m]) && inputs[resolved[m]].bytes > 2 * BYTES_PER_FILE) || [...reached(resolved[m])].some(acts)));
   })());
   return sharedBuilds.get(key);
 }
@@ -675,6 +676,7 @@ export async function buildAppWithEsbuild(appDir) {
       const { jsRel, cssRel, files, preload } = await buildInParts(entryAbs, uiOutDir, appUiOptions(uiOutDir), {
         first: first.res,
         graph: first.graph,
+        front: first.split.front,
         plugins: [...(runtime ? [runtimePlugin(runtime, askedIn(first.split, narrow))] : []), ...halfPlugins(first.split, narrow)],
       });
       writeFiles(uiOutDir, [...files, ...(runtime?.files ?? [])]);

@@ -3,6 +3,7 @@
 // somebody who does not have the app. A teammate's Mini wrote it, so each part is checked. Pure.
 import { actor, type Actor } from "./discussionIndex";
 import { oneLine } from "./oneLine";
+import { linkTo } from "./recordLinks";
 import { inDays } from "./ruleDays";
 
 /** One table of a made app, by the names it had when the rule was written: "lead" in Pipeline. */
@@ -93,20 +94,25 @@ export function withRecordPeople<T extends RecordStep>(s: T, who: (a: Actor) => 
 // ---------------------------------------------------------------- against the app as it is here
 
 /** A shared table as this person's Mini has it (sdk/js/src/madeRecords.ts `MadeTable`). */
-export interface TableHere { appId: string; app: string; table: string; one: string; many: string; title: string; fields: readonly { name: string; words: string; type: string; options?: readonly string[] }[]; required?: readonly string[] }
+export interface TableHere { appId: string; app: string; table: string; one: string; many: string; title: string; fields: readonly { name: string; words: string; type: string; options?: readonly string[]; /** What a link leads to. */ to?: string; /** Only the app itself can say what stands there. */ fixed?: true }[]; required?: readonly string[] }
 export const tableHere = (t: RuleTable, tables: readonly TableHere[]): TableHere | undefined => tables.find((x) => x.appId === t.app.id && x.table === t.table);
-/** What a rule names in an app that is no longer in it. Null when it is all there, or the app itself is not. */
-export function missingRecord(r: RecordWhen | RecordStep, tables: readonly TableHere[]): string | null {
+/** The link of a new record to the one that starts the rule, which it gets by itself: a note about a request belongs to that request. */
+export function linkedByItself(t: TableHere, when: RecordWhen | null, tables: readonly TableHere[]): string | undefined {
+  const from = when && when.app.id === t.appId ? tableHere(when, tables) : undefined;
+  return from && linkTo(t, from.one);
+}
+/** What a rule names in an app that is no longer in it. Null when it is all there, or the app itself is not. `when`: the record that starts it. */
+export function missingRecord(r: RecordWhen | RecordStep, tables: readonly TableHere[], when: RecordWhen | null = null): string | null {
   const t = tableHere(r, tables);
   if (!t) return null;
   const sets: { field: string; words: string; value: RuleValue }[] = "on" in r ? (r.is === "becomes" ? [r] : []) : r.do === "set" ? [r] : r.fields;
   for (const s of sets) {
     const f = t.fields.find((x) => x.name === s.field);
-    if (!f) return `${t.app} no longer has “${s.words}” in its ${t.many}.`;
+    if (!f || f.fixed) return `${t.app} no longer has “${s.words}” in its ${t.many}.`;
     if (f.type === "choice" && !(typeof s.value === "string" && f.options?.includes(s.value))) return `${typeof s.value === "string" ? `“${s.value}”` : "What it says"} is no longer to choose for “${f.words}” in ${t.app}.`;
   }
   if ("do" in r && r.do === "record") {
-    const left = (t.required ?? []).find((n) => n !== t.title && !r.fields.some((f) => f.field === n));
+    const own = linkedByItself(t, when, tables), left = (t.required ?? []).find((n) => n !== t.title && n !== own && !r.fields.some((f) => f.field === n));
     if (left) return `Every ${t.one} in ${t.app} needs “${t.fields.find((f) => f.name === left)?.words ?? left}”, and the rule does not give it.`;
   }
   return null;
