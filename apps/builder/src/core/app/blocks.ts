@@ -123,7 +123,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       row.append(cap);
       if (type !== "file") row.append(input);
       else {
-        const drop = miniEl("label", "mk-drop", "", { for: id }), line = miniEl("div", "mk-file"), what = miniEl("span", "grow", "", { role: "status" }), off = miniEl("button", "button quiet", "Remove", { type: "button", "aria-label": "Remove the " + label });
+        const drop = miniEl("label", "mk-drop"), line = miniEl("div", "mk-file"), what = miniEl("span", "grow", "", { role: "status" }), off = miniEl("button", "button quiet", "Remove", { type: "button", "aria-label": "Remove the " + label });
         input.className = "mk-in";
         drop.append(input, miniEl("span", "", "Choose a file or drop it here"));
         const paint = () => {
@@ -567,8 +567,8 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   miniFile: r`function miniFile(v, small, all) {
   miniCss("file", ".mk-see{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:28px;padding:0;border:0;border-radius:var(--radius,8px);background:none;color:inherit;font:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer}.mk-see:hover{text-decoration:underline}.mk-see img{display:block;max-width:100%;max-height:240px;border-radius:var(--radius,8px)}.mk-see.mk-small img{flex:none;width:48px;height:48px;object-fit:cover}");
   const host = typeof mini === "undefined" ? null : mini, el = miniEl("button", "mk-see" + (small ? " mk-small" : ""), v.name, { type: "button", "aria-label": "Open " + v.name });
-  if (!host || !host.showFile) return miniEl("span", "", v.name);
-  el.addEventListener("click", (e) => { e.stopPropagation(); host.showFile(v, all); });
+  if (!host || !host.viewFile) return miniEl("span", "", v.name);
+  el.addEventListener("click", (e) => { e.stopPropagation(); host.viewFile(v, all); });
   if (!/^image\//.test(v.type)) return el;
   const seen = miniFile.seen = miniFile.seen || {}, show = (src) => {
     const img = miniEl("img", "", null, { alt: small ? "" : v.name, src });

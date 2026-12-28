@@ -2,7 +2,7 @@
 //
 // A table's field of type `file` holds a short note of the file, `{ id, name, type, size }`. The file itself sits in a key of its
 // own, so reading a table never reads the pictures in it. The page makes one with `await mini.keepFile(file)` and shows it with
-// `await mini.fileUrl(kept)`, or lets Mini show it large with `mini.showFile(kept)` (fileView.ts). A file is written when a record that names it is saved, so a form that is cancelled leaves nothing
+// `await mini.fileUrl(kept)`, or lets Mini show it large with `mini.viewFile(kept)` (fileView.ts). A file is written when a record that names it is saved, so a form that is cancelled leaves nothing
 // behind, and it goes the next day the app opens once no record names it any more, so Undo still finds it. The files of records that
 // are shared go to the workspace with them (sdk/js/src/teamFiles.ts), and a teammate's file comes from there.
 //
@@ -176,7 +176,7 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
 export const FILES_PLAN_TEXT = `A file field keeps a picture or a document with its record (a receipt, a photo of the item, a signed form): the person picks or drops it, the app shows a picture small and anything else as its name, and a click opens it large in Mini's own viewer, with Save. Up to 2 MB each, large photos are made smaller by themselves; when the records are shared, teammates see and open the files too.`;
 
 /** How the builder writes them (records.ts `RECORDS_BUILD_TEXT`). */
-export const FILES_BUILD_TEXT = `- Pictures and documents: a "file" field, null or { id, name, type, size }. const kept = await mini.keepFile(input.files[0]) from a file input or a drop, in try/catch (its message is for the person), then claims.add({ ..., receipt: kept }). const src = await mini.fileUrl(claim.receipt), in try/catch, is for img.src when type starts with "image/", else show its name. A press on either calls mini.showFile(claim.receipt), Mini's own large view with Save; give the files beside it as a second argument, an array, and it steps through them. null takes it away. Never require one or put its content anywhere else.`;
+export const FILES_BUILD_TEXT = `- Pictures and documents: a "file" field, null or { id, name, type, size }. const kept = await mini.keepFile(input.files[0]) from a file input or a drop, in try/catch (its message is for the person), then claims.add({ ..., receipt: kept }). const src = await mini.fileUrl(claim.receipt), in try/catch, is for img.src when type starts with "image/", else show its name. A press on either calls mini.viewFile(claim.receipt), Mini's own large view with Save; give the files beside it as a second argument, an array, and it steps through them. null takes it away. Never require one or put its content anywhere else.`;
 
-/** `mini.keepFile`, `mini.fileUrl` or `mini.showFile` in a script. */
-export const FILE_USE = /(?<![\w$.])mini\s*\.\s*(?:keepFile|fileUrl|showFile)(?![\w$])/;
+/** `mini.keepFile`, `mini.fileUrl` or `mini.viewFile` in a script. */
+export const FILE_USE = /(?<![\w$.])mini\s*\.\s*(?:keepFile|fileUrl|viewFile)(?![\w$])/;

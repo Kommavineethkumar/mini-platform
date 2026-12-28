@@ -1,4 +1,4 @@
-// A file of a record, opened: `mini.showFile(kept, all)` in the page of a made app (docs/design/builder-app-records.md, "Files").
+// A file of a record, opened: `mini.viewFile(kept, all)` in the page of a made app (docs/design/builder-app-records.md, "Files").
 // Pictures are shown large, text and spreadsheets saved as text can be read, and everything else has its name and Save. With `all`,
 // the files that stand beside it, one goes to the next. Mini draws it over the app, in a shadow root, in the app's own colours.
 //
@@ -292,7 +292,7 @@ export function fileViewer(doc: Document, address: (file: KeptFile) => Promise<s
     close();
   });
 
-  /** `mini.showFile(kept, all)`. False when there is no file. */
+  /** `mini.viewFile(kept, all)`. False when there is no file. */
   return (kept: unknown, all?: unknown): boolean => {
     const isFile = (v: unknown): v is KeptFile => Boolean(v) && typeof v === "object" && typeof (v as KeptFile).id === "string" && typeof (v as KeptFile).name === "string";
     if (!isFile(kept)) return false;

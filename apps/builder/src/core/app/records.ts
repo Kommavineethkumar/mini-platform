@@ -316,7 +316,7 @@ export function tableProblems(html: string, script: string): string[] {
   const out = [...read.problems];
   const known = new Set(read.tables.map((t) => t.name));
   const uses = TABLE_USE.test(script);
-  if (FILE_USE.test(script) && !hasFiles(read.tables)) out.push('The script uses mini.keepFile(), mini.fileUrl() or mini.showFile(), but no table has a field of type "file". Declare one, like "receipt": "file".');
+  if (FILE_USE.test(script) && !hasFiles(read.tables)) out.push('The script uses mini.keepFile(), mini.fileUrl() or mini.viewFile(), but no table has a field of type "file". Declare one, like "receipt": "file".');
   if (uses && !read.declared) {
     out.push(`The script uses mini.table(), but the page declares no tables. Add <script type="application/json" ${TABLES_ATTR}>{ "<table>": { "one": "...", "title": "...", "fields": { ... } } }</script> before the app's script.`);
     return out;
@@ -868,7 +868,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
   let files: ReturnType<typeof fileKeeper> | null = null;
   const fileUrl = (kept: unknown): Promise<string> => (files as NonNullable<typeof files>).url(kept, (note) => store?.teamFile?.(note) ?? null);
   let showing: ReturnType<typeof fileViewer> | null = null;
-  const showFile = (kept: unknown, all?: unknown): boolean => {
+  const viewFile = (kept: unknown, all?: unknown): boolean => {
     if (!viewer) return false;
     showing ??= viewer(win.document, fileUrl);
     return showing(kept, all);
@@ -1142,7 +1142,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           limit: () => store?.sharing?.()?.rows ?? cfg.rows,
           sharing: () => store?.sharing?.() ?? null,
           apply,
-          ...(files ? { file: { url: fileUrl, put: files.put, show: showFile } } : {}),
+          ...(files ? { file: { url: fileUrl, put: files.put, show: viewFile } } : {}),
           onChange: (fn) => {
             const before = drawn;
             drawn = () => {
@@ -1159,7 +1159,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           if (!apis.has(t.name)) apis.set(t.name, api(t));
           return apis.get(t.name);
         },
-        ...(files ? { keepFile: (file: unknown) => files?.keep(file).catch((err) => { throw no(err); }), fileUrl, showFile } : {}),
+        ...(files ? { keepFile: (file: unknown) => files?.keep(file).catch((err) => { throw no(err); }), fileUrl, viewFile } : {}),
         people: () => store?.people?.() ?? [],
         comments: (name: unknown, id: unknown) => {
           const t = byName(String(name));

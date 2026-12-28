@@ -93,7 +93,7 @@ interface TableApi {
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; fileUrl?(kept: unknown): Promise<string>; showFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void };
+type Api = { table(name: string): TableApi; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -259,8 +259,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
 
   /** A file's name, with the picture small beside it: a press opens it. */
   const fileLine = (kept: Kept, all: unknown[]): HTMLElement => {
-    if (!mini().showFile) return el("span", kept.name);
-    const b = button("", () => mini().showFile?.(kept, all), "link file");
+    if (!mini().viewFile) return el("span", kept.name);
+    const b = button("", () => mini().viewFile?.(kept, all), "link file");
     b.setAttribute("aria-label", `Open ${kept.name}`);
     b.append(el("span", kept.name));
     if (/^image\//.test(kept.type))
