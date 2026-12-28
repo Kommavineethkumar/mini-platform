@@ -12,6 +12,7 @@ import { buildAppDoc } from "../preview";
 import type { FixtureRun, FixtureStep } from "../workshop";
 import { syntaxProblem } from "./check";
 import type { SmokeProblem } from "./engine";
+import { EVERYDAY_PASS, type EverydayMode, type EverydayReport, everydayLine, everydayProblems, everydayScript, readEveryday, withKept } from "./flows";
 import { RECORD_PREFIX } from "./records";
 import { MAX_SEEN_BOXES, MAX_SEEN_TEXTS, readSeen, type Seen, type SeenScreens } from "./seen";
 import { armedTries } from "./tries";
@@ -133,6 +134,8 @@ export interface SmokePass {
   launch?: LaunchReport;
   /** What the first screen shows, in the first launch and the narrow look: for the design review. */
   seen?: Seen;
+  /** Everyday use (flows.ts), in the frames that ran it. */
+  everyday?: EverydayReport;
 }
 export interface SmokeResult {
   run: FixtureRun;
@@ -142,13 +145,16 @@ export interface SmokeResult {
   sample: Record<string, string>;
   /** The first screen as measured, at desktop width and in a narrow window. */
   seen?: SeenScreens;
+  /** What came of using the app as a person does, when that was asked for and finished. */
+  everyday?: EverydayReport;
 }
-/** `narrow`: the app is opened in a narrow frame and only looked at, with nothing filled or pressed. */
-export interface PassOptions {
-  narrow?: boolean;
-}
-/** Runs the app once in a frame with `seed` in its storage. Must reject or settle when `signal` aborts. */
-export type SmokePassRunner = (seed: Record<string, string>, signal: AbortSignal, options?: PassOptions) => Promise<SmokePass>;
+/** What a frame is for, when it isn't the ordinary run: using the app as a person does, or a look in a narrow window, with nothing filled or pressed. */
+export type FrameMode = EverydayMode | { kind: "narrow" };
+/**
+ * Runs the app once in a frame with `seed` in its storage: pressing everything, or what `mode` says (hand it to `smokeDoc`; a
+ * narrow look also needs `SMOKE_NARROW_STYLE`). Must reject or settle when `signal` aborts.
+ */
+export type SmokePassRunner = (seed: Record<string, string>, signal: AbortSignal, mode?: FrameMode) => Promise<SmokePass>;
 export interface SmokeTiming {
   /** Wait after `load` before the first look, so the app's start-up (preload, ready listeners) is done. */
   settleMs: number;
@@ -156,6 +162,9 @@ export interface SmokeTiming {
   stepMs: number;
 }
 const TIMING: SmokeTiming = { settleMs: 150, stepMs: 40 };
+/** Longest an everyday step waits for the page to show its result: a search box may wait a third of a second before it filters. */
+const EVERYDAY_SHOW_MS = 600;
+const MAX_SAVED_VALUE = 256 * 1024;
 
 /** The frame's document: the app's preview (§1.9) with the smoke script booted on its store. */
 export function smokeDoc(
@@ -164,8 +173,13 @@ export function smokeDoc(
   channel: string,
   timing: SmokeTiming = TIMING,
   tries: readonly TryStep[] = Object.keys(seed).length === 0 ? armedTries(html) : [],
-  { narrow = false }: PassOptions = {},
+  mode?: FrameMode,
 ): string {
+  const narrow = mode?.kind === "narrow";
+  if (mode && mode.kind !== "narrow") {
+    const showMs = timing.stepMs === 0 ? 100 : EVERYDAY_SHOW_MS;
+    return buildAppDoc(html, { theme: "light", kv: seed, smoke: everydayScript({ channel, mode, ...timing, showMs, maxValue: MAX_SAVED_VALUE }) }, channel);
+  }
   const cfg: FrameConfig = {
     channel,
     ...timing,
@@ -173,7 +187,7 @@ export function smokeDoc(
     skip: SKIP_PRESS.source,
     flags: SKIP_PRESS.flags,
     min: MIN_TARGET_PX,
-    maxValue: 256 * 1024,
+    maxValue: MAX_SAVED_VALUE,
     // Only the Empty run looks for a nearly empty first screen; an empty state is meant to be sparse.
     blank: Object.keys(seed).length === 0 && !narrow,
     narrow,
@@ -190,14 +204,20 @@ export function smokeDoc(
   return buildAppDoc(html, { theme: themeOf(seed), kv: seed, smoke }, channel);
 }
 
-/** Runs Empty, then With sample data, then Started fresh and, with `narrow`, a look at a narrow window, each under the deadline, and turns the reports into a `FixtureRun` and problems. */
-export async function runSmoke(runPass: SmokePassRunner, options: { signal: AbortSignal; deadlineMs?: number; narrow?: boolean }): Promise<SmokeResult> {
+/**
+ * Runs Empty, then With sample data, then Started fresh and, with `narrow`, a look at a narrow window, each under the deadline, and
+ * turns the reports into a `FixtureRun` and problems. With `everyday`, the app is used as a person uses it at the same time
+ * (flows.ts), in frames of its own.
+ */
+export async function runSmoke(runPass: SmokePassRunner, options: { signal: AbortSignal; deadlineMs?: number; narrow?: boolean; everyday?: boolean }): Promise<SmokeResult> {
   const { signal } = options;
   const deadlineMs = options.deadlineMs ?? SMOKE_DEADLINE_MS;
   const steps: FixtureStep[] = [];
   const problems: SmokeProblem[] = [];
   const warnings: SmokePass["warnings"] = [];
 
+  const using = options.everyday ? useEveryday(runPass, signal, deadlineMs) : undefined;
+  using?.catch(() => undefined);
   const empty = await timed(runPass, {}, signal, deadlineMs);
   record(PASS_NAMES.empty, empty, steps, problems, warnings);
   let sample: Record<string, string> = {};
@@ -214,7 +234,7 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
   if (empty !== "timeout" && empty.seen) seen.wide = empty.seen;
   if (options.narrow && empty !== "timeout" && !empty.syntax) {
     // Only a look: an app that starts at desktop width starts here too, so a slow or failed look says nothing about the app.
-    const narrow = await timed((seed, passSignal) => runPass(seed, passSignal, { narrow: true }), {}, signal, deadlineMs);
+    const narrow = await timed((seed, passSignal) => runPass(seed, passSignal, { kind: "narrow" }), {}, signal, deadlineMs);
     if (narrow !== "timeout") {
       if (narrow.seen) seen.narrow = narrow.seen;
       const known = new Set(warnings.map((w) => `${w.code}\n${w.label}`));
@@ -232,8 +252,24 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
   });
   for (const w of layout) problems.push({ code: w.code, severity: "warn", message: layoutMessage(w) });
 
+  const used = empty !== "timeout" && !empty.syntax ? await using : undefined;
+  if (used) {
+    steps.push({ action: EVERYDAY_PASS, ok: used.errors.length === 0, ...(used.errors.length ? { error: used.errors[0].message } : { output: everydayLine(used.report) }) });
+    problems.push(...used.errors, ...everydayProblems(used.report));
+  }
+
   const found = capPerCode(dedupe(problems, (p) => `${p.code}\n${p.line ?? ""}\n${p.message}`));
-  return { run: { fixture: SMOKE_FIXTURE, passed: !found.some((p) => p.severity !== "warn"), steps }, problems: found, sample, ...(seen.wide || seen.narrow ? { seen } : {}) };
+  return { run: { fixture: SMOKE_FIXTURE, passed: !found.some((p) => p.severity !== "warn"), steps }, problems: found, sample, ...(seen.wide || seen.narrow ? { seen } : {}), ...(used ? { everyday: used.report } : {}) };
+}
+
+/** Uses the app from its first launch, then opens it again with what was saved. Undefined when the first frame did not finish. */
+async function useEveryday(runPass: SmokePassRunner, signal: AbortSignal, deadlineMs: number): Promise<{ report: EverydayReport; errors: SmokeProblem[] } | undefined> {
+  const frame = (seed: Record<string, string>, mode: EverydayMode) => timed((s, passSignal) => runPass(s, passSignal, mode), seed, signal, deadlineMs);
+  const use = await frame({}, { kind: "use" });
+  if (use === "timeout" || !use.everyday) return undefined;
+  const { mark } = use.everyday;
+  const kept = mark ? await frame(use.saved, { kind: "kept", mark }) : undefined;
+  return { report: withKept(use.everyday, kept === "timeout" ? undefined : kept?.everyday), errors: use.errors.map(errorProblem) };
 }
 
 /** Checks and trims a report from the frame. It comes from the app's realm, so nothing in it is trusted. */
@@ -253,8 +289,10 @@ export function readSmokePass(data: unknown): SmokePass | null {
   if (isRecord(data.saved)) {
     for (const [k, v] of Object.entries(data.saved).slice(0, 200)) saved[k] = typeof v === "string" ? v : JSON.stringify(v) ?? "";
   }
+  const everyday = readEveryday(data.everyday);
   return {
     errors,
+    ...(everyday ? { everyday } : {}),
     ...(isRecord(data.syntax) ? { syntax: { message: text(data.syntax.message), line: line(data.syntax.line) } } : {}),
     warnings,
     pressed: list(data.pressed, 100).map((v) => text(v, 60)),
@@ -333,6 +371,17 @@ async function timed(runPass: SmokePassRunner, seed: Record<string, string>, sig
   }
 }
 
+function errorProblem(e: SmokeError): SmokeProblem {
+  return {
+    code: "js.error",
+    severity: "error",
+    // The preview refuses calls that reach outside the app; one the app let go uncaught is the app's to fix.
+    message: isPreviewNote(e.message) ? UNCAUGHT_MESSAGE : `The app hit an error: ${e.message.replace(/\.$/, "")}.`,
+    ...(e.line === null ? {} : { line: e.line }),
+    ...(e.trigger ? { after: e.trigger } : {}),
+  };
+}
+
 function record(name: string, pass: SmokePass | "timeout", steps: FixtureStep[], problems: SmokeProblem[], warnings: SmokePass["warnings"]) {
   const start = `${name}: start`;
   if (pass === "timeout") {
@@ -352,16 +401,7 @@ function record(name: string, pass: SmokePass | "timeout", steps: FixtureStep[],
     return;
   }
   steps.push({ action: start, ok: true });
-  const errors = pass.errors.map(
-    (e): SmokeProblem => ({
-      code: "js.error",
-      severity: "error",
-      // The preview refuses calls that reach outside the app; one the app let go uncaught is the app's to fix.
-      message: isPreviewNote(e.message) ? UNCAUGHT_MESSAGE : `The app hit an error: ${e.message.replace(/\.$/, "")}.`,
-      ...(e.line === null ? {} : { line: e.line }),
-      ...(e.trigger ? { after: e.trigger } : {}),
-    }),
-  );
+  const errors = pass.errors.map(errorProblem);
   problems.push(...errors);
   const skipped = [...new Set(pass.skipped)];
   const did = `Pressed ${count(pass.pressed.length, "button")} and filled ${count(pass.filled, "field")}.${skipped.length > 0 ? ` Skipped ${skipped.slice(0, 5).join(", ")}.` : ""}`;
