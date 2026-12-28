@@ -943,6 +943,26 @@ describe("back from being offline, where someone changed the same record", () =>
     expect(again.state().clashes).toBeUndefined();
   });
 
+  it("two questions at once are both kept, though the disk is slower with the first", async () => {
+    const o = office(), sam = await o.person("sam").open(), kimP = o.person("kim"), kim = await kimP.open();
+    await sam.share({ copy: false }); await settle(); await kim.join();
+    for (const id of ["a", "b"]) await sam.store("deals").set(id, start);
+    await settle();
+    o.state.up = false;
+    for (const id of ["a", "b"]) await kim.store("deals").set(id, { ...start, stage: "Won" }, start);
+    await settle();
+    const room = o.room("t-deals"), set = kimP.host.host.kv.set;
+    for (const id of ["a", "b"]) room!.set(id, { ...start, stage: "Lost" }).by = "sam";
+    let nth = 0;
+    kimP.host.host.kv.set = (async (...a: Parameters<typeof set>) => { if (String(a[0]).endsWith("/clash") && nth++ === 0) await new Promise((r) => setTimeout(r, 200)); return set(...a); }) as typeof set;
+    o.state.up = true;
+    kimP.host.hostEmit("portal.resync", { orgId: "org_1" }); await tick(1200);
+    expect(kim.clashes()).toHaveLength(2);
+    kim.close();
+    const again = await kimP.open(); await settle();
+    expect(again.clashes().map((c) => c.id).sort()).toEqual(["a", "b"]);
+  });
+
   it("asks nothing about records this person no longer shares", async () => {
     const { kim } = await apart((k) => k.store("deals").set("a", { ...start, stage: "Won" }, start), (set) => set({ stage: "Lost" }));
     await kim.leave();

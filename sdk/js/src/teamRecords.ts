@@ -676,7 +676,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   // ---- changes made with no connection
 
   /** What this person and somebody else both changed, until this person says which stays. By `<table>/<id>`. */
-  let clashing = new Map<string, Clash>();
+  let clashing = new Map<string, Clash>(), clashesKept: Promise<void> = Promise.resolve();
   async function recallClashes(s: CollabScope, round = known.sharing?.at ?? 0) {
     try { const x = await host.kv.get(clashKey(s), workspace()); if (team?.key === s.key) clashing = readClashes(x, round); } catch { /* the workspace moved on */ }
   }
@@ -684,7 +684,11 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const s = team, round = known.sharing?.at;
     clashing = next;
     if (!s || round === undefined) return;
-    try { await (next.size ? host.kv.set(clashKey(s), { round, rows: [...next.values()] }, workspace()) : host.kv.delete(clashKey(s), workspace())); } catch { /* storage is full, or the workspace moved on: known while the app stays open */ }
+    // One write after another: two that go out at once may arrive the other way round, and the question that came last would be gone.
+    const write = async () => {
+      try { await (next.size ? host.kv.set(clashKey(s), { round, rows: [...next.values()] }, workspace()) : host.kv.delete(clashKey(s), workspace())); } catch { /* storage is full, or the workspace moved on: known while the app stays open */ }
+    };
+    await (clashesKept = clashesKept.then(write));
     host.post?.("collab.local", { room: CONTROL, scopeKey: s.key, payload: { k: "clash" } });
   }
   /** A change was not taken because somebody else changed the same record. True when it is looked after here, and nothing has to be given back. */
