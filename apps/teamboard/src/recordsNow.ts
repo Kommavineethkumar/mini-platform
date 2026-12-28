@@ -8,8 +8,10 @@ import { recordOf } from "./privateWork";
 import type { AnyLink, WorkFace } from "./privateWork";
 
 export interface RecordNow { title: string; /** "Talking" */ stands?: string; done: boolean }
+/** `closed`: this person may not see it, and the link says no more than what everyone reads. */
+export type RecordSays = RecordNow | "gone" | "closed";
 /** By the link's key. A link that is not in it: its app did not say, so it shows as it was added. */
-export type RecordsNow = ReadonlyMap<string, RecordNow | "gone">;
+export type RecordsNow = ReadonlyMap<string, RecordSays>;
 export const NO_RECORDS: RecordsNow = new Map();
 
 /** The made apps here that can name their shared records. */
@@ -27,21 +29,23 @@ export function recordAsks(links: readonly AnyLink[]): { app: string; keys: stri
  * own copy may be older than the record.
  */
 export function readRecords(answers: ReadonlyMap<string, unknown>, links: readonly AnyLink[]): RecordsNow {
-  const out = new Map<string, RecordNow | "gone">(), read = new Map<string, { items: Map<string, LinkedItem>; live: boolean }>();
+  const out = new Map<string, RecordSays>(), read = new Map<string, { items: Map<string, LinkedItem>; live: boolean; closed: boolean }>();
   for (const [app, answer] of answers) {
     const items = parseLinkedAnswer(answer);
-    if (items) read.set(app, { items: new Map(items.map((i) => [i.key, i])), live: rec(answer)?.live === true });
+    if (items) read.set(app, { items: new Map(items.map((i) => [i.key, i])), live: rec(answer)?.live === true, closed: rec(answer)?.closed === true });
   }
   for (const l of links) {
     const at = recordOf(l), said = at && read.get(at.app), item = said?.items.get(at?.key ?? "");
     if (item) out.set(l.key, { title: isTitle(item.title) ? item.title : l.title, ...(item.state ? { stands: item.state.label } : {}), done: item.state?.tone === "ok" });
+    else if (said?.closed) out.set(l.key, "closed");
     else if (said?.live) out.set(l.key, "gone");
   }
   return out;
 }
 
-/** What stands beside a record's name: how it stands and in which app, or that it is gone. */
-export function recordSaid(now: RecordNow | "gone", face: Pick<WorkFace, "name">): string {
+/** What stands beside a record's name: how it stands and in which app, that it is gone, or that it is not for this person. */
+export function recordSaid(now: RecordSays, face: Pick<WorkFace, "name">): string {
   if (now === "gone") return `No longer in ${face.name}`;
+  if (now === "closed") return `You can't see it in ${face.name}`;
   return now.stands ? `${now.stands} · ${face.name}` : face.name;
 }

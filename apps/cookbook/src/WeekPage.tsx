@@ -108,7 +108,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
       </header>
       {hint}
       {thanks && away === 0 && <ThanksLine thanks={thanks} mayWrite={mayWrite} desk={desk} />}
-      {left && away === 0 && <LeftLine left={left} mayWrite={mayWrite} desk={desk} onChange={setLeaving} />}
+      {left && away === 0 && <LeftLine left={left} place={place ?? ""} mayWrite={mayWrite} desk={desk} onChange={setLeaving} />}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside; nothing here is pressed */}
       <div class="week mini-home-list" ref={box} onKeyDown={onKeyDown}>
         {week.days.map((d) => (

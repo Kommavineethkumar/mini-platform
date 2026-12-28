@@ -21,7 +21,7 @@ export const STYLES = { tracker: "board #6d4fd8 regular sans soft", desk: "list-
   // style-ok: as above
   invoice: "list-detail #24507a regular rounded soft", split: "dashboard #0e6d78 regular rounded soft", habits: "focus #35713b regular rounded soft",
   // style-ok: the apps for a team (together.ts), as above
-  launch: "dashboard #4560c4 regular sans soft", clienttrips: "list-detail #0b7285 regular sans soft", campaigns: "list-detail #a5456a regular sans soft", starters: "list-detail #127d58 regular sans soft", incident: "focus #52678c regular sans soft", runsheet: "list-detail #95479f regular sans soft", access: "list-detail #22728a regular sans soft", interviews: "list-detail #1a7386 regular sans soft", support: "list-detail #b83a66 regular sans soft", helpers: "focus #a34a1c regular sans soft", purchases: "list-detail #8c5a1f regular sans soft", signoffs: "list-detail #6a55c9 regular sans soft", legal: "list-detail #3f6476 regular sans soft", branches: "dashboard #3f7a4a regular sans soft", daily: "dashboard #8a5a14 regular sans soft", shifts: "dashboard #3d62a8 regular sans soft", oncall: "focus #5a6b16 regular sans soft", frontdesk: "dashboard #8a4f7d regular sans soft", notices: "focus #35639c regular sans soft", jobs: "list-detail #a8501a regular sans soft" } as const;
+  launch: "dashboard #4560c4 regular sans soft", clienttrips: "list-detail #0b7285 regular sans soft", campaigns: "list-detail #a5456a regular sans soft", starters: "list-detail #127d58 regular sans soft", incident: "focus #52678c regular sans soft", runsheet: "list-detail #95479f regular sans soft", access: "list-detail #22728a regular sans soft", interviews: "list-detail #1a7386 regular sans soft", support: "list-detail #b83a66 regular sans soft", helpers: "focus #a34a1c regular sans soft", purchases: "list-detail #8c5a1f regular sans soft", signoffs: "list-detail #6a55c9 regular sans soft", legal: "list-detail #3f6476 regular sans soft", branches: "dashboard #3f7a4a regular sans soft", daily: "dashboard #8a5a14 regular sans soft", shifts: "dashboard #3d62a8 regular sans soft", oncall: "focus #5a6b16 regular sans soft", frontdesk: "dashboard #8a4f7d regular sans soft", notices: "focus #35639c regular sans soft", jobs: "list-detail #a8501a regular sans soft", rooms: "dashboard #2f7d78 regular sans soft", research: "list-detail #8a4a9e regular sans soft" } as const;
 
 /** Places on the colour wheel, by what they are for. Status words use the same ones in every app: grey is not begun, blue is under way, amber waits, green is done. */
 export const HUE = { grey: null, red: 25, orange: 50, amber: 75, lime: 125, green: 150, teal: 190, blue: 250, indigo: 275, violet: 300, pink: 350 } as const;
@@ -34,6 +34,8 @@ export interface ReadyTable {
   title: string;
   /** As the declaration in the page has them (core/app/records.ts): "text!", "choice: New | Done", "link!: projects". */
   fields: Readonly<Record<string, string>>;
+  /** What a record gets by itself when it reaches a stage (sdk/types/recordRules.ts): { "status: Done": { "finished?": "today" } }. */
+  rules?: Readonly<Record<string, Readonly<Record<string, string | number | boolean>>>>;
   /** What the person calls a field, when its name cannot say it. */
   labels?: Readonly<Record<string, string>>;
 }

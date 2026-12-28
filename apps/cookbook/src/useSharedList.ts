@@ -120,9 +120,10 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
     },
     async bring(needs, again) {
       const { out, back } = await change((s) => {
+        const before = linesOf(s);
         for (const src of again) takeOut(s, src);
         // The dinner is the team's, not this person's: its id stays, so that it is never put on the list twice.
-        return put(s, needs.map((n) => ({ ...n, ...signed(n, me), src: n.src })), newId, Date.now());
+        return put(s, needs.map((n) => ({ ...n, ...signed(n, me), src: n.src })), newId, Date.now(), before);
       });
       return { put: out, back };
     },

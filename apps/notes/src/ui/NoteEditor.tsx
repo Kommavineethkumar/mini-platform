@@ -47,7 +47,7 @@ import type { LiveWindowState } from "../liveWindows";
 import { liveWindowBlock, LiveWindowsContext } from "./LiveWindowBlock";
 import { LiveParts, drawPart, startTrail, type PartsView } from "../liveparts/LivePart";
 import type { LivePartsUse } from "../liveparts/useLiveParts";
-import { drawRecord, RecordCardsContext } from "../teamrecords/RecordCard";
+import { drawMention, drawRecord, RecordCardsContext } from "../teamrecords/RecordCard";
 import { useTeamRecords } from "../teamrecords/useTeamRecords";
 import { useMoveWords } from "../movewords/useMoveWords";
 import { useFolds } from "../parts/useFolds";
@@ -520,7 +520,7 @@ export function NoteEditor({
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
               {showWrite && <LineRoom taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && liveMarks && <LiveMarks key={`${shown.current.visit} ${calm.type}`} taRef={taRef} notes={notes} hasNote={hasNote} />}
-              {showWrite && <QuickInsert adds={quickInsert} mates={who?.mates} taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onSource={gather.start} onDraw={pictures.startDrawing} onRecord={pictures.startRecording} onTeamRecord={records.start} />}
+              {showWrite && <QuickInsert adds={quickInsert} mates={who?.mates} taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onSource={gather.start} onDraw={pictures.startDrawing} onRecord={pictures.startRecording} onTeamRecord={records.start} records={records.mentions} />}
               {showWrite && who?.given && <GivingEar taRef={taRef} given={who.given} mates={who.mates} noteId={sel.kind === "note" ? sel.id : null} draft={draft} />}
               {showWrite && <ListKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && <TickKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
@@ -535,7 +535,7 @@ export function NoteEditor({
                   <LiveWindowsContext.Provider value={liveWindows ?? NO_WINDOWS}>
                   <RecordCardsContext.Provider value={records.cards}>
                   <LiveParts.Provider value={partsView}>
-                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={code.open} code={code.cards} onFile={openFile} onApp={openApp} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={readingTable} pictures={pictures.draw} folds={folds.view} part={drawLine} block={liveWindows ? liveWindowBlock : undefined} names={who?.mates.length ? faces : undefined} onChangeLine={writable && !locked && !readOnly && !conflict ? changeLine : undefined} />
+                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={code.open} code={code.cards} onFile={openFile} onApp={openApp} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={readingTable} pictures={pictures.draw} folds={folds.view} part={drawLine} mention={drawMention} block={liveWindows ? liveWindowBlock : undefined} names={who?.mates.length ? faces : undefined} onChangeLine={writable && !locked && !readOnly && !conflict ? changeLine : undefined} />
                   </LiveParts.Provider>
                   </RecordCardsContext.Provider>
                   </LiveWindowsContext.Provider>

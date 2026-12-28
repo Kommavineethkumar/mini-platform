@@ -3,6 +3,8 @@
 // `x-record` beside its list (apps/builder/src/core/app/records.ts `recordWords`). An app's words are text to show, nothing more:
 // they are cut to one short line, and a table that does not say itself in the expected shape is not offered. Pure.
 import { type RepeatPlan, readRepeatPlan } from "@mini/types/recordRepeat";
+import { type RecordRule, readRules } from "@mini/types/recordRules";
+import { readSays, type Says } from "@mini/types/recordSays";
 
 /** `tabId`, `created_at`, `HTMLText` → its words, lower case. */
 export function keyWords(key: string): string[] {
@@ -35,10 +37,14 @@ export interface MadeTable {
   team?: string;
   /** The fields a new record cannot be without. */
   required?: string[];
+  /** What a record does by itself when it reaches a stage. */
+  rules?: RecordRule[];
   /** How its records come back once they are finished. */
   repeats?: RepeatPlan;
   /** The names a field had before, the last one first; none for one that was of another kind too: only the app can tell what it holds. */
   moved?: Record<string, string[]>;
+  /** What fits its fields, what a new one starts with, and what options were called before. */
+  says?: Says;
 }
 
 const TYPES: ReadonlySet<string> = new Set(["text", "long", "number", "date", "datetime", "yesno", "choice", "link", "email", "url", "list"]);
@@ -81,7 +87,10 @@ export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
     const needs = (adds.get(`${a.appId} ${besideList(a.id, "add")}`) ?? []).filter((n): n is string => fields.some((f) => f.name === n));
     const earlier = Object.entries(isRecord(said.moved) ? said.moved : {}).flatMap(([f, olds]) => (fields.some((x) => x.name === f) && Array.isArray(olds) ? [[f, olds.filter((o): o is string => typeof o === "string" && NAME.test(o)).slice(0, 8)] as const] : []));
     const repeats = readRepeatPlan(said.repeats, (n) => fields.some((f) => f.name === n));
-    out.push({ appId: a.appId, app: appLine(a.appName) || upper(a.appId.split(".").pop() ?? a.appId), table: m[1].split(".").pop() ?? "", one, many, title, list: a.id, fields, ...(typeof said.team === "string" && TEAM.test(said.team) ? { team: said.team } : {}), ...(needs.length ? { required: needs } : {}), ...(earlier.length ? { moved: Object.fromEntries(earlier) } : {}), ...(repeats ? { repeats } : {}) });
+    const says = readSays(said.says, fields);
+    // One that no longer fits what this table keeps, or sets a kind of field that only the app knows, is passed over.
+    const rules = readRules(said.rules, "", fields.filter((f) => !f.fixed)).rules;
+    out.push({ appId: a.appId, app: appLine(a.appName) || upper(a.appId.split(".").pop() ?? a.appId), table: m[1].split(".").pop() ?? "", one, many, title, list: a.id, fields, ...(typeof said.team === "string" && TEAM.test(said.team) ? { team: said.team } : {}), ...(needs.length ? { required: needs } : {}), ...(earlier.length ? { moved: Object.fromEntries(earlier) } : {}), ...(repeats ? { repeats } : {}), ...(rules.length ? { rules } : {}), ...(says ? { says } : {}) });
   }
   return out.sort((a, b) => a.app.localeCompare(b.app));
 }
