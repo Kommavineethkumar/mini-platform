@@ -92,11 +92,11 @@ del { color: var(--muted); text-decoration-color: var(--danger); }
   <div class="toolbar"><button class="button primary" id="say-go"></button><button class="button quiet" type="button" id="say-cancel">Cancel</button></div>
 </form></dialog>
 <script type="application/json" data-mini-tables>
-{"issues":{"one":"release day","many":"release days","title":"issue","fields":{"issue":"text!","day":"date","close":"date","lead":"text","room":"number","after":"long","done":"yesno"},"labels":{"issue":"what comes out?","day":"comes out on","close":"every text ready by","lead":"who puts it together","room":"how many words fit, if there is a limit","after":"what we do differently next time","done":"it is out"}},
- "articles":{"one":"article","many":"articles","title":"article","fields":{"article":"text!","issue":"link: issues","writer":"text","editor":"text","reader":"text","due":"date","size":"number","brief":"long","link":"url","place":"number"},"labels":{"article":"what is it called?","issue":"comes out with","writer":"who writes it","editor":"who edits it","reader":"who reads it last (leave out for no last read)","due":"first text by","size":"how long, in words","brief":"what it is about","link":"where it can be read"}},
- "versions":{"one":"version","many":"versions","title":"what","fields":{"article":"link!: articles","words":"long","files":"files","page":"url","by":"text!","what":"text!","base":"text"},"labels":{"words":"the text","files":"or the text as a file","page":"or a link to it","by":"whose version is it?","what":"in a few words, what is new?"}},
+{"issues":{"one":"release day","many":"release days","title":"issue","fields":{"issue":"text!","day":"date","close":"date","lead":"text","room":"number","after":"long","done":"yesno"},"labels":{"issue":"what comes out?","day":"comes out on","close":"day all texts have to be ready","lead":"who puts it together","room":"how many words fit, if there is a limit","after":"what we do differently next time","done":"it is out"}},
+ "articles":{"one":"article","many":"articles","title":"article","fields":{"article":"text!","issue":"link: issues","writer":"text","editor":"text","reader":"text","due":"date","size":"number","brief":"long","link":"url","place":"number","done":"yesno"},"labels":{"article":"what is it called?","issue":"comes out with","writer":"who writes it","editor":"who edits it","reader":"who reads it last (leave out for no last read)","due":"first text by","size":"how long, in words","brief":"what it is about","link":"where it can be read","done":"it is out"}},
+ "versions":{"one":"version","many":"versions","title":"what","fields":{"article":"link!: articles","words":"long","files":"files","page":"url","by":"text!","what":"text!","base":"text"},"labels":{"words":"the text","files":"or the text as a file","page":"or a link to it","by":"written by","what":"in a few words, what is new?"}},
  "steps":{"one":"step","many":"steps","title":"who","fields":{"who":"text!","article":"link!: articles","step":"choice: Handed in | Edited | Read | Sent back","said":"long","seen":"text"},"labels":{"who":"who says so","said":"what to do"}},
- "pictures":{"one":"picture","many":"pictures","title":"name","fields":{"name":"text!","article":"link: articles","files":"files","page":"url","by":"text","may":"choice: Not asked yet | Asked | Yes | No","who":"text","caption":"long"},"labels":{"name":"what does it show?","files":"the picture","page":"or where it is kept","by":"who made it, as it has to be named","may":"may we use it?","who":"who asks for it","caption":"the words under it"}},
+ "pictures":{"one":"picture","many":"pictures","title":"name","fields":{"name":"text!","article":"link: articles","files":"files","page":"url","by":"text","may":"choice: Not asked yet | Asked | Agreed | Refused","who":"text","caption":"long"},"labels":{"name":"what does it show?","files":"the picture","page":"or where it is kept","by":"who made it, as it has to be named","may":"may we use it?","who":"who gets their yes","caption":"the words under it"}},
  "fixes":{"one":"correction","many":"corrections","title":"wrong","fields":{"article":"link!: articles","wrong":"text!","right":"text","who":"text","done":"yesno"},"labels":{"wrong":"what is wrong?","right":"what is right","who":"who puts it right","done":"it is put right"}}}
 </script>
 <script>
@@ -106,7 +106,7 @@ const TABLES = { issues: mini.table("issues"), articles: mini.table("articles"),
 const PARTS = { articles: [["versions", "article"], ["steps", "article"], ["pictures", "article"], ["fixes", "article"]] };
 const WHO = { issues: ["lead"], articles: ["writer", "editor", "reader"], versions: ["by"], steps: ["who"], pictures: ["who"], fixes: ["who"] };
 const HOLDS = { issues: "lead", articles: (a) => TURN[stageOf(a)] || "writer", pictures: "who", fixes: "who" };
-const QUIET = { issues: ["done"], articles: ["place"], versions: ["article", "base"], fixes: ["article", "done"] };
+const QUIET = { issues: ["done"], articles: ["place", "done"], versions: ["article", "base"], fixes: ["article", "done"] };
 const CHECK = {
   issues: (v) => (v.day && v.close && v.close > v.day ? "The texts have to be ready before the day it comes out." : v.room !== null && v.room <= 0 ? "Give a number above 0, or leave it out." : ""),
   articles: (v) => (v.size !== null && v.size <= 0 ? "Give a number above 0, or leave it out." : ""),
@@ -149,7 +149,7 @@ function besides(a) {
 const wordsIn = (text) => ((text || "").match(/[\p{L}\p{N}]+(?:['\u2019-][\p{L}\p{N}]+)*/gu) || []).length;
 const lengthOf = (a) => once(`length ${a.id}`, () => wordsIn(last(a)?.words));
 const lengthWords = (a) => { const n = lengthOf(a); return n ? `${n.toLocaleString()}${a.size ? ` of ${a.size.toLocaleString()}` : ""} words` : a.size ? `${a.size.toLocaleString()} words planned` : ""; };
-const notYet = (a) => picturesOf(a).filter((x) => x.may !== "Yes");
+const notYet = (a) => picturesOf(a).filter((x) => x.may !== "Agreed");
 const byPlace = (a, b) => (a.place ?? 1e9) - (b.place ?? 1e9) || early(a, b);
 const byDay = (a, b) => (a.day || "9").localeCompare(b.day || "9") || early(a, b);
 const coming = () => rows("issues").filter((i) => !i.done).sort(byDay);
@@ -253,11 +253,13 @@ function drawOne(a) {
   const write = (words, name) => adder(words, name, "versions", () => newVersion(a), "write");
   const hand = (words, step, name = "primary") => adder(words, name, "steps", () => pass(a, step), words);
   const back = (name = "") => hand("Send it back", "Sent back", name), to = (role, none) => a[role] || none;
+  // Once the text was worked on since the last step, handing it on is what comes next.
+  const done = d && s && d.createdAt > s.createdAt, both = (words, on) => (done ? [on(beside.length ? "" : "primary"), write("Go on with the text", "")] : [write(words, "primary"), on("")]);
   const [title, why, acts] = {
     "To write": [`${to("writer", "Somebody")} writes it`, d ? "It is handed in when the editor can start." : "", () => (d ? [hand("Hand it in", "Handed in"), write("Go on writing", "")] : [write("Write the text", "primary")])],
-    "To edit": [`${to("editor", "Somebody")} edits it`, since ? `${since} was done with it. After that the text was changed.` : "Every word that changes is marked, so the writer sees it.", () => [write("Edit the text", "primary"), hand(a.reader ? "Edited, hand it on" : "Edited, it is ready", "Edited", ""), back("quiet")]],
+    "To edit": [`${to("editor", "Somebody")} edits it`, since ? `${since} was done with it. After that the text was changed.` : "Every word that changes is marked, so the writer sees it.", () => [...both("Edit the text", (name) => hand(a.reader ? "Edited, hand it on" : "Edited, it is ready", "Edited", name)), back("quiet")]],
     "To read last": [`${to("reader", "Somebody")} reads it last`, since ? `${since} read it. After that the text was changed, so it is read once more.` : "", () => [hand("Read, it is ready", "Read"), write("Correct the text", ""), back("quiet")]],
-    "To change": [`${to("writer", "Somebody")} changes it`, "", () => [write("Change the text", "primary"), hand("Hand it in again", "Handed in", "")]],
+    "To change": [`${to("writer", "Somebody")} changes it`, "", () => both("Change the text", (name) => hand("Hand it in again", "Handed in", name))],
     Ready: ["It is ready", line(s && `${s.who} ${SAYS[s.step]}`, !i && "Put it on a release day under Change"), () => [d.words && button("Copy the text", "", () => copyText(a.article, d.words), "copy"), write("Correct the text", "quiet"), back("quiet")]],
     Out: [open.length ? `${count(open.length, "thing")} to put right` : "It is out", s?.step === "Read" || s?.step === "Edited" ? "" : "It came out before everybody was done with it.", () => [adder("Something is wrong", open.length ? "quiet" : "", "fixes", () => edit("fixes", { given: { article: a.id, who: a.editor || a.writer }, title: `Something is wrong: ${short(a.article)}` }), "fix"), write("Correct the text", "quiet"), a.link ? outside(a.link, "Read it") : changer("Say where it can be read", "quiet", "articles", a.id, () => edit("articles", { id: a.id }), "where")]],
   }[stage];
@@ -290,7 +292,7 @@ function drawOne(a) {
 function newVersion(a) {
   const d = last(a), s = stepsOf(a).pop(), goOn = d && (!s || s.createdAt < d.createdAt) && (!me() || isMe(d.by)) && may("edit", "versions", d.id), stage = stageOf(a);
   if (goOn) return edit("versions", { id: d.id, title: a.article });
-  edit("versions", { given: { article: a.id, base: d?.id || "", words: d?.words, files: d?.files, page: d?.page, by: d ? me() || a[TURN[stage]] : a.writer || me(), what: !d ? "First text" : stage === "To edit" ? "Edited" : stage === "To change" ? "With the changes" : "Corrected" }, title: a.article, why: d ? "The version before stays, and what you change is marked." : a.brief || "" });
+  edit("versions", { given: { article: a.id, base: d?.id || "", words: d?.words, files: d?.files, page: d?.page, by: d ? me() || a[TURN[stage]] : a.writer || me(), what: !d ? "First text" : stage === "To edit" ? "Edited" : stage === "To change" ? "With the changes" : "Corrected" }, title: a.article, why: d ? "The version before stays, and what you change is marked." : a.brief || "", then: (v) => v && undoToast(`${v.what}: ${short(a.article)}`, () => TABLES.versions.remove(v.id)) });
 }
 const newPicture = (a) => edit("pictures", { given: { article: a?.id, who: me() || a?.editor } });
 /** `changesIn` keeps the last answer only, so a second pair is worked out beside it. */
@@ -318,8 +320,10 @@ function pass(a, step) {
   $("say-text").focus();
 }
 function passed(a, step, who, said, seen) {
-  const s = add("steps", { article: a.id, who, step, said, seen }), next = NEXT[step] && a[NEXT[step]];
-  undoToast(step === "Read" || (step === "Edited" && !a.reader) ? `Ready: ${short(a.article)}` : `${next || "The next one"} has it now`, () => TABLES.steps.remove(s.id));
+  const s = add("steps", { article: a.id, who, step, said, seen }), next = NEXT[step] && a[NEXT[step]], met = [];
+  // The day for the first text is met: from here on the one of the release day counts, on Schedule too.
+  if (step === "Handed in" && a.due && may("edit", "articles", a.id)) met.push(["articles", a, TABLES.articles.update(a.id, { due: null })]);
+  undoToast(step === "Read" || (step === "Edited" && !a.reader) ? `Ready: ${short(a.article)}` : `${next || "The next one"} has it now`, () => { TABLES.steps.remove(s.id); takeBack(met); });
 }
 function sayError(words) { $("say-error").textContent = words; $("say-error").hidden = !words; }
 $("say-form").addEventListener("submit", (e) => {
@@ -349,10 +353,11 @@ function moveBy(i, a, by) {
 const nextAfter = (i) => coming().find((x) => x.id !== i.id && (x.day || "9") >= (i.day || ""));
 /** It is out. What is not ready goes on to the next release day, or waits without one. */
 function goOut(i) {
-  const left = inIssue(i).filter((a) => stageOf(a) !== "Ready"), next = nextAfter(i), done = [];
+  const all = inIssue(i), left = all.filter((a) => stageOf(a) !== "Ready"), next = nextAfter(i), done = [];
   const set = (table, id, values) => done.push([table, TABLES[table].get(id), TABLES[table].update(id, values)]);
   set("issues", i.id, { done: true, day: i.day && daysTo(i.day) <= 0 ? i.day : today() });
-  for (const a of left) set("articles", a.id, { issue: next?.id || null, place: null });
+  // An article keeps it too, so that Mini's own lists of what is somebody's leave it out.
+  for (const a of all) set("articles", a.id, left.includes(a) ? { issue: next?.id || null, place: null } : { done: true });
   undoToast(line(`Out: ${short(i.issue)}`, left.length && `${count(left.length, "article")} not ready ${left.length > 1 ? "wait" : "waits"} for ${next ? short(next.issue) : "another day"}`), () => takeBack(done));
 }
 const inOrder = (i) => [i.issue, line(i.day && dateWords(i.day), i.lead), "", ...inIssue(i).map((a, n) => `${n + 1}. ${line(a.article, a.writer, lengthWords(a), stageOf(a).toLowerCase(), a.link)}`)].join("\n");
@@ -370,7 +375,7 @@ function drawDays() {
       i.after && make("p", "note", `Next time: ${i.after}`),
       make("div", "toolbar", !i.done && adder("Add an article", some.length ? "" : "primary", "articles", () => newArticle({ issue: i.id }), `into ${i.id}`),
         !i.done && ready > 0 && changer(left ? `Out, without the ${left} not ready` : "It is out", i.day && daysTo(i.day) <= 0 ? "primary" : "", "issues", i.id, () => goOut(i), `out ${i.id}`),
-        i.done && changer("It is not out", "quiet", "issues", i.id, () => changeAll("issues", [[i.id, { done: false }]], `Not out: ${short(i.issue)}`), `out ${i.id}`),
+        i.done && changer("It is not out", "quiet", "issues", i.id, () => { const done = []; for (const [table, r] of [["issues", i], ...some.map((a) => ["articles", a])]) done.push([table, r, TABLES[table].update(r.id, { done: false })]); undoToast(`Not out: ${short(i.issue)}`, () => takeBack(done)); }, `out ${i.id}`),
         named(adder("Plan the next one", "quiet", "issues", () => again(i), `next ${i.id}`), `Plan the one after ${i.issue}`),
         some.length > 0 && named(button("Copy the order", "quiet", () => copyText(i.issue, inOrder(i)), `order ${i.id}`), `Copy the order of ${i.issue}`), ...talk("issues", i)));
   }), ...(loose.length ? [make("section", "panel", make("h2", "", "Not on a release day yet"), make("ul", "list", loose.map((a) => make("li", "item", make("div", "grow", button(a.article, "press", () => openArticle(a), `loose ${a.id}`), make("p", "sub", line(stageOf(a), lengthWords(a)))), changer("Give it a day", "quiet", "articles", a.id, () => edit("articles", { id: a.id }), `day ${a.id}`)))))] : []));
@@ -378,7 +383,7 @@ function drawDays() {
 /** The next one is as many days later as the last two were apart, or a week. */
 function again(i) {
   const before = rows("issues").filter((x) => x.day && i.day && x.day < i.day).sort(byDay).pop(), by = before ? daysTo(i.day) - daysTo(before.day) : 7, day = i.day ? addDays(i.day, by) : null;
-  edit("issues", { given: { issue: i.issue.replace(/\d+(?!.*\d)/, (n) => String(+n + 1).padStart(n.length, "0")), lead: i.lead, room: i.room, day, close: i.close ? addDays(i.close, by) : null }, title: "The next release day", why: i.after ? `Next time: ${i.after}` : "" });
+  edit("issues", { given: { issue: i.issue.replace(/\d+(?!.*\d)/, (n) => String(+n + 1).padStart(n.length, "0")), lead: i.lead, room: i.room, day, close: day && i.close && i.close <= i.day ? addDays(i.close, by) : null }, title: "The next release day", why: i.after ? `Next time: ${i.after}` : "" });
 }
 
 // ---- To do ----
@@ -393,7 +398,7 @@ function jobs() {
     if (besides(a).length) all.push({ ...base, at: 1, who: a.editor || a.writer });
     // An idea nobody has and that has no day yet is not a job.
     if (at && !(at === 6 && !a.writer && !issueOf(a))) all.push({ ...base, at, who: a[TURN[stage]], role: TURN[stage] });
-    if (stage !== "Out") for (const x of notYet(a)) all.push({ at: 7, r: x, table: "pictures", name: x.name, sub: [a.article, x.may === "No" ? make("span", "bad", "may not be used") : x.may.toLowerCase()], who: x.who, day: issueOf(a)?.close || issueOf(a)?.day || "" });
+    if (stage !== "Out") for (const x of notYet(a)) all.push({ at: 7, r: x, table: "pictures", name: x.name, sub: [a.article, x.may === "Refused" ? make("span", "bad", "may not be used") : x.may.toLowerCase()], who: x.who, day: issueOf(a)?.close || issueOf(a)?.day || "" });
   }
   return all.sort((x, y) => x.at - y.at || (x.day || "9").localeCompare(y.day || "9"));
 }
@@ -407,12 +412,12 @@ function drawTodo() {
 }
 
 // ---- Pictures ----
-const mayWords = (x) => (x.may === "Yes" ? make("span", "good", "You may use it") : make("span", "bad", { No: "You may not use it", Asked: "Asked, no answer yet" }[x.may] || "Not asked yet"));
+const mayWords = (x) => (x.may === "Agreed" ? make("span", "good", "You may use it") : make("span", "bad", { Refused: "You may not use it", Asked: "Asked, no answer yet" }[x.may] || "Not asked yet"));
 const setMay = (x, may, words, name = "") => changer(words, name, "pictures", x.id, () => changeAll("pictures", [[x.id, { may }]], `${words}: ${short(x.name)}`), `${may} ${x.id}`);
-const pictureParts = (x) => [x.files?.length > 0 && miniFile(x.files), make("strong", "", nameOf("pictures", x, x.name)), make("p", "sub", between([x.by ? `Picture: ${x.by}` : make("span", "bad", "Nobody to name yet"), mayWords(x), x.may !== "Yes" && x.who && `${x.who} asks`])), x.caption && make("p", "words", x.caption),
-  make("div", "toolbar", x.may === "Yes" ? "" : [setMay(x, "Yes", "They said yes"), x.may !== "Asked" && x.may !== "No" && setMay(x, "Asked", "I have asked", "quiet"), x.may !== "No" && setMay(x, "No", "They said no", "quiet")], outside(x.page, "Open the link"), ...talk("pictures", x))];
+const pictureParts = (x) => [x.files?.length > 0 && miniFile(x.files), make("strong", "", nameOf("pictures", x, x.name)), make("p", "sub", between([x.by ? `Picture: ${x.by}` : make("span", "bad", "Nobody to name yet"), mayWords(x), x.may !== "Agreed" && x.who && `${x.who} asks`])), x.caption && make("p", "words", x.caption),
+  make("div", "toolbar", x.may === "Agreed" ? "" : [setMay(x, "Agreed", "They said yes"), x.may !== "Asked" && x.may !== "Refused" && setMay(x, "Asked", "I have asked", "quiet"), x.may !== "Refused" && setMay(x, "Refused", "They said no", "quiet")], outside(x.page, "Open the link"), ...talk("pictures", x))];
 function drawPictures() {
-  const all = rows("pictures").sort((a, b) => (a.may === "Yes") - (b.may === "Yes") || early(b, a));
+  const all = rows("pictures").sort((a, b) => (a.may === "Agreed") - (b.may === "Agreed") || early(b, a));
   $("pictures").replaceChildren(...(all.length ? upTo("pictures", all, (x) => { const a = x.article && get("articles", x.article); return make("section", "panel", pictureParts(x), a && make("p", "sub", "For ", button(a.article, "press", () => openArticle(a), `in ${x.id}`))); }) : [make("p", "sub", "Nothing yet. Add a picture here or in an article.")]));
 }
 
@@ -454,9 +459,9 @@ TABLES.issues.examples([
   { id: "i0", issue: "Issue 11", day: inDays(-19), close: inDays(-23), lead: "Ana Costa", done: true, after: "Ask for the pictures two weeks before." },
 ]);
 TABLES.articles.examples([
-  { id: "a1", article: "The baker who starts at two", issue: "i1", writer: "Tom Reed", editor: "Lena Moss", reader: "Ana Costa", due: inDays(-2), size: 900, brief: "A night in the bakery on Mill Street. Let the baker talk.", place: 1 },
+  { id: "a1", article: "The baker who starts at two", issue: "i1", writer: "Tom Reed", editor: "Lena Moss", reader: "Ana Costa", size: 900, brief: "A night in the bakery on Mill Street. Let the baker talk.", place: 1 },
   { id: "a2", article: "Ten walks without a car", issue: "i1", writer: "Mira Olsen", editor: "Lena Moss", reader: "Ana Costa", due: inDays(1), size: 700, place: 2 },
-  { id: "a3", article: "What the river was called", issue: "i1", writer: "Noor Haddad", editor: "Lena Moss", due: inDays(-4), size: 600, place: 3 },
+  { id: "a3", article: "What the river was called", issue: "i1", writer: "Noor Haddad", editor: "Lena Moss", size: 600, place: 3 },
   { id: "a4", article: "A market for old tools", writer: "", editor: "", brief: "Only an idea. Every first Sunday behind the station." },
   { id: "a0", article: "The last ferry", issue: "i0", writer: "Mira Olsen", editor: "Lena Moss", reader: "Ana Costa", place: 1, link: "https://example.com/ferry" },
 ]);
@@ -475,7 +480,7 @@ TABLES.steps.examples([
   { id: "s4", article: "a0", who: "Ana Costa", step: "Read", seen: print(TEXTS[3]) },
 ]);
 TABLES.pictures.examples([
-  { id: "p1", name: "Jonas at the oven", article: "a1", page: "https://example.com/oven", by: "Mira Olsen", may: "Yes", caption: "Jonas takes out the first loaves at four." },
+  { id: "p1", name: "Jonas at the oven", article: "a1", page: "https://example.com/oven", by: "Mira Olsen", may: "Agreed", caption: "Jonas takes out the first loaves at four." },
   { id: "p2", name: "A map from 1790", article: "a3", page: "https://example.com/map", by: "Town archive", may: "Asked", who: "Lena Moss" },
 ]);
 TABLES.fixes.examples([{ id: "f1", article: "a0", wrong: "The ferry left on a Tuesday", right: "It was a Monday", who: "Lena Moss" }]);

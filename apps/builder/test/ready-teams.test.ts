@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { findReady, makeReady, READY } from "../src/core/ready";
 import { composePage } from "../src/core/ready/made";
 import access from "../src/core/ready/pages/access";
+import articles from "../src/core/ready/pages/articles";
 import branches from "../src/core/ready/pages/branches";
 import campaigns from "../src/core/ready/pages/campaigns";
 import daily from "../src/core/ready/pages/daily";
@@ -59,9 +60,10 @@ const hands = (win: Window) => {
   };
 };
 
+type Kept = { add(v: object): { id: string }; update(id: string, v: object): void; all(): Array<Record<string, unknown>>; get(id: string): Record<string, unknown> | null };
 describe("the ready-made apps for a team", () => {
   it("are found by the words people use for them", () => {
-    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["event planner", "runsheet"], ["caterer", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["nda", "legal"], ["negotiation", "legal"], ["month end", "purchases"], ["scorecard", "interviews"], ["stocktake", "branches"], ["takings", "daily"], ["swap", "shifts"], ["campaign", "campaigns"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"], ["reception", "frontdesk"], ["clinic", "frontdesk"], ["opening checklist", "frontdesk"], ["technician", "jobs"], ["field service", "jobs"], ["plumber", "jobs"], ["van", "jobs"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
+    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["event planner", "runsheet"], ["caterer", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["nda", "legal"], ["negotiation", "legal"], ["month end", "purchases"], ["scorecard", "interviews"], ["stocktake", "branches"], ["takings", "daily"], ["swap", "shifts"], ["campaign", "campaigns"], ["proofread", "articles"], ["magazine", "articles"], ["newsroom", "articles"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"], ["reception", "frontdesk"], ["clinic", "frontdesk"], ["opening checklist", "frontdesk"], ["technician", "jobs"], ["field service", "jobs"], ["plumber", "jobs"], ["van", "jobs"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
     expect(READY.filter((r) => TEAMS.includes(r))).toHaveLength(TEAMS.length);
   });
   it.each(TEAMS.map((t) => t.id))("%s keeps its records in tables a team can share, with a place for who uses it", async (id) => {
@@ -264,12 +266,12 @@ describe("the ready-made apps for a team", () => {
     }, seed);
   });
   it("offers nothing to change to somebody who may only look", { timeout: 60_000 }, async () => {
-    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [oncall, ["Shifts", "Handed over", "Now"]], [jobs, ["Next days", "Left to do", "Finished", "Today"]], [runsheet, ["All events", "Before", "After", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [campaigns, ["Calendar", "To do", "Pictures", "Campaigns", "Pieces"]], [legal, ["To do", "Signed", "Under way"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]], [signoffs, ["To do", "Clients", "Work"]], [branches, ["Running low", "On the way", "History", "Stock"]], [daily, ["One branch", "Last 8 weeks", "Week"]], [shifts, ["Needs somebody (2)", "My shifts", "Week"]], [frontdesk, ["Last 7 days", "Messages (3)", "Today"]]] as const) {
+    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [oncall, ["Shifts", "Handed over", "Now"]], [jobs, ["Next days", "Left to do", "Finished", "Today"]], [runsheet, ["All events", "Before", "After", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [campaigns, ["Calendar", "To do", "Pictures", "Campaigns", "Pieces"]], [articles, ["Release days", "To do", "Pictures", "Articles"]], [legal, ["To do", "Signed", "Under way"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]], [signoffs, ["To do", "Clients", "Work"]], [branches, ["Running low", "On the way", "History", "Stock"]], [daily, ["One branch", "Last 8 weeks", "Week"]], [shifts, ["Needs somebody (2)", "My shifts", "Week"]], [frontdesk, ["Last 7 days", "Messages (3)", "Today"]]] as const) {
       await use(page, async (by) => {
         (by.win as unknown as { can: unknown }).can = (what: string, table: string) => { expect(["add", "edit"]).toContain(what); expect(composePage(page).html).toContain(`"${table}":{"one"`); return false; };
         for (const tab of tabs) await by.press(tab);
         const left = [...by.win.document.querySelectorAll("main button, main input")].filter((el) => !el.closest("[hidden], [data-mini-needs]") && !(el as unknown as HTMLButtonElement).disabled).map((el) => (el.getAttribute("aria-label") || el.textContent || "").trim());
-        expect(left.filter((x) => /^(Change|Set a|Say what|Make an|They|Take|Keep|Approve|Send back|It is|Ask|Be the|Done|Ready|Not ready|Go$|No go|Add|New|Move|I can|Put me|Same again|Plan it|Lead it|Write|Take over|\d+ min)/.test(x))).toEqual([]);
+        expect(left.filter((x) => /^(Change|Set a|Say what|Make an|They|Take|Keep|Approve|Send back|It is|Ask|Be the|Done|Ready|Not ready|Go$|No go|Add|New|Move|I can|Put me|Same again|Plan it|Lead it|Write|Edit|Hand (it|over)|Correct|Read, it|Something|Give it|Plan the next|Out|Earlier|Later|Take over|\d+ min)/.test(x))).toEqual([]);
       }, { "app:me": JSON.stringify("Tom Reed") });
     }
   });
@@ -323,6 +325,81 @@ describe("the ready-made apps for a team", () => {
       await by.press("Campaigns"); await by.press("Copy Spring menu as text");
       expect((by.win.document.getElementById("copy-text") as unknown as HTMLTextAreaElement).value).toMatch(/^Spring menu\n.*0 of 300 bookings\n\n- .*Newsletter \u00b7 The menu is here \u00b7 to make \u00b7 Tom Reed$/);
     }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+  it("takes an article from its first words to the last read, and marks every word that changed", { timeout: 60_000 }, async () => {
+    await use(articles, async (by) => {
+      await by.press("Release days"); await by.press("Add a release day");
+      await by.fill({ issue: "Issue 1", day: day(1), room: "8" });
+      await by.press("Add an article");
+      await by.fill({ article: "The ferry", writer: "Tom Reed", editor: "Lena Moss", reader: "Ana Costa", due: day(0) });
+      expect(by.text("#one-stage")).toBe("To write");
+      await by.press("Write the text"); await by.fill({ words: "The ferry leave at nine. It is blue." });
+      await by.press("Hand it in");
+      expect(by.text("#one-stage")).toBe("To edit \u00b7 Version 1 \u00b7 8 words");
+      // The day for the first text is met, and with it goes what would call it late.
+      expect(by.text("#one-where")).toMatch(/Due tomorrow/i);
+      await by.press("Edit the text"); await by.fill({ words: "The ferry leaves at nine. It is blue.", by: "Lena Moss" });
+      expect(by.text("#text del")).toBe("leave"); expect(by.text("#text ins")).toBe("leaves");
+      expect(by.all("#verdict button")[0]).toBe("Edited, hand it on");
+      await by.press("Edited, hand it on");
+      expect(by.text("#verdict h3")).toBe("Ana Costa reads it last");
+      await by.press("Read, it is ready");
+      expect(by.text("#one-stage")).toMatch(/^Ready/);
+      // Read is exactly the text that was read.
+      await by.press("Correct the text"); await by.fill({ words: "The ferry leaves at nine. It is green, and it is slow.", by: "Lena Moss" });
+      expect(by.text("#verdict")).toMatch(/Ana Costa reads it last.*read it once more|Ana Costa reads it last.*read once more/);
+      await by.press("Undo");
+      expect(by.text("#one-stage")).toMatch(/^Ready/);
+      await by.press("Release days");
+      expect(by.text("#days")).toMatch(/1 of 1 ready.*8 of 8 words/);
+      expect(by.text("#days .bad")).toBe("");
+    }, { "app:me": JSON.stringify("Ana Costa") });
+  });
+  it("sends an article back with a reason, and lets the rest of an issue come out without it", { timeout: 60_000 }, async () => {
+    const { win, close } = await openApp(composePage(articles).html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS ="), { "app:me": JSON.stringify("Lena Moss") });
+    try {
+      const { issues, articles: a, versions, steps, pictures } = (win as unknown as { kept: Record<"issues" | "articles" | "versions" | "steps" | "pictures", Kept> }).kept, by = hands(win);
+      const one = issues.add({ issue: "Issue 9", day: day(0), close: day(-2), lead: "Lena Moss" }).id, two = issues.add({ issue: "Issue 10", day: day(7) }).id;
+      const first = a.add({ article: "Bread", issue: one, writer: "Tom Reed", editor: "Lena Moss", place: 1 }).id, second = a.add({ article: "Ferry", issue: one, writer: "Tom Reed", editor: "Lena Moss", place: 2 }).id;
+      for (const article of [first, second]) { versions.add({ article, words: "Once there was flour.", by: "Tom Reed", what: "First text" }); steps.add({ article, who: "Tom Reed", step: "Handed in" }); }
+      pictures.add({ name: "The oven", article: first, page: "https://example.com/oven", who: "Lena Moss", may: "Asked" });
+      await drawn();
+      await by.press("Release days"); await by.press("Ferry"); // Without a last reader, the editor's word is the last one.
+      await by.press("Send it back"); await by.fill({});
+      expect(by.text("#say-error")).toBe("Write what should change.");
+      await by.fill({ "say-text": "Where is the ferry?" });
+      expect(by.text("#verdict")).toMatch(/Tom Reed changes it.*Where is the ferry\?/);
+      await by.press("Release days"); await by.press("Bread");
+      expect(by.text("#verdict .bad")).toBe("The oven: nobody has said yet that you may use it.");
+      await by.press("Edited, it is ready"); await by.press("They said yes");
+      expect(by.text("#one-stage")).toMatch(/^Ready/); expect(by.text("#verdict .bad")).toBe("");
+      await by.press("To do");
+      expect(by.text("#todo")).toMatch(/^Bring it outIssue 9.*Change itFerry/);
+      await by.press("Release days"); await by.press("Out, without the 1 not ready");
+      expect(issues.get(one)).toMatchObject({ done: true, day: day(0) });
+      expect(a.get(first)).toMatchObject({ issue: one, done: true }); expect(a.get(second)).toMatchObject({ issue: two });
+      await by.press("Undo");
+      expect(issues.get(one)?.done).toBe(false); expect(a.get(first)?.done).toBe(false); expect(a.get(second)).toMatchObject({ issue: one, place: 2 });
+      await by.press("Out, without the 1 not ready"); await by.press("Plan the one after Issue 9");
+      expect((win.document.querySelector('[name="issue"]') as unknown as HTMLInputElement).value).toBe("Issue 10");
+    } finally { await close(); }
+  });
+  it("keeps two versions of a text that were written at the same time, and says what is not in the newer one", { timeout: 60_000 }, async () => {
+    const { win, close } = await openApp(composePage(articles).html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS ="), { "app:me": JSON.stringify("Lena Moss") });
+    try {
+      const { articles: a, versions, steps } = (win as unknown as { kept: Record<"articles" | "versions" | "steps", Kept> }).kept, by = hands(win), wait = () => new Promise((r) => setTimeout(r, 5));
+      const article = a.add({ article: "Bread", writer: "Tom Reed", editor: "Lena Moss" }).id, base = versions.add({ article, words: "Flour comes on Mondays. Marta waits.", by: "Tom Reed", what: "First text" }).id;
+      await wait(); steps.add({ article, who: "Tom Reed", step: "Handed in" });
+      await wait(); versions.add({ article, base, words: "Flour comes on Mondays. Marta never waits.", by: "Tom Reed", what: "Edited" });
+      await wait(); versions.add({ article, base, words: "Flour comes every Monday. Marta waits.", by: "Ana Costa", what: "Edited" });
+      await drawn();
+      expect(by.text("#text h3.bad")).toBe("Tom Reed changed the text at the same time");
+      expect(by.all("#text .verdict ins")).toEqual(["never"]);
+      await by.press("To do"); expect(by.text("#todo")).toMatch(/Put two versions togetherBread/);
+      await by.press("Bread"); await by.press("Put it in"); await by.fill({ words: "Flour comes every Monday. Marta never waits." });
+      expect(by.text("#text h3.bad")).toBe(""); expect(versions.all()).toHaveLength(4);
+      expect(by.text("#one-stage")).toMatch(/^To edit \u00b7 Version 4/);
+    } finally { await close(); }
   });
   it("says when a picture may not be used on the day, and lets whoever may only add say yes", { timeout: 60_000 }, async () => {
     const { win, close } = await openApp(composePage(campaigns).html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS =").replace("mini.can?.(", "window.can?.("), { "app:me": JSON.stringify("Ana Costa") });
@@ -474,6 +551,7 @@ describe("the ready-made apps for a team", () => {
     expect(dates(runsheet)).toEqual(["events.day", "lines.at", "todos.due", "bookings.arrives"]);
     expect(dates(helpers)).toEqual(["jobs.at"]);
     expect(dates(campaigns)).toEqual(["campaigns.starts", "campaigns.ends", "pieces.day", "pictures.until"]);
+    expect(dates(articles)).toEqual(["issues.day", "issues.close", "articles.due"]);
     expect(dates(oncall)).toEqual(["shifts.start"]);
     expect(dates(jobs)).toEqual(["jobs.day"]);
     for (const page of [branches, daily]) expect(dates(page)).toEqual([]);
