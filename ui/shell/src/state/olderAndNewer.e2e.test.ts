@@ -108,7 +108,7 @@ async function desk(portal: Version) {
 }
 
 it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a request form, with a Portal that is %s: what is asked for is a record that a teammate from before works on, and who asked sees how it stands", async (portal) => {
-  const { t, be, records, end } = await desk(portal);
+  const { be, records, end } = await desk(portal);
   try {
     const [{ formsIn, requestSeen, saveForm, sayOnRequest, sendAnswers }, { blankMadeForm, formsRoom }, { readTeamRoom }] = await Promise.all([import("./madeForms"), import("./madeFormsModel"), import("./coreRooms")]);
     // Asha has the app and makes a form; Cleo has no such app, and fills it in.
