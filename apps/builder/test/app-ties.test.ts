@@ -207,4 +207,22 @@ describe("removing a record", () => {
     expect(p.mini.table("clients").get("c1")).toBeNull();
     expect(form()?.open ?? false).toBe(false);
   });
+
+  it("asks over the page in a wide window, and leaves the form that stands beside it", async () => {
+    const p = await open(HELD);
+    p.win.happyDOM.setViewport({ width: 1600, height: 900 });
+    p.editor("clients", { id: "c2" });
+    const form = () => p.win.document.querySelector("dialog[data-mini-editor]");
+    expect(form().hasAttribute("data-mini-beside")).toBe(true);
+    p.press("Remove", form());
+    expect(p.says()).toContain("Remove Alder Cycles?");
+    expect(p.asked().hasAttribute("data-mini-beside")).toBe(false);
+    expect(form().open && form().hasAttribute("data-mini-beside")).toBe(true);
+    p.press("Keep it");
+    expect(form().open).toBe(true);
+    p.press("Remove", form());
+    p.press("Remove");
+    expect(p.mini.table("clients").get("c2")).toBeNull();
+    expect(form()?.open ?? false).toBe(false);
+  });
 });
