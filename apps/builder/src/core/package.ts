@@ -5,7 +5,7 @@ import { agentActions, reachedActions } from "./app/crossApp";
 import { jobsOf } from "./app/jobs";
 import { NEWS_KEY, type NewsConfig, newsLine } from "./app/news";
 import { appKitStyle } from "./app/kit";
-import { languageBoot } from "./app/language";
+import { languageBoot, pageLanguage, wordsFor } from "./app/language";
 import { PANEL_FILE, recordsPanelSource, recordsWaySource } from "./app/recordsPanel";
 import { REPORTS_FILE } from "./app/reports";
 import { TOUR_FILE, TOUR_KEY, TOUR_NAME, tourAboutOf, tourSource, tourWay, type TourWayConfig } from "./app/tour";
@@ -107,7 +107,7 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
     ...iconLayerFiles(draft),
     ...(source ? { [BUILDER_SOURCE_FILE]: source } : {}),
     ...(worker ? { "worker.js": worker } : {}),
-    ...(surfaces.tables ? { [`ui/${PANEL_FILE}`]: recordsPanelSource(draft.name.trim() || "App"), [`ui/${REPORTS_FILE}`]: reportsPanelSource(draft.name.trim() || "App") } : {}),
+    ...(surfaces.tables ? { [`ui/${PANEL_FILE}`]: recordsPanelSource(draft.name.trim() || "App"), [`ui/${REPORTS_FILE}`]: reportsPanelSource(draft.name.trim() || "App", wordsFor(pageLanguage(page))) } : {}),
     ...(tour ? { [`ui/${TOUR_FILE}`]: tourSource({ ...tourAboutOf(draft, page), steps: draft.tour?.steps ?? [] }) } : {}),
     // What it reads from websites is in the boot script by now.
     "ui/index.html": appPage(withoutCalls(withoutWeb(page)), `\n<meta charset="utf-8">\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),

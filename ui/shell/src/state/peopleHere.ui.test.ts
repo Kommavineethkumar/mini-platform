@@ -64,6 +64,28 @@ afterEach(() => {
   vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers();
 });
 
+it("shows who was said to be here before anything listened, for as long as they count", async () => {
+  hear(at("plan"), { id: "u_ben", name: "Ben" });
+  hear(at("plan"), { id: "u_cy", name: "Cy" });
+  hear(undefined, { id: "u_cy", name: "Cy", bye: true });
+  await vi.advanceTimersByTimeAsync(20_000);
+  await start();
+  expect(peopleHere.value.map((p) => p.name)).toEqual(["Ben"]);
+  await vi.advanceTimersByTimeAsync(PRESENCE_TTL_MS - 20_000 + 16_000);
+  expect(peopleHere.value).toEqual([]);
+});
+
+it("keeps who was heard before this window knew where it is, and drops them for another organisation", async () => {
+  contexts.value = null;
+  await start();
+  hear(at("plan"), { id: "u_ben", name: "Ben" });
+  contexts.value = tree(team);
+  expect(peopleHere.value.map((p) => p.name)).toEqual(["Ben"]);
+  contexts.value = tree({ ...team, org: "other" });
+  contexts.value = tree(team);
+  expect(peopleHere.value).toEqual([]);
+});
+
 describe("what is sent", () => {
   it("is the app and the item it shared, never the pane's own title", async () => {
     await start();

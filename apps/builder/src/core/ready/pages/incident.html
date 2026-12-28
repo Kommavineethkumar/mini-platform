@@ -233,7 +233,7 @@ function drawNow() {
   $("line").replaceChildren(...said.map((u, n) => {
     const other = dayIn(u.at) !== dayIn((said[n + 1] || { at: i.start }).at);
     return make("li", "", make("time", "", clock(u.at), other && make("span", "day", dateWords(dayIn(u.at)))),
-      make("div", "", u.state && make("p", "part", u.state), make("div", "said", mini.long(u.text)), make("p", "sub", u.who, named(changer("Change", "press", "updates", u.id, () => edit("updates", { id: u.id }), `say ${u.id}`), `Change what was said at ${clock(u.at)}`))));
+      make("div", "", u.state && make("p", "part", u.state), u.text !== WORDS[u.state] && make("div", "said", mini.long(u.text)), make("p", "sub", u.who, named(changer("Change", "press", "updates", u.id, () => edit("updates", { id: u.id }), `say ${u.id}`), `Change what was said at ${clock(u.at)}`))));
   }), began);
   const todos = todosOf(i);
   $("todo").replaceChildren(...todos.map((t) => todoRow(t)));
@@ -277,7 +277,7 @@ function forCustomers(i) {
 }
 function asText(i) {
   return [i.title, line(i.level, i.affects, i.lead && `${i.lead} leads`), isOver(i) ? `Over. It took ${lasts(took(i))}, from ${dateWords(dayIn(i.start))}, ${clock(i.start)}.` : `${i.state}. Going on for ${lasts(took(i))}.`, ...[["Also on it", partsOf("helps", "incident", i.id).map((h) => h.who).join(", ")], ["Why it happened", i.cause], ["What went well", i.well], ["What to do better", i.better]].map(([name, x]) => x && `${name}: ${x}`), "",
-    ...[...updatesOf(i)].reverse().map((u) => `${clock(u.at)} ${line(u.state, u.text, u.who)}`),
+    ...[...updatesOf(i)].reverse().map((u) => `${clock(u.at)} ${line(u.state, u.text !== WORDS[u.state] && u.text, u.who)}`),
     ...(todosOf(i).length ? ["", "To do after", ...todosOf(i).map((t) => `- ${t.done ? "Done: " : ""}${line(t.text, t.who, dateWords(t.due))}`)] : [])].filter((x, n) => x || n > 6).join("\n");
 }
 

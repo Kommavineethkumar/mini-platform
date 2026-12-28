@@ -61,7 +61,12 @@ function tables() {
       },
     };
   };
-  return { kept, updates, mini: { table: api } };
+  // What Mini says before it goes is tried out in app-ties.test.ts.
+  const removeRecord = (name: string, id: string, done: (undo: () => void, gone: unknown) => void) => {
+    const gone = api(name).remove(id) as Row;
+    done(() => api(name).restore(gone), gone);
+  };
+  return { kept, updates, mini: { table: api, removeRecord } };
 }
 
 let t: ReturnType<typeof tables>;
@@ -153,14 +158,6 @@ describe("editor", () => {
     expect($("[data-mini-toast]").textContent).toContain("Atlas removed");
     await undo();
     expect(t.kept.Leads?.map((r) => r.id)).toContain("l2");
-  });
-
-  it("does not remove a record that others need, and says so", () => {
-    b.editor("clients", { id: "c2" });
-    button("Remove", dialog()).click();
-    expect(t.kept.clients).toHaveLength(2);
-    expect(dialog().open).toBe(true);
-    expect(dialog().textContent).toContain("2 records in leads still belong to this. Move or remove them first.");
   });
 
   it("gives back what was typed when it was closed without saving", async () => {
@@ -268,6 +265,20 @@ describe("finder", () => {
     expect(names(f)).toEqual(["Atlas", "Nørrebro Café", "Zed 10"]);
     document.body.insertAdjacentHTML("beforeend", '<div id="again"></div>');
     expect(names(b.finder($("#again"), "leads", { sort: "followUp" }))).toEqual(["Atlas", "Nørrebro Café", "Zed 10"]);
+  });
+
+  it("starts in the order the app asks for, also one nobody could pick yet", () => {
+    const orders = () => [...$<HTMLSelectElement>('#find select[aria-label="Sort"]').options].map((x) => x.textContent), starts = (sort: string) => {
+      document.querySelector("#find")?.remove();
+      document.body.insertAdjacentHTML("beforeend", '<div id="find"></div>');
+      return [names(make({ sort })), orders().at(-1)];
+    };
+    expect(starts("stage")).toEqual([["Nørrebro Café", "Zed 10", "Atlas"], "Stage, New to Won"]);
+    expect(starts("-stage")).toEqual([["Atlas", "Nørrebro Café", "Zed 10"], "Stage, Won to New"]);
+    expect(starts("client")).toEqual([["Nørrebro Café", "Atlas", "Zed 10"], "Client, A to Z"]);
+    expect(starts("-company")).toEqual([["Zed 10", "Nørrebro Café", "Atlas"], "Company, Z to A"]);
+    expect(starts("createdAt")).toEqual([["Nørrebro Café", "Atlas", "Zed 10"], "Oldest first"]);
+    expect(starts("nothing here")[0]).toEqual(["Zed 10", "Atlas", "Nørrebro Café"]);
   });
 
   it("keeps an order the app sets itself without its name, and finds by words of records that link here", () => {

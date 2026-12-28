@@ -13,8 +13,8 @@ Code: `apps/builder/src/core/app/yours.ts`. Tests: `apps/builder/test/app-yours.
 * The app opens on it when something waits. What they only look after or asked for does not turn the page.
 * It does not turn by itself later. When a teammate gives them something while they read, the count on **Yours** changes and the page stays.
 * A tour of the app ([builder-tour.md](builder-tour.md)) shows the app itself, and this page comes up once the tour is over.
-* Only in an app in English. Its words, and the ones it understands a status by, are English
-  ([builder-app-languages.md](builder-app-languages.md)); an app in another language opens as it did.
+* In an app in English, or in a language Mini has words for ([builder-app-languages.md](builder-app-languages.md)): it speaks that
+  language and knows its words for finished work. In any other language it stays away, since it could not tell what is done.
 * **Open this app with everyone's first**, at the foot, turns that around for one app on one computer.
 
 It asks for no permission, keeps nothing with the team, and lists only records the page already has.

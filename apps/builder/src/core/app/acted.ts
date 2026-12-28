@@ -126,8 +126,8 @@ export function actedLine(doc: Document, words: Words, acts: RuleTools) {
     line?.replaceChildren(words, ways);
     place();
     wait();
-    // The app's own line about the same change comes after it.
-    setTimeout(place, 60);
+    // The app's own line about the same change comes after it. Put away meanwhile, it stays away.
+    setTimeout(() => { if (host?.isConnected) place(); }, 60);
   };
 
   return {

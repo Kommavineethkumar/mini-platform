@@ -1,7 +1,8 @@
 // Amounts and units: what a number and a unit word mean, which units add up, and how an amount reads. Pure.
 //
-// Units of one family can be added (grams and kilos; teaspoons, tablespoons and cups). Families are never turned into each
-// other: a cup of flour and 200 g of flour stay "200 g + 1 cup", because the weight of a cup is anyone's guess.
+// Units of one family can be added (grams and kilos; teaspoons, tablespoons and cups), and so can all that say how much room
+// something takes: 200 ml and a cup are 440 ml. A weight is never turned into one of those: a cup of flour and 200 g of flour
+// stay "200 g + 1 cup", because the weight of a cup is anyone's guess.
 
 /** `max` is set for a range, like 2 to 3 cloves. */
 export interface Amount { min: number; max?: number }
@@ -172,8 +173,13 @@ function rounded(n: number, unit: UnitId | undefined): number {
   return unit === "cl" || unit === "dl" ? Math.max(0.5, Math.round(n * 2) / 2) : roundMetric(n * UNITS[unit].factor) / UNITS[unit].factor;
 }
 
+/** From here on nobody counts pinches: they are said in teaspoons, 16 to one. */
+const PINCHES = 8;
+const inSpoons = (n: number): number => n / 16;
+
 /** An amount made larger or smaller, in numbers a kitchen can use. */
 export function scaleAmount(a: Amount, unit: UnitId | undefined, by: number): { amount: Amount; unit?: UnitId } {
+  if (unit === "pinch" && by > 1 && a.min * by >= PINCHES) return scaleAmount(a, "tsp", inSpoons(by));
   const best = unit && bestUnit(a.min * by, unit);
   const factor = unit && best ? by * UNITS[unit].factor / UNITS[best].factor : by;
   const min = rounded(a.min * factor, best), max = a.max === undefined ? min : rounded(a.max * factor, best);
@@ -182,6 +188,31 @@ export function scaleAmount(a: Amount, unit: UnitId | undefined, by: number): { 
 
 /** Whether two amounts can be added: both counted, or units of one family. */
 export const sameFamily = (a: UnitId | undefined, b: UnitId | undefined): boolean => (a && b ? UNITS[a].family === UNITS[b].family : a === b);
+
+/** Millilitres in the smallest unit of what says how much room something takes. */
+const ROOM: Readonly<Record<string, number>> = { ml: 1, tsp: 5, floz: 29.57 };
+const FLOZ_TSP = 6;
+
+/** Amounts of one thing, so that as few as can be are left to add up: many pinches in teaspoons, also where spoons are there to
+ *  add them to; spoons, cups and fluid ounces in millilitres where some of it is, and fluid ounces in spoons beside spoons. */
+export function oneKind<T extends { n: number; unit?: UnitId; size?: string }>(parts: readonly T[]): T[] {
+  const loose = (p: T, family: string): boolean => !p.size && p.unit !== undefined && UNITS[p.unit].family === family;
+  const pinches = parts.reduce((sum, p) => sum + (loose(p, "pinch") ? p.n : 0), 0), spoons = parts.some((p) => loose(p, "tsp"));
+  const said = parts.map((p) => (loose(p, "pinch") && (pinches >= PINCHES || spoons) ? { ...p, n: inSpoons(p.n), unit: "tsp" as const } : p));
+  const kinds = Object.keys(ROOM).filter((family) => said.some((p) => loose(p, family)));
+  if (kinds.length < 2) return said;
+  if (!kinds.includes("ml")) return said.map((p) => (loose(p, "floz") ? { ...p, n: p.n * FLOZ_TSP, unit: "tsp" as const } : p));
+  return said.map((p) => {
+    const u = p.unit && !p.size ? UNITS[p.unit] : null, ml = u && ROOM[u.family];
+    return u && ml ? { ...p, n: p.n * u.factor * ml, unit: "ml" as const } : p;
+  });
+}
+
+/** How many times as much `a` is as `b`: 1 kg is 2 times 500 g, and a cup 1.2 times 200 ml. Nothing when they measure different things. */
+export function timesOf(a: { n: number; unit?: UnitId }, b: { n: number; unit?: UnitId }): number | undefined {
+  const [x, y] = oneKind([a, b]).map((p) => ({ unit: p.unit, n: p.n * (p.unit ? UNITS[p.unit].factor : 1) }));
+  return x && y && y.n > 0 && sameFamily(x.unit, y.unit) ? x.n / y.n : undefined;
+}
 
 /** Several amounts of one family as one to buy: never less than asked, and only whole things of what is counted. */
 export function addUp(parts: readonly { n: number; unit?: UnitId }[]): { n: number; unit?: UnitId } {

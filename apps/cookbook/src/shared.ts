@@ -4,16 +4,18 @@
 //   l:<line>   one thing to buy, with the parts it is made of; fields merge
 //   g:<line>   "I got it"
 //   w:<line>   "I'll get it", while it is still to buy: only ever said for oneself, and whoever says it last gets it
+//   p:<thing>  where a thing is bought and what it cost (costs.ts), kept when its line goes
 //   b:<thing>  something people wrote on the list themselves and bought, offered again (buyAgain.ts)
 // Ticking never touches the thing itself, so it cannot fail because someone corrected the amount in the same moment, and who got
 // it is the `by` the Portal recorded. Everything else is worked out by the same rules as a person's own list (shopping.ts):
 // a change is made on a `Shopping` read from the room, and what differs afterwards is what is written.
-import { type Bought, type BoughtValue, isBought, isBoughtKey } from "./buyAgain";
+import { type Bought, type BoughtValue, boughtKey, isBought, isBoughtKey } from "./buyAgain";
+import { isKnown, type Known, readKnown } from "./costs";
 import { groupsOf, isLeft, type ItemOut, type Line, linesOf, listText, type Part, readShopping, type Shopping, THING_MAX } from "./shopping";
 import type { ListOut } from "./worker";
 
 export const ROOM = "shopping";
-/** With a "got it" and an "I'll get it" each this stays well under the 2,000 entries a room holds. */
+/** With a "got it" and an "I'll get it" each, and all that is remembered, this stays well under the 2,000 entries a room holds. */
 export const SHARED_MAX = 300;
 export const PARTS_MAX = 40;
 const TEXT_MAX = 500, NAME_MAX = 200;
@@ -23,13 +25,17 @@ export type LineValue = Pick<Line, "name" | "group" | "parts" | "at">;
 /** `name` is empty when a tick was put back by Undo: whoever pressed that did not get it. */
 export interface GotValue { name: string }
 export type GetsValue = GotValue;
-export type SharedValue = LineValue | GotValue | GetsValue | BoughtValue;
+export type SharedValue = LineValue | GotValue | GetsValue | BoughtValue | Known;
 export interface SharedEntry { id: string; value: SharedValue; by: string; at: number }
 export type SharedOp = { op: "set"; id: string; value: SharedValue; base?: SharedValue; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
 
 export const lineKey = (line: string): string => `l:${line}`;
 export const gotKey = (line: string): string => `g:${line}`;
 export const getsKey = (line: string): string => `w:${line}`;
+
+/** The same thing has the same id on everyone's device. */
+export const knownKey = (name: string): string => boughtKey(name).replace(/^b/, "p");
+const isKnownKey = (id: string): boolean => /^p:[a-z0-9]{1,20}$/.test(id);
 
 type Kind = "l" | "g" | "w";
 const KEY = /^([lgw]):([A-Za-z0-9_-]{1,60})$/;
@@ -49,6 +55,7 @@ const readLine = (id: string, value: unknown): Line | undefined => (typeof value
 /** For the room: why a value is not one of ours, or null. */
 export function entryProblem(id: string, value: unknown): string | null {
   if (isBoughtKey(id)) return isBought(value) ? null : "bought";
+  if (isKnownKey(id)) return isKnown(value) ? null : "known";
   const key = keyOf(id);
   if (!key) return "id";
   if (key.kind !== "l") { const name = (value as GotValue | null)?.name; return typeof name === "string" && name.length <= NAME_MAX ? null : "name"; }
@@ -60,7 +67,7 @@ export function entryProblem(id: string, value: unknown): string | null {
 export interface SharedList { shopping: Shopping; /** Who got a thing, by its line. */ got: Record<string, Person>; /** Who said they would, of what is still to buy. */ gets: Record<string, Person> }
 
 export function readShared(entries: readonly SharedEntry[]): SharedList {
-  const shopping: Shopping = { lines: {}, meals: {}, groups: {} }, got: SharedList["got"] = {}, gets: SharedList["gets"] = {}, ticks = new Map<string, SharedEntry>(), claims = new Map<string, SharedEntry>();
+  const shopping: Shopping = { lines: {}, meals: {}, groups: {}, known: readKnown(entries.filter((e) => isKnownKey(e.id)).sort((a, b) => a.at - b.at).map((e) => e.value)) }, got: SharedList["got"] = {}, gets: SharedList["gets"] = {}, ticks = new Map<string, SharedEntry>(), claims = new Map<string, SharedEntry>();
   for (const e of entries) {
     const key = keyOf(e.id);
     if (key?.kind === "g") ticks.set(key.line, e);
@@ -104,7 +111,11 @@ export const lineValue = ({ name, group, parts, at }: Line): LineValue => ({ nam
 
 /** What to write so that `was` becomes `now`. `me`: the name on a tick that is new, or "" when Undo puts one back. */
 export function opsBetween(was: Shopping, now: Shopping, me: string): SharedOp[] {
-  return [...new Set([...Object.keys(was.lines), ...Object.keys(now.lines)])].flatMap((id): SharedOp[] => {
+  const said = [...new Set([...Object.keys(was.known), ...Object.keys(now.known)])].flatMap((key): SharedOp[] => {
+    const a = was.known[key], b = now.known[key];
+    return same(a, b) ? [] : b ? [{ op: "set", id: knownKey(b.name), value: b, ...(a ? { base: a } : {}) }] : a ? [{ op: "del", id: knownKey(a.name) }] : [];
+  });
+  return [...said, ...[...new Set([...Object.keys(was.lines), ...Object.keys(now.lines)])].flatMap((id): SharedOp[] => {
     const a = was.lines[id], b = now.lines[id];
     if (!b) return a ? [{ op: "del", id: lineKey(id) }, ...(isLeft(a) ? [] : [{ op: "del" as const, id: gotKey(id) }])] : [];
     const base = a && lineValue(a), value = lineValue(b), wasLeft = !a || isLeft(a);
@@ -112,7 +123,7 @@ export function opsBetween(was: Shopping, now: Shopping, me: string): SharedOp[]
       ...(base && same(base, value) ? [] : [{ op: "set" as const, id: lineKey(id), value, ...(base ? { base } : {}) }]),
       ...(wasLeft === isLeft(b) ? [] : isLeft(b) ? [{ op: "del" as const, id: gotKey(id) }] : [{ op: "set" as const, id: gotKey(id), value: { name: me } }]),
     ];
-  });
+  })];
 }
 
 /** Puts back what a change replaced, and leaves alone what someone changed since: `kept` of the `all` it had changed. `theirs`: what someone
@@ -128,7 +139,14 @@ export function backTo(was: Shopping, made: Shopping, now: Shopping, theirs: Rea
     // Someone ticked it, or took their tick back, since: that stays.
     if (before) lines[id] = after && cur && isLeft(after) !== isLeft(cur) ? { ...before, ticked: cur.ticked } : before; else delete lines[id];
   }
-  return { ...now, lines, kept, all };
+  const known = { ...now.known };
+  for (const key of new Set([...Object.keys(was.known), ...Object.keys(made.known)])) {
+    const before = was.known[key], after = made.known[key], cur = now.known[key];
+    if (same(before, after)) continue;
+    all++;
+    if (!same(after, cur)) { if (!same(before, cur)) kept++; } else if (before) known[key] = before; else delete known[key];
+  }
+  return { ...now, lines, known, kept, all };
 }
 
 /** A part as others may see it: whose wish it was, and without the ids of this person's own dishes and dinners. */

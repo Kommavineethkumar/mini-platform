@@ -4,6 +4,7 @@ import { readListingVibe } from "@mini/types/vibe";
 import { effectiveRole, isTeamWorkspace, rolesInPlace, type ContextsTree } from "@mini/types";
 import type { VibeResult } from "@mini/types/vibe";
 import { api, HostError } from "../../api/client";
+import { fold } from "../../state/toldApart";
 
 /** One place an app can be shared in: a team workspace, the project that is open, or the person's own account (`ownPlaces`). */
 export interface SharePlace {
@@ -169,6 +170,27 @@ export async function stopSharing(appId: string, place: SharePlace, now: ShareSt
     return undefined;
   });
   return (r?.stillSharedBy ?? []).map((u) => u.name || u.email || "Someone else");
+}
+
+/** The other apps in a place that go by the name this one would have there: one of them to say and to show, and how many there are. */
+export interface NameTaken { id: string; by: string; mine: boolean; about: string; count: number }
+/**
+ * Whether people in this place would have two apps with one name. Read from the list of apps that the Portal gives this person, so it
+ * says nothing of an app they may not see. Nothing where this app is out there under that name already: its next version changes nothing.
+ */
+export function nameTakenIn(items: unknown, pkg: Pick<SharedPackage, "appId" | "name">, me: string): NameTaken | undefined {
+  // The list has Mini's own store and the person's own uploads too: only what is shared with people counts.
+  const here = rowsOf(items).filter((i) => ["workspace", "project", "org"].includes(String(i.scopeKind)) && !i.retired && typeof i.packageId === "string" && fold(String(i.name ?? "")) === fold(pkg.name));
+  const first = here[0];
+  if (!first || here.some((i) => i.packageId === pkg.appId)) return undefined;
+  const by = first.publisher as Row | string | null | undefined, who = typeof by === "string" ? { name: by } : by;
+  return { id: String(first.packageId), by: String(who?.name || "Somebody"), mine: who?.id === me, about: typeof first.description === "string" ? first.description.trim() : "", count: here.length };
+}
+/** The same, asked of the Portal. An app can be shared without knowing: a list that cannot be read says nothing. */
+export async function nameTaken(pkg: Pick<SharedPackage, "appId" | "name">, place: SharePlace): Promise<NameTaken | undefined> {
+  const q = new URLSearchParams({ org: place.org, workspace: bare(place.workspace), ...(place.kind === "project" ? { project: place.id } : {}) });
+  const r = await api.portal<{ items?: unknown }>(place.account, "GET", `catalog?${q}`).catch(() => undefined);
+  return nameTakenIn(r?.items, pkg, place.me);
 }
 
 /** "Ravi", "Ravi and Priya", "Ravi, Priya and 2 more". */

@@ -67,6 +67,30 @@ describe("which dates a table has", () => {
   });
 });
 
+describe("a date of a course", () => {
+  const tables = {
+    courses: { one: "course", title: "name", fields: { name: "text!" } },
+    sessions: { one: "date", title: "title", fields: { title: "text", course: "link!: courses", at: "datetime!", until: "text", off: "yesno" } },
+  };
+  const row = (o: object) => ({ title: "First aid", course: "c", at: "2027-03-08T10:00", ...o });
+  const read = async (sessions: Record<string, object>) => parseDates(await answers({ courses: { c: { name: "First aid" } }, sessions }, {}, draft(tables)).call("dates.list", { ...MARCH, shared: true })).dates;
+
+  it("is as long as the time in its end says, keeps that length where it is moved, and is not called the same twice", async () => {
+    const [it0] = await read({ a: row({ until: "12:30" }) });
+    expect(it0).toMatchObject({ title: "First aid", day: "2027-03-08", time: "10:00", minutes: 150 });
+    expect(movedTo(it0 as never, { day: "2027-03-09", time: "14:00" })).toEqual({ at: "2027-03-09T14:00", until: "16:30" });
+  });
+  it("is as it was when the end is no time, and is moved in its own app when it ends before it starts", async () => {
+    const [words, wrong] = [(await read({ a: row({ until: "late" }) }))[0], (await read({ a: row({ until: "09:00" }) }))[0]];
+    expect(words).not.toHaveProperty("minutes");
+    expect(movedTo(words as never, { day: "2027-03-09" })).toEqual({ at: "2027-03-09T10:00" });
+    expect(wrong).not.toHaveProperty("move");
+  });
+  it("is not on the calendar once it is called off", async () => {
+    expect((await read({ a: row({ off: true }), b: row({ off: false, at: "2027-03-10T10:00" }) })).map((d) => d.day)).toEqual(["2027-03-10"]);
+  });
+});
+
 describe("what is in the package", () => {
   it("each action only where the app has something to answer, in a manifest Mini takes", () => {
     const of = (d: Draft) => (draftToManifest(d) as { actions: { id: string; sideEffect: string }[] }).actions.filter((a) => /dates\.list|linked\.items/.test(a.id)).map((a) => [a.id, a.sideEffect]);
@@ -94,6 +118,15 @@ describe("what is in the package", () => {
     expect(deals?.fields.map((f) => [f.name, f.type, f.fixed])).toEqual([["name", "text", undefined], ["customer", "text", true]]);
     expect(deals && changesFor(deals, { customer: "Birch" })).toBeNull();
     expect(deals && changesFor(deals, { name: "Birch" })).toEqual({ name: "Birch" });
+  });
+  it("what an app works out itself is not asked for, and what fits, starts or may be there once is said with the field", () => {
+    const tables = { jobs: { one: "job", title: "name", fields: { name: "text! unique", hours: "number", rate: "number", total: "worked: hours times rate", day: "date", back: "date" }, checks: { hours: "more than 0", back: "day or later" }, defaults: { rate: 40, day: "today", back: "in 7 days" } } };
+    const jobs = madeTables((draftToManifest(draft(tables)) as { actions: object[] }).actions.map((a) => ({ ...a, appId: ID, appName: "Crm" })) as never).find((t) => t.table === "jobs");
+    expect(Object.fromEntries((jobs?.fields ?? []).map(({ name, words, type, ...more }) => [name, more]))).toEqual({
+      name: { unique: true }, hours: {}, rate: {}, total: { fixed: true }, day: {}, back: {},
+    });
+    expect(jobs?.says).toEqual({ hours: { checks: [{ op: ">", to: { number: 0 } }] }, rate: { start: 40 }, day: { start: "today" }, back: { checks: [{ op: ">=", to: { field: "day" } }], start: "in 7 days" } });
+    expect(jobs && changesFor(jobs, { total: 5 })).toBeNull();
   });
   it("a link says what it leads to, and a record named by its long text can be given one line", () => {
     const more = draftToManifest(draft({ requests: { one: "request", title: "what", fields: { what: "text!" } }, notes: { one: "note", title: "text", fields: { text: "long!", request: "link!: requests", more: "long" } } })) as { actions: object[] };

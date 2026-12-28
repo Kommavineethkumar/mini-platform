@@ -18,17 +18,18 @@ const PEOPLE = [{ userId: "me", name: "Asha" }, { userId: "u_r", name: "Ravi", e
 const listing = (id: string, status: string, over: object = {}) => ({ id, version: "1.0.2", status, scopeKind: "workspace", scopeId: "ws_1", requestedBy: { id: "me" }, requestedAt: 1, ...over });
 
 let mayShare: boolean | undefined, asks: object | undefined;
-let root: HTMLElement, versions: object[], members: object[], calls: [string, string, unknown][], status: string, features: string[];
+let root: HTMLElement, versions: object[], members: object[], calls: [string, string, unknown][], shelf: object[] | null, status: string, features: string[];
 const onClose = vi.fn(), toast = vi.fn(), publish = vi.fn();
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  mayShare = undefined; asks = undefined; versions = []; members = PEOPLE; calls = []; status = "approved"; features = ["listing.people"];
+  mayShare = undefined; asks = undefined; versions = []; members = PEOPLE; calls = []; shelf = []; status = "approved"; features = ["listing.people"];
   apps.value = []; layout.value = { mode: 1, items: [] };
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   vi.spyOn(api, "portal").mockImplementation((async (_a: string, method: string, path: string, body: unknown) => {
     calls.push([method, path, body]);
     if (path.endsWith("/members")) return { members, ...(mayShare === undefined ? {} : { mayShareAlone: mayShare }) };
     if (path === "health") return { features };
+    if (path.startsWith("catalog?")) { if (!shelf) throw new Error("offline"); return { items: shelf }; }
     if (path.startsWith("vibe?")) { if (!asks) throw new Error("not found"); return asks; }
     if (method === "GET") return { versions };
     if (path.endsWith("/unshare")) return { withdrawn: 1, stillSharedBy: [] };
@@ -353,4 +354,73 @@ it("someone alone in their workspace can still have it on their own computers; w
   act(() => render(null, root));
   await open(alone);
   expect(button("Put it on your other computers")).toBeUndefined();
+});
+
+// Another app has the name already.
+const listed = (packageId: string, by: string, over: object = {}) => ({ packageId, name: "Team  LUNCH", description: "Who eats what on Friday.", scopeKind: "workspace", scopeId: "ws_1", publisher: { id: `u_${by}`, name: by }, ...over });
+const taken = "already";
+
+it("says so before the press when an app here has the name, and shares under it all the same", async () => {
+  shelf = [listed("com.priya.lunch", "Priya")];
+  await open();
+  expect(text()).toContain("Priya already shares an app called Team lunch here");
+  expect(text()).toContain("Who eats what on Friday.");
+  expect(calls.find(([, path]) => path.startsWith("catalog?"))?.[1]).toBe("catalog?org=org_1&workspace=ws_1");
+  // Made somewhere else, so there is nothing here to change its name with.
+  expect(button("Change the name")).toBeUndefined();
+  await press("Share"); await says("Shared with everyone in Sales");
+  expect(publish).toHaveBeenCalledOnce();
+});
+
+it("goes to the app that has the name, on the page of the team's apps", async () => {
+  shelf = [listed("com.priya.lunch", "Priya")];
+  const one = vi.spyOn(made, "openMadeApp").mockReturnValue("pane");
+  await open(); await press("See that app");
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(one).toHaveBeenCalledExactlyOnceWith("com.priya.lunch");
+  expect(publish).not.toHaveBeenCalled();
+});
+
+it("goes to all of the team's apps when several have the name, and nowhere when another workspace is on screen", async () => {
+  shelf = [listed("com.priya.lunch", "Priya"), listed("com.ravi.lunch", "Ravi")];
+  const run = vi.spyOn(made, "runMadeCommand").mockReturnValue(true);
+  await open();
+  expect(text()).toContain("2 apps here are already called Team lunch");
+  await press("See them");
+  expect(run).toHaveBeenCalledExactlyOnceWith("made.all");
+  act(() => render(null, root));
+  await open({ ...(tree("admin") as object), active: { workspace: "personal" } } as never);
+  expect(text()).toContain("2 apps here are already called Team lunch");
+  expect(button("See them")).toBeUndefined();
+});
+
+it("takes the person to change the name in Builder, where the app is made", async () => {
+  shelf = [listed("com.me.lunch", "me", { publisher: { id: "me", name: "Asha" } })];
+  vi.spyOn(builder, "builderInstalled").mockReturnValue(true); vi.spyOn(builder, "hasLocalHome").mockReturnValue(true);
+  const rename = vi.spyOn(builder, "renameToShare").mockReturnValue(true);
+  await open();
+  expect(text()).toContain("You already share another app called Team lunch here");
+  await press("Change the name");
+  expect(rename).toHaveBeenCalledExactlyOnceWith(ID);
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(publish).not.toHaveBeenCalled();
+});
+
+it("says nothing for a name of its own, an app's next version, one asked for already, or a list it cannot read", async () => {
+  const quiet = async () => { await open(); expect(text()).toContain("Who gets it"); expect(text()).not.toContain(taken); act(() => render(null, root)); };
+  shelf = [listed("com.priya.lunch", "Priya", { name: "Team dinner" }), listed("com.priya.old", "Priya", { retired: { at: 1 } }), listed("com.shop.lunch", "Shop", { scopeKind: "public" })];
+  await quiet();
+  shelf = [listed("com.priya.lunch", "Priya"), listed(ID, "me")];
+  await quiet();
+  shelf = null;
+  await quiet();
+  shelf = [listed("com.priya.lunch", "Priya")]; versions = [{ version: "1.0.2", listings: [listing("l1", "pending")] }];
+  await quiet();
+});
+
+it("says when Mini's own app has the name", async () => {
+  apps.value = [{ id: "dev.mini.lunch", firstParty: true, enabled: true, scope: { kind: "local" }, manifest: { name: "Team lunch" } }] as never;
+  await open();
+  expect(text()).toContain("Mini has its own app called Team lunch");
+  expect(button("See that app")).toBeUndefined();
 });
