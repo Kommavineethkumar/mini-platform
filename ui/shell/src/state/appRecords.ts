@@ -70,7 +70,7 @@ async function look(place: Place): Promise<Shared[]> {
       asked++;
       try {
         const { app, version, all } = next, key = all.find((d) => d.key)?.key ?? (await lookUpKey(app, version, place));
-        const sharing = key && readSharing(await readTeamRoom(place.scope, app, `${key}.sharing`));
+        const sharing = key ? readSharing(await readTeamRoom(place.scope, app, `${key}.sharing`)) : null;
         if (key && sharing?.on) out.push(...all.map((d) => ({ ...d, key, people: sharing.people })));
       } catch (e) { if (!roomClosed(e)) failed++; }
     }

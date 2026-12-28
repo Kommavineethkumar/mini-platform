@@ -181,15 +181,22 @@ describe("changing one", () => {
     expect(h.rooms.get(ROOM)?.entries.r1?.value).toEqual({ name: "Printer", status: "Done", takenBy: "Asha", note: "kept" });
     expect((await readRecords(frame(), OF)).records[0]?.fields.status).toBe("Done");
   });
+  /** The room as it stands once a teammate has written to it. */
+  const ahead = () => {
+    const room = h.rooms.get(ROOM);
+    if (!room) throw new Error("no room");
+    room.head = 3;
+    return room.entries;
+  };
   it("does not write over what a teammate changed first, and says so", async () => {
     await readRecords(frame(), OF);
-    Object.assign(h.rooms.get(ROOM) ?? {}, { head: 3 }).entries.r1 = { value: { name: "Printer", status: "Doing" }, seq: 3, by: "v", at: 3 };
+    ahead().r1 = { value: { name: "Printer", status: "Doing" }, seq: 3, by: "v", at: 3 };
     expect(await set({ status: "Done" }, { status: "New" })).toEqual({ ok: false, says: "Somebody changed the status of “Printer” first. It is here now." });
     expect(h.rooms.get(ROOM)?.head).toBe(3);
   });
   it("keeps a teammate's change to another field that came in between", async () => {
     let once = true;
-    h.fail = (m) => { if (m === "POST" && once) { once = false; Object.assign(h.rooms.get(ROOM) ?? {}, { head: 3 }).entries.r1 = { value: { name: "Printer 2", status: "New" }, seq: 3, by: "v", at: 3 }; } };
+    h.fail = (m) => { if (m === "POST" && once) { once = false; ahead().r1 = { value: { name: "Printer 2", status: "New" }, seq: 3, by: "v", at: 3 }; } };
     expect(await set({ status: "Done" }, { status: "New" })).toEqual({ ok: true });
     expect(h.rooms.get(ROOM)?.entries.r1?.value).toEqual({ name: "Printer 2", status: "Done" });
   });
