@@ -31,4 +31,8 @@ export const TEAMS: readonly ReadyApp[] = [
     text: "Hire somebody together: each job has who decides and what we look for, each candidate has interviews with a person and a time, and after each one that person says yes or no and why. Show who still has to answer, decide with a reason, and keep who has to be told.",
     has: ["Everybody says what they think before they see the others", "An offer or Not now, with who decided and why", "The next candidate gets the same interviews"],
     next: ["Add the questions we ask in each interview", "Count how candidates found us on a chart", "Add a short task that candidates send back"] },
+  { id: "signoffs", name: "Sign-offs", group: "Team", find: "client agency design approval approve review round feedback proof revision creative studio brand logo website freelance deliverable", icon: "image",
+    text: "For a team that makes things for clients: each client with who looks after them and who signs off, each piece of work with what they asked for, who makes it and a date, and rounds with a picture, a file or a link. Somebody looks first, then it goes to the client, who signs it off or wants changes. Tick the changes off, show the next round, count the rounds against the price, and keep who signed off what and when.",
+    has: ["What every client has seen, round by round", "Their changes as a list to tick off", "Who signed off what, when and in which words"],
+    next: ["Count the hours on each piece", "Show two rounds beside each other", "Show how many rounds each client needs on a chart"] },
 ];

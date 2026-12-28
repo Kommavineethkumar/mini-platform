@@ -67,8 +67,11 @@ function add(table, values) {
 function remove(table, id) {
   const name = titleOf(table, TABLES[table].get(id));
   const gone = [];
-  for (const [part, field] of PARTS[table] || []) for (const r of partsOf(part, field, id)) gone.push([part, TABLES[part].remove(r.id)]);
-  gone.push([table, TABLES[table].remove(id)]);
+  const take = (from, one) => {
+    for (const [part, field] of PARTS[from] || []) for (const r of partsOf(part, field, one)) take(part, r.id);
+    gone.push([from, TABLES[from].remove(one)]);
+  };
+  take(table, id);
   undoToast(`Removed ${short(name)}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
 }
 /** Changes several records with one Undo: [[id, values], ...]. */

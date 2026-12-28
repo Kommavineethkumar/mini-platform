@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign-offs</title>
+<style>
+/*together*/
+
+.who-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.who-list .part { padding: 10px 10px 2px; color: var(--muted); font-size: 12px; }
+.who-list button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px; border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.who-list button:hover { background: var(--faint); }
+.who-list button[aria-current] { background: var(--accent-soft); }
+.who-list strong { display: block; overflow-wrap: anywhere; }
+
+#one-name { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+#one-where { font-size: 13px; }
+.far { color: var(--accent); font-weight: 600; }
+.note { padding: 12px 16px; border-radius: 14px; background: var(--faint); }
+.note, .words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.verdict { display: grid; gap: 12px; padding: 16px; border-radius: 16px; background: var(--accent-soft); }
+.verdict.good { background: color-mix(in srgb, var(--good) 11%, transparent); color: inherit; }
+h3 { font-size: 16px; }
+.shot { display: grid; place-items: center; width: 100%; min-height: 120px; padding: 0; border: 0; border-radius: 16px; background: var(--faint); color: inherit; font: inherit; cursor: pointer; overflow: hidden; }
+.shot img { display: block; width: 100%; max-height: 380px; object-fit: contain; }
+.shot span { padding: 16px; overflow-wrap: anywhere; }
+.shot.small { width: 72px; min-height: 54px; height: 54px; border-radius: 10px; font-size: 11px; }
+.shot.small img { height: 54px; object-fit: cover; }
+.shot.small span { padding: 4px; max-height: 54px; }
+.wishes, .rounds { display: grid; margin: 0; padding: 0; list-style: none; }
+.wishes li { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.wishes .was { color: var(--muted); text-decoration: line-through; }
+.rounds li { display: flex; align-items: flex-start; gap: 14px; padding: 14px 0; border-top: 1px solid var(--border); }
+.rounds .grow { display: grid; gap: 4px; }
+.group h2 { padding: 14px 0 2px; font-size: 13px; }
+.todo { flex-wrap: wrap; }
+#say textarea { min-height: 96px; }
+.clients { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 20px; }
+.clients .panel { display: grid; align-content: start; gap: 10px; }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Sign-offs</h1><p class="sub">What each client has seen, what they said, and what they signed off</p></div><button class="button primary" type="button" id="new" data-mini-needs="add pieces">New piece</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a client of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="work">Work</button>
+    <button type="button" role="tab" data-view="todo">To do</button>
+    <button type="button" role="tab" data-view="clients">Clients</button>
+  </nav>
+
+  <section class="view" data-tab="work">
+    <div class="panel empty" id="none" hidden><h2>No client yet</h2><p>Add the client first. What you make for them goes under it.</p><button class="button primary" type="button" id="first" data-mini-needs="add clients">Add a client</button></div>
+    <div class="head" id="which"></div>
+    <div class="panes" id="panes">
+      <section class="panel pane-index" aria-label="Pieces of work"><ul class="who-list" id="everything"></ul><p class="sub" id="nothing">Nothing yet. Add the first piece: a logo, a page, a poster.</p></section>
+      <section class="panel pane-detail" id="one" aria-labelledby="one-name">
+        <button class="button quiet back" type="button" id="back">Back</button>
+        <div><h2 id="one-name"></h2><p class="far" id="one-stage"></p><p class="sub" id="one-where"></p></div>
+        <p class="note" id="one-brief"></p>
+        <div class="toolbar" id="one-acts"></div>
+        <div id="one-shot"></div>
+        <div class="verdict" id="verdict"></div>
+        <div id="one-wishes"></div>
+        <div><h3 id="rounds-name">Rounds</h3><ul class="rounds" id="rounds"></ul></div>
+      </section>
+    </div>
+  </section>
+  <section class="view" data-tab="todo" hidden>
+    <div class="head"><h2 class="grow" id="todo-name"></h2><div class="whose" id="whose"></div></div>
+    <div class="panel" id="todo"></div>
+  </section>
+  <section class="view" data-tab="clients" hidden>
+    <div class="head"><h2 class="grow">Clients</h2><button class="button" type="button" id="add-client" data-mini-needs="add clients">Add a client</button></div>
+    <p class="sub">Everybody who can open this app sees every client in it. When clients look at it themselves, give each one an app of their own, in a workspace of their own.</p>
+    <div class="clients" id="clients"></div>
+  </section>
+</main>
+<!--together-->
+<dialog class="dialog" id="say" aria-labelledby="say-name"><form id="say-form" autocomplete="off">
+  <div><h2 id="say-name"></h2><p class="sub" id="say-hint"></p></div>
+  <label class="label" id="say-day-row">Answer by<input class="field" id="say-day" type="date"></label>
+  <label class="label" id="say-text-row"><span id="say-label"></span><textarea class="field" id="say-text" maxlength="4000"></textarea></label>
+  <label class="label" id="say-who-row">Who said so<input class="field" id="say-who" maxlength="80"></label>
+  <p class="form-error" id="say-error" role="alert" hidden></p>
+  <div class="toolbar"><button class="button primary" id="say-go"></button><button class="button quiet" type="button" id="say-cancel">Cancel</button></div>
+</form></dialog>
+<script type="application/json" data-mini-tables>
+{"clients":{"one":"client","many":"clients","title":"client","fields":{"client":"text!","lead":"text","says":"text","rounds":"number","note":"long","closed":"yesno"},"labels":{"client":"who is the client?","lead":"who looks after them","says":"who signs off for them","rounds":"rounds in the price of a piece","note":"good to know","closed":"we have finished with them"}},
+ "pieces":{"one":"piece","many":"pieces","title":"piece","fields":{"piece":"text!","client":"link!: clients","who":"text","due":"date","brief":"long"},"labels":{"piece":"what do you make?","who":"who makes it","due":"signed off by","brief":"what they asked for"}},
+ "rounds":{"one":"round","many":"rounds","title":"what","fields":{"piece":"link!: pieces","what":"text!","file":"file","page":"url","state":"choice: To look at | Fine to send | With the client | Changes | Signed off","checked":"text","sentBy":"text","sentOn":"text","answer":"date","said":"long","saidBy":"text","saidOn":"text"},"labels":{"what":"what do you show?","file":"the picture or the file","page":"or a link to it","state":"how far it is","checked":"who looked first","answer":"answer by","said":"what they said","saidBy":"who said so"}},
+ "wishes":{"one":"change","many":"changes","title":"wish","fields":{"piece":"link!: pieces","wish":"text!","who":"text","done":"yesno"},"labels":{"wish":"what should change?","who":"who does it"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { clients: mini.table("clients"), pieces: mini.table("pieces"), rounds: mini.table("rounds"), wishes: mini.table("wishes") };
+/** What goes with a record, its fields with a name of a person, and the ones the app sets itself. */
+const PARTS = { clients: [["pieces", "client"]], pieces: [["rounds", "piece"], ["wishes", "piece"]] };
+const WHO = { clients: ["lead"], pieces: ["who"], wishes: ["who"], rounds: ["checked", "sentBy"] };
+const QUIET = { rounds: ["piece", "state", "checked", "sentBy", "sentOn", "answer", "said", "saidBy", "saidOn"], wishes: ["piece", "done"] };
+const same = (a, b) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+const CHECK = {
+  clients: (v) => (rows("clients").some((c) => c.id !== editing.id && !c.demo && same(c.client, v.client)) ? `${v.client.trim()} is already here.` : v.rounds === null || (Number.isInteger(v.rounds) && v.rounds > 0) ? "" : "Give the rounds as a whole number, 1 or more."),
+  rounds: (v) => (v.file || v.page ? "" : "Add the picture, the file or a link, so that everybody sees what this round is."),
+};
+
+//together
+
+// ---- Clients and what is made for them ----
+const piecesOf = (c) => partsOf("pieces", "client", c.id);
+const clientOf = (p) => TABLES.clients.get(p.client);
+const clientName = (p) => clientOf(p)?.client || "The client";
+const roundsOf = (p) => partsOf("rounds", "piece", p.id).sort((a, b) => a.createdAt - b.createdAt);
+const last = (p) => roundsOf(p).pop();
+const wishesOf = (p) => partsOf("wishes", "piece", p.id);
+const open = (p) => wishesOf(p).filter((w) => !w.done);
+const STAGES = ["Changes to make", "To look at first", "Ready to send", "No answer yet", "With the client", "To make", "Signed off"];
+function stageOf(p) {
+  const r = last(p);
+  return !r ? "To make" : r.state === "Signed off" ? "Signed off" : r.state === "Changes" ? "Changes to make" : r.state === "With the client" ? (r.answer && daysTo(r.answer) < 0 ? "No answer yet" : "With the client") : r.state === "Fine to send" ? "Ready to send" : "To look at first";
+}
+/** How many rounds the client has seen, and what that says about the price. */
+const shownTo = (p) => roundsOf(p).filter((r) => r.sentOn).length;
+const extra = (p) => { const inPrice = clientOf(p)?.rounds; return inPrice ? Math.max(0, shownTo(p) - inPrice) : 0; };
+const roundWords = (p) => { const n = shownTo(p), all = clientOf(p)?.rounds; return !n && !all ? "" : extra(p) ? `${count(extra(p), "round")} more than in the price` : all ? `${n} of ${count(all, "round")} used` : `${count(n, "round")} shown`; };
+const inOrder = (all) => all.sort((a, b) => STAGES.indexOf(stageOf(a)) - STAGES.indexOf(stageOf(b)) || (a.due || "9").localeCompare(b.due || "9") || a.createdAt - b.createdAt);
+const goingOn = () => rows("clients").filter((c) => !c.closed).sort((a, b) => a.client.localeCompare(b.client));
+const picked = () => { const c = TABLES.clients.get(load("client", "")); return c && !c.closed ? c : undefined; };
+const shown = () => { const c = picked(); return inOrder(c ? piecesOf(c) : goingOn().flatMap(piecesOf)); };
+const current = () => { const all = shown(); return all.find((p) => p.id === load("open", "")) || all[0]; };
+const dueWords = (p) => (p.due && stageOf(p) !== "Signed off" ? make("span", daysTo(p.due) < 0 ? "bad" : "", daysTo(p.due) < 0 ? `Was to be signed off ${nearly(p.due)}` : `Signed off by ${nearly(p.due)}`) : "");
+const leadOf = (c) => taker("clients", c.id, c.lead, c.client, () => changeAll("clients", [[c.id, { lead: me() }]], `Yours: ${short(c.client)}`), "I look after them", "Nobody looks after them yet");
+const makerOf = (p) => taker("pieces", p.id, p.who, p.piece, () => changeAll("pieces", [[p.id, { who: me() }]], `Yours: ${short(p.piece)}`), "I make it", "Nobody makes it yet");
+
+// ---- Pictures ----
+const seen = new Map();
+/** A file of a round: the picture itself, or its name. A press shows it large, with the others beside it. */
+function shot(r, all, name) {
+  const el = named(button("", "", () => mini.viewFile(r.file, all.map((x) => x.file).filter(Boolean)), `file ${name} ${r.id}`), `Look at ${r.file.name}`);
+  el.className = `shot ${name}`;
+  if (!/^image\//.test(r.file.type)) { el.append(make("span", "", r.file.name)); return el; }
+  const img = make("img"), put = (src) => { img.src = src; };
+  img.alt = r.what;
+  el.append(img);
+  if (seen.get(r.file.id)?.src) put(seen.get(r.file.id).src);
+  else mini.fileUrl(r.file).then((src) => { seen.set(r.file.id, { src }); put(src); }, () => el.replaceChildren(make("span", "", `${r.file.name} is not here yet`)));
+  return el;
+}
+function pageLink(r) {
+  if (!r.page) return "";
+  const el = make("a", "button quiet", "Open the link");
+  el.href = r.page; el.target = "_blank"; el.rel = "noopener noreferrer";
+  return el;
+}
+
+// ---- Work ----
+function drawWork() {
+  const all = goingOn(), p = current(), at = picked();
+  $("none").hidden = all.length > 0;
+  $("which").hidden = $("panes").hidden = $("new").hidden = !all.length;
+  mini.viewing?.(p ? "pieces" : undefined, p?.id);
+  if (!all.length) return;
+  const pick = named(make("select", "field", new Option("Every client", ""), all.map((c) => new Option(c.client, c.id, false, c.id === at?.id))), "The client");
+  pick.dataset.key = "client";
+  pick.addEventListener("change", () => { save("client", pick.value); redraw(); });
+  $("which").replaceChildren(...[all.length > 1 ? pick : make("h2", "", all[0].client), (at || all.length < 2) && leadOf(at || all[0]), make("span", "sub", stageCount(shown()))].filter(Boolean));
+  $("nothing").hidden = !!p;
+  $("one").hidden = !p;
+  let part = "";
+  $("everything").replaceChildren(...shown().flatMap((x) => {
+    const stage = stageOf(x), head = stage !== part && make("li", "part", stage), el = button("", "", () => openPiece(x), `open ${x.id}`);
+    part = stage;
+    el.className = "";
+    el.append(make("span", "grow", make("strong", "", x.piece), make("span", "sub", line(!at && all.length > 1 && clientName(x), stage === "Signed off" ? dateWords(last(x).saidOn) : x.due && nearWords(x.due)))), face(x.who));
+    if (x.id === p.id) el.setAttribute("aria-current", "true");
+    return [head, make("li", "", el)].filter(Boolean);
+  }));
+  if (p) drawOne(p);
+}
+const stageCount = (all) => line(...STAGES.map((s) => [all.filter((x) => stageOf(x) === s).length, s]).filter(([n]) => n).map(([n, s]) => `${n} ${s.toLowerCase()}`));
+
+function drawOne(p) {
+  const all = roundsOf(p), r = last(p), stage = stageOf(p), c = clientOf(p), wants = wishesOf(p), left = open(p);
+  $("one-name").textContent = p.piece;
+  $("one-stage").textContent = line(stage, r && stage !== "Signed off" && `Round ${all.length}`);
+  $("one-where").replaceChildren(...[clientName(p), dueWords(p), roundWords(p) && make("span", extra(p) ? "bad" : "", roundWords(p))].filter(Boolean).flatMap((x, i) => (i ? [" \u00b7 ", x] : [x])));
+  $("one-brief").textContent = p.brief;
+  $("one-brief").hidden = !p.brief;
+  $("one-acts").replaceChildren(makerOf(p), ...[...talk("pieces", p), changer("Change", "quiet", "pieces", p.id, () => edit("pieces", { id: p.id }), "change")].filter(Boolean));
+  $("one-shot").hidden = !r?.file;
+  $("one-shot").replaceChildren(...(r?.file ? [shot(r, all, "")] : []));
+  const act = (label, name, press) => changer(label, name, "rounds", r.id, press, label);
+  const next = adder(all.length ? "Show the next round" : "Show the first round", !r || (stage === "Changes to make" && !left.length) ? "primary" : "", "rounds", () => newRound(p), "round");
+  const says = c?.says || clientName(p);
+  const [title, why, acts] = {
+    "To make": ["Nothing to look at yet", "Add the first round when there is something to see.", () => [next]],
+    "To look at first": ["Somebody looks at it first", `${r?.addedBy || p.who || "Whoever made it"} waits for a second pair of eyes before ${clientName(p)} sees it.`, () => [act("Fine to send", "primary", () => change(r, { state: "Fine to send", checked: me() }, "Fine to send")), ...talk("rounds", r)]],
+    "Ready to send": ["Ready for the client", line(r?.checked && `${r.checked} looked at it`, "Mini sends nothing: send it the way you always do, then say so here."), () => [act("It is sent", "primary", () => ask(p, r, "sent")), button("Copy a mail", "", () => copyText(`${p.piece}, round ${all.length}`, mail(p, r)), "mail")]],
+    "With the client": [`${says} has it`, line(r?.sentOn && `Sent ${nearly(r.sentOn)}`, r?.answer && `Answer by ${nearly(r.answer)}`), () => [act("They signed it off", "primary", () => ask(p, r, "yes")), act("They want changes", "", () => ask(p, r, "changes"))]],
+    "No answer yet": [`No answer from ${says}`, line(r?.sentOn && `Sent ${nearly(r.sentOn)}`, r?.answer && `The answer was due ${nearly(r.answer)}`), () => [act("They signed it off", "primary", () => ask(p, r, "yes")), act("They want changes", "", () => ask(p, r, "changes")), button("Copy a reminder", "", () => copyText(`${p.piece}, round ${all.length}`, mail(p, r, true)), "mail"), act("Another day", "quiet", () => ask(p, r, "sent"))]],
+    "Changes to make": [left.length ? `${count(left.length, "change")} to make` : "Every change is made", line(r?.saidBy && `${r.saidBy} answered ${nearly(r.saidOn)}`, !left.length && "Show the next round."), () => [next]],
+    "Signed off": [`Signed off by ${r?.saidBy || says}`, line(dateWords(r?.saidOn), `Round ${all.length}`), () => [button("Copy the sign-off", "", () => copyText(p.piece, proof(p)), "proof"), act("Open it again", "quiet", () => change(r, { state: "With the client", said: "", saidBy: "", saidOn: "" }, "Open again"))]],
+  }[stage];
+  $("verdict").className = `verdict ${stage === "Signed off" ? "good" : ""}`;
+  $("verdict").replaceChildren(make("div", "", make("h3", "", title), r?.said && stage === "Signed off" && make("p", "words", r.said), why && make("p", "sub", why)), make("div", "toolbar", acts(), r && pageLink(r)));
+
+  $("one-wishes").hidden = !wants.length && stage !== "Changes to make";
+  $("one-wishes").replaceChildren(make("div", "head", make("h3", "grow", "What they want changed"), adder("Add a change", "quiet", "wishes", () => edit("wishes", { given: { piece: p.id, who: p.who } }), "wish")), make("ul", "wishes", wants.map((w) => make("li", "", ticker("wishes", w, w.wish), make("span", `grow ${w.done ? "was" : ""}`, nameOf("wishes", w, w.wish)), taker("wishes", w.id, w.who, w.wish, () => changeAll("wishes", [[w.id, { who: me() }]], `Yours: ${short(w.wish)}`))))));
+
+  $("rounds-name").hidden = !r;
+  $("rounds").replaceChildren(...all.map((x, i) => make("li", "", x.file && shot(x, all, "small"), make("div", "grow", make("span", "", nameOf("rounds", x, `Round ${i + 1}: ${x.what}`)),
+    make("span", "sub", line(x.checked && `${x.checked} looked first`, x.sentOn && `Sent ${nearly(x.sentOn)}`, x.saidOn ? `${x.saidBy || says} ${x.state === "Signed off" ? "signed it off" : "wanted changes"} ${nearly(x.saidOn)}` : x !== r && x.sentOn && "A newer round went out", !x.sentOn && x !== r && "Never sent")),
+    x.said && make("span", "words", x.said)))).reverse());
+}
+const change = (r, values, words) => { changeAll("rounds", [[r.id, values]], `${words}: ${short(r.what)}`); };
+const newRound = (p) => edit("rounds", { given: { piece: p.id, what: wishesOf(p).length ? "With the changes" : roundsOf(p).length ? "" : "First ideas" }, title: `Round ${roundsOf(p).length + 1}: ${p.piece}` });
+
+// ---- As text, to send ----
+function mail(p, r, again) {
+  const c = clientOf(p), who = (c?.says || "").split(" ")[0], n = roundsOf(p).length, left = c?.rounds ? c.rounds - n : null;
+  return [`Hello${who ? ` ${who}` : ""},`, "", again ? `Did you have a moment for ${p.piece}, round ${n}?` : `Here is round ${n} of ${p.piece}: ${r.what}.`, r.page || (r.file && !again ? "The file is attached." : ""), "",
+    `Please tell us${r.answer ? ` by ${dateWords(r.answer)}` : ""}: do you sign it off as it is, or what should change?`, !again && left > 0 ? `After this one there ${left === 1 ? "is one more round" : `are ${left} more rounds`} in the price.` : "", "", me()].filter((x, i, all) => x || all[i - 1]).join("\n").trim();
+}
+function proof(p) {
+  const r = last(p), wants = wishesOf(p).filter((w) => w.done);
+  return [`${p.piece}, for ${clientName(p)}`, `Signed off by ${r.saidBy || clientOf(p)?.says || clientName(p)} on ${dateWords(r.saidOn)}`, line(`Round ${roundsOf(p).length}: ${r.what}`, r.file?.name, r.page), r.said && `\u201c${r.said}\u201d`, wants.length && `Changed on the way:\n${wants.map((w) => `- ${w.wish}`).join("\n")}`].filter(Boolean).join("\n");
+}
+/** Where one client's work stands, with nothing about anybody else's. */
+const standing = (c) => [`${c.client}, ${dateWords(today())}`, ...inOrder(piecesOf(c)).map((p) => { const r = last(p), s = stageOf(p); return `- ${p.piece}: ${line({ "To make": "we are working on it", "To look at first": "we are working on it", "Ready to send": "on its way to you", "Changes to make": "we are making your changes", "Signed off": `signed off on ${dateWords(r?.saidOn)}` }[s] || `waiting for your answer${r.answer ? `, due ${dateWords(r.answer)}` : ""}`, s !== "Signed off" && p.due && `to be signed off by ${dateWords(p.due)}`)}`; })].join("\n");
+
+// ---- Sent, signed off, or changes ----
+let asking = null;
+function ask(p, r, what) {
+  const again = what === "sent" && r.sentOn;
+  asking = { p, r, what };
+  $("say-name").textContent = { sent: again ? "Another day for the answer" : `Round ${roundsOf(p).length} is with ${clientName(p)}`, yes: `Signed off: ${p.piece}`, changes: `What should change: ${p.piece}` }[what];
+  $("say-hint").textContent = { sent: "It comes back under To do when there is no answer by then.", yes: "Write it the way they said it. It is what you go by when somebody asks later.", changes: "One change on each line. Each can be ticked off." }[what];
+  $("say-day-row").hidden = what !== "sent";
+  $("say-text-row").hidden = $("say-who-row").hidden = what === "sent";
+  $("say-label").textContent = what === "yes" ? "What they said (you can leave this out)" : "What they want changed";
+  $("say-day").value = again && daysTo(r.answer || today()) >= 0 ? r.answer : inDays(3);
+  $("say-text").value = "";
+  $("say-who").value = clientOf(p)?.says || "";
+  $("say-go").textContent = { sent: "Save", yes: "Signed off", changes: "Save the changes" }[what];
+  sayError("");
+  $("say").showModal();
+  $(what === "sent" ? "say-day" : "say-text").focus();
+}
+function sayError(words) { $("say-error").textContent = words; $("say-error").hidden = !words; }
+$("say-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!asking) return;
+  const { p, r, what } = asking, text = $("say-text").value.trim(), saidBy = $("say-who").value.trim(), wants = text.split("\n").map((x) => x.replace(/^\s*(?:[-*\u2022]|\d+[.)])\s+/, "").trim()).filter(Boolean);
+  if (what === "changes" && !wants.length) return sayError("Write at least one thing they want changed.");
+  if (what === "yes" && !saidBy) return sayError("Write who said so.");
+  try {
+    if (what === "sent") { TABLES.rounds.update(r.id, { state: "With the client", answer: $("say-day").value || null, sentOn: r.sentOn || today(), sentBy: r.sentBy || me() }, r); redraw(); }
+    else if (what === "yes") change(r, { state: "Signed off", said: text, saidBy, saidOn: today() }, "Signed off");
+    else {
+      TABLES.rounds.update(r.id, { state: "Changes", saidBy, saidOn: today() }, r);
+      for (const wish of wants) add("wishes", { piece: p.id, wish: wish.slice(0, 300), who: p.who });
+      redraw();
+    }
+    $("say").close();
+  } catch (err) { sayError(err.message); }
+});
+$("say-cancel").addEventListener("click", () => $("say").close());
+$("say").addEventListener("cancel", (e) => {
+  if (!$("say-text").value) return;
+  e.preventDefault();
+  sayError("This is not saved yet. Press Save to keep it, or Cancel to leave it.");
+});
+
+// ---- To do ----
+const GROUPS = ["Make the changes", "Look at it before it goes out", "Send it", "Ask them again", "Make it", "They have it"];
+const GROUP_OF = { "Changes to make": 0, "To look at first": 1, "Ready to send": 2, "No answer yet": 3, "To make": 4, "With the client": 5 };
+/** Whose turn it is. Looking first is for everybody but the one who made it. */
+function turnOf(p) {
+  const stage = stageOf(p), c = clientOf(p);
+  if (stage === "Changes to make") return [...new Set(open(p).map((w) => w.who || p.who))].filter(Boolean).concat(open(p).length ? [] : [p.who]);
+  if (stage === "To look at first") return c?.lead && !same(c.lead, p.who) ? [c.lead] : everyone().filter((n) => !same(n, p.who));
+  return [stage === "To make" ? p.who : c?.lead || p.who];
+}
+const todo = () => goingOn().flatMap(piecesOf).filter((p) => stageOf(p) !== "Signed off").map((p) => ({ p, group: GROUPS[GROUP_OF[stageOf(p)]], whose: turnOf(p) })).sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || (a.p.due || "9").localeCompare(b.p.due || "9"));
+function drawTodo() {
+  drawWhose($("whose"));
+  const list = todo().filter((x) => !mine || x.whose.some(isMe)), now = list.filter((x) => x.group !== GROUPS[5]).length;
+  $("todo-name").textContent = now ? `${count(now, "thing")} to do` : "Nothing to do";
+  $("todo").replaceChildren(...(list.length
+    ? GROUPS.map((g) => list.filter((x) => x.group === g)).filter((some) => some.length).map((some) => make("section", "group", make("h2", "", some[0].group), make("ul", "list", some.map(({ p, group, whose }) => make("li", "item todo",
+      make("div", "grow", button(p.piece, "press", () => openPiece(p), `go ${p.id}`), make("p", "sub", line(clientName(p), group === GROUPS[0] && (open(p).length ? count(open(p).length, "change") : "Show the next round"), group === GROUPS[5] && last(p).answer && `Answer by ${nearly(last(p).answer)}`, group === GROUPS[3] && `Was due ${nearly(last(p).answer)}`), group !== GROUPS[5] && p.due && " \u00b7 ", group !== GROUPS[5] && dueWords(p))),
+      group === GROUPS[4] ? makerOf(p) : person(whose.length === 1 ? whose[0] : "", whose.length > 1 ? "Anybody else" : "Nobody yet"))))))
+    : [make("p", "sub", mine ? (me() ? "Nothing waits for you at the moment." : "Type your name to see what is yours.") : "Everything is signed off.")]));
+}
+
+// ---- Clients, adding and opening ----
+function drawClients() {
+  $("clients").replaceChildren(...rows("clients").sort((a, b) => a.closed - b.closed || a.client.localeCompare(b.client)).map((c) => {
+    const all = piecesOf(c);
+    return make("section", "panel", make("h3", "", nameOf("clients", c, c.client)), leadOf(c), make("p", "sub", line(c.closed && "Finished", c.says && `${c.says} signs off`, c.rounds && `${count(c.rounds, "round")} in the price`)), c.note && make("p", "note", c.note),
+      make("p", "", stageCount(all) || "Nothing yet"),
+      make("div", "toolbar", !c.closed && named(button("See the work", "", () => { save("client", c.id); show("work"); }, `see ${c.id}`), `See the work for ${c.client}`), all.length > 0 && named(button("Copy where it stands", "quiet", () => copyText(`Where it stands: ${c.client}`, standing(c)), `stand ${c.id}`), `Copy where it stands for ${c.client}`), ...talk("clients", c)));
+  }));
+}
+const newClient = () => edit("clients", { given: { rounds: 2, lead: me() }, then: (c) => { save("client", c.id); show("work"); } });
+function openPiece(p) { if (picked() && picked().id !== p.client) save("client", p.client); save("open", p.id); $("panes").dataset.view = "detail"; show("work"); scrollTo(0, 0); }
+function openRecord(table, r) {
+  const p = table === "pieces" ? r : TABLES.pieces.get(r.piece);
+  if (table === "clients") show("clients"); else if (p) openPiece(p);
+}
+$("back").addEventListener("click", () => { delete $("panes").dataset.view; document.querySelector(`[data-key="open ${current()?.id}"]`)?.focus(); });
+$("new").addEventListener("click", () => edit("pieces", { given: { client: (picked() || goingOn()[0])?.id, who: me() }, then: openPiece }));
+$("first").addEventListener("click", newClient);
+$("add-client").addEventListener("click", newClient);
+
+const widget = () => {
+  const list = todo().filter(({ p, group, whose }) => !p.demo && group !== GROUPS[5] && (!me() || whose.some(isMe)));
+  return { label: "Sign-offs", caption: list.length ? `${count(list.length, "thing")} to do` : "Nothing to do", ...(list.length ? {} : { value: "0" }), items: list.map(({ p, group }) => ({ title: p.piece, subtitle: clientName(p), badge: group, table: "pieces", record: p.id })) };
+};
+/** In the morning of the day an answer is due, and of the day something has to be signed off. */
+const reminders = (own) => own("pieces").flatMap((p) => {
+  const r = last(p), stage = stageOf(p), at = (date) => +new Date(`${date}T09:00`), lead = clientOf(p)?.lead;
+  return [stage === "With the client" && r.answer && isMe(lead || p.who) && { at: at(r.answer), text: `The answer is due today: ${p.piece} (${clientName(p)})` }, stage !== "Signed off" && p.due && isMe(p.who) && { at: at(p.due), text: `To be signed off today: ${p.piece} (${clientName(p)})` }].filter(Boolean);
+});
+function draw() { drawWork(); drawTodo(); drawClients(); }
+
+// ---- Examples ----
+TABLES.clients.examples([{ id: "k1", client: "Harbour Bakery", lead: "Ana Costa", says: "Lena Moss", rounds: 2, note: "Likes to see it on paper too." }, { id: "k2", client: "Alpine Bikes", lead: "Tom Reed", says: "Jon Berg", rounds: 3 }]);
+TABLES.pieces.examples([
+  { id: "p1", piece: "Shop sign", client: "k1", who: "Mira Olsen", due: inDays(6), brief: "Readable from the other side of the street, also at night." },
+  { id: "p2", piece: "Menu card", client: "k1", who: "Tom Reed", due: inDays(12) },
+  { id: "p3", piece: "Spring poster", client: "k2", who: "Mira Olsen", due: inDays(3), brief: "One bike, one hill, a lot of sky." },
+  { id: "p4", piece: "Logo", client: "k2", who: "Tom Reed" },
+]);
+TABLES.rounds.examples([
+  { id: "r1", piece: "p1", what: "Three directions", page: "https://example.com/sign", state: "Changes", checked: "Ana Costa", sentBy: "Ana Costa", sentOn: inDays(-4), answer: inDays(-1), saidBy: "Lena Moss", saidOn: inDays(-1) },
+  { id: "r3", piece: "p3", what: "First ideas", page: "https://example.com/poster", state: "With the client", checked: "Tom Reed", sentBy: "Tom Reed", sentOn: inDays(-2), answer: inDays(1) },
+  { id: "r4", piece: "p4", what: "The final drawing", page: "https://example.com/logo", state: "Signed off", checked: "Ana Costa", sentBy: "Tom Reed", sentOn: inDays(-9), answer: inDays(-6), said: "That is us. Please send it to the printer.", saidBy: "Jon Berg", saidOn: inDays(-7) },
+]);
+TABLES.wishes.examples([{ piece: "p1", wish: "Warmer brown for the letters", who: "Mira Olsen", done: true }, { piece: "p1", wish: "Make the opening hours bigger", who: "Mira Olsen", done: false }]);
+redraw();
+</script>
+</body>
+</html>
