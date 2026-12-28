@@ -337,6 +337,7 @@ a.btn { text-decoration: none; }
 .frame-fault { position: absolute; inset-inline: 0; margin-inline: auto; top: var(--sp-3); width: max-content; max-width: calc(100% - var(--sp-6)); }
 /* A newer version of an app that is open: at the foot, clear of the app's own header and of what is being typed at the top. */
 .frame-update { top: auto; inset-block-end: var(--sp-4); width: min(440px, calc(100% - var(--sp-6))); }
+.frame-held.frame-update { top: var(--sp-3); inset-block-end: auto; } /* somebody is writing, and Save stands at the bottom of the form */
 .frame-update.frame-fault .tt { flex: 1 1 200px; min-width: 0; } /* the button stays beside the words, and goes under them only in a narrow pane */
 /* Pre-mended (STA-11): the frame's three-part card reads left to right and scrolls in a short pane. */
 .frame-note.frame-note-card { text-align: start; color: var(--ink); overflow: auto; justify-content: safe center; }
