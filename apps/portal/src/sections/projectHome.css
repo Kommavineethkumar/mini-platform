@@ -1,7 +1,8 @@
 /* A project's Home: how it stands (HowItStands.tsx), its people (ProjectPeople.tsx) and the points of the next meeting (ComingUp.tsx). */
 .pt-stand { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-25); padding: var(--sp-25) var(--sp-3); }
 .pt-stand-line { flex: 1 1 14rem; min-width: 0; margin: 0; font-size: var(--fs-body); overflow-wrap: anywhere; }
-.pt-stand-line > span + span::before { content: " · "; color: var(--muted); }
+.pt-stand-next { display: block; }
+.pt-stand-line > span + span:not(.pt-stand-next)::before { content: " · "; color: var(--muted); }
 .pt-stand-late { color: var(--danger-ink); }
 .pt-stand > .btn { margin-inline-start: auto; }
 

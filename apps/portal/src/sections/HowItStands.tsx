@@ -34,7 +34,7 @@ export function HowItStands({ row, tasks, today, onTab, onCheckIn }: { row: Proj
       {stand.state && <Pill kind={stand.state.kind} dot>{stand.state.label}</Pill>}
       <p class="pt-stand-line">
         {stand.empty ?? stand.parts.map((p) => (
-          <span key={p.key} class={p.key === "late" ? "pt-stand-late" : undefined}>
+          <span key={p.key} class={p.key === "late" ? "pt-stand-late" : p.key === "milestone" ? "pt-stand-next" : undefined}>
             {p.key === "milestone" ? <LinkButton size="inline" tone="muted" onClick={() => onTab("milestones")}>{p.words}</LinkButton> : p.words}
           </span>
         ))}
