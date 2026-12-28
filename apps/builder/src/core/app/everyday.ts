@@ -215,6 +215,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       line.classList.toggle("none", none);
       clear.classList.toggle("quiet", !none);
       if (clear.textContent !== way) clear.textContent = way;
+      if (mini.listing) mini.listing(s.key, out, el.parentElement);
       return out;
     },
   };
