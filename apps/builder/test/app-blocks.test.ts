@@ -77,6 +77,13 @@ describe("fields", () => {
     expect($<HTMLFormElement>("#form").noValidate).toBe(true);
   });
 
+  it("offers how often a record comes back as a choice, and starts with not at all", () => {
+    $("script[data-mini-tables]").textContent = JSON.stringify({ jobs: { one: "job", title: "what", fields: { what: "text!", due: "date", done: "yesno", repeats: "repeat: due | note" } } });
+    expect(b.fields(host, "jobs", {}).read()).toMatchObject({ repeats: "Does not repeat" });
+    expect(texts("[name=repeats] option")).toEqual(["Does not repeat", "Every day", "Every weekday", "Every week", "Every 2 weeks", "Every month", "Every 3 months", "Every year"]);
+    expect(b.fields(host, "jobs", { repeats: "Every week" }).read()).toMatchObject({ repeats: "Every week" });
+  });
+
   it("reads values the table takes: the first choice, null for blank, numbers, lists and true or false", () => {
     const form = b.fields(host, "leads", {});
     expect(form.read()).toEqual({ company: null, stage: "New", value: null, followUp: null, at: null, hot: false, client: null, mail: null, site: null, tags: [], scan: null, notes: null });

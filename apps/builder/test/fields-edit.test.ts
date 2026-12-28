@@ -76,6 +76,15 @@ describe("a change by hand", () => {
     // Its own name again leaves no label behind.
     expect(done(out, edit(read(out), "customers", row("phone", { label: "Phone" })))).toBe(html);
   });
+  it("keeps how often a record comes back as it was written, also under another name, and stops it when that is hidden", () => {
+    const page = pageOf("tracker"), named = done(page, edit(read(page), "tasks", row("repeats", { label: "Comes back" })));
+    expect(named).toMatch(/"repeats": ?"repeat: due"/);
+    expect(tablesOf(named)[1]).toMatchObject({ repeats: { date: "due" } });
+    expect(tablesOf(named)[1]?.fields.find((f) => f.name === "repeats")?.label).toBe("Comes back");
+    const off = done(page, read(page).map((t) => ({ ...t, rows: t.rows.filter((r) => r.id !== "repeats"), hidden: t.rows.filter((r) => r.id === "repeats") })));
+    expect(tablesOf(off)[1]).not.toHaveProperty("repeats");
+    expect(done(off, read(off).map((t) => ({ ...t, rows: [...t.rows, ...t.hidden], hidden: [] })))).toMatch(/"repeats": ?"repeat: due"/);
+  });
   it("carries what records say over to a word that was typed over, also twice and back", () => {
     const one = done(html, edit(read(html), "customers", word("stage", "Talking", "In talks")));
     expect(one).toContain('"was": {"stage":{"Talking":"In talks"}}');

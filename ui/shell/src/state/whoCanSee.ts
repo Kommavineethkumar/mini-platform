@@ -29,7 +29,7 @@ export interface Seer { id: string; name: string; reach: Reach; guest: boolean; 
 export interface Seen { people: Seer[]; /** False when this person may not read everybody: then no count is said to be all. */ whole: boolean }
 
 interface Names { org: string; workspace: string; isProject: boolean }
-export const namesOf = (scope: CollabScope): Names => ({ org: scope.label.org ?? "the organisation", workspace: scope.label.workspace, isProject: scope.kind === "project" });
+export const namesOf = (scope: CollabScope): Names => ({ org: scope.label.org ?? "the organisation", workspace: scope.sharedFrom ?? scope.label.workspace, isProject: scope.kind === "project" });
 
 /** Everyone who can see the place, those who can change it first, then by name. */
 export function whoSees(lists: Lists, names: Names, me: { id: string; name: string } | null, mayWrite: boolean): Seen {

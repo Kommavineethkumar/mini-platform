@@ -12,6 +12,7 @@
 //     before the app's styles (`miniCss`), so an app can still restyle them;
 // Pure: no DOM at module level, no Preact.
 
+import { REPEAT_OPTIONS } from "@mini/types/recordRepeat";
 import { EVERYDAY_BLOCKS, EVERYDAY_NEEDS, EVERYDAY_PARTS } from "./everyday";
 import { RECORD_LIMITS } from "./records";
 import { VIEWS_BLOCK, VIEWS_NEEDS } from "./views";
@@ -170,7 +171,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   };
   for (const name of Object.keys(t.fields)) {
     if (((t.hidden && t.hidden.includes(name)) || (skip && skip.includes(name))) && name !== t.title) continue;
-    const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1")) || [];
+    const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1").replace(/^repeat\b[\s\S]*/i, "choice: ${REPEAT_OPTIONS.join("|")}")) || [];
     const word = String(m[1]).toLowerCase(), many = word === "files", type = many ? "file" : word, more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link", far = type === "record" && host && host.records ? host.records(more) : null;
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
     if (type === "worked" || (type === "file" && !(host && host.keepFile))) continue;

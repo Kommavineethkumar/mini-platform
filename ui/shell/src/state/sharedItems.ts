@@ -85,6 +85,9 @@ export function itemDid(item: DoneItem, words?: string): void { for (const tap o
 /** Told when this person does one of the things a team's rules start with (teamRulesOpen.ts). Null: of what they said of its look, nothing is left. */
 export const momentTaps = new Set<(item: DoneItem, moment: Moment | null) => void>();
 export function itemMoment(item: DoneItem, moment: Moment | null): void { for (const tap of momentTaps) tap(item, moment); }
+/** Told when this person hands an item to somebody, by any of the ways there are, or takes it back (null). For the app it is an item of (AppFrame). */
+export const handTaps = new Set<(item: Pick<SharedView, "scope" | "appId" | "key">, to: string | null) => void>();
+export function itemHanded(item: Pick<SharedView, "scope" | "appId" | "key">, to: string | null): void { for (const tap of handTaps) tap(item, to); }
 /** An app's `shared.did`: about the item its view shows, or `named` (one of a list it shows), if it is one of a team's. */
 export function sharedDid(itemId: string, words?: string, named?: Said): void {
   const view = named ? untracked(() => inTeam(itemId, named, contexts.value)) : sharedViews.peek().get(itemId);
