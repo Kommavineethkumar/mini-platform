@@ -46,6 +46,7 @@ pub mod knowledge;
 pub mod mentions;
 pub mod message_due;
 pub mod model;
+mod people_beats; // who is here, told at once to whoever comes in
 pub mod perm;
 pub mod policy_preview;
 pub mod ratelimit;

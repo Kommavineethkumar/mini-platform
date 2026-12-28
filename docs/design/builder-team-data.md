@@ -25,6 +25,8 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - A change that put the person's own name in a field ("Owner: you") stands first, and the line says so before it is opened: **3 new
   changes, 1 with your name**. The name is the one `mini.people()` gives the app, compared as it is written. The field that names
   the record does not count, so a contact called Kim is not work for Kim.
+- A spreadsheet that someone brought in is one line ("Asha brought in 120 leads from a spreadsheet"), and so is taking it back, with
+  **Put them back** for all of them at once (`sdk/js/src/teamImports.ts`). What has the person's own name in it keeps its line.
 - When someone removed a record, the list says so ("Ben removed Acme") with **Put it back** beside it. That brings it back for
   everyone, as it was, and the others read who did, also whoever had removed it. A guest or viewer sees what was removed and has no button.
 

@@ -27,6 +27,7 @@ export * from "./surfaces";
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
+import type { AppFieldValue, AppRecordChanged, AppRecordKind, AppRecordsRead } from "./appRecords";
 import type { LookAnswer, PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
 export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
@@ -1089,6 +1090,16 @@ export type BridgeMessage =
   | { mini: 1; type: "beside.item"; item: BesideItem | null }
   // The Browser only (Labs `labs.pieces`, docs/design/live-pieces.md): its live pieces, how many the sidebar has and how tall, an address for a tab, or that a piece's window can close.
   | { mini: 1; type: "pieces"; side?: number; height?: number; open?: { url: string; profile?: string }; close?: true }
+  // The records apps made in Builder share with the workspace (`mini.appRecords`, CONTRACT § 5): app → shell `appRecords.kinds` asks which
+  // there are (`null`: could not be asked), `appRecords.read` for those of one kind, `appRecords.change` changes some fields of one; shell → app
+  // the answers, and `appRecords.changed` when to ask again: for one kind, or without one for which apps share what. Only for the apps the shell lists.
+  | { mini: 1; type: "appRecords.kinds"; id: string }
+  | { mini: 1; type: "appRecords.kinds.result"; re: string; kinds: readonly AppRecordKind[] | null }
+  | { mini: 1; type: "appRecords.read"; id: string; app: string; table: string }
+  | { mini: 1; type: "appRecords.read.result"; re: string; read: AppRecordsRead }
+  | { mini: 1; type: "appRecords.change"; id: string; app: string; table: string; record: string; fields: Record<string, AppFieldValue>; expect?: Record<string, AppFieldValue> }
+  | { mini: 1; type: "appRecords.change.result"; re: string; answer: AppRecordChanged }
+  | { mini: 1; type: "appRecords.changed"; app?: string; table?: string }
   // An app's own shared room in the person's other workspaces and projects (`mini.places`, CONTRACT § 5): app → shell `places.count` asks
   // how many there are, `places.read` reads `room` in them, on the person's press; shell → app the answers. Only for the apps the shell lists.
   | { mini: 1; type: "places.count"; id: string }

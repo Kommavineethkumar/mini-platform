@@ -712,6 +712,7 @@
         "create": "Open a table",
         "privacy": "private"
       },
+      "shell.views": {},
       "storage.kv": {}
     }
   },
