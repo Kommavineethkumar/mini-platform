@@ -112,26 +112,26 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
     expect([again.lost, again.r.state().unsent]).toEqual([[], 0]);
   }), 240_000);
 
-  it("the Portal is updated, put back and updated again: what was written meanwhile and who can do what are all there", () => withTeam({ ben: "older", portal: "older" }, async (t, opened) => {
+  it("the Portal is updated under two people at work: what they wrote meanwhile and who can do what are all there, also after somebody tried to put the older one back", () => withTeam({ ben: "older", portal: "older" }, async (t, opened) => {
     const a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened), want: Record<string, unknown> = {};
     await a.r.share({ copy: false });
     await joined(b);
     expect(a.r.state()).toMatchObject({ canSetRoles: false, can: "manage" });
-    const away = async (as: Version) => {
+    const away = async (back: () => Promise<unknown>) => {
       await t.portal.stop();
       await until("both to be offline", () => a.r.state().offline && b.r.state().offline, WAIT);
       for (const [who, s] of [["Asha", a], ["Ben", b]] as const) { const id = `${who}-${Object.keys(want).length}`; await s.r.store("deals").set(id, row(id)); want[id] = row(id); }
-      await t.portal.start(as);
-      await same(`everything at both, with a Portal that is ${as}`, [a, b], want);
+      await back();
+      await same("everything at both", [a, b], want);
     };
-    await away("newer");
+    await away(() => t.portal.start("newer"));
     await until("levels to be there", () => a.r.state().canSetRoles, WAIT);
     await a.r.setRole({ can: "add" });
     await a.r.setRole({ can: "edit", person: { id: t.of("Ben").id, name: "Ben" } });
     const said = a.r.roles();
     expect(said).toMatchObject({ all: "add", people: { [t.of("Ben").id]: { can: "edit" } } });
-    await away("older");
-    await away("newer");
+    // An older Portal does not open what a newer one has written to, and leaves it as it is.
+    await away(async () => { await expect(t.portal.start("older")).rejects.toThrow("migrated by a newer portal"); await t.portal.start("newer"); });
     await until("levels to be back", () => a.r.state().canSetRoles, WAIT);
     expect(a.r.roles()).toEqual(said);
   }), 240_000);

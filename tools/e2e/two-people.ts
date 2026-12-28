@@ -139,7 +139,8 @@ export async function team({ people, apps, project, portal: portalVersion = "new
     let portalIs = portalVersion;
     const startPortal = async () => {
       const it = mini(["portal", "--data", join(tmp, "portal"), "--listen", new URL(portal).host], join(tmp, "portal-home"), {}, portalIs);
-      await until("the Portal", () => /Mini portal running at/.test(it.text));
+      await until("the Portal", () => it.p.exitCode !== null || /Mini portal running at/.test(it.text));
+      if (it.p.exitCode !== null) throw new Error(`The Portal did not start: ${it.text.trim().split("\n").at(-1)}`);
       return it;
     };
     let ran = await startPortal();
