@@ -58,7 +58,10 @@ const TOPICS: Readonly<Record<string, Topic>> = {
   board: { said: /\b(?:board|kanban)\b(?! (?:game|meeting|member))/i, has: (r) => /(?<![\w$.])board\s*\(|kanban|dragstart|data-move/i.test(r.script) },
   calendar: { said: /\bcalendar\b/i, has: (r) => /(?<![\w$.])month\s*\(/.test(r.script) || seen(/\bcalendar\b/i)(r) },
   remind: { said: /\bremind|\bnotif(?:y|ication)/i, has: (r) => Boolean(surfacesOf(r.html).reminders) || /app:reminders|mini\.notify/.test(r.script) },
-  chart: { said: /\b(?:chart|graph|plot)\b/i, has: (r) => /(?<![\w$.])chart\s*\(|polyline|\bbars?\b[^;]{0,80}(?:height|width)/i.test(r.script) },
+  // Bars drawn by hand count too: a heading that says what is added up by what, or over how many months.
+  chart: { said: /\b(?:chart|graph|plot)\b/i, has: (r) => /(?<![\w$.])chart\s*\(|polyline|\bbars?\b[^;]{0,80}(?:height|width)/i.test(r.script)
+    || /<h[1-6][^>]*>[^<]*\b(?:(?:spen[dt]\w*|spending|amounts?|totals?|costs?|income|hours|minutes|time) (?:by|per|for each) \w+|(?:last|past) (?:\w+ )?(?:weeks|months)|trends?|over time)\b/i.test(r.html) },
+  limit: { said: /\b(?:budget|limit)s?\b/i, has: seen(/\bbudgets?\b|\b(?:monthly|weekly|daily|spending) limits?\b/i) },
   mine: { said: /\b(?:only (?:my|mine)|just my|my own|assigned to me)\b/i, has: seen(/\b(?:mine|my own|only my|just my|assigned to me)\b/i) },
   photo: { said: /\b(?:photo|picture|receipt|attach)/i, has: (r) => fileFields(r) || /type\s*=\s*["']?file|image\//i.test(`${r.body} ${r.script}`) },
   print: { said: /\b(?:print|pdf)\b/i, has: (r) => /(?<![\w$])print\s*\(/.test(r.script) },
@@ -114,7 +117,7 @@ const finished = (t: TableSpec, r: AppRecord) => t.fields.some((f) => (f.type ==
 const empty = (v: unknown) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
 interface Fit extends Idea { topic: string }
-const fit = (topic: string, t: TableSpec | undefined, ask: string, why: string): Fit => ({ id: "fits", key: t ? `${topic}:${t.name}` : topic, topic, ask, why });
+const offer = (topic: string, t: TableSpec | undefined, ask: string, why: string): Fit => ({ id: "fits", key: t ? `${topic}:${t.name}` : topic, topic, ask, why });
 
 /** How the app is used: only counts leave the records, and only the reason has them, never the ask. */
 function fromUse(r: Read, rows: NextInput["rows"], today: string | undefined): Fit[] {
@@ -126,16 +129,16 @@ function fromUse(r: Read, rows: NextInput["rows"], today: string | undefined): F
       const open = all.filter((x) => !finished(t, x) && typeof x[due.name] === "string" && x[due.name] !== "");
       const late = open.filter((x) => String(x[due.name]).slice(0, 10) < today);
       if (late.length >= 2 && t.fields.some((f) => FINISHED.test(say(f)) || (f.options ?? []).some((o) => over(f, o)))) {
-        out.push(fit("late", t, `Put ${t.many} that are past their ${dayOf(due)} first, and mark them as late`, `${num(late.length)} of your ${num(open.length)} open ${t.many} are past it, and nothing in the list says so.`));
+        out.push(offer("late", t, `Put ${t.many} that are past their ${dayOf(due)} first, and mark them as late`, `${num(late.length)} of your ${num(open.length)} open ${t.many} are past it, and nothing in the list says so.`));
       }
     }
     if (all.length >= LONG && !hasSearch(r)) out.push(search(t, `You have ${num(all.length)} ${t.many} now, and finding one means scrolling.`));
     else if (all.length >= LONG && !hasSort(r) && (due || amount(t))) {
-      out.push(fit("sort", t, `Let me sort ${t.many} by ${say(due ?? (amount(t) as TableField))} or by name`, `You have ${num(all.length)} ${t.many} now, in the order they were added.`));
+      out.push(offer("sort", t, `Let me sort ${t.many} by ${say(due ?? (amount(t) as TableField))} or by name`, `You have ${num(all.length)} ${t.many} now, in the order they were added.`));
     }
     if (all.length >= ENOUGH) {
       const unused = kept(t).find((f) => f.name !== t.title && !f.required && f.type !== "yesno" && f.type !== "choice" && all.every((x) => empty(x[f.name])));
-      if (unused) out.push(fit(`unused-${unused.name}`, t, `Move ${field(unused)} under More in the form for ${an(t.one)}`, `None of your ${num(all.length)} ${t.many} has one, so the form can be shorter.`));
+      if (unused) out.push(offer(`unused-${unused.name}`, t, `Move ${field(unused)} under More in the form for ${an(t.one)}`, `None of your ${num(all.length)} ${t.many} has one, so the form can be shorter.`));
     }
   }
   return out;
@@ -144,7 +147,7 @@ function fromUse(r: Read, rows: NextInput["rows"], today: string | undefined): F
 const search = (t: TableSpec, why: string): Fit => {
   const by = kept(t).filter((f) => f.name !== t.title && (f.type === "text" || f.type === "email" || f.type === "link"))[0];
   const title = t.fields.find((f) => f.name === t.title);
-  return fit("search", t, `Let me search ${t.many} by ${title ? say(title) : "name"}${by ? ` or ${say(by)}` : ""}`, why);
+  return offer("search", t, `Let me search ${t.many} by ${title ? say(title) : "name"}${by ? ` or ${say(by)}` : ""}`, why);
 };
 
 /** What the app keeps, set against what it shows. In order of how much it changes a day with the app. */
@@ -157,52 +160,52 @@ function fromShape(r: Read, input: NextInput): Fit[] {
   };
   once("board", (t) => {
     const f = stage(t), o = f?.options ?? [];
-    return f && fit("board", t, `Show ${t.many} on a board with a column for each ${say(f)}, and let me drag one across`, `${cap(an(t.one))} moves from “${o[0]}” to “${o[o.length - 1]}”. A board shows where things are stuck.`);
+    return f && offer("board", t, `Show ${t.many} on a board with a column for each ${say(f)}, and let me drag one across`, `${cap(an(t.one))} moves from “${o[0]}” to “${o[o.length - 1]}”. A board shows where things are stuck.`);
   });
   once("remind", (t) => {
     const f = coming(t);
-    return f && fit("remind", t, `Remind me when the ${dayOf(f)} of ${an(t.one)} comes`, `Each ${t.one} has a ${dayOf(f)}, but nothing tells you when it is here.`);
+    return f && offer("remind", t, `Remind me when the ${dayOf(f)} of ${an(t.one)} comes`, `Each ${t.one} has a ${dayOf(f)}, but nothing tells you when it is here.`);
   });
   once("chart", (t) => {
     const f = amount(t);
     if (!f || !happened(t)) return undefined;
     const by = kept(t).find((x) => x.type === "link") ?? kept(t).find((x) => x.type === "choice" && (x.options?.length ?? 0) > 2 && !stageLike(x));
-    if (by) return fit("chart", t, `Show a chart of ${say(f)} for each ${say(by)}, this month and last month`, `You keep ${field(f)} with every ${t.one}, but nothing shows where most of it goes.`);
-    return fit("chart", t, `Show a chart of ${say(f)} week by week`, `You keep ${field(f)} with every ${t.one}, but nothing shows if it goes up or down.`);
+    if (by) return offer("chart", t, `Show a chart of the ${say(f)} for each ${say(by)}, this month and last month`, `You keep ${field(f)} with every ${t.one}, but nothing shows where most of it goes.`);
+    return offer("chart", t, `Show a chart of the ${say(f)} week by week`, `You keep ${field(f)} with every ${t.one}, but nothing shows if it goes up or down.`);
   });
   once("calendar", (t) => {
     const f = coming(t);
-    return f && fit("calendar", t, `Show ${t.many} on a month calendar by their ${dayOf(f)}`, "A list says what comes next. A month shows which weeks are too full.");
+    return f && offer("calendar", t, `Show ${t.many} on a month calendar by their ${dayOf(f)}`, "A list says what comes next. A month shows which weeks are too full.");
   });
   once("mine", (t) => {
     const f = kept(t).find((x) => x.type === "text" && x.name !== t.title && PERSON.test(say(x)));
-    return f && (coming(t) || stage(t) || t.fields.some((x) => x.type === "yesno")) ? fit("mine", t, `Add a switch that shows only my own ${t.many}`, `Each ${t.one} has a person under ${field(f)}, and most days you only need yours.`) : undefined;
+    return f && (coming(t) || stage(t) || t.fields.some((x) => x.type === "yesno")) ? offer("mine", t, `Add a switch that shows only my own ${t.many}`, `Each ${t.one} has a person under ${field(f)}, and most days you only need yours.`) : undefined;
   });
   if (!TOPICS.photo?.has(r)) {
     const paid = mains.find((t) => RECEIPT.test(`${t.one} ${t.many}`)), pictured = mains.find((t) => PHOTO_OF.test(t.one));
-    if (paid) out.push(fit("photo", paid, `Let me keep a photo of the receipt with each ${paid.one}`, "The receipt is what someone asks for later."));
-    else if (pictured) out.push(fit("photo", pictured, `Let me add a photo to each ${pictured.one}`, `A picture tells you which ${pictured.one} it is faster than its name.`));
+    if (paid) out.push(offer("photo", paid, `Let me keep a photo of the receipt with each ${paid.one}`, "The receipt is what someone asks for later."));
+    else if (pictured) out.push(offer("photo", pictured, `Let me add a photo to each ${pictured.one}`, `A picture tells you which ${pictured.one} it is faster than its name.`));
   }
   once("print", (t) => {
-    if (HANDED.test(t.one)) return fit("print", t, `Let me print ${an(t.one)} on one page`, `${cap(an(t.one))} is something you hand to someone else.`);
-    return ON_PAPER.test(t.one) ? fit("print", t, `Let me print ${an(t.one)} on one page`, `${cap(an(t.one))} is handy on paper, away from the screen.`) : undefined;
+    if (HANDED.test(t.one)) return offer("print", t, `Let me print ${an(t.one)} on one page`, `${cap(an(t.one))} is something you hand to someone else.`);
+    return ON_PAPER.test(t.one) ? offer("print", t, `Let me print ${an(t.one)} on one page`, `${cap(an(t.one))} is handy on paper, away from the screen.`) : undefined;
   });
   for (const t of mains) {
     const link = kept(t).find((f) => f.type === "link" && f.table && f.table !== t.name), to = link && r.tables.find((x) => x.name === link.table);
     if (!link || !to || new RegExp(`\\.${link.name}\\b\\s*[!=]==?|[!=]==?\\s*[\\w$.]+\\.${link.name}\\b|["'\`]${link.name}["'\`]`).test(r.script)) continue;
-    out.push(fit("inside", t, `Open ${an(to.one)} and see its ${t.many} there`, `Each ${t.one} belongs to ${an(to.one)}, but the two are only shown apart.`));
+    out.push(offer("inside", t, `Open ${an(to.one)} and see its ${t.many} there`, `Each ${t.one} belongs to ${an(to.one)}, but the two are only shown apart.`));
     break;
   }
   // Mini's own apps. Handing things over is an option of Mini's that may be off; reading the calendar asks the person first.
   if (input.sends || SEND_USE.test(r.script)) {
-    once("tasks", (t) => (coming(t) && !/\btask|to-?do\b/i.test(t.one) ? fit("tasks", t, `Add a button that puts ${an(t.one)} on my tasks, with its ${dayOf(coming(t) as TableField)}`, "Then it is in the list you already work from.") : undefined));
-    once("schedule", (t) => { const f = coming(t); return f?.type === "datetime" ? fit("schedule", t, `Add a button that puts ${an(t.one)} in my calendar`, "Then the time is kept free in Schedule too.") : undefined; });
+    once("tasks", (t) => (coming(t) && !/\btask|to-?do\b/i.test(t.one) ? offer("tasks", t, `Add a button that puts ${an(t.one)} on my tasks, with its ${dayOf(coming(t) as TableField)}`, "Then it is in the list you already work from.") : undefined));
+    once("schedule", (t) => { const f = coming(t); return f?.type === "datetime" ? offer("schedule", t, `Add a button that puts ${an(t.one)} in my calendar`, "Then the time is kept free in Schedule too.") : undefined; });
   } else if (input.calendar) {
-    once("schedule", (t) => { const f = coming(t); return f?.type === "datetime" ? fit("schedule", t, `Show what is in my Schedule on the same day when I pick a time for ${an(t.one)}`, "Then you see a clash before you make it.") : undefined; });
+    once("schedule", (t) => { const f = coming(t); return f?.type === "datetime" ? offer("schedule", t, `Show what is in my Schedule on the same day when I pick a time for ${an(t.one)}`, "Then you see a clash before you make it.") : undefined; });
   }
   once("widget", (t) => {
     const f = coming(t);
-    return f && fit("widget", t, `Add a widget for the Dashboard with the ${t.many} of this week`, "You would see them without opening the app.");
+    return f && offer("widget", t, `Add a widget for the Dashboard with the ${t.many} of this week`, "You would see them without opening the app.");
   });
   once("search", (t) => search(t, `Once there are many ${t.many}, finding one means scrolling.`));
   return out;
@@ -218,7 +221,7 @@ export function nextIdeas(input: NextInput): Idea[] {
   if (!r) return [];
   const passed = new Set(input.passed ?? []);
   const asked = new Set(input.asked.map(words));
-  const askedAbout = new Set(input.asked.map((a) => Object.keys(TOPICS).filter((k) => TOPICS[k]?.said.test(a))).flat());
+  const askedAbout = new Set(input.asked.flatMap((a) => Object.keys(TOPICS).filter((k) => TOPICS[k]?.said.test(a))));
 
   const written = (asks: readonly { ask: string; why: string }[], id: Idea["id"]): Fit[] => asks.map(({ ask, why }) => {
     const key = `said:${words(ask)}`;

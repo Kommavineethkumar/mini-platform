@@ -22,7 +22,7 @@ describe("what fits the app", () => {
     const orders = ideas(app(ORDERS)), spending = ideas(app(SPENDING));
     expect(orders[0]).toMatchObject({ id: "fits", key: "board:orders", ask: "Show orders on a board with a column for each status, and let me drag one across" });
     expect(orders[0]?.why).toContain("from “New” to “Sent”");
-    expect(spending[0]).toMatchObject({ key: "chart:expenses", ask: "Show a chart of amount for each category, this month and last month" });
+    expect(spending[0]).toMatchObject({ key: "chart:expenses", ask: "Show a chart of the amount for each category, this month and last month" });
     expect(orders.map((i) => i.key)).not.toEqual(spending.map((i) => i.key));
     expect(orders.length).toBeLessThanOrEqual(3);
   });
@@ -33,6 +33,15 @@ describe("what fits the app", () => {
     expect(topics(app(ORDERS), { asked: ["can I see them on a kanban please"] })).not.toContain("board");
     const [first] = ideas(app(ORDERS));
     expect(ideas(app(ORDERS), { asked: [`${first?.ask.toLowerCase()}!`] }).map((i) => i.ask)).not.toContain(first?.ask);
+  });
+
+  it("sees what the app draws by hand, and drops what the plan left for later once the app has it", () => {
+    expect(topics(app(SPENDING))).toContain("chart");
+    expect(topics(app(SPENDING, "", "<h2>Spending by category</h2>"))).not.toContain("chart");
+    expect(topics(app(SPENDING, "", "<h2>Last 6 months</h2>"))).not.toContain("chart");
+    const plan = "NEXT:\n- Set a monthly limit for each category - You see it in time.";
+    expect(ideas(app(SPENDING), { plan })[0]?.id).toBe("planned");
+    expect(ideas(app(SPENDING, "", "<h2>Budgets</h2>"), { plan }).map((i) => i.id)).not.toContain("planned");
   });
 
   it("never offers again what was turned down, and has something else in its place", () => {

@@ -207,6 +207,11 @@
 .bd-next-more { display: flex; opacity: 0; transition: opacity var(--dur-fast) ease; }
 .bd-next-row:hover .bd-next-more, .bd-next-more:focus-within { opacity: 1; }
 @media (hover: none) { .bd-next-more { opacity: 1; } }
+/* Beside the app the chat is narrow: one above the other, so the words keep the width. */
+.bd-thread:not(.bd-docked) .bd-next-more { flex-direction: column; }
+/* In the box under the app, the turn above has a line of its own. */
+.bd-docked .bd-next { padding-top: 0; border-top: 0; }
+.bd-next-all { margin-inline-start: calc(-1 * var(--sp-2)); }
 .bd-next-down { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
 /* Plan first: the plan a turn was made from, closed until asked for. One quiet line; it opens in place. */
 /* What follows the question lines up with its words, not with the mark. */
