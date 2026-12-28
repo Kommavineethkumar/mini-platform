@@ -1,4 +1,4 @@
-// ---- Small parts --------------------------------------------------------------------
+// ---- Small parts --------
 const $ = (id) => document.getElementById(id);
 
 /** An element with a class and what is in it: make("p", "sub", "Nothing yet"). */
@@ -19,6 +19,9 @@ const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const short = (words) => (words.length > 48 ? `${words.slice(0, 47).trimEnd()}…` : words);
 /** The parts that say something, on one line. */
 const line = (...parts) => parts.filter(Boolean).join(" · ");
+//#few
+const few = (all, by = ", ") => (all.length > 3 ? `${all.slice(0, 2).join(by)} and ${all.length - 2} more` : all.join(by));
+//#end
 
 /** What a table keeps, as the declaration has it now: kinds, a choice's words, what each field is called, and how
  * one is shown. tableFields() is Mini's, as fields() and board() are. */
@@ -70,7 +73,7 @@ const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", curre
 //#end
 const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
 
-// ---- Records ------------------------------------------------------------------------
+// ---- Records --------
 const rows = (table) => TABLES[table].all();
 /** The records of a table that belong to one record: linked("tasks", "project", id). */
 const linked = (table, field, id) => rows(table).filter((r) => r[field] === id);
@@ -106,8 +109,8 @@ function tick(table, r) {
   if (!was) undoToast(`${SHOW[table].tickWord}: ${short(titleOf(table, r))}`, () => TABLES[table].update(r.id, before));
 }
 
-// ---- Colours and pictures ---------------------------------------------------------------
-/** Gives an element the colour of a word (HUES). A name that is not there always gets the same one; `known` leaves it as it is. */
+// ---- Colours and pictures --------
+/** Gives an element the colour of a word (HUES), or one that a name always gets; with `known`, only the first. */
 function tint(el, words, known) {
   const has = Object.hasOwn(HUES, words);
   if (known && !has) return el;
@@ -169,7 +172,7 @@ function ring(share) {
 const cover = (title) => unread(tint(make("span", "cover", ([...title.replace(/^(?:the|an?) /i, "")][0] || "").toUpperCase()), title));
 //#end
 //#week
-/** Today and the six days after it, with who is on each: weekStrip((date) => names, "Nobody is away"). */
+/** Seven days from today, with who is on each. */
 const weekStrip = (of, nobody) => make("ol", "panel week", ...Array.from({ length: 7 }, (_, i) => {
   const date = inDays(i), names = of(date), words = names.map((x) => x || "Nobody yet").join(", ") || nobody;
   const el = make("li", i ? "" : "now", make("span", "sub", asDate(date).toLocaleDateString(undefined, { weekday: "short" })), make("strong", "digits", String(asDate(date).getDate())), names.length ? faces(names, 2) : null, make("span", "unseen", words));
@@ -187,7 +190,7 @@ function mixBar(table, by, of = () => 1) {
 }
 //#end
 
-// ---- One record in a list -------------------------------------------------------------
+// ---- One record in a list --------
 const tag = (words) => (words ? tint(make("span", `tag ${TONES[words] || ""}`, words), words, true) : null);
 function dueTag(date, done) {
   if (!date) return null;
@@ -275,7 +278,7 @@ function list(table, records, { group, from, cards, all = records } = {}) {
     make("ul", cards ? "list cards" : "list", ...some.map((r) => row(table, r, from)))));
 }
 
-// ---- Views ----------------------------------------------------------------------------
+// ---- Views --------
 let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
 /** The record whose own page is open: { table, id }. */
 let page = null;
@@ -470,7 +473,7 @@ function madeSummary({ table, by, date, sum, money: isMoney }, all, at, over) {
 //#end
 const figure = ([words, value, note]) => make("p", "panel result", make("span", "sub", words), make("strong", "digits", String(value)), note ? make("span", "sub", note) : null);
 
-// ---- A record's own page ----------------------------------------------------------------
+// ---- A record's own page --------
 function openRecord(table, id) {
   if (!PAGES[table]) return edit(table, id);
   page = { table, id };
@@ -562,7 +565,7 @@ $("note-form").addEventListener("submit", (e) => {
 });
 //#end
 
-// ---- Adding and editing -------------------------------------------------------------------
+// ---- Adding and editing --------
 /** What the form is open on: { table, id, opened }, and what to add after it: { table, by }. */
 let editing = null;
 let form = null;
@@ -606,7 +609,7 @@ $("editor").addEventListener("cancel", (e) => {
 });
 
 //#quick
-// ---- Adding by typing ---------------------------------------------------------------------
+// ---- Adding by typing --------
 $("quick-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("quick-text").value.trim();
@@ -617,7 +620,7 @@ $("quick-form").addEventListener("submit", (e) => {
 });
 //#end
 
-// ---- Mini: the widget and the reminders -----------------------------------------------------
+// ---- Mini: the widget and the reminders --------
 /** Both are worked out from the person's own records, never from the examples. */
 function tellMini() {
   const own = (table) => rows(table).filter((r) => !r.demo);
@@ -633,7 +636,7 @@ function tellMini() {
 //#end
 }
 
-// ---- Drawing ----------------------------------------------------------------------------------
+// ---- Drawing --------
 /** Everything on screen, from the records. Called after every change, by the person here, a teammate or Mini's Agent. */
 function draw() {
   const held = document.activeElement?.dataset?.key;

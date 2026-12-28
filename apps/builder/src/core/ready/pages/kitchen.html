@@ -12,7 +12,6 @@ body { --hob: #25252a; --hob-edge: #25252a; --hob-up: #3a3a41; --hob-text: #f8f4
 section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
 .round { font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.top { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 
 /* The hob: a dark plate with one glowing ring for each timer. */
 .hob { padding: 24px; border: 1px solid var(--hob-edge); border-radius: 28px; background: var(--hob); color: var(--hob-text); box-shadow: 0 22px 44px -26px rgba(0,0,0,.6); }
@@ -98,7 +97,7 @@ li[data-on] .lane-of i { background: var(--accent); }
 </head>
 <body>
 <main class="page">
-  <header class="top"><div><h1>Kitchen timers</h1><p class="sub" id="headline"></p></div><button class="button" type="button" id="sound"></button></header>
+  <header class="toolbar"><div class="grow"><h1>Kitchen timers</h1><p class="sub" id="headline"></p></div><button class="button" type="button" id="sound"></button></header>
   <nav class="view-tabs" role="tablist" aria-label="Views">
     <button type="button" role="tab" id="tab-timers" data-view="timers" aria-controls="timers" aria-selected="true">Timers</button>
     <button type="button" role="tab" id="tab-together" data-view="together" aria-controls="together" aria-selected="false">Ready together</button>

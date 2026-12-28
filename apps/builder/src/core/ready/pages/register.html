@@ -8,9 +8,7 @@
 body { --h: #2b7a45; --l: #a15c00; --a: #b3372b; --e: #4560b0; --on-m: #ffffff; --rule: color-mix(in srgb, var(--e) 22%, var(--card)); --groove: color-mix(in srgb, var(--text) 7%, transparent); }
 :root.dark body, :root[data-theme="dark"] body { --h: #74cf8c; --l: #f0b352; --a: #ff9285; --e: #9fb4ff; --on-m: #16161a; }
 section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
-.top h1 { flex: 1 1 200px; }
-.top .field { flex: 0 1 230px; font-weight: 600; }
+#group { flex: 0 1 230px; font-weight: 600; }
 .note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
 .note span { flex: 1 1 200px; }
 .mark { display: block; flex: none; width: 22px; height: 22px; }
@@ -96,7 +94,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
 </head>
 <body>
 <main class="page">
-  <header class="top"><h1>Class register</h1><select class="field" id="group" aria-label="Group"></select></header>
+  <header class="toolbar"><h1 class="grow">Class register</h1><select class="field" id="group" aria-label="Group"></select></header>
   <nav class="view-tabs" role="tablist" aria-label="Views">
     <button type="button" role="tab" data-view="day" aria-selected="true">Register</button>
     <button type="button" role="tab" data-view="weeks" aria-selected="false">Past weeks</button>

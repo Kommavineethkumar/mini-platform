@@ -94,7 +94,7 @@ const rota: ReadySpec = {
   headline: js(`() => {
   const open = rows("shifts").filter(isOpen).length;
   const now = rows("shifts").filter((r) => r.person && day(r.starts) === today()).map((r) => nameOf("people", r.person));
-  return line(now.length ? \`Today: \${[...new Set(now)].join(", ")}\` : "Nobody works today", open > 0 && \`\${count(open, "shift needs", "shifts need")} somebody\`);
+  return line(now.length ? \`Today: \${few([...new Set(now)])}\` : "Nobody works today", open > 0 && \`\${count(open, "shift needs", "shifts need")} somebody\`);
 }`),
   helpers: js(`const isOpen = (r) => !nameOf("people", r.person) && daysTo(day(r.starts)) >= 0;
 const hoursWords = (n) => count(Math.round(n * 10) / 10, "hour", "hours");

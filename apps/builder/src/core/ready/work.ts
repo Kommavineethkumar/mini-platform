@@ -179,7 +179,7 @@ const leave: ReadySpec = {
   hues: { Asked: HUE.amber, Agreed: HUE.green, Away: HUE.violet },
   headline: js(`() => {
   const away = rows("leave").filter(isAway).map((r) => nameOf("people", r.person));
-  return away.length ? \`Away today: \${away.join(", ")}\` : "Nobody is away today";
+  return away.length ? \`Away today: \${few(away)}\` : "Nobody is away today";
 }`),
   helpers: js(`/** The day that many working days from today, for the examples. */
 function inWorkdays(n) {

@@ -207,7 +207,7 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set
   for (const show of Object.values(spec.show)) for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k);
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.every))) uses.add("every");
   // Helpers an app's own words call.
-  for (const [part, call] of [["money", /\bmoney\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/],
+  for (const [part, call] of [["money", /\bmoney\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/], ["few", /\bfew\(/],
     ["face", /\b(?:face|faces|weekStrip)\(/], ["faces", /\b(?:faces|weekStrip)\(/], ["week", /\bweekStrip\(/], ["mark", /\bmark\(/], ["leaf", /\bleaf\(/], ["ring", /\bring\(/], ["cover", /\bcover\(/], ["mix", /\bmixBar\(/]] as const) if (call.test(own)) uses.add(part);
   if (Object.values(spec.views).some((v) => v.top && v.kind !== "summary")) uses.add("top");
   if (spec.marks) uses.add("mark").add("marks");

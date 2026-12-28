@@ -42,6 +42,7 @@ textarea.field { min-height: 74px; padding-block: 9px; resize: vertical; }
 .top h2 { margin: 0 0 4px; font-size: 21px; color: var(--ink); overflow-wrap: anywhere; }
 .top .word { font-size: 27px; font-weight: 700; letter-spacing: -.02em; }
 .facts { display: grid; grid-template-columns: auto auto; gap: 3px 14px; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+#copy { margin-inline-start: auto; }
 .facts dt { color: var(--soft-ink); }
 .facts dd { margin: 0; text-align: end; }
 .goods { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -117,7 +118,7 @@ textarea.field { min-height: 74px; padding-block: 9px; resize: vertical; }
         </section>
       </form>
       <div class="holder">
-        <div class="toolbar"><button class="button primary" type="button" id="print">Print or save PDF</button><button class="button" type="button" id="paid"></button><span class="grow"></span>
+        <div class="toolbar"><button class="button primary" type="button" id="print">Print or save PDF</button><button class="button" type="button" id="paid"></button>
           <button class="button quiet" type="button" id="copy">Use again</button><button class="button quiet" type="button" id="drop">Remove</button></div>
         <article class="sheet" id="sheet" aria-label="The invoice as your customer sees it"></article>
       </div>

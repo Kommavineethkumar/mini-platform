@@ -191,7 +191,7 @@ const reading: ReadySpec = {
   hues: { "Want to read": HUE.grey, Reading: HUE.blue, Finished: HUE.green },
   headline: js(`() => {
   const now = rows("books").filter((r) => r.shelf === "Reading").map((r) => r.title);
-  return now.length ? \`Reading \${now.join(" and ")}\` : \`\${count(finishedIn(today().slice(0, 4)).length, "book", "books")} finished this year\`;
+  return now.length ? \`Reading \${few(now, " and ")}\` : \`\${count(finishedIn(today().slice(0, 4)).length, "book", "books")} finished this year\`;
 }`),
   helpers: js(`const starred = (r) => (r.stars === "No stars yet" ? "" : r.stars);
 const finishedIn = (year) => rows("books").filter((r) => r.shelf === "Finished" && (r.finished || "").startsWith(year)).sort(newestFirst("finished"));`),

@@ -4,6 +4,7 @@
 // list where there is room.
 import { describe, expect, it, vi } from "vitest";
 import { withApp } from "../src/core/app/history";
+import { isHex, parseStyle, surfacesFor } from "../src/core/app/look";
 import { glyphBody } from "../src/core/appIcon";
 import { draftOf } from "../src/core/blueprints";
 import { FALLBACK_ART } from "../src/core/draw/pictureArt";
@@ -11,7 +12,7 @@ import { composeApp } from "../src/core/ready/compose";
 import look from "../src/core/ready/look.txt?raw";
 import { ownApp } from "../src/core/ready/own";
 import { emptyPicture, THINGS } from "../src/core/ready/picture";
-import type { ReadySpec } from "../src/core/ready/spec";
+import { type ReadySpec, STYLES } from "../src/core/ready/spec";
 import { SPECS } from "../src/core/ready/specs";
 import { contrast } from "../src/core/themeColour";
 import { office } from "./office";
@@ -40,8 +41,12 @@ describe("a colour for a word", () => {
   const [dotL, dotC] = numbers(/--dot: oklch\((\.\d+) calc\((\.\d+)/) as [number, number];
   const [fill] = numbers(/--fill: color-mix\(in oklab, var\(--dot\) (\d+)%, var\(--card\)\)/) as [number];
   const [inkL, inkC, ink] = numbers(/--ink: color-mix\(in oklab, oklch\((\.\d+) calc\((\.\d+)[^%]* (\d+)%, var\(--text\)\)/) as [number, number, number];
-  // The surfaces an app has: the kit's own by itself, and Mini's in a window of Mini.
-  it.each([["light", "#ffffff", "#18181b"], ["dark", "#17171c", "#f4f4f5"], ["dark, on a black page", "#000000", "#f4f4f5"]])("can be read all around the wheel: %s", (_name, card, text) => {
+  // The surfaces an app has: the kit's own by itself, Mini's in a window of Mini, and those of its ground (core/app/look.ts).
+  const grounds = SPECS.flatMap((s) => (["light", "dark"] as const).flatMap((theme): [string, string, string][] => {
+    const { ground, accent } = parseStyle(s.style), on = isHex(accent) ? surfacesFor(ground, accent, theme) : null;
+    return on ? [[`${s.id}, ${theme}`, on.card, theme === "light" ? "#18181b" : "#f4f4f5"]] : [];
+  }));
+  it.each([["light", "#ffffff", "#18181b"], ["dark", "#17171c", "#f4f4f5"], ["dark, on a black page", "#000000", "#f4f4f5"], ...grounds])("can be read all around the wheel: %s", (_name, card, text) => {
     const worst = Array.from({ length: 360 }, (_, hue) => [0, 1].map((chroma) => {
       const ground = hexOf(mix(wheel(dotL, dotC * chroma, hue), fill / 100, labOf(card)));
       return contrast(hexOf(mix(wheel(inkL, inkC * chroma, hue), ink / 100, labOf(text))), ground);
@@ -67,6 +72,20 @@ describe("the picture of an empty app", () => {
     expect(emptyPicture(s.icon, kind)).not.toBe(FALLBACK_ART);
   });
   it("differs from one app to the next", () => expect(new Set(SPECS.map((s) => emptyPicture(s.icon, Object.values(s.views)[0]?.kind ?? "list"))).size).toBe(SPECS.length));
+});
+
+it("has a ground and corners of its own, and no two of the same colour, ground and heading look alike", () => {
+  const styles = Object.values(STYLES).map((s) => parseStyle(s));
+  expect(styles.filter((s) => !s.ground || !s.shape)).toEqual([]);
+  expect(new Set(styles.map((s) => [s.accent, s.ground, s.shape, s.display, s.layout].join(" "))).size).toBe(styles.length);
+});
+
+it("names three at most in the line under its name", () => {
+  const { html } = composeApp(spec("leave"));
+  const few = /^const few = (.*);$/m.exec(html)?.[1] ?? "";
+  const said = new Function(`return (${few})`)() as (all: string[], by?: string) => string;
+  expect(said(["Ana", "Bo", "Chi"])).toBe("Ana, Bo, Chi");
+  expect(said(["Ana", "Bo", "Chi", "Dana", "Eli"])).toBe("Ana, Bo and 3 more");
 });
 
 // ---- in use ------------------------------------------------------------------------------------------------
