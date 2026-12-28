@@ -108,9 +108,9 @@ export function Times({ a, times, follow }: { a: EveryoneAsk; times: readonly { 
     // biome-ignore lint/a11y/useSemanticElements: a fieldset has a frame and a legend of its own
     <div class="inbox-picks" role="group" aria-label={`Which time suits you for ${titleOf(a)}?`} aria-describedby={id}>
       {times.map((x) => <Button key={x.start} size="sm" disabled={busy} pressed={chosen.includes(x.start)} onClick={() => choose(chosen.includes(x.start) ? chosen.filter((s) => s !== x.start) : [...chosen, x.start])}>{x.label}</Button>)}
+      <p class="inbox-reads" id={id}>Pick every time that works. If {a.by} chooses one of them, you count as coming. The others go as “Can’t”. Everyone in {placeName(a.scope)} sees your answer.</p>
       <Button size="sm" kind="primary" disabled={busy || !picked.length} busy={!!sending?.length} onClick={() => void go(picked)}>Send</Button>
       <Button size="sm" kind="ghost" disabled={busy} busy={sending?.length === 0} onClick={() => void go([])}>None works</Button>
-      <p class="inbox-reads" id={id}>Pick every time that works. The others go as “Can’t”. Everyone in {placeName(a.scope)} sees your answer.</p>
       {stopped && <ErrorNote error={stopped} quiet />}
     </div>
   );
