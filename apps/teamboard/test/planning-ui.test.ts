@@ -1438,6 +1438,27 @@ describe("risk and the approval gate for Run with Agent", () => {
     expect(button("Run with Agent", s)).toBeUndefined();
   });
 
+  it("the Agent button is only on a card where it leads somewhere", async () => {
+    const { mayHandOff } = await import("../src/handoff");
+    const free = mk("f1", "Free", "todo", 0), held = mk("h1", "Held", "todo", 0, { risk: "high" });
+    const mine = mk("m1", "Mine", "todo", 0, { assignee: "user:u1", assigneeLabel: "Me" }), theirs = mk("t1", "Theirs", "todo", 0, { assignee: "user:u2", assigneeLabel: "Ben" });
+    const looking = { personal: false, canWrite: false, meId: "u1" }, working = { ...looking, canWrite: true };
+    expect([free, held, mine, theirs].map((t) => mayHandOff(t, looking))).toEqual([true, false, true, false]);
+    expect([free, held, mine, theirs].map((t) => mayHandOff(t, working))).toEqual([true, true, true, false]);
+    expect(mayHandOff(theirs, { ...working, personal: true })).toBe(true);
+  });
+
+  it("someone who may only look hands the Agent a card without asking it to move the card", async () => {
+    can = { write: false, delete: false, columns: false };
+    tasks.push(mk("free-card", "Final copy", "todo", 9));
+    await mount();
+    await click(must(host.querySelector('[data-task="free-card"]')?.parentElement?.querySelector<HTMLButtonElement>(".t-run")));
+    await vi.waitFor(() => expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(1));
+    const { prompt } = (sdk.mini.ui.openView.mock.calls[0]?.[0] as unknown as { params: { prompt: string } }).params;
+    expect(prompt).toContain("I can only look at this board");
+    expect(prompt).not.toContain("teamboard.task.update.v1");
+  });
+
   it("runWithAgent refuses a held-back task and hands over an open one", async () => {
     const { runWithAgent } = await import("../src/Board");
     const board = { id: "b", columns, fields: [], cardFields: [], workspace: null, project: null } as any;
@@ -1461,9 +1482,8 @@ it("P110 checks the live assignee before opening a shared card in Agent", async 
   expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
   expect(sent("GET", /^tasks\/assigned-card$/)).toHaveLength(1);
 
-  await click(run("other-card"));
-  await vi.waitFor(() => expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("Only the assigned teammate can open this task in Agent."));
-  expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+  // Only the teammate it is assigned to plans it with the Agent, so nobody else is offered a button that would refuse them.
+  expect(host.querySelector('[data-task="other-card"]')?.parentElement?.querySelector(".t-run")).toBeNull();
 
   // Showing the current assignment in the board starts nothing by itself.
   task.assignee = "user:u1";

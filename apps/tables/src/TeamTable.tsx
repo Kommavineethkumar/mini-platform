@@ -1,6 +1,7 @@
 // One table of the team, edited by several people at once: the same grid as a file, with who is on which cell in it. It is not a
 // file: nothing is saved, every change goes to the team as it is made. The columns are fixed. No model and no agent sees a row.
-import { Banner, BusyButton, Button, Dialog, Field, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useDelayed } from "@mini/kit";
+import { AskForAccess, Banner, BusyButton, Button, Dialog, Field, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useDelayed } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { DeletedShared } from "@mini/past";
 import type { CollabScope } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -138,7 +139,7 @@ function Line({ t, id, place, columns, by }: { t: TeamRows; id: string; place: s
   if (t.status === "access-removed") return <Banner layout="bleed" tone="warn" icon="lock" title={`You no longer have access to ${place}.`}>This is the table as you last saw it.</Banner>;
   if (t.status === "offline") return <Banner layout="bleed" tone="info" role="status" icon="cloudoff">{t.mayWrite ? "Offline. Your changes wait on this device and go to your team when you are back." : "Offline. This is the table as you last saw it."}</Banner>;
   if (!t.sheet) return null;
-  if (!t.mayWrite) return <Banner layout="bleed" tone="info" role="note" icon="eye">You can look at this table but not change it. Save a copy to work on your own.</Banner>;
+  if (!t.mayWrite) return <Banner layout="bleed" tone="info" role="note" icon="eye">You can look at this table but not change it. Save a copy to work on your own. <AskForAccess collab={mini.collab} /></Banner>;
   return seen ? null : <Banner layout="bleed" tone="info" role="note" icon="users" onDismiss={() => { read.add(id); setSeen(true); }}>{by ? `${by} shared this with ${place}. ` : ""}What anyone changes here, everyone in {place} sees right away. The {columns === 1 ? "column stays as it is" : "columns stay as they are"}.</Banner>;
 }
 

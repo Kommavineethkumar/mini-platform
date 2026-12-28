@@ -12,6 +12,7 @@ import { Icon, Portal, useFocusScope } from "./components";
 import { useExit } from "./exit";
 import { reducedMotion } from "./motion";
 import { useOverlayHold } from "./overlay";
+import { LinkButton } from "./parts/linkButton";
 import { minTopBelowTraffic } from "./trafficZone";
 
 // ---------------------------------------------------------------- structural types
@@ -212,6 +213,15 @@ export function collabPillSentence(scope: CollabScopeLike, o: { personalCopy?: b
 
 /** "You are an admin here." A role is a word of the Portal's, so its article follows its first letter. */
 const collabRoleWords = (role: string) => `You are ${/^[aeiou]/i.test(role) ? "an" : "a"} ${role} here.`;
+
+/**
+ * Ends a line that says someone may only look, so that it is not a dead end: one press opens Mini's own "Who can see this", ready to
+ * ask for more. `collab` is the app's `mini.collab`. A Mini that cannot ask shows nothing here.
+ */
+export function AskForAccess({ collab, item }: { collab: { who?(o?: { item?: string; ask?: boolean }): void } | undefined; item?: string }): JSX.Element | null {
+  if (!collab?.who) return null;
+  return <LinkButton size="inline" onClick={() => collab.who?.({ ...(item ? { item } : {}), ask: true })}>Ask for access…</LinkButton>;
+}
 
 /** What the role allows, in words. */
 export function collabCapabilityWords(c: CollabCapabilitiesLike): string {

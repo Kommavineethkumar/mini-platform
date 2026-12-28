@@ -1,5 +1,6 @@
 // A trip that a team plans together: sharing it, taking it back, and the lines under its name that say who it is shared with and who is going.
-import { Avatar, BusyButton, Button, Checkbox, Dialog, ErrorNote, Icon } from "@mini/kit";
+import { AskForAccess, Avatar, BusyButton, Button, Checkbox, Dialog, ErrorNote, Icon } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useState } from "preact/hooks";
 import type { SharedRow, TripRow } from "./core";
 import type { Seat } from "./leaving";
@@ -23,7 +24,7 @@ export function SharedLines({ shared: s, sharing, desk }: { shared: SharedRow; s
   const more = [sharing.offline && "You are offline, so this may not be the latest.", desk.fixed && !sharing.offline && "You can look at it, not change it."].filter(Boolean).join(" ");
   return (
     <div class="tr-team">
-      <p class="muted tr-shared"><Icon name="users" size={13} /><span>{`Shared with ${s.with} by ${s.mine ? "you" : s.by}${more ? `. ${more}` : ""}`}</span></p>
+      <p class="muted tr-shared"><Icon name="users" size={13} /><span>{`Shared with ${s.with} by ${s.mine ? "you" : s.by}${more ? `. ${more}` : ""}`}{desk.fixed && !sharing.offline && <>{" "}<AskForAccess collab={mini.collab} /></>}</span></p>
       {!s.unread && <div class="tr-going">
         {s.going.length > 0 && <span class="tr-faces" aria-hidden="true">{s.going.slice(0, FACES).map((n, i) => <span key={`${n} ${i}`}><Avatar name={n} size={22} /></span>)}</span>}
         <p aria-live="polite">{goingText(s)}</p>
