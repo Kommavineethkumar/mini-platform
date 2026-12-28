@@ -55,6 +55,8 @@ describe("which apps can share", () => {
 
 const see = (what: () => unknown, want: unknown) => vi.waitFor(() => expect(what()).toEqual(want), { timeout: 3000 });
 const says = (p: { bar(): string }, text: string) => vi.waitFor(() => expect(p.bar()).toContain(text), { timeout: 3000 });
+/** Who said what in the comments that are open. */
+const talk = (p: { win: unknown }) => [...(p.win as Window).document.querySelectorAll("[data-mini-team-bar] li.mt-c")].map((x) => `${x.querySelector(".mt-field")?.textContent}: ${x.querySelector(".mt-say")?.textContent}`);
 
 describe("two people and one app", () => {
   it("records are private until one shares and the other joins; then both see and change the same ones", async () => {
@@ -204,12 +206,12 @@ describe("two people and one app", () => {
     sam.press("Comment"); await says(sam, "Everyone in Sales can read these.");
     sam.press("Acme"); await says(sam, "Comments on Acme");
     type(sam, "@Kim, who calls them?"); sam.press("Comment");
-    await says(sam, "@Kim, who calls them?You");
+    await see(() => talk(sam), ["You: @Kim, who calls them?"]);
     await says(kim, "1 new comment, with your name");
     kim.press("1 new comment, with your name"); await says(kim, "Sam commented on Acme");
-    kim.press("Sam commented on Acme"); await says(kim, "@Kim, who calls them?Sam");
+    kim.press("Sam commented on Acme"); await see(() => talk(kim), ["Sam: @Kim, who calls them?"]);
     type(kim, "I do, today."); kim.press("Comment");
-    await says(sam, "I do, today.Kim");
+    await see(() => talk(sam), ["You: @Kim, who calls them?", "Kim: I do, today."]);
     // The records are what they were: nothing said about one is in it.
     expect(kim.list()).toBe("Acme:New");
     kim.press("Back"); await says(kim, "New since you were last here"); kim.press("Got it"); await says(kim, "2 comments");
@@ -238,7 +240,7 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     const box = sam.el("[data-mini-team-bar] .mt-box"); box.value = "Who calls them?"; box.dispatchEvent(new sam.win.Event("input", { bubbles: true }) as unknown as Event);
     sam.press("Comment");
     for (const p of [sam, kim, vi1]) await see(() => p.el("#talk").textContent, "1 comments");
-    kim.el("#talk").click(); await says(kim, "Who calls them?Sam");
+    kim.el("#talk").click(); await see(() => talk(kim), ["Sam: Who calls them?"]);
     // The app learns how many there are and no word of them.
     expect((kim.win as unknown as { keys(): string[] }).keys()).toEqual(["count", "open", "hand"]);
     expect((kim.win as unknown as { other(): string }).other()).toBe('This app has no table called "people".');

@@ -120,6 +120,28 @@ describe("the panel", () => {
     expect(other.onKeep).toHaveBeenCalledWith(expect.not.stringContaining("shareData"), "Change what it keeps: let your other apps use visits");
     expect(other.onAsk).not.toHaveBeenCalled();
   });
+  it("says what happens by itself, and takes one away, also in an app that draws its fields itself", async () => {
+    const desk = composeApp(WORK.find((s) => s.id === "desk") as (typeof WORK)[number]).html;
+    const got = await open({ html: desk });
+    const list = () => root.querySelector(".bd-fields-acts")?.textContent;
+    expect(list()).toContain("When Status becomes In progressTaken by: whoever changed it, if empty");
+    await type(field(`Name of field ${names().indexOf("Taken by") + 1}`), "Whose");
+    expect(list()).toContain("Whose: whoever changed it");
+    await press("Remove: When Status becomes In progress");
+    expect(list()).toBeUndefined();
+    expect(document.activeElement?.className).toContain("bd-fields");
+    await press("Keep");
+    expect(got.onKeep).toHaveBeenCalledWith(expect.not.stringContaining('"rules": {'), expect.stringContaining("do nothing by itself when Status becomes In progress"));
+    render(null, root);
+    const own = '<script type="application/json" data-mini-tables>{"deals":{"one":"deal","many":"deals","rules":{"stage: Won":{"next":"Send it","due":"in 3 days"},"stage: Lost":{"due":""}},"fields":{"name":"text!","stage":"choice: New | Won | Lost","next":"text","due":"date"}}}</script><script>mini.table("deals")</script>';
+    const other = await open({ html: own });
+    expect(list()).toContain("When Stage becomes WonNext: Send itDue: 3 days later");
+    await press("Remove: When Stage becomes Won");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Remove: When Stage becomes Lost");
+    await press("Keep");
+    expect(other.onKeep).toHaveBeenCalledWith(expect.stringContaining('"rules": {"stage: Lost":{"due":""}}'), "Change what it keeps: do nothing by itself when Stage becomes Won");
+    expect(other.onAsk).not.toHaveBeenCalled();
+  });
   it("puts the app back on Cancel, and closes on Escape only while nothing is changed", async () => {
     const got = await open();
     await type(field("Name of field 4"), "Mobile");

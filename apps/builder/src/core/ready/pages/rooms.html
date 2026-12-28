@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rooms</title>
+<style>
+/*together*/
+
+.free { background: var(--accent-soft); }
+.free > .toolbar { margin-top: 12px; }
+.free .field { width: auto; }
+.free p { margin-top: 12px; }
+/* A room is a line, its bookings stand along the hours. */
+.plan { display: grid; gap: 14px; }
+.lane-of { display: grid; grid-template-columns: 190px minmax(0, 1fr); align-items: center; gap: 6px 16px; }
+.lane-of strong { font-weight: 600; overflow-wrap: anywhere; }
+.hours { position: relative; height: 16px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hours span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.hours span:first-child { transform: none; }
+.track { position: relative; height: 56px; border-radius: 12px; background: var(--faint); }
+.track[data-out] { background: repeating-linear-gradient(-45deg, var(--faint) 0 8px, transparent 8px 16px); }
+.track > .now { position: absolute; top: -4px; bottom: -4px; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.track > .void { display: none; }
+.use { display: grid; align-content: center; width: 100%; min-width: 0; padding: 6px 10px; overflow: hidden; border: 0; border-radius: 10px; background: color-mix(in oklab, oklch(.7 .12 var(--hue)) 22%, var(--card)); color: var(--text); font: inherit; font-size: 12px; line-height: 1.35; text-align: start; cursor: pointer; }
+.use > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.use strong { font-weight: 600; }
+.use:hover { background: color-mix(in oklab, oklch(.7 .12 var(--hue)) 36%, var(--card)); }
+.use.wrong { box-shadow: inset 0 0 0 1.5px var(--danger); }
+.use.over { opacity: .72; }
+.track > .use { position: absolute; top: 4px; bottom: 4px; width: auto; }
+.track > .use.wrong { top: 50%; padding: 0 10px; }
+.track > .use.wrong span { display: none; }
+.lane-of .button { justify-self: start; }
+.wait { color: var(--wait); }
+.sheet { padding: 6px 0; overflow: hidden; }
+.sheet .data-table { min-width: 840px; table-layout: fixed; }
+.sheet th { white-space: nowrap; }
+.sheet th:first-child, .sheet td:first-child { position: sticky; left: 0; z-index: 1; width: 150px; padding-inline-start: 20px; background: var(--card); overflow-wrap: anywhere; }
+.sheet td { padding: 6px 4px; vertical-align: top; }
+.sheet td > .sub { padding: 6px 8px; }
+.sheet .use { margin-bottom: 4px; padding: 6px 8px; }
+.sheet .use > * { white-space: normal; overflow-wrap: anywhere; }
+.row { flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
+.row > .grow { flex-basis: 220px; }
+.row strong { font-weight: 600; }
+.words { white-space: pre-wrap; overflow-wrap: anywhere; }
+#one { width: min(560px, calc(100vw - 32px)); }
+#one-is { display: grid; gap: 14px; }
+@media (max-width: 640px) {
+  .lane-of { grid-template-columns: minmax(0, 1fr); padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+  .lane-of:last-child { padding-bottom: 0; border: 0; }
+  .lane-of.top, .track > .now { display: none; }
+  .track, .track[data-out] { display: grid; gap: 6px; height: auto; background: none; }
+  .track > .use, .track > .use.wrong { position: static; padding: 6px 10px; }
+  .track > .use.wrong span { display: block; }
+  .track > .void { display: block; }
+}
+</style>
+</head>
+<body>
+<main class="page wide">
+  <header class="toolbar"><div class="grow"><h1>Rooms</h1><p class="sub">Who uses which room, and which one is free</p></div><button class="button primary" type="button" id="new" data-mini-needs="add uses">Book a room</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a room of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="day">Day</button>
+    <button type="button" role="tab" data-view="week">Week</button>
+    <button type="button" role="tab" data-view="care">To get ready</button>
+  </nav>
+
+  <div class="panel empty" id="none" hidden><h2>Start with your rooms</h2><p>Add each one. Then everybody sees which is free, and books it.</p><button class="button primary" type="button" id="first" data-mini-needs="add rooms">Add a room</button></div>
+  <section class="view" data-tab="day">
+    <div class="head"><h2 class="grow" id="day-name"></h2><div class="toolbar"><button class="button" type="button" id="before">Day before</button><button class="button" type="button" id="after">Day after</button><button class="button quiet" type="button" id="to-now">Today</button></div></div>
+    <section class="panel free" aria-label="Find a free room"><div class="toolbar"><h2>Free from</h2><input class="field" type="time" id="from" aria-label="From"><select class="field" id="long" aria-label="For how long"></select></div><div class="toolbar" id="free"></div><p class="sub" id="free-none"></p></section>
+    <div class="panel plan" id="plan"></div>
+    <div class="toolbar"><button class="button" type="button" id="add-room" data-mini-needs="add rooms">Add a room</button></div>
+  </section>
+  <section class="view" data-tab="week" hidden>
+    <div class="head"><h2 class="grow" id="week-name"></h2><div class="toolbar"><button class="button" type="button" id="week-before">Week before</button><button class="button" type="button" id="week-after">Week after</button><button class="button quiet" type="button" id="copy-week">Copy as text</button></div></div>
+    <div class="panel sheet"><div class="table-wrap"><table class="data-table"><thead><tr id="sheet-head"></tr></thead><tbody id="sheet"></tbody></table></div></div>
+    <div class="toolbar"><button class="button" type="button" id="again" data-mini-needs="add uses">Copy to the week after</button></div>
+  </section>
+  <section class="view" data-tab="care" hidden>
+    <section class="panel" id="wrong-box"><h2>Cannot take place like this</h2><ul class="list" id="wrong"></ul></section>
+    <div class="panel"><ul class="list" id="care"></ul><p class="sub" id="care-none">Every room is ready.</p></div>
+  </section>
+  <p class="sub" id="who-reads">Everybody who uses this app can read every booking. Write who uses the room and for what, never the name of a patient or a visitor.</p>
+</main>
+<!--together-->
+<dialog class="dialog" id="one" aria-labelledby="one-name"><div class="head"><h2 class="grow" id="one-name"></h2><button class="button quiet" type="button" id="one-close">Close</button></div><div id="one-is"></div></dialog>
+<script type="application/json" data-mini-tables>
+{"rooms":{"one":"room","many":"rooms","title":"name","fields":{"name":"text!","seats":"number","has":"text","turn":"yesno"},"labels":{"seats":"how many people fit","has":"what is in it","turn":"get it ready after each use"}},
+ "uses":{"one":"booking","many":"bookings","title":"what","fields":{"what":"text!","room":"link!: rooms","who":"text","starts":"datetime!","until":"text!","note":"long"},"labels":{"what":"what for","who":"who uses it","note":"what has to be there"}},
+ "marks":{"one":"word on a room","many":"words on rooms","title":"line","fields":{"line":"text","room":"link!: rooms","says":"choice: Ready | To get ready | Something is missing | Out of use","whoSaid":"text","note":"text","back":"text"},"labels":{"line":"in words","whoSaid":"your name","note":"what is it","back":"back on"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+// What somebody says about a room is a record of its own, so people who may only add can say it, and two at once are both kept.
+const TABLES = { rooms: mini.table("rooms"), uses: mini.table("uses"), marks: mini.table("marks") };
+/** What goes with a record, its fields with a name of a person, the ones the app sets itself, what a box takes in, and who a record is handed to. */
+const PARTS = { rooms: [["uses", "room"], ["marks", "room"]] };
+const WHO = { uses: ["who"], marks: ["whoSaid"] };
+const QUIET = { marks: ["line", "room", "says"] };
+const MOMENTS = { uses: { until: "time" }, marks: { back: "date" } };
+const HOLDS = { uses: "who" };
+const [READY, DIRTY, MISSING, OUT] = ["Ready", "To get ready", "Something is missing", "Out of use"];
+const CHECK = {
+  rooms: (v) => (rows("rooms").some((r) => r.id !== editing.id && !r.demo && same(r.name, v.name)) ? `${v.name.trim()} is already here.` : v.seats !== null && v.seats < 0 ? "Give how many people fit, or leave it empty." : ""),
+  uses: (v) => (/^\d\d:\d\d/.test(v.until) ? (to(v) - from(v) > 16 * 3600000 ? "It ends before it starts." : taken(v, editing.id)) : "Give the time until it lasts."),
+  marks: (v) => ((v.says === MISSING || v.says === OUT) && !(v.note || "").trim() ? "Say what it is." : ""),
+};
+
+//together
+
+const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+const rooms = () => once("rooms in order", () => rows("rooms").sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
+const roomName = (id) => get("rooms", id)?.name || "A room that is gone";
+const hueOf = (id) => [250, 150, 50, 330, 190, 90, 290, 20][rooms().findIndex((r) => r.id === id) % 8] ?? 250;
+const dayIs = (u) => u.starts.slice(0, 10);
+const from = (u) => +new Date(u.starts);
+/** One that ends before it starts goes on into the next day. */
+const to = (u) => { const end = `T${u.until.slice(0, 5)}`, d = dayIs(u); return +new Date((u.starts.slice(10, 16) < end ? d : addDays(d, 1)) + end); };
+const brief = (at) => clock(at).replace(/:00(?=\s?[ap])/i, "");
+const times = (u) => `${brief(from(u))} to ${brief(to(u))}`;
+const inWords = (u) => `${u.what}, ${nearly(dayIs(u))}, ${times(u)}`;
+const byStart = (a, b) => a.starts.localeCompare(b.starts) || a.createdAt - b.createdAt;
+const usesOf = (room) => partsOf("uses", "room", room);
+const inRoom = (room, a, z, but) => usesOf(room).filter((u) => u.id !== but && from(u) < z && a < to(u)).sort(byStart);
+
+// ---- How a room is now ----
+/** The last word on a room, and what follows from it. A room to get ready after each use needs it once a booking is over. */
+function stateOf(r) {
+  return once(`state ${r.id}`, () => {
+    const now = Date.now(), last = partsOf("marks", "room", r.id).sort((a, b) => a.createdAt - b.createdAt).at(-1);
+    if (last && last.says !== READY) return { is: last.says, last };
+    const over = r.turn && usesOf(r.id).filter((u) => to(u) <= now && to(u) > (last ? last.createdAt : r.createdAt)).sort((a, b) => to(b) - to(a))[0];
+    const on = inRoom(r.id, now, now + 1)[0];
+    return on ? { is: "In use", on, last } : over ? { is: DIRTY, over } : { is: READY, last };
+  });
+}
+/** Whether a room is out of use at a time: until the day it is expected back, or for good. */
+const isOut = (r, at) => { const s = r && stateOf(r); return !!s && s.is === OUT && (!s.last.back || at < +new Date(`${s.last.back}T00:00`)); };
+const isFree = (r, a, z, but) => !isOut(r, a) && !inRoom(r.id, a, z, but).length;
+/** Why a booking cannot be, with the rooms that are free then. */
+function taken(u, but) {
+  const r = TABLES.rooms.get(u.room), [other] = r ? inRoom(r.id, from(u), to(u), but) : [];
+  if (!r || (!other && !isOut(r, from(u)))) return "";
+  const free = rooms().filter((x) => x.id !== r.id && isFree(x, from(u), to(u), but)).map((x) => x.name);
+  return `${other ? `${line(other.what, other.who)} has ${r.name} then, ${times(other)}` : `${r.name} is out of use then`}. ${free.length ? `Free then: ${free.join(", ")}.` : "No room is free then."}`;
+}
+/** Bookings that cannot take place: the later one of two at once, and those in a room out of use. */
+const wrongs = () => once("wrongs", () => rows("uses").filter((u) => to(u) > Date.now() && whyWrong(u)).sort(byStart));
+const whyWrong = (u) => { const first = inRoom(u.room, from(u), to(u), u.id).find((x) => x.createdAt < u.createdAt || (x.createdAt === u.createdAt && x.id < u.id)); return first ? `${line(first.what, first.who)} had ${roomName(u.room)} first` : isOut(get("rooms", u.room), from(u)) ? `${roomName(u.room)} is out of use` : ""; };
+
+function word(says, r) {
+  if (says === READY) {
+    const made = add("marks", { line: `${r.name}: ${says}`, room: r.id, says, whoSaid: me() });
+    return undoToast(`${r.name} is ready`, () => { if (TABLES.marks.get(made.id)) TABLES.marks.remove(made.id); });
+  }
+  $("one").close?.();
+  edit("marks", { given: { line: `${r.name}: ${says}`, room: r.id, says, whoSaid: me() }, title: `${r.name}: ${says.toLowerCase()}`, why: { [DIRTY]: "It stands under To get ready until somebody says that it is ready.", [MISSING]: "Whoever gets the room ready sees it.", [OUT]: "Nobody can book it until it is back." }[says] });
+  const field = (name) => $("editor-fields").querySelector(`[name="${name}"]`).closest(".label");
+  field("whoSaid").hidden = !!me();
+  field("back").hidden = says !== OUT;
+}
+const stateWords = (r) => {
+  const s = stateOf(r), next = usesOf(r.id).filter((u) => from(u) > Date.now() && dayIs(u) === today()).sort(byStart)[0];
+  return s.is === "In use" ? ["wait", `In use until ${brief(to(s.on))}`] : s.is === READY ? ["good", next ? `Free until ${brief(from(next))}` : "Free"] : s.is === OUT ? ["bad", s.last.back ? `Out of use, back ${nearly(s.last.back)}` : OUT] : ["wait", s.is];
+};
+const why = (r) => { const s = stateOf(r); return line(s.last?.note, s.over ? `${s.over.what} was there until ${brief(to(s.over))}` : s.last && line(s.last.whoSaid, dayOf(new Date(s.last.createdAt)) === today() ? brief(s.last.createdAt) : nearWords(dayOf(new Date(s.last.createdAt))))); };
+/** What can be said about a room, by whoever may add. */
+const sayings = (r, key) => { const s = stateOf(r), fixed = s.is !== READY && s.is !== "In use"; return [fixed && adder("It is ready", "primary", "marks", () => word(READY, r), `ready ${key} ${r.id}`), ...[DIRTY, MISSING, OUT].filter((x) => x !== s.is).map((x) => adder(x, key === "care" ? "quiet" : "", "marks", () => word(x, r), `${x} ${key} ${r.id}`))].filter(Boolean); };
+
+// ---- Booking ----
+const LONG = [15, 30, 45, 60, 90, 120, 180, 240, 480];
+let day = today(), start = "";
+const span = () => Number($("long").value) || 60;
+const plus = (at, minutes) => timeOf(new Date(+new Date(at) + minutes * 60000));
+const quarter = (ms) => timeOf(new Date(Math.floor(ms / 900000) * 900000));
+/** The time looked for: what was typed, or now, or nine on another day. */
+const wanted = () => `${day}T${start || (day === today() ? quarter(Date.now()).slice(11) : "09:00")}`;
+function book(room, starts, minutes = span()) {
+  const next = room && usesOf(room).filter((u) => u.starts > starts).sort(byStart)[0], most = plus(starts, minutes), until = next && next.starts < most ? next.starts : most;
+  edit("uses", { given: { room, starts, until: until.slice(11), who: me() }, title: "Book a room", why: "Write what it is for, not a visitor's name.", then: (u) => { day = dayIs(u); redraw(); } });
+}
+/** The same booking in the weeks to come. Where the room has another one, that week is left out. */
+function repeat(u, weeks) {
+  const made = [], not = [];
+  for (let n = 1; n <= weeks; n++) {
+    const { what, room, who, until, note } = u, next = { what, room, who, starts: addDays(dayIs(u), 7 * n) + u.starts.slice(10), until, note };
+    if (inRoom(room, from(next), to(next)).some((x) => same(x.what, what) && x.starts === next.starts)) continue;
+    if (isFree(get("rooms", room), from(next), to(next))) made.push(add("uses", next)); else not.push(dateWords(dayIs(next)));
+  }
+  added(made, not.length ? `Not on ${not.length > 3 ? count(not.length, "day") : not.join(", ")}: the room is taken` : "");
+}
+function added(made, but) {
+  undoToast(line(made.length ? `Added ${count(made.length, "booking")}` : but ? "Nothing added" : "All of them are here already", but), () => { for (const u of made) if (TABLES.uses.get(u.id)) TABLES.uses.remove(u.id); });
+}
+
+// ---- One day ----
+/** The hours a day shows: eight to six, and more where a booking lies outside. */
+function hoursOf(list) {
+  const at = (h) => +new Date(`${day}T${two(h)}:00`);
+  let a = 8, z = 18;
+  for (const u of list) { a = Math.min(a, dayIs(u) < day ? 0 : new Date(from(u)).getHours()); z = Math.max(z, to(u) >= +asDate(day) + 12 * 3600000 ? 24 : Math.ceil((to(u) - at(0)) / 3600000)); }
+  return { a, z, left: (ms) => Math.min(100, Math.max(0, (100 * (ms - at(a))) / ((z - a) * 3600000))) };
+}
+function block(u, at) {
+  const bad = to(u) > Date.now() && whyWrong(u), el = named(button("", "press", () => open("uses", u.id), `use ${at ? "day" : "week"} ${u.id}`), `${roomName(u.room)}: ${inWords(u)}${u.who ? `, ${u.who}` : ""}${bad ? `. ${bad}` : ""}`);
+  el.className = `use${bad ? " wrong" : ""}${to(u) <= Date.now() ? " over" : ""}`;
+  el.title = el.getAttribute("aria-label");
+  el.style.setProperty("--hue", hueOf(u.room));
+  if (at) { el.style.left = `${at.left(from(u))}%`; el.style.right = `${100 - at.left(to(u))}%`; }
+  el.append(...(at ? [make("strong", "", u.what), make("span", "", line(times(u), u.who))] : [make("strong", "", times(u)), make("span", "", line(u.what, u.who))]));
+  return el;
+}
+function drawDay() {
+  const list = rows("uses").filter((u) => dayIs(u) === day || (dayIs(u) < day && to(u) > +new Date(`${day}T00:00`))), at = hoursOf(list), now = Date.now(), step = at.z - at.a > 12 ? 3 : 2, marks = [];
+  for (let h = at.a; h < at.z; h += step) { const el = make("span", "", brief(`${day}T${two(h)}:00`)); el.style.left = `${(100 * (h - at.a)) / (at.z - at.a)}%`; marks.push(el); }
+  const top = make("div", "lane-of top", make("span"), make("div", "hours", marks));
+  top.setAttribute("aria-hidden", "true");
+  $("day-name").textContent = nearWords(day);
+  $("to-now").hidden = day === today();
+  $("plan").replaceChildren(top, ...rooms().map((r) => {
+    const own = list.filter((u) => u.room === r.id).sort(byStart), [tone, words] = stateWords(r), track = make("div", "track", own.map((u) => block(u, at)), !own.length && make("span", "sub void", "Nothing booked"));
+    track.toggleAttribute("data-out", isOut(r, +new Date(`${day}T12:00`)));
+    if (day === today() && at.left(now) > 0 && at.left(now) < 100) { const el = make("i", "now"); el.style.left = `${at.left(now)}%`; track.append(el); }
+    // A free time that is pressed is booked. The keyboard has Book a room, and the free rooms above.
+    if (may("add", "uses")) track.addEventListener("click", (e) => { if (e.target !== track || getComputedStyle(track).display === "grid") return; const b = track.getBoundingClientRect(); book(r.id, quarter(+new Date(`${day}T${two(at.a)}:00`) + ((e.clientX - b.left) / b.width) * (at.z - at.a) * 3600000)); });
+    const name = named(button("", "press", () => open("rooms", r.id), `room ${r.id}`), `${r.name}, ${words}. Open it`);
+    name.append(make("strong", "", r.name));
+    return make("div", "lane-of", make("div", "", name, make("p", day === today() ? `sub ${tone}` : "sub", day === today() ? words : isOut(r, +new Date(`${day}T12:00`)) ? OUT : line(r.seats && `Fits ${r.seats}`, r.has))), track);
+  }));
+  drawFree();
+}
+function drawFree() {
+  const at = wanted(), a = +new Date(at), z = a + span() * 60000, some = rooms().filter((r) => isFree(r, a, z));
+  if (document.activeElement !== $("from")) $("from").value = at.slice(11);
+  $("free").replaceChildren(...some.map((r) => {
+    const next = usesOf(r.id).filter((u) => from(u) >= z && dayIs(u) === day).sort(byStart)[0], now = stateOf(r).is, soon = day === today() && [DIRTY, MISSING].includes(now) && now.toLowerCase();
+    return named(adder(line(r.name, r.seats && `fits ${r.seats}`, soon || (next && `until ${brief(from(next))}`)), "", "uses", () => book(r.id, at), `free ${r.id}`), `Book ${r.name}, ${nearly(day)} at ${brief(at)}`);
+  }));
+  $("free").hidden = !some.length;
+  $("free-none").hidden = some.length > 0;
+  // The first time later on that day that a room is long enough free.
+  const later = some.length ? null : rows("uses").map(to).filter((t) => t > a && dayOf(new Date(t)) === day).sort((x, y) => x - y).map((t) => [t, rooms().find((r) => isFree(r, t, t + span() * 60000))]).find(([, r]) => r);
+  $("free-none").textContent = later ? `No room is free then. The next is ${later[1].name}, from ${brief(later[0])}.` : "No room is free then, or later that day.";
+}
+
+// ---- The week ----
+const monday = (date) => addDays(date, -((asDate(date).getDay() + 6) % 7));
+const week = () => [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(monday(day), n));
+function drawWeek() {
+  const dates = week(), list = rows("uses").filter((u) => dates.includes(dayIs(u))).sort(byStart);
+  $("week-name").textContent = dates.includes(today()) ? "This week" : `${dateWords(dates[0])} to ${dateWords(dates[6])}`;
+  $("sheet-head").replaceChildren(make("th", "", "Room"), ...dates.map((d) => make("th", "", named(button(written(asDate(d), { weekday: "short", day: "numeric" }), "press", () => { day = d; show("day"); }, `day ${d}`), `Open ${dateWords(d)}`))));
+  $("sheet").replaceChildren(...rooms().map((r) => make("tr", "", make("td", "", named(button(r.name, "press", () => open("rooms", r.id), `week ${r.id}`), `Open ${r.name}`)), ...dates.map((d) => { const some = list.filter((u) => u.room === r.id && dayIs(u) === d); return make("td", "", some.length ? some.map((u) => block(u)) : make("span", "sub", isOut(r, +new Date(`${d}T12:00`)) ? OUT : "\u2013")); }))));
+  $("again").disabled = !list.length;
+}
+
+// ---- What somebody has to see to ----
+function drawCare() {
+  const now = Date.now(), next = (r) => usesOf(r.id).filter((u) => from(u) > now).sort(byStart)[0], bad = wrongs();
+  const list = rooms().filter((r) => ![READY, "In use"].includes(stateOf(r).is)).map((r) => [r, next(r)]).sort(([, a], [, b]) => (a ? from(a) : Infinity) - (b ? from(b) : Infinity) || 0);
+  document.querySelector('[data-view="care"]').textContent = list.length + bad.length ? `To get ready (${list.length + bad.length})` : "To get ready";
+  $("care").replaceChildren(...list.map(([r, u]) => { const [tone, words] = stateWords(r); return make("li", "item row", make("div", "grow", make("strong", "", r.name), make("p", tone, words), make("p", "sub words", why(r)), u && make("p", "sub", `Next: ${inWords(u)}`)), ...sayings(r, "care")); }));
+  $("care-none").hidden = list.length > 0;
+  $("wrong-box").hidden = !bad.length;
+  $("wrong").replaceChildren(...upTo("wrong", bad, (u) => make("li", "item row", make("div", "grow", make("strong", "", inWords(u)), make("p", "bad", whyWrong(u)), u.who && make("p", "sub", u.who)), elsewhere(u, "wrong"), changer("Change", "quiet", "uses", u.id, () => edit("uses", { id: u.id }), `change wrong ${u.id}`))));
+}
+/** Another room that is free then, one press away. */
+function elsewhere(u, key) {
+  const r = rooms().find((x) => x.id !== u.room && isFree(x, from(u), to(u), u.id));
+  return r && changer(`Move to ${r.name}`, "", "uses", u.id, () => changeAll("uses", [[u.id, { room: r.id }]], `${short(u.what)} is in ${r.name}`), `move ${key} ${u.id}`);
+}
+
+// ---- One room, one booking ----
+let opened = null;
+function open(table, id) { opened = [table, id]; drawOne(); if (!$("one").open) $("one").showModal(); }
+function drawOne() {
+  if (!opened) return;
+  const [table, id] = opened, r = TABLES[table].get(id);
+  if (!r) { opened = null; return $("one").open && $("one").close(); }
+  const change = changer("Change", "quiet", table, id, () => { $("one").close?.(); edit(table, { id }); }, `change ${id}`);
+  if (table === "rooms") {
+    const [tone, words] = stateWords(r), list = usesOf(id).filter((u) => to(u) > Date.now()).sort(byStart).slice(0, 5);
+    $("one-name").textContent = r.name;
+    return $("one-is").replaceChildren(make("div", "", make("p", `state ${tone}`, words), make("p", "sub words", why(r)), make("p", "sub", line(r.seats && `Fits ${r.seats}`, r.has, r.turn && "Got ready after each use"))), make("div", "toolbar", ...sayings(r, "one"), change),
+      make("div", "", make("h3", "", list.length ? "Next in this room" : "Nothing is booked in this room"), make("ul", "list", list.map((u) => make("li", "item", make("div", "grow", named(button(inWords(u), "press", () => open("uses", u.id), `one ${u.id}`), `Open ${inWords(u)}`), u.who && make("p", "sub", u.who)))))));
+  }
+  const now = Date.now(), bad = to(r) > now && whyWrong(r), on = from(r) <= now && to(r) > now;
+  const weeks = named(make("select", "field", [1, 2, 3, 4, 8, 12, 26].map((n) => new Option(n === 1 ? "The week after" : `The next ${n} weeks`, n))), "How many weeks");
+  weeks.value = "4";
+  $("one-name").textContent = r.what;
+  $("one-is").replaceChildren(make("div", "", make("strong", "", `${nearWords(dayIs(r))}, ${times(r)}`), make("p", "", roomName(r.room)), r.note && make("p", "words", r.note), bad && make("p", "bad", bad)),
+    make("div", "toolbar", person(r.who), on && changer("It is free now", "", "uses", id, () => { $("one").close?.(); changeAll("uses", [[id, { until: timeOf(new Date()).slice(11) }]], `${roomName(r.room)} is free`); }, `free ${id}`), bad && elsewhere(r, "one"), change, ...talk("uses", r)),
+    ...(may("add", "uses") ? [make("div", "toolbar", make("span", "", "The same again"), weeks, adder("Repeat it", "", "uses", () => { $("one").close?.(); repeat(r, Number(weeks.value)); }, `repeat ${id}`))] : []));
+}
+
+// ---- Pressing and opening ----
+$("long").append(...LONG.map((m) => new Option(`for ${lasts(m)}`, m)));
+$("long").value = String(load("long", 60));
+$("long").addEventListener("change", () => { save("long", span()); redraw(); });
+$("from").addEventListener("change", () => { start = $("from").value; redraw(); });
+$("new").addEventListener("click", () => withOwn("rooms", (then) => edit("rooms", { title: "First, which room?", why: "Add the rooms you share, then book them.", then }), (room) => { const at = wanted(), a = +new Date(at); book(room || rooms().find((r) => isFree(r, a, a + span() * 60000))?.id, at); }));
+for (const id of ["first", "add-room"]) $(id).addEventListener("click", () => edit("rooms"));
+for (const [id, n] of [["before", -1], ["after", 1], ["week-before", -7], ["week-after", 7]]) $(id).addEventListener("click", () => { day = addDays(day, n); start = ""; redraw(); });
+$("to-now").addEventListener("click", () => { day = today(); start = ""; redraw(); });
+$("one-close").addEventListener("click", () => $("one").close());
+$("one").addEventListener("close", () => { opened = null; });
+/** The same bookings seven days later, where the room is free. */
+$("again").addEventListener("click", () => {
+  const dates = week(), made = [];
+  let not = 0;
+  for (const { what, room, who, starts, until, note } of rows("uses").filter((u) => dates.includes(dayIs(u))).sort(byStart)) {
+    const next = { what, room, who, starts: addDays(starts.slice(0, 10), 7) + starts.slice(10), until, note }, here = inRoom(room, from(next), to(next));
+    if (here.some((x) => same(x.what, what) && x.starts === next.starts)) continue;
+    if (isFree(TABLES.rooms.get(room), from(next), to(next))) made.push(add("uses", next)); else not++;
+  }
+  day = addDays(day, 7);
+  redraw();
+  added(made, not ? `${count(not, "one", "others")} left out: the room is taken` : "");
+});
+$("copy-week").addEventListener("click", () => {
+  const dates = week();
+  copyText("The week as text", [`${dateWords(dates[0])} to ${dateWords(dates[6])}`, ...rooms().flatMap((r) => ["", r.name, ...dates.flatMap((d) => { const some = usesOf(r.id).filter((u) => dayIs(u) === d).sort(byStart); return some.length ? [`${dateWords(d)}: ${some.map((u) => `${times(u)} ${u.what}${u.who ? `, ${u.who}` : ""}`).join("; ")}`] : []; })])].join("\n"));
+});
+function openRecord(table, r) {
+  if (table === "uses") day = dayIs(r);
+  show("day");
+  open(table === "marks" ? "rooms" : table, table === "marks" ? r.room : r.id);
+}
+let minute = timeOf(new Date());
+setInterval(() => {
+  const now = timeOf(new Date());
+  if (document.hidden || minute === now) return;
+  // A page that stays open goes on to the new day.
+  if (day === minute.slice(0, 10)) day = now.slice(0, 10);
+  minute = now;
+  redraw();
+}, 1000);
+
+const widget = (own) => {
+  const coming = own("uses").filter((u) => to(u) > Date.now()).sort(byStart), mine = coming.filter((u) => isMe(u.who)), next = mine[0], care = own("rooms").filter((r) => ![READY, "In use"].includes(stateOf(r).is));
+  return { label: next ? "Your next room" : "To get ready", value: next ? roomName(next.room) : String(care.length), caption: next ? line(next.what, `${nearWords(dayIs(next))}, ${brief(from(next))}`) : care.length ? "Rooms somebody has to see to" : "Every room is ready",
+    items: next ? mine.slice(0, 6).map((u) => ({ title: u.what, subtitle: `${nearWords(dayIs(u))}, ${times(u)}`, badge: roomName(u.room), table: "uses", record: u.id })) : care.slice(0, 6).map((r) => ({ title: r.name, subtitle: stateWords(r)[1], table: "rooms", record: r.id })) };
+};
+/** Ten minutes before one's own booking. */
+const reminders = (own) => own("uses").filter((u) => isMe(u.who)).map((u) => ({ at: from(u) - 600000, text: `At ${brief(from(u))}: ${u.what}, ${roomName(u.room)}` }));
+function draw() {
+  const any = rooms().length > 0;
+  $("none").hidden = any;
+  for (const el of document.querySelectorAll("[data-tab]")) if (!any) el.hidden = true;
+  $("new").hidden = $("who-reads").hidden = !any;
+  drawDay(); drawWeek(); drawCare(); drawOne();
+}
+
+// ---- Examples ----
+TABLES.rooms.examples([
+  { id: "r1", name: "Room 1", seats: 4, has: "Desk, couch, sink", turn: true },
+  { id: "r2", name: "Room 2", seats: 4, has: "Desk, couch, sink", turn: true },
+  { id: "r3", name: "Quiet room", seats: 3, has: "Two armchairs" },
+  { id: "r4", name: "Meeting room", seats: 10, has: "Screen, whiteboard" },
+]);
+{
+  const list = [], put = (id, n, room, starts, until, what, who, note = "") => list.push({ id, what, room, who, starts: `${inDays(n)}T${starts}`, until, note });
+  for (let n = -2; n < 6; n++) {
+    put(`a${n}`, n, "r1", "09:00", "12:00", "Morning hours", n % 2 ? "Ana Costa" : "Mira Olsen");
+    put(`b${n}`, n, "r2", "10:00", "13:00", "Advice", "Tom Reed");
+    if (n % 2 === 0) put(`c${n}`, n, "r1", "14:00", "17:00", "Afternoon hours", "Leo Marsh");
+    if (n % 3 === 0) put(`d${n}`, n, "r4", "13:00", "14:00", "Team meeting", "Ana Costa", "Chairs for eight");
+    if (n % 3 === 1) put(`e${n}`, n, "r4", "15:00", "17:00", "First aid course", "Sara Lind", "The screen, and the practice doll from the cupboard");
+  }
+  TABLES.uses.examples(list);
+  TABLES.marks.examples([
+    { id: "m1", line: "Room 2: Something is missing", room: "r2", says: MISSING, whoSaid: "Tom Reed", note: "Gloves, size M" },
+    { id: "m2", line: "Quiet room: Out of use", room: "r3", says: OUT, whoSaid: "Ana Costa", note: "The lamp is being repaired", back: inDays(2) },
+  ]);
+}
+redraw();
+</script>
+</body>
+</html>

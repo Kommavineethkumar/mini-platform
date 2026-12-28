@@ -80,6 +80,8 @@ as someone else's word.
   link of the other shows it (the task: in an app published since it answers for both). Undo gives each its own task again. An open ask for approval of the one that went is dropped.
 - A task that was there before works the same: the record is linked, and from then on the two follow each other.
 - Someone who may only look sees and opens the record. A link they make is only theirs, and moves nothing.
+- What the app does by itself at a stage (`builder-app-records.md`, "What happens by itself") goes along with the same change, as the person, and the app says why
+  and offers Undo. Moving straight back takes it away again. A value that the table's `checks` would refuse is left out.
 - A record that comes back (`builder-app-records.md`, "Work that comes back") and is finished by its task makes the next record, in the team's app only.
   The task stays with the finished one. Moving the task back opens that one again.
 - A Mini that does not know `from: "made"` does not show the link, and leaves it as it is.
@@ -118,8 +120,16 @@ project. The Mini of whoever did something writes it (`ui/shell/src/state/record
 **A comment is one conversation** (`recordTalk.ts`). "@Ben can you check this?" goes into the record's discussion as a mention, which is what the inbox
 shows and answers. What is said in the discussion stands with the record's comments as that person's, word for word. A comment that names nobody goes
 along once there is a discussion, and starts none. Nothing is there twice: a comment keeps its id as the message's `clientId` (`rcm-…`), and a message
-keeps its id as the comment's (`m-…`). Taking either back takes back both; a corrected message corrects the comment. A name two people share tells
+keeps its id as the comment's (`m-…`). Taking either back takes back both, and so does changing its words. The message's `clientId` ends with the name of the app's rooms, so the Mini of a teammate who does not have the app can still put
+their answer with the comments, once it has seen that the comment stands there about this record. **Reply** under a comment is a reply to that message, which puts it in the inbox of whoever
+is answered with nobody named; where the comment was in the app alone, the message begins with their name instead. A reply in the inbox stands under the
+comment it answers. A name two people share tells
 nobody, and Mini says so.
+
+**Where some of the workspace cannot see the app's records** ("Who can do what", builder-team-data.md) no comment goes into a discussion, since
+everyone in the workspace can open those. Whoever a comment names or answers gets it as a direct message with a link to the record
+(`recordDirect.ts`), if they can see the record themselves; otherwise whoever wrote it reads that they were not told. What is answered to that
+message stays between the two. Taking the comment back, or changing its words, does the same to the message while the window it was sent from is open.
 
 **Approval** (`recordApproval.ts`) is Mini's "Ask for a look". Only the people asked count. One of them who wants changes comes first; it is approved once
 all of them said so, or when the ask is closed and those who answered did; ended with no answer, nothing is said of it any more. The words they wrote with

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { cellReader, COPY_KIND, type TakeOptions, recordWriter, rowTaker } from "../src/core/app/bring";
 import { sheetWriter } from "../src/core/app/takeOut";
 import { type AppRecord, RECORD_LIMITS, recordTools, type TableField, type TableSpec, tablesOf } from "../src/core/app/records";
+import { makeReady } from "../src/core/ready";
 import { inferColumns, readSheetText, sheetTable } from "../src/core/sheet";
 import { columnReader } from "../src/core/sheet/columns";
 
@@ -137,6 +138,13 @@ describe("columns to fields", () => {
     const map = cells.guess(contacts, inferColumns([t.headers, ...t.rows], "en-GB"));
     expect(map).toEqual(["name", "name", "email"]);
     expect(cells.cellOf(cells.goes(contacts, map)[0], t.rows[0])).toBe("Jo Park");
+  });
+  it("knows the columns of the list a club or a school keeps", async () => {
+    const [members] = tablesOf((await makeReady("members")).html).filter((x) => x.name === "members") as [TableSpec];
+    const t = sheetTable(readSheetText("First name,Surname,Section,Mobile,E-mail,Mother/Father,Member since,Status\nDina,Holm,Juniors,07700 900123,d@x.co,Eva Holm,14/09/2025,Active\nEmre,Kaya,Seniors,07700 900456,e@x.co,,03/02/2024,Trial\nFinn,Olsen,Juniors,07700 900789,,Per Olsen,21/01/2026,Lapsed"));
+    const map = cells.guess(members, inferColumns([t.headers, ...t.rows], "en-GB"));
+    expect(map).toEqual(["name", "name", "group", "phone", "email", "family", "joined", "state"]);
+    expect(cells.unknown(cells.goes(members, map).find((g) => g.field.name === "state") as never, t.rows, () => false).map((w) => [w.word, w.near])).toEqual([["Active", "Member"], ["Trial", "Trying it out"], ["Lapsed", "Left"]]);
   });
   it("lists the words that are no choice yet, with the closest one", () => {
     const g = cells.goes(leads, ["stage"])[0];

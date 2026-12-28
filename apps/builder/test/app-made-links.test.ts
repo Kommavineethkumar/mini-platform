@@ -80,6 +80,13 @@ describe("what is in the package", () => {
     expect(leads?.fields.find((f) => f.name === "stage")?.options).toEqual(["New", "Talking", "Won"]);
     expect(leads && recordName(leads, { company: " Acme " })).toBe("Acme");
   });
+  it("what a record does by itself is told too, without what only the app can set, or what somebody else wrote there", () => {
+    const list = (draftToManifest(draft({ jobs: { one: "job", title: "name", rules: { "stage: Won": { owner: "me", "due?": "in 3 days", photo: "" } }, fields: { name: "text!", stage: "choice: New | Won", owner: "text", due: "date", photo: "file" } } })) as { actions: { output: object }[] }).actions.map((a) => ({ ...a, appId: ID, appName: "Crm" }));
+    const rules = () => madeTables(list as never).find((t) => t.table === "jobs")?.rules;
+    expect(rules()).toEqual([{ field: "stage", is: "Won", set: [{ field: "owner", to: { me: true } }, { field: "due", empty: true, to: { day: { n: 3, unit: "day" } } }] }]);
+    for (const a of list) { const said = (a.output as { "x-record"?: { rules?: unknown } })["x-record"]; if (said) said.rules = { "stage: Lost": { owner: "x" }, "name: a": 4, "stage: Won": { id: "x" } }; }
+    expect(rules()).toBeUndefined();
+  });
   it("a field that holds a record of another app reads as its name, and only the app chooses another", () => {
     const list = (draftToManifest(draft({ deals: { one: "deal", title: "name", fields: { name: "text!", customer: "record: customer" } } })) as { actions: object[] }).actions.map((a) => ({ ...a, appId: ID, appName: "Crm" }));
     const deals = madeTables(list as never).find((t) => t.table === "deals");
