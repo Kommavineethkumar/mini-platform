@@ -100,7 +100,6 @@ const CHECK = {
 //together
 
 const on = (id, press) => $(id).addEventListener("click", press);
-/** A list, and no box while it is empty. */
 const fill = (id, list, one) => { $(id).replaceChildren(...list.map(one)); $(`${id}-box`).hidden = !list.length; };
 const put = (id, words) => { $(id).textContent = words; };
 
@@ -108,7 +107,6 @@ const put = (id, words) => { $(id).textContent = words; };
 const monthOf = (date) => date.slice(0, 7);
 const addMonths = (key, n) => { const [y, m] = key.split("-").map(Number); return dayOf(new Date(y, m - 1 + n, 1, 12)).slice(0, 7); };
 const monthWords = (key) => asDate(`${key}-01`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
-/** The same day a month later, or the last one. */
 const monthLater = (date) => { const key = addMonths(monthOf(date), 1), d = asDate(`${addMonths(key, 1)}-01`); d.setDate(0); return `${key}-${two(Math.min(d.getDate(), Number(date.slice(8))))}`; };
 const oldest = (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1);
 const soonest = (day) => (a, b) => (a[day] || "9999").localeCompare(b[day] || "9999") || oldest(a, b);
@@ -150,7 +148,6 @@ const missing = (r) => isBought(r) && !r.receipt && !r.none;
 /** An answer in the inbox sets the state here, but not who gave it. */
 const inbox = (r) => mini.links?.("buys", r.id) || {}, said = (r) => r.answeredBy || inbox(r).approval?.by;
 const set = (r, values, said) => changeAll("buys", [[r.id, values]], said);
-/** Asks for a reason, and for a name when Mini knows none. */
 let saying = null;
 function say(title, reason, then) {
   if (!reason && me()) return then(me(), "");
@@ -179,7 +176,6 @@ on("say-cancel", () => $("say").close());
 
 // ---- Requests ----
 const input = (name) => $("editor-fields").querySelector(`[name="${name}"]`);
-/** The form with only these fields. */
 function part(names, options) {
   edit("buys", options);
   for (const el of $("editor-fields").querySelectorAll("[name]")) if (!names.includes(el.name)) el.closest(".label").hidden = true;
@@ -216,21 +212,16 @@ function order(r) {
 }
 const arrived = (r) => set(r, { state: "Arrived" }, `Arrived: ${short(r.what)}`);
 
-/** A button that tells a screen reader also what it is for. */
 const act = (words, name, r, press, table = "buys") => named(changer(words, name, table, r.id, press, `${words} ${r.id}`), `${words}: ${titleOf(table, r)}`);
 function row(what, subs, sum, ...rest) {
   const more = rest.flat().filter(Boolean), isText = (x) => x.matches("p");
   return make("li", "item row", make("div", "grow", what, make("p", "sub", ...subs), ...more.filter(isText)), make("span", "sum", money(sum)), make("div", "acts", ...more.filter((x) => !isText(x))));
 }
-/** A purchase: its name and budget, what it costs, and what can be done. */
 const buyRow = (r, words, more, ...rest) => row(may("edit", "buys", r.id) ? named(button(r.what, "press", () => change(r), `buys ${r.id}`), `Change ${r.what}`) : make("span", "what", r.what), [line(budgetOf(r).name, ...words), ...more], price(r), ...rest, talk("buys", r));
 const needed = (r) => r.by && (make("span", daysTo(r.by) < 0 ? "bad" : "", ` \u00b7 needed by ${nearly(r.by)}`));
-/** Where to buy it: a page that opens, or words. */
 function at(r) {
   if (!/^https?:\/\/\S+$/.test(r.where)) return r.where && ` \u00b7 ${r.where}`;
-  const a = make("a", "", "the shop page");
-  a.href = r.where; a.target = "_blank"; a.rel = "noopener noreferrer";
-  return [" \u00b7 ", a];
+  return [" \u00b7 ", Object.assign(make("a", "", "the shop page"), { href: r.where, target: "_blank", rel: "noopener" })];
 }
 function drawAsks() {
   const of = (state) => rows("buys").filter((r) => r.state === state).sort(soonest("by"));
