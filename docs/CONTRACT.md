@@ -1585,7 +1585,7 @@ A capability is allowed until the person takes it back, until a time, or for one
 // POST /api/v1/actions/invoke
 { "action": "notes.create.v1", "input": { "text": "hi" }, "context": { "workspace": "local:w_1" }, "task": "run_42",
   "claim": "Saving the notes from this call", "stain": { "from": ["news.example"], "to": "mail.example" },
-  "idempotencyKey": "run_42:3:toolu_01", "mode": "ask", "mustAsk": true }  // claim, stain, idempotencyKey, mode and mustAsk are optional
+  "idempotencyKey": "run_42:3:toolu_01", "mode": "ask", "mustAsk": true, "onlyReads": false }  // claim, stain, idempotencyKey, mode, mustAsk and onlyReads are optional
 // 200
 { "status": "ok", "output": { "id": "n_9" }, "invocation": "inv_…" }
 // 202 when a person must decide
@@ -1593,6 +1593,8 @@ A capability is allowed until the person takes it back, until a time, or for one
 // 403
 { "status": "denied", "error": { "code": "denied_by_rule", "message": "…" } }
 ```
+
+**A call that only reads.** With `onlyReads: true` the host runs the action only when its `sideEffect` is `none`, whoever calls. Any other is `denied` with `forbidden` and `error.detail.reason: "only_reads"`, and nobody is asked. An older host ignores the field.
 
 **Retry key.** `idempotencyKey` is optional: 1 to 200 bytes with no control characters, else `invalid_input`. For an action whose side effect is not `none`, the host keeps a receipt per caller and key and never runs the same call twice. A repeat by the same caller is answered 403 `denied` with `error.code: "conflict"`, the original call's `invocation`, and `error.detail.reason`: `already_ran` (with `outcome: "ok"|"error"` and, for an error, `errorCode`), `in_progress` or `outcome_unknown` (each with `startedAt`), or `idempotency_key_reused` when the key was first used for another action, input or context. Receipts last 7 days and the host keeps at most 5,000 of them per caller, newest first, so one caller's keys never push out another's. Outputs are not kept: a repeat learns that the call ran, never what it returned. Rules, grants and input validation are checked first; a call that is still pending, was denied or expired leaves no receipt. An action with side effect `none` ignores the key, and a host from before this field ignores it altogether, so a caller cannot take a missing `conflict` as proof that the call did not run twice.
 
