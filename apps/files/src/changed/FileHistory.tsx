@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { GitCommit } from "@mini/types";
 import { Button, EmptyPanel, Icon, Sheet } from "@mini/kit";
 import { relativeTime } from "../core";
-import { DiffPane } from "./DiffPane";
+import { DiffPane } from "../later";
 import { commitsOf } from "./gitHere";
 import { whyNot } from "./model";
 import { inCommit } from "./versions";

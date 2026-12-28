@@ -6,7 +6,7 @@ import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
 import { runJob, undoJob } from "../pick/job";
 import type { NamePlan, PickedItem } from "../pick/names";
-import { RenameSheet } from "../pick/RenameSheet";
+import { RenameSheet } from "../later";
 import { steps, type Jobs } from "../pick/useJobs";
 import { withOldName, howOf } from "./inside";
 import { pairOf } from "./style";

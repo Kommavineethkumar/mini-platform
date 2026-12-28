@@ -5,7 +5,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { MoreRow } from "../MoreMenu";
 import { runJob, undoJob } from "../pick/job";
 import { type Jobs, steps } from "../pick/useJobs";
-import { AwaySheet } from "./AwaySheet";
+import { AwaySheet } from "../later";
 
 export interface BelongsNeeds {
   folder: string;

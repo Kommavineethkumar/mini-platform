@@ -10,7 +10,7 @@ import type { ViewProps } from "../registry";
 import { useCarry } from "../calendar/carry";
 import { comeTo } from "../come";
 import { cameBack, showRows } from "./back";
-import { Card } from "./Card";
+import { Card } from "../../later";
 import { called, type Chart, chartOf, fitsKept, itemsOf, mend, MOST_CHARTS, nameKept, newId, offers, pack, withMore } from "./model";
 import { KindSketch } from "./Settings";
 import { useSuggested } from "./turns";
