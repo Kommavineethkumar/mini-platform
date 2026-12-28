@@ -84,17 +84,11 @@ const money = (n) => written(n, { style: "currency", currency: currency(), ...(n
 const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
 
 // ---- Records ----
-<<<<<<< HEAD
 /** A big table is read once as the page is drawn, not for every row. */
 const { once, whileRead } = readsOnce();
 const rows = (table) => [...once(table, () => TABLES[table].all())];
-/** The records of a table that belong to one record: linked("tasks", "project", id). */
-const linked = (table, field, id) => [...(once(`${table} ${field}`, () => partsBy(rows(table), (r) => r[field])).get(id) || [])];
-=======
-const rows = (table) => TABLES[table].all();
 /** Records that belong to one: linked("tasks", "project", id). */
-const linked = (table, field, id) => rows(table).filter((r) => r[field] === id);
->>>>>>> bcbfc32c4d (Site visits: raise Builder's version, shorter notes in the ready-made apps' script)
+const linked = (table, field, id) => [...(once(`${table} ${field}`, () => partsBy(rows(table), (r) => r[field])).get(id) || [])];
 function nameOf(table, id) {
   return id ? once(`the ${table} ${id}`, () => TABLES[table].get(id)?.[WORDS[table].title] ?? "") : "";
 }
@@ -130,20 +124,7 @@ function ticked(table, done, what) {
 }
 
 // ---- Colours and pictures ----
-<<<<<<< HEAD
 const tint = tintsBy(HUES);
-=======
-/** The colour of a word (HUES) or, without `known`, of a name. */
-function tint(el, words, known) {
-  const has = Object.hasOwn(HUES, words);
-  if (known && !has) return el;
-  const hue = has ? HUES[words] : ([...String(words)].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 997, 7) % 12) * 30;
-  el.classList.add("tint");
-  el.style.setProperty("--hue", hue ?? 0);
-  if (hue === null) el.style.setProperty("--chroma", 0);
-  return el;
-}
->>>>>>> bcbfc32c4d (Site visits: raise Builder's version, shorter notes in the ready-made apps' script)
 /** For the eye only: the words beside it say the same. */
 const unread = (el) => { el.setAttribute("aria-hidden", "true"); return el; };
 //#face
