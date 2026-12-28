@@ -192,9 +192,12 @@ A field of type `file` keeps a picture or a document with its record: a receipt,
   words, lists, tables, sheets, slides and pictures, not its layout) is shown by one script that Mini serves to every app:
   `/shared/v1/documents.js`, made from
   `ui/filetext/src/show`, with the only copy of pdf.js in the shell. An app carries none of it, so apps people have get a fix
-  with the next Mini. Where it is missing (Builder's preview, a page saved as a file, an older Mini) the viewer says so and offers Save.
+  with the next Mini. Builder's preview has no network, so Builder fetches the script and hands it to the page with the first document
+  (`ui/documents.ts`); a preview with the person's own data does not get it. Where it is missing (that preview, a page saved as a file,
+  an older Mini) the viewer says so and offers Save.
   A file is somebody else's: it is drawn or shown as text, never as markup. A PDF is read in a worker that ends with the
-  window and after 20 seconds without a page, so it cannot hold up the app; its links, forms and scripts do nothing. Hidden sheets are left out.
+  window and after 20 seconds without a page, so it cannot hold up the app; an Office file is read in one too (`officeWorker.ts`), under
+  the same limit, and drawn a little at a time, one sheet when it is picked. A PDF's links, forms and scripts do nothing. Hidden sheets are left out.
 - It is written when a record that names it is saved, so a cancelled form leaves nothing. A file no record names goes when the app
   opens a day or more later, so Undo still finds it. Nothing is cleaned up in an app whose records were ever shared.
 - The Agent and other apps read a file's name, type and size. They cannot read its content or set one, so a file field is never
