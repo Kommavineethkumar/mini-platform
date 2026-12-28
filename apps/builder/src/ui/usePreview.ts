@@ -128,12 +128,13 @@ export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture,
 }
 
 /**
- * The smoke run of an html app (§1.10): an Empty run, a With sample data run and two looks, each in its own hidden frame under the 15 s
- * deadline. Not `runFixtureInFrame`: that drives worker actions through the pretend SDK, which an html app does not use. For the
+ * The smoke run of an html app (§1.10): an Empty run, a With sample data run, two looks and the app used as a person
+ * uses it (core/app/flows.ts), each in its own hidden frame under the 15 s deadline. Not `runFixtureInFrame`: that drives worker
+ * actions through the pretend SDK, which an html app does not use. For the
  * engine's `smoke` callback: `(html, signal) => runSmokeInFrame(html, signal).then((r) => r.problems)`.
  */
 export function runSmokeInFrame(html: string, signal: AbortSignal): Promise<SmokeResult> {
-  return runSmoke((seed, passSignal, mode) => smokePassInFrame(html, seed, passSignal, mode), { signal, narrow: true });
+  return runSmoke((seed, passSignal, mode) => smokePassInFrame(html, seed, passSignal, mode), { signal, narrow: true, everyday: true });
 }
 
 function smokePassInFrame(html: string, seed: Record<string, string>, signal: AbortSignal, mode?: FrameMode): Promise<SmokePass> {
