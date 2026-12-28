@@ -52,9 +52,15 @@ export function stepRules(planOf: (table: string) => StepPlan | null | undefined
     return [...plan.list.map((s) => now(s.id, s.text, note(r?.[KEY + s.id]), false)), ...own.map((id) => now(id, note(r?.[KEY + id])?.t, note(r?.[KEY + id]), true))];
   };
   const finished = (table: string, r: Rec | null): boolean => !!r && (planOf(table)?.done.includes(r[planOf(table)?.status ?? ""] as string) ?? false);
-  /** The words of the steps in the way of `to`, which `from` was before. One that is finished already is not looked at again. */
-  const left = (table: string, from: Rec | null, to: Rec): string[] =>
-    !finished(table, to) || finished(table, from) ? [] : (of(table, from ?? to) ?? []).flatMap((s) => (s.at === null ? [s.text] : []));
+  /**
+   * The words of the steps in the way of `to`, which `from` was before. One that is finished already is not looked at again. `was`: as
+   * it stood before the last change, so that an Undo makes it finished again although steps were open then too. Newer ones still count.
+   */
+  const left = (table: string, from: Rec | null, to: Rec, was?: Rec | null): string[] => {
+    if (!finished(table, to) || finished(table, from)) return [];
+    const open = (r: Rec) => (of(table, r) ?? []).filter((s) => s.at === null), then = was && finished(table, was) ? open(was).map((s) => s.id) : [];
+    return open(from ?? to).flatMap((s) => (then.includes(s.id) ? [] : [s.text]));
+  };
   /** What is said when it cannot be finished yet. */
   const why = (one: string, list: string[]) => `Still to do before this ${one} is finished: ${list.slice(0, 5).join(", ")}${list.length > 5 ? `, and ${list.length - 5} more` : ""}.`;
   /** What the next record of one that comes back starts with: the steps that were added to this one, none of them done. */

@@ -73,8 +73,14 @@ describe("one person", () => {
     expect(() => jobs.add({ what: "Roof", status: "Done" })).toThrow("Still to do before this job is finished");
     jobs.update("a", { what: "Boiler room" });
     expect(steps("a")?.left).toBe(2);
+  });
+  it("lets an Undo make one finished again that was so before it had steps, and asks for what was added since", async () => {
+    const { jobs, steps } = api(await alone([job("a", { status: "Done" })]));
     jobs.update("a", { status: "Doing" });
-    expect(() => jobs.update("a", { status: "Done" })).toThrow("Still to do");
+    expect(jobs.update("a", { status: "Done" }).status).toBe("Done");
+    jobs.update("a", { status: "Doing" });
+    steps("a")?.add("Keys returned");
+    expect(() => jobs.update("a", { status: "Done" })).toThrow("Still to do before this job is finished: Keys returned.");
   });
   it("adds a step to one record alone, and takes it away again", async () => {
     const { jobs, steps } = api(await alone([job("a"), job("b")]));
@@ -183,7 +189,7 @@ describe("on the page", () => {
     const line = root.querySelector<HTMLInputElement>("form input") as HTMLInputElement;
     line.value = "Keys returned";
     line.dispatchEvent(new (p.win as any).Event("input"));
-    (root.querySelector("form") as HTMLFormElement).dispatchEvent(new p.win.Event("submit", { cancelable: true }));
+    (root.querySelector("form") as HTMLFormElement).dispatchEvent(new (p.win as any).Event("submit", { cancelable: true }));
     await wait(() => expect(root.querySelector(".count")?.textContent).toBe("1 of 3 done"));
     expect(root.querySelector<HTMLInputElement>("form input")?.value).toBe("");
     (root.querySelector("button.off") as HTMLElement).click();

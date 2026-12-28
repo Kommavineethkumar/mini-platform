@@ -11,7 +11,7 @@ import { announce } from "./announce";
 import { besidePortal, holdApps, keptWords } from "./inboxAppsLogic";
 import { appChoices, keepMadeRead, wireInboxApps } from "./inboxApps";
 import { madeRows, wireMade } from "./inboxAppsAll";
-import { arrivalSentence, arrivals, applyPresence, contextOf, hush, leadsTo, madeOf, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, waiting, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { arrivalSentence, arrivals, applyPresence, contextOf, hush, leadsTo, madeOf, markRead, mergeOrg, onlineIn, packShares, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, waiting, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
 import { bellWaiting, wireBell } from "./inboxBell";
 import { inSight, keepBack, muteInSight } from "./inboxMuteLogic";
 import { mutes, wireMutes } from "./inboxMutes";
@@ -110,8 +110,8 @@ export async function refreshInbox(): Promise<void> {
     const r = await api.portal<{ notifications?: InboxNote[] }>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/notifications?apps=1&news=1&away=1&keeping=1&shares=1`);
     if (seq !== reading || inboxTeam.peek()?.org !== team.org) return;
     const told = hush(toItems(team.account, team.org, team.orgName, Array.isArray(r.notifications) ? r.notifications : []), noteWords.me?.(team.account)), incoming = [...told, ...madeBeside(told)];
-    const merged = mergeOrg(inboxItems.peek(), team.account, team.org, incoming, locallyRead);
-    const fresh = arrivals(known, incoming.filter((i) => !locallyRead.has(i.key)));
+    const merged = packShares(mergeOrg(inboxItems.peek(), team.account, team.org, incoming, locallyRead)), came = new Set(incoming.map((i) => i.key));
+    const fresh = arrivals(known, merged.filter((i) => came.has(i.key) && !locallyRead.has(i.key)));
     known = new Set(merged.map((i) => i.key));
     merged.push(...beyond(incoming, snoozes.peek(), team.account, team.org).filter((i) => inSight(contexts.peek(), i)));
     inboxItems.value = merged;
@@ -206,6 +206,17 @@ export function openItem(it: InboxItem, { conversation = false, from, seen }: { 
     keepRequest.value = { account: it.account, org: bareId(it.org), packageId: it.note.packageId, name: it.note.title?.trim() || "this app", ...(it.note.kind === "app_alone" || it.note.kind === "app_declined" ? { start: "handOver" as const } : {}) };
     read();
     return;
+  }
+  // Several shared apps in one row: the page with all that the team made, in the place they were shared with.
+  if (it.pack && it.note.kind === "app_shared") {
+    const rows = sameWork(inboxItems.peek(), key), unread = rows.filter((i) => i.note.readAt === null).length;
+    if (unread !== 1 && rows.length > 1) {
+      const { context } = targetOf(it), there = context ? resolveContext(contexts.peek(), context) : null, moves = there !== null && !sameContext(there, contexts.peek()?.active);
+      if (openView({ appId: "core", viewId: "library", params: { made: "all" }, ...(context ? { context } : {}) }) === null && !moves) return;
+      inboxOpen.value = false;
+      read();
+      return;
+    }
   }
   // Already added since: open it.
   if (it.note.kind === "app_shared") {

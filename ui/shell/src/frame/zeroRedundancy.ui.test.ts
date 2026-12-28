@@ -11,6 +11,7 @@ import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
 import { recordCollabStatus, resetCollab } from "../state/collabScope";
 import { BAND_TITLE_HIDDEN_AT, apps, contexts, layout, sidebarCollapsed, soloPane, titles, winW } from "../state/store";
+import { resetMomentsForTest } from "../state/moments";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { frameRadius } from "./layer/geometry";
 
@@ -39,6 +40,8 @@ beforeEach(() => {
   act(() => render(h(Frame, {}), root));
 });
 afterEach(() => {
+  // The frame starts it: its wait would end after the page of this test is gone.
+  resetMomentsForTest();
   act(() => render(null, root)); root.remove();
   layout.value = emptyLayout(); titles.value = {}; apps.value = [];
   resetCollab(); contexts.value = null;

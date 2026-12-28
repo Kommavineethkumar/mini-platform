@@ -10,6 +10,8 @@ import { MiniApiError } from "./errors";
 import { isRecord, sameData } from "./protocol";
 import { dueLine, dueTitle, duesOf } from "./recordDue";
 import { alsoOn, didWords, dueTable, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
+import { openOwnDevices, type OwnKept } from "./ownDevices";
+import { ownHost } from "./ownDevicesHost";
 import type { OwnFiles } from "./teamFiles";
 import type { TeamReads } from "./teamJoin";
 import { namesFor, offerNames } from "./teamNames";
@@ -345,12 +347,14 @@ export function readsOf(w: TableWords[string] | undefined): TeamReads | undefine
 }
 
 /** Opens the app's shared records, draws the line that says who can see them, and answers with the store its page works over. */
-export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; open?(table: string, id: string): void; doc?: Document }): Promise<PageStore> {
+export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; open?(table: string, id: string): void; doc?: Document; /** Where the app keeps the person's own things, for their other computers. */ kept?: OwnKept }): Promise<PageStore> {
   const mine = new Map<string, RecordStore>(), fields = Object.fromEntries(o.tables.map((t) => [t, (o.words?.[t]?.fields ?? []).filter((f) => f.type === "file" || f.type === "files").map((f) => f.name)]));
   let who = () => ({ id: "", name: "" });
   const { version } = bridge.init();
-  const team = await openTeamRecords(pageHost(bridge), { key: o.key, ...(version ? { version } : {}), tables: o.tables, ...(o.store.ownFiles ? { files: { fields, own: o.store.ownFiles } } : {}), reads: (t) => readsOf(o.words?.[t]), mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
+  const host = pageHost(bridge);
+  const team = await openTeamRecords(host, { key: o.key, ...(version ? { version } : {}), tables: o.tables, ...(o.store.ownFiles ? { files: { fields, own: o.store.ownFiles } } : {}), reads: (t) => readsOf(o.words?.[t]), mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
   who = team.me;
+  const own = o.kept ? openOwnDevices(ownHost(host), { key: o.key, tables: o.tables, kept: o.kept }) : undefined;
   // The shared records are the whole workspace's, also where the app is open in a project: `whole` has Mini tell it there.
   // One line for a table and never which record: the list is for all the team's apps, and what it says stays there after sharing ends.
   const did: Did = (what, table, many) => {
@@ -381,7 +385,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   let drawLine = () => {};
   const meet = mountMeetings(team, o.doc ?? document, { ...(o.words ? { words: o.words } : {}), tables: o.tables, ...(o.open ? { open: o.open } : {}), did: (table) => did("commented on", table) }, () => drawLine());
   for (const t of o.tables) team.store(t).subscribe(() => meet.again());
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, onMeet: (cb) => { drawLine = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, onMeet: (cb) => { drawLine = cb; }, ...(own ? { devices: { own, files: Object.values(fields).some((f) => f.length > 0) } } : {}), ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
     onShow: (on) => shown.at("line", on ?? null), meet: () => meet.offer(), can: shown.can, hand: shown.hand, ask: shown.ask, history: (on) => past.open(on), ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);

@@ -90,6 +90,8 @@ const CSS = [
   "legend+*{clear:both}",
   "label.pick{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 10px;align-items:start;padding:5px 0;cursor:pointer}",
   "label.pick input{width:16px;height:16px;margin:2px 0 0;accent-color:var(--accent,auto)}",
+  // On Linux the browser draws an empty one white, also in the dark.
+  "label.pick input:not(:checked){appearance:none;border:1.5px solid var(--muted,GrayText);border-radius:4px;background:transparent}",
   "label.pick .note{grid-column:2}",
   "footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--border,var(--hair,GrayText))}",
   "footer p{flex:1 1 14rem;margin:0}",

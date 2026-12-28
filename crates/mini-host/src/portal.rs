@@ -2227,7 +2227,12 @@ fn emit_collab(state: &S, event: &OrgEvent, account: &str, org: &str, me: Option
     state.emit(Event::new(kind, payload.clone()));
     if let Some(app) = event.collab_app() {
         state.emit(Event::new(kind, payload).for_app(app));
-        if kind == "portal.collab.ops" {
+        // What a person keeps for themselves is no shared data of the app, and its name says so.
+        let own = event
+            .target_id
+            .as_deref()
+            .is_some_and(|t| t.contains("/own."));
+        if kind == "portal.collab.ops" && !own {
             crate::shareddata::collab_changed(
                 state,
                 app,
@@ -2362,9 +2367,10 @@ pub fn collab_target(
     scope_kind: &str,
     scope_id: &str,
 ) -> MiniResult<(AccountRow, String, String)> {
-    if !matches!(scope_kind, "workspace" | "project") {
+    // `person`: what this person keeps for themselves in a workspace, for the other computers they sign in on.
+    if !matches!(scope_kind, "workspace" | "project" | "person") {
         return Err(MiniError::invalid(
-            "A room belongs to a workspace or a project.",
+            "A room belongs to a workspace or a project, or to a person in a workspace.",
         ));
     }
     for a in state.store.account_list()? {
@@ -2381,7 +2387,9 @@ pub fn collab_target(
             }
             let mut workspaces = o["workspaces"].as_array().into_iter().flatten();
             let hit = match scope_kind {
-                "workspace" => workspaces.any(|w| w["id"].as_str() == Some(raw)),
+                "workspace" | "person" => {
+                    workspaces.any(|w| w["id"].as_str() == Some(raw))
+                }
                 _ => workspaces.any(|w| {
                     w["projects"]
                         .as_array()

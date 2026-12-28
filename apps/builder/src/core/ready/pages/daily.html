@@ -136,7 +136,7 @@ function drawWeek() {
   }), cell("td", "sum", said(sum(dates.map((d) => took(dayOfBranch(b, d)))))))), ...(all.length > 1 ? [make("tr", "", make("td", "", "All"), ...dates.map((d) => { const n = sum(all.map((b) => took(dayOfBranch(b, d)))); return cell("td", "sum", n ? said(n) : ""); }), cell("td", "sum", said(total)))] : []));
   const notes = some.filter((d) => d.note).sort((a, b) => b.day.localeCompare(a.day));
   $("notes-box").hidden = !notes.length;
-  $("notes").replaceChildren(...upTo("notes", notes, (d) => make("li", "item row", make("div", "grow", make("p", "words", d.note), make("p", "sub", line(branchName(d.branch), nearWords(d.day), d.who))), ...talk("days", d))));
+  $("notes").replaceChildren(...upTo("notes", notes, (d) => make("li", "item row", make("div", "grow", make("div", "words", mini.long(d.note)), make("p", "sub", line(branchName(d.branch), nearWords(d.day), d.who))), ...talk("days", d))));
   $("twice-box").hidden = !again.length;
   $("twice").replaceChildren(...upTo("twice", again, (d) => [dayRow(entered.get(`${d.branch} ${d.day}`), true), dayRow(d, true)]));
 }
@@ -145,7 +145,7 @@ function drawWeek() {
 let most = 31;
 function dayRow(d, named) {
   const goal = get("branches", d.branch)?.goal;
-  return make("li", "item row", make("div", "grow", make("strong", "", named ? `${branchName(d.branch)}, ${nearly(d.day)}` : nearWords(d.day)), make("p", "sub", line(d.card !== null && `${said(d.card, 2)} by card`, d.cash !== null && `${said(d.cash, 2)} in cash`, d.sales !== null && count(d.sales, "sale"), d.who)), d.note && make("p", "words", d.note)),
+  return make("li", "item row", make("div", "grow", make("strong", "", named ? `${branchName(d.branch)}, ${nearly(d.day)}` : nearWords(d.day)), make("p", "sub", line(d.card !== null && `${said(d.card, 2)} by card`, d.cash !== null && `${said(d.cash, 2)} in cash`, d.sales !== null && count(d.sales, "sale"), d.who)), d.note && make("div", "words", mini.long(d.note))),
     make("strong", goal && took(d) >= goal ? "sums good" : "sums", said(took(d), 2)), changer("Change", "quiet", "days", d.id, () => edit("days", { id: d.id }), `change ${named ? "2" : ""} ${d.id}`), ...(named ? [] : talk("days", d)));
 }
 function drawDays() {

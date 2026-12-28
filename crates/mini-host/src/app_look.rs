@@ -8,6 +8,9 @@
 //!
 //! The name is written on the install itself, so every sentence, link and row that names the app follows; the icon is kept here and
 //! `api::serve_icon` reads it. Both belong to one package: the app's next install or update brings its own, and they are dropped.
+//!
+//! Who shares the app is kept too, as its Portal names them (`sharedBy` on the app's row). In a workspace with many such apps two
+//! can have one name, and the window then says whose each is (ui/shell/src/state/toldApart.ts), with no Portal in reach as well.
 use crate::apps;
 use crate::state::{sha256_hex, HostState};
 use mini_contract::{Event, InstalledApp, Manifest};
@@ -18,6 +21,8 @@ use std::collections::BTreeMap;
 const NS: &str = "core:app-look";
 /// Every look but its picture, by app id.
 const ALL: &str = "all";
+/// Who shares each app, by app id.
+const BY: &str = "by";
 /// As long as Builder lets a name be, and some.
 const MAX_NAME: usize = 80;
 /// What a Portal keeps of an icon (`mini-portal/src/scan.rs`).
@@ -39,6 +44,17 @@ struct Look {
 }
 type Looks = BTreeMap<String, Look>;
 
+/// Who shares an app, as the Portal it came from says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Sharer {
+    source: String,
+    name: String,
+}
+type Sharers = BTreeMap<String, Sharer>;
+fn sharers(state: &HostState) -> Sharers {
+    state.store.kv_get(NS, BY).ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+}
+
 fn looks(state: &HostState) -> Looks {
     state.store.kv_get(NS, ALL).ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
 }
@@ -52,12 +68,34 @@ fn made_and_shared(app: &InstalledApp) -> bool {
     app.source.starts_with("portal:") && app.manifest.publisher.id == "acme" && mark.len() == 6 && mark.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// The name as one short line, or nothing when it could pass for one of Mini's own apps or turn the text around it.
-fn plain_name(raw: &str) -> Option<String> {
-    let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+/// The words as one short line, or nothing when they are too long or turn the text around them.
+fn one_line(raw: &str) -> Option<String> {
+    let line = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     let turns = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
-    let ours = || crate::updates::is_bundled_name(&name);
-    (!name.is_empty() && name.chars().count() <= MAX_NAME && !name.chars().any(turns) && !ours()).then_some(name)
+    (!line.is_empty() && line.chars().count() <= MAX_NAME && !line.chars().any(turns)).then_some(line)
+}
+/// An app's name as one short line, or nothing when it could pass for one of Mini's own apps.
+fn plain_name(raw: &str) -> Option<String> {
+    one_line(raw).filter(|name| !crate::updates::is_bundled_name(name))
+}
+
+/// Keep who shares these apps. A Portal that names nobody gives the name in the package instead, which is no person's. Answers those that changed.
+fn keep_sharers(state: &HostState, made: &[&InstalledApp], entries: &[Value]) -> Vec<String> {
+    let mut all = sharers(state);
+    let mut moved = Vec::new();
+    for app in made {
+        let Some(entry) = entries.iter().find(|e| e["packageId"].as_str() == Some(&app.id) && e["source"].as_str() == Some(&app.source)) else { continue };
+        let Some(name) = entry["publisher"].as_str().and_then(one_line).filter(|n| *n != app.manifest.publisher.name) else { continue };
+        let now = Sharer { source: app.source.clone(), name };
+        if all.get(&app.id) != Some(&now) {
+            all.insert(app.id.clone(), now);
+            moved.push(app.id.clone());
+        }
+    }
+    if !moved.is_empty() && state.store.kv_set(NS, BY, &json!(all)).is_err() {
+        moved.clear();
+    }
+    moved
 }
 
 /// What the app should be called and look like, going by its Portal's entry: `None` to leave it as it is, `Some(None)` for what its
@@ -88,7 +126,7 @@ pub(crate) fn follow(state: &HostState, visible: &[InstalledApp], entries: &[Val
     }
     let before = looks(state);
     let mut now = before.clone();
-    let mut moved = Vec::new();
+    let mut moved = keep_sharers(state, &made, entries);
     for app in made {
         let Some(entry) = entries.iter().find(|e| e["packageId"].as_str() == Some(&app.id) && e["source"].as_str() == Some(&app.source)) else { continue };
         let Some(want) = wanted(app, entry) else { continue };
@@ -122,7 +160,9 @@ pub(crate) fn follow(state: &HostState, visible: &[InstalledApp], entries: &[Val
             Some((look, _)) => now.insert(app.id.clone(), look),
             None => now.remove(&app.id),
         };
-        moved.push(app.id.clone());
+        if !moved.contains(&app.id) {
+            moved.push(app.id.clone());
+        }
     }
     if now != before {
         let _ = state.store.kv_set(NS, ALL, &json!(now));
@@ -187,8 +227,15 @@ pub(crate) fn marks(state: &HostState) -> impl Fn(&InstalledApp) -> String {
     }
 }
 
-/// Say on the app rows (`GET /api/v1/apps`) what an app was called until now, so it is still found by it, and mark its new picture.
+/// Say on the app rows (`GET /api/v1/apps`) who shares an app made in Builder, what it was called until now, so it is still found by
+/// it, and mark its new picture.
 pub(crate) fn tell(state: &HostState, rows: &mut [Value]) {
+    let by = sharers(state);
+    for row in rows.iter_mut().filter(|_| !by.is_empty()) {
+        if let Some(s) = row["id"].as_str().and_then(|id| by.get(id)).filter(|s| row["source"].as_str() == Some(&s.source)) {
+            row["sharedBy"] = json!(s.name);
+        }
+    }
     let all = looks(state);
     if all.is_empty() {
         return;
@@ -330,6 +377,30 @@ mod tests {
         // The Portal's one picture is of a version that nobody is offered yet: the name is used and the picture is not.
         go(&state, with("name", json!("Clients")));
         assert_eq!((app(&state).manifest.name.as_str(), icon(&state, &app(&state))), ("Customers", None));
+    }
+
+    #[test]
+    fn who_shares_an_app_is_kept_and_said_on_its_row() {
+        let (_dir, state) = host();
+        installed(&state, "Leads", "1.0.0", OLD);
+        let by = |name: &str| { let mut e = listed("Leads", "1.0.0", OLD); e["publisher"] = json!(name); e };
+        assert_eq!(row(&state)["sharedBy"], Value::Null);
+        let mut heard = state.events.subscribe();
+        go(&state, by("  Asha\n Rao "));
+        assert_eq!(row(&state)["sharedBy"], json!("Asha Rao"));
+        assert_eq!(heard.try_recv().unwrap().kind.as_str(), "apps.changed");
+        // The same again says nothing new; a Portal that names nobody, or a name that turns the text, leaves who it was.
+        for name in ["Asha Rao", "Acme", "As\u{202e}ha", ""] {
+            go(&state, by(name));
+        }
+        assert!(heard.try_recv().is_err());
+        assert_eq!(row(&state)["sharedBy"], json!("Asha Rao"));
+        // Someone else looks after it now, and another Portal's word is not taken.
+        go(&state, by("Ben"));
+        let mut other = by("Mallory");
+        other["source"] = json!("portal:other");
+        go(&state, other);
+        assert_eq!(row(&state)["sharedBy"], json!("Ben"));
     }
 
     #[test]

@@ -10,6 +10,7 @@ import { type Due, dueTitle, duesOf, dueWords, isLead, type Lead, LEADS, markOf,
 import { api } from "../api/client";
 import { membersIn } from "./firstDayStore";
 import { readCoreRoom, readTeamRoom, roomClosed, writeCoreRoom } from "./coreRooms";
+import { appReaches } from "./inboxApps";
 import { bareId, teamOfRow } from "./itemDiscussions";
 import { asNow, recordAt, readRecord, recordScope, type SharedTable, sharedTables } from "./madeRecords";
 import { openAbout } from "./reminderOpen";
@@ -150,7 +151,8 @@ async function inPlace(scope: CollabScope, tables: readonly SharedTable[]): Prom
         // Whoever wrote it a moment ago, with the day it is due in front of them, knows.
         if (mark in mine.told || (r.by === me && r.at >= when.from)) continue;
         people ??= await peopleIn(scope);
-        if (chose === undefined && !whoHears(t, r.value, people).some((p) => p.id === me)) continue;
+        // Their own choice for a record goes before what they chose of the whole app ("Nothing").
+        if (chose === undefined && !(appReaches(scope, t.appId) && whoHears(t, r.value, people).some((p) => p.id === me))) continue;
         tells.push({ mark, until: dayNo(when.until) + 1, t, id: r.id, title: dueTitle(t, r.value), words: dueWords(due, new Date(now)) });
       }
     }
@@ -209,7 +211,7 @@ export async function remindersOf(from: CollabScope, app: string, key: string): 
   if (!scope || !at || !e) return null;
   const dues = duesOf(at.table, e.value);
   if (!dues.length) return null;
-  const sure = dues.some((d) => d.sure), hears = sure ? whoHears(at.table, e.value, await peopleIn(scope)) : [], mine = hears.some((p) => p.id === scope.self?.id);
+  const sure = dues.some((d) => d.sure), hears = sure ? whoHears(at.table, e.value, await peopleIn(scope)) : [], mine = appReaches(scope, app) && hears.some((p) => p.id === scope.self?.id);
   const chose = (await toldOf(scope, true)).leads[markOfRecord(at.table, at.on.id)], now = new Date();
   return {
     title: dueTitle(at.table, e.value), app: at.table.app, dues: dues.map((d) => dueWords(d, now)), hears, mine, lead: chose ?? (mine ? 0 : -1), here: local(scope),

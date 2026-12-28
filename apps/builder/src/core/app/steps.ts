@@ -7,7 +7,7 @@ import type { recordWords } from "./openRecord";
 import type { StepsHere, TableSpec } from "./records";
 
 /** How the builder writes them (records.ts `RECORDS_BUILD_TEXT`). */
-export const STEPS_BUILD_TEXT = `- To do before one is finished: "steps": ["Photos taken", "Client told"] in the table. Mini shows who did each and holds back the finish. On its page put <div data-mini-steps="leads" data-mini-record="ID"></div>, no checklist of your own.`;
+export const STEPS_BUILD_TEXT = `- To do before one is finished: "steps": ["Photos taken", "Client told"] in the table. Mini shows who did each and holds back the finish. Its page gets <div data-mini-steps="leads" data-mini-record="ID"></div>: no checklist of your own.`;
 
 type Api = {
   steps?(table: string, id: string): StepsHere | null;

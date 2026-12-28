@@ -49,7 +49,7 @@ import { linkOf, stored } from "../../../../apps/teamboard/src/linkedWork";
 import { recordAt, setFor, setRecord } from "./madeRecords";
 import { linksSettle, missed, opsHeard, recordShown, taskHeard } from "./recordLinks";
 import { activeTeamScope } from "./itemDiscussions";
-import { contexts, status, toasts } from "./store";
+import { eventTaps, contexts, status, toasts } from "./store";
 
 const APP = "local.leads", KEY = "record:leads:r1", TABLE = "k3y9k3y9.t-leads", LINKS = "k3y9k3y9.links";
 const tree = (role = "member", project?: string) => ({
@@ -354,6 +354,21 @@ describe("changing a shared record from outside its app", () => {
     expect(Object.keys(all)).toEqual(["r1"]);
   });
 
+  it("says no where the app itself would, but lets an Undo put back what was there", async () => {
+    const x = lead.output["x-record"] as Record<string, unknown>;
+    x.says = { worth: { checks: [{ op: ">=", to: { number: 1 } }, { op: "<=", to: { number: 50 } }] }, status: { was: { Chatting: "Talking" } } };
+    for (const tap of eventTaps) tap({ type: "apps.changed" } as never);
+    try {
+      record({ worth: 99, status: "Chatting" });
+      expect((await recordAt(APP, KEY))?.table.says).toBeTruthy();
+      expect(await setRecord(here(), APP, KEY, { worth: 80 })).toEqual({ ok: false, why: "The worth must be from 1 to 50." });
+      expect(said()?.worth).toBe(99);
+      expect(await setRecord(here(), APP, KEY, { worth: 5 }, { status: "Talking" } as RecordFields)).toEqual({ ok: true, was: { worth: 99 } });
+      expect(said()).toMatchObject({ worth: 5, status: "Talking" });
+      expect(await setRecord(here(), APP, KEY, { worth: 99 }, { worth: 5 })).toMatchObject({ ok: true });
+      expect(said()?.worth).toBe(99);
+    } finally { delete x.says; for (const tap of eventTaps) tap({ type: "apps.changed" } as never); }
+  });
   it("changes the one a record was made one with, and adds nothing under the id it had", async () => {
     record({ "~:joined": ["r1"] }, "r2");
     const scope = activeTeamScope.peek();

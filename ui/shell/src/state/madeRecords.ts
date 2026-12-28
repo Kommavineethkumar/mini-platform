@@ -6,6 +6,7 @@ import type { CoreAnswer, CoreEntry } from "@mini/types/coreRoom";
 import { commentsRoom, linkEntryOf, linkTo, linksRoom, recordKeyOf, recordOfKey, recordsRoom, type RecordAt } from "@mini/types/recordLinks";
 import { repeatRules } from "@mini/types/recordRepeat";
 import { STEP_KEY, stepPlanOf, stepRules } from "@mini/types/recordSteps";
+import { misfit, type Says, startsWith } from "@mini/types/recordSays";
 import { recordTimes, type RecordTimes } from "@mini/types/recordTimes";
 import type { RecordFields, RecordSet } from "@mini/types/sharedItem";
 import { anyName, appLine, changesFor, type MadeAction, type MadeTable, madeTables, recordName, tableOf } from "@mini/sdk/madeRecords";
@@ -39,7 +40,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 /** Without the fields that were of another kind before: only the app can tell what those hold. */
 export const named = <T extends MadeTable>(t: T): T => (t.moved ? { ...t, fields: t.fields.filter((f) => f.name === t.title || t.moved?.[f.name]?.length !== 0) } : t);
 /** An entry of a table with every field under the name it has now. */
-export const asNow = (t: MadeTable, e: CoreEntry): CoreEntry => settled(e, { kind: t, ...(t.moved ? { moved: t.moved } : {}) });
+export const asNow = (t: MadeTable, e: CoreEntry): CoreEntry => settled(e, { kind: t, ...(t.moved ? { moved: t.moved } : {}), ...(t.says ? { says: t.says } : {}) });
 let known: Promise<SharedTable[]> | null = null;
 /** Whether all may see an app's records, as last read (`everyoneMaySee`). */
 const seen = new Map<string, { at: number; all: Promise<boolean> }>();
@@ -84,16 +85,28 @@ const LOOK_ONLY = "You can look at this and not change it.";
 /** The team chose who can do what with an app's records, and this is past what this person may. Asking again changes nothing. */
 const barred = (r: CoreAnswer | null): boolean => !!r?.rejected.some((x) => x.code === "not_yours");
 const same = (a: unknown, b: unknown): boolean => (a ?? null) === (b ?? null);
+/** Each record this window changed, as it was before the last time: an Undo may put back what the app would refuse today. */
+const before = new Map<string, Record<string, unknown>>();
+const placeOf = (scope: CollabScope, app: string, table: string, id: string): string => JSON.stringify([scope.key, app, table, id]);
+export function changed(scope: CollabScope, app: string, table: string, id: string, from: Record<string, unknown>): void {
+  before.set(placeOf(scope, app, table, id), from);
+  if (before.size > 200) for (const k of before.keys()) { before.delete(k); break; }
+}
+/** Why the app would not keep this change, in its own form's words, or null. */
+export const refused = (scope: CollabScope, app: string, table: string, id: string, t: { says?: Says; fields: readonly { name: string; type: string; words: string }[] }, to: Record<string, unknown>, from: Record<string, unknown>): string | null =>
+  misfit(t.says, t.fields, to, [from, before.get(placeOf(scope, app, table, id)) ?? from]);
+type Ops = Parameters<typeof writeTeamRoom>[4];
 const rules = repeatRules();
 /** What has to be done before a record of this table is finished, as the app's own page holds it (sdk/types/recordSteps.ts). */
 const stepsOf = (t: MadeTable) => stepRules(() => stepPlanOf(t.fields, t.steps), STEP_KEY);
 /** Why it cannot be finished yet, or nothing. */
-function stepsLeft(t: MadeTable, from: Record<string, unknown> | null, to: Record<string, unknown>): string {
-  const left = stepsOf(t).left(t.table, from, to);
+function stepsLeft(t: MadeTable, from: Record<string, unknown> | null, to: Record<string, unknown>, was?: Record<string, unknown>): string {
+  const left = stepsOf(t).left(t.table, from, to, was);
   return left.length ? stepsOf(t).why(t.one, left) : "";
 }
+interface Comes { value: Record<string, unknown>; next?: { id: string; value: Record<string, unknown> }; drop?: { id: string; seq: number } }
 /** What a change of a record comes to where the app's records come back (sdk/types/recordRepeat.ts), as the app's own page does it. */
-async function comesBack(scope: CollabScope, table: SharedTable, id: string, from: Record<string, unknown>, to: Record<string, unknown>): Promise<{ value: Record<string, unknown>; next?: { id: string; value: Record<string, unknown> }; drop?: { id: string; seq: number } }> {
+export async function comesBack(scope: CollabScope, table: SharedTable, id: string, from: Record<string, unknown>, to: Record<string, unknown>): Promise<Comes> {
   const plan = table.repeats;
   if (!plan || ![plan.field, plan.date, plan.status].every((n) => table.fields.some((f) => f.name === n)) || same(from[plan.status], to[plan.status])) return { value: to };
   // Mini's window does not know every kind of field, such as a photo. What the next one starts without holds for those too.
@@ -115,6 +128,16 @@ async function untouched(scope: CollabScope, table: SharedTable, id: string): Pr
   const [said, links] = await Promise.all([readTeamRoom(scope, table.appId, commentsRoom(table.team)), readTeamRoom(scope, table.appId, linksRoom(table.team))]);
   return !said.some((e) => isObj(e.value) && mine(e.value.t, e.value.r)) && !links.some((e) => { const l = linkEntryOf(e.id); return mine(l?.table, l?.id); });
 }
+/** Keep a change and what it comes to. `answer.applied` has 0 for the record itself, and 1 for the one that comes after it. */
+export async function keepComing(comes: Comes, id: string, seq: number, times: RecordTimes, write: (ops: Ops) => Promise<CoreAnswer | null>): Promise<CoreAnswer | null> {
+  const r = await write([{ op: "set", id, value: times.sent(id, comes.value), ifSeq: seq }, ...(comes.next ? [{ op: "set" as const, id: comes.next.id, value: times.sent(comes.next.id, comes.next.value), ifSeq: 0 }] : [])]);
+  const kept = r?.applied?.some((a) => a.i === 0), next = comes.next && r?.applied?.find((a) => a.i === 1);
+  // As it was made, so it goes with what made it. Should this not come through, it stays: a date too many is seen, one too few is not.
+  if (kept && comes.drop) await write([{ op: "del", id: comes.drop.id, ifSeq: comes.drop.seq }]).catch(() => null);
+  // The record itself was not taken, so nothing comes after it yet.
+  if (!kept && next) await write([{ op: "del", id: String(comes.next?.id), ifSeq: next.seq }]).catch(() => null);
+  return r;
+}
 /** Change fields of one record. `fields` may come from an app or a teammate's rule: each is held to what the table declares. */
 export async function setRecord(scope: CollabScope, app: string, key: string, fields: RecordFields, expect?: RecordFields, doer: Doer = {}): Promise<RecordDone> {
   const no = (why: string, moved?: true): RecordDone => ({ ok: false, why, ...(moved ? { moved } : {}) });
@@ -134,20 +157,19 @@ export async function setRecord(scope: CollabScope, app: string, key: string, fi
       if (Object.keys(fields).every((f) => same(now.value[f], fields[f]))) return { ok: true, was };
       const value: Record<string, unknown> = { ...now.value, ...set, ...alongside(Object.fromEntries(Object.keys(fields).map((f) => [f, set[f] ?? null])), table.moved) };
       for (const f of emptied) delete value[f];
-      const first = stepsLeft(table, now.value, value);
+      const why = refused(scope, app, table.table, now.id, table, value, now.value);
+      if (why) return no(why);
+      const first = stepsLeft(table, now.value, value, before.get(placeOf(scope, app, table.table, now.id)));
       if (first) return { ...no(first), steps: true };
       const room = recordsRoom(table.team, table.table), as = doer.rule ? ruleSession : session;
       const comes = await comesBack(scope, table, now.id, now.value, value);
-      const r = await writeTeamRoom(scope, table.appId, room, as, [{ op: "set", id: now.id, value: times.sent(now.id, comes.value), ifSeq: now.seq }, ...(comes.next ? [{ op: "set" as const, id: comes.next.id, value: times.sent(comes.next.id, comes.next.value), ifSeq: 0 }] : [])]);
+      const r = await keepComing(comes, now.id, now.seq, times, (ops) => writeTeamRoom(scope, table.appId, room, as, ops));
       const kept = r?.applied.find((a) => a.i === 0), next = comes.next && r?.applied.find((a) => a.i === 1);
       if (kept) {
         if (doer.rule) for (const a of next ? [kept, next] : [kept]) wroteIt(table.appId, a.i ? String(comes.next?.id) : now.id, a.seq);
-        // As it was made, so it goes with what made it. Should this not come through, it stays: a date too many is seen, one too few is not.
-        if (comes.drop) await writeTeamRoom(scope, table.appId, room, as, [{ op: "del", id: comes.drop.id, ifSeq: comes.drop.seq }]).catch(() => null);
+        changed(scope, app, table.table, now.id, now.value);
         return { ok: true, was };
       }
-      // The record itself was not taken, so nothing comes after it yet.
-      if (next) await writeTeamRoom(scope, table.appId, room, as, [{ op: "del", id: String(comes.next?.id), ifSeq: next.seq }]).catch(() => null);
       if (barred(r)) return no(`In ${table.app}, you can't change this ${table.one}. Whoever manages the app says who can.`);
     }
     return no(`Somebody is changing this ${table.one} right now. Try again.`, true);
@@ -168,8 +190,10 @@ export async function writeByRule(scope: CollabScope, t: SharedTable, row: { id:
 /** What a field of this kind holds in a record nobody has filled in, as the app's own page writes it. */
 const EMPTY: Record<MadeTable["fields"][number]["type"], unknown> = { text: "", long: "", email: "", url: "", number: null, date: null, datetime: null, link: null, yesno: false, choice: "", list: [] };
 /** A new record with every field its table has, as the app's own page writes one. */
-export const freshRecord = (t: SharedTable, set: Record<string, unknown>, who: { id: string; name: string }, now: number): Record<string, unknown> =>
-  ({ ...Object.fromEntries(t.fields.map((f) => [f.name, f.type === "choice" ? (f.options?.[0] ?? "") : EMPTY[f.type]])), ...set, ...alongside(set, t.moved), createdAt: now, addedBy: who.name, addedById: who.id });
+export const freshRecord = (t: SharedTable, set: Record<string, unknown>, who: { id: string; name: string }, now: number): Record<string, unknown> => {
+  const given = { ...startsWith(t.says, t.fields.filter((f) => !f.fixed)), ...set };
+  return { ...Object.fromEntries(t.fields.map((f) => [f.name, f.type === "choice" ? (f.options?.[0] ?? "") : EMPTY[f.type]])), ...given, ...alongside(given, t.moved), createdAt: now, addedBy: who.name, addedById: who.id };
+};
 export const newRecordId = (now: number): string => now.toString(36) + randomWord(6);
 export type RecordAdded = { ok: true; key: string; name: string; seq: number; /** It was there already, by the same id. */ there?: true } | { ok: false; why: string; away?: true };
 /** Add a record as the app's own page does. Each field is held to what the table declares, and one that every record needs has to be given. `id` names it when the same thing may be asked for twice. */
@@ -182,10 +206,11 @@ export async function addRecord(scope: CollabScope, app: string, table: string, 
     const given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null && v !== "")), from = doer.about ? await recordAt(app, doer.about) : null, link = from && linkTo(t, from.table.one);
     const fits = changesFor(t, given), set = fits && { ...fits, ...(from && link && !(link in given) ? { [link]: from.on.id } : {}) };
     if (!set) return no(`${t.app} has no such field in its ${t.many}.`);
-    const left = [t.title, ...(t.required ?? [])].find((n) => !(n in set));
+    const left = [t.title, ...(t.required ?? [])].find((n) => !(n in set) && t.says?.[n]?.start === undefined);
     if (left) return no(`${t.app} needs “${t.fields.find((f) => f.name === left)?.words ?? left}” for a new ${t.one}.`);
     if (!scope.capabilities.canWrite || !scope.self) return no(LOOK_ONLY);
-    const now = Date.now(), id = doer.id ?? newRecordId(now), value = freshRecord(t, set, scope.self, now);
+    const now = Date.now(), id = doer.id ?? newRecordId(now), value = freshRecord(t, set, scope.self, now), why = misfit(t.says, t.fields, value, []);
+    if (why) return no(why);
     const first = stepsLeft(t, null, value);
     if (first) return no(first);
     const done = { ok: true as const, key: recordKeyOf({ table, id }), name: String(set[t.title]) };
