@@ -1,5 +1,6 @@
 // What the shared records of a built app were before, and what goes back (docs/design/builder-team-data.md).
 import { describe, expect, it, vi } from "vitest";
+import { recordTimes } from "@mini/types/recordTimes";
 import { pastReader, putFields, putValue, rowsOf, teamPast, type PastChange, type PastOf } from "../src/teamPast";
 
 const FIELDS = [{ name: "name", type: "text" }, { name: "stage", type: "text" }, { name: "phone", type: "text" }];
@@ -78,7 +79,7 @@ describe("a list of changes", () => {
 describe("asking the Portal", () => {
   const of = (answer: unknown, o: Partial<PastOf> = {}) => {
     const ask = vi.fn(async (..._: unknown[]) => answer), shown = vi.fn(async (..._: unknown[]) => {});
-    return { ask, shown, past: teamPast({ me: () => "asha", nameOf: (id) => (id === "old" ? "Olga" : ""), ask, writable: () => {}, shown, why: (c) => `No: ${c}`, ...o }) };
+    return { ask, shown, past: teamPast({ me: () => "asha", nameOf: (id) => (id === "old" ? "Olga" : ""), ask, writable: () => {}, sent: (_t, _id, v) => v, shown, why: (c) => `No: ${c}`, ...o }) };
   };
   it("says who, also of someone who left, and passes over what it does not know", async () => {
     const row = (by: string, kind = "edit") => ({ id: "a", seq: 1, kind, by, began: 1, at: 2, before: { name: "x" } });
@@ -87,6 +88,18 @@ describe("asking the Portal", () => {
     expect(page.changes.map((c) => [c.by.name, c.mine])).toEqual([["Ben", false], ["Someone", true], ["Olga", false], ["Someone", false]]);
     expect(page).toMatchObject({ days: 30, before: 1 });
     expect(ask).toHaveBeenCalledWith("GET", "deals", "/past", { id: "a", before: "9" });
+  });
+  it("tells times on this clock, and puts one back as the moment it was", async () => {
+    const was = process.env.TZ;
+    process.env.TZ = "Europe/London";
+    try {
+      const before = { start: "2026-12-29T02:30", "~at:start": "2026-12-29T02:30+05:30" };
+      const { past, ask } = of({ applied: [{ i: 0, seq: 3, at: 1 }], changes: [{ id: "a", seq: 2, kind: "edit", by: "ben", before, after: { start: "2026-12-28T09:00" } }] }, { sent: (_t, _id, v) => recordTimes().sent("a", v) });
+      const [c] = (await past.read({ table: "deals", id: "a" })).changes;
+      expect([c?.before, c?.after]).toEqual([{ start: "2026-12-28T21:00" }, { start: "2026-12-28T09:00" }]);
+      await past.putBack("deals", [{ id: "a", value: c?.before ?? {}, base: null }]);
+      expect((ask.mock.calls.at(-1)?.[4] as { ops: { value: unknown }[] }).ops[0]?.value).toEqual({ start: "2026-12-28T21:00", "~at:start": "2026-12-28T21:00+00:00" });
+    } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
   });
   it("puts a removed record back only while it is gone, and one that is there over what the person saw", async () => {
     const { past, ask, shown } = of({ applied: [{ i: 1, seq: 8, at: 1 }], rejected: [{ i: 0, code: "conflict" }] });
