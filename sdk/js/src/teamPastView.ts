@@ -6,6 +6,8 @@ import { PLACED } from "./teamJoin";
 import { fieldName, fieldValue, listen, readAs, short, titleOf, type TableWords } from "./teamBar";
 import { isOwn } from "./teamRoles";
 import type { RecordValue, TeamRecords } from "./teamRecords";
+/** What people labelled a record with (Builder, labels.ts) is kept beside its fields, and goes back like one. */
+const LABELS: PastField = { name: "~:labels", type: "list" };
 
 export type PastTeam = Pick<TeamRecords, "state" | "onState" | "past" | "records" | "may" | "me" | "store">;
 export interface PastWindow { /** One record, or everything that happened. */ open(on?: { table: string; id: string }): void; close(): void }
@@ -123,7 +125,7 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
 
   const keyOf = (c: PastChange) => `${c.table}/${c.id}/${c.began}`;
   const words = (table: string) => o.words?.[table];
-  const fields = (table: string): readonly PastField[] => words(table)?.fields ?? [];
+  const fields = (table: string): readonly PastField[] => { const all = words(table)?.fields; return all ? [...all, LABELS] : []; };
   /** A record as it is kept, and as the app reads it: an update may have given a field another name. */
   const keptNow = (table: string, id: string): RecordValue | null => team.records().find((r) => r.table === table && r.id === id)?.value ?? null;
   const asRead = (table: string, value: RecordValue | null): RecordValue | null => value && readAs(words(table), value);
