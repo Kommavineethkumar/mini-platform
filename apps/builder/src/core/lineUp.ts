@@ -10,7 +10,7 @@
 // was pointed at travels with each lined-up change; "Do next" moves one to the front; and when two or more wait, "Do them
 // together" folds them into one change, one turn, one version to look at. Pure: the App holds the list and starts the turns.
 
-import { type Pointed, withPointed } from "./point";
+import { foldPointed, type Pointed, withPointed } from "./point";
 
 export const LINE_UP_SETTING = "labsLineUp";
 
@@ -29,11 +29,11 @@ export interface LinedUp {
 /** Why the line is not moving on its own. */
 export type LineHold = "failed" | "stopped" | "declined" | "unsent";
 
-/** The list with `said` added at the end; the same list when the words are empty or the line is full. */
+/** The list with `said` added at the end, with what was said about each part; the same list when there are no words or the line is full. */
 export function lineUp(list: readonly LinedUp[], said: string, pins: readonly Pointed[], id: string): readonly LinedUp[] {
-  const words = said.trim();
-  if (!words || list.length >= MAX_LINED_UP) return list;
-  return [...list, { id, said: words, pins: [...pins] }];
+  const all = foldPointed(said, pins);
+  if (!all.said || list.length >= MAX_LINED_UP) return list;
+  return [...list, { id, ...all }];
 }
 
 /** The list without the change `id`. */

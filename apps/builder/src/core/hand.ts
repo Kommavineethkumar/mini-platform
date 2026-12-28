@@ -189,6 +189,8 @@ export interface HandLook {
 
 export const LOOK_RANGE = { size: [10, 72], weight: [300, 800], pad: [0, 64], around: [0, 96], corners: [0, 999] } as const;
 const ALIGNS: readonly string[] = ["start", "center", "end"], WIDTHS: readonly string[] = ["fit", "half", "full"];
+/** A color that lets what is behind it through (#rrggbbaa): a soft background, on which the words of the page still read, light or dark. */
+export const isSoft = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{8}$/i.test(v);
 export const isColour = (v: unknown): v is string => typeof v === "string" && (isHex(v) || v === "transparent" || /^var\(--[a-z][\w-]{0,40}\)$/i.test(v));
 
 /** Only what is a look: any value out of its range, or of another kind, is left out. */
@@ -196,7 +198,7 @@ export function cleanLook(v: unknown): HandLook {
   if (typeof v !== "object" || v === null) return {};
   const o = v as Record<string, unknown>, out: HandLook = {};
   if (isColour(o.color) && o.color !== "transparent") out.color = o.color.toLowerCase() === o.color || !isHex(o.color) ? o.color : o.color.toLowerCase();
-  if (isColour(o.background)) out.background = isHex(o.background) ? o.background.toLowerCase() : o.background;
+  if (isColour(o.background) || isSoft(o.background)) out.background = o.background.startsWith("#") ? o.background.toLowerCase() : o.background;
   for (const k of ["size", "weight", "pad", "around", "corners"] as const) {
     const n = o[k], [min, max] = LOOK_RANGE[k];
     if (typeof n === "number" && Number.isFinite(n) && n >= min && n <= max) out[k] = Math.round(n);
@@ -215,11 +217,11 @@ export function lookCss(input: HandLook, shape: Shape = {}): string {
   const look = cleanLook(input), out: string[] = [];
   const set = (prop: string, value: string) => out.push(`${prop}: ${value} !important;`);
   // An own colour is named first and then used, as the app's other colours are (check.ts asks for that).
-  const colour = (prop: string, name: string, value: string) => { if (isHex(value)) { out.push(`${name}: ${value};`); set(prop, `var(${name})`); } else set(prop, value); };
+  const colour = (prop: string, name: string, value: string) => { if (value.startsWith("#")) { out.push(`${name}: ${value};`); set(prop, `var(${name})`); } else set(prop, value); };
   if (look.background) {
     colour("background", "--hand-fill", look.background);
-    if (shape.button) set("border-color", isHex(look.background) ? "var(--hand-fill)" : look.background);
-    if (!look.color && look.background !== "transparent") {
+    if (shape.button) set("border-color", look.background.startsWith("#") ? "var(--hand-fill)" : look.background);
+    if (!look.color && look.background !== "transparent" && !isSoft(look.background)) {
       out.push(`--hand-ink: ${isHex(look.background) ? onAccent(look.background) : /--(accent|danger)\)$/.test(look.background) ? "var(--on-accent)" : shape.flip || /--(text|muted)\)$/.test(look.background) ? "var(--page)" : "var(--text)"};`);
       set("color", "var(--hand-ink)");
     }
