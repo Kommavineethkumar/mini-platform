@@ -75,6 +75,12 @@ describe("saved steps", () => {
     await undo(gone.undo); expect((await run("texttools.sets.list.v1", { query: "replace" })).sets).toMatchObject([{ id: one.set.id, name: "Guest list" }]);
     await undo(one.undo); expect(host.kv.size).toBe(0);
   });
+  it("does not write old steps over ones that were changed since", async () => {
+    const { set } = await run("texttools.sets.save.v1", { name: "Guest list", steps }), one = await run("texttools.sets.save.v1", { id: set.id, steps: [{ do: "sort" }] });
+    await run("texttools.sets.save.v1", { id: set.id, steps: [...steps, { do: "sort" }] });
+    await expect(undo(one.undo)).rejects.toThrow("“Guest list” was changed again since, so it was left as it is.");
+    expect((await run("texttools.sets.list.v1", {})).sets[0]?.steps).toHaveLength(3);
+  });
   it("says what is wrong", async () => {
     await run("texttools.sets.save.v1", { name: "One", steps }); await run("texttools.sets.save.v1", { name: "One more", steps });
     await expect(run("texttools.sets.save.v1", { name: "ONE", steps })).rejects.toThrow("You already have steps called “One”.");

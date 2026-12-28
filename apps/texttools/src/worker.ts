@@ -1,6 +1,7 @@
 // The actions, for the Agent, the launcher and the view. Nothing of a text is stored, except where the person turned on
 // "Keep my text here".
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { isStill, leftAs } from "@mini/sdk/undo";
 import type { LauncherAnswer } from "@mini/types";
 import { compare, comparedLine, type Kind } from "./compare";
 import { change, type Step, STEP_NAMES, stepProblem, STEPS_MAX, stepTitle, TEXT_MAX } from "./core";
@@ -15,7 +16,7 @@ export type Actions = {
   "texttools.count.v1": { input: { text: string }; output: Counts & { summary: string } };
   "texttools.compare.v1": { input: { before: string; after: string }; output: { summary: string; same: boolean; added: number; removed: number; changes: { kind: Kind; text: string }[]; more: number } };
   "texttools.sets.list.v1": { input: { query?: string }; output: { summary: string; sets: StepSet[] } };
-  "texttools.sets.save.v1": { input: { name?: string; steps?: Step[]; id?: string }; output: { set: StepSet; undo: Undo } };
+  "texttools.sets.save.v1": { input: { name?: string; steps?: Step[]; id?: string; expected?: Record<string, unknown> }; output: { set: StepSet; undo: Undo } };
   "texttools.sets.delete.v1": { input: { id?: string; name?: string }; output: { name: string; undo: Undo } };
   "texttools.launcher.sets.v1": { input: { query?: string }; output: LauncherAnswer };
   "texttools.kept.get.v1": { input: Record<string, never>; output: Kept };
@@ -86,6 +87,7 @@ export default defineWorker<Actions>({
   async "texttools.sets.save.v1"(input, ctx) {
     const all = await setsOf(ctx), id = typeof input?.id === "string" && /^[a-z\d]{4,40}$/.test(input.id) ? input.id : "", old = id ? all.find((s) => s.id === id) : undefined;
     if (input?.id && !id) throw new Refusal("These steps are not saved any more.", "not_found");
+    if (old && !isStill(input?.expected, { name: old.name, steps: old.steps })) throw new Refusal(`“${old.name}” was changed again since, so it was left as it is.`, "conflict");
     const name = input?.name === undefined && old ? old.name : cleanName(input?.name), steps = input?.steps === undefined && old ? old.steps : stepsIn(input?.steps);
     if (!steps.length) throw new Refusal("Give at least one step to save.");
     const wrong = nameProblem(name, all.filter((s) => s.id !== id));
@@ -93,7 +95,7 @@ export default defineWorker<Actions>({
     if (!old && all.length >= SETS_MAX) throw new Refusal(`There is room for ${SETS_MAX} saved sets of steps. Delete one you no longer need.`, "limit");
     const set: StepSet = { id: id || newId(), name, steps, at: old?.at ?? Date.now() };
     await ctx.cap("storage.kv", "set", { key: SET + set.id, value: { v: 1, ...set } });
-    return { set, undo: old ? { action: "texttools.sets.save.v1", input: { id: old.id, name: old.name, steps: old.steps }, title: `Put “${old.name}” back as it was` } : { action: "texttools.sets.delete.v1", input: { id: set.id }, title: `Delete “${name}”` } };
+    return { set, undo: old ? { action: "texttools.sets.save.v1", input: { id: old.id, name: old.name, steps: old.steps, expected: leftAs({ name, steps }) }, title: `Put “${old.name}” back as it was` } : { action: "texttools.sets.delete.v1", input: { id: set.id }, title: `Delete “${name}”` } };
   },
 
   async "texttools.sets.delete.v1"(input, ctx) {

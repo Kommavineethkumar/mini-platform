@@ -84,7 +84,10 @@ const said = () => document.querySelector<HTMLElement>('[role="dialog"]')?.textC
 const type = async (label: string, value: string) => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent?.startsWith(label)), el = l && document.getElementById(l.htmlFor) as HTMLInputElement; if (!el) throw new Error(`no field ${label}`); await act(async () => { el.value = value; el.dispatchEvent(new InputEvent("input", { bubbles: true })); }); await settle(); };
 const others = async () => {
   await act(async () => render(<Board ctx={SHARED} />, root)); await vi.waitFor(() => expect(root.querySelector("[data-task]")).toBeTruthy()); await settle();
-  await press(document.querySelector('[aria-label="More"]')); await press([...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.startsWith("Request forms")));
+  await press(document.querySelector('[aria-label="More"]'));
+  const row = (words: string) => [...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.startsWith(words));
+  if (!row("Request forms")) await press(row("Set up this board"));
+  await press(row("Request forms"));
   await vi.waitFor(() => expect(button("Ask another team")).toBeTruthy()); await press(button("Ask another team"));
 };
 const posts = () => h.request.mock.calls.filter((c) => c[1] === "POST" && String(c[2]).endsWith("/tasks"));

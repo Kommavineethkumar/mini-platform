@@ -136,6 +136,7 @@ describe("answering", () => {
     expect((await run("belongings.insurance.v1", {})).text).toContain("Total: ¥449");
     await undo(r.undo);
     expect((await list()).currency).toBe("EUR");
+    await expect(undo(r.undo)).rejects.toThrow("The currency was changed again since, so it was left as it is.");
     await expect(run("belongings.currency.set.v1", { currency: "XYZ" })).rejects.toThrow("three letters");
   });
 });
