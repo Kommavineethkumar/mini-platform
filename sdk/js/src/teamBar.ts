@@ -6,7 +6,7 @@ import type { SharedTo } from "@mini/types/sharedItem";
 import { namePicker, type NamePicker } from "./atNames";
 import { sameData } from "./protocol";
 import { type ImportNews, withImports } from "./teamImports";
-import { clashLine, clashRow, connectionWords, waitingRow, type JoinWords } from "./teamJoinView";
+import { clashLine, clashRow, together, connectionWords, waitingRow, type JoinWords } from "./teamJoinView";
 import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
 import { atLeast, everyoneSees, type TeamRoles } from "./teamRoles";
 
@@ -286,7 +286,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
       icon: "team", text, ...(more ? { more } : {}), rows: rows.slice(0, most), ...(rows.length > most ? { rest: Math.min(rows.length - most, MORE_ROWS) } : {}), choices: [{ label: "Close", go: "none" }],
     });
     if (panel === "waiting" && s.waiting) return list(team.waiting().map((w) => waitingRow(w, team, joined, s.readOnly)), "Waiting on this device", "Only you see these until you are back online.");
-    if (panel === "clash" && s.clashes) return list(team.clashes().map((c) => clashRow(c, team, joined, s.readOnly)), "Which one stays?", who.see.startsWith("Everyone") ? "Everyone sees what you choose." : "Everyone who can see these records sees what you choose.");
+    if (panel === "clash" && s.clashes) return list(together(team.clashes(), joined).flatMap((c) => clashRow(c, team, joined, s.readOnly) ?? []), "Which one stays?", who.see.startsWith("Everyone") ? "Everyone sees what you choose." : "Everyone who can see these records sees what you choose.");
     if (s.clashes && panel === "none") { const line = clashLine(team.clashes(), team, joined); if (line) return { icon: "team", ...line }; }
     const everyone = s.readOnly ? "You can read these but not add to them." : who.see.startsWith("Everyone") ? `Everyone in ${s.workspace} can read these.` : "Everyone who can see these records can read these.";
     if (panel === "talks" && s.talk) {
