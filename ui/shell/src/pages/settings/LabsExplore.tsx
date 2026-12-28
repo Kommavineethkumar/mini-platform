@@ -10,6 +10,7 @@ import { apps } from "../../state/store";
 import { labById, labPlaceOf, type Lab, type LabId } from "../../state/labs";
 import { labShelves } from "../../state/labShelves";
 import { labShort } from "../../state/labShort";
+import { labTold } from "../../state/labsTold";
 import { AppIcon } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { AppMissing, appIsOff } from "./AppMissing";
@@ -228,7 +229,7 @@ function LabPage({ p, lab, group, lead, card }: { p: LabsExploreProps; lab: Lab;
         <div class="lab-hero-tx">
           {group && <div class="lab-hero-g">{lead(group)}<span>{group.name}</span></div>}
           <h2 tabIndex={-1} data-lab-name="">{lab.name}</h2>
-          <p>{labWords(lab.sentence)}</p>
+          <p>{labWords(labTold(lab).sentence)}</p>
           {way && <div class="lab-hero-a">
             <Button onClick={(e) => { if (way.kind === "app") p.props.openApp(way.id); else if (way.kind === "palette") openPalette(e as never); else if (way.kind === "library") p.props.navigate("library"); else p.props.navigate("settings", { section: way.section }); }}>
               {way.kind === "app" ? `Open ${way.name}` : way.kind === "palette" ? "Open the command bar" : way.kind === "library" ? "Open the Library" : `Go to ${way.path}`}

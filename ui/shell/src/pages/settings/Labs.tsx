@@ -12,6 +12,7 @@ import { findsSet, setsFor, type LabSetInfo } from "../../state/labSets";
 import { asItCame, LABS_ALL_KEY, readAllOn, saveAllOn, saveLabs, type AllOn, type Moves } from "../../state/labsAll";
 import { labShelves } from "../../state/labShelves";
 import { labShort } from "../../state/labShort";
+import { labTold } from "../../state/labsTold";
 import { apps, boot, readSetting } from "../../state/store";
 import { sharedPlace } from "../../state/teamSize";
 import { offerFor, recentUpdates, refreshUpdates, startUpdate, updatingApps } from "../../state/updates";
@@ -300,7 +301,7 @@ export function Labs(props: PageProps) {
   const asker: Asker = {
     saved: (lab, on) => {
       const app = on ? opens(lab) : undefined;
-      const text = on ? `${lab.name} is on. Look in ${labWords(lab.where)}.` : `${lab.name} is off.`;
+      const text = on ? `${lab.name} is on. Look in ${labWords(labTold(lab).where)}.` : `${lab.name} is off.`;
       if (app) props.toast(text, { label: `Open ${app.name}`, run: () => props.openApp(app.id) });
       else props.toast(text);
     },
@@ -428,7 +429,7 @@ export function Labs(props: PageProps) {
     const why = failed[lab.id] ?? (base && on ? failed[base.id] ?? (stale[base.id] ? `${base.name} needs a newer copy of its app. Its own row has the update.` : undefined) : undefined);
     const sub = (
       <>
-        {state && `${state} `}Where: {labWords(lab.where)}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, ${baseNeeds ? `which is in ${baseNeeds}, and ${baseNeeds} is not available here` : "which is off"}, so it does nothing yet.`) : ""}
+        {state && `${state} `}Where: {labWords(labTold(lab).where)}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, ${baseNeeds ? `which is in ${baseNeeds}, and ${baseNeeds} is not available here` : "which is off"}, so it does nothing yet.`) : ""}
         {base && on && !baseNeeds && <span class="lab-update"><Button size="sm" onClick={(e) => { const at = (e.currentTarget as Element).closest(".set-row"); handOn(e, () => at?.querySelector<HTMLElement>('[role="switch"]')); void flip(base, true); }}>Turn on {base.name} too</Button></span>}
         {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
         {why && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{why}</span>}
@@ -455,7 +456,7 @@ export function Labs(props: PageProps) {
     const { on, needs, known, sub } = wordsOf(lab, told);
     return (
       <Fragment key={lab.id}>
-        <Setting id={again ? undefined : labRowId(lab.id)} title={lab.name} what={labWords(labShort(lab))} sub={sub} help={labWords(lab.sentence)}
+        <Setting id={again ? undefined : labRowId(lab.id)} title={lab.name} what={labWords(labShort(lab))} sub={sub} help={labWords(labTold(lab).sentence)}
           control={<Toggle label={lab.name} on={on} disabled={!!needs || !known} onChange={(next) => void flip(lab, next)} />} />
         {!again && extras(lab, on)}
       </Fragment>
