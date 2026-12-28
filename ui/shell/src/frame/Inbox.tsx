@@ -107,6 +107,8 @@ const withAsks = (sections: VNode[], asks: VNode | null): VNode[] => { const at 
 
 function InboxPanel({ onClose }: { onClose: () => void }) {
   const team = inboxTeam.value;
+  // The team's name tells one team's inbox from another's; with one team it is the only one it could be.
+  const teams = contexts.value?.accounts.reduce((n, a) => n + a.orgs.length, 0) ?? 0;
   const items = inboxHeard.value;
   const everything = group(contexts.value, items, Date.now(), rowWords);
   const [find, setFind] = useState<Find>(NO_FIND), [searching, setSearching] = useState(false), narrowed = finding(find);
@@ -284,7 +286,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
       <header class="inbox-head">
         {team ? <Tabs<InboxTab> label="Inbox" value={tab} onChange={setTab} items={[{ value: "team", label: "Team" }, { value: "agents", label: waiting ? `Agents · ${waiting}` : "Agents" }]} />
           : <h2 class="inbox-name">Inbox</h2>}
-        {tab === "team" && team && <span class="muted inbox-org" title={team.orgName}>{team.orgName}</span>}
+        {tab === "team" && team && teams > 1 && <span class="muted inbox-org" title={team.orgName}>{team.orgName}</span>}
         {tab === "team" && walkable.value >= WALK_FROM && !narrowed && <Button size="sm" kind="ghost" class="inbox-walk-go" haspopup="dialog" onClick={() => { onClose(); queueMicrotask(openWalk); }}>Go through them</Button>}
       </header>
       {showFind && <InboxFind rows={flatten(everything)} find={find} onFind={setFind} found={count} />}
@@ -346,7 +348,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                         <InboxPicks it={v.item} who={v.who} fresh={v.unread} says={says.has(v.item.key)} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
                         <InboxAccess it={v.item} fresh={v.unread} />
                         <div class="inbox-foot">
-                          <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.due && <><span class={v.due.late ? "inbox-late" : undefined}>{v.due.words}</span> · </>}{v.where} · {inboxBack.value.has(v.id) ? "back from snooze" : v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
+                          <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.due && <><span class={v.due.late ? "inbox-late" : undefined}>{v.due.words}</span> · </>}{inboxBack.value.has(v.id) ? "back from snooze" : v.when}{v.away && ` · ${v.away}`}{v.count > 1 && <> · {v.count} updates</>}</div>
                           <InboxAnswer it={v.item} who={v.who} fresh={v.unread} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
                           <MoreChoices it={v.item} title={v.title} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
                         </div>

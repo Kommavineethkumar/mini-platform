@@ -176,14 +176,15 @@ function PaneMapView({ map }: { map: PaneMap }) {
 
 /**
  * Goes under the search pill: the lens control with, on its right, up to three of the focused app's own quick actions, as many as
- * fit beside the views (the top-bar actions it declares, `topbar.actions`; shown on hover or focus, docs/dev/SIMPLE_FIRST.md), and
+ * fit beside the views (those of its `topbar.actions` that the top bar keeps under its own More; the rest are in sight there already,
+ * and room kept for them here left the views squeezed beside a gap; shown on hover or focus, docs/dev/SIMPLE_FIRST.md), and
  * with two or more panes the pane map. The app's name is in the top bar, so it is not repeated here. In the Browser's tab sidebar (`compact`) the tab actions take
  * the lens's place.
  */
 export function ThreadHeader({ compact = false, children }: RenderableProps<{ compact?: boolean }>) {
   const v = viewOf();
   const s = strip.value;
-  const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, sidebarSheet.value ? 3 : actsThatFit(sidebarWidth.value)) : [];
+  const acts = v.appId && s && !s.preview && s.appId === v.appId ? sidebarSheet.value ? [...s.model.visible, ...s.model.more].slice(0, 3) : (compact ? [...s.model.visible, ...s.model.more] : s.model.more).slice(0, actsThatFit(sidebarWidth.value)) : [];
   const name = v.appId ? appById.value.get(v.appId)?.manifest.name ?? appName(v.appId) : "";
   const f = sidebarFocused.value;
   const toolbar = compact && f ? toolbarStates.value[f.id] : undefined;

@@ -9,6 +9,7 @@ import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mi
 import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { DATES_LIMITS } from "@mini/sdk/dates";
 import { addToProject, askTheAgent, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, openLinksLab, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle, actionsHere, oneRead } from "@mini/kit";
+import { copyText } from "@mini/kit/src/copyText";
 import { BY_KEY } from "@mini/kit/src/rowStops";
 import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
@@ -436,6 +437,8 @@ export function App() {
   const [openFailure, setOpenFailure] = useState<{ message: string; retry?: () => void } | null>(null);
   const [privateRecovery, setPrivateRecovery] = useState<{ message: string; retry: () => void } | "loading" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Changes made offline that the team did not take. It stays until it is put away: `words` is the only copy of what was written. */
+  const [refused, setRefused] = useState<{ message: string; words: string } | null>(null);
   /** Something that is not wrong, but the person should know: a drag that did less than it looked like. */
   const [info, setInfo] = useState<string | null>(null);
   /** What just happened, for screen readers only: the grid shows it by redrawing, which nothing reads out. */
@@ -589,6 +592,7 @@ export function App() {
   const [, showUndoState] = useState(0);
   const rs = useCollabRoom<ScheduleEvent, never>(room);
   const ps = useCollabRoom<ScheduleEvent, never>(privateRoom);
+  useEffect(() => room?.subscribe("refused", ({ message, words }) => setRefused((was) => ({ message, words: [was?.words, words].filter(Boolean).join("\n\n") }))), [room]);
   const timingWatch = useRef<{ room: Room; liveEpoch: number; review?: TimingReview | undefined; edit?: TimingReview | undefined }>();
   const [, invalidateTiming] = useState(0);
   useLayoutEffect(() => {
@@ -614,7 +618,6 @@ export function App() {
       room.subscribe("access", () => retire(!room.capabilities.canRead, !room.capabilities.canRead || room.readOnly)),
       room.subscribe("change", ({ removed }) => retire(!!watch.review && removed.includes(watch.review.id),
         !!watch.edit && removed.includes(watch.edit.id))),
-      room.subscribe("refused", ({ message }) => setNotice(message)),
       // A pending overlay can mask a remote deletion; never trust equality after our queued draft is refused.
       room.subscribe("conflict", ({ id }) => retire(false, watch.edit?.id === id)),
       c.onScope(s => {
@@ -3142,6 +3145,10 @@ export function App() {
   if (privateRecovery && privateRecovery !== "loading") {
     banners.push({ key: "private-failed", tone: "danger", role: "alert", body: privateRecovery.message,
       action: <Button size="sm" onClick={privateRecovery.retry}>Retry opening Only me events</Button> });
+  }
+  if (refused) {
+    banners.push({ key: "refused", tone: "danger", role: "alert", body: refused.message, dismiss: () => setRefused(null),
+      action: refused.words ? <Button size="sm" onClick={() => { void copyText(refused.words).then((ok) => toast(ok ? "Copied what you wrote" : "Mini could not copy that", !ok)); }}>Copy what you wrote</Button> : undefined });
   }
   if (notice) banners.push({ key: "notice", tone: "danger", role: "alert", body: notice, dismiss: () => setNotice(null) });
   if (privateRecovery === "loading") banners.push({ key: "private-loading", role: "status", body: "Opening your Only me events…" });

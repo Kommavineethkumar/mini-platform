@@ -3,7 +3,7 @@
 import { useGiven } from "@mini/bring/brought";
 import { BringFiles, DROP_FILES_MAX, type BroughtFile } from "@mini/bring/drop";
 import { refusalWords } from "@mini/bring/text";
-import { BusyButton, Button, Checkbox, Dialog, Disclosure, ErrorNote, LinkButton, ProgressLine, ago } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Dialog, Disclosure, ErrorNote, LinkButton, ProgressLine, agoInline } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, explain } from "../api";
 import { useLabSwitch } from "../labSwitch";
@@ -177,7 +177,7 @@ export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, o
           </Disclosure>
         )}
         {!chosen.length && last && (
-          <p class="muted">{`Last import: ${notesWord(last.count)} from ${TOOLS[last.from]}, ${ago(last.at).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}. `}<LinkButton size="inline" onClick={() => { onClose(); onTakeBack(last); }}>{last.count === 1 ? "Take it back" : "Take them back"}</LinkButton></p>
+          <p class="muted">{`Last import: ${notesWord(last.count)} from ${TOOLS[last.from]}, ${agoInline(last.at)}. `}<LinkButton size="inline" onClick={() => { onClose(); onTakeBack(last); }}>{last.count === 1 ? "Take it back" : "Take them back"}</LinkButton></p>
         )}
       </div>
     </Dialog>

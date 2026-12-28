@@ -12,7 +12,7 @@ body { overflow: hidden; background: var(--ground); }
 :where(.pp, .pp-ghost) :where(ul, ol) { list-style-type: ""; }
 .pp-quiet { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 .pp-grow { flex: 1; }
-.pp-center { flex: 1; display: flex; align-items: center; justify-content: center; min-width: 0; padding: var(--sp-6); overflow: auto; }
+.pp-center { flex: 1; display: flex; align-items: safe center; justify-content: center; min-width: 0; padding: var(--sp-6); overflow: auto; }
 .pp-label { min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 .pp-value { min-width: 0; text-align: match-parent; overflow-wrap: anywhere; white-space: pre-line; }
 

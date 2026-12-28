@@ -11,9 +11,9 @@ export async function securePage(page, html) {
 }
 
 
-/** `runSmoke` for one browser: `(html, signal) => SmokeResult`, everyday use included. */
+/** `runSmoke` for one browser: `(html, signal) => SmokeResult`, everyday use and the look at a narrow window included. */
 export function smokeRunner(browser, smokeMod) {
-  async function smokePass(html, seed, signal, everyday) {
+  async function smokePass(html, seed, signal, mode) {
     if (signal.aborted) throw signal.reason;
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
@@ -43,12 +43,12 @@ export function smokeRunner(browser, smokeMod) {
           });
           frame.srcdoc = doc;
           document.body.append(frame);
-        }, { doc: smokeMod.smokeDoc(html, seed, channel, undefined, undefined, everyday), channel, style: smokeMod.SMOKE_FRAME_STYLE, sandbox: smokeMod.SMOKE_SANDBOX, max: smokeMod.MAX_REPORT_CHARS }))
+        }, { doc: smokeMod.smokeDoc(html, seed, channel, undefined, undefined, mode), channel, style: mode?.kind === "narrow" ? smokeMod.SMOKE_NARROW_STYLE : smokeMod.SMOKE_FRAME_STYLE, sandbox: smokeMod.SMOKE_SANDBOX, max: smokeMod.MAX_REPORT_CHARS }))
           .catch(reject);
       });
     } finally {
       await ctx.close().catch(() => {});
     }
   }
-  return (html, signal) => smokeMod.runSmoke((seed, s, everyday) => smokePass(html, seed, s, everyday), { signal, everyday: true });
+  return (html, signal) => smokeMod.runSmoke((seed, s, mode) => smokePass(html, seed, s, mode), { signal, narrow: true, everyday: true });
 }

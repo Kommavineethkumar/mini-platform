@@ -59,6 +59,14 @@ describe("a CSV of its own", () => {
     expect(await look(await csv())).toMatchObject({ adds: 0, message: "Nothing to add.", notes: ["6 are already here, so they are not added again."] });
     expect(await bring(await csv())).toMatchObject({ added: 0, alreadyHere: 6 });
   });
+  it("takes a currency back only while it is the one that was chosen then", async () => {
+    const { undo } = await run("bills.currency.set.v1", { currency: "EUR" });
+    await run("bills.currency.set.v1", { currency: "INR" });
+    await expect(run("bills.currency.set.v1", undo?.input as never)).rejects.toThrow("The currency was changed again since, so it was left as it is.");
+    expect((await run("bills.currency.set.v1", { currency: "INR" })).undo).toBeNull();
+    await run("bills.currency.set.v1", { currency: "EUR" });
+    expect((await run("bills.currency.set.v1", undo?.input as never)).currency.code).toBe("USD");
+  });
   it("keeps amounts with more decimals than the currency has", async () => {
     expect((await run("bills.currency.set.v1", { currency: "KWD" })).undo).toMatchObject({ action: "bills.currency.set.v1", title: expect.stringContaining("Back to ") });
     await run("bills.add.v1", { name: "Fibre", amount: "1.234", howOften: "1 month", next: "2027-01-05" });

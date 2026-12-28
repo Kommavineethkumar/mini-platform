@@ -89,7 +89,7 @@ export type Actions = FileActions & {
   "trips.packing.tick.v1": { input: Which & { item?: string; items?: string[]; all?: boolean; packed?: boolean }; output: { changed: string[]; /** What was asked for and fits nothing on the list. */ missing?: string[]; progress: Progress; /** Null: they were so already. */ undo: Undo | null } };
   "trips.packing.start.v1": { input: Which & StartFrom; output: { added: number; there: number; progress: Progress; undo?: Undo } };
   "trips.packing.lists.v1": { input: Record<string, never>; output: Lists };
-  "trips.packing.save.v1": { input: Which & { name: string; items?: Packable[] }; output: { list: { id: string; name: string; count: number }; replaced: boolean; undo: Undo } };
+  "trips.packing.save.v1": { input: Which & { name: string; items?: Packable[]; expected?: Record<string, unknown> }; output: { list: { id: string; name: string; count: number }; replaced: boolean; undo: Undo } };
   "trips.packing.forget.v1": { input: { list: string }; output: { forgotten: { id: string; name: string }; undo: Undo } };
   "trips.remove.v1": { input: Which & { items: string[] }; output: { removed: string[]; undo: Undo } };
   "trips.putback.v1": { input: { trip: string; key: string; again?: boolean }; output: { trip: string; undo: Undo } };
@@ -502,12 +502,13 @@ export default defineWorker<Actions>({
     if (!Array.isArray(items) || !items.length) throw problem("There is nothing on the packing list to save yet.");
     const checked = items.map((i) => { const { name: n, group, amount } = withPack({ id: "", name: "", group: "Other", amount: 1, packed: false }, i ?? {}); return { name: n, group, amount }; });
     const lists = await readLists(ctx), old = lists.find((l) => l.name.toLowerCase() === name.toLowerCase());
+    if (old && !isStill(input.expected, { items: old.items })) throw problem(`The list “${old.name}” was changed again since, so it was left as it is.`, "conflict");
     if (!old && lists.length >= LISTS_MAX) throw problem(`You can keep ${LISTS_MAX} lists. Delete one first.`, "conflict");
     const list = { v: 1 as const, id: old?.id ?? newId(), name, items: checked };
     await writeList(ctx, list);
     return {
       list: listOut(list), replaced: !!old,
-      undo: old ? { action: "trips.packing.save.v1", input: { name: old.name, items: old.items }, title: `Bring back the old “${old.name}”` } : { action: "trips.packing.forget.v1", input: { list: list.id }, title: `Delete the list “${name}” again` },
+      undo: old ? { action: "trips.packing.save.v1", input: { name: old.name, items: old.items, expected: leftAs({ items: checked }) }, title: `Bring back the old “${old.name}”` } : { action: "trips.packing.forget.v1", input: { list: list.id }, title: `Delete the list “${name}” again` },
     };
   },
   async "trips.packing.forget.v1"(input, ctx) {

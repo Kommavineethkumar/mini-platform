@@ -39,7 +39,7 @@ export function WhatsNewMount() {
   const go = (then: () => void) => () => { whatsNewOpen.value = false; then(); };
   return (
     <Dialog class="whats-new" title={`What’s new in Mini ${note.to}`} sub={`Updated from ${note.from}.${restored ? " Your panes came back as you left them." : ""}`} width={team.length ? 480 : 420} onClose={dismissWhatsNew}
-      footer={<>{team.length > 0 && <Button class="whats-new-all" kind="ghost" onClick={go(() => openCanDo())}>What your team can do…</Button>}<Button kind="primary" onClick={dismissWhatsNew}>Got it</Button></>}>
+      footer={<>{team.length > 0 && <Button class="whats-new-all flush" kind="ghost" onClick={go(() => openCanDo())}>What your team can do…</Button>}<Button kind="primary" onClick={dismissWhatsNew}>Got it</Button></>}>
       {team.length > 0 && (
         <section aria-labelledby="whats-new-team">
           <h3 id="whats-new-team" class="whats-new-head">New for your team</h3>

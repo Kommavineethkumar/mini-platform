@@ -67,7 +67,7 @@ export function Needed({ host, needs, now, onOpen }: { host: NeededHost; needs: 
         {files.map((file) => <button key={file.id} type="button" class="shelf-link" onClick={() => onOpen(file)}>{file.by.id === host.me ? "You" : file.by.name} shared {file.name} for {mine ? "you" : ask.by.name}</button>)}
         {can && <div class="shelf-ask-acts">
           {!files.length && !mine && host.answer && <Button size="sm" disabled={off} haspopup="dialog" label={`Share a file for this: ${ask.what}`} onClick={() => host.answer?.(ask)}>Share a file for this…</Button>}
-          {!files.length && mine && <Button size="sm" kind="ghost" disabled={off} label={`Take back: ${ask.what}`} onClick={() => void close(ask, false)}>Take back</Button>}
+          {!files.length && mine && <Button size="sm" disabled={off} label={`Take back: ${ask.what}`} onClick={() => void close(ask, false)}>Take back</Button>}
           {files.length > 0 && mine && <Button size="sm" disabled={off} label={`Done: ${ask.what}`} onClick={() => void close(ask, true)}>Done</Button>}
           {!files.length && !mine && host.mayRemove && <IconButton icon="trash" label={`Remove ${ask.by.name}'s request: ${ask.what}`} title="Remove this request" disabled={off} onClick={() => setRemoving(ask)} />}
         </div>}

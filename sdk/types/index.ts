@@ -144,7 +144,10 @@ export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
 /** A `date` is `YYYY-MM-DD`, a `time` is milliseconds. */
 export type SharedFieldKind = "text" | "number" | "date" | "time" | "flag";
-export interface SharedSetDef { id: string; title: string; description: string; fields: { id: string; name: string; kind: SharedFieldKind }[] }
+export interface SharedFieldDef { id: string; name: string; kind: SharedFieldKind; /** The field names a record of another app, of this kind: `<app id>/<set id>/<record id>`. */ ref?: string }
+/** What each row of a set is, so that other apps find it by `kind`. Its rows then carry the record's id as `_id`. `name` is the field that names a record; `table` the app's own table, which its view opens a record of. */
+export interface SharedRecordDef { kind: string; one: string; name: string; table?: string }
+export interface SharedSetDef { id: string; title: string; description: string; fields: SharedFieldDef[]; record?: SharedRecordDef }
 
 export interface Manifest {
   schema: "mini.app/v1";

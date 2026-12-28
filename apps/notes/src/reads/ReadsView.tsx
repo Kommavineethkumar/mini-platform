@@ -2,7 +2,7 @@
 // the status bar with the list of names behind it, and the sheet that asks. useReads.ts has the rest.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Banner, Button, Checkbox, DateField, Dialog, EmptyPanel, Field, Icon, Portal, RollingFigures, Sheet, Spinner, Waiting, ago, useMakesRoom } from "@mini/kit";
+import { Avatar, Banner, Button, Checkbox, DateField, Dialog, EmptyPanel, Field, Icon, Portal, RollingFigures, Sheet, Spinner, Waiting, agoInline, useMakesRoom } from "@mini/kit";
 import type { Author } from "../comments/model";
 import { dayOf } from "../todos/model";
 import type { Announce } from "../ui/types";
@@ -37,7 +37,7 @@ export function ReadCount({ reads: r, onOpen }: { reads: Reads; onOpen: () => vo
   return <button type="button" class="reads-count" aria-haspopup="dialog" title="Show who has read this" onClick={onOpen}><RollingFigures text={countWords(r.reading.people)} /></button>;
 }
 
-const stateWords = (p: Reader): string => (p.state === "waiting" || p.at === null ? "Not yet" : `${p.state === "read" ? "Read it" : "Read an earlier version"}, ${ago(p.at).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}`);
+const stateWords = (p: Reader): string => (p.state === "waiting" || p.at === null ? "Not yet" : `${p.state === "read" ? "Read it" : "Read an earlier version"}, ${agoInline(p.at)}`);
 
 /** Who has read the note and who has not. Closes itself when nobody is asked any more. */
 export function WhoRead({ reads: r, announce, onAsk, onClose }: { reads: Reads; announce: Announce; onAsk: () => void; onClose: () => void }) {

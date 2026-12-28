@@ -73,7 +73,42 @@ A new app also gets small tested helpers its script may call instead of writing 
 `demo`, `real`, `days`, `ticks` (kit.ts `APP_HELPERS`). The sanitiser adds the ones the script calls and does not
 declare, at the end of the script, so the app stays one file.
 
-### Blocks
+## The newer look
+
+Until 28 December 2026 every new app came out as the same white page with bordered white cards and one blue. Each part was tidy, and
+nothing said what the app was about. New apps now have a look made for their subject, from five choices the planner makes on the STYLE
+line and code turns into values:
+
+| Choice | Words | What code does with it |
+| --- | --- | --- |
+| Accent | any `#rrggbb`, or `blue`, `teal`, `rust`, `red` | Fitted to light and dark so that text on it, and it on the page, can be read |
+| Face, for headings and large numbers | `sans`, `book`, `rounded`, `mono`, `strong` | Typefaces that every Mac, Windows and Linux computer has; nothing is loaded |
+| Ground | `plain`, `tint`, `paper`, `band` | The page and card colours, and for `band` the header's full-width colour |
+| Shape | `soft`, `crisp`, `round` | `--r-panel`, `--r-control`, `--r-field` |
+| Size | `regular`, `compact` | As before |
+
+Before its STYLE line the planner names one **signature element** (a ring that empties, a strip of the week, a wall of index cards),
+drawn from the app's own data, and says on the LOOK line what is seen first and what each colour means. `core/app/design.ts` holds that
+text, and what the writer is told about rank, rows, colour, space, states and motion.
+
+The kit has parts for it: `.lead-panel`, `.stat-row`, `.mark-tile`, `.two-line`, `.meter-bar`, `.notice-bar`, `.wait-row`,
+`data-tone` in seven colours and three for a state (good, warn, bad) and `data-new` for a row that was just added. Each has its light and dark colours, and each stops moving for
+people who want no motion.
+
+**Apps made before it keep their look.** The kit is put into a page each time it opens, so a change to it reaches every app. The newer
+rules are therefore only in the style element of an app whose STYLE line has a ground, and every new variable falls back to the old value.
+
+## The design review
+
+A new app that works is looked at once before it is handed over (`core/app/designReview.ts`). A model that takes text cannot see a picture,
+so it gets a measured outline of the first screen: each line of text with its place, size and weight, the panels and drawings, and
+where the content ends, at 1280 px and at 390 px. Faults that the numbers show by themselves are named first: five or more open
+fields, nothing larger than the rest, panels in panels, a bare lower half, a narrow window that starts with buttons.
+
+It may change how the app looks and nothing else. An edit is dropped, and the app stays as it was, when an id, a saved key, a function, an
+event or a button is gone, when the app no longer runs or its worked example fails, or when the measured layout is worse than before.
+
+## Blocks
 
 The parts models most often get wrong by hand are supplied whole (`core/app/blocks.ts`): `fields` (an edit form drawn from the
 app's own table declaration, with errors beside the field they name), `board` (lanes with counts; drag with a mouse, a Move menu
@@ -139,6 +174,7 @@ element are put in by Mini, so none of those bytes count against the app.
 
 - `apps/builder/src/core/app/kit.ts`: the stylesheet, the class and variable tables, `appKitCss`, `appKitStyle`.
 - `apps/builder/src/core/app/look.ts`: the STYLE line, its four tables, the page structures and the style element.
+- `apps/builder/src/core/app/kitLook.ts`, `design.ts`, `designReview.ts`, `seen.ts`: the newer parts, what the models are told about design, the review and what it reads.
 - `apps/builder/src/core/app/blocks.ts`, `scope.ts`: the blocks, and which names a script uses.
 - `apps/builder/src/core/preview.ts`, `core/package.ts`: where it is put in the page.
 - `apps/builder/src/core/app/prompt.ts`: the DESIGN BRIEF and the size sums.

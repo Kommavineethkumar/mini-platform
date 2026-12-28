@@ -29,7 +29,7 @@ export function DayList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const noun = fold?.entries.every((e) => e.kind === "tab") ? (n === 1 ? "tab" : "tabs") : (n === 1 ? "item" : "items");
   const shut = closed.length ? `${closed.length} closed` : "";
   const count = [n ? `${n} ${noun}` : "", shut].filter(Boolean).join(", ");
-  const said = [n ? `${n} items` : "", shut].filter(Boolean).join(", ");
+  const said = [n ? `${n} ${n === 1 ? "item" : "items"}` : "", shut].filter(Boolean).join(", ");
   return (
     <>
       {fold && (

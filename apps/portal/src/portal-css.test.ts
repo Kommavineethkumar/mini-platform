@@ -121,3 +121,8 @@ it("sizes text on every page from the four steps: only a figure has a size of it
   const own = readdirSync(dir).filter((f) => f.endsWith(".tsx")).flatMap((f) => [...readFileSync(new URL(f, dir), "utf8").matchAll(/textPx\(([\d.]+)\)/g)].map((m) => `${f} ${m[1]}`));
   expect(own).toEqual(["Gateway.tsx 26", "Gateway.tsx 18"]);
 });
+
+it("gives the list of approvals the whole page while nothing stands beside it, even with an empty box there", () => {
+  const admin = readFileSync(new URL("./sections/admin.css", import.meta.url), "utf8");
+  expect(admin).toContain(".adm-queue:not(:has(> .adm-queue-main > :not(:empty))) > .adm-queue-main { display: none; }");
+});

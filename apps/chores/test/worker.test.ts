@@ -106,6 +106,16 @@ describe("done", () => {
     expect((await run("chores.done.v1", { id })).already).toBe(false);
     expect((await run("chores.last.v1", { id })).total).toBe(2);
   });
+  it("leaves a note alone that was written after the correction that is taken back", async () => {
+    const { id } = await add("Service the car", "1 year", { lastDone: "2026-05-01" });
+    const moved = await run("chores.entry.update.v1", { id, date: "2026-05-01", to: "2026-06-01" });
+    const noted = await run("chores.entry.update.v1", { id, date: "2026-06-01", note: "48,200 km" });
+    await undo(moved.undo);
+    expect((await run("chores.last.v1", { id })).history).toEqual([{ date: "2026-05-01", note: "48,200 km" }]);
+    await run("chores.entry.update.v1", { id, date: "2026-05-01", to: "2026-06-01", note: "48,250 km, new tyres" });
+    await expect(undo(noted.undo)).rejects.toThrow("What you wrote for “Service the car” was changed again since, so it was left as it is.");
+    expect((await run("chores.last.v1", { id })).history).toEqual([{ date: "2026-06-01", note: "48,250 km, new tyres" }]);
+  });
   it("corrects and removes an entry, each with a way back", async () => {
     const { id } = await add("Service the car", "1 year", { lastDone: "2026-05-01" });
     await run("chores.entry.update.v1", { id, date: "2026-05-01", note: "48,200 km" });

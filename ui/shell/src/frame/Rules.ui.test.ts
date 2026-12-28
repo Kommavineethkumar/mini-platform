@@ -96,6 +96,39 @@ describe("a day that comes", () => {
   });
 });
 
+describe("a row in a table", () => {
+  const COLUMNS = [{ id: "c1", name: "Customer" }, { id: "c2", name: "Status" }];
+  it("is offered where the team shares a table, and asks which one and what the row says", async () => {
+    await open(); await click(button("Add a rule"));
+    expect(offered("What starts the rule")).not.toContain("A row is added to a table");
+    await click(button("Back"));
+    put("tables", "t:orders", { name: "Orders", columns: COLUMNS }); await act(async () => { render(null, root); }); forgetRules(); await open(); await click(button("Add a rule"));
+    await choose("What starts the rule", "row");
+    expect(offered("Which table")).toEqual(["Choose a table", "In Orders"]);
+    expect(named("Which rows")).toBeUndefined();
+    await choose("Which table", "orders");
+    expect(offered("Which rows")).toEqual(["Any new row", "When it says something under Customer", "When it says something under Status"]);
+    await choose("Which rows", "c2"); await type("Name of the new task", "Pack it");
+    expect(must(button("Save rule")).disabled).toBe(true);
+    await type("What it says there", "Paid"); await choose("For", "who");
+    expect(says()).toBe("When a row in Orders says “Paid” under Status, add a task “Pack it” for whoever wrote it.");
+    expect(offered("For")).toContain("Whoever wrote it");
+    expect(must(named("What starts the rule")).getAttribute("aria-describedby")).toBe(must(dialog()?.querySelector(".rules-when .rules-hint")).id);
+    await click(button("Save rule"));
+    expect(kept()[0]).toMatchObject({ when: { on: "row", table: { id: "orders", name: "Orders" }, where: { id: "c2", name: "Status", is: "Paid" } } });
+    expect(toasts.value[0]?.text).toBe("The rule is on, for rows that say so from now on");
+  });
+  it("says when its table is gone, and what it ran for opens the table", async () => {
+    rule("r", { when: { on: "row", table: { id: "orders", name: "Orders" } }, does: [{ do: "task", title: "Pack it", to: "none" }] });
+    put("ruleruns", "run-1", runValue({ rule: "r", words: "w", item: { app: "dev.mini.tables", key: "orders", title: "Lin, a lamp" }, steps: [], state: "done", day: "row", who: ASHA, at: Date.now() }));
+    await open();
+    expect(dialog()?.querySelector(".rules-gone")?.textContent).toBe("The table Orders is no longer shared here. This rule does nothing now.");
+    await act(async () => { render(null, root); }); await open(true);
+    expect(dialog()?.textContent).toContain("It ran in Asha’s Mini");
+    expect(button("Lin, a lamp")).toBeTruthy();
+  });
+});
+
 describe("somebody who joins", () => {
   it("is offered with first tasks for them, and named in what the rule did", async () => {
     await open(); await click(button("Add a rule"));

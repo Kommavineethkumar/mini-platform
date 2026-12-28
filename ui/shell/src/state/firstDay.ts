@@ -99,10 +99,10 @@ export function helloSaid(h: Hello, them: string, me: string): string {
   const did = [h.task ? `gave ${them} “${h.task.title}”` : "", h.event ? "set a hello" : "", !h.task && !h.event ? `left ${them} a few words` : ""].filter(Boolean);
   return `${who} ${did.join(" and ")}`;
 }
-/** The words on the button, for what is chosen. `next`: they have started already. */
+/** The words on the button, for what is chosen; plain "Save" until something is. `next`: they have started already. */
 export function pressWord(p: { task: boolean; time: boolean; words: boolean }, next = false): string {
   const time = next ? "set the time" : "set the hello";
-  return p.task ? `Give the task${p.time ? ` and ${time}` : ""}` : p.time ? `S${time.slice(1)}` : "Leave the words";
+  return p.task ? `Give the task${p.time ? ` and ${time}` : ""}` : p.time ? `S${time.slice(1)}` : p.words ? "Leave the words" : "Save";
 }
 /** The notice after it: "Priya has “Write the plan” and a hello with you". */
 export function doneWord(p: { task: boolean; time: boolean }, them: string, next = false): string {

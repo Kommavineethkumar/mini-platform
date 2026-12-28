@@ -120,7 +120,7 @@ function DrawSheet({ map, first }: { map: CodeMap; first: Ask }) {
   };
   return (
     <Dialog title="Draw this on a canvas" width={760} onClose={map.close} first=".cmap-draw"
-      footer={<><Button kind="ghost" onClick={map.close}>Cancel</Button><Button kind="primary" class="cmap-draw" disabled={!d} onClick={draw}>Draw it</Button></>}>
+      footer={<><Button onClick={map.close}>Cancel</Button><Button kind="primary" class="cmap-draw" disabled={!d} onClick={draw}>Draw it</Button></>}>
       <div class="cmap">
         {first.kind === "file" && <Segmented kind="choice" label="What to draw" value={ask.kind} onChange={(kind) => setAsk(kind === "file" ? first : { kind: "folder", path: dirOf(first.path) })} items={[{ value: "file", label: nameOf(first.path) }, { value: "folder", label: `All of ${inFolder(first.path)}` }]} />}
         <div ref={box} class="cmap-look" aria-busy={look.is === "looking"}>
@@ -146,7 +146,7 @@ function LinesSheet({ map, of }: { map: CodeMap; of: Extract<Sheet, { what: "lin
   };
   return (
     <Dialog title="Put on a canvas" width={560} onClose={map.close} first=".cmap-draw"
-      footer={<><Button kind="ghost" onClick={map.close}>Cancel</Button><Button kind="primary" class="cmap-draw" onClick={put}>Put it there</Button></>}>
+      footer={<><Button onClick={map.close}>Cancel</Button><Button kind="primary" class="cmap-draw" onClick={put}>Put it there</Button></>}>
       <div class="cmap">
         <figure class="cmap-lines"><figcaption><b>{linesTitle(path, part)}</b><span>{`${path}, ${kept.to > kept.line ? `lines ${kept.line}–${kept.to}` : `line ${kept.line}`}`}</span></figcaption>
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: code wider or longer than the card is scrolled with the keyboard */}

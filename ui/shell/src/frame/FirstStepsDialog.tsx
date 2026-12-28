@@ -2,7 +2,7 @@
 // once, one line each, with an item of the team's to open where there is one. Nothing is kept until "Save", and the notice takes it
 // back. Below the list is how far each new teammate is, as they ticked it themselves.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, IconButton, Select, Skeleton, Waiting, ago } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, IconButton, Select, Skeleton, Waiting, agoInline } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { useRowMotion } from "../pages/common/hooks";
 import { STEPS_MAX, STEP_MAX, cleanSteps, doneWords, itemKey, moveStep, sameSteps, walkers, type Step, type StepItem } from "../state/firstSteps";
@@ -125,7 +125,7 @@ function Write({ scope }: { scope: CollabScope }) {
         <section class="steps-who" aria-labelledby="steps-missing">
           <h3 id="steps-missing">What new teammates missed</h3>
           <ul ref={left}>{missed.map((m) => (
-            <li key={m.id} data-flip-key={m.id}><span class="steps-missing">{m.text}<small>{m.who.name}, {ago(m.at)}</small></span>
+            <li key={m.id} data-flip-key={m.id}><span class="steps-missing">{m.text}<small>{m.who.name}, {agoInline(m.at)}</small></span>
               <Button size="sm" label={`Add “${m.text}” as a step`} disabled={busy || draft.length >= STEPS_MAX} onClick={() => take(m)}>Add as a step</Button>
               <Button size="sm" kind="ghost" label={`Put “${m.text}” away`} disabled={busy} onClick={() => { void putMissingAway(scope, m).then((ok) => { if (ok && live.current) setGone((g) => [...g, m.id]); }); }}>Put away</Button>
             </li>))}</ul>
@@ -134,7 +134,7 @@ function Write({ scope }: { scope: CollabScope }) {
       {was && who.length > 0 && (
         <section class="steps-who" aria-labelledby="steps-who">
           <h3 id="steps-who">How far everyone is</h3>
-          <ul>{who.map((w) => <li key={w.who.id}><Avatar name={w.who.name} size={24} /><span>{w.who.id === me ? "You" : w.who.name}</span><small>{doneWords(w.n, was.steps.length)}, {ago(w.at)}</small></li>)}</ul>
+          <ul>{who.map((w) => <li key={w.who.id}><Avatar name={w.who.name} size={24} /><span>{w.who.id === me ? "You" : w.who.name}</span><small>{doneWords(w.n, was.steps.length)}, {agoInline(w.at)}</small></li>)}</ul>
         </section>
       )}
       {was && mySteps.value?.scope.key !== scope.key && (

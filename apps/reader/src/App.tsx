@@ -2313,7 +2313,7 @@ export function App() {
           web={home.web && { ...home.web, open: () => { closeProperties(); openWebPage(); }, copy: () => void copyWebAddress(), remove: home.forgetWeb }}
           onClose={cancelPropertiesOpening}
           loading={<Sheet title="Properties" sub={s.name} onClose={cancelPropertiesOpening}
-            footer={<Button kind="ghost" onClick={cancelPropertiesOpening}>Cancel</Button>}>
+            footer={<Button onClick={cancelPropertiesOpening}>Cancel</Button>}>
             <p role="status">Opening Properties…</p>
           </Sheet>}
           onLoadFailed={() => {
@@ -2327,7 +2327,7 @@ export function App() {
         onPrint={(pages) => { if (currentPrintOpening()) print.start(pages); }} onCancel={closePrint} onClose={closePrint}
         onSaveCopy={() => { if (currentPrintOpening()) { closePrint(); copy.start(); } }} onRetry={print.reset}
         loading={<Dialog title="Print" width={420} onClose={cancelPrintOpening}
-          footer={<Button kind="ghost" onClick={cancelPrintOpening}>Cancel</Button>}>
+          footer={<Button onClick={cancelPrintOpening}>Cancel</Button>}>
           <p role="status">Opening print options…</p>
         </Dialog>}
         onLoadFailed={() => {

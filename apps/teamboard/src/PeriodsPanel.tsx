@@ -68,7 +68,7 @@ function PeriodList(p: PeriodsPanelProps & { onPage: (to: Page) => void }) {
   };
   return (
     <Dialog title="Work periods" sub="A week or two of work, with a goal and an end." width={680} onClose={p.onClose}
-      footer={<><Button kind="ghost" onClick={p.onClose}>Close</Button><span class="grow" />{may && plan.periods.length > 0 && <Button kind="primary" icon="plus" onClick={() => p.onPage({ k: "edit", id: null })}>New period</Button>}</>}>
+      footer={<><Button onClick={p.onClose}>Close</Button><span class="grow" />{may && plan.periods.length > 0 && <Button kind="primary" icon="plus" onClick={() => p.onPage({ k: "edit", id: null })}>New period</Button>}</>}>
       <div class="pd">
         {store.offline && <p class="pd-note" role="status">{PLAN_OFFLINE}</p>}
         {error && <p class="pd-note err" role="alert">{error}</p>}
@@ -88,7 +88,7 @@ function PeriodList(p: PeriodsPanelProps & { onPage: (to: Page) => void }) {
         <MenuItem icon="edit" onClick={() => { setMenu(null); p.onPage({ k: "edit", id: at.id }); }}>Change</MenuItem>
         <MenuItem icon="trash" danger onClick={() => { setMenu(null); setAsking(at.id); }}>Delete…</MenuItem>
       </Popover>}
-      {gone && <Dialog title={`Delete ${gone.name}?`} width={380} onClose={() => setAsking(null)} footer={<><Button kind="ghost" onClick={() => setAsking(null)}>Cancel</Button><span class="grow" /><Button kind="danger" busy={busy === gone.id} onClick={() => void run(gone.id, () => store.remove(gone.id)).then(() => setAsking(null))}>Delete period</Button></>}>
+      {gone && <Dialog title={`Delete ${gone.name}?`} width={380} onClose={() => setAsking(null)} footer={<><Button onClick={() => setAsking(null)}>Cancel</Button><span class="grow" /><Button kind="danger" busy={busy === gone.id} onClick={() => void run(gone.id, () => store.remove(gone.id)).then(() => setAsking(null))}>Delete period</Button></>}>
         <p>Its tasks stay on the board, in no period.</p></Dialog>}
     </Dialog>
   );
@@ -119,7 +119,7 @@ function EditPeriod(p: PeriodsPanelProps & { was: Period | undefined; onBack: ()
   const set = (part: Partial<Draft>) => { setError(null); setD((x) => ({ ...x, ...part })); };
   const save = async () => { if (problem || busy) return; setBusy(true); const r = await store.save(d, was?.id ?? null); setBusy(false); if (typeof r === "string") setError(r); else if (was) p.onBack(); else p.onMade(r.id); };
   return (
-    <Dialog title={was ? `Change ${was.name}` : "New work period"} width={480} onClose={p.onBack} typed={[d.goal]} footer={<><Button kind="ghost" onClick={p.onBack}>Cancel</Button><span class="grow" /><Button kind="primary" busy={busy} disabled={!!problem || busy || !store.mayWrite} onClick={() => void save()}>{was ? "Save" : "Choose its tasks"}</Button></>}>
+    <Dialog title={was ? `Change ${was.name}` : "New work period"} width={480} onClose={p.onBack} typed={[d.goal]} footer={<><Button onClick={p.onBack}>Cancel</Button><span class="grow" /><Button kind="primary" busy={busy} disabled={!!problem || busy || !store.mayWrite} onClick={() => void save()}>{was ? "Save" : "Choose its tasks"}</Button></>}>
       <div class="pd pd-form">
         <Field label="Name" value={d.name} onInput={(name) => set({ name: name.slice(0, NAME_MAX) })} />
         <TextArea label="Goal" value={d.goal} rows={2} maxLength={GOAL_MAX} placeholder="What should be true at the end of it?" onInput={(goal) => set({ goal })} />
@@ -174,7 +174,7 @@ function FinishPeriod(p: PeriodsPanelProps & { period: Period; onBack: () => voi
   };
   const choice = (id: string, label: string, sub: ComponentChildren) => <Radio key={id} name="pd-to" checked={to === id} onChange={() => setTo(id)} label={label} sub={sub} />;
   return (
-    <Dialog title={`Finish ${period.name}`} sub={rangeOf(period)} width={480} onClose={busy ? undefined : p.onBack} footer={<><Button kind="ghost" disabled={busy} onClick={p.onBack}>Cancel</Button><span class="grow" /><Button kind="primary" busy={busy} disabled={busy || !store.mayWrite} onClick={() => void finish()}>Finish period</Button></>}>
+    <Dialog title={`Finish ${period.name}`} sub={rangeOf(period)} width={480} onClose={busy ? undefined : p.onBack} footer={<><Button disabled={busy} onClick={p.onBack}>Cancel</Button><span class="grow" /><Button kind="primary" busy={busy} disabled={busy || !store.mayWrite} onClick={() => void finish()}>Finish period</Button></>}>
       <div class="pd">
         {period.goal && <p class="pd-goal">{period.goal}</p>}
         <div class="pd-sums"><p><b class="num">{done.length}</b><span class="muted">done{est && sumOf(done, est) ? `, ${totalWords(done, est)}` : ""}</span></p><p><b class="num">{open.length}</b><span class="muted">still open{est && sumOf(open, est) ? `, ${totalWords(open, est)}` : ""}</span></p></div>

@@ -36,7 +36,7 @@ const world = vi.hoisted(() => ({
   createGate: null as Promise<void> | null,
   liveMessages: null as import("@mini/sdk").MiniMessages | null,
   /** Answers "Rename"; it gets the channel and the words. */
-  onRename: null as null | ((id: string, title: string) => Promise<string>),
+  onRename: null as null | ((id: string, title: string, was?: string) => Promise<string>),
   /** Answers a read of who is on a project or workspace. */
   onPlace: null as null | ((kind: string, id: string) => Promise<Awaited<ReturnType<typeof import("./portal").scopeMembers>>>),
 }));
@@ -51,7 +51,7 @@ vi.mock("./portal", async (orig) => ({
     ...(world.equalNames ? [{ userId: "dana-first", name: "Dana", email: "dana.first@acme.test" },
       { userId: "dana-second", name: "Dana", email: "dana.second@acme.test" }] : []),
   ],
-  renameChannel: async (_account: string, _org: string, id: string, title: string) => world.onRename!(id, title),
+  renameChannel: async (_account: string, _org: string, id: string, title: string, was?: string) => world.onRename!(id, title, was),
   scopeMembers: async (kind: string, id: string) => (world.onPlace ?? (async () => []))(kind, id),
   orgFederation: async () => ({ portal: { enabled: world.outside, host: "acme.example" }, policy: { enabled: world.outside, allow: world.outside ? ["*"] : [], deny: [] }, canEdit: false }),
 }));
@@ -1609,6 +1609,35 @@ describe("members and links", () => {
     expect(document.querySelector("[role=dialog]")).toBeNull();
     expect(heading()).toBe("# posters");
     expect(button(/^Channel: posters/)).toBeTruthy();
+  });
+
+  it("says what somebody else called it meanwhile, before it puts another name over that", async () => {
+    const asked: unknown[] = [];
+    const said = () => document.querySelector("[role=dialog] [role=alert]")?.textContent;
+    await mount();
+    await open(/^Channel: design/);
+    await act(async () => button(/^Rename channel$/).click());
+    await type(field(), "flyers");
+    // It reached this Mini while the dialog was open.
+    world.convs.find((c) => c.id === "c1")!.title = "posters";
+    await act(async () => { emitPortal("portal.event", { account: "acct", orgId: "org1", action: "conversation.renamed", targetId: "c1", detail: { conversation: "c1" } }); await new Promise((r) => setTimeout(r, 450)); });
+    await settle();
+    // It did not reach it, and the portal says so.
+    world.onRename = async (id, title, was) => {
+      asked.push([title, was]);
+      if (was !== "print") throw { code: "conflict", status: 409, message: "Somebody renamed it.", detail: { code: "renamed", title: "print" } };
+      world.convs.find((c) => c.id === id)!.title = title; return title;
+    };
+    await act(async () => button(/^Rename$/).click());
+    expect([asked, said()]).toEqual([[], "Somebody called it “posters” meanwhile. Press Rename again to call it “flyers”."]);
+    await act(async () => button(/^Rename$/).click());
+    await settle();
+    expect(said()).toBe("Somebody called it “print” meanwhile. Press Rename again to call it “flyers”.");
+    expect(field().value).toBe("flyers");
+    await act(async () => button(/^Rename$/).click());
+    await settle();
+    expect(asked).toEqual([["flyers", "posters"], ["flyers", "print"]]);
+    expect([document.querySelector("[role=dialog]"), heading()]).toEqual([null, "# flyers"]);
   });
 
   it("asks for a title, refuses one Mini keeps, and asks nothing of the portal for the same one", async () => {
