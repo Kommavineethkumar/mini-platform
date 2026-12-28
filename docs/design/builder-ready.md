@@ -159,6 +159,9 @@ person wrote.
   was said is kept as text, so it doesn't. What ends has a state with "Over" or a yes or no called `done`, which the Board can
   set, and the app never expects that its own button was pressed. A name in `who`, `lead` or `buddy` goes before anything the app would say.
   The form of a record adds it to the Board where Mini offers that (`mini.links`), and what has a task there says how far it is.
+- **One goes on where another stops.** New starters asks once whether it may look at the candidates of an app that keeps them
+  (`mini.records("candidate")`, [made-app-records](made-app-records.md)). Whoever is hired there and is not on the list yet is offered at the
+  top, and one press opens the form with the name and the job. It only reads: Interviews and the Hiring tracker stay as they are.
 - **They look soft, like the icons of apps.** White cards with round corners and a gentle shadow on Mini's own page, one pale shade where the
   eye should go first, bars and rings a little lighter than their colour, and a pale colour for each person that stays the same everywhere.
   Words keep their contrast: a shade behind them is pale and the words on it are darker.

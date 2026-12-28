@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { labShort } from "../../state/labShort";
 import { LABS } from "../../state/labs";
+import { labTold } from "../../state/labsTold";
 import { labWords } from "./labWords";
 
 describe("labWords", () => {
@@ -12,7 +13,7 @@ describe("labWords", () => {
     expect(labWords('Palette: "Zoom out to the desk", or ⌘⇧D (Ctrl+Shift+D)', "windows")).toBe('Palette: "Zoom out to the desk", or Ctrl+Shift+D');
     expect(labWords("hold Option (Alt) on a page", "mac")).toBe("hold Option on a page");
     for (const l of LABS) for (const p of ["linux", "windows"] as const) {
-      const words = labWords(`${l.sentence} ${labShort(l)} ${l.where}`, p);
+      const words = labWords(`${labTold(l).sentence} ${labShort(l)} ${labTold(l).where}`, p);
       expect(words, l.id).not.toMatch(/[⌘⌥⇧⌃]/);
       expect(words, l.id).not.toMatch(/\bthis Mac\b/);
     }

@@ -11,6 +11,7 @@ import { openPalette } from "../../frame/frames/actions";
 import { SETTINGS } from "../../frame/palette/settingRows";
 import { LOCKED_LINE, typedSetting, valueLine, type SettingEntry, type TypedSetting } from "../../frame/palette/settingWords";
 import { LABS, type Lab } from "../../state/labs";
+import { labTold } from "../../state/labsTold";
 import { isRuntimeWindow, paletteSeed } from "../../state/store";
 import { AppIcon } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -277,5 +278,5 @@ function AppControl({ appId, def, facts }: { appId: string; def: NonNullable<Fou
 function LabControl({ lab, facts, toast, missing }: { lab: Lab; facts: FoundFacts; toast: PageProps["toast"]; missing: boolean }) {
   const on = facts.labValue(lab);
   if (on === undefined) return null;
-  return <Toggle label={lab.name} on={on} disabled={missing} onChange={(to) => void facts.putLab(lab, to).then((kept) => { if (kept) toast(to ? `${lab.name} is on. Look in ${labWords(lab.where)}.` : `${lab.name} is off.`); })} />;
+  return <Toggle label={lab.name} on={on} disabled={missing} onChange={(to) => void facts.putLab(lab, to).then((kept) => { if (kept) toast(to ? `${lab.name} is on. Look in ${labWords(labTold(lab).where)}.` : `${lab.name} is off.`); })} />;
 }
