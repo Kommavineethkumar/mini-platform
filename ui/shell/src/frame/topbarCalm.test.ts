@@ -38,6 +38,12 @@ describe("top bar visual calm", () => {
     }
   });
 
+  it("lets the pill's words fill the room it has between the buttons in a narrow window", () => {
+    const words = STYLE_RULES.filter((r) => r.selector.endsWith('.island-wrap[data-presenter="builtin"] > .island'));
+    expect(words).toHaveLength(1);
+    expect(words[0]!.decls.get("max-width")).toBe("none");
+  });
+
   it("keeps the island 30 px and the band 48 px", () => {
     expect(STYLES).toMatch(/--band-h:\s*48px/);
     expect(decl(".topband", "height")).toBe("var(--band-h)");

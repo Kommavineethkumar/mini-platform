@@ -2,7 +2,7 @@
 // signal, so its ordinary refreshes show here too) through the same audience check, and asks for nothing by itself. Every row of
 // a list or table is here, a chart comes with its values, and Escape goes back to the tile. Loaded on first use.
 import { useEffect } from "preact/hooks";
-import { Button, WidgetBody, ago, type WgData } from "@mini/kit";
+import { Button, WidgetBody, agoInline, type WgData } from "@mini/kit";
 import { LIMITS, normalizeWidgetData } from "../core/data";
 import { builtinSpec } from "../core/builtins";
 import { fmtNumber } from "../core/format";
@@ -45,7 +45,7 @@ function Look({ store, inst }: { store: Store; inst: Instance }) {
       sub={<>
         {/* Only the refresh is announced: "5m ago" moves every minute, and would be read out each time. */}
         <span role="status">{st.busy ? "Refreshing…" : ""}</span>
-        {!st.busy && <span>{st.at ? `Updated ${ago(st.at)}, ${new Date(st.at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "Not updated yet"}</span>}
+        {!st.busy && <span>{st.at ? `Updated ${agoInline(st.at)}, ${new Date(st.at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "Not updated yet"}</span>}
       </>}
       footer={<>
         <Button icon="refresh" disabled={st.busy} onClick={() => store.refresh(inst.id)}>Refresh</Button>

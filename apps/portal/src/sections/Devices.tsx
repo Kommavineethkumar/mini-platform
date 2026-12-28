@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Icon, Segmented, Table, ago } from "@mini/kit";
+import { Button, Card, Icon, Segmented, Table, ago, agoInline } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useNow, useResource, PageHead } from "../kitx";
 import { can, canOpenSection } from "../perms";
@@ -159,7 +159,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
             <TableRows lead keys={rows.map((d) => d.id)} view={f}><Table label="Devices" rows={rows} columns={narrow ? [
               { key: "n", title: "Device", render: (d: Device) => (
                 <div class="pt-stack" style={{ whiteSpace: "normal" }}>
-                  {deviceName(d, <>{owner(d)} · {osName(d.os)}{d.lastSeenAt ? ` · seen ${ago(d.lastSeenAt)}` : ""}{d.miniVersion ? ` · Mini ${d.miniVersion}` : ""}{askAgain(d)}</>)}
+                  {deviceName(d, <>{owner(d)} · {osName(d.os)}{d.lastSeenAt ? ` · seen ${agoInline(d.lastSeenAt)}` : ""}{d.miniVersion ? ` · Mini ${d.miniVersion}` : ""}{askAgain(d)}</>)}
                   <div class="pt-stack-row"><StatusPill status={d.status} /><span class="pt-headacts">
                     {revokeButton(d)}
                     {seesAudit && <MoreMenu label={`More for ${d.name}`} items={[{ label: "See audit", icon: "history", onClick: () => openAudit(d) }]} />}

@@ -214,6 +214,8 @@ describe("stylesheet rules", () => {
     // the input pads its right side by the strip, and the strip is built from tokens
     expect(rule('.inp[type="date"], .inp[type="time"], .inp[type="datetime-local"], .inp[type="month"], .inp[type="week"]')).toMatch(/padding-right:\s*var\(--picker-room\)/);
     expect(css).toMatch(/--picker-room:\s*calc\(var\(--sp-25\) \+ var\(--picker-w\) \+ var\(--sp-2\)\)/);
+    // a day or time box in a row never shrinks to the width of its label
+    expect(css).toContain('.inp:is([type="date"], [type="time"]) { min-width: var(--picker-natural); }');
     // the button is taken out of the flow into that strip, not left to share the line with the text
     expect(css).toMatch(/::-webkit-calendar-picker-indicator\s*\{[^}]*position:\s*absolute/);
     // and the edit area is limited to the content width left of the strip
@@ -316,5 +318,18 @@ describe("SubNav", () => {
     press(rows()[1], "ArrowDown");
     expect(document.activeElement).toBe(rows()[1]);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("brings the open page's row into sight in a short window, and leaves a row in sight where it is", () => {
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const at = rows().indexOf(this as HTMLButtonElement);
+      return (at < 0 ? new DOMRect(0, 0, 200, 50) : new DOMRect(0, at * 30, 200, 30)) as DOMRect;
+    });
+    mount(<SubNav items={items} value="a" onChange={() => {}} />);
+    const nav = present(root.querySelector("nav"));
+    expect(nav.scrollTop).toBe(0);
+    mount(<SubNav items={items} value="c" onChange={() => {}} />);
+    expect(nav.scrollTop).toBe(70);
+    rect.mockRestore();
   });
 });

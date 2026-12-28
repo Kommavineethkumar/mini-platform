@@ -21,6 +21,7 @@
 // Pure: no DOM, no Preact.
 
 import { BLOCK_NEEDS, BLOCK_PARTS, BLOCKS, COMPOSED } from "./blocks";
+import { LOOK_CLASSES, LOOK_CSS, LOOK_PARTS_CSS, TONE_VARS_CSS } from "./kitLook";
 import { attrsOf, readStyle, styleElements } from "./look";
 import { namesIn } from "./scope";
 
@@ -31,7 +32,7 @@ export const APP_KIT_ATTR = "data-mini-app-kit";
 export const APP_KIT_VARS = ["--page", "--card", "--border", "--text", "--muted", "--accent", "--accent-soft", "--danger", "--on-accent"] as const;
 
 /** Set per app by look.ts `styleCss`; the kit reads each with a fallback. Not taught to the model. */
-export const APP_KIT_LAYOUT_VARS = ["--page-max", "--pad", "--gap", "--panel-pad", "--row-pad", "--control", "--field"] as const;
+export const APP_KIT_LAYOUT_VARS = ["--page-max", "--pad", "--gap", "--panel-pad", "--row-pad", "--control", "--field", "--r-panel", "--r-control", "--r-field", "--r-tag"] as const;
 
 const DARK = "--page:#0f0f12;--card:#17171c;--border:#2a2a33;--text:#f4f4f5";
 
@@ -70,13 +71,13 @@ const NARROW = "@media (max-width:760px)";
 const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]]> = [
   ["page", [".page{max-width:var(--page-max,760px);margin:0 auto;padding:var(--pad,32px);display:flex;flex-direction:column;gap:var(--gap,20px)}", "@media (max-width:480px){.page{padding:16px}}"]],
   ["wide", [".page.wide{max-width:1040px}"]],
-  ["panel", [".panel{background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.04);padding:var(--panel-pad,20px)}"]],
+  ["panel", [".panel{background:var(--card);border:1px solid var(--border);border-radius:var(--r-panel,14px);box-shadow:0 1px 2px rgba(0,0,0,.04);padding:var(--panel-pad,20px)}"]],
   ["toolbar", [".toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}"]],
   ["grow", [".grow{flex:1 1 160px;min-width:0}"]],
   [
     "button",
     [
-      ".button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--control,36px);padding:0 14px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);font:inherit;font-weight:500;white-space:nowrap;cursor:pointer;transition:background-color 150ms,border-color 150ms,filter 150ms,transform 150ms}",
+      ".button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--control,36px);padding:0 14px;border:1px solid var(--border);border-radius:var(--r-control,10px);background:var(--card);color:var(--text);font:inherit;font-weight:500;white-space:nowrap;cursor:pointer;transition:background-color 150ms,border-color 150ms,filter 150ms,transform 150ms}",
       ".button:hover{background:var(--page)}",
       ".button:active{transform:translateY(1px)}",
       ".button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}",
@@ -91,7 +92,7 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
   [
     "field",
     [
-      ".field{width:100%;min-width:0;min-height:var(--field,40px);padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);font:inherit;transition:border-color 150ms,box-shadow 150ms}",
+      ".field{width:100%;min-width:0;min-height:var(--field,40px);padding:0 12px;border:1px solid var(--border);border-radius:var(--r-field,10px);background:var(--card);color:var(--text);font:inherit;transition:border-color 150ms,box-shadow 150ms}",
       "textarea.field{min-height:88px;padding:10px 12px;resize:vertical}",
       'textarea.field[rows="1"]{min-height:var(--field,40px);padding-block:calc((var(--field,40px) - 1.5em - 2px)/2)}',
       'input[type="file"].field{padding:5px 12px 5px 5px;color:var(--muted)}',
@@ -117,7 +118,7 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
   [
     "tag",
     [
-      ".tag{display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:0 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:600}",
+      ".tag{display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:0 8px;border-radius:var(--r-tag,999px);background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:600}",
       // On the fill of a chosen row its own tint would read below 4.5:1.
       ':where(.item[aria-current="true"],.item[aria-selected="true"]) .tag{background:var(--card)}',
     ],
@@ -134,7 +135,7 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
   [
     "dialog",
     [
-      ".dialog{width:min(440px,calc(100vw - 32px));padding:24px;border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--text);box-shadow:0 12px 40px rgba(0,0,0,.2)}",
+      ".dialog{width:min(440px,calc(100vw - 32px));padding:24px;border:1px solid var(--border);border-radius:var(--r-panel,14px);background:var(--card);color:var(--text);box-shadow:0 12px 40px rgba(0,0,0,.2)}",
       ".dialog::backdrop{background:rgba(0,0,0,.4)}",
       // Two columns of fields fit, and a table gets more room. `:where` keeps an app's own .dialog rule the stronger one.
       ".dialog:where(:has(.form-grid)){width:min(520px,calc(100vw - 32px))}",
@@ -179,13 +180,13 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
     ],
   ],
   // Every lane is as tall as the longest, so a card can be dropped beside any other card.
-  ["lane", [".lane{align-self:stretch;display:flex;flex-direction:column;gap:8px;min-width:0;min-height:160px;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--card);scroll-snap-align:start}", ".lane>.list{display:grid;gap:8px}", ".lane[data-over]{outline:2px dashed var(--accent);outline-offset:2px}"]],
-  ["tile", [".tile{display:grid;gap:2px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--page);overflow-wrap:anywhere;cursor:grab}", '.tile[aria-current="true"],.tile[aria-selected="true"]{border-color:var(--accent)}']],
+  ["lane", [".lane{align-self:stretch;display:flex;flex-direction:column;gap:8px;min-width:0;min-height:160px;padding:12px;border:1px solid var(--border);border-radius:var(--r-panel,14px);background:var(--card);scroll-snap-align:start}", ".lane>.list{display:grid;gap:8px}", ".lane[data-over]{outline:2px dashed var(--accent);outline-offset:2px}"]],
+  ["tile", [".tile{display:grid;gap:2px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-field,10px);background:var(--page);overflow-wrap:anywhere;cursor:grab}", '.tile[aria-current="true"],.tile[aria-selected="true"]{border-color:var(--accent)}']],
   ["dash", [".dash{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2fr);gap:var(--gap,20px);align-items:start}", ".dash>*{min-width:0}", `${NARROW}{.dash{grid-template-columns:minmax(0,1fr)}}`]],
   ["history", [".dash>.history{grid-column:1/-1}"]],
   ["plot", [".plot svg{display:block;width:100%;height:220px;overflow:visible}", ".plot text{fill:var(--muted);font-size:11px}", ".plot line{stroke:var(--border)}"]],
   ["workspace", [".workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,300px);gap:var(--gap,20px);align-items:start}", "@media (max-width:860px){.workspace{grid-template-columns:minmax(0,1fr)}}"]],
-  ["stage", [".stage{position:relative;min-width:0;min-height:360px;border:1px solid var(--border);border-radius:14px;background:var(--card);overflow:hidden}", ".stage>svg,.stage>canvas{display:block;width:100%;height:100%;min-height:360px}"]],
+  ["stage", [".stage{position:relative;min-width:0;min-height:360px;border:1px solid var(--border);border-radius:var(--r-panel,14px);background:var(--card);overflow:hidden}", ".stage>svg,.stage>canvas{display:block;width:100%;height:100%;min-height:360px}"]],
   ["inspector", [".inspector{display:flex;flex-direction:column;gap:12px;min-width:min(260px,100%);position:sticky;top:16px}"]],
 ];
 
@@ -231,7 +232,7 @@ const APP_CSS: ReadonlyArray<readonly [name: string, rules: readonly string[]]> 
 ];
 
 /** The whole kit, as every new app gets it. */
-export const APP_KIT_CSS = [...VARS_CSS, ...BASE_CSS, ...CLASS_CSS.flatMap(([, rules]) => rules), ...APP_CSS.flatMap(([, rules]) => rules)].join("\n");
+export const APP_KIT_CSS = [...VARS_CSS, ...TONE_VARS_CSS, ...BASE_CSS, ...CLASS_CSS.flatMap(([, rules]) => rules), ...APP_CSS.flatMap(([, rules]) => rules), ...LOOK_PARTS_CSS].join("\n");
 
 /** The classes the system prompt teaches, with what it says about each. The tests hold the stylesheet and the prompt to this list. */
 export const APP_KIT_CLASSES: ReadonlyArray<readonly [name: string, use: string]> = [
@@ -258,6 +259,7 @@ export const APP_KIT_CLASSES: ReadonlyArray<readonly [name: string, use: string]
   ["form-grid", "the fields of a form in columns; .whole on one that takes the full width"],
   ["form-error", "the sentence that says what did not fit"],
   ["menu-list", "the buttons a More button opens, inside a .menu-anchor with it; hidden closes it"],
+  ...LOOK_CLASSES,
 ];
 
 /** Classes that go with one of those, named in its words. */
@@ -368,12 +370,14 @@ export function ownedByApp(html: string): { classes: string[]; base: boolean } {
 }
 
 /**
- * The kit for one app. A new app gets all of it. An app made before styles gets the kit as it was then (`LEGACY_*`), less
+ * The kit for one app. A new app gets all of it, and one whose style has a ground gets the newer look on top (kitLook.ts). An app made before styles gets the kit as it was then (`LEGACY_*`), less
  * what it styles itself: a class it has its own rule for is left out whole (with the classes that only work on it), so two
  * half-styles never mix and it keeps the look it had. Without `html`: the whole kit.
  */
 export function appKitCss(html?: string): string {
-  if (html === undefined || readStyle(html)) return APP_KIT_CSS;
+  if (html === undefined) return APP_KIT_CSS;
+  const style = readStyle(html);
+  if (style) return style.ground ? `${APP_KIT_CSS}\n${LOOK_CSS.join("\n")}` : APP_KIT_CSS;
   const own = ownedByApp(html);
   const gone = (name: string) => own.classes.includes(name) || own.classes.includes(LEGACY_NEEDS[name] ?? "");
   return [...VARS_CSS, ...(own.base ? [] : LEGACY_BASE_CSS), ...LEGACY_CLASS_CSS.flatMap(([owner, rules]) => (gone(owner) ? [] : rules))].join("\n");

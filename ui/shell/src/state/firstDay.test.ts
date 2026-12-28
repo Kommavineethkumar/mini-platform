@@ -76,7 +76,7 @@ describe("a hello", () => {
   it("is said in words, for what was done", () => {
     expect(helloSaid(hello({ task: { id: "t", title: "Write" }, event: "e" }), "Ben", "me")).toBe("Asha gave Ben “Write” and set a hello");
     expect(helloSaid(hello({ words: "Hi" }), "Ben", "asha")).toBe("You left Ben a few words");
-    expect([[1, 1, 1], [1, 0, 0], [0, 1, 1], [0, 0, 1]].map(([a, b, c]) => pressWord({ task: !!a, time: !!b, words: !!c }))).toEqual(["Give the task and set the hello", "Give the task", "Set the hello", "Leave the words"]);
+    expect([[1, 1, 1], [1, 0, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0]].map(([a, b, c]) => pressWord({ task: !!a, time: !!b, words: !!c }))).toEqual(["Give the task and set the hello", "Give the task", "Set the hello", "Leave the words", "Save"]);
     expect(doneWord({ task: false, time: false }, "Ben")).toBe("Your words are on Ben’s Home");
   });
 });

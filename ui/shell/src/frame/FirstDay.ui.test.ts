@@ -181,7 +181,7 @@ describe("getting them started", () => {
     expect([...must(dialog()).querySelectorAll("input[name=first-day-task]")].map((i) => i.closest("label")?.textContent)).toEqual([expect.stringMatching(/^Ask the venueDue /), "Write the planNo due date", "A new task", "No task"]);
     expect(must(dialog()).querySelectorAll("input[name=first-day-time]").length).toBeGreaterThan(2);
     expect(must(dialog()).querySelectorAll("select").length).toBe(0);
-    expect((button("Leave the words") as HTMLButtonElement).disabled).toBe(true);
+    expect((button("Save") as HTMLButtonElement).disabled).toBe(true);
     await click(radio("Write the plan"));
     expect(button("Give the task")).toBeTruthy();
     await click(must(dialog()).querySelector<HTMLElement>("input[name=first-day-time]"));

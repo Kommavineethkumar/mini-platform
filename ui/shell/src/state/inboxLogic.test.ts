@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { askHowBody, canHelpBody, handoverBody, movedBody, remindBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
 import type { AnnouncementNotification, AppListingNotification, AwayNotification, ContextsTree, OrgNotification } from "@mini/types";
-import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, PORTAL_APP, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
+import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, placeFrom, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, PORTAL_APP, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
 const task = (id: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt, readAt, body: "hi", kind: "task", taskId: `t_${id}`, commentId: "c1" });
@@ -17,6 +17,18 @@ describe("inbox rows", () => {
     expect(inboxLabel(0)).toBe("Inbox");
     expect(badgeText(0)).toBe("");
     expect(badgeText(120)).toBe("99+");
+  });
+  it("says of a place only what the reader cannot see from where they are", () => {
+    const to = { account: "acc", org: "org_1", workspace: "ws_1", project: "prj_1" }, words = "Launch in Design", from = (at: object, place: object = to) => placeFrom(at, place, words, "Launch");
+    expect(from({ account: "acc", org: "acc/org_1", workspace: "acc/ws_1", project: "acc/prj_1" })).toBe("");
+    expect(from({ account: "acc", org: "org_1", workspace: "ws_1" })).toBe("Launch");
+    expect(from({ account: "acc", org: "org_1", workspace: "ws_1", project: "prj_2" })).toBe("Launch");
+    expect(from({ account: "acc", org: "org_1", workspace: "ws_2" })).toBe(words);
+    expect(from({ account: "other", org: "org_1", workspace: "ws_1", project: "prj_1" })).toBe(words);
+    expect(from({ workspace: "local:me" })).toBe(words);
+    // The workspace's own, read from one of its projects; and what is the whole team's.
+    expect(placeFrom({ account: "acc", org: "org_1", workspace: "ws_1", project: "prj_1" }, { ...to, project: null }, "Design")).toBe("Design");
+    expect(placeFrom({ account: "acc", org: "org_1", workspace: "ws_1" }, { account: "acc", org: "org_1", workspace: null }, "Acme")).toBe("Acme");
   });
   it("dedupes within and across reads, keeps other orgs, and keeps a row read that a slow answer calls unread", () => {
     const other = toItems("acc", "org_2", "Beta", [task("a", 5)]);
@@ -40,6 +52,7 @@ describe("inbox rows", () => {
     const v = g[0].items[0];
     expect(v).toMatchObject({ who: "Asha", what: "mentioned you in", title: "Ship v1", where: "Launch in Design", unread: true, openLabel: "Open in Board" });
     expect(v.label).toContain("Unread. Asha mentioned you in Ship v1. hi. Launch in Design.");
+    expect(v.away).toBe("Launch in Design");
     expect(flatten(g)).toHaveLength(4);
     expect(group(tree, [], 0)).toEqual([]);
   });

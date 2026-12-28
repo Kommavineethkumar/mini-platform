@@ -1,5 +1,5 @@
 import { Component } from "preact";
-import { Icon, PeerSelection, ago, type CollabPeerLike } from "@mini/kit";
+import { Icon, PeerSelection, ago, agoInline, type CollabPeerLike } from "@mini/kit";
 import { searchTerms, termsPattern } from "./accents";
 import { agentsOnlyRead, kindOf, previewOf, type NoteView } from "./core";
 import { Cover } from "./look/Cover";
@@ -38,7 +38,7 @@ type NoteRowProps = {
 
 /** How long ago the note was changed, or put in Trash. */
 const whenOf = (n: NoteView, inTrash: boolean, now?: number): string =>
-  inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt, now).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}` : ago(n.updatedAt, now);
+  inTrash ? `deleted ${agoInline(n.trashedAt ?? n.updatedAt, now)}` : ago(n.updatedAt, now);
 
 /** One entry of the notes list. It re-renders only when one of its props changes, so typing in the open note does not re-preview every row. */
 export class NoteRow extends Component<NoteRowProps> {
