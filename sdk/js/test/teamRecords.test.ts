@@ -1199,6 +1199,23 @@ describe("who can do what", () => {
     await vi.waitFor(() => expect(lost).toEqual([["a1", "Ben was here", `${OWN} What you changed while offline was not saved.`]]), { timeout: 5000 });
   });
 
+  it("a change that waits when the records are taken from somebody is told with its words, and goes out when they are back", async () => {
+    const { o, ben, a, b } = await shop();
+    const lost: unknown[] = [];
+    b.onLost((_t, id, value, why) => lost.push([id, value.name, why]));
+    o.state.up = false;
+    await b.store("deals").set("b2", { name: "From the train", addedById: "ben" });
+    await settle();
+    o.state.up = true;
+    await a.setRole({ can: "none", person: { id: "ben", name: "Ben" } });
+    ben.host.hostEmit("portal.resync", { orgId: "org_1" });
+    await vi.waitFor(() => expect(lost).toEqual([["b2", "From the train", expect.stringContaining("your change was not sent")]]), { timeout: 5000 });
+    expect([b.state().barred, await rowsOf(b), o.room("t-deals")?.entries.b2]).toEqual([true, [], undefined]);
+    await a.setRole({ can: "edit", person: { id: "ben", name: "Ben" } });
+    await vi.waitFor(() => expect(o.room("t-deals")?.entries.b2?.value).toMatchObject({ name: "From the train" }), { timeout: 5000 });
+    expect((await rowsOf(b)).map((r) => r.id)).toEqual(["a1", "b1", "b2"]);
+  });
+
   it("who can do what may be said before anybody sees a record, and goes with the records", async () => {
     const o = office();
     o.state.levels = { runs: ["boss"] };

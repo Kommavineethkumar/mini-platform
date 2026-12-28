@@ -45,8 +45,9 @@ export const mayJoin = (ev: MiniEvent): boolean => (ev.type === "portal.invalida
 
 /** What this device has seen of the tables that rules wait for (teamRulesRows.ts), and the room that lists the tables of a place. */
 export const ROWS_KEY = "mini.rules.rows", TABLE_ROOM = "tables";
-/** Somebody wrote in a table that a rule waits for, or set a rule for rows. */
+/** Somebody wrote in a table that a rule waits for, or set a rule for rows; or may have while this Mini could not hear it, as after a computer slept. */
 export function mayRow(ev: MiniEvent): boolean {
+  if (ev.type === "portal.resync" || ev.type === "events.lagged") return !!localStorage.getItem(ROWS_KEY);
   if (ev.type !== "portal.collab.ops" || !isObj(ev.target)) return false;
   if (ev.target.id === "core/rules") return parseCoreDoc(ev.data).entries.some((e) => e.id.startsWith("rule-") && isObj(e.value) && isObj(e.value.when) && e.value.when.on === "row");
   const [app, room = ""] = String(ev.target.id).split("/"), table = app === MINI.tables ? /^table-([0-9a-z]{4,20})$/.exec(room)?.[1] : undefined;
