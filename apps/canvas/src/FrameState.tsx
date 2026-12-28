@@ -152,7 +152,7 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
   });
   const at = (id: ShapeId | undefined) => shown.find((s) => s.frame === id);
   /** What is still open about a frame, for whoever is about to call it agreed. */
-  const openOn = (frame: ShapeId): string => (o.looks ? stillOpen(o.looks.comments(frame), looks?.rounds.get(frame), me) : "");
+  const openOn = (frame: ShapeId): string => (o.looks ? stillOpen(o.looks.comments(frame), looks?.rounds.get(frame)) : "");
 
   // ---- setting one
   /** What this person said that the team is told once the Portal has it: a mark set offline waits until then. */

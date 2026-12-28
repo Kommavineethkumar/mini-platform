@@ -192,15 +192,11 @@ export function pillWords(r: Round, me: string): string {
   if (t.before) return "Changed since they looked";
   return only ? (only.look ? `${only.id === me ? "You" : only.name} replied` : `Waiting for ${only.name}`) : `${t.looked} of ${t.asked} looked`;
 }
-/** What is still open when somebody is about to press Agreed, or did. "" when nothing is. It tells and does not stop them. */
-export function stillOpen(comments: number, r: Round | undefined, me: string): string {
-  const missing = r ? r.people.filter((p) => !p.look || p.look.earlier) : [], changes = r ? r.people.filter((p) => p.look?.says === "changes" && !p.look.earlier) : [];
-  const [one] = missing;
-  return [
-    comments ? (comments === 1 ? "1 comment is still open" : `${comments} comments are still open`) : "",
-    changes.length ? `${names(changes.map((p) => (p.id === me ? { name: "you" } : p)))} asked for changes` : "",
-    missing.length === 1 && one ? (one.id === me ? "you have not looked yet" : `${one.name} has not looked yet`) : missing.length ? `${missing.length} people have not looked yet` : "",
-  ].filter(Boolean).map((s, i) => (i ? s : `${s.charAt(0).toUpperCase()}${s.slice(1)}`)).join(", ");
+/** What is still open when somebody is about to press Agreed, or did: the first of it, in the few words a menu row has room for. It tells and does not stop them. */
+export function stillOpen(comments: number, r: Round | undefined): string {
+  if (comments) return comments === 1 ? "1 comment still open" : `${comments} comments still open`;
+  if (r?.people.some((p) => p.look?.says === "changes" && !p.look.earlier)) return "Changes asked for";
+  return r?.people.some((p) => !p.look || p.look.earlier) ? "Not all looked" : "";
 }
 
 // ------------------------------------------------------------------ writing

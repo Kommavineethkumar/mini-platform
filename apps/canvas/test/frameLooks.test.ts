@@ -94,10 +94,8 @@ describe("an answer from the inbox", () => {
 
 describe("the words", () => {
   it("say what is still open and never more than one thing twice", () => {
-    expect(stillOpen(0, undefined, ASHA.id)).toBe("");
-    expect(stillOpen(1, undefined, ASHA.id)).toBe("1 comment is still open");
-    expect(stillOpen(2, round([ask(), said(CHEN, "changes")]), ASHA.id)).toBe("2 comments are still open, Chen asked for changes, Ben has not looked yet");
-    expect(stillOpen(0, round([ask()]), BEN.id)).toBe("2 people have not looked yet");
+    expect([stillOpen(0, undefined), stillOpen(1, undefined), stillOpen(2, round([ask()]))]).toEqual(["", "1 comment still open", "2 comments still open"]);
+    expect([stillOpen(0, round([ask(), said(CHEN, "changes")])), stillOpen(0, round([ask()]))]).toEqual(["Changes asked for", "Not all looked"]);
     expect([names([BEN]), names([BEN, CHEN]), names([BEN, CHEN, ASHA, BEN])]).toEqual(["Ben", "Ben and Chen", "Ben, Chen and 2 more"]);
   });
   it("tell everyone asked in one line, and call nobody a name in a frame mentions", () => {
