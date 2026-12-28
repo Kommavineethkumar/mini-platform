@@ -29,6 +29,8 @@ export interface TeamShown {
   can(on: RecordAt): boolean;
   /** Opens Mini's "Hand to a teammate" for it. Who gets it is chosen there; `to` is chosen already, and can be changed. */
   hand(on: RecordAt, to?: SharedTo): void;
+  /** This person handed one of the records on, by any of Mini's ways (`to`: the teammate's id), or took it back (null). */
+  onHanded(cb: (on: RecordAt, to: string | null) => void): void;
 }
 
 export function teamShown(
@@ -59,7 +61,13 @@ export function teamShown(
     settle();
   });
   const can = (on: RecordAt) => { const s = team.state(); return !s.readOnly && !s.offline && !s.opening && !!itemOf(on); };
+  const hands = new Set<(on: RecordAt, to: string | null) => void>();
+  mini.on("shared.handed", (m) => {
+    const r = team.state().using === "team" ? team.records().find((x) => recordKey(x) === m.key) : undefined;
+    if (r && (m.to === null || typeof m.to === "string")) for (const cb of hands) cb({ table: r.table, id: r.id }, m.to);
+  });
   return {
+    onHanded(cb) { hands.add(cb); },
     look,
     can,
     at(by, on) { if (on) places.set(by, on); else places.delete(by); look(); },
