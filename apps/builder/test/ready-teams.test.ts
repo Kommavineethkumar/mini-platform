@@ -477,7 +477,7 @@ describe("the ready-made apps for a team", () => {
       asks.update(asks.all()[0]?.id ?? "", { state: "Approved", answeredBy: "Tom Reed" });
       by.type("say-text", "Not now"); by.type("say-who", "Jonas Berg");
       await by.send("#say-form");
-      expect(by.text("#say-error")).toBe("Tom Reed answered this first: it is approved.");
+      expect(by.text("#say-error")).toBe("Tom Reed answered this first: Approved.");
       expect(asks.all()[0]?.state).toBe("Approved");
     });
   });
