@@ -12,6 +12,7 @@ import type { CollabRoomOptions, MiniCollab } from "@mini/sdk";
 import type { CollabEntry } from "@mini/types";
 import { type AppMark, reviveMark } from "./appIcon";
 import { readIcon } from "@mini/draw";
+import { type CallValue, type ColourValue, readHabit, type TeamHabits, teamHabits } from "./teamHabits";
 import { readRule, type TeamRules, teamRules } from "./teamRules";
 import { type AskValue, type MakeValue, readAskEntry, type TeamAsks, teamAsks, type WantValue } from "./teamAsks";
 import { readBase, type TeamBase } from "./teamBase";
@@ -92,7 +93,7 @@ export interface TeamAnswer { by: string; mine: boolean; at: number; good: boole
 /** An app on its way to the team. */
 export interface Showing { projectId: string; name: string; about: string; number: number; mark?: AppMark; question?: string; changed?: string; of?: TeamBase; page: TeamPage; other?: { number: number; page: TeamPage } }
 
-export interface TeamApps extends TeamAsks, TeamPicks, TeamHands, TeamRules, TeamWorks, TeamBuilds {
+export interface TeamApps extends TeamAsks, TeamPicks, TeamHands, TeamRules, TeamHabits, TeamWorks, TeamBuilds {
   /** The workspace or project, by its name. */
   name: string;
   canWrite(): boolean;
@@ -139,7 +140,7 @@ interface CommentValue { v: 1; app: string; text: string; by: string; number: nu
 interface DoneValue { v: 1; app: string; number?: number }
 interface AnswerValue { v: 1; app: string; good: boolean; by: string; number: number; version: string }
 interface UsedValue { v: 1; app: string; number: number; version: string; both?: true }
-type Value = CardValue | CommentValue | DoneValue | AnswerValue | UsedValue | AskValue | WantValue | MakeValue | PickValue | HandValue | TakeValue | WorkValue | BuildValue;
+type Value = CardValue | CommentValue | DoneValue | AnswerValue | UsedValue | AskValue | WantValue | MakeValue | PickValue | HandValue | TakeValue | WorkValue | BuildValue | CallValue | ColourValue;
 
 const SHA = /^[0-9a-f]{64}$/;
 const COMMENT_ID = /^say~[a-z0-9]{1,40}~[^~]{1,80}$/;
@@ -176,7 +177,7 @@ const readAnswer = (raw: unknown): AnswerValue | undefined =>
 const readUsed = (raw: unknown): UsedValue | undefined =>
   isRecord(raw) && raw.v === 1 && typeof raw.app === "string" && typeof raw.version === "string" && SHA.test(raw.version) ? { v: 1, app: raw.app, number: readNumber(raw.number), version: raw.version, ...(raw.both === true ? { both: true as const } : {}) } : undefined;
 const readAny = (id: string, raw: unknown): Value | undefined =>
-  id.startsWith("app~") ? readCard(raw) : id.startsWith("say~") ? readComment(raw) : id.startsWith("done~") ? readDone(raw) : id.startsWith("answer~") ? readAnswer(raw) : id.startsWith("used~") ? readUsed(raw) : id.startsWith("hand~") || id.startsWith("take~") ? readHandEntry(id, raw) : id.startsWith("pick~") ? readPick(raw) : id.startsWith("rule~") ? readRule(raw) : id.startsWith("work~") ? readWork(raw) : id.startsWith("build~") ? readBuilt(raw) : readAskEntry(id, raw);
+  id.startsWith("app~") ? readCard(raw) : id.startsWith("say~") ? readComment(raw) : id.startsWith("done~") ? readDone(raw) : id.startsWith("answer~") ? readAnswer(raw) : id.startsWith("used~") ? readUsed(raw) : id.startsWith("hand~") || id.startsWith("take~") ? readHandEntry(id, raw) : id.startsWith("pick~") ? readPick(raw) : id.startsWith("rule~") ? readRule(raw) : id.startsWith("calls~") || id.startsWith("colour~") ? readHabit(id, raw) : id.startsWith("work~") ? readWork(raw) : id.startsWith("build~") ? readBuilt(raw) : readAskEntry(id, raw);
 
 type Collab = Pick<MiniCollab, "scope" | "room">;
 
@@ -251,6 +252,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
     ...teamAsks({ room, me, called, keyOf, list, run }),
     ...teamPicks({ room, me, called, list, run }),
     ...teamRules({ room, me, called, run }),
+    ...teamHabits({ room, me, called, run }),
     ...teamBuilds({ collab, room, me, list, run }),
     name: scope.label.project || scope.label.workspace,
     canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
