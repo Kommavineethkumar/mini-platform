@@ -1,8 +1,8 @@
 // What a ready-made app has gained since somebody took it (docs/design/builder-ready.md, "Apps people already use"). An app is a copy: it
-// stays as it was when a later Mini brings a better one. Two things work in it without a word of its script being changed, since a
-// composed page draws its fields from its declaration and Mini does the rest: files and pictures kept with a record, and work that comes
-// back. This finds which of the two the app of today has and this one does not, and writes them into the declaration. No model runs, and
-// no record is touched. Whatever the person hid, took away or named themselves stays as they have it. Pure.
+// stays as it was when a later Mini brings a better one. This finds what the app of today has and this one does not, and puts it in: files and
+// pictures kept with a record and work that comes back, which are words in the declaration (a composed page draws its fields from it and Mini
+// does the rest), and views of a list and selecting several, which are a few lines of the script that all these apps share. No model runs,
+// and no record is touched. What the person hid, took away, named or had changed stays as they have it. Pure.
 import { readTables, type TableField, type TableSpec } from "../app/records";
 import { type Def, declare, declared, plainName, readFields } from "../fieldsEdit";
 import type { Idea } from "../ideas";
@@ -12,6 +12,40 @@ export interface Gained { html: string; idea: Idea }
 const low = (label: string) => (/^[A-Z]{2}/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1));
 const and = (parts: readonly string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0] ?? "");
 const an = (one: string) => `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`;
+
+type Lines = readonly (readonly [was: string, now: string])[];
+/** After the list is searched, before it is drawn. */
+const SELECT: Lines = [["    .sort(v.sort);\n  const box = $(`${name}-list`);\n", "    .sort(v.sort);\n  now.views.shown(found);\n  const box = $(`${name}-list`);\n"]];
+/**
+ * What the shared script of these apps (app.txt) learned later, as the lines before and after. Put in only when every line is there once, as
+ * Mini wrote it, so a list that was changed stays as it is. `has`: how a page that has it already is known.
+ */
+export const SCRIPT_STEPS: readonly { key: string; words: string; has: string; lines: Lines }[] = [
+  {
+    key: "views", words: "save a list's search and filters as a view, select several at once", has: "savedViews(",
+    lines: [
+      ["  bar.hidden = all.length < (v.quick ? 15 : 4); // a short list needs no search\n", "  now.views.sync();\n"],
+      ["    select.hidden = values.length < 2;\n  }\n", "    select.hidden = values.length < 2;\n  }\n  bar.hidden = !now.views.look() && all.length < (v.quick ? 15 : 4); // a short list needs no search\n"],
+      ["  const search = bar.querySelector(\"input\");\n", ""],
+      ["  search.addEventListener(\"input\", () => { now.text = search.value; draw(); });\n", ""],
+      ["  $(`${name}-clear`).addEventListener(\"click\", () => { now.text = search.value = \"\"; now.picks = {}; draw(); search.focus(); });\n",
+        "  now.views = savedViews({ table: v.table, at: name, list: now, bar, draw }); // Mini's\n  $(`${name}-clear`).addEventListener(\"click\", () => { now.views.leave(); draw(); bar.querySelector(\"input\").focus(); });\n"],
+      ...SELECT,
+    ],
+  },
+  { key: "select", words: "select several from a list at once", has: "now.views.shown(", lines: SELECT },
+];
+
+/** The page with a step's lines in it; null when it has them, or one of the lines they go in place of is not there as it was. */
+function stepped(html: string, step: (typeof SCRIPT_STEPS)[number]): string | null {
+  if (html.includes(step.has) || (step.key === "select" && !html.includes("savedViews("))) return null;
+  let out = html;
+  for (const [was, now] of step.lines) {
+    if (out.split(was).length !== 2) return null;
+    out = out.replace(was, () => now);
+  }
+  return out;
+}
 
 /**
  * `html`: the app as it is. `today`: the same ready-made app, as it is offered now. `versions`: every page kept of the app, so that what
@@ -53,13 +87,21 @@ export function gainedSince(html: string, today: string, name: string, versions:
     const back = to.fields.find((f) => f.repeat);
     if (back?.repeat && !t.repeats && !known(back.name)) {
       const clear = back.repeat.clear.filter((f) => t.fields.some((x) => x.name === f && !x.works));
-      take(t, add(back, `repeat: ${[to.repeats?.date ?? back.repeat.date, ...clear].join(" | ")}`), `let ${an(t.one)} come back every day, week, month or year`, back.name, true);
+      take(t, add(back, `repeat: ${[to.repeats?.date ?? back.repeat.date, ...clear].join(" | ")}`), `let ${an(t.one)} come back every day, week or month`, back.name, true);
     }
   }
+  let out = said.length ? declare(html, defs) : html;
+  for (const step of SCRIPT_STEPS) {
+    const next = versions.some((v) => v.includes(step.has)) ? null : stepped(out, step);
+    if (next === null) continue;
+    out = next;
+    said.push(step.words);
+    keys.push(step.key);
+  }
   if (!said.length) return null;
-  const words = and(said);
+  const words = and(said.flatMap((s) => s.split(/, (?=select )/)));
   return {
-    html: declare(html, defs),
+    html: out,
     idea: { id: "gained", key: `gained:${keys.join(",")}`, ask: words.charAt(0).toUpperCase() + words.slice(1), why: `The ready-made ${name} has this now. It goes into your app as it is, and what you put in stays.` },
   };
 }

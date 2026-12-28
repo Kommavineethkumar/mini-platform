@@ -12,7 +12,7 @@ import { applyFields, readFields } from "../src/core/fieldsEdit";
 import { newRow } from "../src/core/fieldRows";
 import { makeReady, READY, readyById } from "../src/core/ready";
 import { composeApp } from "../src/core/ready/compose";
-import { gainedSince } from "../src/core/ready/since";
+import { gainedSince, SCRIPT_STEPS } from "../src/core/ready/since";
 import type { ReadySpec } from "../src/core/ready/spec";
 import { SPECS } from "../src/core/ready/specs";
 
@@ -58,7 +58,7 @@ const DESK = ["requests.photos", "requests.repeats"];
 describe("an app taken before", () => {
   it("is offered what came since, by name, and gets it in its declaration alone", () => {
     const was = earlier("desk", DESK), got = gainedSince(was, today("desk"), name("desk"));
-    expect(got?.idea.ask).toBe("Keep photos with each request and let a request come back every day, week, month or year");
+    expect(got?.idea.ask).toBe("Keep photos with each request and let a request come back every day, week or month");
     expect(got?.idea.why).toContain("Request desk");
     const html = got?.html ?? "";
     expect(readTables(html).problems).toEqual([]);
@@ -98,12 +98,39 @@ describe("an app taken before", () => {
   });
 });
 
+describe("the script it was taken with", () => {
+  /** Today's page with the lines of a step as they were. */
+  const before = (html: string, key: string) => SCRIPT_STEPS.filter((s) => s.key === key).flatMap((s) => [...s.lines].reverse()).reduce((out, [was, now]) => {
+    if (now) { expect(out.split(now)).toHaveLength(2); return out.replace(now, () => was); }
+    // A line that went stood with the ones around it.
+    const at = was.includes("addEventListener") ? "  for (const select of bar.querySelectorAll" : "  for (const field of keeps(v.table).addedChoices)";
+    expect(out.split(at)).toHaveLength(2);
+    return out.replace(at, () => was + at);
+  }, html);
+  it.each(SPECS.filter((s) => Object.values(s.views).some((v) => v.kind === "list")).map((s) => s.id))("%s gets views and selecting several, as it has them today", (id) => {
+    const now = today(id), was = before(now, "views");
+    expect(was).not.toContain("now.views");
+    const got = gainedSince(was, now, name(id));
+    expect(got?.html).toBe(now);
+    expect(got?.idea.ask).toBe("Save a list's search and filters as a view and select several at once");
+    // Taken when it had views but no selecting yet.
+    const later = gainedSince(before(now, "select"), now, name(id));
+    expect(later?.html).toBe(now);
+    expect(later?.idea.ask).toBe("Select several from a list at once");
+  });
+  it("is left alone where a line of it was changed, or it had them once", () => {
+    const was = before(today("desk"), "views");
+    expect(gainedSince(was.replace("v.quick ? 15 : 4", "v.quick ? 15 : 0"), today("desk"), name("desk"))).toBeNull();
+    expect(gainedSince(was, today("desk"), name("desk"), [today("desk")])).toBeNull();
+  });
+});
+
 describe("what a person did to it stays", () => {
   const was = earlier("desk", DESK), tables = readFields(was)?.tables ?? [];
   const done = (r: ReturnType<typeof applyFields>) => { if ("problem" in r) throw new Error(r.problem); return r.html; };
   it("offers no photos to an app that has a field for them", () => {
     const html = done(applyFields(was, tables.map((t) => (t.name === "requests" ? { ...t, rows: [...t.rows, newRow("Pictures", "file")] } : t))));
-    expect(gainedSince(html, today("desk"), name("desk"))?.idea.ask).toBe("Let a request come back every day, week, month or year");
+    expect(gainedSince(html, today("desk"), name("desk"))?.idea.ask).toBe("Let a request come back every day, week or month");
   });
   it("does not bring back what was hidden, or was there in an earlier version", () => {
     const full = today("desk"), all = readFields(full)?.tables ?? [];
