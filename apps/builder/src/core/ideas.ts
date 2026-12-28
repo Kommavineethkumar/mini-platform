@@ -38,8 +38,9 @@ export type IdeaId =
 
 export interface Idea {
   /** Where it comes from: a rule here, what the app keeps ("fits"), its planner ("planned"), what the ready-made app it began as has gained
-   * ("gained", core/ready/since.ts: made in place, with no model), or a plain follow-up. */
-  id: IdeaId | "fits" | "planned" | "gained" | "follow-up";
+   * ("gained", core/ready/since.ts: made in place, with no model; "renewed", core/ready/renew.ts: looked at first),
+   * or a plain follow-up. */
+  id: IdeaId | "fits" | "planned" | "gained" | "renewed" | "follow-up";
   /** What it is about. An idea that was turned down is known by this, however it is worded. */
   key: string;
   /** What is asked for when it is pressed, in the person's words. */

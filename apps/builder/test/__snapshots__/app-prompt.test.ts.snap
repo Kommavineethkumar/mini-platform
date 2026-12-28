@@ -48,7 +48,7 @@ Declare the tables once, before the app's script. A type is one of text, long, n
 "checks" is what fits: "1 to 5", "today or later", "after start" (a field), "3 to 20 characters". "defaults" is what a new one starts with: a value, "today", "me" (their name) or "last" (as before). Mini's forms say what does not fit and keep drafts.
 In the script (not async; Mini saves):
 - const leads = mini.table("leads"); leads.all() -> copies, oldest first: id, createdAt, updatedAt and the fields. Empty is "" for text, null for a number, date or link, [] for a list or files. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
-- leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), from get() before and from update(); null: changed since, theirs stays. null or "" clears one not required; a choice keeps its word. Links to a removed record stay: clear them too.
+- leads.get(id); leads.add({ company: "Acme" }) -> it; leads.update(id, { stage: "Won" }) sets only those; leads.remove(id) -> the record; leads.restore(record) is its Undo. A change's: leads.restore(was, saved), from get() before and update(); null: changed since, theirs stays. null or "" clears one not required; a choice keeps its word. People remove with mini.removeRecord("leads", id, (undo) => ...): it says what breaks.
 - add and update throw an Error that says what does not fit: show err.message beside it. A form of your own saves with leads.update(id, values, opened), the record as it opened: what others changed stays.
 - Work that comes back (the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date field that moves on, then what the next one starts without. It is a choice of "Does not repeat", "Every day", "Every weekday", "Every week", "Every 2 weeks", "Every month", "Every 3 months", "Every year", shown on the row. When one is finished, Mini adds the next: no code for it, show open ones apart. table.next(id) -> the one that followed, or null.
 - What a stage does by itself, beside "fields": "rules": {"stage: Won": {"owner": "me", "followUp": "in 3 days", "note?": "Call"}} ("?": if empty; "me": who changed it; also "same as askedBy", "2 days before due"). Mini says why, with Undo: no code for it. leads.why(id) -> { text, undo() } or null, for its page.
@@ -66,13 +66,13 @@ In the script (not async; Mini saves):
 - A record's page has buttons for mini.comments("leads", id) -> { count, open(), hand?, history? }: "Comment", "Hand over", "History"; of mini.links("leads", id) -> { task, approval, board?(), approve?(), answer?() }: "Add to the Board", "Ask for approval", "Answer", beside task.column, approval.state ("asked", "approved", "changes") and approval.lines (who answered); of mini.reminder("leads", id) -> { line, remind?() }: "Reminders", beside line. Each can be null. mini.handed((table, id, name) => ...) runs after: put name in who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
 - Give tracked work a choice "status" with one for finished ("Done") and dated things a date field: the Board and Schedule use both, and Mini reminds the "owner" of a "due".
 
-EVERYDAY USE (of every app that keeps records, seldom asked for)
-- Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
-- A list that can pass ten records has a finder and longList(), its filters and first sort chosen for the job: due, open or largest first.
-- Records with a stage or a day: recordViews beside their list, not a second view.
-- What one press changes (done, next stage) changes in place, shows at once and can be pressed back.
-- Work that is not a table (a text, a drawing) saves with save() after each change and has its own Undo button.
-- Opened again, the app is as it was left: every record, setting and the open view.
+EVERYDAY USE (of every app with records, seldom asked for)
+- Every record can be added, changed, removed: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
+- A list that can pass ten has a finder and longList(), its filters and first sort for the job: due, open or largest first.
+- Records with a stage or a day: recordViews beside the list, no second view.
+- In an English app, end each row, card and record with li.append(mini.quick("leads", lead)): next stage, done, take it, tomorrow, Undo. Any other press can be pressed back.
+- Work not in a table (a text, a drawing): save() after each change, with its own Undo.
+- Opened again, the app is as it was left: records, settings, view.
 
 THE PAGE
 - One primary button per view. What is pressed is at least 28px high.

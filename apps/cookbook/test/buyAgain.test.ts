@@ -22,7 +22,7 @@ it("lets go of what was bought longest ago when it is full", () => {
   expect(keepOf([line("Milk")], kept.slice(1), "2026-12-24").drop).toEqual([]);
 });
 it("leaves out what is still to buy, and offers again what is ticked", () => {
-  const s = { lines: { a: line("Milk", { id: "a", ticked: undefined }), b: line("Bread", { id: "b" }) }, meals: {}, groups: {} };
+  const s = { lines: { a: line("Milk", { id: "a", ticked: undefined }), b: line("Bread", { id: "b" }) }, meals: {}, groups: {}, known: {} };
   expect(toOffer([old("milk"), old("bread")], s).map((b) => b.name)).toEqual(["bread"]);
 });
 it("reads the amount it had, as a number or in the words it was written in", () => {

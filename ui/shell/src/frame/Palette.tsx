@@ -189,7 +189,7 @@ import { QuickAddDetail } from "./palette/QuickAddDetail";
 import { everydayWords } from "../state/appWords";
 import { getIcon, isFoundApp } from "./palette/getApps";
 import { useFoundApps } from "./palette/useFoundApps";
-import { nowNewActions, nowNewVerb, runNowNew, useNowNew } from "./palette/nowNew";
+import { addShared, nowNewActions, nowNewVerb, runNowNew, useNowNew } from "./palette/nowNew";
 import { foundOf, openNowItems } from "./palette/openNow";
 import { InProjectDetail, inProjectActions, inProjectVerb, runInProject, useInProjects } from "./palette/useInProjects";
 import { foundWords as wordsToFind, useLead } from "./palette/leadUse";
@@ -1860,6 +1860,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** The page where a person's own commands are made and changed (pages/commands): at one of them, or at a new one. */
   const editCommand = (id: string) => { close(); if (standalone) dispatchPalettePayload({ kind: "route", route: `commands/${id}` }); else openCore("commands", id, { at: Date.now() }); };
   const commands = launcher({
+    add: (appId, table, name) => addShared({ appId, table, name, close, ...(standalone ? { send: dispatchPalettePayload } : {}) }),
     edit: editCommand, host, settings: custom, actions, push, pop, live: () => mounted.current, fail: failToast, busy: launching,
     replace: (p) => setPlaces((l) => [...l.filter((x) => x.kind !== "form"), p]),
     ask: (text) => {

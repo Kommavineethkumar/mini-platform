@@ -16,6 +16,8 @@ export interface BulkPlan {
   already: number;
   /** Links to what goes that are emptied, or point at the kept record instead. */
   links: number;
+  /** Records that go on naming what goes, because this person may not change them. */
+  still?: number;
 }
 export interface Twins {
   ids: string[];
@@ -207,7 +209,11 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     for (const { o, f } of links)
       if (!f.required)
         for (const r of rowsOf(o.name)) {
-          if (!gone.has(String(r[f.name] ?? "")) || (o.name === t.name && gone.has(r.id)) || !may(o.name, r.id)) continue;
+          if (!gone.has(String(r[f.name] ?? "")) || (o.name === t.name && gone.has(r.id))) continue;
+          if (!may(o.name, r.id)) {
+            plan.still = (plan.still ?? 0) + 1;
+            continue;
+          }
           const had = cleared.get(`${o.name}:${r.id}`);
           cleared.set(`${o.name}:${r.id}`, { table: o.name, from: r, to: { ...(had?.to ?? r), [f.name]: null, updatedAt: Date.now() } });
           plan.links++;

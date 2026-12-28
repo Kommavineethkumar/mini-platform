@@ -5,12 +5,14 @@
 // (docs/design/builder-app-surfaces.md "Opening a record"). It is drawn in a shadow root, so the app's page is not touched and
 // the app's styles do not reach it.
 //
-// What arrives is a name and an id from outside the page: the table has to be declared and the record has to be there. All three
+// What arrives is a name and an id from outside the page: the table has to be declared and the record has to be there. All the
 // functions below are serialised into the page with `toString()`: none may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
 import type { DraftHold } from "./drafts";
 import { pageLanguage, wordsFor } from "./language";
+import { QUICK_CSS, type QuickAsk } from "./quickActs";
 import type { AppRecord, RecordDueHere, RecordLinksHere, recordTools, TableField, TableSpec } from "./records";
+import { type Question, recordRemoval } from "./removeRecord";
 import { readOfferedSharedData } from "./sharedData";
 import { type Beside, bootBeside } from "./wideRoom";
 import { type WindowWords, windowWords } from "./windowWords";
@@ -59,7 +61,7 @@ export function openRecordBootSource(tables: readonly TableSpec[], html: string)
   const config: OpenBootConfig = { tables: [...tables], names: namesOf(html), sets: Object.fromEntries(readOfferedSharedData(html, tables).sets.flatMap((s) => (s.from.kind === "table" && s.from.table !== s.id ? [[s.id, s.from.table] as const] : []))), own: OPEN_RECORD_USE.test(html), waitMs: 2500 };
   const json = (of: unknown) => JSON.stringify(of).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   // The window stands over the app's page, so it speaks the app's language and writes a day the way that page does (language.ts).
-  return `((own)=>(${bootOpenRecord.toString()})(window,${json(config)},(${recordWords.toString()})(tools,own,(window.miniHome||{}).dates),(${recordSheet.toString()}),own,(${bootBeside.toString()})(window)))(${json(windowWords(wordsFor(pageLanguage(html))))});`;
+  return `((own)=>(${bootOpenRecord.toString()})(window,${json(config)},(${recordWords.toString()})(tools,own,(window.miniHome||{}).dates),(${recordSheet.toString()}),own,(${bootBeside.toString()})(window),${json(QUICK_CSS)},(${recordRemoval.toString()})))(${json(windowWords(wordsFor(pageLanguage(html))))});`;
 }
 
 /** How a value of a record is said to a person. Shared by the launcher's rows (launch.ts) and the window in the page. */
@@ -115,14 +117,15 @@ interface TableApi {
   get(id: string): AppRecord | null;
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
   check?(values: Record<string, unknown>, id: string): Record<string, string>;
+  older?(id: string): Record<string, { message: string; was: string }>;
   onChange(fn: () => void): () => void;
   why?(id: string): { text: string; undo(): unknown } | null;
 }
-type Api = { table(name: string): TableApi; beside?: Beside; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; quick?(table: string, record: AppRecord, o: QuickAsk): HTMLElement; beside?: Beside; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
-function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, words: ReturnType<typeof recordWords>, makeSheet: typeof recordSheet, own: WindowWords | null, beside: Beside) {
+function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, words: ReturnType<typeof recordWords>, makeSheet: typeof recordSheet, own: WindowWords | null, beside: Beside, quickCss: string, removal: typeof recordRemoval) {
   const mb = win.__mb as { plug?: (plug: Plug) => void } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   mb.plug((host, _local, fail, mini) => {
@@ -157,10 +160,10 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       }
       // Nobody deleted it: it is in the records a teammate shares, and this person uses their own. Mini's line above the app offers those.
       if (!record && mini().missing?.(t.name, at.record)) return sheet?.close();
-      sheet ??= makeSheet(win.document, cfg.tables, words, mini, own);
-      if (record) sheet.show(t, record.id);
-      else sheet.gone(t);
+      if (record) shown().show(t, record.id);
+      else shown().gone(t);
     };
+    const shown = () => (sheet ??= makeSheet(win.document, cfg.tables, words, mini, own, quickCss));
     host?.onOpen?.((at) => void open(at));
     return {
       onOpen: (fn: unknown) => {
@@ -170,12 +173,14 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       beside,
       // For Mini's own list of what is this person's (yours.ts): opens one as Mini's search does.
       showRecord: (table: unknown, record: unknown) => void open({ table: String(table), record: String(record) }),
+      // For the `editor` block and Mini's ready-made apps: removes a record, and says first what hangs on it (removeRecord.ts).
+      removeRecord: removal(cfg.tables, words, mini, shown),
     };
   });
 }
 
 /** One record in a window Mini draws over the app: its fields in words, what it belongs to, what belongs to it, and Edit. */
-function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeof recordWords>, mini: () => Api, own: WindowWords | null) {
+function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeof recordWords>, mini: () => Api, own: WindowWords | null, quickCss = "") {
   const { say } = words;
   const CSS = [
     ":host{all:initial}",
@@ -203,6 +208,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     "button{font:inherit;font-weight:500;color:inherit;cursor:pointer;min-height:2.25rem;padding:0 var(--sp-3,12px);border:1px solid var(--border,var(--hair));border-radius:var(--r-lg,10px);background:transparent}",
     "button:hover{border-color:var(--muted)}",
     "button.main{border-color:transparent;background:var(--accent);color:var(--on-accent,Canvas)}",
+    "button.stop{border-color:var(--danger,currentColor);color:var(--danger,currentColor)}",
+    "h3.tied{color:inherit;font-size:inherit}",
     "button.icon{flex:none;display:grid;place-items:center;width:2.25rem;padding:0;border-color:transparent;color:var(--muted)}",
     "button.link{min-height:0;padding:0;border:0;color:var(--accent);text-align:start;overflow-wrap:anywhere}",
     "button.link:hover{text-decoration:underline}",
@@ -230,7 +237,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     ".draft{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-1,4px) var(--sp-3,12px);padding:var(--sp-1,4px) var(--sp-1,4px) var(--sp-1,4px) var(--sp-3,12px);border-radius:var(--r-lg,10px);background:var(--accent-soft,transparent);text-wrap:balance}",
     ".draft button{flex:none;border-color:transparent;background:none}",
     "@media (pointer:coarse){button:not(.link){min-height:2.75rem}}",
-  ].join("\n");
+    ".acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2,8px)}",
+    ".acts [role=status]{overflow-wrap:anywhere}",
+  ].join("\n") + quickCss;
   const ICONS: Record<string, string> = { close: "M6 6l12 12M18 6L6 18", back: "M15 5l-7 7 7 7" };
   const holder = doc.createElement("mini-record");
   const root = holder.attachShadow({ mode: "closed" });
@@ -267,11 +276,15 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   };
 
   /** The way here: a press on a linked record goes one further, Back one less. */
-  let trail: Array<{ t: TableSpec; id: string }> = [];
+  let trail: Array<{ t: TableSpec; id: string } | { ask: () => Question | null }> = [];
   let editing = false;
+  /** What one press did to the record that is shown (quickActs.ts), with its Undo: a message below would be behind this window. */
+  let did: { id: string; text: string; undo: (() => void) | null } | null = null;
   /** It was opened during a meeting or stands beside the page, so it is no modal window. */
   let beside = false;
-  const meeting = () => doc.documentElement.getAttribute("data-mini-meeting") === "in";
+  /** Something is asked before it is done. It can stand over a form of the app, so it is a modal window in a meeting too. */
+  const asking = () => trail.some((at) => "ask" in at);
+  const meeting = () => !asking() && doc.documentElement.getAttribute("data-mini-meeting") === "in";
   let stop: Array<() => void> = [];
   const nameOf = (table: string, id: string): string => {
     const t = tables.find((o) => o.name === table);
@@ -282,6 +295,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     for (const s of stop) s();
     stop = [];
     trail = [];
+    did = null;
     editing = false;
     if (dialog.open) dialog.close();
     holder.remove();
@@ -305,8 +319,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     // In a meeting the bar at the foot of the page leads on from here, so this window leaves it in reach and the keyboard where it is.
     // In a wide window it stands beside the page, so the list it was opened from can be used (wideRoom.ts).
     if (!dialog.open) {
-      const still = meeting();
-      beside = mini().beside?.(dialog as HTMLDialogElement, trail[trail.length - 1]?.id, still) || still;
+      const still = meeting(), at = trail[trail.length - 1];
+      // A question stands over the page: beside it, it would take the place of the form that asks it.
+      beside = !asking() && (mini().beside?.(dialog as HTMLDialogElement, at && "id" in at ? at.id : undefined, still) || still);
       if (!beside) dialog.showModal();
       else if (still) dialog.open = true;
     }
@@ -407,6 +422,19 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       else if (a) s.append(el("span", a.state === "asked" ? (a.to?.length ? say("Waiting for approval from {0}", a.to.join(", ")) : say("Waiting for approval")) : `${a.state === "approved" ? say("{0} approved it", by) : say("{0} asked for changes", by)}${a.note ? `: ${a.note}` : ""}`, "more"));
       body.append(s);
     }
+    if (did && did.id !== r.id) did = null;
+    const acts = mini().quick?.(t.name, r, { most: 3, words: true, said: (text, undo) => { did = { id: r.id, text, undo }; if (trail.length) draw(); } });
+    if (acts && (!acts.hidden || did)) {
+      const line = el("div", "", "acts");
+      line.append(acts);
+      if (did) {
+        const { text, undo } = did, words = el("span", text);
+        words.setAttribute("role", "status");
+        line.append(words);
+        if (undo) line.append(button("Undo", () => { did = null; undo(); draw(); }, "link"));
+      }
+      body.prepend(line);
+    }
     if (!body.childElementCount) body.append(el("p", say("Nothing else is filled in yet."), "more"));
     const foot = el("footer");
     // Shared records have comments. Mini shows them in its own line in the page, so this window makes way.
@@ -426,9 +454,11 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     const form = doc.createElement("form");
     form.style.cssText = "display:contents";
     const body = el("div", "", "body");
-    type Given = { f: TableField; box: HTMLElement; on: HTMLElement; err: HTMLElement; was: unknown; now: () => unknown; set: (v: unknown) => void };
+    type Given = { f: TableField; box: HTMLElement; on: HTMLElement; err: HTMLElement; old?: HTMLElement; was: unknown; now: () => unknown; set: (v: unknown) => void };
     const given = new Map<string, Given>();
     const table = mini().table(t.name);
+    /** What is from before a rule of today: said beside the field, in the way of nothing. */
+    const older = table.older?.(r.id) ?? {};
     /** What was typed here before and not saved (drafts.ts). */
     const draft = mini().draft?.(t.name, r.id) ?? null;
     const changed = () => Array.from(given.values()).filter((g) => g.now() !== g.was && !(g.f.many && JSON.stringify(g.now()) === JSON.stringify(g.was)));
@@ -456,7 +486,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       g.err.hidden = !why;
       if (why) g.on.setAttribute("aria-invalid", "true");
       else g.on.removeAttribute("aria-invalid");
+      hint(g);
     };
+    const hint = (g: Given) => { if (g.old) g.old.hidden = g.now() !== g.was || !g.err.hidden; };
     /** Beside the field, as it is left; one that is said goes as soon as it is right. */
     const look = () => {
       const no = problems();
@@ -469,9 +501,17 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       err.setAttribute("aria-live", "polite");
       on.setAttribute("aria-describedby", err.id);
       box.append(err);
-      const g = { f, box, on, err, was, now, set };
+      const g: Given = { f, box, on, err, was, now, set };
+      const old = older[f.name];
+      if (old) {
+        g.old = el("span", `${told(old.message)}${old.was ? ` ${say("It was “{0}” before.", old.was)}` : ""}`, "more");
+        g.old.id = `${on.id}-o`;
+        on.setAttribute("aria-describedby", `${err.id} ${g.old.id}`);
+        box.append(g.old);
+      }
       given.set(f.name, g);
       const typed = () => {
+        hint(g);
         keep();
         if (g.err.textContent) look();
       };
@@ -623,6 +663,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       }
       body.append(box);
     });
+    if (Array.from(given.values()).some((g) => g.old)) body.prepend(el("p", say("Some of this does not fit what is asked for now. It can stay as it is."), "more"));
     const back = () => { editing = false; draw(); };
     const foot = el("footer");
     const save = el("button", say("Save"), "main");
@@ -659,6 +700,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
         g.set(v[g.f.name]);
         // The word or the record that was picked is not there any more.
         if ((g.on as HTMLElement).tagName === "SELECT" && g.now() !== v[g.f.name]) g.set(now);
+        hint(g);
         const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
         if (Object.hasOwn(w, g.f.name) && !same(w[g.f.name], g.was) && !same(v[g.f.name], g.was)) g.box.append(el("span", words.said(g.f, r, nameOf) ? say("Changed meanwhile to “{0}”. Saving puts yours back.", words.said(g.f, r, nameOf).slice(0, 80)) : say("Changed meanwhile. It is empty there. Saving puts yours back."), "more"));
       }
@@ -685,9 +727,47 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     put(head("", say("That {0} was deleted", own ? words.cap(t.one) : t.one)), body, foot);
   };
 
+  /** What hangs on a record, before it goes. The names lead to the records, and Back leads here again. */
+  const question = (q: Question) => {
+    const name = words.title(q.t, q.r) || say("{0} without a name", words.cap(q.t.one));
+    const body = el("div", "", "body");
+    for (const g of q.groups) {
+      const s = el("section");
+      s.append(el("h3", `${g.rows.length} ${g.rows.length === 1 ? g.t.one : g.t.many}`, "tied"), el("p", g.says, g.lost ? "error" : "more"));
+      for (const x of g.rows.slice(0, 5)) s.append(button(nameOf(g.t.name, x.id), () => go(g.t, x.id), "link"));
+      if (g.rows.length > 5) s.append(el("span", say("and {0} more", g.rows.length - 5), "more"));
+      body.append(s);
+    }
+    if (q.lines.length) {
+      const s = el("section");
+      s.append(...q.lines.map((line) => el("p", line)));
+      body.append(s);
+    }
+    if (!q.held) body.append(el("p", say("You can undo it right after."), "more"));
+    const foot = el("footer");
+    foot.append(button(say(q.held ? "Close" : "Keep it"), close, q.held ? "main" : ""));
+    if (!q.held) foot.append(button(q.all > 1 ? say("Remove all {0}", q.all) : say("Remove"), q.press, "stop"));
+    put(head(words.cap(q.t.one), q.held ? say("{0} can’t be removed yet", name) : say("Remove {0}?", name)), body, foot);
+  };
+
+  /** Drawn again whenever a record changes. A form being filled in is left alone; what it saves goes over the newest record anyway. */
+  const from = (at: (typeof trail)[number]) => {
+    close();
+    trail = [at];
+    stop = tables.map((o) => mini().table(o.name).onChange(() => { if (!editing && trail.length) draw(); }));
+    draw();
+  };
+
   function draw() {
     const at = trail[trail.length - 1];
     if (!at) return;
+    if ("ask" in at) {
+      const q = at.ask();
+      // Somebody else removed it meanwhile.
+      if (!q) return close();
+      question(q);
+      return void root.getElementById("title")?.focus();
+    }
     const r = mini().table(at.t.name).get(at.id);
     if (!r) return gone(at.t);
     mini().viewing?.(at.t.name, r.id, true);
@@ -717,12 +797,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   return {
     close,
     gone: (t: TableSpec) => { close(); gone(t); },
-    show: (t: TableSpec, id: string) => {
-      close();
-      trail = [{ t, id }];
-      // A form being filled in is left alone; what it saves goes over the newest record anyway.
-      stop = tables.map((o) => mini().table(o.name).onChange(() => { if (!editing && trail.length) draw(); }));
-      draw();
-    },
+    show: (t: TableSpec, id: string) => from({ t, id }),
+    ask: (read: () => Question | null) => from({ ask: read }),
   };
 }

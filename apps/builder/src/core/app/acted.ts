@@ -76,7 +76,7 @@ export function actedLine(doc: Document, words: Words, acts: RuleTools) {
     const to = Array.from(doc.querySelectorAll("dialog[open]")).pop() ?? doc.body;
     if (host.parentNode !== to) to.appendChild(host);
     const tall = doc.defaultView?.innerHeight ?? 0;
-    const tops = Array.from(doc.querySelectorAll<HTMLElement>(".toast[data-shown],.toast[data-open],[data-mini-toast],[data-mini-saves]"))
+    const tops = Array.from(doc.querySelectorAll<HTMLElement>(".toast[data-shown],.toast[data-open],[data-mini-toast],[data-mini-quick-said],[data-mini-saves]"))
       .map((e) => (e.shadowRoot?.querySelector("section") ?? e).getBoundingClientRect())
       .filter((b) => b.height > 0 && b.bottom > tall - 160)
       .map((b) => tall - b.top);
@@ -126,8 +126,8 @@ export function actedLine(doc: Document, words: Words, acts: RuleTools) {
     line?.replaceChildren(words, ways);
     place();
     wait();
-    // The app's own line about the same change comes after it.
-    setTimeout(place, 60);
+    // The app's own line about the same change comes after it. Put away meanwhile, it stays away.
+    setTimeout(() => { if (host?.isConnected) place(); }, 60);
   };
 
   return {

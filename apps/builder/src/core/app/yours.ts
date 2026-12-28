@@ -5,7 +5,10 @@
 // Two functions, serialised into the page with `toString()` (records.ts `recordBootSource`): neither may reference anything outside
 // its own body. `yourRecords` decides what is whose and when it is due, from the tables' declaration; `yourPage` draws it.
 // Pure: no DOM at module level, no Preact.
+import { QUICK_CSS } from "./quickActs";
 import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
+import { type Say, saidIn, sayerSource } from "./say";
+import { statesIn, yoursWords } from "./yoursWords";
 
 /** One record that is this person's, or that they asked for. */
 export interface Yours {
@@ -34,6 +37,8 @@ export interface YoursIo {
   /** Opens one as Mini's search does: where the app shows it, else in Mini's own window. */
   open(table: string, id: string): void;
   onChange(fn: () => void): void;
+  /** What one press does with a record, as buttons (quickActs.ts). */
+  quick(t: TableSpec, r: AppRecord): HTMLElement;
   /** Kept with the app's settings on this device: "all" for who starts with everyone's. */
   start: { get(): string | null; set(v: string): void };
 }
@@ -46,9 +51,18 @@ export interface YoursPage {
   viewing(on: boolean): void;
 }
 
-/** Whose a record is, whether it is finished and when it is due, from the names and types of its fields. */
-export function yourRecords(tools: ReturnType<typeof recordTools>) {
+/**
+ * Whose a record is, whether it is finished and when it is due, from the names and types of its fields. `states`: the words for a status
+ * in the app's language, by the English one (yoursWords.ts `statesIn`), or null in an English app.
+ */
+export function yourRecords(tools: ReturnType<typeof recordTools>, say: Say = ((text: string, ...put: unknown[]) => text.replace(/\{(\d)\}/g, (_, i) => String(put[Number(i)]))) as Say, states: Record<string, string[]> | null = null) {
   const split = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+  // A word as it is compared: a vowel mark, an accent that some leave out and a letter that is written two ways make no other word of it.
+  const key = (s: string) => s.normalize("NFKC").replace(/[\u064B-\u065F\u0640]/g, "").replace(/[أإآ]/g, "ا").toLowerCase().replace(/\u0307/g, "").replace(/ё/g, "е").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+  const meant = new Map(Object.entries(states ?? {}).flatMap(([en, own]) => own.map((w) => [key(w), en] as const)));
+  /** A status in the words of the rules below, whichever language it is in. */
+  const state = (s: string) => meant.get(key(s)) ?? split(s);
+  const cap = (s: string) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
   const plain = (v: unknown) => (typeof v === "string" ? v.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase() : "");
   // The person who wants it, not the one who does it.
   const ASKED = /\b(?:(?:asked|requested|reported|raised|submitted|ordered|suggested|proposed) by|who (?:asks|asked|needs it|wants it)|requester|reporter|requestor|submitter|asker)\b|^from\b/;
@@ -80,7 +94,8 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
   /** Where the answer to a question is a record of its own, as it is where only the one who was asked may write it. */
   const reply = (t: TableSpec, all: TableSpec[]) => {
     for (const o of all) {
-      const to = /^(?:answer|reply|decision|verdict)$/.test(split(o.one)) && o.fields.find((f) => f.type === "link" && f.table === t.name);
+      // In another language the table still has an English name in the code.
+      const to = /^(?:answer|reply|decision|verdict)$/.test(states ? split(o.name).replace(/ies$/, "y").replace(/s$/, "") : split(o.one)) && o.fields.find((f) => f.type === "link" && f.table === t.name);
       if (to) return { table: o.name, by: to.name };
     }
   };
@@ -95,7 +110,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
     const last = days.find((f) => STRONG.test(named(f))) ?? days.find((f) => !PAST.test(named(f)) && SOON.test(named(f)));
     const due = last ?? days.find((f) => !PAST.test(named(f)) && EVENT.test(named(f)));
     const who = t.fields.flatMap((f): Means["who"] => {
-      const n = named(f), to = f.type === "link" ? all.find((o) => o.name === f.table && (PEOPLE.test(split(o.one)) || PEOPLE.test(split(o.many)))) : undefined;
+      const n = named(f), to = f.type === "link" ? all.find((o) => o.name === f.table && [o.one, o.many, ...(states ? [o.name] : [])].some((w) => PEOPLE.test(split(w)))) : undefined;
       if (f.works || !(to || f.type === "text" || f.type === "list" || f.type === "choice") || (f.name === t.title && !((due || reply(t, all)) && WHO.test(split(f.name))))) return [];
       const from = to ? { from: to.name } : {};
       if (ASKED.test(n)) return [{ name: f.name, as: "asked", ...from }];
@@ -103,31 +118,36 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
       return [{ name: f.name, as: ANSWERS.test(n) ? "answers" : "does", ...from }];
     });
     const status = t.fields.filter((f) => f.type === "choice" && STATUS.test(split(f.name)));
-    const said = status.length ? status : t.fields.filter((f) => f.type === "choice" && f.options?.some((o) => OVER.test(split(o))));
+    const said = status.length ? status : t.fields.filter((f) => f.type === "choice" && f.options?.some((o) => OVER.test(state(o))));
     const at = {
       who,
       due: due?.name ?? "",
       event: !last,
       status: said.map((f) => f.name),
       // "Paid" is not the end of an order that has a status of its own. "Done" is, also of an idea that somebody decided to build.
-      ticks: t.fields.filter((f) => f.type === "yesno" && (said.length ? /^(?:done|finished|completed?)$/ : OVER).test(split(f.name))).map((f) => f.name),
+      ticks: t.fields.filter((f) => {
+        const over = said.length ? /^(?:done|finished|completed?)$/ : OVER;
+        return f.type === "yesno" && (over.test(split(f.name)) || (!!states && !!f.label && over.test(state(f.label))));
+      }).map((f) => f.name),
       days: said.length ? [] : t.fields.filter((f) => { const n = split(f.name), day = n.replace(/ (?:date|day|on|at)$/, ""); return isDay(f) ? OVER.test(day) : f.type === "text" && (n === "stopped" || (n !== day && (day === "signed" || OVER.test(day)))); }).map((f) => f.name),
     };
     known.set(t, at);
     return at;
   };
-  const options = (t: TableSpec, f: string) => (t.fields.find((x) => x.name === f)?.options ?? []).map(split);
+  const options = (t: TableSpec, f: string) => (t.fields.find((x) => x.name === f)?.options ?? []).map(state);
+  /** Whether a word of a choice ends it. */
+  const ends = (word: string, all: readonly string[]): boolean => {
+    const v = state(word), words = all.map(state);
+    return OVER.test(v) && !(YES.test(v) && words.slice(words.indexOf(v) + 1).some((o) => END.test(o)));
+  };
   const finished = (t: TableSpec, k: Means, r: AppRecord): boolean => {
     if (t.repeats && t.repeats.done.includes(r[t.repeats.status] as string)) return true;
-    return k.ticks.some((f) => r[f] === true) || k.days.some((f) => !!r[f]) || k.status.some((f) => {
-      const v = split(String(r[f] ?? "")), all = options(t, f);
-      return OVER.test(v) && !(YES.test(v) && all.slice(all.indexOf(v) + 1).some((o) => END.test(o)));
-    });
+    return k.ticks.some((f) => r[f] === true) || k.days.some((f) => !!r[f]) || k.status.some((f) => ends(String(r[f] ?? ""), t.fields.find((x) => x.name === f)?.options ?? []));
   };
   /** Nobody has said yes or no to it yet. */
   const open = (t: TableSpec, k: Means, r: AppRecord): boolean => k.status.some((f) => {
     const all = options(t, f);
-    return all.some((o) => NO.test(o)) && (!r[f] || split(String(r[f])) === all[0]);
+    return all.some((o) => NO.test(o)) && (!r[f] || state(String(r[f])) === all[0]);
   });
 
   /** Whether a value names this person. "Priya" is Priya Nair as long as no other Priya is there. */
@@ -155,10 +175,10 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
   };
   const when = (v: string, now: Date): string => {
     const n = away(v, now), d = day0(v);
-    if (n < 0) return n === -1 ? "1 day late" : n > -60 ? `${-n} days late` : `late since ${d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
-    const time = v.length > 10 ? ` at ${new Date(2000, 0, 1, Number(v.slice(11, 13)), Number(v.slice(14, 16))).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "";
-    const say = n === 0 ? "today" : n === 1 ? "tomorrow" : d.toLocaleDateString(undefined, { ...(n < 7 ? { weekday: "long" } : { weekday: "short", day: "numeric", month: "short" }), ...(d.getFullYear() !== now.getFullYear() && n > 60 ? { year: "numeric" } : {}) });
-    return `${say.charAt(0).toUpperCase()}${say.slice(1)}${time}`;
+    if (n < 0) return n === -1 ? say("1 day late") : n > -60 ? say("{0} days late", -n) : say("late since {0}", d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }));
+    const time = v.length > 10 ? new Date(2000, 0, 1, Number(v.slice(11, 13)), Number(v.slice(14, 16))).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "";
+    const day = n === 0 ? say("Today") : n === 1 ? say("Tomorrow") : cap(d.toLocaleDateString(undefined, { ...(n < 7 ? { weekday: "long" } : { weekday: "short", day: "numeric", month: "short" }), ...(d.getFullYear() !== now.getFullYear() && n > 60 ? { year: "numeric" } : {}) }));
+    return time ? say("{0} at {1}", day, time) : day;
   };
 
   /** Everything of this person's that is not finished, in the order it is to be read. */
@@ -207,15 +227,15 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
           if (!ends && !/\bstarts?\b/.test(split(k.due))) continue;
           if (/\b(?:starts?|begins?)\b/.test(split(k.due))) due = "";
         }
-        const stays = k.status.some((f) => STAYS.test(split(String(r[f] ?? ""))));
+        const stays = k.status.some((f) => STAYS.test(state(String(r[f] ?? ""))));
         const group = asks || answers ? "answer" : !own ? "asked" : due && n < 0 ? "late" : due && n < 7 ? "soon" : due || (ends && !stays) ? "rest" : "own";
         const parent = up && over ? tools.title(over, up) : "";
         const name = tools.title(t, r), mine = parent && isMe(name), about = said && mine && topOf && whole ? tools.title(topOf, whole) : "";
-        const state = k.status.map((f) => r[f]).find((s) => typeof s === "string" && s);
+        const at = k.status.map((f) => r[f]).find((s) => typeof s === "string" && s);
         out.push({
           table: t, r, group, due,
-          title: (mine ? about || parent : name) || `${t.one.charAt(0).toUpperCase()}${t.one.slice(1)} without a name`,
-          more: [mine ? "" : parent, about ? parent : "", typeof state === "string" ? state : ""].filter(Boolean),
+          title: (mine ? about || parent : name) || cap(say("{0} without a name", t.one)),
+          more: [mine ? "" : parent, about ? parent : "", typeof at === "string" ? at : ""].filter(Boolean),
         });
       }
     }
@@ -223,7 +243,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
     // What has no day comes after what has one, the oldest first.
     return out.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || Number(!a.due) - Number(!b.due) || a.due.localeCompare(b.due) || a.r.createdAt - b.r.createdAt);
   };
-  return { list, when, away, of };
+  return { list, when, away, of, split, says: { ends, YES, NO, STAYS } };
 }
 
 const CSS = [
@@ -236,7 +256,7 @@ const CSS = [
   "button:focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:2px}",
   // As the app's own tabs, one step smaller: which records the page shows comes before which list.
   // style-ok: drawn inside the made app, in the kit's own sizes (kit.ts)
-  ".pick{justify-self:start;display:flex;gap:2px;padding:4px;border-radius:min(var(--r-control,10px),14px);background:color-mix(in srgb,var(--text,CanvasText) 7%,transparent)}",
+  ".pick{justify-self:start;display:flex;flex-wrap:wrap;max-width:100%;gap:2px;padding:4px;border-radius:min(var(--r-control,10px),14px);background:color-mix(in srgb,var(--text,CanvasText) 7%,transparent)}",
   // style-ok: drawn inside the made app, in the kit's own sizes (kit.ts)
   ".pick button{display:flex;align-items:center;gap:var(--sp-2,8px);min-height:32px;padding:0 14px;border:0;border-radius:min(calc(var(--r-control,10px) - 3px),11px);background:none;color:var(--muted,inherit);font-weight:550;white-space:nowrap}",
   ".pick button:hover{color:var(--text,inherit)}",
@@ -250,9 +270,10 @@ const CSS = [
   "h2{display:flex;align-items:baseline;gap:var(--sp-2,8px);margin:0;font-size:inherit;font-weight:650;outline:none}",
   "h2 span,.sub{color:var(--muted,inherit);font-weight:400}",
   "ul{display:grid;margin:0;padding:0;list-style:none}",
+  "li{display:flex;align-items:center;gap:var(--sp-3,12px);min-width:0}",
   "li+li{border-top:1px solid var(--border,transparent)}",
   // style-ok: drawn inside the made app, in the kit's own sizes (kit.ts)
-  ".row{display:flex;align-items:center;gap:var(--sp-3,12px);width:calc(100% + 16px);min-height:52px;margin:0 -8px;padding:8px;border:0;border-radius:10px;background:none;text-align:start}",
+  ".row{display:flex;align-items:center;gap:var(--sp-3,12px);flex:1;min-width:0;min-height:52px;margin-inline:-8px;padding:8px;border:0;border-radius:10px;background:none;text-align:start}",
   ".row:hover{background:var(--accent-soft,color-mix(in srgb,currentColor 5%,transparent))}",
   ".what{flex:1;display:grid;min-width:0}",
   ".what b{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
@@ -261,6 +282,7 @@ const CSS = [
   ".when[data-late]{color:var(--danger,inherit);font-weight:600}",
   ".when[data-now]{color:var(--text,inherit);font-weight:600}",
   ".row svg{flex:none;width:16px;height:16px;color:var(--muted,inherit)}",
+  "li:has(>.mini-quick:not([hidden])) .row svg{display:none}",
   // style-ok: drawn inside the made app, in the kit's own sizes (kit.ts)
   ".more{justify-self:start;min-height:32px;margin-inline-start:-8px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--accent-deep,var(--accent,inherit));font-weight:550}",
   ".more:hover,.start:hover{text-decoration:underline}",
@@ -268,7 +290,7 @@ const CSS = [
   ".none b{font-weight:650}",
   ".start{justify-self:start;min-height:28px;padding:0;border:0;background:none;color:var(--muted,inherit);font-size:var(--fs-sm,calc(13px*var(--text-scale,1)))}",
   // The name keeps its own line, whole; what is known of it goes below.
-  "@media (max-width:440px){.row{flex-wrap:wrap;gap:0 var(--sp-3,12px)}.what{flex:1 1 calc(100% - 32px)}.what b{white-space:normal;overflow-wrap:anywhere}.row svg{order:1}.when{order:2;flex-basis:100%}}",
+  "@media (max-width:440px){li{flex-wrap:wrap;gap:0}li>.row{flex-basis:100%}li>.mini-quick{padding-bottom:var(--sp-3,12px)}.row{flex-wrap:wrap;gap:0 var(--sp-3,12px)}.what{flex:1 1 calc(100% - 32px)}.what b{white-space:normal;overflow-wrap:anywhere}.row svg{order:1}.when{order:2;flex-basis:100%}}",
   "@media (pointer:coarse){.pick button,.more,.start{min-height:44px}}",
 ].join("");
 /**
@@ -277,12 +299,13 @@ const CSS = [
  */
 const PAGE_CSS = "[data-mini-yours=mine]~:not(script,style,dialog,[popover],[role=dialog],[role=status],[role=alert],[aria-live],[data-mini-toast],[data-mini-team],[data-mini-team-bar],[data-mini-samples]){display:none!important}";
 
-/** What draws the page, as an expression for `recordBootSource`: `(io) => YoursPage`. */
-export const yoursSource = (): string => `(io)=>(${yourPage.toString()})(window,io,(${yourRecords.toString()})(io.tools),${JSON.stringify({ own: CSS, page: PAGE_CSS }).replace(/</g, "\\u003c")})`;
+/** What draws the page, as an expression for `recordBootSource`: `(io) => YoursPage`. `code`: the app's language (language.ts `wordsFor`). */
+export const yoursSource = (code = ""): string =>
+  `((say)=>(io)=>(${yourPage.toString()})(window,io,(${yourRecords.toString()})(io.tools,say,${JSON.stringify(statesIn(code))}),${JSON.stringify({ own: CSS + QUICK_CSS, page: PAGE_CSS }).replace(/</g, "\\u003c")},say))(${sayerSource(saidIn(yoursWords, code))})`;
 
-export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yourRecords>, css: { own: string; page: string }): YoursPage {
+export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yourRecords>, css: { own: string; page: string }, say: Say): YoursPage {
   const doc = win.document;
-  const NAMES = { answer: "Waiting for your answer", late: "Late", soon: "Next 7 days", rest: "Later, or with no date", own: "You look after", asked: "You asked for" };
+  const NAMES = { answer: say("Waiting for your answer"), late: say("Late"), soon: say("Next 7 days"), rest: say("Later, or with no date"), own: say("You look after"), asked: say("You asked for") };
   const MOST = 8;
   /** Mini's own parts in the page. Put together here, so that a page without one of them does not hold its name. */
   const MINI = ["samples", "records", "reports", "jobs", "toast"].map((x) => `[data-mini-${x}]`).join();
@@ -316,7 +339,6 @@ export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yo
     return b;
   };
   const waits = (y: Yours) => y.group !== "asked" && y.group !== "own";
-  const many = (t: TableSpec, n: number) => (n === 1 ? t.one : t.many);
 
   /** Where the line goes: after the app's name and Mini's line about who sees the records. Null when the page has no such place. */
   const spot = (): { parent: Element; after: Element | null } | null => {
@@ -356,12 +378,12 @@ export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yo
     const arrow = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
     for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.5", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) arrow.setAttribute(k, v);
     const path = doc.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", "M9 5l7 7-7 7");
+    path.setAttribute("d", doc.documentElement.dir === "rtl" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7");
     arrow.append(path);
     return el("li", "", button("row", key, () => {
       pressed = { key, seen: false };
       io.open(y.table.name, y.r.id);
-    }, el("span", "what", el("b", "", y.title), ...(sub ? [el("span", "sub", sub)] : [])), ...(y.due ? [when] : []), arrow));
+    }, el("span", "what", el("b", "", y.title), ...(sub ? [el("span", "sub", sub)] : [])), ...(y.due ? [when] : []), arrow), ...(io.asks(y.table.name, y.r.id) ? [] : [io.quick(y.table, y.r)]));
   };
   const draw = () => {
     if (!host) return;
@@ -373,9 +395,9 @@ export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yo
       if (n > 0) b.setAttribute("aria-label", `${name}, ${n}`);
       return b;
     };
-    const pick = el("div", "pick", tab("Yours", "mine", true, work), tab("Everyone's", "all", false));
+    const pick = el("div", "pick", tab(say("Yours"), "mine", true, work), tab(say("Everyone's"), "all", false));
     pick.setAttribute("role", "group");
-    pick.setAttribute("aria-label", "Whose records to show");
+    pick.setAttribute("aria-label", say("Whose records to show"));
     const parts: Node[] = [pick];
     if (on) {
       const groups = (Object.keys(NAMES) as (keyof typeof NAMES)[]).flatMap((g) => {
@@ -387,20 +409,20 @@ export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yo
         const part = el("section", "", head, el("ul", "", ...shown.map(row)), ...(shown.length < all.length ? [button("more", `more ${g}`, () => {
           open.add(g);
           draw();
-        }, `Show all ${all.length}`)] : []));
+        }, say("Show all {0}", all.length))] : []));
         part.setAttribute("aria-labelledby", head.id);
         return [part];
       });
       const none = () => {
         const t = io.tables[0];
-        return el("div", "none", el("b", "", "Nothing waits for you"), el("span", "sub", t ? `What has your name on it shows up here. Everyone's ${many(t, 2)} are one press away.` : ""));
+        return el("div", "none", el("b", "", say("Nothing waits for you")), el("span", "sub", t ? say("What has your name on it shows up here. Everyone's {0} are one press away.", t.many) : ""));
       };
       parts.push(el("div", "card", ...(work === 0 ? [none()] : []), ...groups));
       const all = io.start.get() === "all";
       parts.push(button("start", "start", () => {
         io.start.set(all ? "" : "all");
         draw();
-      }, all ? "Open this app with yours first" : "Open this app with everyone's first"));
+      }, say(all ? "Open this app with yours first" : "Open this app with everyone's first")));
     }
     box.replaceChildren(...parts);
     if (was) (Array.from(box.querySelectorAll<HTMLElement>("[data-k]")).find((b) => b.getAttribute("data-k") === was))?.focus({ preventScroll: true });
@@ -464,8 +486,8 @@ export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yo
 
   let due = false;
   const start = () => {
-    // These words, and the ones a status is understood by, are English. An app in another language opens as it is.
-    if (/^(?!en\b)./i.test(doc.documentElement.lang)) return;
+    // In a language without a list nobody can tell which records are finished, so such an app opens as it is.
+    if (!say.other && /^(?!en\b)./i.test(doc.documentElement.lang)) return;
     look();
     // Going through thousands of records takes a moment, so a change is on the screen before the count follows, and many at once count as one.
     let soon = false;
@@ -486,7 +508,7 @@ export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yo
       } else if (back && host) turn(true);
       if (!tour) back = false;
     });
-    for (const e of ["pointerdown", "keydown", "wheel"]) doc.addEventListener(e, () => { if (io.shared()) begun = true; }, { once: true, capture: true, passive: true });
+    for (const e of ["pointerdown", "keydown", "wheel"]) doc.addEventListener(e, () => { if (io.shared()) begun = true; }, { capture: true, passive: true });
     // An app that draws its page again takes the line out with it.
     new (win as Window & typeof globalThis).MutationObserver(() => {
       if (due || !host) return;

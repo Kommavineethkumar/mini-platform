@@ -31,6 +31,7 @@ import { MADE_LINKS_BUILD_TEXT } from "./madeLinks";
 import { kindOf } from "./recordKinds";
 import { SAMPLES_KEY, sampleMarksSource, sampleShelf } from "./sampleRecords";
 import { type ActedMaker, actedSource } from "./acted";
+import { type QuickAsk, type QuickPageIo, type QuickPlans, quickPlans, quickSource } from "./quickActs";
 import { type YoursIo, type YoursPage, yoursSource } from "./yours";
 import { OPEN_RECORD_BUILD_TEXT } from "./openRecord";
 import { type TeamViews, VIEW_LIMITS, viewKeeper } from "./views";
@@ -424,7 +425,7 @@ Declare the tables once, before the app's script. A type is one of ${PLAIN_TYPES
 "checks" is what fits: "1 to 5", "today or later", "after start" (a field), "3 to 20 characters". "defaults" is what a new one starts with: a value, "today", "me" (their name) or "last" (as before). Mini's forms say what does not fit and keep drafts.
 In the script (not async; Mini saves):
 - const leads = mini.table("leads"); leads.all() -> copies, oldest first: id, createdAt, updatedAt and the fields. Empty is "" for text, null for a number, date or link, [] for a list or files. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
-- leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), from get() before and from update(); null: changed since, theirs stays. null or "" clears one not required; a choice keeps its word. Links to a removed record stay: clear them too.
+- leads.get(id); leads.add({ company: "Acme" }) -> it; leads.update(id, { stage: "Won" }) sets only those; leads.remove(id) -> the record; leads.restore(record) is its Undo. A change's: leads.restore(was, saved), from get() before and update(); null: changed since, theirs stays. null or "" clears one not required; a choice keeps its word. People remove with mini.removeRecord("leads", id, (undo) => ...): it says what breaks.
 - add and update throw an Error that says what does not fit: show err.message beside it. A form of your own saves with leads.update(id, values, opened), the record as it opened: what others changed stays.
 - Work that comes back (the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date field that moves on, then what the next one starts without. It is a choice of ${REPEAT_OPTIONS.map((o) => `"${o}"`).join(", ")}, shown on the row. When one is finished, Mini adds the next: no code for it, show open ones apart. table.next(id) -> the one that followed, or null.
 - What a stage does by itself, beside "fields": "rules": {"stage: Won": {"owner": "me", "followUp": "in 3 days", "note?": "Call"}} ("?": if empty; "me": who changed it; also "same as askedBy", "2 days before due"). Mini says why, with Undo: no code for it. leads.why(id) -> { text, undo() } or null, for its page.
@@ -611,7 +612,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     }
     if (f.type === "email") {
       const s = text(v, 254, false);
-      if (!/^[^\s@]+@[^\s@]+$/.test(s)) throw new Error(`The ${name} must be an email address.`);
+      if (!/^[^\s@]+@[^\s@]+$/.test(s)) throw new Error(`The ${name} must be an email address, like name@example.com.`);
       return s;
     }
     if (typeof v === "object") throw new Error(`The ${name} must be text.`);
@@ -859,14 +860,19 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   const beside = (f: TableField): string[] => [kept(f.name), mark(f.name), ...(f.moved ?? []).flatMap((o) => [o.name, mark(o.name)])];
   /**
    * What goes with the fields of `out` under the names they had before, and what no longer holds of them. Only for a field whose value is
-   * another one than in `from`: a record that is saved for something else keeps every word that was put in.
+   * another one than in `from`: a record that is saved for something else keeps every word that was put in. A value that an Undo puts
+   * back has with it again what it had in `was`.
    */
-  const along = (t: Pick<TableSpec, "fields">, out: Record<string, unknown>, from: Record<string, unknown> | null): Record<string, unknown> => {
+  const along = (t: Pick<TableSpec, "fields">, out: Record<string, unknown>, from: Record<string, unknown> | null, was?: AppRecord): Record<string, unknown> => {
     for (const f of t.fields) {
       if (f.works || !(f.name in out)) continue;
       const olds = f.moved ?? [];
       for (const k of beside(f)) delete out[k];
       if (from && equal(out[f.name], from[f.name])) continue;
+      if (was && equal(out[f.name], was[f.name])) {
+        for (const k of beside(f)) if (was[k] !== undefined) out[k] = was[k];
+        continue;
+      }
       const said = from?.[kept(f.name)];
       if (from && !blank(said)) {
         // Several files, kept by a later version of the app, where this one shows the first: only that one changes, the others stay.
@@ -985,9 +991,9 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
    * The fields of `input`, checked: over an empty record when `from` is null, over that record otherwise. `whole` is for a page,
    * where a person is there to read that their text is too long; a job or a tool, with nobody there, keeps what fits.
    * `held` finds who has a unique value; without it the table is read. `tell` hears what is wrong with each field, instead of
-   * the first of them being thrown: what is wrong is then empty in what comes back.
+   * the first of them being thrown: what is wrong is then empty in what comes back. `was` is for an Undo: the record as it was.
    */
-  const make = (tables: TableSpec[], t: TableSpec, input: unknown, from: AppRecord | null, rowsOf: Rows, whole = false, held?: Held, tell?: (name: string, why: string) => void): Record<string, unknown> => {
+  const make = (tables: TableSpec[], t: TableSpec, input: unknown, from: AppRecord | null, rowsOf: Rows, whole = false, held?: Held, tell?: (name: string, why: string) => void, was?: AppRecord): Record<string, unknown> => {
     const no = (f: TableField, err: unknown) => {
       if (!tell) throw err;
       tell(f.name, err instanceof Error ? err.message : String(err));
@@ -999,6 +1005,12 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       const has = Object.hasOwn(given, f.name) && given[f.name] !== undefined;
       if (!has && from) {
         out[f.name] = from[f.name] === undefined ? empty(f) : from[f.name];
+        continue;
+      }
+      // What is as it was, or was, is not looked at: it may be from before the field was needed, or was of this kind.
+      const old = [from, was].find((r) => r && r[f.name] !== undefined && (equal(given[f.name], r[f.name]) || (blank(given[f.name]) && blank(r[f.name]))));
+      if (old) {
+        out[f.name] = old[f.name];
         continue;
       }
       // A word that is no longer in the list shows as an empty menu in a form: saving that form keeps the word, never the first option.
@@ -1021,7 +1033,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     for (const f of t.fields) {
       const v = out[f.name];
       // A value the record already had is not looked at: older records may share one from before the field was unique.
-      if (!f.unique || blank(v) || (from && !blank(from[f.name]) && same(String(from[f.name]), String(v)))) continue;
+      if (!f.unique || blank(v) || [from, was].some((r) => r && !blank(r[f.name]) && same(String(r[f.name]), String(v)))) continue;
       const scan: Held = (_f, _v, but) => {
         for (const r of rowsOf(t.name)) if (r.id !== but && (r.demo === true) === (from?.demo === true) && !blank(r[f.name]) && same(String(r[f.name]), String(v))) return r;
         return undefined;
@@ -1030,7 +1042,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       if (other) no(f, new Error(`There is already ${/^[aeiou]/i.test(t.one) ? "an" : "a"} ${t.one} with the ${say(f)} "${text(v, 60, false)}"${f.name !== t.title && title(t, other) ? `: ${title(t, other)}` : ""}.`));
     }
     if (!tell && JSON.stringify(out).length > limits.record) throw new Error(`This ${t.one} is too long to keep.`);
-    return along(t, out, from);
+    return along(t, out, from, was);
   };
 
   const clock = (at: Date) => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`;
@@ -1067,6 +1079,23 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         if (!tell) throw Object.assign(new Error(why), { check: f.name });
         tell(f.name, why);
       }
+    return out;
+  };
+  /**
+   * What the table would not take of a record as it stands: it is from before a field was needed, or had its check or its kind. Nothing
+   * is in the way of that; a form says it beside the field. `was` is what was put in while the field was of another kind. A day that
+   * has passed since, a file and a record that was removed are no fault of it.
+   */
+  const older = (tables: TableSpec[], t: TableSpec, r: AppRecord, rowsOf: Rows, held?: Held): Record<string, { message: string; was: string }> => {
+    const out: Record<string, { message: string; was: string }> = {};
+    const put = (f: TableField | undefined) => {
+      const was = f && r[kept(f.name)];
+      return f && !blank(was) && typeof was !== "object" && (blank(r[f.name]) || r[f.name] === empty(f)) ? was : undefined;
+    };
+    const tell = (name: string, message: string) => void (out[name] ??= { message, was: text(put(t.fields.find((f) => f.name === name)) ?? "", 80, false) });
+    const given = Object.fromEntries(t.fields.filter((f) => blank(r[f.name]) || !["file", "link", "record"].includes(f.type)).map((f) => [f.name, put(f) ?? r[f.name]]));
+    const fields = t.fields.map((f) => ({ ...f, rules: f.rules && { ...f.rules, all: f.rules.all.filter(({ to }) => "number" in to || "field" in to) } }));
+    fits({ ...t, fields }, make(tables, t, given, { id: r.id, demo: r.demo } as unknown as AppRecord, rowsOf, false, held, tell), null, tell);
     return out;
   };
   /**
@@ -1181,7 +1210,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, start, id, order, read, act, roll, linked, nextId, newest, acts };
+  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, older, start, id, order, read, act, roll, linked, nextId, newest, acts };
 }
 /** `kvRecordStore` for a page or a worker. */
 export const recordStoreSource = (): string => `((h,p,q,t)=>(${kvRecordStore.toString()})(h,p,q,t,(${timesHere.toString()})))`;
@@ -1242,8 +1271,9 @@ export interface RecordStore {
   /**
    * Many changes at once, settled when all of them are kept. `saved` hears of each part as it is kept, so that a caller can
    * take back what was, should the rest not go through. `sure` false: no answer came for this part, so it may be kept.
+   * The answer: those somebody else changed or removed at the same moment, which are as they have them.
    */
-  saveAll?(moves: Move[], saved: (part: Move[], sure?: boolean) => void): Promise<void>;
+  saveAll?(moves: Move[], saved: (part: Move[], sure?: boolean) => void): Promise<Move[] | void>;
   /** While a workspace shares what this store holds: its name, how many records a table takes, and why nothing can be changed now. */
   sharing?(): { workspace: string; readers?: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them. A store without it holds only their own: always. */
@@ -1323,8 +1353,12 @@ export interface RecordsIo {
   /** The teammates whom records can be handed to, by name, and what opens Mini's form for it. */
   handTo?(): string[];
   handOver?(table: string, ids: readonly string[], to: string): void;
-  /** All of it or nothing: what was saved before something went wrong is taken back. The app redraws once. */
-  apply(moves: Move[]): Promise<void>;
+  /**
+   * What was saved before something went wrong is taken back. Where somebody else changed one at the same moment, theirs stays:
+   * `done` is what was done, `stay` how many are not as asked, `needed` what was not removed because one that stays points to it.
+   * `whole`: all of it or nothing, also then. The app redraws once.
+   */
+  apply(moves: Move[], whole?: boolean): Promise<{ done: Move[]; stay: number; needed: Move[] }>;
   /** The kept files, for an app that has some. */
   file?: { url(kept: unknown): Promise<string>; put(id: string, address: string): void; show(kept: unknown, all?: unknown): boolean };
   /** What shows a long text (longText.ts), for an app that keeps some. */
@@ -1356,9 +1390,8 @@ type CapHost = {
  * `closed()`: the workspace answered that this person may not see it, so nothing is read, not from the copy either.
  * `away()`: it did not answer at all, so what is there cannot be said.
  * `can()`: how far this person goes with them, as the workspace said last ("none", "view", "add", "edit", "manage"); null where it said nothing.
- * `on()` asks whether the workspace still shares them; yes while it does not answer, so a copy stays as it was.
  */
-export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; can(): Promise<string | null>; closed(): boolean; away(): boolean; on(): Promise<boolean> };
+export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; can(): Promise<string | null>; closed(): boolean; away(): boolean };
 
 /**
  * Records in the app's own storage, one key each. With `team`, the app's key, shared ones are read from the workspace. Serialised into the page and the worker. `queue` is how a page saves (saving.ts);
@@ -1393,6 +1426,11 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
       const mark = ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
       const at = typeof mark === "string" ? mark : "";
       if (!at && !(always && team)) return null;
+      // The entry the app's page goes by, too (sdk/js/src/teamRecords.ts). Stopped records stay in their rooms, out of sight, also for who has not
+      // opened the app since. While the workspace cannot be asked, it is as it was.
+      const switched = team ? ((await host?.cap("collab.room", "read", { room: `${team}.sharing`, scope: "workspace" }).catch(() => null)) as { live?: unknown; entries?: unknown } | null | undefined) : null;
+      const says = switched?.live === true && Array.isArray(switched.entries) ? (switched.entries as Array<{ id?: unknown; value?: { on?: unknown } | null } | null>).find((e) => e?.id === "sharing")?.value : null;
+      if (says && says.on !== true) return null;
       let copies = 0, closed = false, away = false;
       let said: string | null = null;
       const can = async (): Promise<string | null> => {
@@ -1422,13 +1460,7 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
           return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...here(kept.value as Record<string, unknown>), id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
         });
       };
-      // The entry the app's page goes by, too (sdk/js/src/teamRecords.ts). Stopped records stay in their rooms, out of sight.
-      const on = async () => {
-        const room = (await host?.cap("collab.room", "read", { room: `${team}.sharing`, scope: "workspace" }).catch(() => null)) as { live?: unknown; entries?: unknown } | null | undefined;
-        if (room?.live !== true || !Array.isArray(room.entries)) return true;
-        return (room.entries as Array<{ id?: unknown; value?: { on?: unknown } | null } | null>).some((e) => e?.id === "sharing" && e.value?.on === true);
-      };
-      return Object.assign(read, { live: () => copies === 0, can, closed: () => closed, away: () => away, on });
+      return Object.assign(read, { live: () => copies === 0, can, closed: () => closed, away: () => away });
     },
     put: (table, record, from) => queue?.put(`${prefix}${table}:${record.id}`, record, from),
     drop: (table, id) => queue?.drop(`${prefix}${table}:${id}`),
@@ -1510,6 +1542,8 @@ interface RecordBootConfig {
   start: string;
   /** Records of one asked change to shared ones. */
   together: number;
+  /** What one press does with a record of each table (quickActs.ts). */
+  quick: QuickPlans;
 }
 type LocalShim = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini: () => { records?(kind: string): Partial<OthersKnown>; long?(text: string): HTMLElement }) => Record<string, unknown>;
@@ -1517,13 +1551,14 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini
 /**
  * The source the page runs before the app's script when it declares tables, or "" (runtime.ts `appBootSource` appends it).
  * `more` also gets `tools` (openRecord.ts). `panel` is the source of what draws the way into Mini's own Records window (recordsPanel.ts): an installed app has it, a preview does not.
+ * `code` is the language of Mini's own words (language.ts `wordsFor`).
  */
-export function recordBootSource(tables: readonly TableSpec[], more = "", panel = ""): string {
+export function recordBootSource(tables: readonly TableSpec[], more = "", panel = "", code = ""): string {
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
-  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource()});${more}})(${recordToolsSource(tables)});`;
+  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER, quick: quickPlans(tables) };
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource()});${more}})(${recordToolsSource(tables)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */
@@ -1532,7 +1567,7 @@ function inScript(value: unknown): string {
 }
 
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
-function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, makeActed: ActedMaker | null, panel: ((io: RecordsIo) => (table: string) => Several | null) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void, makeDrafts: (host: CapHost, queue: SaveQueue) => ReturnType<typeof draftKeeper>, yours: (io: YoursIo) => YoursPage) {
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, makeActed: ActedMaker | null, panel: ((io: RecordsIo) => (table: string) => Several | null) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void, makeDrafts: (host: CapHost, queue: SaveQueue) => ReturnType<typeof draftKeeper>, yours: (io: YoursIo) => YoursPage, quickOf: (io: QuickPageIo) => (t: TableSpec, r: AppRecord, o?: QuickAsk) => HTMLElement) {
   const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>) => void; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const { queue, read, no, say } = mb.saving;
@@ -1554,6 +1589,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
   }
   /** Per table: who has a unique value, and the time of the last record made, so adding one does not read them all. */
   const held = new Map(cfg.tables.map((t) => [t.name, tools.holder(t, () => rows.get(t.name) as Map<string, AppRecord>)] as const));
+  /** Each record that this page changed, as it was before the last time: an Undo may put back what a check of today would refuse. */
+  const before = new Map<string, AppRecord>();
   const made = new Map<string, number>();
   const keep = (name: string, r: AppRecord) => {
     rows.get(name)?.set(r.id, r);
@@ -1803,12 +1840,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       };
 
       const apis = new Map<string, unknown>();
-      /** Each record that this page changed, as it was before the last time: an Undo may put back what a check of today would refuse. */
-      const before = new Map<string, AppRecord>();
       const api = (t: TableSpec) => {
         // `opened`: the record as it was when a form opened on it. What the person did not change there is not put back over
         // what a teammate, the Agent or a job wrote since.
-        const change = asked((id: unknown, patch: unknown, opened?: unknown, quiet?: boolean) => {
+        // `back`: something is put back, to this. What the record had it may have again, and nothing starts by it.
+        const change = asked((id: unknown, patch: unknown, opened?: unknown, back?: Partial<AppRecord>) => {
           const from = one(t.name, id);
           const sample = isSample(t.name, id);
           if (!from) throw new Error(`This ${t.one} is not there any more.`);
@@ -1824,11 +1860,13 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             const both = tools.bothFiles(f, had[f.name], given[f.name], from[f.name]);
             if (both) { given[f.name] = both; joined.add(f.name); }
           }
-          const made = tools.make(cfg.tables, t, given, from, rowsOf, true, real && !sample ? held.get(t.name)?.find : undefined);
+          const last = before.get(`${t.name}/${from.id}`);
+          const was = back && ({ ...last, ...back } as AppRecord);
+          const made = tools.make(cfg.tables, t, given, from, rowsOf, true, real && !sample ? held.get(t.name)?.find : undefined, undefined, was);
           // What goes back to how it was is as it was, also a day that has passed since.
-          const next = quiet ? made : tools.rules(t, made, from, undefined, before.get(`${t.name}/${from.id}`));
+          const next = back ? made : tools.rules(t, made, from, undefined, last);
           for (const f of t.fields) if (had[f.name] !== undefined && same(next[f.name]) === same(had[f.name])) next[f.name] = from[f.name];
-          tools.along(t, next, from);
+          tools.along(t, next, from, was);
           // Both changed one field: the person hears once what is there now, and saving again uses theirs.
           const over = t.fields.filter((f) => {
             const [mine, there, was] = [next[f.name], from[f.name], had[f.name]].map(same);
@@ -1845,7 +1883,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             });
             throw new Error(`Changed since you opened this: ${now.join(", ")}. Save again to use yours instead.`);
           }
-          const { to: r, next: after, drop } = rolled(t, from, { ...from, ...(real ? known(t, next) : next), updatedAt: Date.now() } as AppRecord, rowsOf, quiet);
+          const { to: r, next: after, drop } = rolled(t, from, { ...from, ...(real ? known(t, next) : next), updatedAt: Date.now() } as AppRecord, rowsOf, !!back);
           // The next one first: a table with no room for it says so before anything is changed.
           if (real && after && !sample) save(t, after, undefined, true);
           // An example is tried out in place and stays an example: nothing about it is saved. A sample stays one too, and so does the one after it.
@@ -1862,7 +1900,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           if (early) take(t, early);
           else if (drop && isSample(t.name, drop)) samples.drop(t.name, drop);
           before.set(`${t.name}/${from.id}`, from);
-          if (!quiet) doing?.show(t, from, r, linkName, () => unruled(t, r.id));
+          if (!back) doing?.show(t, from, r, linkName, () => unruled(t, r.id));
           return copy(r, t);
         });
         /** Puts back what the record did by itself, and leaves the change that started it. */
@@ -1870,7 +1908,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const r = one(t.name, id);
           if (!r || !tools.acts) return null;
           const { _auto: _no, ...was } = tools.acts.undo(r);
-          return Object.keys(was).length > 0 ? change(id, was, undefined, true) : null;
+          return Object.keys(was).length > 0 ? change(id, was, undefined, was) : null;
         };
         return Object.freeze({
           all: () => all(t),
@@ -1912,6 +1950,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             return r && text ? { text, undo: () => unruled(t, r.id) } : null;
           },
           check: (values: unknown, id?: unknown) => check(t, values, id),
+          /** What today's rules would not take of this record as it stands: `{ message, was }` for each field. */
+          older: (id: unknown) => {
+            const r = one(t.name, id);
+            return r ? tools.older(cfg.tables, t, r, rowsOf, real && !isSample(t.name, id) ? held.get(t.name)?.find : undefined) : {};
+          },
           /** The least and the most a number or a day can be, for the field itself: the arrows and the calendar stop there. */
           get limits() {
             const now = new Date();
@@ -1962,10 +2005,10 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
               const is = (a: AppRecord, b: AppRecord, name: string) => JSON.stringify(a[name]) === JSON.stringify(b[name]);
               const mine = t.fields.filter((f) => !is(r, after, f.name));
               if (!from || mine.some((f) => !is(from, after, f.name))) return null;
-              const back = change(from.id, Object.fromEntries(mine.map((f) => [f.name, r[f.name]])), undefined, true);
+              const back = change(from.id, Object.fromEntries(mine.map((f) => [f.name, r[f.name]])), undefined, r);
               // Set to come back and finished in one go: taking the finish back gives it the repeat of the next one, which it did not have.
               const again = t.fields.filter((f) => f.repeat && !mine.includes(f) && !is(r, back, f.name));
-              return again.length ? change(from.id, Object.fromEntries(again.map((f) => [f.name, r[f.name]])), undefined, true) : back;
+              return again.length ? change(from.id, Object.fromEntries(again.map((f) => [f.name, r[f.name]])), undefined, r) : back;
             }
             // A teammate put it back already, and may have gone on with it: it stays as they have it.
             const there = removed.has(r.id) && live(t.name).get(r.id);
@@ -2101,10 +2144,20 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         };
       });
 
-      const apply = async (moves: Move[]) => {
+      const apply: RecordsIo["apply"] = async (moves, whole) => {
+        const at = (m: Move) => rows.get(m.table)?.get((m.from ?? m.to)?.id ?? "") ?? null;
         const show = (m: Move, r: AppRecord | null) => {
           if (r) keep(m.table, r);
           else rows.get(m.table)?.delete((m.from ?? m.to)?.id ?? "");
+        };
+        const alike = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+        const fields = (m: Move) => byName(m.table)?.fields ?? [];
+        const is = (m: Move, r: AppRecord | null) => { const now = at(m); return now && r ? fields(m).every((f) => alike(now[f.name], r[f.name])) : !now && !r; };
+        /** What the records are now, for everyone: somebody else may have been first with some. */
+        const again = async () => {
+          if (!store?.sharing?.()) return;
+          await load();
+          tellAll(true);
         };
         for (const m of moves) if (m.to) known(byName(m.table) as TableSpec, m.to);
         // Shown first, so the app draws once and not at every part that is saved.
@@ -2115,21 +2168,48 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         const doubt: Move[] = [];
         try {
           if (!store?.saveAll) throw new Error("Mini could not save them.");
-          await store.saveAll(moves, (part, sure) => void (sure === false ? doubt : kept).push(...part));
-          for (const m of moves) {
+          const beaten = (await store.saveAll(moves, (part, sure) => void (sure === false ? doubt : kept).push(...part))) || [];
+          if (beaten.length > 0) await again();
+          const stay = beaten.filter((m) => !is(m, m.to));
+          if (stay.length > 0 && (whole || beaten.length === moves.length)) throw new Error(`Someone else changed ${moves.length > 1 ? "some of them" : "it"} at the same moment.`);
+          // What one that stays points to stays with it, and so on.
+          const needed: Move[] = [];
+          for (const queue = [...stay]; queue.length > 0; ) {
+            const m = queue.pop() as Move;
+            for (const f of fields(m)) {
+              const need = f.type === "link" && moves.find((o) => o.table === f.table && !o.to && o.from?.id === (at(m) ?? m.from)?.[f.name] && !at(o));
+              if (need && !needed.includes(need)) queue.push(need), needed.push(need);
+            }
+          }
+          if (needed.length > 0) {
+            await store.saveAll(needed.map((m) => ({ table: m.table, from: null, to: m.from })), () => undefined);
+            await again();
+          }
+          const done = moves.filter((m) => !beaten.includes(m) && !needed.includes(m));
+          for (const m of done) {
             const t = m.to && byName(m.table);
             if (t && m.to) files?.saved(t, m.to);
           }
+          return { done, stay: stay.length, needed };
         } catch (err) {
-          for (const m of moves) show(m, m.from);
-          tellAll();
+          await again();
+          // Only what this wrote goes back, not what somebody did with it since.
+          const back = [...kept, ...doubt].flatMap((m): Move[] => {
+            const from = at(m);
+            if (!m.from || !m.to || !from) return is(m, m.to) ? [{ table: m.table, from, to: m.from }] : [];
+            return [{ table: m.table, from, to: is(m, m.to) ? m.from : ({ ...from, ...Object.fromEntries(fields(m).filter((f) => alike(from[f.name], m.to?.[f.name])).map((f) => [f.name, m.from?.[f.name]])) } as AppRecord) }];
+          });
           const why = err instanceof Error ? err.message : String(err);
           try {
-            if (kept.length + doubt.length > 0) await store?.saveAll?.([...kept, ...doubt].map((m) => ({ table: m.table, from: m.to, to: m.from })), () => undefined);
+            for (const m of moves) if (is(m, m.to)) show(m, m.from);
+            tellAll();
+            if (back.length > 0) await store?.saveAll?.(back, () => undefined);
+            await again();
           } catch {
             // What is still saved is shown again: the page says what is there.
             for (const m of kept) show(m, m.to);
             tellAll();
+            await again();
             if (kept.length === 0) throw new Error(`Mini stopped answering, so some of them may have been saved. Look again when it is back. ${why}`);
             throw new Error(`Only ${kept.length} of ${moves.length} records were saved. ${why}`);
           }
@@ -2148,6 +2228,24 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       };
       // Records that could not be read are not missing: a copy or a clean start would treat them so.
       let several: ((table: string) => Several | null) | null = null;
+      /** The person's name while records are shared, for all the rows of one draw. */
+      let named: string | null = null;
+      const quick = quickOf({
+        tables: cfg.tables,
+        plans: cfg.quick,
+        table: (name) => (mini() as unknown as { table(name: string): ReturnType<QuickPageIo["table"]> }).table(name),
+        title: tools.title,
+        me: () => {
+          if (named === null) {
+            const now = store?.sharing?.();
+            named = now ? now.me?.name || me() : "";
+            queueMicrotask(() => { named = null; });
+          }
+          return named;
+        },
+        shared: () => !!store?.sharing?.(),
+        can: (table, id) => may("edit", byName(table), id),
+      });
       if (loaded) {
         const io: RecordsIo = {
           tables: cfg.tables,
@@ -2219,6 +2317,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             return !me || all.some((p) => p.me) ? all : [...all, { name: me, me: true }];
           },
           asks: (table, id) => !!(mini() as { links?(table: string, id: string): { approval?: { yours?: unknown } | null } | null }).links?.(table, id)?.approval?.yours,
+          quick: (t, r) => quick(t, r, { most: 2 }),
           open: (table, id) => (mini() as { showRecord?(table: string, id: string): void }).showRecord?.(table, id),
           onChange: io.onChange,
           start: { get: () => local.getItem(cfg.start), set: (v) => local.setItem(cfg.start, v) },
@@ -2268,6 +2367,13 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           return { ...form, kept };
         },
         people: () => store?.people?.() ?? [],
+        /** What people do most with a record, as buttons for its row or card (quickActs.ts). */
+        quick: (name: unknown, record: unknown, o?: unknown) => {
+          const t = byName(String(name));
+          if (!t) throw new Error(`This app has no table called "${String(name)}".`);
+          const r = record && typeof record === "object" ? (record as AppRecord) : one(t.name, record);
+          return quick(t, r ?? ({} as AppRecord), { most: 2, ...(o && typeof o === "object" ? (o as QuickAsk) : {}) });
+        },
         // The way from a list to Mini's window for many at once (recordsPanel.ts): Mini's own blocks draw it. Null: there is none.
         several: (name: unknown) => {
           const t = byName(String(name));
@@ -2373,7 +2479,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         }
         const alike = (a: unknown, b: unknown) => (tools.blank(a) && tools.blank(b)) || JSON.stringify(a) === JSON.stringify(b);
         /** How a record was, only what changed: in the shape that puts it back when it is sent again. */
-        const before = (from: AppRecord, to: AppRecord) => Object.fromEntries([["id", from.id], ...t.fields.filter((f) => !f.works && !alike(from[f.name], to[f.name])).map((f) => [f.name, from[f.name] ?? null])]);
+        const asWas = (from: AppRecord, to: AppRecord) => Object.fromEntries([["id", from.id], ...t.fields.filter((f) => !f.works && !alike(from[f.name], to[f.name])).map((f) => [f.name, from[f.name] ?? null])]);
         if (what === "change-many") {
           const list = given.records;
           if (!Array.isArray(list) || list.length === 0) throw new Error(`Give the ${t.many} to change, as a list.`);
@@ -2391,7 +2497,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
               // Said here for each record. The workspace holds everybody to it, whatever this page thinks.
               if (!(store.may?.(from ? "edit" : "add", t.name, from?.id) ?? true)) throw new Error(from && store.may?.("add", t.name) ? "Someone else added it, and you may only change the ones you added." : "You can look at these records but not change them.");
               for (const k of Object.keys(values)) tools.settable(t, k);
-              const fields = tools.rules(t, tools.make(cfg.tables, t, from ? values : tools.start(t, values), from, over, false, taken.find), from);
+              const was = from ? before.get(`${t.name}/${from.id}`) : undefined;
+              const fields = tools.rules(t, tools.make(cfg.tables, t, from ? values : tools.start(t, values), from, over, false, taken.find, undefined, was), from, undefined, was);
               const item = (from ? { ...from, ...fields, updatedAt: now } : { ...fields, id: tools.id(), createdAt: now + i, updatedAt: now }) as AppRecord;
               const got: Rolled<AppRecord> = from ? rolled(t, from, item, over) : { to: tools.act(t, null, item, myName(), values) };
               for (const r of [got.to, ...(got.next ? [got.next] : [])]) {
@@ -2419,16 +2526,19 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
               const why = err instanceof Error ? err.message : String(err);
               throw new Error(saved === 0 ? why : `Only ${saved} of ${go.length} ${t.many} were saved. ${why}`);
             });
-          return { changed: changed.length, added: added.length, leftCount: problems.length, problems, before: changed.map((m) => before(m.from as AppRecord, m.to as AppRecord)), addedIds: added.map((m) => m.to?.id) };
+          for (const m of changed) before.set(`${t.name}/${m.to?.id}`, m.from as AppRecord);
+          return { changed: changed.length, added: added.length, leftCount: problems.length, problems, before: changed.map((m) => asWas(m.from as AppRecord, m.to as AppRecord)), addedIds: added.map((m) => m.to?.id) };
         }
         const from = id === undefined || id === "" ? null : tools.pick(t, own, id);
-        const fields = tools.rules(t, tools.make(cfg.tables, t, from ? given : tools.start(t, given), from, rowsOf, false, held.get(t.name)?.find), from);
+        const was = from ? before.get(`${t.name}/${from.id}`) : undefined;
+        const fields = tools.rules(t, tools.make(cfg.tables, t, from ? given : tools.start(t, given), from, rowsOf, false, held.get(t.name)?.find, undefined, was), from, undefined, was);
         const item = (from ? { ...from, ...fields, updatedAt: now } : { ...fields, id: tools.id(), createdAt: now, updatedAt: now }) as AppRecord;
         const { to, next, drop } = from ? rolled(t, from, item, rowsOf) : { to: tools.act(t, null, item, myName(), given) };
         if (next) await store.follow?.(t.name, next);
         await store.changeShared(t.name, to.id, to);
         if (drop) await store.changeShared(t.name, drop, null);
-        return { item: tools.copy(to, t), ...(next ? { next: tools.copy(next, t) } : {}), ...(from ? { before: before(from, to) } : {}) };
+        if (from) before.set(`${t.name}/${from.id}`, from);
+        return { item: tools.copy(to, t), ...(next ? { next: tools.copy(next, t) } : {}), ...(from ? { before: asWas(from, to) } : {}) };
       });
     },
   );

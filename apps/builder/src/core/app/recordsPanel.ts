@@ -20,6 +20,7 @@ import { sampleMaker } from "./sampleRecords";
 import { REPORTS_FILE, REPORTS_NAME } from "./reports";
 import { sheetWriter } from "./takeOut";
 import { OUT_CSS, PAPER_CSS, recordsOutScreen } from "./takeOutPanel";
+import { recordTies, TIES_CSS } from "./tiesPanel";
 
 /** The window's file in the package, beside the page, and the name it puts itself under. */
 export const PANEL_FILE = "records.js";
@@ -118,6 +119,7 @@ export const WINDOW_CSS = [
   ".past li:first-child{border-top:0}",
   ".past li>div{flex:1 1 220px;min-width:0}",
   OUT_CSS,
+  TIES_CSS,
   "@media (max-width:480px){header{padding-left:var(--sp-4)}.body{padding:var(--sp-3) var(--sp-4) var(--sp-4)}footer{padding:var(--sp-3) var(--sp-4)}.map{grid-template-columns:minmax(0,1fr) minmax(0,150px)}}",
   "@media (pointer:coarse){.b,select,.tabs button{min-height:44px}}",
 ].join("");
@@ -148,6 +150,7 @@ interface PanelKit {
   print: typeof printer;
   out: typeof recordsOutScreen;
   samples: typeof sampleMaker;
+  ties: typeof recordTies;
 }
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
@@ -158,7 +161,7 @@ export const recordsWaySource = (): string => `(io)=>(${recordsWay.toString()})(
 /** The window, as the text of `PANEL_FILE`. */
 export function recordsPanelSource(app: string): string {
   const config: PanelConfig = { brought: BROUGHT_IN, joined: { field: JOINED_FROM, most: JOINED_MOST }, app, css: WINDOW_CSS, limits: SHEET_LIMITS, kind: COPY_KIND, paper: PAPER_CSS, ink: PRINT_CSS };
-  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()}),sheet:(${sheetWriter.toString()}),print:(${printer.toString()}),out:(${recordsOutScreen.toString()}),samples:(${sampleMaker.toString()})}`;
+  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()}),sheet:(${sheetWriter.toString()}),print:(${printer.toString()}),out:(${recordsOutScreen.toString()}),samples:(${sampleMaker.toString()}),ties:(${recordTies.toString()})}`;
   return `// Mini's own: brings records in from a spreadsheet, prints them or saves them as one, keeps a copy, and looks after many at once.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
 }
 
@@ -459,8 +462,10 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       }
       // What a record that stays points to stays with it.
       const all = book.keepNeeded(moves, io.rows);
-      for (const n of all.needed) stay.add(count(all.needed.filter((o) => o.t === n.t).length, n.t));
-      await io.apply(all.moves);
+      const got = await io.apply(all.moves);
+      kept += got.stay;
+      const needs = [...all.needed.map((n) => n.t), ...got.needed.map((m) => io.tables.find((t) => t.name === m.table) as TableSpec)];
+      for (const t of needs) stay.add(count(needs.filter((o) => o === t).length, t));
       last = null;
       return () => back(`It is as it was before.${kept > 0 ? ` ${num(kept)} ${are(kept, "record was", "records were")} changed since, so ${are(kept, "it stays", "they stay")}${stay.size > 0 ? `, with the ${[...stay].join(" and ")} ${are(kept, "it needs", "they need")}` : ""}.` : ""}`);
     }, (message) => back(message, true));
@@ -505,7 +510,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word),
       note(home),
       with_ && el("p", {}, with_.problem ?? `These records are shared with ${with_.workspace}. ${with_.readers} sees what you bring in.`),
-      full.length > 0 && el("section", {}, el("h3", {}, "Look after many at once"), el("p", { class: "sub" }, "Search, sort, change or delete them in a table, or join the ones that are in here twice."), el("div", { class: "row" }, button("Open the table", () => screens.open(), "go"), full.some((t) => bulk.marks(t).length > 0) && button("Find the same one twice", () => screens.twins()))),
+      full.length > 0 && el("section", {}, el("h3", {}, "Look after many at once"), el("p", { class: "sub" }, "Search, sort, change or delete them in a table, or join the ones that are in here twice."), el("div", { class: "row" }, button("Open the table", () => screens.open(), "go"), full.some((t) => bulk.marks(t).length > 0) && button("Find the same one twice", () => screens.twins()), ties.any() && button("How they are linked", () => ties.open()))),
       el("section", {}, el("h3", {}, "Bring in"), el("p", { class: "sub" }, "From Excel, Numbers, Google Sheets or a .csv file."), button("Bring in from a spreadsheet", () => bring(), full.length > 0 ? "" : "go", { disabled: !!with_?.problem })),
       past(!!with_?.problem),
       samples === 0 && filler(),
@@ -555,8 +560,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       // Worked out again now: a teammate may have changed one while this was on the screen.
       const now = book.back(id, io.rows, io.may, everything);
       if (now.moves.length !== p.moves.length || now.later.length !== p.later.length || now.theirs !== p.theirs) return () => takeBack(id, everything);
-      await io.apply(now.moves);
-      move(`${capital(did)}.`.replace(/ (is|are) removed/, (_, w) => ` ${w === "is" ? "was" : "were"} removed`).replace(/ (goes|go) back to what (it was|they were)/, " went back to what $2"), now.moves);
+      const got = await io.apply(now.moves);
+      move(`${capital(did)}.`.replace(/ (is|are) removed/, (_, w) => ` ${w === "is" ? "was" : "were"} removed`).replace(/ (goes|go) back to what (it was|they were)/, " went back to what $2"), got);
       return () => home();
     }, (message) => home(message, true)), "stop", { disabled: p.moves.length === 0 })]);
   };
@@ -936,8 +941,10 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     ], [button("Back", () => match(j)), button(p.added.length === 0 && total > 0 ? `Update ${count(total, t)}` : `Bring in ${total > 0 ? count(total, t) : t.many}`, () => finish(j, p), "go", { disabled: total === 0 })], true);
   };
 
-  const move = (words: string, moves: Move[]) => {
-    last = { words, at: new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), moves, shared: sharedNow() };
+  /** Undo goes over what was done and nothing else: what somebody else was first with is theirs. */
+  const move = (words: string, got: Awaited<ReturnType<RecordsIo["apply"]>>) => {
+    const stay = got.stay > 0 ? ` ${num(got.stay)} ${are(got.stay, "record was", "records were")} changed at the same moment by someone else and ${are(got.stay, "stays", "stay")} as they have it.` : "";
+    last = { words: words + stay, at: new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), moves: got.done, shared: sharedNow() };
   };
   const finish = (j: Job, seen: Plan) =>
     during("Saving", async () => {
@@ -948,11 +955,11 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       const were = new Map(p.updated.map((u) => [u.to, u.from]));
       const moves = p.put.flatMap((x) => x.records.map((to): Move => ({ table: x.table, from: were.get(to) ?? null, to })));
       const stamped = [...book.stamp(moves, io.sharing()?.me), ...p.after.map((to): Move => ({ table: t.name, from: null, to }))];
-      await io.apply(stamped);
+      const got = await io.apply(stamped);
       went = { ...went, [t.name]: Object.fromEntries([...Object.entries(went[t.name] ?? {}), ...j.cols.map((c, i) => [c.header, j.map[i] ?? ""] as const)].slice(-120)) };
       remember();
       const parts = [p.added.length > 0 && `${count(p.added.length, t)} ${are(p.added.length, "was", "were")} brought in`, p.updated.length > 0 && `${count(p.updated.length, t)} ${are(p.updated.length, "was", "were")} updated`].filter(Boolean);
-      move(`${parts.join(" and ")}.`, stamped);
+      move(`${parts.join(" and ")}.`, got);
       return () => show("Done", [
         el("p", { role: "status" }, last?.words),
         p.problems.length > 0 && el("section", {}, el("h3", {}, `${num(p.problems.length)} ${are(p.problems.length, "row was", "rows were")} left out`), listOf(p.problems)),
@@ -1012,8 +1019,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
         const run = () =>
           during("Putting it back", async () => {
             for (const [id, address] of Object.entries(copy.files)) io.file?.put(id, address);
-            await io.apply(moves);
-            move(how === "add" ? `${num(moves.length)} ${are(moves.length, "record was", "records were")} put back.` : "Everything was replaced with the copy.", moves);
+            const got = await io.apply(moves);
+            move(how === "add" ? `${num(moves.length)} ${are(moves.length, "record was", "records were")} put back.` : "Everything was replaced with the copy.", got);
             return () => show("Done", [el("p", { role: "status" }, last?.words), el("p", { class: "sub" }, "You can take this back until you close the app.")], [button("Undo", () => undo(home)), button("Done", close, "go")]);
           }, (message) => home(message, true));
         show("Put a copy back", [
@@ -1034,8 +1041,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     act: async (words: string, moves: Move[]) => {
       busy = true;
       try {
-        await io.apply(moves);
-        move(words, moves);
+        // Records that go, with others that change for it (links, a joined one): then it is all of it or nothing.
+        move(words, await io.apply(moves, moves.some((m) => !m.to) && moves.some((m) => m.to)));
       } finally {
         busy = false;
       }
@@ -1044,6 +1051,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const bulk = kit.bulk(tools, io.tables, io.rows, cfg.joined, () => io.sharing()?.me?.name ?? "");
   const out = kit.out(win, io, lent, cfg, kit.sheet(tools, io.tables, io.rows), kit.print(win, cfg.ink), bulk);
   const screens = kit.screens(win, io, { ...lent, takeOut: out.open }, bulk);
+  const ties = kit.ties(io, lent, (some) => screens.open(some, () => ties.open()));
 
   // The app's own accent and surfaces: it may set them on its body, which this window is beside.
   const dress = () => {

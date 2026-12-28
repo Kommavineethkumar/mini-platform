@@ -103,14 +103,13 @@ const valuesOf = (records, of) => [...new Set(records.map(of).filter(Boolean))].
 function change(table, id, values, opened) {
   return TABLES[table].update(id, { ...values, ...AFTER[table]?.(values, TABLES[table].get(id) || {}) }, opened);
 }
-/** Removes a record and what belongs to it. Undo puts all of it back. */
+/** Removes a record and what belongs to it. Mini says first what goes and what stays without it. Undo puts all of it back. */
 function remove(table, id) {
   const name = short(titleOf(table, TABLES[table].get(id)));
-  const gone = [];
-  for (const list of PAGES[table]?.lists || []) /*#stays*/if (!list.stays) /*#end*/for (const r of linked(list.table, list.by, id)) gone.push([list.table, TABLES[list.table].remove(r.id)]);
-  gone.push([table, TABLES[table].remove(id)]);
-  if (page && page.id === id) page = null;
-  undoToast(`Removed ${name}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
+  mini.removeRecord(table, id, (undo) => {
+    if (page && page.id === id) page = null;
+    undoToast(`Removed ${name}`, undo);
+  }, Object.values(PAGES).flatMap((p) => p.lists || [])/*#stays*/.filter((l) => !l.stays)/*#end*/.map((l) => [l.table, l.by]));
 }
 function tick(table, r) {
   const was = SHOW[table].done(r), done = [[TABLES[table].get(r.id), change(table, r.id, SHOW[table].tick(r))]];
@@ -125,10 +124,10 @@ function ticked(table, done, what) {
 
 // ---- Colours and pictures ----
 const tint = tintsBy(HUES);
-/** For the eye only: the words beside it say the same. */
+/** The words beside it say the same. */
 const unread = (el) => { el.setAttribute("aria-hidden", "true"); return el; };
 //#face
-/** A person: a circle with initials. Nobody yet: an empty one. */
+/** A person as a circle with their initials, or an empty one. */
 function face(name) {
   const words = (name || "").replace(/^the /i, "").split(/[\s,&]+/).filter((w) => /^\p{L}/u.test(w));
   if (!words.length) return unread(make("span", "face nobody"));
@@ -204,6 +203,10 @@ function dueTag(date, done) {
   el.title = dateWords(date);
   return el;
 }
+//#press
+/** What people do most, by Mini. */
+const quick = (table, r, o) => mini.quick(table, r, { change: (...x) => change(table, ...x), ...o/*#acts*/, ...(PAGES[table]?.acts && { skip: ["next", "done"] })/*#end*/ });
+//#end
 //#steps
 /** A number changed one at a time, right where it stands. */
 function steps(table, r) {
@@ -257,7 +260,7 @@ function row(table, r, from) {
   open.addEventListener("click", () => openRecord(table, r.id));
   li.append(open);
   const side = [show.due && dueTag(show.due(r), done), show.side?.(r) && make("span", "due", show.side(r)), show.tag && tag(show.tag(r))/*#steps*/, show.steps && steps(table, r)/*#end*/, ticks && lead].filter(Boolean);
-  if (side.length) li.append(make("span", "ends", ...side));
+  if (side.length) li.append(make("span", "ends", ...side));/*#press*/ li.append(quick(table, r, ticks && { skip: ["done"] }));/*#end*/
   return li;
 }
 /** Rows, under headings by `group`. `all`: what the headings count. */
@@ -381,7 +384,7 @@ function drawBoard(name, v) {
   for (const lane of box.querySelectorAll(".lane")) tint(lane, lane.dataset.lane, true);
   for (const card of box.querySelectorAll(".mk-card")) {
     const lead = SHOW[v.table].lead?.(TABLES[v.table].get(card.dataset.id), "board");
-    if (lead) card.querySelector(".mk-foot").prepend(lead);
+    if (lead) card.querySelector(".mk-foot").prepend(lead);/*#press*/ card.append(quick(v.table, TABLES[v.table].get(card.dataset.id), { skip: ["next", "done"] }));/*#end*/
   }
 }
 //#end
@@ -522,7 +525,7 @@ function drawRecord() {
     select.disabled = !mini.can("edit", table, id);
     select.addEventListener("change", () => change(table, id, { [field]: select.value }));
     return tint(select, r[field], true);
-  })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*/);
+  })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*//*#press*/, quick(table, r, { most: 3, words: true })/*#end*/);
 //#acts
   // The next steps. One that asks for a reason opens the comments.
   if (mini.can("edit", table, id)) $("record-quick").prepend(...(about.acts?.(r) || []).map(([words, values, why], i) => {
@@ -663,7 +666,7 @@ function tellMini() {
 }
 
 // ---- Drawing ----
-/** Everything on screen, from the records, after every change. */
+/** Everything on screen, after every change. */
 function draw() {
   redraw();
   whileRead(tellMini);

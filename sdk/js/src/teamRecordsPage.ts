@@ -136,8 +136,8 @@ export interface PageStore {
   listing?(list: Listing): void;
   /** The app was opened at a record that this page does not have. True: it may be in the shared ones, and the line above the app offers those. */
   missing?(on: { table: string; id: string }): boolean;
-  /** Many changes at once, settled when all are kept; `saved` hears of each part as it is (records.ts `RecordStore`). */
-  saveAll?(moves: PageMove[], saved: (part: PageMove[], sure?: boolean) => void): Promise<void>;
+  /** Many changes at once, settled when all are kept; `saved` hears of each part as it is, and the answer is what somebody else was first with (records.ts `RecordStore`). */
+  saveAll?(moves: PageMove[], saved: (part: PageMove[], sure?: boolean) => void): Promise<PageMove[] | void>;
   /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
   /** The saved views the workspace shares on these records. Null while they are private or still opening. */
   views?(): TeamKept | null;
@@ -210,9 +210,11 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     return "addedById" in was && !("addedById" in value) ? { ...value, addedBy: was.addedBy, addedById: was.addedById } : value;
   };
   let tell: Parameters<PageStore["watch"]>[0] = () => {};
+  const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  const there = (t: string, id: string) => team.records().some((r) => r.table === t && r.id === id);
   /** The page already shows the change: say why it did not hold, and have the page read what is there. */
   const undo = (e: unknown, t?: string, record?: PageRecord) => {
-    const why = e instanceof Error ? e.message : String(e);
+    const why = said(e);
     // Said once: by the page where it can give the words back, and else in the line above it.
     if (record && t && own.lost) { own.lost(t, record, why); if (team.state().notice === why) team.dismiss(); } else team.say(why);
     tell();
@@ -231,7 +233,12 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       if (!shared()) { own.put(t, record, from); mineNow(); return; }
       const base = seen(t).get(record.id), value = outgoing(t, record), hand = byHand();
       seen(t).set(record.id, value);
-      team.store(t).set(record.id, value, base).then(() => { if (hand && team.sent(t, record.id) && !(base && sameData(base, value))) { did(base ? "changed" : "added", t); kept({ table: t, id: record.id }, base, value); } }, (e) => undo(e, t, record));
+      team.store(t).set(record.id, value, base).then(() => { if (hand && team.sent(t, record.id) && !(base && sameData(base, value))) { did(base ? "changed" : "added", t); kept({ table: t, id: record.id }, base, value); } }, (e) => {
+        // Put back, or added, by two people at once: it is there, as the first one has it.
+        if (base || !there(t, record.id)) return undo(e, t, record);
+        if (team.state().notice === said(e)) team.dismiss();
+        tell();
+      });
     },
     drop(t, id) {
       if (!shared()) { own.drop(t, id); mineNow(); return; }
@@ -245,7 +252,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       seen(t).set(record.id, value);
       try { await team.store(t).set(record.id, value); } catch (e) {
         // Two people finished the same record: the first one's next is everybody's.
-        if (!team.records().some((r) => r.table === t && r.id === record.id)) { undo(e); throw e; }
+        if (!there(t, record.id)) { undo(e); throw e; }
         tell();
       }
     },
@@ -256,16 +263,24 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
         if (!own.saveAll) throw new Error("Mini could not save them.");
         return own.saveAll(moves, saved);
       }
-      const hand = byHand();
+      const hand = byHand(), beaten: PageMove[] = [];
+      // What the act started from, before any of it is sent: the page may be given somebody's newer change while it is.
+      const all = moves.map((m) => { const id = (m.to ?? m.from)?.id ?? "", base = seen(m.table).get(id); return { m, id, base, value: m.to ? outgoing(m.table, m.to) : null }; });
+      for (const { m, id, value } of all) if (value) seen(m.table).set(id, value); else seen(m.table).delete(id);
       for (const t of tables) {
-        const part = moves.filter((m) => m.table === t), held: Record<DidWhat, number> = { ...NONE };
+        const part = all.filter(({ m }) => m.table === t), held: Record<DidWhat, number> = { ...NONE };
         if (!part.length) continue;
         const told = () => { if (hand) for (const what of ["removed", "changed", "added"] as const) if (held[what]) did(what, t, held[what]); };
-        await team.many(t, part.map((m) => {
-          const id = (m.to ?? m.from)?.id ?? "", base = seen(t).get(id);
-          return m.to ? { id, value: outgoing(t, m.to), ...(base ? { base } : {}) } : { id, value: null };
-        }), (i) => { const m = part[i]; if (!m) return; held[!m.to ? "removed" : m.from ? "changed" : "added"]++; if (m.to) { const value = outgoing(t, m.to), was = m.from ? seen(t).get(m.to.id) : undefined; seen(t).set(m.to.id, value); if (hand && was) kept({ table: t, id: m.to.id }, was, value); } else seen(t).delete(m.from?.id ?? ""); saved([m]); }).finally(told);
+        const first = await team.many(t, part.map(({ id, value, base }) => ({ id, value, ...(base ? { base } : {}) })), (i) => {
+          const p = part[i];
+          if (!p) return;
+          held[!p.value ? "removed" : p.m.from ? "changed" : "added"]++;
+          if (p.value && p.base && hand) kept({ table: t, id: p.id }, p.base, p.value);
+          saved([p.m]);
+        }).finally(told);
+        for (const i of first) { const p = part[i]; if (p) beaten.push(p.m); }
       }
+      return beaten;
     },
     sharing() {
       const s = team.state();
