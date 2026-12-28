@@ -41,7 +41,8 @@ The `editor` block and all of Mini's ready-made apps remove this way, and Builde
   only shown, because an empty one would not fit either.
 - **How many have nothing linked to them**, with **Show them**: those can go without anything else changing.
 
-While shared records cannot be reached, nothing is said to be gone: it may only not be here yet.
+While shared records cannot be reached, nothing is said to be gone: it may only not be here yet. A person who may only look at them is not
+told either, because it is not theirs to mend.
 
 **Delete** in [the table](builder-app-records-table.md) says the same before many go: "4 jobs stay, with “Client” empty."
 
