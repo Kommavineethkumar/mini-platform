@@ -184,7 +184,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
     part("What a new record starts with, what cannot be right, and what else changes with a change, by table.", "FRESH", spec.fresh ?? {}),
     `const CHECK = ${print(spec.check ?? {})};`,
     `const AFTER = ${print(spec.after ?? {})};`,
-    ...(spec.own ? [part("What the app fills in itself, so the form does not ask.", "OWN", spec.own)] : []),
+    ...(spec.own ? [part("What the app fills in itself.", "OWN", spec.own)] : []),
     ...(Object.keys(first).length ? [part("What has to be there before one of these can be added, and the field that points at it.", "FIRST", first)] : []),
     ...(quick ? [part("The record a typed line becomes.", "QUICK", quick.makes)] : []),
     `/** The line under the app's name. */\nconst headline = ${spec.headline.js.trim()};`,

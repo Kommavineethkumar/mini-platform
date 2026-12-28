@@ -68,14 +68,14 @@ const visits: ReadySpec = {
   },
   main: "visits",
   views: {
-    fixes: { kind: "list", label: "To fix", about: "what still has to be fixed at every place, late ones first, and what waits to be signed off", table: "fixes", keep: js('(r) => r.state !== "Done"'), search: js('(r) => [r.what, r.who, nameOf("places", r.place), r.details]'),
+    fixes: { kind: "list", label: "To fix", about: "what has to be fixed at every place, late ones first, and what waits to be signed off", table: "fixes", keep: js('(r) => r.state !== "Done"'), search: js('(r) => [r.what, r.who, nameOf("places", r.place), r.details]'),
       filters: { Place: js('(r) => nameOf("places", r.place)'), Person: js("(r) => r.who") }, sort: js('(a, b) => over(b) - over(a) || byDate("due")(a, b)'), group: js('(r) => (over(r) ? "To check" : dueGroup(r.due))'), empty: ["Nothing to fix", "Add what you find on a visit, with who fixes it and by when."] },
     visits: { kind: "list", label: "Visits", about: "every visit, planned or done, the newest first", table: "visits", search: js('(r) => [r.name, r.by, r.whatISaw]'),
-      filters: { Result: js("(r) => r.result") }, sort: js('newestFirst("date")'), group: js('(r) => (planned(r) ? "Planned" : written(asDate(r.date), { month: "long", year: "numeric" }))'), empty: ["No visits yet", "Add one while you are there. You can take photos with it."] },
-    places: { kind: "list", label: "Places", cards: true, about: "each place with its last visit, and when the next one is due", table: "places", search: js("(r) => [r.place, r.address, r.contact]"), sort: js('byName("place")'), empty: ["No places yet", "Add a building, a garden, a machine or a shop you look after."] },
+      filters: { Result: js("(r) => r.result") }, sort: js('newestFirst("date")'), group: js('(r) => (planned(r) ? "Planned" : written(asDate(r.date), { month: "long", year: "numeric" }))'), empty: ["No visits yet", "Add one while you are there, with photos."] },
+    places: { kind: "list", label: "Places", cards: true, about: "each place with its last visit, and when the next one is due", table: "places", search: js("(r) => [r.place, r.address, r.contact]"), sort: js('byName("place")'), empty: ["No places yet", "Add a building, a machine or a shop you look after."] },
   },
   show: {
-    places: { lead: js("(r) => mark(\"\", r.place)"), sub: js('(r) => { const last = lastOf(r); return line(last ? `Last visit ${dateWords(last.date)}` : "No visit yet", openAt(r) > 0 && `${openAt(r)} to fix`); }'), tag: js('(r) => lastOf(r)?.result || ""'), due: js("nextVisit") },
+    places: { lead: js("(r) => mark(\"\", r.place)"), sub: js('(r) => { const last = lastOf(r); return line(last ? `Last visit ${dateWords(last.date)}` : "No visit yet", openAt(r) > 0 && `${openAt(r)} to fix`); }'), tag: js('(r) => { const v = lastOf(r), f = linked("fixes", "visit", v?.id); return f[0] && f.every((x) => x.state === "Done") ? "All fine" : v?.result || ""; }'), due: js("nextVisit") },
     visits: { lead: js("(r) => leaf(r.date)"), title: js('(r) => r.name || nameOf("places", r.place)'), sub: js('(r) => line(r.by, r.photos.length && count(r.photos.length, "photo", "photos"))'), tag: js("(r) => r.result") },
     fixes: { lead: js("(r) => face(r.who)"), sub: js('(r, from) => line(from !== "places" && nameOf("places", r.place), r.who || "nobody yet", often(r.repeats))'), due: js("(r) => r.due"), tag: js('(r) => (r.state === "To fix" ? "" : r.state)'), done: js("over"), tick: js('(r) => ({ state: over(r) ? "To fix" : named() ? "To check" : "Done" })'), tickWord: "Fixed" },
   },
@@ -83,7 +83,7 @@ const visits: ReadySpec = {
     places: { sub: js("(r) => r.address"), facts: ["contact", ["Next visit", js("line(dateWords(nextVisit(r)), plannedAt(r)?.by)")]], texts: ["notes"],
       lists: [{ table: "fixes", by: "place", sort: js('(a, b) => over(a) - over(b) || byDate("due")(a, b)'), empty: "Nothing to fix here." }, { table: "visits", by: "place", sort: js('newestFirst("date")'), empty: "No visit yet." }] },
     visits: { sub: js("(r) => r.by"), quick: ["result"], facts: [], texts: ["whatISaw", "photos"], lists: [{ table: "fixes", by: "visit", stays: true, sort: js('byDate("due")'), empty: "Nothing to fix." }] },
-    fixes: { sub: js('(r) => line(nameOf("places", r.place), often(r.repeats))'), facts: ["who", "due", "checkedBy"], texts: ["details", "photos"],
+    fixes: { sub: js('(r) => line(r.state, nameOf("places", r.place), often(r.repeats))'), facts: ["who", "due", "checkedBy"], texts: ["details", "photos"],
       acts: js('(r) => (r.state === "To check" ? [["Sign off", { state: "Done" }], ["Send back", { state: "Sent back" }, true]] : r.state === "Done" ? [] : [["Fixed", SHOW.fixes.tick(r)]])') },
   },
   hues: { "All fine": HUE.green, "Something to fix": HUE.amber, "Not safe": HUE.red, Planned: HUE.blue, "Sent back": HUE.red, "To check": HUE.violet, Done: HUE.green },
@@ -91,16 +91,16 @@ const visits: ReadySpec = {
   const all = rows("fixes"), check = all.filter((r) => r.state === "To check").length, due = rows("places").filter((p) => daysTo(nextVisit(p)) <= 7).length;
   return line(\`\${all.filter((r) => !over(r)).length} to fix\`, check && \`\${check} to check\`, \`\${count(due, "visit", "visits")} due this week\`);
 }`),
-  helpers: js(`/** The person's own name, once the app is shared. */
+  helpers: js(`/** Your name, once shared. */
 const named = () => mini.people?.().find((p) => p.me)?.name || "";
-/** Fixed, whether or not somebody has looked at it. */
+/** Fixed, signed off or not. */
 const over = (r) => r.state === "To check" || r.state === "Done";
 const planned = (v) => v.result === "Planned";
 const visitsTo = (place) => linked("visits", "place", place.id).sort(newestFirst("date"));
 const lastOf = (place) => visitsTo(place).find((v) => !planned(v));
 const plannedAt = (place) => visitsTo(place).findLast(planned);
 const openAt = (place) => linked("fixes", "place", place.id).filter((r) => !over(r)).length;
-/** The day that is planned, or the last visit and the days between two of them. */
+/** The day planned, or the last visit and the days between two. */
 function nextVisit(place) {
   const next = plannedAt(place)?.date, last = lastOf(place)?.date;
   if (next || !place.checkEvery) return next;
@@ -119,9 +119,9 @@ function nextVisit(place) {
   reminders: js('(own) => [...own("places").filter(nextVisit).map((p) => ({ date: nextVisit(p), set: lastOf(p)?.updatedAt || p.updatedAt, text: `Time to visit ${p.place}` })), ...own("fixes").filter((r) => !over(r) && r.due).map((r) => ({ date: r.due, set: r.updatedAt, text: `To fix by today: ${line(r.what, nameOf("places", r.place))}` }))]'),
   examples: {
     places: [
-      { id: "v1", place: "Mill lane playground", address: "Mill lane 8", contact: "Liam, the caretaker", checkEvery: 14, notes: "" },
-      { id: "v2", place: "Community hall", address: "1 Market square", contact: "Amara Okafor, 555 0126", checkEvery: 30, notes: "" },
-      { id: "v3", place: "Riverside flats", address: "Quay street 20 to 28", contact: "", checkEvery: 90 },
+      { id: "v1", place: "Mill lane playground", address: "Mill lane 8", contact: "Liam, the caretaker", checkEvery: 14 },
+      { id: "v2", place: "Community hall", address: "Market 1", contact: "Amara Okafor", checkEvery: 30 },
+      { id: "v3", place: "Riverside flats", address: "Quay street 20", checkEvery: 90 },
     ],
     visits: [
       { place: "v1", date: on(-11), by: "Jonas", result: "Something to fix", whatISaw: "One swing has a worn chain." },
@@ -130,7 +130,7 @@ function nextVisit(place) {
       { place: "v2", date: on(1), by: "Mei", result: "Planned" },
     ],
     fixes: [
-      { what: "Change the chain of the left swing", place: "v1", who: "Liam", due: on(2) },
+      { what: "Change the swing's chain", place: "v1", who: "Liam", due: on(2) },
       { what: "Screw the stair rail back on", place: "v3", who: "Tomasz", due: on(-1), state: "To check" },
       { what: "Test the smoke alarms", place: "v2", who: "Amara", due: on(9), repeats: "Every month" },
     ],

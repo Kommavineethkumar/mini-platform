@@ -498,7 +498,7 @@ function drawRecord() {
     return tint(select, r[field], true);
   })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*/);
 //#acts
-  // The next steps, for who may take them. One that asks for a reason goes on to the comments.
+  // The next steps. One that asks for a reason opens the comments.
   if (mini.can("edit", table, id)) $("record-quick").prepend(...(about.acts?.(r) || []).map(([words, values, why], i) => {
     const b = button(words, i ? "" : "primary", () => { change(table, id, values); if (why) mini.comments?.(table, id)?.open(); });
     b.dataset.key = `act ${i}`;
