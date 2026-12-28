@@ -112,6 +112,19 @@ describe("the dates, for Schedule", () => {
     expect(await titles({ shared: true })).toEqual(["Oslo", "Acme", "Jo", "Late"]);
   });
 
+  it("a shared one says when it is the asker's: by the name in its field for that, else by who added it", async () => {
+    const tables = { leads: { ...TABLES.leads, fields: { ...TABLES.leads.fields, takenBy: "text" } }, trips: TABLES.trips };
+    const rows: Rows = {
+      leads: { a: { company: "Acme", followUp: "2027-03-04", takenBy: "sam  lee", addedById: "u2" }, b: { company: "Birch", followUp: "2027-03-05", takenBy: "Ben", addedById: "u1" }, c: { company: "Cedar", followUp: "2027-03-06", addedById: "u1" } },
+      trips: { t: { to: "Oslo", start: "2027-03-07", addedById: "u1" }, v: { to: "Rome", start: "2027-03-08", addedById: "u2" } },
+    };
+    const theirs = async (input: object, a = answers(rows, {}, draft(tables))) => parseDates(await a.call("dates.list", { ...MARCH, ...input })).dates.filter((d) => d.yours).map((d) => d.title);
+    expect(await theirs({ me: { id: "u1", name: "Sam Lee" } })).toEqual(["Acme", "Oslo"]);
+    expect(await theirs({ me: { id: "", name: "" } })).toEqual([]);
+    expect(await theirs({})).toEqual([]);
+    // Nothing is shared: what is there is the person's own, and nobody needs telling.
+    expect(await theirs({ me: { id: "u1", name: "Sam Lee" } }, answers(null, { leads: { a: { company: "Acme", followUp: "2027-03-04", takenBy: "Sam Lee" } } }, draft(tables)))).toEqual([]);
+  });
   it("only for the person and their Schedule, and never the example records", async () => {
     const a = answers(ROWS);
     for (const actor of [{ kind: "agent" }, { kind: "app", appId: "local.other" }, { kind: "external" }]) await expect(a.call("dates.list", MARCH, actor)).rejects.toMatchObject({ code: "forbidden" });

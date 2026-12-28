@@ -13,7 +13,7 @@ import { parseConversation, parseMessage, type CollabScope, type Message, type M
 import { parseCoreDoc } from "@mini/types/coreRoom";
 import { discussionTitle, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { QUESTION_SUBJECT } from "@mini/types/itemQuestion";
-import { commentsRoom, recordKeyOf } from "@mini/types/recordLinks";
+import { commentsRoom, recordKeyOf, whoFieldOf } from "@mini/types/recordLinks";
 import { api } from "../api/client";
 import { readTeamRoom, writeTeamRoom } from "./coreRooms";
 import { membersIn } from "./firstDayStore";
@@ -151,10 +151,9 @@ async function keepComment(scope: CollabScope, r: TalkedRecord, m: Message, agai
   await writeTeamRoom(scope, r.item.appId, room, session, [text ? { op: "set", id, value: { t: r.table.table, r: r.id, text, ...(scope.self?.name ? { by: scope.self.name.slice(0, 80) } : {}) }, ifSeq: have?.seq ?? 0 } : { op: "del", id, ifSeq: have?.seq ?? 0 }]);
 }
 
-const WHO = /^(?:owner|assignee|assigned|assigned to|who|person|responsible|in charge|taken by|handled by|lead|done by|with)$/;
 /** "I have this", said to whoever handed the record over: the field that says whose it is follows, unless somebody else is in it. */
 async function take(scope: CollabScope, r: TalkedRecord, from: string): Promise<void> {
-  const field = r.table.fields.find((f) => f.type === "text" && f.name !== r.table.title && WHO.test(f.words.toLowerCase())), me = scope.self?.name;
+  const field = whoFieldOf(r.table.fields, r.table.title), me = scope.self?.name;
   if (!field || !me || !scope.capabilities.canWrite) return;
   await withNames(scope, r, [`user:${from}`]);
   const now = (await readRecord(scope, r.table, r.id))?.value[field.name] ?? null, plain = (v: unknown) => str(v).replace(/\s+/g, " ").trim().toLowerCase();

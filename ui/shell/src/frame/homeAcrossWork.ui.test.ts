@@ -90,6 +90,16 @@ it("lists what is the person's in every workspace, and each row says where it is
   expect(asked.sort()).toEqual(["GET orgs/org/notifications?apps=1&news=1&away=1", "GET orgs/org/tasks?assignee=me"]);
 });
 
+it("tells an app that asks for it who is asking, and only in a team's workspace", async () => {
+  const visits = app(VISITS, "Visits", DATES), [list] = visits.manifest.actions;
+  const asks = { ...visits, manifest: { ...visits.manifest, actions: [{ ...list, input: { type: "object", properties: { from: {}, to: {}, shared: {}, me: {} } } }] } };
+  vi.mocked(api.shellApps).mockImplementation(async () => [asks] as never); apps.value = [asks] as never;
+  await show();
+  const sent = Object.fromEntries(calls.filter((c) => c.action === DATES).map((c) => [c.context?.workspace, c.input]));
+  expect(sent["acc/ws"]).toEqual({ from: DAY, to: "2026-12-16", shared: true, me: { id: "me", name: "Ana" } });
+  expect(sent["local:me"]).toEqual({ from: DAY, to: "2026-12-16" });
+});
+
 it("a row opens in its own workspace, a project's task on the board of its workspace", async () => {
   tasks = [task("Name it", { scope: { workspace: { id: "ws" }, project: { id: "p1" } } })]; notes = [];
   dates = { "acc/ws": [visit("Site visit", { yours: true })] }; own = [{ id: "own", title: "Buy paint", due: null, columnId: "todo" }];

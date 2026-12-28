@@ -106,6 +106,12 @@ export function statusFieldOf(fields: readonly StatusFieldFrom[]): StatusField |
   return yes ? { name: yes.name, kind: "yesno" } : null;
 }
 
+const WHO = /^(?:owner|assignee|assigned|assigned to|who|person|responsible|in charge|taken by|handled by|lead|done by|with)$/;
+/** The field that says whose a record is: a text called "Owner", "Taken by" or the like, other than the one that names the record. */
+export function whoFieldOf<F extends { name: string; type: string; words: string }>(fields: readonly F[], title: string): F | null {
+  return fields.find((f) => f.type === "text" && f.name !== title && WHO.test(f.words.trim().toLowerCase())) ?? null;
+}
+
 export interface BoardColumns { columns: readonly { id: string; name: string }[]; /** The column where finished tasks are. */ done: string }
 
 /** What the record would say for a task in this column. Null when its status has nothing for it. */

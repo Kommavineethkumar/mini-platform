@@ -31,6 +31,8 @@ as someone else's word.
   and until there is an entry nobody sees anything new. Each person can hide an app for themselves (`schedule:dates-hidden`, on the device).
 - **How they are read.** `<ns>.dates.list.v1` with `{ from, to, shared: true }`, so a teammate who never opened the app sees them. An
   app that both the person and the team picked shows each date once, the team's.
+- **Whose they are.** Home ("Your work across workspaces") asks with `me: { id, name }` as well. A record says `yours` when the asker's name is
+  in its field for that ("Taken by", "Owner"), and where its table has no such field, when they added it.
 - **How they stay fresh.** The bridge tells Mini's own frames `records.changed` with `{ app, table }` when a `<key>.t-<table>` room
   changed, nothing more. Schedule reads that app again, and also when it comes back into view and every five minutes while open.
 - **How one is moved.** Drag it in the week or the day, Alt and an arrow, or "Move to…" in its menu (the only way in the month, where nothing
