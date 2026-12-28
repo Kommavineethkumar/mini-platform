@@ -24,7 +24,7 @@ RULES:
 - Every step is written down with its day and who did it.
 - A visit whose day is over asks how it went. What waits comes back on its day.
 - A move-out stands beside the last move-in, any other inspection beside the one before.
-- The next inspection: the one that is planned, else the last one plus the months of the home. A home never inspected is due today.
+- The next inspection: the one that is planned, else the last one plus the months of the home. A home never inspected counts from the day it was added.
 - The copy for the owner says nothing about the tenant. Mini sends nothing by itself.
 STATES:
 - Requests: opens with examples. Without a request: Nothing was asked for yet.

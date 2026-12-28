@@ -36,6 +36,8 @@ h3 { font-size: 16px; }
 .rooms li { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--border); }
 .rooms .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .rooms strong { overflow-wrap: anywhere; }
+.sub > .press { color: var(--accent); }
+#check > .button { justify-self: start; }
 .how { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--faint); }
 .how button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
 .how button[aria-pressed="true"] { background: var(--card); box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 18%, transparent); font-weight: 600; }
@@ -95,7 +97,7 @@ h3 { font-size: 16px; }
 {"homes":{"one":"home","many":"homes","title":"home","fields":{"home":"text!","tenant":"text","reach":"text","until":"date","lead":"text","owner":"text","entry":"text","every":"number","rooms":"text","note":"long","closed":"yesno"},"labels":{"home":"which home? The address, or a name","tenant":"who lives there","reach":"how to reach them","until":"the rental ends","lead":"who looks after it","owner":"who owns it","entry":"how to get in, without codes","every":"inspect every (months)","rooms":"rooms, with commas between","note":"good to know","closed":"we no longer look after it"}},
  "requests":{"one":"request","many":"requests","title":"what","fields":{"home":"link!: homes","what":"text!","how":"choice: Urgent | Soon | Can wait","details":"long","photos":"files","from":"text","who":"text","state":"choice: Open | Visit agreed | Waiting | Fixed | Done","visit":"date","between":"text","comes":"text","waits":"text","again":"date","cost":"number","told":"text","closedOn":"text","seen":"link: rooms"},"labels":{"what":"what is wrong, or what do they ask for?","how":"how soon","from":"who told us, if not the tenant","who":"who sees to it","state":"how far it is","visit":"day of the visit","between":"from when to when","comes":"who comes","waits":"what it waits for","again":"ask again on","cost":"what it cost"}},
  "story":{"one":"note","many":"notes","title":"text","fields":{"request":"link!: requests","text":"long!","on":"text"},"labels":{"text":"what was said or done?"}},
- "checks":{"one":"inspection","many":"inspections","title":"name","fields":{"name":"text","home":"link!: homes","kind":"choice!: Move-in | Regular | Move-out","day":"date!","who":"text","there":"text","rest":"long","doneOn":"text"},"labels":{"day":"on which day","who":"who does it","there":"who else was there","rest":"meters, keys and anything else"}},
+ "checks":{"one":"inspection","many":"inspections","title":"name","fields":{"name":"text","home":"link!: homes","kind":"choice: Move-in | Regular | Move-out","day":"date!","who":"text","there":"text","rest":"long","doneOn":"text"},"labels":{"day":"on which day","who":"who does it","there":"who else was there","rest":"meters, keys and anything else"}},
  "rooms":{"one":"room","many":"rooms","title":"room","fields":{"check":"link!: checks","room":"text!","state":"choice: Good | Worn | Damaged","note":"long","photos":"files"},"labels":{"room":"which room?","state":"how is it","note":"what you see"}}}
 </script>
 <script>
@@ -139,7 +141,7 @@ const isOpen = (r) => r.state !== "Done";
 /** The same day so many months later, or the last day of that month. */
 function addMonths(date, n) { const d = asDate(date), was = d.getDate(); d.setMonth(d.getMonth() + n); if (d.getDate() !== was) d.setDate(0); return dayOf(d); }
 const planned = (h) => checksOf(h).filter((c) => !c.doneOn).at(-1);
-const nextCheck = (h) => planned(h)?.day || (h.every ? (checksOf(h).find((c) => c.doneOn) ? addMonths(checksOf(h).find((c) => c.doneOn).day, h.every) : today()) : "");
+const nextCheck = (h) => planned(h)?.day || (h.every ? (checksOf(h).find((c) => c.doneOn) ? addMonths(checksOf(h).find((c) => c.doneOn).day, h.every) : addMonths(dayOf(new Date(h.createdAt || Date.now())), h.every)) : "");
 /** What a home needs somebody to think of, the most pressing first. */
 const looming = (h) => {
   const next = nextCheck(h), ends = h.until ? daysTo(h.until) : null;
@@ -219,13 +221,13 @@ function drawRequest(r) {
     Waiting: [`Waits for: ${r.waits}`, r.again && `Ask again ${nearly(r.again)}`, () => [ask_("The visit is agreed", "", "visit"), ask_("It is fixed", "", "fixed"), ask_("Still waiting", "quiet", "wait")]],
     "Ask again": [`Waits for: ${r.waits}`, `Ask today. The day was ${dateWords(r.again)}.`, () => [ask_("The visit is agreed", "primary", "visit"), ask_("Still waiting", "", "wait"), ask_("It is fixed", "", "fixed")]],
     "Tell the tenant": [`Tell ${tenant} that it is fixed`, line("Mini sends nothing", h.reach), () => [act(`${tenant === "the tenant" ? "The tenant" : tenant} knows`, "primary", () => step(r, { state: "Done", closedOn: today() }, `${tenant} knows that it is fixed`)), text("Copy for the tenant", "", "fixed"), ask_("It is not fixed", "quiet", "wrong")]],
-    Done: ["Done", line(dateWords(r.closedOn), r.cost && `Cost ${money(r.cost)}`), () => [ask_("It is not fixed", "quiet", "wrong")]],
+    Done: ["Done", line(dateWords(r.closedOn), r.cost && `Cost ${money(r.cost)}`), () => [ask_("It is not fixed", "", "wrong")]],
   }[stage];
   $("request").replaceChildren(...[back("requests", r.id),
-    make("div", "", make("h2", "one-name", r.what), make("p", "far", line(stage, isOpen(r) && r.how)), make("p", "sub", go(homeName(r), "homes", h.id), line("", r.told && ` ${askedBy(r) || "Somebody"} told us ${nearly(r.told)}`))),
+    make("div", "", make("h2", "one-name", r.what), make("p", "far", line(stage, isOpen(r) && r.how)), make("p", "sub", go(homeName(r), "homes", h.id), r.told ? ` \u00b7 ${askedBy(r) || "Somebody"} told us ${nearly(r.told)}` : "")),
     make("div", "toolbar", takeRequest(r), talk("requests", r), changer("Change", "quiet", "requests", r.id, () => edit("requests", { id: r.id }), "change")),
     r.details && make("p", "note", r.details), shots(r.photos, r.what), room && make("p", "sub", "Seen in ", go(`${room.room}, ${check?.name || "an inspection"}`, "checks", room.check)), room && shots(room.photos, room.room),
-    make("div", `verdict ${stage === "Done" ? "done" : ""}`, make("div", "", make("h3", "", title), why && make("p", "sub", why)), make("div", "toolbar", acts())),
+    make("div", `verdict ${stage === "Done" ? "done" : ""}`, make("div", "", make("h3", "", title), why && make("p", "sub", why)), may("edit", "requests", r.id) && make("div", "toolbar", acts())),
     make("div", "", make("div", "head", make("h3", "grow", "What happened"), adder("Write something down", "quiet", "story", () => edit("story", { given: { request: r.id, on: today() }, title: short(r.what) }), "write")),
       make("ul", "story", partsOf("story", "request", r.id).sort((a, b) => b.createdAt - a.createdAt).map((s) => make("li", "", make("span", "words", nameOf("story", s, s.text)), make("span", "sub", line(dateWords(s.on), s.addedBy)))), make("li", "", make("span", "", "Written down"), make("span", "sub", line(dateWords(r.told), r.addedBy)))))].filter(Boolean));
 }
@@ -236,7 +238,7 @@ function step(r, values, words, opened) {
 }
 function newRequest(home) {
   withOwn("homes", (then) => edit("homes", { given: { lead: me(), every: 12, rooms: USUAL }, title: "First, which home is it?", why: "Add the home and who lives there.", then }),
-    (id) => edit("requests", { given: { home: home || id || (view === "homes" ? load("open homes", "") : ""), how: "Soon", state: "Open", told: today() }, then: (r) => openOne("requests", r.id) }));
+    (id) => edit("requests", { given: { home: home || id || openHome(), how: "Soon", state: "Open", told: today() }, then: (r) => openOne("requests", r.id) }));
 }
 /** What to send a tenant. It says nothing of any other home. */
 function letter(r, what) {
@@ -248,7 +250,7 @@ function letter(r, what) {
 let asking = null;
 function ask(r, what) {
   const h = homeOf(r) || {};
-  asking = { r: TABLES.requests.get(r.id), what };
+  asking = { r: TABLES[what === "check" ? "checks" : "requests"].get(r.id), what };
   const on = (row, yes) => { $(`say-${row}-row`).hidden = !yes; };
   $("say-name").textContent = { visit: "When does somebody come?", wait: "What does it wait for?", fixed: "What was done?", wrong: "What is still wrong?", check: `Finish: ${r.name}` }[what];
   $("say-hint").textContent = { visit: line(h.tenant, h.reach) || r.what, wait: "It comes back to the top on the day you give.", fixed: r.what, wrong: "It is open again.", check: "Write down who else was there, and what does not belong to a room." }[what];
@@ -318,6 +320,8 @@ function drawHome(h) {
     list("Inspections", checks, "checks", (c) => checkWords(c)),
     asked.some((r) => !isOpen(r)) && list("Done", asked.filter((r) => !isOpen(r)), "requests", (r) => line(dateWords(r.closedOn), r.cost && `Cost ${money(r.cost)}`))].filter(Boolean));
 }
+/** The home that is open, or the only one: a new record starts with it. */
+const openHome = () => { const all = looked().filter((h) => !h.demo); return view === "homes" ? load("open homes", "") : all.length === 1 ? all[0].id : ""; };
 const newHome = () => edit("homes", { given: { lead: me(), every: 12, rooms: USUAL }, then: (h) => openOne("homes", h.id) });
 /** The last twelve months of a home, for its owner: what was done and what it cost, and how it was found. No word about the tenant. */
 function forOwner(h) {
@@ -338,7 +342,7 @@ function drawChecks() {
 function drawCheck(c) {
   const names = namesOf(c), base = against(c), done = !!c.doneOn, all = seenIn(c), left = names.length - all;
   $("check").replaceChildren(...[back("checks", c.id),
-    make("div", "", make("h2", "one-name", `${c.kind}: ${homeName(c)}`), make("p", "far", line(done ? "Finished" : left ? `${all} of ${names.length} rooms` : "Every room is written down", dateWords(c.day))), make("p", "sub", go("The home", "homes", c.home), base ? ` Beside each room: how it was at the ${base.kind.toLowerCase()} on ${dateWords(base.day)}` : "")),
+    make("div", "", make("h2", "one-name", `${c.kind}: ${homeName(c)}`), make("p", "far", line(done ? "Finished" : left ? `${all} of ${names.length} rooms` : "Every room is written down", dateWords(c.day))), make("p", "sub", go("The home", "homes", c.home), base ? ` \u00b7 Beside each room: how it was at the ${base.kind.toLowerCase()} on ${dateWords(base.day)}` : "")),
     make("div", "toolbar", taker("checks", c.id, c.who, c.name || c.kind, () => changeAll("checks", [[c.id, { who: me() }]], `Yours: ${short(c.name || c.kind)}`), "I do it", "Nobody does it yet"), talk("checks", c), changer("Change", "quiet", "checks", c.id, () => edit("checks", { id: c.id }), "change check")),
     make("ul", "rooms", names.flatMap((n) => { const some = roomsIn(c, n); return (some.length ? some : [undefined]).map((r) => drawRoom(c, n, r, base, done)); })),
     !done && adder("Add a room", "quiet", "rooms", () => edit("rooms", { given: { check: c.id } }), "room"),
@@ -358,11 +362,13 @@ function drawRoom(c, name, r, base, done) {
   return make("li", "", make("div", "top", make("strong", "grow", name), done ? make("span", `state ${{ Good: "good", Damaged: "bad" }[r?.state] || "none"}`, r?.state || "Not looked at") : pick),
     r?.note && make("span", "words", r.note), shots(r?.photos, name),
     was?.state && make("span", worse(r, was) ? "bad" : "sub", line(`${worse(r, was) ? "Worse than" : "At"} the ${base.kind.toLowerCase()}: ${was.state}`, was.note)), was && worse(r, was) && shots(was.photos, `${name}, before`),
+    !done && r && roomsIn(c, name).length > 1 && make("span", "sub", `${name} is here ${roomsIn(c, name).length} times. Remove the one that is wrong.`),
     make("div", "toolbar", !done && (r ? named(changer(r.note || r.photos?.length ? "Change the note" : "Note and photos", "quiet", "rooms", r.id, () => edit("rooms", { id: r.id }), `note ${name}`), `Note and photos: ${name}`) : named(adder("Note and photos", "quiet", "rooms", () => edit("rooms", { given: { check: c.id, room: name } }), `note ${name}`), `Note and photos: ${name}`)),
+      !done && r && roomsIn(c, name).length > 1 && named(needs(button("Remove", "quiet", () => remove("rooms", r.id), `drop ${r.id}`), "remove", "rooms", r.id), `Remove ${name}: ${r.state || "not looked at"}`),
       fix ? go(`Request: ${stageOf(fix)}`, "requests", fix.id) : r && r.state !== "Good" && r.state && named(adder("Make it a request", "quiet", "requests", () => edit("requests", { given: { home: c.home, what: r.note && r.note.length < 60 ? `${name}: ${r.note}` : `${name}: ${r.state.toLowerCase()}`, details: r.note?.length >= 60 ? r.note : "", how: "Soon", state: "Open", told: today(), seen: r.id, from: c.who || me() }, then: () => undoToast("It stands under Requests") }), `fix ${name}`), `Make it a request: ${name}`)));
 }
 const newCheck = (h) => withOwn("homes", (then) => edit("homes", { given: { lead: me(), every: 12, rooms: USUAL }, title: "First, which home is it?", why: "Add the home and who lives there.", then }),
-  (id) => { const at = h || get("homes", id); edit("checks", { given: { home: at?.id || "", kind: !at?.tenant && at ? "Move-in" : at?.until && daysTo(at.until) <= 60 ? "Move-out" : "Regular", day: at?.until && daysTo(at.until) >= 0 && daysTo(at.until) <= 60 ? at.until : today(), who: me() }, then: (c) => openOne("checks", c.id) }); });
+  (id) => { const at = h || get("homes", id || openHome()); edit("checks", { given: { home: at?.id || "", kind: !at?.tenant && at ? "Move-in" : at?.until && daysTo(at.until) <= 60 ? "Move-out" : "Regular", day: at?.until && daysTo(at.until) >= 0 && daysTo(at.until) <= 60 ? at.until : today(), who: me() }, then: (c) => openOne("checks", c.id) }); });
 function finish(c, values) { changeAll("checks", [[c.id, values]], `Finished: ${short(c.name || c.kind)}`, c); }
 /** The inspection as text: for whoever moves in or out, and to keep. */
 function report(c) {
@@ -406,11 +412,11 @@ TABLES.requests.examples([
   { id: "q1", home: "h2", what: "No hot water since this morning", how: "Urgent", state: "Open", told: today() },
   { id: "q2", home: "h1", what: "The kitchen tap drips", how: "Soon", who: "Ana Costa", state: "Visit agreed", visit: inDays(1), between: "9 to 12", comes: "Moss Plumbing", told: inDays(-2) },
   { id: "q3", home: "h2", what: "The garden gate does not close", how: "Can wait", who: "Tom Reed", state: "Waiting", waits: "a new hinge", again: inDays(4), told: inDays(-9) },
-  { id: "q4", home: "h1", what: "Change the bulb on the stairs", how: "Can wait", who: "Tom Reed", state: "Done", cost: 12, told: inDays(-20), closedOn: inDays(-16) },
+  { id: "q4", home: "h1", what: "The light on the stairs is out", how: "Can wait", who: "Tom Reed", state: "Done", cost: 12, told: inDays(-20), closedOn: inDays(-16) },
 ]);
 TABLES.story.examples([{ request: "q2", text: "Rosa put a bowl under it. It is worse at night.", on: inDays(-2) }, { request: "q3", text: "Has to wait: a new hinge", on: inDays(-6) }, { request: "q4", text: "Fixed: new bulb, one more is in the cellar", on: inDays(-16) }]);
-TABLES.checks.examples([{ id: "c1", name: "Move-in: Mill Lane 4, flat 2", home: "h1", kind: "Move-in", day: inDays(-324), who: "Ana Costa", there: "Rosa Lind", rest: "Two keys handed over.", doneOn: inDays(-324) }, { id: "c2", name: "Move-out: Mill Lane 4, flat 2", home: "h1", kind: "Move-out", day: inDays(41), who: "Ana Costa" }]);
-TABLES.rooms.examples([["Hall", "Good"], ["Kitchen", "Good", "New worktop"], ["Living room", "Worn", "Two scratches in the floor by the window"], ["Bedroom", "Good"], ["Bathroom", "Good"]].map(([room, state, note]) => ({ check: "c1", room, state, note })));
+TABLES.checks.examples([{ id: "c1", name: "Move-in: Mill Lane 4, flat 2", home: "h1", kind: "Move-in", day: inDays(-324), who: "Ana Costa", there: "Rosa Lind", rest: "Two keys handed over.", doneOn: inDays(-324) }, { id: "c2", name: "Move-out: Mill Lane 4, flat 2", home: "h1", kind: "Move-out", day: inDays(41), who: "Ana Costa" }, { id: "c3", name: "Regular: Station Road 17", home: "h2", kind: "Regular", day: addDays(addMonths(today(), -6), 5), who: "Tom Reed", there: "Jon Berg", doneOn: addDays(addMonths(today(), -6), 5) }]);
+TABLES.rooms.examples([["Hall", "Good"], ["Kitchen", "Good", "New worktop"], ["Living room", "Worn", "Two scratches in the floor by the window"], ["Bedroom", "Good"], ["Bathroom", "Good"]].map(([room, state, note]) => ({ check: "c1", room, state, note })).concat([...USUAL.split(", "), "Garden"].map((room) => ({ check: "c3", room, state: room === "Garden" ? "Worn" : "Good", note: room === "Garden" ? "The gate hangs low" : "" }))));
 redraw();
 </script>
 </body>
