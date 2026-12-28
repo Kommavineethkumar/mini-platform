@@ -239,7 +239,7 @@ export function toolKit(limits: { answer: number }, records: ReturnType<typeof r
 }
 
 /** The kit's source, made over the record checks both sides have. */
-const toolKitSource = () => `(${toolKit.toString()})(${JSON.stringify({ answer: TOOL_LIMITS.answer })},(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}))`;
+const toolKitSource = () => `(${toolKit.toString()})(${JSON.stringify({ answer: TOOL_LIMITS.answer })},(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)},null,null,null))`;
 const specs = (tools: readonly AppTool[]): ToolSpec[] => tools.map((t) => ({ id: t.id, title: t.title, input: t.input, does: t.does }));
 /** The tables a tool can see: the app's, when any tool uses or links to one. */
 const tablesFor = (tools: readonly AppTool[], html: string): TableSpec[] => (tools.some((t) => uses(t.body, "table") || t.input.some((f) => f.type === "link")) ? tablesOf(html) : []);

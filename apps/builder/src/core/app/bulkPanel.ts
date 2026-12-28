@@ -184,10 +184,10 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       return el("div", { class: `line${n === at ? " at" : ""}`, role: "row", id: `r${n}`, "data-n": n, "aria-rowindex": n + 2, "aria-selected": String(on), style: `${cols};top:${n * high}px` },
         el("div", { class: "t", role: "gridcell" }, el("input", { type: "checkbox", tabindex: "-1", "aria-hidden": "true", checked: on })),
         ...fields.map((f) => {
-          const said = bulk.show(f, bulk.value(t, r, f)).slice(0, 200);
+          // On one line, a long text is its words.
+          const shown = bulk.show(f, bulk.value(t, r, f)), said = (f.type === "long" ? tools.plain(shown.slice(0, 1000)) : shown).slice(0, 200);
           // One that cannot be worked out says what is in the way.
-          // On one line, a heading of a long text is its words.
-          const text = (f.type === "long" ? said.replace(/^ {0,3}#{1,3}[ \t]+/gm, "") : said) || (f.works ? tools.unworked(t, r, f.name) : "");
+          const text = said || (f.works ? tools.unworked(t, r, f.name) : "");
           return el("div", { role: "gridcell", class: `${f.name === t.title ? "f" : ""}${f.type === "number" ? " n" : ""}` }, el("span", { ...(text.length > 14 ? { title: text } : {}), ...(said ? {} : { class: "sub" }) }, text));
         }));
     };
