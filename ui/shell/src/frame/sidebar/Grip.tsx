@@ -88,7 +88,7 @@ export function Grip({ width, onStart, onPreview, onCommit, onCancel, onSet, onR
     const cleanup = () => {
       cancelAnimationFrame(raf); raf = 0;
       cancelRef.current = undefined; registerCancel(undefined);
-      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("keydown", onEscape, true);
       el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", cancel); el.removeEventListener("lostpointercapture", cancel);
       try { el.releasePointerCapture(e.pointerId); } catch { /* capture may already be lost */ }
       live(el, false);
@@ -107,7 +107,7 @@ export function Grip({ width, onStart, onPreview, onCommit, onCancel, onSet, onR
     };
     const cancel = (ev?: PointerEvent) => { if (ev && ev.pointerId !== e.pointerId) return; cleanup(); hold(null, false); onCancel(); };
     // Escape while the edge is held lets go of it: the sidebar is as wide as before, and a release that would have hidden it does not.
-    const escape = (ev: KeyboardEvent) => {
+    const onEscape = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape" || ev.isComposing) return;
       ev.preventDefault(); ev.stopPropagation();
       cancel();
@@ -115,7 +115,7 @@ export function Grip({ width, onStart, onPreview, onCommit, onCancel, onSet, onR
     };
     cancelRef.current = cancel;
     registerCancel(cancel);
-    window.addEventListener("keydown", escape, true);
+    window.addEventListener("keydown", onEscape, true);
     el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", cancel); el.addEventListener("lostpointercapture", cancel);
   };
 

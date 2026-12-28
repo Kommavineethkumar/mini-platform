@@ -663,7 +663,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
   // With the bar's lab on, Escape first backs out of a confirm step, then clears what was typed, and only then closes
   // (SRC-17). The focus scope keeps its first handler, so it calls through this ref.
-  const escape = useRef<() => void>(close);
+  const onEscape = useRef<() => void>(close);
   // Where a row was stepped into (frame/picker/Place.tsx), the Actions menu of the selected row, and what Escape closes first.
   const [places, setPlaces] = useState<Place[]>([]);
   const [rowActions, setRowActions] = useState<{ title: string; find?: string; actions: RowAction[] } | null>(null);
@@ -689,7 +689,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { if (standalone) { setPlaces([]); setRowActions(null); void loadLauncherSettings(true); } }, [standalone, session.seq, locked]);
   // Focus goes back to what had it before ⌘K (see the layout effect below), not to what useFocusScope would see first:
   // by the time its effect runs, the field already has focus.
-  useFocusScope(root, { onEscape: () => escape.current(), trap: true, autofocus: false, restore: false });
+  useFocusScope(root, { onEscape: () => onEscape.current(), trap: true, autofocus: false, restore: false });
   // Closing leaves a fading copy behind (kit exit.ts; motion.css says how far it travels). The palette itself is gone at once.
   const scrim = useRef<HTMLDivElement>(null);
   useExit(root);
@@ -1527,7 +1527,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (i >= 0 && i !== sel) setSel(i);
   });
   useEffect(() => walk.near(cur), [walk.shown, cur?.id]);
-  escape.current = () => {
+  onEscape.current = () => {
     // The Actions menu, then each place stepped into, one at a time.
     const layer = layers.current[layers.current.length - 1];
     if (layer) { layer(); return; }

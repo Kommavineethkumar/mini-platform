@@ -208,7 +208,7 @@ export class Strip implements PluginValue {
     const colours = TOKENS.map((k) => this.ink(VARS[k]));
     const kindsOf = doc.length <= COLOUR_MAX ? new Uint8Array(doc.length) : null;
     if (kindsOf) highlightTree(syntaxTree(state), kinds, (a, b, cls) => { const k = TOKENS.indexOf(cls.split(" ").at(-1) as Token); if (k > 0) kindsOf.fill(k, a, b); });
-    const weight = h >= 1 ? 1 : h;
+    const weight = Math.min(h, 1);
     let pos = 0, n = 0;
     for (const text of doc.iterLines()) {
       const top = n * h, y0 = Math.floor(top), y1 = Math.max(y0 + 1, Math.floor(top + (h >= 2 ? h * 0.68 : h)));

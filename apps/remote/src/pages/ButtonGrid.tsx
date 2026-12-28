@@ -171,7 +171,7 @@ export function ButtonGrid({ ctl, page, of, onPress, edit, disabled }: { ctl: Re
     <>
       <ul class={`pg-grid${edit ? " arranging" : ""}${drag ? " dragging" : ""}`} aria-label={page.name} {...grid.props}>
         {list.map((b, i) => (
-          // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the drag starts on the cell; the button inside has the keys
+          // The drag starts on the cell; the button inside has the keys
           <li key={b.id} class="pg-cell pg-hue" data-tone={b.tone} data-grid-cell data-flip-key={b.id} data-held={drag?.id === b.id ? (drag.page ? "page" : "") : undefined} style={{ transform: shift(i) }}
             onPointerDown={edit ? (e) => start(e, b, i) : undefined} onKeyDown={edit ? (e) => onKey(e, b, i) : undefined}>
             <Tile b={b} ctl={ctl} run={edit ? undefined : of(b.id)} tabIndex={grid.tabIndex(i)} disabled={disabled && !edit} onPress={() => (edit ? edit.open(b) : onPress(b))} place={edit ? `change, ${i + 1} of ${list.length}` : undefined} />

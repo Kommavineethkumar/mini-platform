@@ -12,7 +12,6 @@ const ev = (o: Partial<ScheduleEvent>): ScheduleEvent => ({ title: "Event", kind
 const block = (id: string, start: number, minutes = 60, o: Partial<Stored> = {}, v: Partial<ScheduleEvent> = {}): Stored =>
   ({ id, private: true, readOnly: false, value: ev({ title: `Work ${id}`, kind: "build", start, end: start + minutes * MINUTE, about: { app: "dev.mini.teamboard", task: id, title: `Work ${id}` }, ...v }), ...o });
 const focus = (id: string, start: number, minutes = 120): Stored => ({ id, private: true, readOnly: false, value: ev({ title: FOCUS_TITLE, notes: FOCUS_NOTE, start, end: start + minutes * MINUTE }) });
-const meeting = (id: string, start: number, end: number, v: Partial<ScheduleEvent> = {}, o: Partial<Stored> = {}): Stored => ({ id, private: false, readOnly: false, value: ev({ title: id, host: asha, attendees: [me], start, end, ...v }), ...o });
 const taken = (stored: Stored[], now: number) => expandEvents(stored, { start: startOfDay(now), end: addDays(startOfDay(now), 60) });
 const task = (id: string, o: Partial<BoardTask> = {}): BoardTask => ({ id, title: `Work ${id}`, column: "To do", done: false, mine: true, ...o });
 const when = (s: Span | null | undefined) => (s ? `${new Date(s.start).getDate()} ${new Date(s.start).getHours()}:${String(new Date(s.start).getMinutes()).padStart(2, "0")}` : null);

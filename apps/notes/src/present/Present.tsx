@@ -158,7 +158,7 @@ export function Present({ text, draw, onClose }: { text: string; draw: Drawing; 
   return (
     <div ref={root} class={`show${kept.notes ? " with-notes" : ""}${quiet && !menu ? " quiet" : ""}`} role="dialog" aria-modal="true" aria-label={`Slides: ${name}`} tabIndex={-1} onPointerMove={wake} onPointerDown={wake}>
       <span class="sr-only" role="status">{view === "black" ? "Black screen" : view === "all" ? "" : words(at)}</span>
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: its keys are heard at the window */}
+      {/* Its keys are heard at the window */}
       <div ref={stage} class="show-stage" tabIndex={-1} role="group" aria-roledescription="slide" aria-label={words(at)} hidden={view === "all"} data-black={view === "black" ? "" : undefined}
         onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; }} onPointerUp={onUp} onPointerCancel={() => { down.current = null; }}>
         <Fitted class="s-room"><div key={at} class={`show-slide ${way}`}><SlideView slide={slide} no={at + 1} {...common} /></div></Fitted>
@@ -219,7 +219,7 @@ export function Present({ text, draw, onClose }: { text: string; draw: Drawing; 
         <MenuItem icon="keyboard" shortcut="?" onClick={() => setMenu({ ...menu, what: "keys" })}>Keys</MenuItem>
       </Popover>}
       {menu?.what === "keys" && <Popover x={menu.x} y={menu.y} up={menu.y > 200} width={320} role="dialog" label="Keys for slides" onClose={closeMenu}>
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: nothing in it to press, and the keyboard has to be somewhere */}
+        {/* Nothing in it to press, and the keyboard has to be somewhere */}
         <dl class="show-keys" tabIndex={0}>{KEYS.map(([does, keys]) => <div key={does}><dt>{does}</dt><dd>{keys.map((k) => <kbd key={k} class="mini-kbd">{k}</kbd>)}</dd></div>)}</dl>
       </Popover>}
     </div>

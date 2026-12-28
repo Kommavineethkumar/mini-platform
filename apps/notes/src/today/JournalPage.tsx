@@ -58,7 +58,7 @@ function Month({ month, day, days, today, first, go, onOpen }: {
     go({ day: last, month: monthOf(last) });
   };
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a table of days that the arrows walk is a grid
+    // A table of days that the arrows walk is a grid
     // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the same
     <table ref={grid} class="cal" role="grid" aria-label={monthName(month)} onKeyDown={key}>
       <thead><tr>{names.map((n) => <th key={n.long} scope="col" abbr={n.long}>{n.short}</th>)}</tr></thead>

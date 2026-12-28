@@ -1596,6 +1596,7 @@ pub fn restore(state: &HostState, line_id: &str) -> MiniResult<TrustLine> {
                 }
                 if state.store.grant_get(&grant.id)?.is_none() {
                     state.store.grant_insert(&grant)?;
+                    crate::made_access::put_back(state, &grant)?;
                 }
                 state.store.kv_delete(REVOKED_NS, &line_id)?;
                 line_from_grant(state, &grant, now)

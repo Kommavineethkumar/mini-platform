@@ -99,7 +99,7 @@ legend { padding: 0 0 7px; font-size: 13px; color: var(--muted); }
           <fieldset><legend>Paid by</legend><div class="faces" id="by"></div></fieldset>
           <fieldset><legend id="for-words">Shared by</legend><div class="faces" id="for"></div></fieldset>
           <p class="form-error" id="error" role="alert" hidden></p>
-          <div class="toolbar"><input class="field" type="date" id="date" aria-label="Which day" style="width:auto"><span class="grow sub" id="each" aria-live="polite"></span><button class="button quiet" type="button" id="leave" hidden>Cancel</button><button class="button primary" id="save-cost">Add</button></div>
+          <div class="toolbar"><input class="field" type="date" id="date" aria-label="Which day" style="width:auto"><span class="grow sub" id="each" aria-live="polite"></span><button class="button quiet" type="button" id="leave" hidden>Cancel</button><button type="submit" class="button primary" id="save-cost">Add</button></div>
         </form>
         <div class="panel" id="costs"></div>
       </div>
@@ -118,7 +118,7 @@ legend { padding: 0 0 7px; font-size: 13px; color: var(--muted); }
 
   <section data-tab="people" hidden>
     <div class="panel"><h2>People</h2><div id="people"></div>
-      <form id="add-person" autocomplete="off"><input class="field" id="person" maxlength="40" placeholder="Name" aria-label="Name of a person"><button class="button">Add</button></form></div>
+      <form id="add-person" autocomplete="off"><input class="field" id="person" maxlength="40" placeholder="Name" aria-label="Name of a person"><button type="submit" class="button">Add</button></form></div>
     <div class="panel"><h2>This one</h2><div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-top:12px"><label class="label">Name<input class="field" id="title" maxlength="60"></label><label class="label">Currency<select class="field" id="currency"></select></label></div>
       <button class="button quiet" type="button" id="drop" style="margin-top:12px">Remove this one</button></div>
   </section>
