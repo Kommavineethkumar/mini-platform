@@ -113,6 +113,8 @@ export interface CollabUnsentWrite {
   code: string;
   /** When it was refused (ms). */
   at: number;
+  /** Written on top of an earlier write of mine that was refused, so it was never sent. Absent when a restored portal refused it. */
+  after?: true;
 }
 
 export interface CollabRoom<T, A> {
@@ -1898,13 +1900,14 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   };
   const unsentMessage = (n: number, stored: boolean) => !n ? "" :
     `${n} change${n === 1 ? "" : "s"} ${unsentList.some((w) => w.code === "room_changed")
-      ? "could not be saved because the room was deleted or replaced." : "made before the portal was restored could not be saved."} ${stored
+      ? "could not be saved because the room was deleted or replaced." : !unsentList.every((w) => w.after) ? "made before the portal was restored could not be saved."
+      : unsentList.every((w) => w.code === "conflict") ? `could not be saved, because someone changed ${n === 1 ? "it" : "them"} first.` : `could not be saved, because the change before ${n === 1 ? "it" : "them"} was not.`} ${stored
       ? `${n === 1 ? "It is" : "They are"} kept on this device until ${n === 1 ? "it is" : "they are"} sent again or discarded.`
       : `${n === 1 ? "It" : "They"} could not be stored on this device either, and ${n === 1 ? "is" : "are"} lost if the app closes.`}`;
   const emitUnsent = (stored: boolean) =>
     emit("unsent", { writes: unsentList.map((w) => ({ ...w })), message: unsentMessage(unsentList.length, stored), stored });
   /** Keep what the portal refused in a re-send after a restore, store it, and tell the app whether it is stored. */
-  async function keepUnsent(ops: WireOp[], res: CollabSendResult, replay = false) {
+  async function keepUnsent(ops: WireOp[], res: CollabSendResult, replay = false, after = false) {
     if (scope.kind === "personal" || !res.rejected.length) return true;
     if (replay) await readUnsent();
     const at = Date.now();
@@ -1916,7 +1919,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         : op.op === "set" ? { id: op.id, op: "set", value: op.value, code: r.code, at } : { id: op.id, op: "del", code: r.code, at };
       // A newer offline edit may already have been saved when the older receipt is checked.
       if (replay && (r.code === "room_changed" || r.code === "room_replaced") && kept.get(opKey(op))?.code === "room_changed") continue;
-      kept.set(opKey(op), w);
+      kept.set(opKey(op), after ? { ...w, after: true } : w);
     }
     unsentList = [...kept.values()];
     return saveUnsent().then((stored) => { emitUnsent(stored); return stored; });
@@ -2354,7 +2357,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     const res: CollabSendResult = sent.length ? await driver.send(sent.map((s) => s.op)) : { head: doc.head, applied: [], rejected: [] };
     const place = (i: number) => sent[i]?.i ?? -1;
     const mine: CollabSendResult["rejected"] = [...refused].map(([i, code]) => ({ i, code }));
-    keepUnsent(part, { head: res.head, applied: [], rejected: mine });
+    keepUnsent(part, { head: res.head, applied: [], rejected: mine }, false, true);
     return {
       ...res,
       applied: res.applied.map((a) => ({ ...a, i: place(a.i) })),

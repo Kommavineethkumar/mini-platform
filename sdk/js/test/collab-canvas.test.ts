@@ -484,9 +484,11 @@ describe("my own writes in a row", () => {
       room.close();
     });
 
-    it.each(["forbidden", "too_large", "invalid"])("team: my create refused (%s) leaves my update unsent, not applied over nothing", async (code) => {
+    it.each(["forbidden", "too_large", "invalid", "conflict"])("team: my create refused (%s) leaves my update unsent, not applied over nothing", async (code) => {
       const { portal, room, land } = await team();
       portal.refuse = (op) => (op.op === "set" && op.ifSeq === 0 && op.value && (op.value as Shape).fill === "accent" ? code : undefined);
+      const said: string[] = [];
+      room.subscribe("unsent", (e) => said.push(e.message));
       const first = create(room);
       const mine = settled(room.update("a:1", shape({ fill: "pasted" })));
       await land(first);
@@ -495,6 +497,8 @@ describe("my own writes in a row", () => {
       expect(portal.entries["a:1"]).toBeUndefined();
       expect(room.get("a:1")).toBeUndefined();
       expect(room.unsent()).toMatchObject([{ id: "a:1", op: "set", value: shape({ fill: "pasted" }), code }]);
+      // No portal was restored here: it says what happened.
+      expect(said.at(-1)).toBe(`1 change could not be saved, because ${code === "conflict" ? "someone changed it first" : "the change before it was not"}. It is kept on this device until it is sent again or discarded.`);
       room.close();
     });
 
