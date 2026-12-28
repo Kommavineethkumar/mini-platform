@@ -247,8 +247,7 @@ const attached = (file) => (file ? miniFile(file) : "");
 //#end
 /** A record as a row. `from`: the table whose page it stands on, which the row need not name. */
 function row(table, r, from) {
-  const show = SHOW[table], ticks = show.tick/*#tickon*/ && [undefined, view].includes(show.tickOn)/*#end*/;
-  const done = show.done/*#tickon*/ && (ticks || !show.tick)/*#end*/ ? show.done(r) : false;
+  const show = SHOW[table], ticks = show.tick/*#tickon*/ && [undefined, view].includes(show.tickOn)/*#end*/, done = show.done/*#tickon*/ && (ticks || !show.tick)/*#end*/ ? show.done(r) : false;
   const li = make("li", `item row${done ? " done" : ""}${show.words ? " words" : ""}`);
   if (ticks) {
     const box = make("input", "tick");
