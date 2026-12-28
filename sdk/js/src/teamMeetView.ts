@@ -94,7 +94,7 @@ const CSS = [
   "@media (prefers-reduced-motion:no-preference){.dock{animation:up .18s ease-out}@keyframes up{from{transform:translateY(8px);opacity:0}}}",
 ].join("\n");
 /** What stands at the foot of the app's page stays above the bar: its last lines, and a message with Undo. */
-const PAGE_CSS = "html[data-mini-meeting] body::after{content:\"\";display:block;height:var(--mini-dock,0px)}html[data-mini-meeting] .toast{translate:0 calc(-1*var(--mini-dock,0px))}";
+const PAGE_CSS = "html[data-mini-meeting] body::after{content:\"\";display:block;height:var(--mini-dock,0px)}html[data-mini-meeting] :is(.toast,body>[data-mini-saves]){translate:0 calc(-1*var(--mini-dock,0px))}";
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -247,8 +247,8 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     changed();
   }
   /** What stands in the box goes with the press that goes on: nobody loses what they wrote because they forgot a button. */
-  async function keep(m: Meeting) {
-    const id = m.ids[pos] ?? "", text = box?.value.trim() ?? "";
+  async function keep(m: Meeting, id = m.ids[pos] ?? "") {
+    const text = box?.value.trim() ?? "";
     if (!text) return;
     await team.decide(m.table, id, text, m.id);
     drafts.delete(id);
@@ -270,8 +270,11 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     const now = all.find((x) => x.id === m.id);
     if (now?.ended) { leave(); summary(now, true); }
   });
+  /** From here: somebody who stayed at a record to write there takes the others back to it. */
   const lead = (m: Meeting) => attempt(async () => {
-    await change(m.id, (x) => ({ ...x, lead: { id: me().id, name: me().name }, moved: Date.now() }));
+    const to = held ? pos : null;
+    await change(m.id, (x) => ({ ...(to === null ? x : movedTo(x, to, Date.now())), lead: { id: me().id, name: me().name }, moved: Date.now() }));
+    if (current()?.at === pos) held = false;
     const now = current();
     if (now && leads(now) && !held) { pos = now.at; show(now); }
   });
@@ -309,8 +312,26 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     text.append(el("div", own ? `${m.name} is still going on` : `${m.lead.name} is going through ${count(m.ids.length, w.one, w.many)}`, "name"), el("div", own ? `You lead it. It is at ${title(m.table, m.ids[m.at] ?? "")}, ${m.at + 1} of ${m.ids.length}.` : `${m.name}. Join to see the same ${w.one} as everyone, and what is decided.`, "who"));
     return [line(text, button("Not now", "not now", () => { later.add(m.id); draw(); changed(); }), button(own ? "Go on" : "Join", "join", () => enter(m), "main"))];
   }
+  /** The box for what was decided about one record, with what stood in it before. */
+  function writeAbout(m: Meeting, id: string) {
+    if (box?.getAttribute("data-for") === id) return;
+    const b = doc.createElement("textarea");
+    b.rows = 1; b.maxLength = COMMENT_CHARS; b.value = drafts.get(id) ?? "";
+    b.setAttribute("data-for", id); b.setAttribute("data-key", "box");
+    b.setAttribute("aria-label", `What was decided about ${title(m.table, id)}`);
+    b.placeholder = "What was decided?";
+    listen.call(b, "input", () => { drafts.set(id, b.value); b.style.height = "auto"; b.style.height = `${Math.min(b.scrollHeight + 2, 140)}px`; draw(); });
+    listen.call(b, "keydown", (e) => { const k = e as KeyboardEvent; if (!k.isTrusted || k.isComposing || k.key !== "Enter" || k.shiftKey) return; k.preventDefault(); if (b.value.trim()) void attempt(() => keep(m, id)); });
+    box = b;
+  }
   function over(m: Meeting): HTMLElement[] {
-    const some = decisions(m).length;
+    const some = decisions(m).length, has = there(m), id = mayDecide() ? m.ids.find((x) => has(x) && drafts.get(x)?.trim()) : undefined;
+    // Somebody was still writing when the meeting ended: their words stay until they save them or close this.
+    if (id !== undefined) {
+      writeAbout(m, id);
+      return [line(el("div", `${m.name} has ended`, "name grow")), el("p", `What you wrote about ${title(m.table, id)} is not saved yet.`, "note"), ...(box ? [box] : []),
+        line(el("span", "", "grow"), button("Leave it out", "drop", () => { drafts.delete(id); box = null; draw(); }, "low", busy), button("Save decision", "save", () => void attempt(() => keep(m, id)), "main", busy)), problem()];
+    }
     return [line(el("div", `${m.name} has ended`, "name grow"), button("Close", "close", leave), button(some ? "See what was decided" : "See what came of it", "sum", () => { leave(); summary(m); }, "main"))];
   }
   function going(m: Meeting): HTMLElement[] {
@@ -360,18 +381,9 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
       out.push(ul);
     }
     if (mayDecide() && is) {
-      if (!box || box.getAttribute("data-for") !== id) {
-        const b = doc.createElement("textarea");
-        b.rows = 1; b.maxLength = COMMENT_CHARS; b.value = drafts.get(id) ?? "";
-        b.setAttribute("data-for", id); b.setAttribute("data-key", "box");
-        b.setAttribute("aria-label", `What was decided about ${title(m.table, id)}`);
-        b.placeholder = "What was decided?";
-        listen.call(b, "input", () => { drafts.set(id, b.value); b.style.height = "auto"; b.style.height = `${Math.min(b.scrollHeight + 2, 140)}px`; draw(); });
-        listen.call(b, "keydown", (e) => { const k = e as KeyboardEvent; if (!k.isTrusted || k.isComposing || k.key !== "Enter" || k.shiftKey) return; k.preventDefault(); if (b.value.trim()) void attempt(() => keep(m)); });
-        box = b;
-      }
-      out.push(box);
-      if (writes && box.value.trim()) out.push(line(el("span", `It stays with this ${w.one}, for everyone who can see it.`, "note grow"), button("Save decision", "save", () => void attempt(() => keep(m)), "", busy)));
+      writeAbout(m, id);
+      if (box) out.push(box);
+      if (writes && box?.value.trim()) out.push(line(el("span", `It stays with this ${w.one}, for everyone who can see it.`, "note grow"), button("Save decision", "save", () => void attempt(() => keep(m)), "", busy)));
     } else box = null;
     if (s.offline) out.push(el("div", "You are offline. The meeting goes on here when you are connected.", "note"));
     out.push(problem());
