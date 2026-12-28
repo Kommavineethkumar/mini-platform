@@ -28,6 +28,9 @@ const draw = () => render(h(LibraryPage, { params, navigate, openApp: vi.fn(), t
 const open = async (to: Record<string, unknown>) => { params = to; await act(async () => draw()); await settle(); };
 const button = (name: string) => { const all = [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")]; const b = all.find((x) => (x.getAttribute("aria-label") ?? x.textContent)?.trim() === name); if (!b) throw new Error(`no ${name}: ${all.map((x) => x.getAttribute("aria-label") ?? x.textContent).join(" | ")}`); return b; };
 const press = async (name: string) => { await act(async () => button(name).click()); await settle(); };
+const until = async (is: () => unknown) => { for (let i = 0; i < 200; i++) { if (is()) return; await settle(); } throw new Error(`never: ${text()}`); };
+const frame = () => root.querySelector<HTMLIFrameElement>(".made-try iframe");
+const SOURCE = { format: "mini.builder.source", version: 1, appId: "local.lunch", appVersion: "1.0.2", name: "Lunch", about: "", header: { name: "Lunch" }, html: "<!doctype html><html><head><title>L</title></head><body><h1>Lunch</h1><script>document.title='x'</script></body></html>" };
 const text = () => root.textContent ?? "";
 
 beforeEach(() => {
@@ -39,6 +42,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
   vi.spyOn(api, "contexts").mockImplementation(async () => contexts.peek() as never);
   vi.spyOn(api, "apps").mockImplementation(async () => apps.peek() as never);
+  vi.spyOn(api, "listedSource").mockResolvedValue({ source: null });
   vi.spyOn(api, "catalogWithStatus").mockImplementation(async () => ({ entries: catalog, uncheckedUpdates: [] }) as never);
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; contexts.value = null; apps.value = []; vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
@@ -74,7 +78,7 @@ describe("the list", () => {
     expect(root.querySelectorAll('.made-note[role="status"]')).toHaveLength(1);
   });
   it("says nothing of a failure where the room is not this person's to read", async () => {
-    room.read.mockRejectedValue(new HostError(403, "forbidden", "no"));
+    room.read.mockRejectedValue(new HostError(403, { code: "forbidden", message: "no" }));
     await open({ made: "all" });
     expect(root.querySelector(".made-note")).toBeNull();
   });
@@ -99,7 +103,7 @@ describe("the list", () => {
 
 describe("one app", () => {
   it("has what it is for, what it may do and one main button, and goes back to its card", async () => {
-    catalog = [entry("com.asha.lunch", "Lunch picker", { capabilities: [{ id: "net.fetch", reason: "Menu", hosts: ["menu.example"] }] as never, manifest: { actions: [{ id: "com.asha.lunch.change-shared.v1" }] } as never })];
+    catalog = [entry("com.asha.lunch", "Lunch picker", { capabilities: [{ id: "net.fetch", reason: "Menu", hosts: ["menu.example"] }] as never, ...({ manifest: { actions: [{ id: "com.asha.lunch.change-shared.v1" }] } } as object) })];
     await open({ made: "all" });
     await press("Lunch picker");
     expect(root.querySelector("h1")?.textContent).toBe("Lunch picker");
@@ -107,6 +111,36 @@ describe("one app", () => {
     expect(root.querySelectorAll(".btn.primary")).toHaveLength(1);
     await press("Made in Sales");
     expect(document.activeElement?.textContent).toBe("Lunch picker");
+  });
+  it("lets the person try one before adding it, sealed off, and forgets it all when it starts again", async () => {
+    const asked = vi.spyOn(api, "listedSource").mockResolvedValue({ source: SOURCE });
+    await open({ made: "com.asha.lunch" });
+    await until(() => frame());
+    expect(asked).toHaveBeenCalledExactlyOnceWith({ account: "acc", packageId: "com.asha.lunch", version: "1.0.2" });
+    expect(frame()?.getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-modals");
+    const doc = frame()?.getAttribute("srcdoc") ?? "";
+    expect(doc).toContain("<h1>Lunch</h1>");
+    expect(/content="default-src 'none'[^"]*"/.exec(doc)?.[0]).toBeTruthy();
+    const first = frame();
+    await press("Start Lunch picker again");
+    expect(frame()).not.toBe(first);
+  });
+  it("says so when there is nothing to try, and tries again after a failure", async () => {
+    vi.spyOn(api, "listedSource").mockRejectedValue(new HostError(404, { code: "not_found", message: "no page" }));
+    await open({ made: "com.asha.lunch" });
+    await until(() => text().includes("can’t be tried here"));
+    act(() => render(null, root));
+    vi.spyOn(api, "listedSource").mockRejectedValueOnce(new HostError(502, { code: "unavailable", message: "The Portal is away." } as never)).mockResolvedValue({ source: SOURCE });
+    await open({ made: "com.asha.lunch" });
+    await until(() => text().includes("Try again"));
+    await press("Try again");
+    await until(() => frame());
+  });
+  it("one that the person has is opened, not tried", async () => {
+    const asked = vi.spyOn(api, "listedSource");
+    await open({ made: "com.me.trips" });
+    expect(button("Open Trip log").className).toContain("primary");
+    expect(asked).not.toHaveBeenCalled();
   });
   it("one that is no longer shared says so, with a way on", async () => {
     await open({ made: "com.gone.app" });

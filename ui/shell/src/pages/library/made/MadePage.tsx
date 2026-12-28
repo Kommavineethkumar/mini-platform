@@ -14,6 +14,7 @@ import type { CollectionsHere } from "../collections/useHere";
 import { entryByline } from "../logic";
 import { madeHere, matchesMade, type MadeApp, type MadeDraft } from "./model";
 import { cardLine, PARTS } from "./parts";
+import { Sealed } from "./Sealed";
 import { useDrafts } from "./useDrafts";
 import "./made.css";
 
@@ -126,7 +127,8 @@ export function MadeOne({ id, ...p }: { id: string } & Common) {
   const back = <Back text={`Made in ${place}`} onClick={p.onAll} />;
   if (!app) return <div class="made-page">{back}{p.loading ? <p class="muted" role="status">Loading…</p>
     : <Empty icon="grid" title="This app is not shared here" sub="It may have been taken back, or it is in another workspace." action={<Button onClick={p.onAll}>See all your team’s apps</Button>} />}</div>;
-  const line = cardLine(app);
+  // One that they have is opened, not tried; its next version can be.
+  const line = cardLine(app), tries = app.member.state === "add" || app.member.state === "update";
   return (
     <div class="made-page">
       {back}
@@ -139,8 +141,8 @@ export function MadeOne({ id, ...p }: { id: string } & Common) {
         <MainButton app={app} primary onGet={p.onGet} onUpdate={p.onUpdate} />
       </header>
       {line && <p class="made-note" data-tone={line.tone} role="status">{line.text}</p>}
-      <div class="made-one">
-        <div class="made-main">{app.about && <p class="made-about">{app.about}</p>}</div>
+      <div class="made-one" data-plain={tries ? undefined : ""}>
+        <div class="made-main">{app.about && <p class="made-about">{app.about}</p>}{tries && <Sealed key={`${app.id} ${app.version}`} app={app} />}</div>
         <aside class="made-side" aria-label={`More about ${app.name}`}>{PARTS.map(({ id: k, Part }) => <Part key={k} app={app} scope={scope} onDetails={() => p.onDetails(app.entry)} />)}</aside>
       </div>
     </div>
