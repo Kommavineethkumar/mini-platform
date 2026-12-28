@@ -67,4 +67,8 @@ export const TEAMS: readonly ReadyApp[] = [
     text: "For people who take turns at a front desk: what is done every day at opening, during the day and at closing, to tick off again each day with who did it and when, messages for one person or for whoever comes next with who has read them, who is at the desk now, and the last seven days with what was left out.",
     has: ["The day's list, with who did what and when", "Messages, and who has read them", "What was left out in the last seven days"],
     next: ["Add a list of what to hand out and how many are left", "Let me print today's list for the wall", "Count how many people came to the desk each day"] },
+  { id: "sitelog", name: "Site diary", group: "Team", find: "construction building builder contractor subcontractor crew crews daily log daily report site log foreman materials delivery delays weather hours timesheet progress photos renovation roofing landscaping", icon: "tools",
+    text: "For a small construction firm with several sites: every crew writes its day on a site, with how many people, how many hours, what was done, photos, the weather and what held it up. Show each site today, its diary day by day with the days nobody wrote, the hours of each crew in a week, and the materials each site needs by when, from asking to ordered to on site.",
+    has: ["Every crew's day, with hours, photos and what held it up", "Materials: needed, ordered, on site, and what is late", "The hours of each crew, week by week"],
+    next: ["Add the machines each site has on hire", "Show the hours lost to each cause on a chart", "Let me print a site's week for the owner"] },
 ];
