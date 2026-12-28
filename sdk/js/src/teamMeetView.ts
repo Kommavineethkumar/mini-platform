@@ -21,6 +21,8 @@ export interface MeetView {
   /** The person has this record open in the app, or none any more. */
   showing(on: { table: string; id: string } | null, by: "page" | "sheet"): void;
   listing(l: Listing): void;
+  /** The app's records are others now. */
+  again(): void;
   close(): void;
 }
 
@@ -30,6 +32,8 @@ const LOOK_MS = 1200;
 const OPENING_MS = 1500;
 /** Somebody who typed this short a while ago is still at it. */
 const TYPED_MS = 15_000;
+/** Who else is in the meeting is known by then: the lead who is not among them has left. */
+const KNOWN_MS = 8000;
 const EARLIER = 5;
 
 const CSS = [
@@ -110,7 +114,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   const page = doc.createElement("style");
   page.textContent = PAGE_CSS;
 
-  let all: Meeting[] = [], closed = false, looked = false, timer: ReturnType<typeof setTimeout> | undefined;
+  let all: Meeting[] = [], closed = false, looked = false, timer: ReturnType<typeof setTimeout> | undefined, known: ReturnType<typeof setTimeout> | undefined;
   /** The meeting this person is in, and which of them they said "Not now" to. */
   let mine: string | null = null;
   const later = new Set<string>();
@@ -118,6 +122,8 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   let pos = 0, away = false, held = false, openedAt = 0, arrived = false;
   /** Changes on their way, one after another: what the room says meanwhile is older than what this person did. */
   let sending = 0, chain: Promise<void> = Promise.resolve();
+  /** Who led when they were last seen here. Who else is here comes a moment after this person joined. */
+  let met = "", joined = 0;
   let error = "", busy = false, rows = false, typedAt = 0, drawn = "", box: HTMLTextAreaElement | null = null, back = "";
   const drafts = new Map<string, string>(), lists = new Map<unknown, Listing>();
 
@@ -168,6 +174,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     draw();
     changed();
   }
+  const focused = () => (doc.activeElement === holder ? root.activeElement : null);
   const say = (what: string) => { if (live.textContent !== what) live.textContent = what; };
   const typing = () => {
     if (box?.value.trim() || root.querySelector("dialog[open]") || doc.querySelector("dialog[data-mini-editor][open],mini-record[data-editing]")) return true;
@@ -221,7 +228,8 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   // ---- what a person does
 
   function enter(m: Meeting, open = true) {
-    mine = m.id; pos = m.at; away = false; held = false; rows = false; error = "";
+    clearTimeout(known);
+    mine = m.id; met = ""; joined = Date.now(); known = setTimeout(() => { drawn = ""; draw(); }, KNOWN_MS + 50); pos = m.at; away = false; held = false; rows = false; error = "";
     later.delete(m.id);
     team.meets.be(m.id);
     say(`${m.name}. ${title(m.table, m.ids[pos] ?? "")}, ${pos + 1} of ${m.ids.length}`);
@@ -275,9 +283,9 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     const key = run && shown ? JSON.stringify([run, team.meets.there(run.id), !!m, pos, away, held, rows, error, busy, team.state().offline, team.state().readOnly, box?.value.trim() ? 1 : 0, team.comments().length, run.ids.map((id) => title(run.table, id))]) : "";
     if (key === drawn) return;
     drawn = key;
-    const at = root.activeElement, was = back || (at && dock.contains(at) ? at.getAttribute("data-key") ?? "" : "");
+    const at = focused(), was = back || (at && dock.contains(at) ? at.getAttribute("data-key") ?? "" : "");
     const parts = !run || !shown ? [] : !m ? offered(run) : run.ended ? over(run) : going(run);
-    const keptBox = box && parts.includes(box) ? box : null;
+    const keptBox = box?.parentNode === dock && parts.includes(box) ? box : null;
     for (const c of [...dock.childNodes]) if (c !== keptBox) c.remove();
     if (keptBox) { const i = parts.indexOf(keptBox); keptBox.before(...parts.slice(0, i)); keptBox.after(...parts.slice(i + 1)); } else { dock.append(...parts); if (!parts.some((p) => p === box)) box = null; }
     dock.hidden = !parts.length;
@@ -285,7 +293,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     // "in": Mini's own window of a record leaves the bar in reach (Builder's openRecord.ts).
     if (!parts.length) html.removeAttribute("data-mini-meeting");
     if (parts.length) { html.setAttribute("data-mini-meeting", m && !m.ended ? "in" : ""); html.style.setProperty("--mini-dock", `${Math.round(dock.getBoundingClientRect().height) + 24}px`); } else html.style.removeProperty("--mini-dock");
-    if (was && root.activeElement?.getAttribute("data-key") !== was) {
+    if (was && focused()?.getAttribute("data-key") !== was) {
       const all_ = [...dock.querySelectorAll<HTMLElement>("[data-key]")].filter((b) => !(b as HTMLButtonElement).disabled);
       (all_.find((b) => b.getAttribute("data-key") === was) ?? (busy ? undefined : all_.find((b) => b.classList.contains("main")) ?? all_[0]))?.focus({ preventScroll: true });
       back = busy ? was : "";
@@ -305,7 +313,8 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   }
   function going(m: Meeting): HTMLElement[] {
     const s = team.state(), own = leads(m), id = m.ids[pos] ?? "", has = there(m), is = has(id), w = words(m.table), off = busy || s.offline;
-    const with_ = team.meets.there(m.id).filter((p) => p.id !== m.lead.id).map((p) => p.name), leadHere = own || team.meets.there(m.id).some((p) => p.id === m.lead.id);
+    const with_ = team.meets.there(m.id).filter((p) => p.id !== m.lead.id).map((p) => p.name), leadHere = own || team.meets.there(m.id).some((p) => p.id === m.lead.id) || (met !== m.lead.id && Date.now() - joined < KNOWN_MS);
+    if (team.meets.there(m.id).some((p) => p.id === m.lead.id)) met = m.lead.id;
     const said = team.comments(m.table, id), now = said.filter((c) => c.meet === m.id), before = said.filter((c) => c.meet && c.meet !== m.id).at(-1);
     const people = el("span", own ? (with_.length ? `You lead. ${listOf(with_)} ${with_.length === 1 ? "is" : "are"} here.` : "You lead. Everyone who has this app open can join.") : `${firstOf(m.lead.name)} ${leadHere ? "leads" : "led, and left"}.${with_.length ? ` ${listOf(with_)} ${with_.length === 1 ? "is" : "are"} here too.` : ""}`, "who grow");
     const top = line(el("span", m.name, "name"), people, button(rows ? "Hide list" : `All ${m.ids.length}`, "rows", () => { rows = !rows; draw(); }, "low"),
@@ -341,7 +350,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
       ul.setAttribute("aria-label", "Decided now");
       for (const c of now) {
         const li = el("li"), t = el("span");
-        t.append(el("span", "Decided: ", "k"), c.text, el("span", `  ${c.mine ? "You" : firstOf(c.by)}`, "k"));
+        t.append(el("span", "Decided: ", "k"), c.text, el("span", ` · ${c.mine ? "You" : firstOf(c.by)}`, "k"));
         li.append(t);
         if (c.mine && !s.offline) { const b = button("Take back", `undo ${c.key}`, () => void attempt(() => team.uncomment(c.key), false), "low", busy); b.setAttribute("aria-label", `Take back: ${c.text.slice(0, 80)}`); li.append(b); }
         ul.append(li);
@@ -454,10 +463,10 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   }
   function summary(m: Meeting, ended = false) {
     const has = there(m), sum = sumOf(m, decisions(m).map((c) => ({ id: c.id, text: c.text, by: c.by })), has), name = (id: string) => title(m.table, id), body: HTMLElement[] = [];
-    body.push(el("p", `${dayIn(m.began)}, led by ${m.lead.name}. ${count(m.seen.length, words(m.table).one, words(m.table).many)} of ${m.ids.length} gone through.`, "note"));
+    body.push(el("p", `${dayIn(m.began)}, led by ${m.lead.name}. ${m.seen.length} of ${count(m.ids.length, words(m.table).one, words(m.table).many)} gone through.`, "note"));
     const part = (head: string, items: HTMLElement[]) => { if (!items.length) return; const s = el("section"), ul = el("ul"); ul.append(...items); s.append(el("h3", head), ul); body.push(s); };
     const link = (id: string) => (app.open ? button(name(id), `open ${id}`, () => { close(); app.open?.(m.table, id); }, "name-of") : el("span", name(id)));
-    part("Decided", sum.decided.map((d) => { const li = el("li"); li.append(link(d.id)); for (const s of d.said) { const p = el("p", s.text); p.append(el("span", `  ${s.by}`, "k")); li.append(p); } return li; }));
+    part("Decided", sum.decided.map((d) => { const li = el("li"); li.append(link(d.id)); for (const s of d.said) { const p = el("p", s.text); p.append(el("span", ` · ${s.by}`, "k")); li.append(p); } return li; }));
     const plainList = (ids: string[]) => ids.map((id) => { const li = el("li"); li.append(link(id)); return li; });
     part("For next time", plainList([...sum.later, ...sum.missed]));
     part("Talked about, nothing decided", plainList(sum.none));
@@ -478,14 +487,18 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     look(); draw();
   })];
   const typed = (e: Event) => { if (e.isTrusted) typedAt = Date.now(); };
-  if (win) listen.call(win, "input", typed, true);
+  listen.call(doc, "input", typed, true);
   look();
+  const offer = () => {
+    const m = running();
+    if (m) return m.id === mine || !later.has(m.id) ? null : { label: leads(m) ? "Go on with the meeting" : "Join the meeting", run: () => enter(m) };
+    return mayStart() && team.records().length > 1 ? { label: "Start a meeting", run: () => { void read().finally(ask); } } : null;
+  };
+  /** The first records of an app make a meeting possible, and the last one that goes ends that. */
+  let offers = "";
+  const again = () => { const now = offer()?.label ?? ""; if (now !== offers) { offers = now; changed(); } };
   return {
-    offer() {
-      const m = running();
-      if (m) return m.id === mine || !later.has(m.id) ? null : { label: leads(m) ? "Go on with the meeting" : "Join the meeting", run: () => enter(m) };
-      return mayStart() && team.records().length > 1 ? { label: "Start a meeting", run: () => { void read().finally(ask); } } : null;
-    },
+    offer,
     showing(x) {
       const m = current();
       if (!m || m.ended) return;
@@ -494,7 +507,8 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
       if ((!arrived && Date.now() - openedAt < OPENING_MS) || away || leads(m)) return;
       away = true; draw();
     },
-    listing(l) { lists.set(l.el ?? l.table, l); },
-    close() { closed = true; clearTimeout(timer); for (const off of offs) off(); team.meets.be(null); holder.remove(); page.remove(); doc.documentElement.removeAttribute("data-mini-meeting"); },
+    listing(l) { lists.set(l.el ?? l.table, l); again(); },
+    again,
+    close() { closed = true; clearTimeout(timer); clearTimeout(known); for (const off of offs) off(); team.meets.be(null); holder.remove(); page.remove(); doc.documentElement.removeAttribute("data-mini-meeting"); },
   };
 }

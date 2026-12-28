@@ -345,6 +345,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   // The line offers a meeting or a way into one, so it is drawn again when that changes.
   let drawLine = () => {};
   const meet = mountMeetings(team, o.doc ?? document, { ...(o.words ? { words: o.words } : {}), tables: o.tables, ...(o.open ? { open: o.open } : {}), did: (table) => did("commented on", table) }, () => drawLine());
+  for (const t of o.tables) team.store(t).subscribe(() => meet.again());
   mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, onMeet: (cb) => { drawLine = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
     onShow: (on) => shown.at("line", on ?? null), meet: () => meet.offer(), can: shown.can, hand: shown.hand, history: (on) => past.open(on), ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
