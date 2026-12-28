@@ -10,7 +10,7 @@
 //
 // `key` is made once per app and travels in its package, so two apps that happen to have the same id never share a room.
 import { COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, type CollabEntry, type CollabRole, type CollabScope, type MiniEvent } from "@mini/types";
-import { NO_LINKS, RECORD, linksOf, linksRoom, type RecordLinks } from "@mini/types/recordLinks";
+import { NO_LINKS, RECORD, linkEntryOf, linksOf, linksRoom, readRecordApproval, type RecordApproval, type RecordLinks } from "@mini/types/recordLinks";
 import { timesHere } from "@mini/types/recordTimes";
 import { createCollabRoom, type CollabHost, type CollabRoom } from "./collab";
 import { readKvPrefix } from "./collabOutbox";
@@ -182,6 +182,8 @@ export interface TeamRecords {
   comments(table?: string, id?: string): TeamComment[];
   /** The task on the Board that goes with a shared record, and whether it was approved. Mini's window keeps both up to date. */
   links(table: string, id: string): RecordLinks;
+  /** Every shared record that somebody was asked to approve, the last one asked or answered first. */
+  approvals(): { table: string; id: string; value: RecordValue; approval: RecordApproval; at: number }[];
   /** Say something about a shared record, or answer in a talk: `re` is a comment in it. Refused while the Portal is known to be away; when it goes at that moment, it waits like any change. */
   comment(table: string, id: string, text: string, re?: string): Promise<void>;
   /** Other words for something this person said. */
@@ -1449,6 +1451,10 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     }),
     comments,
     links: (table, id) => { const room = links; return using === "team" && room ? linksOf((k) => room.get(k)?.value, { table, id }) : NO_LINKS; },
+    approvals: () => (using === "team" && links ? links.entries().flatMap((e) => {
+      const on = linkEntryOf(e.id), approval = on?.what === "approval" ? readRecordApproval(e.value) : null, r = on && approval && roomOf(on.table)?.get(on.id);
+      return on && approval && r ? [{ table: on.table, id: on.id, value: r.value, approval, at: e.at }] : [];
+    }).sort((a, b) => b.at - a.at) : []),
     comment: (t, id, said, re) => speak(t, id, said, { re }),
     decide: (t, id, said, meet) => speak(t, id, said, { meet }),
     async recomment(k, said) {

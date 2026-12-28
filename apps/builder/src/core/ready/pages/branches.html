@@ -24,6 +24,7 @@
 #lines { max-height: 42vh; overflow-y: auto; margin-inline: -8px; padding-inline: 8px; }
 #lines .item { padding: 8px 0; }
 #lines .field { width: 104px; text-align: end; }
+#lines .best .field { width: 150px; }
 .two-up { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
 </style>
 </head>
@@ -41,8 +42,9 @@
   <div class="toolbar" id="where"><select class="field" id="branch" aria-label="Branch"></select><input class="field grow" id="find" type="search" aria-label="Search items" placeholder="Search items"></div>
 
   <section class="view" data-tab="stock">
-    <div class="panel empty" id="none" hidden><h2>Start with your branches</h2><p>A shop, a warehouse or a van. Add each one, then the items they keep. After that everybody writes down what comes in and goes out.</p><div class="toolbar"><button class="button primary" type="button" id="first" data-mini-needs="add branches">Add a branch</button></div></div>
+    <div class="panel empty" id="none" hidden><h2>Start with your branches</h2><p>A shop, a warehouse, a van, or the one place you have. Add each one, then the items they keep. After that everybody writes down what comes in and goes out.</p><div class="toolbar"><button class="button primary" type="button" id="first" data-mini-needs="add branches">Add a branch</button></div></div>
     <div class="panel" id="used" hidden></div>
+    <section class="panel" id="soon" hidden><h2>Use these first</h2><ul class="list" id="soon-list"></ul></section>
     <div class="panel sheet" id="sheet-box"><div class="table-wrap"><table class="data-table"><thead><tr id="sheet-head"></tr></thead><tbody id="sheet"></tbody></table></div></div>
     <p class="sub" id="sheet-none">No item is called that.</p>
     <div class="toolbar"><button class="button" type="button" id="add-item" data-mini-needs="add items">Add an item</button><button class="button" type="button" id="add-branch" data-mini-needs="add branches">Add a branch</button><button class="button quiet" type="button" id="count" data-mini-needs="add moves">Count the shelves</button></div>
@@ -73,26 +75,26 @@
 </form></dialog>
 <script type="application/json" data-mini-tables>
 {"branches":{"one":"branch","many":"branches","title":"name","fields":{"name":"text!","lead":"text","note":"long"},"labels":{"lead":"who runs it","note":"good to know"}},
- "items":{"one":"item","many":"items","title":"item","shareData":{"kind":"product"},"fields":{"item":"text!","kind":"text","low":"number","supplier":"text"},"labels":{"low":"low at, in each branch","supplier":"who to order from"}},
- "moves":{"one":"entry","many":"entries","title":"line","fields":{"line":"text","what":"choice: Came in | Went out | Sent | Counted","item":"link!: items","amount":"number!","branch":"link: branches","to":"link: branches","who":"text","on":"text","note":"text","source":"text"},"labels":{"line":"in words","what":"what happened","who":"who wrote it down","on":"when"}},
+ "items":{"one":"item","many":"items","title":"item","shareData":{"kind":"product"},"fields":{"item":"text!","kind":"text","low":"number","supplier":"text","dated":"yesno"},"labels":{"low":"low at, in each branch","dated":"it has a use-by date","supplier":"who to order from"}},
+ "moves":{"one":"entry","many":"entries","title":"line","fields":{"line":"text","what":"choice: Came in | Went out | Sent | Counted","item":"link!: items","amount":"number!","branch":"link: branches","to":"link: branches","who":"text","on":"text","note":"text","best":"text","source":"text"},"labels":{"line":"in words","best":"use by","what":"what happened","who":"who wrote it down","on":"when"}},
  "arrivals":{"one":"arrival","many":"arrivals","title":"line","fields":{"line":"text","move":"link!: moves","amount":"number!","who":"text","on":"text","note":"text"},"labels":{"line":"in words","move":"what was sent","amount":"how many arrived","who":"who took it in","on":"when","note":"what is wrong with it"}}}
 </script>
 <script>
 // ---- What this app keeps ----
-// How many there are is not kept anywhere: it is worked out from the entries. So two people can write at once and nothing is lost,
-// and somebody who may only add entries can do all of a day's work.
+// How many there are is worked out from the entries, so two people can write at once and nothing is lost.
 const TABLES = { branches: mini.table("branches"), items: mini.table("items"), moves: mini.table("moves"), arrivals: mini.table("arrivals") };
-/** What goes with a record, its fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { items: [["moves", "item"]], moves: [["arrivals", "move"]] };
 const WHO = { branches: ["lead"], moves: ["who"], arrivals: ["who"] };
+const MOMENTS = { moves: { best: "date" } };
 const QUIET = { moves: ["line", "what", "item", "branch", "to", "on", "source"], arrivals: ["line", "move", "on"] };
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const twice = (table, field, v) => (rows(table).some((r) => r.id !== editing.id && !r.demo && same(r[field], v[field])) ? `${v[field].trim()} is already here.` : "");
+const positive = (v) => (v.amount < 0 ? "Give an amount, 0 or more." : "");
 const CHECK = {
   branches: (v) => twice("branches", "name", v),
   items: (v) => (v.low !== null && v.low < 0 ? "Give the number that counts as low, 0 or more." : twice("items", "item", v)),
-  moves: (v) => (v.amount < 0 ? "Give an amount, 0 or more." : ""),
-  arrivals: (v) => (v.amount < 0 ? "Give how many arrived, 0 or more." : ""),
+  moves: positive,
+  arrivals: positive,
 };
 
 //together
@@ -103,42 +105,48 @@ const branches = () => once("by age", () => rows("branches").sort((a, b) => a.cr
 const items = () => once("by kind", () => rows("items").sort((a, b) => a.kind.localeCompare(b.kind) || a.item.localeCompare(b.item)));
 const branchName = (id) => get("branches", id)?.name || "a branch that is gone";
 const itemName = (id) => get("items", id)?.item || "an item that is gone";
-/** One's own branch, or "" for all of them. */
 const here = () => once("here", () => (TABLES.branches.get(load("branch", "")) ? load("branch", "") : ""));
-/** Goes through all entries in the order they were written. A count says how many there are from then on. What was sent is at
- * neither branch until somebody takes it in; when two people take in the same, the first counts. */
+const seen = () => branches().filter((b) => !here() || b.id === here());
+/** All entries in the order they were written. Who takes it in first counts. */
 let now = null;
 function work() {
-  const has = new Map(), sent = new Map(rows("moves").map((r) => [r.id, r])), coming = new Map(), arrived = new Map(), off = new Map(), taken = new Set();
-  const put = (map, item, branch, n) => map.set(`${item} ${branch}`, (map.get(`${item} ${branch}`) || 0) + n);
+  const has = new Map(), sent = new Map(rows("moves").map((r) => [r.id, r])), coming = new Map(), lots = new Map(), arrived = new Map(), off = new Map(), taken = new Set();
+  const put = (map, at, n) => map.set(at, (map.get(at) || 0) + n);
   const all = [...rows("moves").map((r) => ({ r })), ...rows("arrivals").map((r) => ({ r, move: sent.get(r.move) }))].sort((a, b) => a.r.createdAt - b.r.createdAt);
-  for (const { r, move } of all) {
-    // A part used on a job goes out once, also when two people took it off at the same time.
+  for (const { r, move = r } of all) {
     if (r.source) { if (taken.has(r.source)) continue; taken.add(r.source); }
-    if ("move" in r) {
-      if (!move || arrived.has(move.id)) continue;
+    const came = "move" in r, at = `${move.item} ${came ? move.to : r.branch}`, here = lots.get(at) || [];
+    if (came) {
+      if (move === r || arrived.has(move.id)) continue;
       arrived.set(move.id, r);
-      put(has, move.item, move.to, r.amount);
     } else if (r.what === "Counted") {
-      const was = has.get(`${r.item} ${r.branch}`);
-      if (was !== undefined) off.set(r.id, r.amount - was);
-      has.set(`${r.item} ${r.branch}`, r.amount);
-    } else put(has, r.item, r.branch, r.what === "Came in" ? r.amount : -r.amount);
+      if (has.has(at)) off.set(r.id, r.amount - has.get(at));
+      has.set(at, 0);
+    }
+    put(has, at, came || r.what === "Came in" || r.what === "Counted" ? r.amount : -r.amount);
+    if (move.best && (came || r.what === "Came in")) {
+      here.push({ best: move.best, n: r.amount });
+      lots.set(at, here.sort((x, y) => x.best.localeCompare(y.best)));
+    }
+    // The lots add up to no more than there is: what went out was of the oldest.
+    let over = here.reduce((n, x) => n + x.n, 0) - has.get(at);
+    for (const x of here) { const n = Math.max(0, Math.min(x.n, over)); x.n -= n; over -= n; }
   }
   const way = all.filter(({ r }) => r.what === "Sent" && !arrived.has(r.id)).map(({ r }) => r);
-  for (const r of way) put(coming, r.item, r.to, r.amount);
-  return { arrived, off, way, taken, has: (i, b) => has.get(`${i} ${b}`) || 0, coming: (i, b) => coming.get(`${i} ${b}`) || 0 };
+  for (const r of way) put(coming, `${r.item} ${r.to}`, r.amount);
+  return { arrived, off, way, taken, has: (i, b) => has.get(`${i} ${b}`) || 0, coming: (i, b) => coming.get(`${i} ${b}`) || 0, lots: (i, b) => (lots.get(`${i} ${b}`) || []).filter((x) => x.n > 0) };
 }
 const isLow = (i, b) => i.low !== null && now.has(i.id, b) <= i.low;
-/** The branch that can spare most of an item, if one can. */
 function spare(i, not) {
   return once(`spare ${i.id}`, () => branches().map((b) => ({ b, n: now.has(i.id, b.id) - (i.low || 0) })).filter((x) => x.n > 0).sort((x, y) => y.n - x.n)).find((x) => x.b.id !== not) || null;
 }
+const ending = () => once("ending", () => items().filter((i) => i.dated).flatMap((i) => seen().flatMap((b) => now.lots(i.id, b.id).filter((x) => daysTo(x.best) <= 30).map((x) => ({ ...x, i, b })))).sort((x, y) => x.best.localeCompare(y.best)));
+const undo = (table, done) => { for (const r of done) if (TABLES[table].get(r.id)) TABLES[table].remove(r.id); };
 const typed = () => once("typed", () => $("find").value.trim().toLowerCase());
 const fits = (i) => !!i && `${i.item} ${i.kind} ${i.supplier}`.toLowerCase().includes(typed());
 
 function drawStock() {
-  const all = branches(), at = here(), shown = all.filter((b) => !at || b.id === at), list = fitting(), any = rows("items").length > 0;
+  const all = branches(), at = here(), shown = seen(), list = fitting(), any = rows("items").length > 0, one = all.length < 2;
   $("none").hidden = all.length > 0;
   $("where").hidden = !any && all.length < 2;
   $("new").hidden = $("count").hidden = !any || !all.length;
@@ -147,7 +155,7 @@ function drawStock() {
   $("sheet-none").hidden = list.length > 0 || !all.length;
   $("sheet-none").textContent = any ? "No item is called that." : "Now add the first item.";
   const cell = (tag, ...inside) => make(tag, "cell-number", ...inside);
-  $("sheet-head").replaceChildren(make("th", "", "Item"), ...shown.map((b) => cell("th", nameOf("branches", b, b.name))), cell("th", at ? "Elsewhere" : "All"), cell("th", "On the way"));
+  $("sheet-head").replaceChildren(make("th", "", "Item"), ...shown.map((b) => cell("th", nameOf("branches", b, b.name))), ...(one ? [] : [cell("th", at ? "Elsewhere" : "All"), cell("th", "On the way")]));
   $("sheet").replaceChildren(...upTo("sheet", list, (i) => {
     const sum = (of) => all.reduce((n, b) => n + of(i.id, b.id), 0), way = at ? now.coming(i.id, at) : sum(now.coming);
     return make("tr", "", make("td", "", nameOf("items", i, i.item), make("div", "sub", i.kind)),
@@ -156,12 +164,19 @@ function drawStock() {
         const el = may("add", "moves") ? named(button(said(n), "press", () => open({ branch: b.id, item: i.id }), `cell ${i.id} ${b.id}`), words) : named(make("span", "", said(n)), words);
         el.classList.add("amount", ...(n < 0 ? ["minus"] : low ? ["low"] : []));
         return cell("td", el);
-      }), cell("td", said(at ? sum(now.has) - now.has(i.id, at) : sum(now.has))), cell("td", way ? said(way) : make("span", "sub", "\u2013")));
+      }), ...(one ? [] : [cell("td", said(at ? sum(now.has) - now.has(i.id, at) : sum(now.has))), cell("td", way ? said(way) : make("span", "sub", "\u2013"))]));
+  }));
+  document.querySelector('[data-view="way"]').hidden = one && all.length > 0 && !rows("moves").some((r) => r.what === "Sent");
+  const soon = ending().filter((x) => fits(x.i));
+  $("soon").hidden = !soon.length;
+  $("soon-list").replaceChildren(...upTo("soon", soon, ({ i, b, n, best }) => {
+    const past = daysTo(best) < 0, does = past ? "Throw away" : "Take out", by = `Use by ${dateWords(best)}`;
+    return make("li", "item row", make("div", "grow", make("strong", "", `${said(n)} ${i.item}`), make("p", past ? "bad" : "sub", line(!one && b.name, past ? `Past its date, ${dateWords(best)}` : by))),
+      named(adder(does, "", "moves", () => open({ kind: "Went out", branch: b.id, item: i.id, amount: past ? n : "" }), `soon ${i.id} ${b.id} ${best}`), `${does}: ${i.item} in ${b.name}, ${by}`));
   }));
 }
 
 // ---- Used on a job, in another app ----
-/** The parts an app such as Field jobs wrote down, each with the van or shelf it came from. One press takes them off here. */
 let used = [], partsFrom = "";
 mini.records("part").watch((all, info) => {
   used = info.sample ? [] : all.filter((x) => x.values.part && x.values.amount > 0);
@@ -172,7 +187,6 @@ function drawUsed() {
   if (!now) return;
   const out = load("out", []), leave = (refs, words) => button(words, "quiet", () => { save("out", [...out, ...refs].slice(-500)); drawUsed(); }, "out"), called = (table, field, name) => rows(table).find((r) => !r.demo && same(r[field], name || ""));
   const all = used.filter((x) => !now.taken.has(x.ref) && !out.includes(x.ref)).map((x) => ({ x, i: called("items", "item", x.values.part), b: x.values.van ? called("branches", "name", x.values.van) : TABLES.branches.get(here()) }));
-  // What was counted since is right already.
   const fresh = all.filter(({ x, i, b }) => i && b && !rows("moves").some((r) => r.what === "Counted" && r.item === i.id && r.branch === b.id && r.on > (x.values.on || ""))), odd = all.filter(({ i, b }) => !i || !b);
   const row = ({ x }) => make("li", "", `${said(x.values.amount)} ${x.values.part}${x.values.van ? ` from ${x.values.van}` : ""}`, make("span", "sub", ` ${line(x.values.job, x.values.who)}`));
   const asks = partsFrom && !out.includes("apps"), may_ = may("add", "moves") && rows("branches").some((b) => !b.demo);
@@ -186,13 +200,12 @@ function drawUsed() {
 }
 function takeOff(some) {
   const done = some.map(({ x, i, b }) => add("moves", { line: `Went out: ${i.item}, ${b.name}`, what: "Went out", item: i.id, amount: x.values.amount, branch: b.id, who: x.values.who || me(), on: x.values.on || timeOf(new Date()), note: x.values.job || "", source: x.ref }));
-  undoToast(`Taken off: ${count(done.length, "part")}`, () => { for (const r of done) if (TABLES.moves.get(r.id)) TABLES.moves.remove(r.id); });
+  undoToast(`Taken off: ${count(done.length, "part")}`, () => undo("moves", done));
 }
 
 // ---- Running low ----
 const fitting = () => once("fitting", () => items().filter(fits));
-const lows = () => once("lows", () => branches().filter((b) => !here() || b.id === here()).flatMap((b) => fitting().filter((i) => isLow(i, b.id)).map((i) => ({ b, i, n: now.has(i.id, b.id), way: now.coming(i.id, b.id), from: spare(i, b.id) }))));
-/** What no branch can spare and nobody has sent has to be ordered. */
+const lows = () => once("lows", () => seen().flatMap((b) => fitting().filter((i) => isLow(i, b.id)).map((i) => ({ b, i, n: now.has(i.id, b.id), way: now.coming(i.id, b.id), from: spare(i, b.id) }))));
 const toOrder = () => lows().filter((x) => !x.from && x.n + x.way <= x.i.low);
 function drawLow() {
   const list = lows(), [some, more] = firstOf("low", list);
@@ -211,7 +224,7 @@ const isWrong = (r) => now.arrived.has(r.id) && now.arrived.get(r.id).amount !==
 const gap = (r) => { const n = now.arrived.get(r.id).amount - r.amount; return `${said(Math.abs(n))} ${n < 0 ? "missing" : "too many"}`; };
 function takeIn(some) {
   const done = some.map((r) => arrive(r, r.amount));
-  undoToast(`Arrived: ${some.length > 1 ? count(some.length, "item") : short(words(some[0]))}`, () => { for (const r of done) if (TABLES.arrivals.get(r.id)) TABLES.arrivals.remove(r.id); });
+  undoToast(`Arrived: ${some.length > 1 ? count(some.length, "item") : short(words(some[0]))}`, () => undo("arrivals", done));
 }
 const ours = (r) => !here() || r.branch === here() || r.to === here();
 function drawWay() {
@@ -234,7 +247,7 @@ const SAID_AS = { "Came in": "came in", "Went out": "went out", Sent: "sent", Co
 function entryRow(r) {
   const got = now.arrived.get(r.id), diff = now.off.get(r.id);
   const more = r.what === "Sent" ? (got ? (isWrong(r) ? gap(r) : "Arrived") : "On the way") : r.what === "Counted" && diff ? `${said(Math.abs(diff))} ${diff < 0 ? "fewer" : "more"} than written down` : "";
-  return make("li", "item row", make("div", "grow", make("strong", "", `${words(r)} ${SAID_AS[r.what]}`), make("p", "sub", line(r.what === "Sent" ? `${branchName(r.branch)} to ${branchName(r.to)}` : branchName(r.branch), `${nearWords(r.on.slice(0, 10))}, ${clock(r.on)}`, r.who, r.note, got && line(got.who && `Taken in by ${got.who}`, got.note)))),
+  return make("li", "item row", make("div", "grow", make("strong", "", `${words(r)} ${SAID_AS[r.what]}`), make("p", "sub", line(r.what === "Sent" ? `${branchName(r.branch)} to ${branchName(r.to)}` : branchName(r.branch), `${nearWords(r.on.slice(0, 10))}, ${clock(r.on)}`, r.who, r.note, r.best && `use by ${dateWords(r.best)}`, got && line(got.who && `Taken in by ${got.who}`, got.note)))),
     make("span", isWrong(r) || diff < 0 ? "bad" : "sub", more), changer("Change", "quiet", "moves", r.id, () => edit("moves", { id: r.id, title: `${itemName(r.item)}: ${r.what.toLowerCase()}`, why: "For another item or branch, remove this and write it down again." }), `change ${r.id}`));
 }
 function drawPast() {
@@ -244,7 +257,7 @@ function drawPast() {
   $("more").hidden = all.length <= most;
 }
 
-// ---- A new entry: one thing that happened, with as many items as it was about ----
+// ---- A new entry ----
 const KINDS = { "Came in": ["In", "What was delivered, or bought."], "Went out": ["At", "Sold, used or thrown away."], Sent: ["From", "It is in neither branch until somebody there takes it in."], Counted: ["In", "Type what is on the shelf. What you leave empty stays as it is."] };
 let kind = "Came in";
 $("kinds").append(...Object.keys(KINDS).map((k) => { const el = button({ Sent: "Send", Counted: "Count" }[k] || k, "", () => pick(k)); el.dataset.kind = k; return el; }));
@@ -256,16 +269,19 @@ function pick(k) {
   $("to-row").hidden = k !== "Sent";
   tellLines();
 }
-/** What each line says about its item: how many are here, and that it is more than there are. */
 function tellLines() {
   for (const li of $("lines").children) {
-    const n = now.has(li.dataset.item, $("from").value), box = li.querySelector("input"), over = (kind === "Sent" || kind === "Went out") && Number(box.value) > n;
+    const n = now.has(li.dataset.item, $("from").value), box = li.querySelector('[type="number"]'), over = (kind === "Sent" || kind === "Went out") && Number(box.value) > n;
     li.querySelector("p").textContent = over ? `Only ${said(n)} here` : `${said(n)} here`;
     li.querySelector("p").className = over ? "wait sub" : "sub";
     box.placeholder = kind === "Counted" ? said(n) : "";
+    const day = li.querySelector(".best");
+    if (!day) continue;
+    day.hidden = kind !== "Came in" && kind !== "Sent";
+    if (kind === "Sent") day.lastChild.value ||= now.lots(li.dataset.item, $("from").value)[0]?.best || "";
   }
 }
-function open({ kind: k = "Came in", branch = here(), to, item } = {}) {
+function open({ kind: k = "Came in", branch = here(), to, item, amount = "" } = {}) {
   const all = branches(), list = items();
   if (item) list.sort((a, b) => (b.id === item) - (a.id === item));
   for (const [id, value] of [["from", branch || all[0].id], ["to", to || all.find((b) => b.id !== (branch || all[0].id))?.id]]) { $(id).replaceChildren(...all.map((b) => new Option(b.name, b.id))); $(id).value = value || ""; }
@@ -275,6 +291,12 @@ function open({ kind: k = "Came in", branch = here(), to, item } = {}) {
     Object.assign(box, { type: "number", min: "0", step: "any", inputMode: "decimal", name: `n-${i.id}` });
     box.addEventListener("input", tellLines);
     li.dataset.item = i.id;
+    if (item === i.id) box.value = amount;
+    if (i.dated) {
+      const day = named(make("input", "field"), `Use by: ${i.item}`);
+      day.type = "date";
+      li.insertBefore(make("label", "best sub", "Use by ", day), box);
+    }
     return li;
   }));
   $("entry-find").value = $("entry-note").value = "";
@@ -284,29 +306,31 @@ function open({ kind: k = "Came in", branch = here(), to, item } = {}) {
   entryError("");
   pick(k);
   $("entry").showModal();
-  (item ? $("lines").querySelector("input") : $("kinds").querySelector('[aria-pressed="true"]')).focus();
+  (item ? $("lines").querySelector('[type="number"]') : $("kinds").querySelector('[aria-pressed="true"]')).focus();
 }
 function entryError(words) { $("entry-error").textContent = words; $("entry-error").hidden = !words; }
 $("from").addEventListener("change", tellLines);
-$("entry-find").addEventListener("input", () => { const w = $("entry-find").value.trim().toLowerCase(); for (const li of $("lines").children) li.hidden = !li.textContent.toLowerCase().includes(w) && !li.querySelector("input").value; });
+$("entry-find").addEventListener("input", () => { const w = $("entry-find").value.trim().toLowerCase(); for (const li of $("lines").children) li.hidden = !li.textContent.toLowerCase().includes(w) && !li.querySelector('[type="number"]').value; });
 $("entry-form").addEventListener("submit", (e) => {
   e.preventDefault();
   if (!$("lines").firstChild) return;
   const branch = $("from").value, to = kind === "Sent" ? $("to").value : null, who = $("entry-who").value.trim(), note = $("entry-note").value.trim(), on = timeOf(new Date());
-  const filled = [...$("lines").children].map((li) => [li.dataset.item, li.querySelector("input")]).filter(([, box]) => box.value !== "").map(([item, box]) => [item, Number(box.value)]).filter(([, n]) => n || kind === "Counted");
+  const filled = [...$("lines").children].map((li) => [li.dataset.item, li.querySelector('[type="number"]'), li.querySelector(".best:not([hidden]) input")]).filter(([, box]) => box.value !== "").map(([item, box, day]) => [item, Number(box.value), day?.value || ""]).filter(([, n]) => n || kind === "Counted");
   if (!filled.length) return entryError("Type how many, next to an item.");
   if (filled.some(([, n]) => !(n >= 0))) return entryError("Give amounts of 0 or more.");
+  const bare = kind === "Came in" && filled.find(([item, , best]) => get("items", item).dated && !best);
+  if (bare) return entryError(`Give the use-by date of ${itemName(bare[0])}.`);
   if (to && to === branch) return entryError("Choose another branch to send it to.");
   if (!me() && who) save("me", who);
   try {
-    const done = filled.map(([item, amount]) => add("moves", { line: `${kind}: ${itemName(item)}, ${branchName(branch)}${to ? ` to ${branchName(to)}` : ""}`, what: kind, item, amount, branch, to, who, on, note }));
+    const done = filled.map(([item, amount, best]) => add("moves", { line: `${kind}: ${itemName(item)}, ${branchName(branch)}${to ? ` to ${branchName(to)}` : ""}`, what: kind, item, amount, branch, to, who, on, note, best }));
     $("entry").close();
-    undoToast(`${kind}: ${done.length > 1 ? count(done.length, "item") : short(words(done[0]))}${to ? ` to ${branchName(to)}` : ""}`, () => { for (const r of done) if (TABLES.moves.get(r.id)) TABLES.moves.remove(r.id); });
+    undoToast(`${kind}: ${done.length > 1 ? count(done.length, "item") : short(words(done[0]))}${to ? ` to ${branchName(to)}` : ""}`, () => undo("moves", done));
   } catch (err) { entryError(err.message); }
 });
 $("entry-cancel").addEventListener("click", () => $("entry").close());
 $("entry").addEventListener("cancel", (e) => {
-  if (![...$("lines").querySelectorAll("input")].some((x) => x.value)) return;
+  if (![...$("lines").querySelectorAll('[type="number"]')].some((x) => x.value)) return;
   e.preventDefault();
   entryError("This is not saved yet. Press Save to keep it, or Cancel to leave it.");
 });
@@ -334,8 +358,7 @@ const widget = (own) => {
   return { label: here() ? `Low in ${branchName(here())}` : "Running low", caption: line(list.length ? count(list.length, "thing") : "Nothing is running low", now.way.length && `${now.way.length} on the way`), ...(list.length || !own("items").length ? {} : { value: "0" }),
     items: list.slice(0, 20).map((x) => ({ title: x.i.item, subtitle: x.from ? `${x.from.b.name} can spare some` : x.i.supplier && `Order from ${x.i.supplier}`, badge: `${said(x.n)} in ${x.b.name}`, table: "items", record: x.i.id })) };
 };
-/** Two days later somebody asks where it is. */
-const reminders = (own) => own("moves").filter((r) => r.what === "Sent" && !now.arrived.has(r.id)).filter((r) => r.to === here() || isMe(r.who)).map((r) => ({ at: +new Date(`${addDays(r.on.slice(0, 10), 2)}T09:00`), text: `Did it arrive? ${words(r)}, ${branchName(r.branch)} to ${branchName(r.to)}` }));
+const reminders = (own) => [...ending().filter((x) => !x.i.demo && isMe(x.b.lead)).map((x) => ({ at: +new Date(`${addDays(x.best, -7)}T09:00`), text: `Use by ${dateWords(x.best)}: ${said(x.n)} ${x.i.item}, ${x.b.name}` })), ...own("moves").filter((r) => r.what === "Sent" && !now.arrived.has(r.id)).filter((r) => r.to === here() || isMe(r.who)).map((r) => ({ at: +new Date(`${addDays(r.on.slice(0, 10), 2)}T09:00`), text: `Did it arrive? ${words(r)}, ${branchName(r.branch)} to ${branchName(r.to)}` }))];
 function draw() {
   now = work();
   const all = branches();
@@ -350,19 +373,18 @@ TABLES.branches.examples([{ id: "b1", name: "Centre", lead: "Ana Costa" }, { id:
 TABLES.items.examples([
   { id: "i1", item: "Espresso beans, 1 kg", kind: "Coffee", low: 5, supplier: "Hill Roasters" },
   { id: "i2", item: "Filter papers", kind: "Coffee", low: 3, supplier: "Hill Roasters" },
-  { id: "i3", item: "Oat milk", kind: "Fridge", low: 12, supplier: "Green Dairy" },
+  { id: "i3", item: "Oat milk", kind: "Fridge", low: 12, supplier: "Green Dairy", dated: true },
   { id: "i4", item: "Take-away cups", kind: "Packing", low: 200, supplier: "Papermill" },
 ]);
 {
-  const WERE = { b1: [22, 9, 40, 900], b2: [4, 6, 10, 450], b3: [9, 2, 24, 180] }, who = { b1: "Ana Costa", b2: "Tom Reed", b3: "Mira Olsen" };
-  const example = (id, what, item, amount, branch, to, on, name, note = "") => ({ id, line: `${what}: ${itemName(item)}, ${branchName(branch)}`, what, item, amount, branch, to, on, who: name, note });
+  const WERE = { b1: [22, 9, 40, 900], b2: [4, 6, 10, 450], b3: [9, 2, 24, 180] };
+  const example = (id, what, item, amount, branch, to, on, name, note = "", best = "") => ({ id, line: `${what}: ${itemName(item)}, ${branchName(branch)}`, what, item, amount, branch, to, on, who: name, note, best });
   TABLES.moves.examples([
-    ...Object.entries(WERE).flatMap(([b, all]) => all.map((n, i) => example(`${b}${i}`, "Counted", `i${i + 1}`, n, b, null, `${inDays(-6)}T18:00`, who[b]))),
-    example("m1", "Came in", "i3", 24, "b1", null, `${inDays(-3)}T08:10`, "Ana Costa", "Green Dairy"),
+    ...Object.entries(WERE).flatMap(([b, all]) => all.map((n, i) => example(`${b}${i}`, "Counted", `i${i + 1}`, n, b, null, `${inDays(-6)}T18:00`, get("branches", b)?.lead))),
+    example("m1", "Came in", "i3", 24, "b1", null, `${inDays(-3)}T08:10`, "Ana Costa", "", inDays(9)),
     example("m2", "Sent", "i4", 200, "b1", "b2", `${inDays(-2)}T11:20`, "Ana Costa"),
-    example("m3", "Went out", "i1", 3, "b3", null, `${inDays(-1)}T17:40`, "Mira Olsen"),
     example("m4", "Sent", "i1", 6, "b1", "b2", `${inDays(0)}T09:05`, "Ana Costa", "With the morning van"),
-    example("m5", "Sent", "i3", 12, "b1", "b2", `${inDays(0)}T09:05`, "Ana Costa", "With the morning van"),
+    example("m5", "Sent", "i3", 12, "b1", "b2", `${inDays(0)}T09:05`, "Ana Costa"),
   ]);
   TABLES.arrivals.examples([{ id: "a1", line: "Arrived: Take-away cups in Harbour", move: "m2", amount: 180, who: "Tom Reed", on: `${inDays(-1)}T08:30`, note: "One box was wet" }]);
 }

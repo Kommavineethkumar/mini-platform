@@ -1810,6 +1810,44 @@ describe("the ready-made apps for a team", () => {
       expect(by.all("#past li")[0]).toContain("2 fewer than written down");
     });
   });
+  it("keeps the supplies of one place, and says what to use first", { timeout: 60_000 }, async () => {
+    await use(branches, async (by) => {
+      const box = (at: string) => by.win.document.querySelector(at) as unknown as HTMLInputElement;
+      const put = (at: string, value: string) => { box(at).value = value; box(at).dispatchEvent(new by.win.Event("input", { bubbles: true }) as unknown as Event); };
+      const came = async (amount: string, best: string) => {
+        await by.press("New entry");
+        put('#lines [type="number"]', amount);
+        put("#lines .best input", best);
+        await by.send("#entry-form");
+      };
+      await by.press("Add a branch"); await by.fill({ name: "Cupboard" });
+      await by.press("Add an item");
+      box('[name="dated"]').checked = true;
+      await by.fill({ item: "Hand gel", low: "2" });
+      // One place has nothing to compare with and nothing on the way.
+      expect(by.all("#sheet-head th")).toEqual(["Item", "Cupboard"]);
+      expect(box('[data-view="way"]').hidden).toBe(true);
+      await came("4", "");
+      expect(by.text("#entry-error")).toContain("Give the use-by date of Hand gel");
+      await by.press("Cancel");
+      await came("4", day(10));
+      await came("6", day(90));
+      expect(by.all("#soon-list li")).toHaveLength(1);
+      expect(by.all("#soon-list li")[0]).toContain("4 Hand gel");
+      // The oldest goes first, so three less leaves one of the first lot.
+      await by.press("Take out");
+      put('#lines [type="number"]', "3");
+      await by.send("#entry-form");
+      expect(by.all("#soon-list li")[0]).toContain("1 Hand gel");
+      await came("5", day(-1));
+      expect(by.all("#soon-list li")[0]).toMatch(/Past its date/);
+      await by.press("Throw away");
+      expect(box('#lines [type="number"]').value).toBe("5");
+      await by.send("#entry-form");
+      expect(by.all("#soon-list li")).toHaveLength(1);
+      expect(by.all("#sheet tr")[0]).toContain("7");
+    });
+  });
   it("counts one entry for each branch and day, and says what is still to enter", { timeout: 60_000 }, async () => {
     await use(daily, async (by) => {
       const branch = (name: string) => ([...by.win.document.querySelectorAll('[name="branch"] option')].find((o) => o.textContent === name) as unknown as HTMLOptionElement).value;
