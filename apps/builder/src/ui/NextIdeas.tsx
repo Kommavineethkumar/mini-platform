@@ -46,10 +46,12 @@ export function NextIdeas({ ideas, onMake, onWords, onPass, short = false }: Nex
               </span>
               <span class="bd-next-acts">
                 <span class="bd-next-more">
-                  {idea.id !== "gained" && <IconButton icon="edit" size={12} label={`Change the words first: ${idea.ask}`} title="Change the words first" onClick={() => onWords(idea)} />}
+                  {idea.id !== "gained" && idea.id !== "renewed" && <IconButton icon="edit" size={12} label={`Change the words first: ${idea.ask}`} title="Change the words first" onClick={() => onWords(idea)} />}
                   {onPass && <IconButton icon="x" size={12} label={`Not for this app: ${idea.ask}`} title="Not for this app" onClick={() => { onPass(idea.key, true); setDowned(idea.key); }} />}
                 </span>
-                <Button size="sm" label={`Make it: ${idea.ask}`} onClick={() => { setDowned(null); onMake(idea); }}>Make it</Button>
+                {idea.id === "renewed"
+                  ? <Button size="sm" label={idea.ask} onClick={() => { setDowned(null); onMake(idea); }}>Look at it</Button>
+                  : <Button size="sm" label={`Make it: ${idea.ask}`} onClick={() => { setDowned(null); onMake(idea); }}>Make it</Button>}
               </span>
             </li>
           ))}

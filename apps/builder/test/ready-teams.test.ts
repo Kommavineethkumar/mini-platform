@@ -2431,8 +2431,15 @@ describe("the ready-made apps for a team", () => {
       uses.add({ what: "Talk", room: two, who: "Kim", starts: `${day(2)}T10:00`, until: "12:00" });
       await drawn();
       expect(by.text("#wrong")).toMatch(/^Talk, .*10 AM to 12 PMAdvice \u00b7 Ana had Room 2 firstKim/);
+      // Whoever was second hears it once, and only for a booking of their own.
+      expect(by.text("[data-toast], .toast")).toBe("");
       await by.press("Move to Room 1");
       expect(by.text("#wrong")).toBe("");
+      const late = uses.add({ what: "Call", room: two, who: "Lee", starts: `${day(2)}T09:30`, until: "10:00" }).id;
+      await drawn();
+      await new Promise((r) => setTimeout(r, 80));
+      expect(by.text("[data-toast], .toast")).toMatch(/Call: Advice \u00b7 Ana had Room 2 first/);
+      (by.win as unknown as { kept: { uses: { remove(id: string): void } } }).kept.uses.remove(late);
       expect(uses.all().find((u) => u.what === "Talk")?.room).toBe(one);
       expect(uses.all().find((u) => u.id === a)?.room).toBe(two);
       // Out of use until a day: what is booked before it cannot take place, what comes after can.

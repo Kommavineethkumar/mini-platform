@@ -8,6 +8,7 @@ import { CLOSED_KEY } from "./islandKept";
 import { activityState, catchUp, closedElsewhere, forgetApp, receiveActivity, shellActivities, sweepEnded, sweepNow } from "./islandActivities";
 import { ISLAND_ID } from "./island";
 import { ISLAND_HINT_KEY, islandSwitch, switchNotice } from "./islandChoice";
+import { openAdd } from "./addOpen";
 import { apps, eventTaps, navigate, toast } from "./store";
 import { callFrame, frameById, handleCentrally, post, type FrameCtx } from "../frame/bridge";
 import type { AppMessage } from "./bridgeMsg";
@@ -21,6 +22,8 @@ import { wireWithYou } from "./withYou";
 
 /** Whose "entry" the presenter opens for the page with everything in progress (`ISLAND_PLACE` in @mini/sdk/island). */
 const PLACE_OWNER = "core.progress";
+/** The same for adding something to an app made in Builder (`ISLAND_ADD`). */
+const ADD_OWNER = "core.add";
 
 /** What the shell's built-in presenter can do; the Island app advertises its own list. */
 export const BUILTIN_PRESENTER = { link: "island.activities", version: "1.0.0", features: ["actions", "compact", "expanded"] };
@@ -80,6 +83,7 @@ export function wireIsland() {
   // The stream may have said hello before anyone here listened.
   void catchUp(api.liveActivities);
   shellActivities.set(PLACE_OWNER, () => navigate("progress"));
+  shellActivities.set(ADD_OWNER, () => { openAdd(); });
   // What ended goes in its time in any case; heartbeat and housekeeping are once a second, and rest while the window is hidden. Shown
   // again they begin a second later, not at once (state/visibleInterval.ts): the app frames were asleep too, and say they are there first.
   // Each has its usual time for that (`awake`), since its next word may be a few seconds away.

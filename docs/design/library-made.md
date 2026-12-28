@@ -29,6 +29,9 @@ Tried with thirty apps shared by eight of ten people (`tools/fixtures/thirty-mad
 * **Many shares in the inbox.** From four on, the apps shared with one place are one row there, one in the count: "Lena and 7 others shared 29
   apps with you". It opens this list. One new share under it reads and opens as any other (`packShares` in `inboxLogic.ts`).
 
+Whoever shares an app under a name that is taken hears it before the press, and can change it or look at the other one
+(`builder-share.md`).
+
 ## By project
 
 A team that works in projects can keep the apps of one piece of work together. Projects are the workspace's own: nothing new is named here.

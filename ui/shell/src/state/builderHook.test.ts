@@ -2,7 +2,7 @@
 // AK15: "Build one" opens the Builder app when it is installed and on; the stand-in dialog only when it is not.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apps, contexts, layout } from "./store";
-import { BUILDER_APP, builderCarryRequest, builderInstalled, builderInstallRequest, builderRequest, builderSettleRequest, builderShareRequest, canChangeApp, changeAppInBuilder, closeBuilder, nameAppInBuilder, openBuilder, tellBuilderSent, type BuilderPrefill } from "./builderHook";
+import { BUILDER_APP, builderCarryRequest, builderInstalled, builderInstallRequest, builderRequest, builderSettleRequest, builderShareRequest, canChangeApp, changeAppInBuilder, closeBuilder, nameAppInBuilder, openBuilder, renameToShare, tellBuilderSent, type BuilderPrefill } from "./builderHook";
 
 const app = (id: string, enabled = true) => ({ id, enabled, scope: { kind: "local" }, manifest: { name: "Builder", category: "developer", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Builder", slots: ["pane"] }] } }) as never;
 const PREFILL: BuilderPrefill = { app: "dev.mini.notes", appName: "Notes", action: "notes.search.v1", actionTitle: "Search notes", from: "suggestion" };
@@ -80,6 +80,9 @@ describe("name and icon", () => {
     apps.value = [app(BUILDER_APP)];
     expect(nameAppInBuilder("com.acme.x-b836bf")).toBe(true);
     expect(layout.value.items.find((i) => i.appId === BUILDER_APP)?.params).toEqual({ nameApp: "com.acme.x-b836bf" });
+    // From the Share window it says so, and counts as a new ask each time.
+    expect(renameToShare("com.acme.x-b836bf")).toBe(true);
+    expect(layout.value.items.find((i) => i.appId === BUILDER_APP)?.params).toEqual({ nameApp: "com.acme.x-b836bf", thenShare: "yes", once: expect.stringMatching(/^[0-9a-f]{16}$/) });
   });
 });
 

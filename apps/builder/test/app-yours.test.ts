@@ -238,10 +238,10 @@ describe("the first page of a shared app", () => {
 });
 
 describe("an app in another language", () => {
-  it("opens as it is, because this page speaks English", async () => {
-    const { open } = await team({ html: page().replace("<html", '<html lang="de"') });
+  it("opens as it is where Mini does not know the words for a status, so it cannot tell what is finished", async () => {
+    const { open } = await team({ html: page().replace("<html", '<html lang="kn"') });
     const ben = await open();
-    expect(ben.win.document.documentElement.lang).toMatch(/^de/);
+    expect(ben.win.document.documentElement.lang).toMatch(/^kn/);
     await new Promise((r) => setTimeout(r, 200));
     expect(at(ben).host()).toBeNull();
   });

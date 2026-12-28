@@ -145,6 +145,10 @@ export function carryOnInBuilder(appId: string, name: string, newest: string): b
 export function nameAppInBuilder(appId: string): boolean {
   return openMade(appId, { nameApp: appId });
 }
+/** The same from the Share window, for an app whose name is taken where it was going: once it has a new one, the Builder offers to share it. */
+export function renameToShare(appId: string): boolean {
+  return openMade(appId, { nameApp: appId, thenShare: "yes", once: crypto.randomUUID().replaceAll("-", "").slice(0, 16) });
+}
 /** Opens the app where it is made, to go on building it (docs/design/builder-updates.md). People keep the version they have meanwhile. */
 export function changeAppInBuilder(appId: string): boolean {
   return openMade(appId, { changeApp: appId });
