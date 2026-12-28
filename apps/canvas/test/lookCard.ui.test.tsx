@@ -42,6 +42,9 @@ it("asks whoever is asked for their look, and offers the others nothing they can
   show(round(), ASHA);
   expect(buttons()).toEqual(["Change the mark…"]);
   // Someone who may only look sees every word of it and no button that would fail.
+  show(round(), BEN, { canEdit: false });
+  expect(card()?.textContent).toContain("Your access is view only, so you cannot answer here.");
+  expect(buttons()).toEqual([]);
   show(round(look({ says: "changes", line: "Bigger button" })), "usr_vic", { canEdit: false, untold: true });
   expect(card()?.textContent).toContain("Bigger button");
   expect(buttons()).toEqual([]);

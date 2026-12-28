@@ -143,11 +143,11 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
     ready: (frame) => setter.current(frame, "ready", true), nameOf: o.nameOf, say: o.say, did: o.did, arrive: (frame) => { h.current.go(frame); setArriving((a) => ({ frame, n: (a?.n ?? 0) + 1 })); },
   });
   const shown = here.map((e): ShownState => {
-    const frame = e.id as ShapeId, r = looks?.rounds.get(frame), t = r && tallyOf(r);
+    const frame = e.id as ShapeId, r = looks?.rounds.get(frame), t = r && tallyOf(r), waits = !!r && canEdit && waitsForMe(r, me);
     return {
       frame, name: o.nameOf(frame), state: e.value.state, changed: changed.has(frame),
       who: e.value.by.id === me ? "You" : e.value.by.name.trim() || "Someone", at: e.value.at,
-      ...(r && t ? { look: { words: pillWords(r, me), says: summaryWords(r, me), icon: waitsForMe(r, me) ? "eye" : t.changes ? "edit" : t.allGood ? "check" : t.looked ? "users" : "clock", faces: r.people.filter((p) => p.look && !p.look.earlier).map((p) => p.name), mine: waitsForMe(r, me) } } : {}),
+      ...(r && t ? { look: { words: pillWords(r, canEdit ? me : ""), says: summaryWords(r, me), icon: waits ? "eye" : t.changes ? "edit" : t.allGood ? "check" : t.looked ? "users" : "clock", faces: r.people.filter((p) => p.look && !p.look.earlier).map((p) => p.name), mine: waits } } : {}),
     };
   });
   const at = (id: ShapeId | undefined) => shown.find((s) => s.frame === id);

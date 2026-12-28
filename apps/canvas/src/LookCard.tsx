@@ -63,6 +63,7 @@ export function LookCard(p: {
         </ul>
         {p.untold && <p class="look-note" role="status">They have not been told yet. {p.canEdit && <LinkButton size="inline" onClick={() => void run(p.tell)}>Tell them</LinkButton>}</p>}
         {p.comments > 0 && <p class="look-note"><LinkButton size="inline" onClick={p.openComments}>{p.comments === 1 ? "1 comment is still open" : `${p.comments} comments are still open`}</LinkButton></p>}
+        {!p.canEdit && waits && <p class="look-note">Your access is view only, so you cannot answer here.</p>}
         <ErrorNote error={problem} />
         {p.canEdit && <div ref={acts} class="look-do">
           {mine && line !== null ? (
