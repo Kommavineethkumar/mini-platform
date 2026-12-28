@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Front desk</title>
+<style>
+/*together*/
+
+.panel > h2 + .list { margin-top: 12px; }
+.duty { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.duty > .face { min-width: 44px; height: 44px; border-radius: 22px; font-size: 16px; }
+.duty h2 { font-size: 20px; overflow-wrap: anywhere; }
+.duty > .grow { min-width: 170px; }
+.fresh { background: var(--accent-soft); }
+/* How much of the day's list is done. */
+.gone { height: 8px; overflow: hidden; border-radius: 4px; background: var(--rest); }
+.gone i { display: block; height: 100%; border-radius: 4px; background: var(--good); }
+.parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); align-items: start; gap: var(--gap, 20px); }
+.item { align-items: flex-start; }
+.item > .box { margin-top: 4px; }
+.item .press { font-weight: 600; }
+.item[data-done] .press { color: var(--muted); font-weight: 400; }
+.note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.long { flex-wrap: wrap; gap: 8px 12px; }
+.long > .grow { flex-basis: 220px; }
+.sheet { padding: 6px 0; overflow: hidden; }
+.sheet .data-table { min-width: 620px; table-layout: fixed; }
+.sheet th:first-child, .sheet td:first-child { position: sticky; left: 0; z-index: 1; width: 190px; padding-inline-start: 20px; background: var(--card); overflow-wrap: anywhere; }
+.sheet th { white-space: nowrap; }
+.sheet .foot td { font-size: 13px; font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) { .sheet th:first-child, .sheet td:first-child { width: 130px; } }
+</style>
+</head>
+<body>
+<main class="page wide">
+  <header class="toolbar"><div class="grow"><h1>Front desk</h1><p class="sub">What the desk does each day, and what the next one should know</p></div><button class="button primary" type="button" id="new" data-mini-needs="add notes">Leave a message</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a daily job or a message of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="day">Today</button>
+    <button type="button" role="tab" data-view="notes">Messages</button>
+    <button type="button" role="tab" data-view="week">Last 7 days</button>
+  </nav>
+
+  <section class="view" data-tab="day">
+    <section class="panel duty" id="duty" aria-label="At the desk" hidden></section>
+    <section class="panel fresh" id="fresh" hidden><div class="head"><h2 class="grow" id="fresh-name"></h2><button class="button" type="button" id="read" data-mini-needs="add reads">I have read this</button></div><ul class="list" id="fresh-list"></ul></section>
+    <div class="head"><h2 class="grow" id="day-name"></h2><span class="sub" id="day-done"></span><div class="toolbar"><button class="button" type="button" id="before">Day before</button><button class="button" type="button" id="after">Day after</button><button class="button" type="button" id="add-job" data-mini-needs="add jobs">Add a daily job</button></div></div>
+    <div class="gone" id="gone" aria-hidden="true"><i></i></div>
+    <div class="parts" id="parts"></div>
+    <div class="panel empty" id="none" hidden><h2>What does the desk do every day?</h2><p>Add what is done at opening, during the day and at closing. It is there to tick off again each day.</p><div class="toolbar"><button class="button primary" type="button" id="usual" data-mini-needs="add jobs">Start with a usual list</button></div></div>
+  </section>
+  <section class="view" data-tab="notes" hidden>
+    <div class="head"><h2 class="grow" id="notes-name"></h2><div class="whose" id="whose"></div></div>
+    <div class="panel"><ul class="list" id="notes"></ul><p class="sub" id="notes-none"></p></div>
+    <section class="panel" id="past-box"><h2>Done in the last 7 days</h2><ul class="list" id="past"></ul></section>
+    <p class="sub">Everybody who uses this app can read every message. Leave out what is private about a visitor, such as their health or their papers.</p>
+  </section>
+  <section class="view" data-tab="week" hidden>
+    <div class="panel sheet" id="sheet-box"><div class="table-wrap"><table class="data-table"><thead><tr id="sheet-head"></tr></thead><tbody id="sheet"></tbody></table></div></div>
+    <p class="sub" id="sheet-none">Once there are daily jobs, you see here who did each one and what was left out.</p>
+  </section>
+</main>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"jobs":{"one":"daily job","many":"daily jobs","title":"job","fields":{"job":"text!","part":"choice: Opening | During the day | Closing","by":"text","days":"choice: Every day | Monday to Friday | Saturday and Sunday | Monday | Tuesday | Wednesday | Thursday | Friday | Saturday | Sunday","how":"long"},"labels":{"job":"what is done","part":"when","by":"by what time","days":"on which days","how":"how it is done"}},
+ "ticks":{"one":"tick","many":"ticks","title":"who","fields":{"job":"link!: jobs","who":"text","month":"text!","days":"long"},"labels":{"days":"done on"}},
+ "notes":{"one":"message","many":"messages","title":"what","fields":{"what":"text!","who":"text","from":"text","phone":"text","day":"date","detail":"long","done":"yesno"},"labels":{"what":"what it is","who":"who it is for","from":"who rang or came by","phone":"how to reach them","day":"not before","detail":"what to know"}},
+ "reads":{"one":"reader","many":"readers","title":"who","fields":{"who":"text!","notes":"long"},"labels":{"notes":"messages they have read"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { jobs: mini.table("jobs"), ticks: mini.table("ticks"), notes: mini.table("notes"), reads: mini.table("reads") };
+/** What goes with a record, the fields with a name of a person, the ones the app sets itself, what a box takes in, and who a record is handed to. */
+const PARTS = { jobs: [["ticks", "job"]] };
+const WHO = { ticks: ["who"], notes: ["who"], reads: ["who"] };
+const QUIET = { notes: ["done"], ticks: ["job", "month"], reads: ["notes"] };
+const MOMENTS = { jobs: { by: "time" } };
+const HOLDS = { notes: "who" };
+const CHECK = {};
+const DAILY = ["Opening", "During the day", "Closing"];
+/** A list to begin with: what, when, by what time. */
+const USUAL = [["Unlock the door and put the lights on", 0, "08:00"], ["Listen to the messages on the phone", 0, "08:30"], ["Put out today's list of visitors", 0, ""], ["Take in the post and pass it on", 1, "12:00"], ["Tidy the waiting room", 1, ""], ["Put paper in the printer", 1, ""], ["Set the phone to the evening message", 2, ""], ["Lock the cupboard with the keys", 2, ""], ["Lights off, door locked", 2, "18:00"]];
+
+//together
+
+const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+const brief = (at) => clock(at).replace(/:00(?=\s?[ap])/i, "");
+const at = (date, time) => brief(`${date}T${time}`);
+let day = today();
+
+// ---- The list of a day ----
+// Each person has a record a month for each job, a line for each day it was done: "28 08:05". So two people never write over each
+// other, whoever may only add can tick too, and a year of days stays small.
+const LINE = /^(\d\d) (\d\d:\d\d)$/;
+let ticked = new Map();
+function readTicks() {
+  ticked = new Map();
+  for (const r of rows("ticks")) for (const text of (r.days || "").split("\n")) {
+    const m = LINE.exec(text), key = m && `${r.job} ${r.month}-${m[1]}`;
+    if (key) ticked.set(key, [...(ticked.get(key) || []), { r, who: r.who, time: m[2] }].sort((a, b) => a.time.localeCompare(b.time)));
+  }
+}
+const ticksOf = (j, date) => ticked.get(`${j.id} ${date}`) || [];
+/** Whether a job is for that day: its weekday, and not from before the job was there. */
+function isFor(j, date) {
+  const n = asDate(date).getDay(), on = j.days || "Every day";
+  const fits = on === "Every day" || (on === "Monday to Friday" ? n > 0 && n < 6 : on === "Saturday and Sunday" ? n % 6 === 0 : asDate(date).toLocaleDateString("en", { weekday: "long" }) === on);
+  return ticksOf(j, date).length > 0 || (fits && (j.demo || date >= dayOf(new Date(j.createdAt))));
+}
+const partOf = (j) => Math.max(0, DAILY.indexOf(j.part));
+const jobs = () => rows("jobs").sort((a, b) => partOf(a) - partOf(b) || (a.by || "99").localeCompare(b.by || "99") || a.createdAt - b.createdAt);
+const isLate = (j, date) => !ticksOf(j, date).length && (date < today() || (date === today() && !!j.by && timeOf(new Date()).slice(11) > j.by && (j.demo || timeOf(new Date(j.createdAt)) < `${date}T${j.by}`)));
+function untick(j, date) {
+  const own = ticksOf(j, date).filter(({ r }) => may("edit", "ticks", r.id)).map(({ r }) => [r.id, { days: r.days.split("\n").filter((x) => !x.startsWith(`${date.slice(8)} `)).join("\n") }]);
+  if (own.length) changeAll("ticks", own);
+}
+function tick(j, date) {
+  if (ticksOf(j, date).length) return untick(j, date);
+  const month = date.slice(0, 7), text = `${date.slice(8)} ${timeOf(new Date()).slice(11)}`, r = rows("ticks").find((x) => x.job === j.id && x.month === month && same(x.who, me()) && may("edit", "ticks", x.id));
+  if (r) TABLES.ticks.update(r.id, { days: [...(r.days || "").split("\n").filter(Boolean), text].sort().join("\n") }); else add("ticks", { job: j.id, who: me(), month, days: text });
+  undoToast(`Done: ${short(j.job)}`, () => untick(j, date));
+}
+function jobRow(j) {
+  const [first] = ticksOf(j, day), late = isLate(j, day), ahead = day > today();
+  const box = ticker("jobs", { ...j, done: !!first }, j.job, () => tick(j, day));
+  box.disabled = ahead || (first ? !ticksOf(j, day).every(({ r }) => may("edit", "ticks", r.id)) : !may("add", "ticks"));
+  const li = make("li", "item", box, make("div", "grow", nameOf("jobs", j, j.job), j.how && make("p", "sub note", j.how), first ? make("p", "sub", line(first.who, at(day, first.time))) : (j.by || late) && make("p", late ? "bad" : "sub", line(day < today() ? "Not done" : j.by && `By ${at(day, j.by)}`))), first?.who && face(first.who));
+  li.toggleAttribute("data-done", !!first);
+  return li;
+}
+function drawDay() {
+  const all = jobs(), here = all.filter((j) => isFor(j, day)), done = here.filter((j) => ticksOf(j, day).length).length;
+  $("day-name").textContent = nearWords(day);
+  $("day-done").textContent = here.length ? (done === here.length ? "All done" : `${done} of ${here.length} done`) : all.length ? "Nothing to do on this day" : "";
+  $("gone").hidden = !here.length;
+  $("gone").firstChild.style.width = `${here.length ? Math.round((100 * done) / here.length) : 0}%`;
+  $("after").disabled = day > today();
+  $("before").disabled = daysTo(day) < -60;
+  $("none").hidden = all.length > 0;
+  $("parts").replaceChildren(...DAILY.flatMap((name, i) => { const some = here.filter((j) => partOf(j) === i); return some.length ? [make("section", "panel", make("h2", "", name), make("ul", "list", some.map(jobRow)))] : []; }));
+}
+/** Who did what in the last seven days, and what was left out. A day with nothing ticked was not a day at the desk. */
+function drawWeek() {
+  const dates = [-6, -5, -4, -3, -2, -1, 0].map(inDays), all = jobs().filter((j) => dates.some((d) => isFor(j, d))), open = dates.map((d) => d === today() || all.some((j) => ticksOf(j, d).length));
+  $("sheet-box").hidden = !all.length;
+  $("sheet-none").hidden = all.length > 0;
+  $("sheet-head").replaceChildren(make("th", "", "Daily job"), ...dates.map((d) => make("th", "", named(button(asDate(d).toLocaleDateString(undefined, { weekday: "short", day: "numeric" }), "press", () => { day = d; show("day"); }, `day ${d}`), `Open ${dateWords(d)}`))));
+  $("sheet").replaceChildren(...all.map((j) => make("tr", "", make("td", "", j.job), ...dates.map((d, i) => {
+    const [first] = ticksOf(j, d);
+    if (first) { const el = face(first.who); el.removeAttribute("aria-hidden"); el.setAttribute("role", "img"); if (!first.who) { el.textContent = "\u2713"; el.removeAttribute("data-none"); } return make("td", "", named(el, line(`Done${first.who ? ` by ${first.who}` : ""}`, at(d, first.time)))); }
+    return make("td", "", open[i] && isFor(j, d) ? make("span", d < today() ? "bad" : "sub", d < today() ? "Not done" : "Open") : make("span", "sub", "\u2013"));
+  }))), make("tr", "foot", make("td", "sub", "Done"), ...dates.map((d, i) => { const some = all.filter((j) => isFor(j, d)); return make("td", "sub", open[i] ? `${some.filter((j) => ticksOf(j, d).length).length} of ${some.length}` : "\u2013"); })));
+}
+
+// ---- Messages, and who has read them ----
+const readBy = (n) => rows("reads").filter((r) => (r.notes || "").split("\n").includes(n.id)).map((r) => r.who);
+const isDue = (n) => !n.done && (!n.day || n.day <= today());
+/** What stands here for whoever begins: not what one wrote, and not what is for somebody else. */
+const isFresh = (n) => !!me() && may("add", "reads") && isDue(n) && !isMe(n.addedBy) && (!n.who || isMe(n.who)) && !readBy(n).some(isMe);
+const notes = () => rows("notes").sort((a, b) => (a.day || "").localeCompare(b.day || "") || a.createdAt - b.createdAt);
+function noteRow(n, key) {
+  const seen = readBy(n);
+  const li = make("li", "item long", ticker("notes", n, n.what), make("div", "grow", nameOf("notes", n, n.what), n.detail && make("p", "note", n.detail), make("p", "sub", line(n.from && `From ${n.from}`, n.phone, n.day && n.day > today() && `Not before ${nearly(n.day)}`)), make("p", "sub", line(n.addedBy && `Left by ${n.addedBy}`, dayOf(new Date(n.createdAt)) === today() ? brief(n.createdAt) : nearWords(dayOf(new Date(n.createdAt))), seen.length && `Read by ${seen.join(", ")}`))),
+    n.done ? person(n.who, "Whoever was here") : taker("notes", n.id, n.who, n.what, () => changeAll("notes", [[n.id, { who: me() }]], `Yours: ${short(n.what)}`), "Take it", "Whoever is here", `${key} ${n.id}`), ...(n.done ? [] : talk("notes", n)));
+  li.toggleAttribute("data-done", n.done);
+  return li;
+}
+/** Each person has one record of what they have read. What is done or gone leaves it. */
+function haveRead() {
+  const r = rows("reads").find((x) => isMe(x.who) && may("edit", "reads", x.id)), open = new Set(rows("notes").filter((n) => !n.done).map((n) => n.id));
+  const list = [...new Set([...(r?.notes || "").split("\n"), ...notes().filter(isFresh).map((n) => n.id)])].filter((id) => open.has(id)).join("\n");
+  if (r) TABLES.reads.update(r.id, { notes: list });
+  else if (rows("notes").every((n) => n.demo)) TABLES.reads.examples([...rows("reads"), { id: "me", who: me(), notes: list }]);
+  else TABLES.reads.add({ who: me(), notes: list });
+}
+function drawNotes() {
+  drawWhose($("whose"));
+  const all = notes(), open = all.filter((n) => !n.done), some = open.filter((n) => !mine || !n.who || isMe(n.who)), fresh = all.filter(isFresh), past = all.filter((n) => n.done && Date.now() - n.updatedAt < 7 * 86400000).reverse();
+  document.querySelector('[data-view="notes"]').textContent = open.length ? `Messages (${open.length})` : "Messages";
+  $("notes-name").textContent = open.length ? `${count(open.length, "message")} open` : "No messages";
+  $("notes").replaceChildren(...some.map((n) => noteRow(n, "all")));
+  $("notes-none").hidden = some.length > 0;
+  $("notes-none").textContent = open.length ? "None of these is for you." : "What somebody rang about, what to give to whom, or what the next one should know. It stays here until it is done.";
+  $("past-box").hidden = !past.length;
+  $("past").replaceChildren(...past.map((n) => noteRow(n, "past")));
+  $("fresh").hidden = !fresh.length;
+  $("fresh-name").textContent = `${count(fresh.length, "message")} for you to read`;
+  $("fresh-list").replaceChildren(...fresh.map((n) => noteRow(n, "fresh")));
+}
+
+// ---- Who is at the desk ----
+/** The shifts of an app that keeps them, such as Branch shifts. They are only read. */
+const plans = mini.records("shift");
+let turns = [], asks = "";
+plans.watch((all, info) => {
+  turns = info.sample ? [] : all.map(({ values: v }) => {
+    // A date with a time comes from another app in milliseconds.
+    const from = +new Date(v.starts || v.start || NaN), start = from ? timeOf(new Date(from)) : "", end = String(v.end || v.until || ""), time = /^\d\d:\d\d/.test(end) && end.slice(0, 5);
+    const to = time ? +new Date(`${time > start.slice(11, 16) ? start.slice(0, 10) : addDays(start.slice(0, 10), 1)}T${time}`) : end ? +new Date(end) : from + (Number(v.hours) || 0) * 3600000;
+    return { who: String(v.who || v.person || ""), where: String(v.branch || ""), from, to };
+  }).filter((x) => x.who && x.to > x.from).sort((a, b) => a.from - b.from);
+  asks = ["choose", "asks"].includes(info.state) ? [...new Set(info.sources.map((x) => x.appName))].join(" or ") : "";
+  redraw();
+});
+function drawDuty() {
+  const now = Date.now(), el = $("duty"), ask = asks && !load("alone", false), places = [...new Set(turns.filter((x) => x.to > now - 7 * 86400000).map((x) => x.where))].filter(Boolean).sort(), place = places.includes(load("place", "")) ? load("place", "") : places[0];
+  const some = turns.filter((x) => x.to > now && (places.length < 2 || x.where === place)), on = some.filter((x) => x.from <= now), next = some.find((x) => x.from > now);
+  const when = (x) => { const d = dayOf(new Date(x.from)); return line(`${nearly(d)}, ${brief(x.from)}`); };
+  el.hidden = !(ask || on.length || next);
+  if (el.hidden) return;
+  if (!on.length && !next) return el.replaceChildren(make("div", "grow", make("strong", "", `Do you plan who works in ${asks}?`), make("p", "sub", "Then this page says who is at the desk now, and who comes next.")), button("Look there", "", () => plans.choose(), "look"), button("No, thanks", "quiet", () => { save("alone", true); redraw(); }, "alone"));
+  const pick = places.length > 1 && named(make("select", "field", places.map((x) => new Option(x, x))), "Which desk");
+  if (pick) { pick.value = place; pick.addEventListener("change", () => { save("place", pick.value); redraw(); }); }
+  el.replaceChildren(...on.map((x) => face(x.who)), make("div", "grow", make("p", on.length ? "state good" : "state none", on.length ? "At the desk now" : "Nobody is at the desk now"), make("h2", "", on.length ? on.map((x) => x.who).join(", ") : `${next.who} is next`), make("p", "sub", on.length ? line(`Until ${brief(Math.min(...on.map((x) => x.to)))}`, next && `next is ${next.who}, ${when(next)}`) : `From ${when(next)}`)), ...(pick ? [pick] : []));
+}
+
+// ---- Pressing and opening ----
+$("new").addEventListener("click", () => edit("notes", { title: "Leave a message", why: "With no name, it is for whoever comes to the desk next." }));
+$("add-job").addEventListener("click", () => edit("jobs", { given: { part: DAILY[0], days: "Every day" }, title: "New daily job", why: "It is there to tick off again on each of its days." }));
+$("usual").addEventListener("click", () => { const added = USUAL.map(([job, part, by]) => TABLES.jobs.add({ job, part: DAILY[part], by, days: "Monday to Friday" })); undoToast(`${count(added.length, "daily job")} added`, () => { for (const j of added) if (TABLES.jobs.get(j.id)) TABLES.jobs.remove(j.id); }); });
+$("before").addEventListener("click", () => { day = addDays(day, -1); redraw(); });
+$("after").addEventListener("click", () => { day = addDays(day, 1); redraw(); });
+$("read").addEventListener("click", haveRead);
+function openRecord(table) { if (table === "jobs" || table === "ticks") day = today(); show(table === "notes" ? "notes" : "day"); }
+let minute = timeOf(new Date());
+setInterval(() => {
+  const now = timeOf(new Date());
+  if (document.hidden || minute === now) return;
+  // A page that stays open goes on to the new day.
+  if (day === minute.slice(0, 10)) day = now.slice(0, 10);
+  minute = now;
+  redraw();
+}, 1000);
+
+const widget = (own) => {
+  const some = own("jobs").filter((j) => isFor(j, today())), open = own("notes").filter(isDue);
+  return { label: "Front desk", value: some.length ? `${some.filter((j) => ticksOf(j, today()).length).length} of ${some.length}` : String(open.length), caption: some.length ? "done today" : "messages open", items: open.slice(0, 6).map((n) => ({ title: n.what, subtitle: n.who ? `For ${n.who}` : "", table: "notes", record: n.id })) };
+};
+/** At nine on the day a message is for. */
+const reminders = (own) => own("notes").filter((n) => !n.done && n.day && isMe(n.who)).map((n) => ({ at: +new Date(`${n.day}T09:00`), text: `At the front desk: ${n.what}` }));
+function draw() { readTicks(); drawDuty(); drawDay(); drawNotes(); drawWeek(); }
+
+// ---- Examples ----
+{
+  TABLES.jobs.examples(USUAL.map(([job, part, by], i) => ({ id: `j${i}`, job, part: DAILY[part], by, days: "Every day" })));
+  const kept = {}, put = (i, n, who, time) => { const d = inDays(n), key = `t${i} ${who} ${d.slice(0, 7)}`; (kept[key] ||= { id: key, job: `j${i}`, who, month: d.slice(0, 7), days: [] }).days.push(`${d.slice(8)} ${time}`); };
+  for (let n = -6; n <= 0; n++) USUAL.forEach((_, i) => { if (n ? (i * 5 + n * 3) % 11 : i < 3) put(i, n, (i < 4) === (n % 2 === 0) ? "Leo Marsh" : "Sara Lind", i < 3 ? `07:5${i + 2}` : i < 6 ? "11:20" : "17:45"); });
+  TABLES.ticks.examples(Object.values(kept).map((t) => ({ ...t, days: t.days.sort().join("\n") })));
+  TABLES.notes.examples([
+    { id: "n1", what: "The lift is being repaired until noon", who: "", detail: "Send people to the side door. The ramp is there." },
+    { id: "n2", what: "Ring back about the meeting room", who: "Ana Costa", from: "Tom Reed", phone: "extension 214" },
+    { id: "n3", what: "Give the parcel to the courier", who: "", day: inDays(2), detail: "It is on the lower shelf, with a green label." },
+    { id: "n4", what: "Order visitor badges", who: "Leo Marsh", done: true },
+  ]);
+  TABLES.reads.examples([{ id: "r1", who: "Leo Marsh", notes: "n1" }]);
+}
+redraw();
+</script>
+</body>
+</html>

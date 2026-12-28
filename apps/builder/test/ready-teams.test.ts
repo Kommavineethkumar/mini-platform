@@ -7,6 +7,7 @@ import { composePage } from "../src/core/ready/made";
 import access from "../src/core/ready/pages/access";
 import branches from "../src/core/ready/pages/branches";
 import daily from "../src/core/ready/pages/daily";
+import frontdesk from "../src/core/ready/pages/frontdesk";
 import helpers from "../src/core/ready/pages/helpers";
 import incident from "../src/core/ready/pages/incident";
 import interviews from "../src/core/ready/pages/interviews";
@@ -57,7 +58,7 @@ const hands = (win: Window) => {
 
 describe("the ready-made apps for a team", () => {
   it("are found by the words people use for them", () => {
-    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["month end", "purchases"], ["scorecard", "interviews"], ["stocktake", "branches"], ["takings", "daily"], ["swap", "shifts"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
+    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["month end", "purchases"], ["scorecard", "interviews"], ["stocktake", "branches"], ["takings", "daily"], ["swap", "shifts"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"], ["reception", "frontdesk"], ["clinic", "frontdesk"], ["opening checklist", "frontdesk"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
     expect(READY.filter((r) => TEAMS.includes(r))).toHaveLength(TEAMS.length);
   });
   it.each(TEAMS.map((t) => t.id))("%s keeps its records in tables a team can share, with a place for who uses it", async (id) => {
@@ -139,7 +140,7 @@ describe("the ready-made apps for a team", () => {
     }, seed);
   });
   it("offers nothing to change to somebody who may only look", { timeout: 60_000 }, async () => {
-    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [oncall, ["Shifts", "Handed over", "Now"]], [runsheet, ["All events", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]], [signoffs, ["To do", "Clients", "Work"]], [branches, ["Running low", "On the way", "History", "Stock"]], [daily, ["One branch", "Last 8 weeks", "Week"]], [shifts, ["Needs somebody (2)", "My shifts", "Week"]]] as const) {
+    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [oncall, ["Shifts", "Handed over", "Now"]], [runsheet, ["All events", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]], [signoffs, ["To do", "Clients", "Work"]], [branches, ["Running low", "On the way", "History", "Stock"]], [daily, ["One branch", "Last 8 weeks", "Week"]], [shifts, ["Needs somebody (2)", "My shifts", "Week"]], [frontdesk, ["Last 7 days", "Messages (3)", "Today"]]] as const) {
       await use(page, async (by) => {
         (by.win as unknown as { can: unknown }).can = (what: string, table: string) => { expect(["add", "edit"]).toContain(what); expect(composePage(page).html).toContain(`"${table}":{"one"`); return false; };
         for (const tab of tabs) await by.press(tab);
@@ -240,6 +241,7 @@ describe("the ready-made apps for a team", () => {
     expect(dates(oncall)).toEqual(["shifts.start"]);
     for (const page of [branches, daily]) expect(dates(page)).toEqual([]);
     expect(dates(shifts)).toEqual(["shifts.starts"]);
+    expect(dates(frontdesk)).toEqual(["notes.day"]);
   });
   it("says how long an incident took when its task on the Board was what ended it", async () => {
     const { win, close } = await openApp(composePage(incident).html.replace("const STAGES =", "window.kept = TABLES;\nconst STAGES ="), { "app:me": JSON.stringify("Tom Reed") });
@@ -1137,8 +1139,7 @@ describe("the ready-made apps for a team", () => {
       const is = async (name: string) => { await by.press(by.all('[data-view="own"]')[0]); by.type("name", name); await drawn(); };
       const needs = async () => by.press(by.all('[data-view="open"]')[0]);
       await by.press("Add a branch"); await by.fill({ name: "North" });
-      // A new shift is for the branch on the screen.
-      by.type("branch", (by.win.document.querySelectorAll("#branch option")[1] as unknown as HTMLOptionElement).value); await drawn();
+      // A new shift is for the only branch.
       const plan = async (who: string, n: number) => { await by.press("New shift"); await by.fill({ what: "Till", who, starts: `${day(n)}T09:00`, until: "17:00" }); };
       await plan("Kim", 1);
       await plan("Kim", 1);
@@ -1162,6 +1163,81 @@ describe("the ready-made apps for a team", () => {
       expect(at("#own")).not.toMatch(/^Tomorrow/);
       // What they said was about the shift they gave up.
       expect(at("#own")).not.toContain("Exam");
+    });
+  });
+  it("says which hours nobody is planned for, and needs no choice with one branch", { timeout: 60_000 }, async () => {
+    await use(shifts, async (by) => {
+      await by.press("Add a branch"); await by.fill({ name: "Desk", need: "2", opens: "08:00" });
+      expect(by.text("#editor .form-error")).toBe("Give both times, or leave both empty.");
+      await by.fill({ closes: "18:00" });
+      // The only branch is the one on the screen.
+      expect(by.all("#branch")).toEqual([]);
+      expect(by.text("#branch-about")).toMatch(/^Desk.*Needs 2 people each day/);
+      const plan = async (who: string, from: string, until: string) => { await by.press("New shift"); await by.fill({ what: "Desk", who, starts: `${day(1)}T${from}`, until }); };
+      await plan("Kim", "08:00", "12:00");
+      await plan("Lee", "09:00", "13:00");
+      if (new Date().getDay() !== 0) expect(by.text("#sheet .gap")).toMatch(/^Nobody 1.*to/);
+      expect(by.text("#sheet .shift")).not.toContain("Desk, Desk");
+      await by.press("Needs somebody (1)");
+      expect(by.text("#open")).toMatch(/^Tomorrow, .*Nobody is planned at Desk/);
+      await by.press("Plan a shift"); await by.fill({ what: "Desk", who: "Kim" });
+      expect(by.all("#open li")).toEqual([]);
+    });
+  });
+  it("ticks the desk's list each day anew, and says who has read what", { timeout: 60_000 }, async () => {
+    const seed = { "app:me": JSON.stringify("Kim") };
+    await use(frontdesk, async (by) => {
+      await by.press("Add a daily job"); await by.fill({ job: "Water the plants" });
+      expect(by.text("#day-done")).toBe("0 of 1 done");
+      await by.press("Done: Water the plants");
+      expect(by.text("#day-done")).toBe("All done");
+      expect(by.text("#parts")).toContain("Kim");
+      await by.press("Day after");
+      expect(by.text("#day-done")).toBe("0 of 1 done");
+      // Nothing is ticked before its day.
+      expect((by.win.document.querySelector("#parts .box") as unknown as HTMLInputElement).disabled).toBe(true);
+      await by.press("Day before");
+      await by.press("Done: Water the plants");
+      expect(by.text("#day-done")).toBe("0 of 1 done");
+      await by.press("Done: Water the plants"); await by.press("Undo");
+      expect(by.text("#day-done")).toBe("0 of 1 done");
+      // It was not there yesterday, so it is not missing then.
+      await by.press("Day before");
+      expect(by.text("#day-done")).toBe("Nothing to do on this day");
+      await by.press("Leave a message"); await by.fill({ what: "Ring the plumber", who: "Lee", from: "Ana" });
+      await by.press("Messages (1)");
+      expect(by.text("#notes")).toMatch(/Ring the plumber.*From Ana.*Lee/);
+      await by.press("Done: Ring the plumber");
+      expect(by.text("#past")).toContain("Ring the plumber");
+    }, seed);
+    // The examples have a message for whoever comes next.
+    await use(frontdesk, async (by) => {
+      expect(by.text("#fresh-name")).toBe("1 message for you to read");
+      await by.press("I have read this");
+      expect(by.text("#fresh-name")).toBe("");
+      await by.press("Messages (3)");
+      expect(by.text("#notes")).toMatch(/Read by Leo Marsh, Kim/);
+    }, seed);
+  });
+  it("adds up what two people ticked at once, and reads who is at the desk from an app with shifts", { timeout: 60_000 }, async () => {
+    const page = { ...frontdesk, html: frontdesk.html.replace('mini.records("shift")', "({ watch(f) { window.found = f; }, choose() { window.looked = true; } })").replace("const DAILY =", "window.kept = TABLES;\nconst DAILY =") };
+    await use(page, async (by) => {
+      const win = by.win as unknown as { found(all: object[], info: object): void; looked?: boolean; kept: Record<string, { add(v: object): { id: string }; all(): object[] }> };
+      const { jobs, ticks } = win.kept as unknown as { jobs: { add(v: object): { id: string } }; ticks: { add(v: object): void; all(): object[] } };
+      const job = jobs.add({ job: "Open up", part: "Opening", days: "Every day" }).id, today = day(0);
+      for (const [who, time] of [["Lee", "08:10"], ["Kim", "08:05"]]) ticks.add({ job, who, month: today.slice(0, 7), days: `${today.slice(8)} ${time}` });
+      await drawn();
+      expect(by.text("#day-done")).toBe("All done");
+      expect(by.text("#parts")).toContain("Kim");
+      await by.press("Done: Open up");
+      expect(by.text("#day-done")).toBe("0 of 1 done");
+      win.found([], { state: "choose", sources: [{ appName: "Branch shifts" }] }); await drawn();
+      expect(by.text("#duty")).toContain("Do you plan who works in Branch shifts?");
+      await by.press("Look there");
+      expect(win.looked).toBe(true);
+      const shift = (who: string, date: string, starts: string, until: string) => ({ ref: who, values: { what: "Desk", who, branch: "Desk", starts: +new Date(`${date}T${starts}`), until } });
+      win.found([shift("Ana Costa", day(1), "08:00", "13:00"), shift("Lee", day(0), "00:00", "23:59")], { state: "ready", sources: [] }); await drawn();
+      expect(by.text("#duty")).toMatch(/At the desk now.*Lee.*next is Ana Costa, tomorrow/);
     });
   });
 });

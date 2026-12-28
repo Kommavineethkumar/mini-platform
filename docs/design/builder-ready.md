@@ -138,7 +138,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; fourteen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; fifteen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (the plan minute by minute, with what is on now and one press to move the rest) and **Access desk** (who asks for a system,
@@ -153,6 +153,8 @@ The tenth is **Sign-offs** (what each client asked for, what they have seen, wha
 agency or somebody who works alone.
 The eleventh is **On call** (who can be reached now and until when, the times nobody has, and what one shift hands over to the next). It rings
 nobody: it says whom to tell. What is still open can name an incident of the team's Incidents app, and goes along at every handover until it is done.
+The twelfth is **Front desk** (what is done every day at opening, during the day and at closing, messages with who has read them, and what was
+left out in the last seven days), for a reception, a practice, a library or volunteers who take turns.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together
@@ -201,6 +203,12 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
   take it" are answers of their own, so somebody who may only add can say them, and whoever plans gives the shift. A swap changes both
   shifts or none, and nobody is given two at once, in whatever branch the other one is.
+- **Hours nobody is planned for show by themselves.** A branch can say from when until when somebody has to be there. Each day that has shifts then
+  names the hours without anybody, under the week and in Needs somebody. With one branch the page asks for no branch anywhere.
+- **A day's list starts anew every day.** In Front desk each person has one record a month for each daily job, with a line for each day, so two people
+  who tick the same job at once count once, and somebody who was offline adds to the day instead of replacing it. Who is at the desk is read from the
+  app that plans the shifts (`mini.records("shift")`) after one question; Front desk plans none itself. A message says who has read it, and the
+  page says that everybody can read all of them, so nothing about a visitor's health or papers belongs there.
 - **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
