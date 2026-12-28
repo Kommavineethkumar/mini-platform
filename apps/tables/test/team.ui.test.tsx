@@ -85,6 +85,18 @@ describe("sharing", () => {
     expect(dialog()).not.toContain("hidden in Excel");
   });
 
+  it("names the columns the person hides here, which go along", async () => {
+    await mount(); await openFile();
+    await act(async () => { everyPlace()[0]?.desk.layOut({ shown: [0] }); }); await wait();
+    await press("More"); await press("Share with Flat 4…");
+    expect(dialog()).toContain("2 rows in 2 columns");
+    expect(dialog()).toContain("The column “Town” is hidden here. It goes along too.");
+    await press("Cancel");
+    await act(async () => { everyPlace()[0]?.desk.layOut({ shown: undefined }); }); await wait();
+    await press("More"); await press("Share with Flat 4…");
+    expect(dialog()).not.toContain("hidden here");
+  });
+
   it("leaves nothing half there when it does not get through", async () => {
     await mount(); await openFile();
     await press("More"); await press("Share with Flat 4…");
