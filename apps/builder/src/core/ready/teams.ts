@@ -23,4 +23,8 @@ export const TEAMS: readonly ReadyApp[] = [
     text: "Keep who has access to what: people ask for a system with a reason, the one who looks after it approves or sends it back, somebody sets it up by hand, and it is on the list of the person. When somebody leaves, everything they have goes on a list to take away. Go through all of it in a review now and then.",
     has: ["Ask, a yes from the right person, then set up", "Somebody leaves: all they have, in one list", "A review of every line, with who said keep"],
     next: ["Let two people have to say yes for a system", "Start with a usual list for each kind of job", "Show which system has the most people on a chart"] },
+  { id: "interviews", name: "Interviews", group: "Team", find: "hiring team panel candidate feedback scorecard recruit job applicant decision offer hire interview", icon: "chat",
+    text: "Hire somebody together: each job has who decides and what we look for, each candidate has interviews with a person and a time, and after each one that person says yes or no and why. Show who still has to answer, decide with a reason, and keep who has to be told.",
+    has: ["Everybody says what they think before they see the others", "An offer or Not now, with who decided and why", "The next candidate gets the same interviews"],
+    next: ["Add the questions we ask in each interview", "Count how candidates found us on a chart", "Add a short task that candidates send back"] },
 ];
