@@ -486,4 +486,25 @@ describe("the ready-made apps for a team", () => {
       expect(by.all("#stands button")).toEqual(["To answer", "Waiting", "Finished"]);
     } finally { await close(); }
   });
+  it("starts somebody who was hired in another app, once that app may be looked at", { timeout: 60_000 }, async () => {
+    const page = { ...starters, html: starters.html.replace('mini.records("candidate")', "({ watch(f) { window.found = f; }, choose() { window.looked = true; } })") };
+    await use(page, async (by) => {
+      const win = by.win as unknown as { found(rows: unknown[], info: unknown): void; looked?: boolean };
+      const found = async (rows: unknown[], state = "ready") => { win.found(rows, { state, sources: [{ appName: "Interviews" }] }); await drawn(); };
+      const candidate = (name: string, decision: string) => ({ ref: `local.interviews/candidates/${name}`, name, appName: "Interviews", values: { name, decision, job: "Shop assistant" } });
+      expect(by.text("#hired")).toBe("");
+      await found([], "choose");
+      expect(by.text("#hired")).toContain("Do you hire with Interviews?");
+      await by.press("Look there");
+      expect(win.looked).toBe(true);
+      await found([candidate("Sam Lee", "Hired"), candidate("Kim Vu", "Not now"), candidate("Ola Berg", "Hired")]);
+      expect(by.text("#hired")).toMatch(/Sam Lee is hiredShop assistant · Interviews.*Ola Berg is hired/);
+      expect(by.text("#hired")).not.toContain("Kim Vu");
+      await by.press("Leave out Ola Berg");
+      await by.press("Plan their first weeks");
+      await by.fill({});
+      expect([by.text("#one-name"), by.text("#one-role")]).toEqual(["Sam Lee", expect.stringContaining("Shop assistant")]);
+      expect(by.text("#hired")).toBe("");
+    });
+  });
 });

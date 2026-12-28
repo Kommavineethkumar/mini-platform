@@ -12,6 +12,7 @@ VIEWS:
 STYLE: ${STYLES.starters}
 FEATURES:
 - Add somebody with their first day, buddy and lead, and the usual steps come with their dates
+- Whoever is hired in an app that keeps candidates, such as Interviews, is offered at the top and starts with one press
 - Steps stand under Before the first day, The first day, The first week, The first month and Later
 - A step is done by the buddy, the lead, the new person or somebody else by name; Only mine shows one's own
 - Tick a step off, with Undo; what is late says by how many days
