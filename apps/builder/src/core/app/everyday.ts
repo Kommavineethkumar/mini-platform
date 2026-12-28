@@ -105,7 +105,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       const kept = opened ? table.update(id, values, opened) : table.add({ ...(record || {}), ...values });
       d.close();
       if (o.onDone) o.onDone(kept || table.get(id));
-    } catch (err) { form.error(err.message); }
+    } catch (err) { if (err.shown) return d.close(); form.error(err.message); }
   });
   show();
   return d;

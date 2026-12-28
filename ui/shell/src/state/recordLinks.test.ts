@@ -84,6 +84,38 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
+describe("what has to be done before a record is finished", () => {
+  const tick = (t: string, o: object = {}) => ({ t, by: "Priya", at: 5, ...o });
+  const OWN = { "~:s.k1": { t: "Contract signed", x: 1 } };
+  it("holds a change back until it is done, and says what is left", async () => {
+    record(OWN);
+    expect(await setRecord(activeTeamScope.peek() as never, APP, KEY, { status: "Won" })).toMatchObject({ ok: false, steps: true, why: "Still to do before this lead is finished: Contract signed." });
+    expect(said()?.status).toBe("New");
+    expect(await setRecord(activeTeamScope.peek() as never, APP, KEY, { status: "Talking" })).toMatchObject({ ok: true });
+    record({ "~:s.k1": tick("Contract signed", { x: 1 }) });
+    expect(await setRecord(activeTeamScope.peek() as never, APP, KEY, { status: "Won" })).toMatchObject({ ok: true });
+    expect(said()).toMatchObject({ status: "Won", "~:s.k1": { by: "Priya" } });
+  });
+  it("puts its task back where the record stands when the task is moved to Done too soon, and says why", async () => {
+    record(OWN); task("todo"); await linked();
+    await moved("done");
+    expect(said()?.status).toBe("New");
+    expect(portal.tasks.t1?.column).toBe("todo");
+    expect(toasts.value.map((t) => t.text ?? (t as { message?: string }).message).join()).toContain("Contract signed");
+    record({ "~:s.k1": tick("Contract signed", { x: 1 }) });
+    missed({ type: "portal.resync" } as never);
+    await moved("done");
+    expect(said()?.status).toBe("Won");
+  });
+  it("gives the next one of work that comes back the same steps, still to do", async () => {
+    record({ call: "2030-01-07", often: "Every week", "~:s.k1": tick("Contract signed", { x: 1 }) });
+    await setRecord(activeTeamScope.peek() as never, APP, KEY, { status: "Won" });
+    const next = Object.entries(room(APP, TABLE)).find(([id]) => id !== "r1")?.[1].value as Record<string, unknown>;
+    expect(next).toMatchObject({ status: "New", "~:s.k1": { t: "Contract signed", x: 1 } });
+    expect((next["~:s.k1"] as { at?: number }).at).toBeUndefined();
+  });
+});
+
 describe("a record and its task on the Board", () => {
   it("a record on the Board says so to everyone, and the task starts where the record is", async () => {
     record({ status: "Talking" }); task("todo", { assignee: "user:u_priya" });

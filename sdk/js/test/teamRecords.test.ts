@@ -378,6 +378,14 @@ describe("two people who did the same", () => {
     expect(now()).toMatchObject({ addedBy: "Sam" });
     expect([kim.state().notice, lost.mock.calls]).toEqual([undefined, []]);
   });
+  it("the same step of a record ticked by two at once: whoever was first did it, and the other is told of no loss", async () => {
+    const { sam, kim, lost, now } = await both(), step = (by: string) => ({ ...next, "~:s.photos": { t: "Photos taken", by, at: 5 } });
+    await sam.store("deals").set("a~2", next); await settle();
+    const done = await Promise.allSettled([sam.store("deals").set("a~2", step("Sam"), next), kim.store("deals").set("a~2", step("Kim"), next)]); await settle();
+    expect(done.map((d) => d.status)).toEqual(["fulfilled", "fulfilled"]);
+    expect(now()).toMatchObject({ "~:s.photos": { by: "Sam" } });
+    expect([kim.state().notice, lost.mock.calls, kim.clashes()]).toEqual([undefined, [], []]);
+  });
   it("one of them without a connection: the same once it is back, and what differs is still told", async () => {
     for (const task of [next.task, "Send another list"]) {
       const { o, sam, kim, kimP, lost, now } = await both(), ask = kimP.host.host.request;

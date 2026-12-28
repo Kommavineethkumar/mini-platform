@@ -139,7 +139,13 @@ async function follow(board: CollabScope, w: MadeWork, did?: Did, doer: Doer = {
   const cols = await boardOf(board), same = agree(field, cols, value, task.column), next = same ? null : statusFor(field, cols, task.column);
   await tell(same ? value : (next ?? was?.says));
   // Refused, the record stays as it is and so does the task: that is how the two stand now.
-  if (next !== null && !(await setRecord(scope, w.app, recordKeyOf(at.on), { [field.name]: next }, undefined, doer)).ok) await tell(value);
+  const r = next === null ? null : await setRecord(scope, w.app, recordKeyOf(at.on), { [field.name]: next }, undefined, doer);
+  if (!r || r.ok) return;
+  await tell(value);
+  // Something has to be done first, and only the record says what: its task goes back to where the record stands.
+  if (!r.steps) return;
+  await moveTo(board, w, doer);
+  if (!doer.rule) toast(`${r.why} Tick what is done in ${at.table.app}.`, { icon: "warn", private: true });
 }
 
 /** What this person did to tasks, until it has come to rest: a drag over a board says so more than once. */

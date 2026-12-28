@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Car workshop</title>
+<style>
+/*together*/
+.button.primary { background-image: linear-gradient(145deg, var(--accent-lit), var(--accent)); }
+.head .field.find { width: 220px; }
+
+.who-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.who-list .part { padding: 10px 10px 2px; color: var(--muted); font-size: 12px; }
+.who-list button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px; border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.who-list button:hover { background: var(--faint); }
+.who-list button[aria-current] { background: var(--accent-soft); }
+.who-list strong { display: block; overflow-wrap: anywhere; }
+
+.one-name { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+.far { color: var(--accent); font-weight: 600; }
+.note { padding: 12px 16px; border-radius: 14px; background: var(--faint); }
+.note, .words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.verdict { display: grid; gap: 12px; padding: 16px; border-radius: 16px; background: var(--accent-soft); }
+.verdict .toolbar:empty { display: none; }
+.verdict.done { background: color-mix(in srgb, var(--good) 11%, transparent); color: inherit; }
+h3 { font-size: 16px; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: 14px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.shots { display: flex; flex-wrap: wrap; gap: 8px; }
+.shots .mk-see { width: 104px; height: 78px; }
+.shots .mk-see img { width: 100%; height: 100%; object-fit: cover; }
+.story { display: grid; margin: 0; padding: 0; list-style: none; }
+.story li { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid var(--border); }
+.lines li { flex-wrap: wrap; gap: 8px 12px; }
+.lines .grow { flex-basis: 180px; overflow-wrap: anywhere; }
+.price { font-variant-numeric: tabular-nums; font-weight: 600; }
+.wait { color: var(--wait); }
+.at { min-width: 62px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.full { height: 10px; border-radius: 5px; background: var(--rest); overflow: hidden; }
+.full i { display: block; height: 100%; border-radius: 5px; background: var(--accent); }
+.full.over i { background: var(--danger); }
+#say textarea { min-height: 80px; }
+#say-looks { display: grid; gap: 10px; }
+#say-looks label { display: flex; align-items: center; gap: 10px; }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Car workshop</h1><p class="sub">Which cars are here, what each one waits for, and who has said yes to what</p></div><button class="button primary" type="button" id="new" data-mini-needs="add jobs">Book a car</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a car of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="jobs">In the workshop</button>
+    <button type="button" role="tab" data-view="days">Bookings</button>
+    <button type="button" role="tab" data-view="cars">Cars</button>
+  </nav>
+
+  <section class="view" data-tab="jobs">
+    <div class="head"><h2 class="grow" id="jobs-sum"></h2><input class="field find" type="search" id="find-jobs" placeholder="Find a plate or a job" aria-label="Find a plate or a job"><div class="whose" id="whose"></div></div>
+    <div class="panel empty" id="jobs-none"><h2></h2><p></p></div>
+    <div class="panes" id="jobs-panes">
+      <section class="panel pane-index" aria-label="Cars in the workshop"><ul class="who-list" id="jobs"></ul></section>
+      <section class="panel pane-detail" id="job" aria-label="The job"></section>
+    </div>
+  </section>
+  <section class="view" data-tab="days" hidden>
+    <div class="head"><h2 class="grow">The next seven days</h2><button class="button" type="button" id="limit"></button></div>
+    <div class="view" id="days"></div>
+  </section>
+  <section class="view" data-tab="cars" hidden>
+    <div class="head"><h2 class="grow" id="cars-sum"></h2><input class="field find" type="search" id="find-cars" placeholder="Find a plate or an owner" aria-label="Find a plate or an owner"><button class="button" type="button" id="add-car" data-mini-needs="add cars">Add a car</button></div>
+    <p class="sub">Everybody who can open this app sees each owner and how to reach them. Keep it where only your team is.</p>
+    <div class="panel empty" id="cars-none"><h2></h2><p></p></div>
+    <div class="panes" id="cars-panes">
+      <section class="panel pane-index" aria-label="Cars"><ul class="who-list" id="cars"></ul></section>
+      <section class="panel pane-detail" id="car" aria-label="The car"></section>
+    </div>
+  </section>
+</main>
+<!--together-->
+<dialog class="dialog" id="say" aria-labelledby="say-name"><form id="say-form" autocomplete="off">
+  <div><h2 id="say-name"></h2><p class="sub" id="say-hint"></p></div>
+  <div id="say-looks" role="group" aria-label="Looked at"></div>
+  <label class="label" id="say-plate-row">Number plate<input class="field" id="say-plate" maxlength="40" list="plates"></label>
+  <label class="label" id="say-who-row"><span id="say-who-label"></span><input class="field" id="say-who" maxlength="80"></label>
+  <label class="label" id="say-text-row"><span id="say-label"></span><textarea class="field" id="say-text" maxlength="2000"></textarea></label>
+  <label class="label" id="say-hours-row">Hours of work in one day, everybody together<input class="field" id="say-hours" type="number" min="0" step="any" inputmode="decimal"></label>
+  <label class="label" id="say-next-row">What is due next time (you can leave this out)<input class="field" id="say-next" maxlength="120" placeholder="Yearly service"></label>
+  <label class="label" id="say-day-row">And when<input class="field" id="say-day" type="date"></label>
+  <p class="form-error" id="say-error" role="alert" hidden></p>
+  <div class="toolbar"><button class="button primary" id="say-go">Save</button><button class="button quiet" type="button" id="say-cancel">Cancel</button></div>
+</form></dialog>
+<datalist id="plates"></datalist>
+<script type="application/json" data-mini-tables>
+{"cars":{"one":"car","many":"cars","title":"plate","fields":{"plate":"text!","kind":"text","owner":"record: customer","reach":"text","next":"text","due":"date","note":"long"},"labels":{"plate":"number plate","kind":"what car is it?","owner":"whose car is it?","reach":"how to reach them","next":"what is due next","due":"when it is due","note":"good to know"}},
+ "jobs":{"one":"job","many":"jobs","title":"what","fields":{"car":"link!: cars","what":"text!","day":"date!","at":"text","hours":"number","promised":"text","price":"number","who":"text","details":"long","km":"number","keys":"text","came":"long","photos":"files","state":"choice: Booked | Here | Ready | Told | Gone","skipped":"text","closedOn":"text"},"labels":{"what":"what is to do?","day":"it comes on","at":"at what time","hours":"how many hours of work","promised":"promised for","price":"price we agreed","who":"who does it","details":"what the customer says","km":"on the clock now","keys":"where the key hangs","came":"scratches and damage it came with","photos":"photos of the car as it came","state":"how far it is"}},
+ "extras":{"one":"more work","many":"more work","title":"what","fields":{"job":"link!: jobs","what":"text!","price":"number","why":"long","photos":"files","says":"choice: Found | Asked | Yes | No","by":"text","who":"text","done":"yesno"},"labels":{"what":"what did you find?","price":"what it would cost","why":"why it has to be done","who":"who found it"}},
+ "orders":{"one":"order","many":"orders","title":"what","fields":{"job":"link!: jobs","what":"text!","amount":"number!","from":"text","due":"date","here":"yesno","who":"text"},"labels":{"what":"which part","amount":"how many","from":"ordered from","due":"it comes on","here":"it is here","who":"who ordered it"}},
+ "parts":{"one":"part","many":"parts","title":"line","fields":{"line":"text","job":"link!: jobs","part":"record!: product","amount":"number!","van":"record: branch","who":"text","on":"text"},"labels":{"line":"in words","part":"which part","amount":"how many","van":"from which shelf","who":"who took it","on":"when"}},
+ "story":{"one":"note","many":"notes","title":"text","fields":{"job":"link!: jobs","text":"long!","on":"text"},"labels":{"text":"what was said or done?"}},
+ "limits":{"one":"day","many":"days","title":"name","fields":{"name":"text","hours":"number"},"labels":{"hours":"hours of work in one day"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+// More work, orders and parts are records of their own: two people at one car, or somebody without a connection, never write over each other.
+const TABLES = { cars: mini.table("cars"), jobs: mini.table("jobs"), extras: mini.table("extras"), orders: mini.table("orders"), parts: mini.table("parts"), story: mini.table("story"), limits: mini.table("limits") };
+/** What goes with a record, its fields with a name of a person, who holds it, and the ones the app sets itself. */
+const PARTS = { cars: [["jobs", "car"]], jobs: [["extras", "job"], ["orders", "job"], ["parts", "job"], ["story", "job"]] };
+const WHO = { jobs: ["who"], extras: ["who"], orders: ["who"], parts: ["who"] };
+const HOLDS = { jobs: "who" };
+const MOMENTS = { jobs: { at: "time", promised: "datetime-local" } };
+const QUIET = { jobs: ["km", "keys", "came", "photos", "state", "skipped", "closedOn"], extras: ["job", "says", "by", "done"], orders: ["job", "here"], parts: ["line", "job", "on"], story: ["job", "on"] };
+/** "mb-204 x" and "MB 204X" are the same plate. */
+const plain = (plate) => (plate || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const carWith = (plate) => rows("cars").find((c) => !c.demo && plain(c.plate) === plain(plate));
+const more = (v) => (!(v.amount > 0) ? "Give how many, more than 0." : "");
+const paid = (v) => (v.price < 0 ? "A price is 0 or more." : "");
+const CHECK = {
+  cars: (v) => { const c = carWith(v.plate); return c && c.id !== editing.id ? `${c.plate} is already here.` : ""; },
+  jobs: (v) => (v.hours < 0 ? "Hours are 0 or more." : v.km < 0 ? "What is on the clock is 0 or more." : v.promised && v.promised.slice(0, 10) < v.day ? "It cannot be ready before it comes." : paid(v)),
+  extras: paid, orders: more, parts: more,
+};
+
+//together
+
+// ---- How a job stands ----
+const now = () => timeOf(new Date());
+const carOf = (j) => get("cars", j.car);
+const plateOf = (j) => carOf(j)?.plate || "A car that is gone";
+const ownerOf = (j) => carOf(j)?.owner?.name || "the customer";
+const inTime = (a, b) => a.createdAt - b.createdAt;
+const extrasOf = (j) => partsOf("extras", "job", j.id).sort(inTime);
+const ordersOf = (j) => partsOf("orders", "job", j.id).sort(inTime);
+const whenOf = (j) => (j.state === "Here" ? promise(j) : (j.state || "Booked") !== "Booked" ? "" : j.day !== today() ? nearWords(j.day) : j.at ? clock(`${j.day}T${j.at}`) : "");
+const jobsOf = (c) => partsOf("jobs", "car", c.id).sort((a, b) => b.day.localeCompare(a.day) || b.createdAt - a.createdAt);
+const isOpen = (j) => j.state !== "Gone";
+const money = (n) => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+/** What the customer said yes to: the price of the job, and of each piece of more work with a yes. */
+const agreed = (j) => (j.price || 0) + extrasOf(j).filter((x) => x.says === "Yes").reduce((n, x) => n + (x.price || 0), 0);
+const STAGES = ["Did it come?", "Comes today", "Ask the customer", "Tell the customer", "Nobody has it yet", "A part is late", "In work", "Waits for a yes", "Waits for a part", "Ready to collect", "Booked", "Handed back"];
+const NOW = 6;
+const stageOf = (j) => once(`stage ${j.id}`, () => {
+  if (j.state === "Gone") return "Handed back";
+  if (j.state === "Told") return "Ready to collect";
+  if (j.state === "Ready") return "Tell the customer";
+  if (j.state !== "Here") return j.day < today() ? "Did it come?" : j.day === today() ? "Comes today" : "Booked";
+  const says = extrasOf(j).map((x) => x.says || "Found"), away = ordersOf(j).filter((o) => !o.here);
+  if (says.includes("Found")) return "Ask the customer";
+  if (!j.who) return "Nobody has it yet";
+  if (away.some((o) => o.due && o.due < today())) return "A part is late";
+  return says.includes("Asked") ? "Waits for a yes" : away.length ? "Waits for a part" : "In work";
+});
+const rank = (j) => STAGES.indexOf(stageOf(j));
+const late = (j) => !!j.promised && ["Booked", "Here"].includes(j.state || "Booked") && j.promised < now();
+const promise = (j) => j.promised && `${nearly(j.promised.slice(0, 10))}, ${clock(j.promised)}`;
+/** What has to be settled before a car can be ready. */
+const between = (j) => [
+  ...extrasOf(j).filter((x) => !["Yes", "No"].includes(x.says)).map((x) => `No answer yet: ${x.what}`),
+  ...extrasOf(j).filter((x) => x.says === "Yes" && !x.done).map((x) => `Not done yet: ${x.what}`),
+  ...ordersOf(j).filter((o) => !o.here).map((o) => `Still on its way: ${o.what}`)];
+const byDay = (a, b) => a.day.localeCompare(b.day) || (a.at || "99").localeCompare(b.at || "99") || inTime(a, b);
+const inOrder = (all) => all.sort((a, b) => rank(a) - rank(b) || (a.promised || "9").localeCompare(b.promised || "9") || byDay(a, b));
+const files = (some) => some?.length > 0 && make("div", "shots", some.map((p) => miniFile(p, false, some)));
+
+// ---- A list, and one of it ----
+const found = (id, ...words) => { const q = $(id).value.trim().toLowerCase().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)); return q.every((w) => words.join(" ").toLowerCase().includes(w)); };
+/** Draws the list on the left with its parts, and says which one is open. */
+function index(kind, all, partOf, words, none) {
+  const now = all.find((r) => r.id === load(`open ${kind}`, "")) || all[0], empty = $(`${kind}-none`);
+  empty.hidden = all.length > 0;
+  $(`${kind}-panes`).hidden = !all.length;
+  if (!all.length) { const [title, why, add] = none(); empty.replaceChildren(...[make("h2", "", title), why && make("p", "", why), add].filter(Boolean)); return undefined; }
+  let part = "";
+  $(kind).replaceChildren(...upTo(kind, all, (r) => {
+    const at = partOf(r), head = at !== part && make("li", "part", at), el = button("", "", () => openOne(kind, r.id), `open ${r.id}`);
+    part = at;
+    el.className = "";
+    el.append(...words(r));
+    if (r.id === now.id) el.setAttribute("aria-current", "true");
+    return [head, make("li", "", el)].filter(Boolean);
+  }));
+  if (view === kind) mini.viewing?.(kind, now.id);
+  return now;
+}
+function openOne(kind, id) { save(`open ${kind}`, id); $(`${kind}-panes`).dataset.view = "detail"; show(kind); scrollTo(0, 0); }
+const back = (kind, id) => { const el = button("Back", "quiet", () => { delete $(`${kind}-panes`).dataset.view; document.querySelector(`[data-key="open ${id}"]`)?.focus(); }, "back"); el.classList.add("back"); return el; };
+const stack = (title, sub, bad) => make("span", "grow", make("strong", "", title), sub && make("span", bad ? "bad" : "sub", sub));
+const facts = (all) => { const some = all.filter(([, v]) => v); return some.length > 0 && make("dl", "facts", some.flatMap(([k, v]) => [make("dt", "", k), make("dd", "", v)])); };
+const go = (words, kind, id) => button(words, "press", () => openOne(kind, id), `go ${kind} ${id}`);
+
+// ---- In the workshop ----
+const shownHere = (j) => ["Booked", "Handed back"].includes(stageOf(j));
+function drawJobs() {
+  drawWhose($("whose"));
+  const every = rows("jobs").filter(carOf), here = every.filter((j) => !shownHere(j)), q = $("find-jobs").value.trim(), opened = load("open jobs", "");
+  const all = inOrder(every.filter((j) => (q ? found("find-jobs", j.what, j.details, plateOf(j), plain(plateOf(j)), carOf(j).kind, carOf(j).owner?.name, j.who, whenOf(j), stageOf(j)) : !shownHere(j) || j.id === opened) && (forMe(j.who) || (mine && !j.who && rank(j) < NOW)))), need = here.filter((j) => rank(j) < NOW).length;
+  $("jobs-sum").textContent = here.length ? line(count(here.length, "car"), need && `${need} need${need === 1 ? "s" : ""} something now`) : "No car here";
+  const j = index("jobs", all, stageOf, (x) => { const bad = late(x); return [stack(plateOf(x), line(bad && "Late", x.what, whenOf(x)), bad), face(x.who)]; },
+    () => (q ? ["Nothing found", "Try other words.", ""] : here.length ? ["Nothing of yours", me() ? "No car waits for you at the moment." : "Type your name to see what is yours.", ""] : ["No car here", every.length ? "Look at Bookings for what is to come." : "When somebody calls, book the car in: what is to do, and when it comes.", adder("Book a car", "primary", "jobs", () => ask(null, "car"), "first job")]));
+  if (j) drawJob(j);
+}
+function drawJob(j) {
+  const c = carOf(j), stage = stageOf(j), owner = ownerOf(j), left = between(j), can = may("edit", "jobs", j.id);
+  const act = (label, name, press) => changer(label, name, "jobs", j.id, press, label);
+  const copy = (what, name = "") => button("Copy for the customer", name, () => copyText("For the customer", letter(j, what)), "copy");
+  const itsHere = (name) => act("The car is here", name, () => arrive(j));
+  const [title, why, acts] = {
+    Booked: [`Comes ${nearly(j.day)}`, line(j.at && clock(`${j.day}T${j.at}`), j.hours && `${j.hours} h of work`), () => [itsHere("")]],
+    "Comes today": ["Comes today", line(j.at && clock(`${j.day}T${j.at}`), j.hours && `${j.hours} h of work`), () => [itsHere("primary")]],
+    "Did it come?": [`It was booked for ${nearly(j.day)}`, `Call ${owner}, or say that it is here.`, () => [itsHere("primary"), act("Another day", "", () => edit("jobs", { id: j.id }))]],
+    "Nobody has it yet": ["Nobody has it yet", "Somebody takes it, or it is given to somebody.", () => [act("Give it to somebody", me() ? "" : "primary", () => edit("jobs", { id: j.id }))]],
+    "Tell the customer": [`Tell ${owner} that it is ready`, line("Mini sends nothing", c.reach), () => [act(`${owner[0].toUpperCase()}${owner.slice(1)} knows`, "primary", () => step(j, { state: "Told" }, `${owner} knows that the car is ready`)), copy("ready"), act("Not ready after all", "quiet", () => ask(j, "wrong"))]],
+    "Ready to collect": ["Ready to collect", line(j.keys && `Key: ${j.keys}`, agreed(j) > 0 && `To pay: ${money(agreed(j))}`), () => [act("Hand it back", "primary", () => ask(j, "gone")), act("Not ready after all", "quiet", () => ask(j, "wrong"))]],
+    "Handed back": ["Handed back", line(dateWords(j.closedOn), agreed(j) > 0 && money(agreed(j))), () => [act("It came back", "", () => ask(j, "wrong"))]],
+  }[stage] || [{ "Ask the customer": `Ask ${owner} first`, "Waits for a yes": `${owner[0].toUpperCase()}${owner.slice(1)} has not said yet`, "A part is late": "A part should be here by now" }[stage] || (left.length ? "Under way" : "In work"), "", () => [!left.length && act("It is ready", "primary", () => ask(j, "ready")), extrasOf(j).some((x) => !["Yes", "No"].includes(x.says)) && copy("ask", stage === "Ask the customer" ? "primary" : "")]];
+  const row = (...inside) => make("li", "item", inside), list = (title, add, none, some) => make("div", "", make("div", "head", make("h3", "grow", title), ...add), some.length ? make("ul", "list lines", some) : make("p", "sub", none));
+  $("job").replaceChildren(...[back("jobs", j.id),
+    make("div", "", make("h2", "one-name", j.what), make("p", late(j) ? "bad" : "far", line(stage, isOpen(j) && j.promised && !["Ready", "Told"].includes(j.state) && `${late(j) ? "was promised for" : "promised for"} ${promise(j)}`)), make("p", "sub", go(plateOf(j), "cars", c.id), line(c.kind, c.owner?.name, c.reach).replace(/^(?=.)/, " \u00b7 "))),
+    make("div", "toolbar", taker("jobs", j.id, j.who, j.what, () => changeAll("jobs", [[j.id, { who: me() }]], `Yours: ${short(j.what)}`, j), "I do it", "Nobody has it yet"), talk("jobs", j), changer("Change", "quiet", "jobs", j.id, () => edit("jobs", { id: j.id }), "change")),
+    j.details && make("div", "note", mini.long(j.details)), c.note && make("div", "note", mini.long(c.note)),
+    make("div", `verdict ${["Told", "Gone"].includes(j.state) ? "done" : ""}`, make("div", "", make("h3", "", title), why && make("p", "sub", why), j.state === "Here" && left.map((x) => make("p", "wait", x)), isOpen(j) && j.skipped && ["Ready", "Told"].includes(j.state) && make("p", "bad", `Not looked at: ${j.skipped}`)), make("div", "toolbar", can ? acts() : [])),
+    facts([["Agreed", agreed(j) > 0 && money(agreed(j))], ["On the clock", typeof j.km === "number" && `${j.km.toLocaleString()}`], ["Key", isOpen(j) && j.keys], ["Came with", j.came && mini.long(j.came)]]), files(j.photos),
+    j.state !== "Booked" && list("More work", [adder("I found something", "", "extras", () => edit("extras", { given: { job: j.id, says: "Found", who: me() }, title: "What did you find?", why: "Nothing is done before the customer says yes." }), "found")], "Nothing else was found.", extrasOf(j).map((x) => row(
+      x.says === "Yes" && ticker("extras", x, x.what), make("div", "grow", nameOf("extras", x, x.what), x.why && make("div", "sub", mini.long(x.why)), make("p", { No: "sub", Yes: "good" }[x.says] || "wait", { No: line("No", x.by), Yes: line("Yes", x.by), Asked: "Asked, no answer yet" }[x.says] || "The customer does not know yet"), files(x.photos)), typeof x.price === "number" && make("span", "price", money(x.price)),
+      ...(["Yes", "No"].includes(x.says) ? [] : [x.says !== "Asked" && answer(x, "I asked", () => settle(j, x, { says: "Asked" }, `Asked about: ${x.what}`)), answer(x, "Yes", () => ask(j, "yes", x)), answer(x, "No", () => ask(j, "no", x))])))),
+    list("Parts", [adder("From the shelf", "", "parts", () => edit("parts", { given: { line: line(plateOf(j), j.what), job: j.id, amount: 1, van: load("shelf", null), who: me(), on: now() }, title: "A part from the shelf", why: "Branch stock can take it off there.", then: (p) => { if (p.van) save("shelf", p.van); } }), "part"), adder("Order one", "", "orders", () => edit("orders", { given: { job: j.id, amount: 1, due: inDays(1), who: me() }, title: "A part on its way" }), "order")], "No parts yet.",
+      [...ordersOf(j).map((o) => { const box = ticker("orders", { ...o, done: o.here }, o.what, () => settle(j, o, { here: !o.here }, o.here ? `Not here after all: ${o.what}` : `Here: ${o.what}`, "orders")); named(box, `It is here: ${o.what}`); return row(box, make("div", "grow", nameOf("orders", o, `${o.amount.toLocaleString()} × ${o.what}`), make("p", !o.here && o.due && o.due < today() ? "bad" : "sub", line(o.here ? "Here" : o.due ? `${o.due < today() ? "Was to come" : "Comes"} ${nearly(o.due)}` : "On its way", o.from)))); }),
+        ...partsOf("parts", "job", j.id).sort(inTime).map((p) => row(make("div", "grow", nameOf("parts", p, `${p.amount.toLocaleString()} × ${p.part?.name || "a part"}`), make("p", "sub", line(p.van?.name ? `From ${p.van.name}` : "From the shelf", p.who)))))]),
+    make("div", "", make("div", "head", make("h3", "grow", "What happened"), adder("Write something down", "quiet", "story", () => edit("story", { given: { job: j.id, on: today() }, title: short(j.what) }), "write")),
+      make("ul", "story", partsOf("story", "job", j.id).sort((a, b) => b.createdAt - a.createdAt).map((s) => make("li", "", make("span", "words", nameOf("story", s, s.text)), make("span", "sub", line(dateWords(s.on), s.addedBy))))))].filter(Boolean));
+}
+const answer = (x, words, press) => named(changer(words, words === "Yes" ? "primary" : "", "extras", x.id, press, `${words} ${x.id}`), `${words}: ${x.what}`);
+/** One step on the way: what changed, and in words, both with one Undo. */
+function note(j, done, words) {
+  const said = may("add", "story") && add("story", { job: j.id, text: words, on: today() });
+  undoToast(short(words), () => { takeBack(done); if (said && TABLES.story.get(said.id)) TABLES.story.remove(said.id); });
+}
+const change = (table, r, values, opened) => [table, TABLES[table].get(r.id), TABLES[table].update(r.id, values, opened)];
+const step = (j, values, words, opened, ...also) => note(j, [change("jobs", j, values, opened), ...also], words);
+const settle = (j, x, values, words, table = "extras") => note(j, [change(table, x, values, x)], words);
+const first = (name) => $("editor-fields").querySelector(`[name="${name}"]`)?.focus();
+/** The form with only these fields in it. */
+function only(...names) {
+  for (const el of $("editor-fields").querySelectorAll("[name]")) el.closest(".label").hidden = !names.includes(el.name);
+  $("editor-remove").hidden = true;
+  first(names[0]);
+}
+/** The car stands in the yard: what is on the clock, where the key hangs, and how it looks, so that nobody argues later. */
+function arrive(j) {
+  edit("jobs", { id: j.id, title: `${plateOf(j)} is here`, why: "Walk round it with the customer. What was there before stands here with a photo.", then: (r) => { if (r.state === "Booked" || !r.state) step(r, { state: "Here" }, `The car is here${r.km ? `, ${r.km.toLocaleString()} on the clock` : ""}`); openOne("jobs", r.id); } });
+  only("km", "keys", "came", "photos", "promised");
+}
+/** What to send a customer. */
+function letter(j, what, c = carOf(j)) {
+  const name = c.owner?.name, open = j ? extrasOf(j).filter((x) => !["Yes", "No"].includes(x.says)) : [], cost = (x) => (typeof x.price === "number" ? `: ${money(x.price)}` : "");
+  return [`Hello${name ? ` ${name}` : ""},`, "", ...({
+    ask: () => [`We looked at ${c.plate} and found something else:`, ...open.map((x) => `- ${x.what}${cost(x)}${x.why ? `. ${x.why}` : ""}`), "", ...(j.price && open.every((x) => typeof x.price === "number") ? [`With what we agreed before, it comes to ${money(agreed(j) + open.reduce((n, x) => n + x.price, 0))}.`] : []), "May we do it? We start on it when you say yes."],
+    ready: () => [`${c.plate} is ready.`, "", "What we did:", `- ${j.what}${cost(j)}`, ...extrasOf(j).filter((x) => x.says === "Yes").map((x) => `- ${x.what}${cost(x)}`), ...(agreed(j) ? [`Together: ${money(agreed(j))}`] : []), ...(extrasOf(j).some((x) => x.says === "No") ? ["", "Left for another time:", ...extrasOf(j).filter((x) => x.says === "No").map((x) => `- ${x.what}`)] : [])],
+    due: () => [`${c.next || "The next visit"} for ${c.plate} is due on ${dateWords(c.due)}.`, "", "Which day would suit you?"],
+  })[what](), "", me()].join("\n").trim();
+}
+
+// ---- Asked for in a small window ----
+const LOOKS = ["Wheel nuts tight", "Lights and brakes tried", "Driven a short way", "Clean inside"];
+let asking = null;
+/** `x` is the piece of more work, or for "car" the day it comes. */
+function ask(j, what, x) {
+  asking = { j: j && TABLES.jobs.get(j.id), what, x };
+  const c = (j && carOf(j)) || {}, owner = c.owner?.name || "", rowsOf = { car: ["plate"], yes: ["who", "text"], no: ["who", "text"], ready: ["looks", "text"], gone: ["who", "text", "next", "day"], wrong: ["text"], limit: ["hours"] }[what];
+  for (const r of ["plate", "who", "text", "hours", "next", "day"]) $(`say-${r}-row`).hidden = !rowsOf.includes(r);
+  $("say-looks").hidden = what !== "ready";
+  $("say-looks").replaceChildren(...(what === "ready" ? LOOKS.map((l) => { const box = make("input", "box"); box.type = "checkbox"; box.value = l; return make("label", "", box, l); }) : []));
+  $("say-name").textContent = { car: "Which car is it?", yes: "Who said yes?", no: "Who said no?", ready: "Is it ready?", gone: "Hand it back", wrong: "What is still to do?", limit: "How much fits in a day?" }[what];
+  $("say-hint").textContent = { car: "One that was here before comes with its owner.", yes: line(x?.what, typeof x?.price === "number" && money(x.price)), no: x?.what, ready: "Tick what you looked at. What is left out stands on the job.", gone: line(c.plate, agreed(j || {}) > 0 && `To pay: ${money(agreed(j))}`), wrong: "It goes back to the workshop.", limit: "Bookings then says when a day is full." }[what] || "";
+  $("say-who-label").textContent = what === "gone" ? "Who takes the car" : "Who said so";
+  $("say-label").textContent = { yes: "How they said it (you can leave this out)", no: "What they said (you can leave this out)", ready: "What was done (you can leave this out)", gone: "Paid, or how it will be (you can leave this out)", wrong: "In a few words" }[what] || "";
+  for (const id of ["plate", "text"]) $(`say-${id}`).value = "";
+  $("say-who").value = owner;
+  $("say-hours").value = limit()?.hours ?? "";
+  $("say-next").value = c.next || "";
+  $("say-day").value = what === "gone" && c.next ? (c.due && c.due > inDays(30) ? c.due : inDays(365)) : "";
+  $("say-go").textContent = what === "car" ? "Go on" : "Save";
+  sayError("");
+  $("say").showModal();
+  (what === "ready" ? $("say-looks").querySelector("input") : $(`say-${rowsOf[0]}`)).focus();
+}
+function sayError(words) { $("say-error").textContent = words; $("say-error").hidden = !words; }
+$("say-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!asking) return;
+  const { j, what, x } = asking, text = $("say-text").value.trim(), who = $("say-who").value.trim(), day = $("say-day").value, next = $("say-next").value.trim(), end = (...said) => said.filter(Boolean).join(", ");
+  if (what === "car") {
+    const plate = $("say-plate").value.trim();
+    if (!plain(plate)) return sayError("Type the number plate, or a name for the car.");
+    const c = carWith(plate);
+    $("say").close();
+    if (c) book(c, x);
+    else edit("cars", { given: { plate }, title: "A car we do not know yet", why: "Whose is it, and how do we reach them?", then: (made) => book(made, x) }), first("kind");
+    return;
+  }
+  try {
+    if (what === "limit") {
+      const hours = Number($("say-hours").value), was = limit();
+      if (!(hours > 0)) return sayError("Give the hours, more than 0.");
+      if (was && !was.demo) TABLES.limits.update(was.id, { hours }); else TABLES.limits.add({ name: "A day in the workshop", hours });
+      $("say").close();
+      return;
+    }
+    const n = TABLES.jobs.get(j.id);
+    if (!n) return sayError("This job was removed in the meantime.");
+    if (n.state !== j.state) return sayError(`Somebody was first: ${stageOf(n)}. Close this and look again.`);
+    if (what === "yes" || what === "no") {
+      const at = TABLES.extras.get(x.id), yes = what === "yes";
+      if (!at) return sayError("This was removed in the meantime.");
+      if (["Yes", "No"].includes(at.says)) return sayError(`Somebody was first: ${line(at.says, at.by)}. Close this and look again.`);
+      if (!who) return sayError("Write who said so.");
+      settle(n, at, { says: yes ? "Yes" : "No", by: line(who, me() && `told ${me()}`, dateWords(today())) }, end(`${who} said ${yes ? "yes" : "no"}: ${at.what}`, typeof at.price === "number" && yes && money(at.price), text));
+    }
+    if (what === "ready") {
+      const left = between(n), boxes = [...$("say-looks").querySelectorAll("input")], some = (on) => boxes.filter((b) => b.checked === on).map((b) => b.value).join(", ");
+      if (left.length) return sayError(`${left[0]}.`);
+      step(n, { state: "Ready", skipped: some(false) }, [`Ready${text ? `: ${text}` : ""}`, some(true) && `Looked at: ${some(true)}`, some(false) && `Not looked at: ${some(false)}`].filter(Boolean).join("\n"), j);
+    }
+    if (what === "wrong") {
+      if (!text) return sayError("Write what is still to do.");
+      step(n, { state: "Here", skipped: "", closedOn: "" }, `${n.state === "Gone" ? "It came back" : "Not ready after all"}: ${text}`, j);
+    }
+    if (what === "gone") {
+      const c = carOf(n);
+      if (next && !day) return sayError("Say when it is due, or leave out what is due.");
+      if (day && day <= today()) return sayError("Choose a day to come.");
+      step(n, { state: "Gone", closedOn: today() }, end(`Handed back${who ? ` to ${who}` : ""}`, text), j, ...(c && may("edit", "cars", c.id) && ((c.due || "") !== day || (c.next || "") !== next) ? [change("cars", c, { next, due: day || null })] : []));
+    }
+    $("say").close();
+  } catch (err) { sayError(err.message); }
+});
+$("say-cancel").addEventListener("click", () => $("say").close());
+$("say").addEventListener("cancel", (e) => {
+  if (!$("say-text").value) return;
+  e.preventDefault();
+  sayError("This is not saved yet. Press Save to keep it, or Cancel to leave it.");
+});
+
+// ---- Bookings ----
+const limit = () => rows("limits").sort((a, b) => !!a.demo - !!b.demo || b.updatedAt - a.updatedAt)[0];
+const hoursOn = (day) => rows("jobs").filter((j) => j.day === day && carOf(j)).reduce((n, j) => n + (j.hours || 0), 0);
+const round = (n) => (Math.round(n * 10) / 10).toLocaleString();
+function book(c, day) {
+  const other = jobsOf(c).find(isOpen);
+  edit("jobs", { given: { car: c.id, day: day || today(), hours: 1, state: "Booked", what: c.next && c.due && daysTo(c.due) <= 60 ? c.next : "" }, title: `Book ${c.plate}`, why: line(c.owner?.name, other && `Already here: ${other.what}, ${nearly(other.day)}`), then: (j) => {
+    const all = hoursOn(j.day), most = limit()?.hours;
+    if (view === "days" || (j.day > today() && view === "jobs")) show("days"); else openOne("jobs", j.id);
+    if (most && all > most && !j.demo) undoToast(`${nearWords(j.day)} now has ${round(all)} h of work, and ${round(most)} h fit`);
+  } });
+  first("what");
+}
+function drawDays() {
+  const most = limit()?.hours || 0, days = [...Array(7).keys()].map(inDays), all = rows("jobs").filter((j) => carOf(j) && j.day >= today()).sort(byDay), later = all.filter((j) => j.day > days[6]);
+  $("limit").textContent = most ? `${round(most)} h fit in a day` : "How much fits in a day?";
+  $("limit").hidden = !may("add", "limits");
+  const row = (j, far) => make("li", "item row", make("span", "at", far ? dateWords(j.day) : j.at ? clock(`${j.day}T${j.at}`) : "Any time"), make("div", "grow", go(plateOf(j), "jobs", j.id), make("p", "sub", line(j.what, carOf(j).owner?.name))), j.hours ? make("span", "sub", `${round(j.hours)} h`) : "", (j.state || "Booked") === "Booked" ? (j.day === today() ? named(changer("The car is here", "", "jobs", j.id, () => arrive(j), `here ${j.id}`), `The car is here: ${plateOf(j)}`) : "") : make("span", `state ${isOpen(j) ? "good" : "none"}`, isOpen(j) ? "Here" : "Handed back"), face(j.who));
+  $("days").replaceChildren(...days.map((d) => {
+    const some = all.filter((j) => j.day === d), n = hoursOn(d), bar = most > 0 && make("div", `full ${n > most ? "over" : ""}`, make("i")), left = most - n;
+    if (bar) { bar.firstChild.style.width = `${Math.min(100, (n / most) * 100)}%`; bar.setAttribute("aria-hidden", "true"); }
+    return make("section", "panel view", make("div", "head", make("h2", "grow", nearWords(d)), make("span", most && left < 0 ? "bad" : "sub", most ? (left < 0 ? `${round(-left)} h too much` : left === 0 ? "Full" : `${round(left)} h free`) : n > 0 && `${round(n)} h`), named(adder("Book a car", "", "jobs", () => ask(null, "car", d), `book ${d}`), `Book a car: ${nearWords(d)}`)), bar, some.length > 0 && make("ul", "list", some.map((j) => row(j))));
+  }), ...(later.length ? [make("section", "panel", make("h2", "", "Later"), make("ul", "list", upTo("later", later, (j) => row(j, true))))] : []));
+}
+
+// ---- Cars ----
+/** Due in the next thirty days, or already over, and neither here nor booked. */
+const isDue = (c) => !!c.due && daysTo(c.due) <= 30 && !jobsOf(c).some(isOpen);
+function drawCars() {
+  const every = rows("cars"), all = every.filter((c) => found("find-cars", c.plate, plain(c.plate), c.kind, c.owner?.name)).sort((a, b) => a.plate.localeCompare(b.plate, undefined, { numeric: true })), due = every.filter(isDue).length;
+  const partOf = (c) => (isDue(c) ? "Call them" : jobsOf(c).some(isOpen) ? "Here or booked" : "All the others"), order = ["Call them", "Here or booked", "All the others"];
+  $("cars-sum").textContent = line(count(every.length, "car"), due && `${due} to call`);
+  const c = index("cars", all.sort((a, b) => order.indexOf(partOf(a)) - order.indexOf(partOf(b)) || (isDue(a) ? a.due.localeCompare(b.due) : 0)), partOf, (x) => [stack(x.plate, line(x.kind, x.owner?.name, isDue(x) && `${x.next || "Due"} ${nearly(x.due)}`), isDue(x) && daysTo(x.due) < 0)],
+    () => (every.length ? ["Nothing found", "Try other words.", ""] : ["No car yet", "A car is added when you book it in, or here.", adder("Add a car", "primary", "cars", newCar, "first car")]));
+  if (c) drawCar(c);
+}
+const newCar = () => edit("cars", { then: (c) => openOne("cars", c.id) });
+const customers = mini.records("customer");
+function drawCar(c) {
+  const all = jobsOf(c), no = all.filter((j) => !isOpen(j)).flatMap((j) => extrasOf(j).filter((x) => x.says === "No").map((x) => ({ x, j }))), clockOf = all.find((j) => typeof j.km === "number");
+  $("car").replaceChildren(...[back("cars", c.id),
+    make("div", "", make("h2", "one-name", c.plate), c.due && make("p", daysTo(c.due) < 0 ? "bad" : "far", line(c.next || "Next visit", `${daysTo(c.due) < 0 ? "was due" : "due"} ${nearly(c.due)}`))),
+    make("div", "toolbar", adder("Book this car", "primary", "jobs", () => book(c), "book"), c.due && button("Copy for the customer", "", () => copyText("For the customer", letter(null, "due", c)), "due"), talk("cars", c), changer("Change", "quiet", "cars", c.id, () => edit("cars", { id: c.id }), "change car")),
+    facts([["Car", c.kind], ["Owner", c.owner?.name && (c.owner.ref ? button(c.owner.name, "press", () => customers.show(c.owner), "customer") : c.owner.name)], ["Reach them", c.reach], ["On the clock", clockOf && `${clockOf.km.toLocaleString()} on ${dateWords(clockOf.day)}`]]), c.note && make("div", "note", mini.long(c.note)),
+    no.length > 0 && make("div", "", make("h3", "", "They said no last time"), make("ul", "story", no.map(({ x, j }) => make("li", "", make("span", "words", x.what), make("span", "sub", line(dateWords(j.closedOn), typeof x.price === "number" && money(x.price))))))),
+    make("div", "", make("h3", "", "What was done"), all.length ? make("ul", "story", upTo(`of ${c.id}`, all, (j) => make("li", "", go(j.what, "jobs", j.id), make("span", "sub", line(isOpen(j) ? stageOf(j) : dateWords(j.closedOn), ...extrasOf(j).filter((x) => x.says === "Yes").map((x) => x.what), agreed(j) > 0 && money(agreed(j))))))) : make("p", "sub", "It was not here yet."))].filter(Boolean));
+}
+
+// ---- Adding and opening ----
+function openRecord(table, r) { if (table === "limits") show("days"); else if (table === "cars") openOne("cars", r.id); else openOne("jobs", table === "jobs" ? r.id : r.job); }
+$("new").addEventListener("click", () => ask(null, "car"));
+$("add-car").addEventListener("click", newCar);
+$("limit").addEventListener("click", () => ask(null, "limit"));
+for (const id of ["find-jobs", "find-cars"]) $(id).addEventListener("input", redraw);
+
+const widget = (own) => {
+  const list = inOrder(own("jobs").filter((j) => carOf(j) && isOpen(j) && stageOf(j) !== "Booked")), need = list.filter((j) => rank(j) < NOW).length;
+  return { label: "Cars here", value: String(list.length), caption: need ? `${need} need${need === 1 ? "s" : ""} something now` : "Nothing waits for you", items: list.slice(0, 20).map((j) => ({ title: plateOf(j), subtitle: j.what, badge: late(j) ? "Late" : stageOf(j), table: "jobs", record: j.id })) };
+};
+/** An hour before a car is promised, and in the morning a part that comes and a customer to call. */
+const reminders = (own) => {
+  const at = (date) => +new Date(`${date}T08:00`);
+  return own("jobs").filter((j) => isMe(j.who) && isOpen(j)).flatMap((j) => [
+    j.promised && ["Booked", "Here"].includes(j.state) && { at: +new Date(j.promised) - 3600000, text: `Promised in an hour: ${line(plateOf(j), short(j.what))}` },
+    ...ordersOf(j).filter((o) => !o.here && o.due).map((o) => ({ at: at(o.due), text: `Comes today: ${line(o.what, plateOf(j))}` }))]).filter(Boolean);
+};
+/** Only what is on the screen: a press on a tab draws again. */
+function draw() {
+  $("plates").replaceChildren(...rows("cars").filter((c) => !c.demo).map((c) => new Option(line(c.kind, c.owner?.name), c.plate)));
+  ({ jobs: drawJobs, days: drawDays, cars: drawCars })[view]();
+}
+
+// ---- Examples ----
+{
+  const c = (name) => ({ ref: "", name }), t = (n, time) => `${inDays(n)}T${time}`;
+  TABLES.cars.examples([
+    { id: "c1", plate: "MB 204", kind: "Small van, 2017", owner: c("Corner Bakery"), reach: "bakery@example.com", next: "Yearly service", due: inDays(300) },
+    { id: "c2", plate: "KL 88 R", kind: "Estate car, 2014", owner: c("Rosa Lind"), reach: "rosa@example.com", note: "Ring after four, teaches until then." },
+    { id: "c3", plate: "AT 5120", kind: "Hatchback, 2020", owner: c("Jon Berg"), reach: "jon@example.com" },
+    { id: "c4", plate: "HS 17 K", kind: "Pickup, 2012", owner: c("Moss Plumbing"), reach: "office@example.com" },
+    { id: "c5", plate: "RV 903", kind: "Hatchback, 2016", owner: c("Elif Yilmaz"), reach: "elif@example.com", next: "New winter tyres", due: inDays(12) },
+  ]);
+  TABLES.jobs.examples([
+    { id: "j1", car: "c2", what: "Brakes squeak", day: today(), at: "08:00", hours: 2, promised: t(0, "23:30"), price: 90, who: "Ben Hall", details: "Only in the morning, and when it rains.", km: 148200, keys: "Hook 3", came: "Scratch on the left door", state: "Here" },
+    { id: "j2", car: "c1", what: "Yearly service", day: inDays(-1), at: "09:00", hours: 3, promised: t(1, "16:00"), price: 240, who: "Priya Nair", km: 96410, keys: "Hook 1", state: "Here" },
+    { id: "j3", car: "c3", what: "Change the tyres", day: today(), at: "14:00", hours: 1, price: 60, state: "Booked" },
+    { id: "j4", car: "c4", what: "New battery", day: inDays(-1), at: "10:00", hours: 1, price: 150, who: "Ben Hall", keys: "Hook 5", state: "Told" },
+    { id: "j5", car: "c3", what: "Look at the air conditioning", day: inDays(2), at: "09:00", hours: 2, state: "Booked" },
+    { id: "j6", car: "c5", what: "Yearly service", day: inDays(-353), hours: 3, price: 210, who: "Priya Nair", km: 61200, state: "Gone", closedOn: inDays(-352) },
+  ]);
+  TABLES.extras.examples([
+    { id: "x1", job: "j1", what: "New front brake discs", price: 180, why: "They are thinner than they may be.", says: "Found", who: "Ben Hall" },
+    { id: "x2", job: "j2", what: "New wiper blades", price: 25, says: "Yes", by: "Corner Bakery", who: "Priya Nair", done: true },
+    { id: "x3", job: "j6", what: "New shock absorbers", price: 320, says: "No", by: "Elif Yilmaz", who: "Priya Nair" },
+  ]);
+  TABLES.orders.examples([{ id: "o1", job: "j2", what: "Cabin filter", amount: 1, from: "Harbour Parts", due: inDays(1), here: false, who: "Priya Nair" }]);
+  TABLES.parts.examples([{ line: "MB 204 \u00b7 Yearly service", job: "j2", part: c("Oil filter"), amount: 1, van: c("Workshop shelf"), who: "Priya Nair", on: t(-1, "10:20") }]);
+  TABLES.story.examples([{ job: "j1", text: "The car is here, 148,200 on the clock", on: today() }, { job: "j2", text: "Corner Bakery said yes: New wiper blades, 25", on: inDays(-1) }, { job: "j4", text: "Ready: new battery, the old one is recycled", on: today() }]);
+  TABLES.limits.examples([{ id: "l1", name: "A day in the workshop", hours: 14 }]);
+}
+redraw();
+</script>
+</body>
+</html>

@@ -1206,8 +1206,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
           catch (e) {
             // Somebody changed it at the same moment. Where both changes fit, as when each put a photo on it, both are kept.
             const there = e instanceof CollabConflictError && base ? room.get(id) : undefined, both = there && base ? takeApart(base, value, there.value) : undefined;
-            if (!there || !both?.send || both.fields.length) throw e;
-            await room.update(id, both.send, { base: there.value });
+            if (!there || !both || both.fields.length) throw e;
+            // Nothing to send: both did the very same, such as the same step before the record is finished.
+            if (both.send) await room.update(id, both.send, { base: there.value });
             if (notice?.endsWith(FIRST)) { notice = undefined; call(stateSubs); }
           }
           files?.look();

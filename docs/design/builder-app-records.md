@@ -131,6 +131,25 @@ to "Every year" (`sdk/types/recordRepeat.ts`). The app puts it in its form like 
 It needs a date and a choice with a finished answer among its options. Where one is missing, the check `app.tables` says which. A person can hide or
 rename the fields in Fields; the eight answers keep their words in the record, and an app in another language shows them in that language. The Data window in Builder's preview changes a record as it is, without a next one.
 
+## Steps before a record is finished
+
+Some records may only be finished once certain things were done: photos taken, the customer told, a second person has looked. A table names
+them beside its fields: `"steps": ["Photos taken", "Client told"]`. A table also needs a status or a yes-or-no "done", because that is what
+says a record is finished (`statusFieldOf` and `saysDone`, `sdk/types/recordLinks.ts`). "Cancelled", "Lost" and the like never ask for them.
+
+- **Everyone sees the same list.** On a record's page (`<div data-mini-steps="leads" data-mini-record="ID">`) and in the window that Mini opens
+  for a record, each step has a tick, the name of whoever ticked it and the day. What is still missing is said in one line above the list.
+- **Steps of one record.** Whoever may change the record can add up to 20 steps to it alone, and take those away again. That also works in
+  apps whose tables name no steps.
+- **Finishing waits.** From not finished to finished, `update` throws "Still to do before this lead is finished: Contract signed." When a person
+  pressed something for it, Mini opens a small window with the open steps instead: tick them there, and the finish goes through. The same
+  rule holds for the Agent, for background work, for changes to many records at once and in Mini's own windows. A task on the Board that was
+  moved to its last column goes back to where the record stands, and Mini says why. Imported records and examples are left alone.
+- **Two people at once.** Each step is its own entry beside the record's fields (`~:s.<id>`, `sdk/types/recordSteps.ts`), so ticks by several
+  people all stay. When two tick the same one, whoever was first did it, and nobody is asked. The record's history says who ticked what.
+- **Afterwards.** On a finished record what was ticked stays ticked. A record that comes back starts with nothing ticked and keeps its added steps.
+- **Only people tick.** The Agent reads what is open and says so. It has no way to tick a step.
+
 ## What happens by itself
 
 A table says beside its fields what a record gets when it reaches a stage (`sdk/types/recordRules.ts`):
