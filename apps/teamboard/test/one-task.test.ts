@@ -24,6 +24,10 @@ describe("one task in full", () => {
     expect(t.text).toMatch(/^In [^,]+, due 2026-12-23\.\n\nTell customers/);
     expect(read({ notes: "x".repeat(5000) }).notes).toHaveLength(5000);
   });
+  it("for a task to make again it leaves out that this one was asked for with a form", () => {
+    const notes = `${NOTES}\n\nAsked with the form “Letter”.`;
+    expect(read({ notes })).toMatchObject({ notes, notesAgain: NOTES.replace("[x]", "[ ]") });
+  });
   it("a task without steps is the one line of its checklist; without notes there is nothing to say of it", () => {
     expect(read({ notes: "" })).toMatchObject({ checklist: "- [ ] Launch letter", about: "", notes: "", notesAgain: "" });
     expect(aboutOf("Only words")).toBe("Only words");

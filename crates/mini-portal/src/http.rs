@@ -22,7 +22,7 @@ use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use mini_contract::{ErrorCode, MiniError, MiniResult};
 use serde::de::DeserializeOwned;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::Digest;
 use std::path::PathBuf;
@@ -1185,10 +1185,27 @@ macro_rules! tx_json {
                 $body
             })
             .await?;
-        Ok(Json(
-            serde_json::to_value(v).map_err(|e| MiniError::internal(e.to_string()))?,
-        ))
+        Ok(Json(as_value(v)?))
     }};
+}
+
+/// `v` as JSON. Most reads answer a [`Value`] already: that one is passed on, since `to_value` would copy every part of it.
+fn as_value<T: Serialize + 'static>(v: T) -> Result<Value, MiniError> {
+    let mut v = Some(v);
+    if let Some(already) = (&mut v as &mut dyn std::any::Any).downcast_mut::<Option<Value>>().and_then(Option::take) {
+        return Ok(already);
+    }
+    serde_json::to_value(v).map_err(|e| MiniError::internal(e.to_string()))
+}
+
+#[cfg(test)]
+#[test]
+fn an_answer_that_is_json_already_is_passed_on_and_not_copied() {
+    let v = json!({"tasks": ["a long title"]});
+    let at = v["tasks"].as_array().unwrap().as_ptr();
+    assert_eq!(as_value(v).unwrap()["tasks"].as_array().unwrap().as_ptr(), at);
+    assert_eq!(as_value(Value::Null).unwrap(), Value::Null);
+    assert_eq!(as_value(vec![Some("a"), None]).unwrap(), json!(["a", null]));
 }
 macro_rules! write {
     ($state:expr, $caller:expr, |$tx:ident, $u:ident| $body:expr) => {

@@ -1,6 +1,7 @@
-// A project's shared home (Prompt 21): what the team is working on, what needs me and where the
-// evidence is. Every row is a view over existing records — the project's board tasks, what the team
-// keeps or discusses here (TeamItems.tsx), what is ahead (ComingUp.tsx), what people did lately (ProjectChanges.tsx) and the snapshots shared to it — and opens in the app that
+// A project's shared home (Prompt 21): how it stands, what the team is working on, what needs me, what was decided, who is on it and
+// where the evidence is. Every row is a view over existing records — the project's board tasks, what the team
+// keeps or discusses here (TeamItems.tsx), what is ahead (ComingUp.tsx), what was asked for (ProjectRequests.tsx) and settled
+// (ProjectDecided.tsx), what people did lately (ProjectChanges.tsx) and the snapshots shared to it — and opens in the app that
 // owns it: tasks and reviews in Team Board on the card, evidence in Shared. Personal boards, chats and
 // files never reach this view: the tasks and the team's items are the project's own and the server
 // only lists snapshots the caller may see in this project.
@@ -9,10 +10,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Button, LinkButton, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
-import { Async, Note, run, useBusy, useResource } from "../kitx";
+import { Async, LoadingRows, Note, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import { dueText, isClosed, type ProjectRow } from "../projects";
+import { isEmptyProject } from "../projectStand";
 import { snapshotIcon, snapshotLabel } from "../collab";
 import { HOME_LIMIT, canPin, evidenceIsCurrent, ofProject, pinCandidates, projectHome, type NextItem, type ReviewItem } from "../projectHome";
 import type { OrgTask, SnapshotMeta } from "../types";
@@ -26,12 +28,27 @@ import { Below, meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
 import { ProjectComingUp } from "./ComingUp";
 import { ProjectChanges } from "./ProjectChanges";
-import { ProjectItems } from "./TeamItems";
+import { NotChecked, ProjectItems } from "./TeamItems";
 import { ProjectApps } from "./ProjectApps";
+import { ProjectDecided } from "./ProjectDecided";
+import { ProjectPeople } from "./ProjectPeople";
+import { ProjectRequests } from "./ProjectRequests";
+import { HowItStands } from "./HowItStands";
+import { MadeApps } from "./MadeApps";
 import { ProjectTalk } from "./ProjectTalk";
 import { WriteUp } from "./WriteUp";
 
-export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onTab: (tab: "overview" | "updates" | "milestones") => void }) {
+interface HomeProps {
+  row: ProjectRow; tasks: OrgTask[] | undefined; today: string;
+  /** False while the page still reads its tasks. */
+  ready?: boolean;
+  onTab: (tab: "overview" | "updates" | "milestones") => void;
+  /** Opens a new check-in. */
+  onCheckIn?: () => void;
+  /** Reads the tasks again. */
+  onRetry?: () => void;
+}
+export function ProjectHome({ row, tasks, today, ready = true, onTab, onCheckIn, onRetry }: HomeProps) {
   const s = useSession();
   const org = bare(s.org.id);
   const pid = row.projectId ? bare(row.projectId) : "";
@@ -60,59 +77,80 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
   const reviews = useKeptRows(useMemo(() => home.reviews.map(r => ({ ...r, key: r.task.id })), [home.reviews]));
   const decides = reviews.rows.some(r => r.kind === "approval" || reviews.keeps(r.key)) && mayDecideTask(meOf(s), row.workspaceId, row.projectId);
 
+  const pinsKnown = !shared.loading && !shared.error && home.pinned.every((p) => p.pinned);
+  // With nothing pinned the section is only for whoever has something to pin.
+  const mayPinHere = pinCandidates(evidence.items ?? []).some((m) => canPin(m, s.me.user.id, row.manages));
+  const known = tasks !== undefined || row.countsFrom === "server", fresh = isEmptyProject(row, known) && !tasks?.length;
+  // "Coming up" has the tasks that are due further on: the first ones are in "Next up" already.
+  const later = useMemo(() => { const listed = new Set([...home.next.map((n) => n.task.id), ...home.reviews.map((r) => r.task.id)]); return (tasks ?? []).filter((t) => !listed.has(t.id)); }, [tasks, home.next, home.reviews]);
+
   return (
     <HomeParts>
+      {pid && <HowItStands key={JSON.stringify([s.account, s.org.id, pid])} row={row} tasks={tasks} today={today} onTab={onTab} onCheckIn={onCheckIn ?? (() => onTab("updates"))} />}
+
       {home.missing.length > 0 && (
         <Note icon="info">{home.missing.map((m) => <div key={m}>{m}</div>)}</Note>
       )}
 
       <ProjectApps row={row} />
 
-      <Section title="Next up" sub={firstOf(home.nextTotal)} right={pid && !isClosed(row) && <WriteUp key={JSON.stringify([s.account, s.me.user.id, org, row.workspaceId, pid])} row={row} projectId={pid} tasks={tasks} today={today} />}>
-        {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
+      {/* A project with nothing yet says so once, at the top. */}
+      {!fresh && <Section title="Next up" sub={firstOf(home.nextTotal)} right={pid && !isClosed(row) && <WriteUp key={JSON.stringify([s.account, s.me.user.id, org, row.workspaceId, pid])} row={row} projectId={pid} tasks={tasks} today={today} />}>
+        {tasks === undefined ? !ready ? <LoadingRows rows={3} /> : onRetry ? <NotChecked words="Task list unavailable." checking={false} onRetry={onRetry} /> : <div class="muted">Task list unavailable.</div> : home.next.length === 0
           ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No open tasks outside review. Add the next piece of work on the project board.</div>
           : <>
             <NextTasks items={home.next} today={today} label={`Next tasks in ${row.name}`} onOpen={openTask} />
             {home.nextTotal > HOME_LIMIT && <div class="portal-showmore"><LinkButton tone="muted" onClick={() => openBoard(s, row)}>{`See all ${home.nextTotal} on the board`}</LinkButton></div>}
           </>}
-      </Section>
+      </Section>}
 
       <NeedHelp key={JSON.stringify([s.account, s.me.user.id, org, pid])} row={row} tasks={tasks} onOpen={openTask} />
 
+      <ProjectRequests row={row} tasks={tasks} onOpen={openTask} />
+
+      {/* Here while something waits: an empty queue is nothing to read past. */}
+      {reviews.rows.length > 0 && <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
+        <List class="portal-list" aria-label={`Reviews in ${row.name}`}>{reviews.rows.map((r) => decides && (r.kind === "approval" || reviews.keeps(r.key))
+            ? <TaskApproval key={r.key} taskId={r.key} since={r.task.updatedAt} canTell={mayWriteTasks(meOf(s), row.workspaceId, row.projectId)} keep={on => reviews.keep(r.key, on)} onDecided={() => {}}>{answer => <ReviewRow r={r} onOpen={openTask} answer={answer} />}</TaskApproval>
+            : <ReviewRow key={r.key} r={r} onOpen={openTask} />)}</List>
+      </Section>}
+
       {/* The target date and its "Add to Schedule" are in Overview. */}
-      <ProjectComingUp row={row} today={today} onTarget={() => onTab("overview")} />
+      <ProjectComingUp row={row} today={today} tasks={later} onTarget={() => onTab("overview")} />
+
+      <ProjectDecided row={row} tasks={tasks} />
+
+      <ProjectPeople row={row} />
 
       <ProjectTalk row={row} />
 
       <ProjectItems row={row} />
 
-      {/* Here while something waits: an empty queue is nothing to read past. */}
-      {(tasks === undefined || reviews.rows.length > 0) && <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
-        {tasks === undefined ? <div class="muted">Review list unavailable.</div>
-          : <List class="portal-list" aria-label={`Reviews in ${row.name}`}>{reviews.rows.map((r) => decides && (r.kind === "approval" || reviews.keeps(r.key))
-            ? <TaskApproval key={r.key} taskId={r.key} since={r.task.updatedAt} canTell={mayWriteTasks(meOf(s), row.workspaceId, row.projectId)} keep={on => reviews.keep(r.key, on)} onDecided={() => {}}>{answer => <ReviewRow r={r} onOpen={openTask} answer={answer} />}</TaskApproval>
-            : <ReviewRow key={r.key} r={r} onOpen={openTask} />)}</List>}
-      </Section>}
+      <MadeApps row={row} />
 
       <ProjectChanges row={row} tasks={tasks} shared={evidence.items} onTab={onTab} />
 
-      {pid && <AcrossProjects key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.me.user.id, org, row.workspaceId, pid])}
-        account={s.account} org={org} project={pid} projectName={row.name} />}
       {pid && <DocumentReviews projectId={pid} wanted={s.nav?.params.review}
         team={{ account: s.account, org, workspace: bare(row.workspaceId), project: pid, me: { id: bare(s.me.user.id), name: s.me.user.name } }} />}
 
-      <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
+      {(home.pinned.length > 0 || mayPinHere || !!shared.error) && <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
         <Async res={{ ...shared, data: evidence.items }} rows={2}>
-          {(list) => <Pinned row={row} list={list} pinned={home.pinned.map((p) => p.snapshot)} pinsKnown={!shared.loading && !shared.error && home.pinned.every((p) => p.pinned)}
+          {(list) => <Pinned row={row} list={list} pinned={home.pinned.map((p) => p.snapshot)} pinsKnown={pinsKnown}
             checking={shared.loading} unavailable={!!shared.error} onChanged={shared.reload} />}
         </Async>
-      </Section>
+      </Section>}
     </HomeParts>
   );
 }
 
 /** The parts of a Home under each other, a project's and a workspace's alike. */
 export const HomeParts = ({ children }: { children: ComponentChildren }) => <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>{children}</div>;
+
+/** Work in other projects that is linked to this one, in Overview. Nothing where there is none. */
+export function LinkedWork({ row }: { row: ProjectRow }) {
+  const s = useSession(), org = bare(s.org.id), pid = bare(row.projectId ?? "");
+  return pid ? <AcrossProjects key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.me.user.id, org, row.workspaceId, pid])} account={s.account} org={org} project={pid} projectName={row.name} /> : null;
+}
 
 function AcrossProjects({ account, org, project, projectName }: { account: string; org: string; project: string; projectName: string }) {
   const [scope] = useState(() => new AbortController());

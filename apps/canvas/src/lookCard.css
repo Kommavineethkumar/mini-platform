@@ -1,0 +1,21 @@
+/* The card of a frame that teammates were asked to look at, and the list of people to ask (LookCard.tsx). Quiet: one line in ink says
+   where it stands, and everything under it is small and muted until somebody asked for changes. */
+.look-card { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-15); font-size: var(--fs-sm); }
+.look-card p { margin: 0; }
+.look-card .look-sum { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.look-card .look-by { margin-top: calc(-1 * var(--sp-15)); color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.look-card ul { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 14rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.look-card li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 0 var(--sp-2); }
+.look-card .look-who { min-width: 0; line-height: 22px; }
+.look-card .look-who b { display: block; overflow: hidden; color: var(--ink); font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
+.look-card .look-line { grid-column: 2 / -1; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.look-card .look-says { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 11rem; min-height: 22px; color: var(--muted); font-size: var(--fs-meta); }
+.look-card .look-says > svg { flex: none; }
+.look-card .look-says[data-says="good"] { color: var(--ok-ink); }
+.look-card .look-says[data-says="changes"] { color: var(--warn-ink); }
+.look-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.look-card .look-do form { display: flex; flex-direction: column; gap: var(--sp-2); }
+.look-card .look-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.look-ask { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0 0 var(--sp-2); padding: 0; border: 0; }
+.look-ask legend { margin-bottom: var(--sp-2); padding: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.look-ask p { margin: 0; color: var(--muted); font-size: var(--fs-sm); }

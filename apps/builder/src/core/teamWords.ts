@@ -1,5 +1,6 @@
 // Other words for a part of a teammate's app (docs/design/builder-team-apps.md, "Suggesting other words"): a comment that says which
 // words to put where, so that its maker can put them in with one press and no model (core/words.ts `retext`).
+import { testsRetold } from "./app/jobTests";
 import { isRecord, line } from "./teamText";
 import { retext, retextAsk } from "./words";
 
@@ -20,7 +21,7 @@ export const wordsAsk = (w: TeamWords): string => retextAsk({ before: w.was, aft
 /** The page with the new words, or null where the old ones don't stand in it once: its script writes them, they repeat, or they are gone. */
 export function reworded(html: string, w: TeamWords): string | null {
   const got = retext(html, w.was, w.to);
-  return "html" in got ? got.html : null;
+  return "html" in got ? testsRetold(got.html, w.was, w.to) : null;
 }
 
 /** Words that a teammate can suggest others for: they stand in the page itself, once. What someone typed into the app does not. */

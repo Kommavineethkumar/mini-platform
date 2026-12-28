@@ -74,6 +74,12 @@ describe("what goes", () => {
     expect(copyFor(t, { notes: false, steps: false, due: false })).toEqual({ title: "Fix the header" });
     expect(copyFor(task({ notes: "a\r\n- [ ] b\r\nc" }), { notes: true, steps: false, due: false }).notes).toBe("a\n\nc");
   });
+  it("leaves out that the first one was asked for with a form", () => {
+    const t = task({ notes: "For the site.\n\nAsked with the form “Design request”.\n- [ ] Logo" });
+    expect(copyFor(t, { notes: true, steps: true, due: false }).notes).toBe("For the site.\n- [ ] Logo");
+    expect(copyFor(t, { notes: true, steps: false, due: false }).notes).toBe("For the site.");
+    expect(copyFor(task({ notes: "Asked with the form “Design request”." }), { notes: true, steps: true, due: false })).toEqual({ title: "Fix the header" });
+  });
   it("does not start with a date that has passed", () => {
     expect(firstPicks(task({ due: "2026-12-23" }), TODAY).due).toBe(false);
     expect(firstPicks(task({ due: TODAY }), TODAY)).toEqual({ notes: true, steps: true, due: true });

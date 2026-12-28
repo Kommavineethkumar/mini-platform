@@ -48,6 +48,10 @@ export function makeCollabLazy(c: CapCaller, a: CollabAccess): MiniCollab {
       a.init();
       a.post("collab.who", { ...(opts.item ? { item: opts.item.slice(0, 120) } : {}), ...(opts.ask ? { ask: true } : {}) });
     },
+    away({ from, to, words, cover }) {
+      a.init();
+      a.post("collab.away", { from, to, ...(words ? { words: words.slice(0, 120) } : {}), ...(cover ? { cover: { id: cover.id, name: cover.name.slice(0, 120) } } : {}) });
+    },
     keeps(name, waiting) {
       a.init();
       a.post("collab.keeps", { room: name, waiting });

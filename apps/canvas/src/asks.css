@@ -1,6 +1,6 @@
 /* Asking a teammate to look (AskPicker.tsx): the list after "@", who is told, and where a thread's ask stands. */
 /* Two names on the list's own class: styles.css, which has the plain list, comes later. */
-.canvas-app .fb-ask > svg { flex: none; }
+.canvas-app :is(.fb-ask, .fb-task) > svg { flex: none; }
 .canvas-app .fb-taglist { max-height: calc(8 * var(--row)); overflow-y: auto; }
 .canvas-app .fb-taglist ul { list-style: none; margin: 0; padding: 0; }
 .canvas-app .fb-taglist .fb-tag { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--menu-row, 26px); }
@@ -18,3 +18,8 @@
 .canvas-app .fb-ask[data-state="answered"] { color: var(--ok-ink); }
 .canvas-app .fb-filter { display: flex; padding: var(--sp-15) var(--sp-3) 0; }
 .canvas-app .fb-thread:focus { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* What they answered from their inbox, and the task a comment became: quiet lines of the thread, under its words. */
+.canvas-app .fb-ask > .fb-ask-said { flex: 1 0 100%; color: var(--muted); font-weight: var(--fw-regular); }
+.canvas-app .fb-task { display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-05) var(--sp-3) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .fb-task > span { min-width: 0; overflow-wrap: anywhere; }
+.canvas-app .fb-task-done { color: var(--ok-ink); font-weight: var(--fw-semibold); }

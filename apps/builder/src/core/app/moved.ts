@@ -2,7 +2,7 @@
 // declaration says so with "moved": {"mobile": "phone: text"}, and the records are read by it (records.ts `recordTools`). This says
 // what fits what, writes that word into a page, and carries it on into the next versions. Pure: no DOM, no Preact.
 import { tablesText } from "../ready/declare";
-import { type FieldType, readTables, type TableField, TABLES_ATTR, type TableSpec } from "./records";
+import { type FieldType, readTables, type TableField, TABLES_ATTR, type TableSpec, typeWord } from "./records";
 
 const WORDS: readonly FieldType[] = ["text", "long", "email", "url", "choice"];
 /** How much of what was put in as `was` reads as `now`: `some` is for what may not fit, and is kept beside the field where it does not. */
@@ -23,7 +23,7 @@ export function fits(was: TableField, now: TableField): "all" | "some" | "none" 
 }
 
 /** The kind of a field as a declaration writes it, without what it asks for. */
-const kindText = (f: TableField): string => (f.type === "choice" ? `choice: ${(f.options ?? []).join(" | ")}` : f.type === "link" ? `link: ${f.table ?? ""}` : f.type === "record" ? `record: ${f.kind ?? ""}` : f.type);
+const kindText = (f: TableField): string => (f.type === "choice" ? `choice: ${(f.options ?? []).join(" | ")}` : f.type === "link" ? `link: ${f.table ?? ""}` : f.type === "record" ? `record: ${f.kind ?? ""}` : typeWord(f));
 const oldText = (f: TableField): string => `${f.name}: ${kindText(f)}`;
 
 const BLOCK = new RegExp(`(<script\\b[^>]*\\s${TABLES_ATTR}(?=[\\s=>])[^>]*>)([\\s\\S]*?)(</script\\s*>)`, "i");

@@ -1,6 +1,6 @@
 // Somebody covers for a teammate who is away: who may be named, what is due meanwhile, and whose note counts.
 import { describe, expect, it } from "vitest";
-import { BACK_MAX, NOTE_MAX, backId, backValue, coverValue, dueBefore, dueWords, parseBack, parseCover } from "./cover";
+import { BACK_MAX, NOTE_MAX, LEFT_MAX, backId, backValue, cameCounts, cameOfTasks, coverValue, dueBefore, dueWords, leftId, leftValue, parseBack, parseCover, parseLeft, parseYes, standsOf, yesId, yesValue } from "./cover";
 import { dayStart, monday, parseStatus, statusEntryId, statusSays, statusValue, statusWords } from "./teamStatusLogic";
 
 /** Thursday 24 December 2026, 14:00 here. */
@@ -46,5 +46,30 @@ describe("for when they are back", () => {
     expect(parseBack(entry())).toEqual({ id: "back-u_asha~u_ben", seq: 4, at: 9, to: "u_asha", by: { id: "u_ben", name: "Ben" }, words: "Ana called.\n\nShe is fine" });
     for (const e of [entry({ by: "u_cal" }), entry({ id: backId("u_ben", "u_ben") }), entry({ id: "over-u_asha~u_ben" }), entry({ value: backValue(" ", "Ben") }), entry({ value: { v: 2, words: "x" } }), entry({ value: null })]) expect(parseBack(e)).toBeNull();
     expect([...(parseBack(entry({ value: backValue("z".repeat(9999), "Ben") }))?.words ?? "")]).toHaveLength(BACK_MAX);
+  });
+});
+
+describe("what was left, and what came of it", () => {
+  const ben = { id: "u_ben", name: "Ben" }, left = (over: object = {}) => ({ id: leftId("u_asha"), by: "u_asha", seq: 4, at: 9, value: leftValue("2026-12-28", ben, ["t1", "t2", "t1"]), ...over });
+  it("keeps ids alone, and counts only when the person who was away wrote it", () => {
+    expect(parseLeft(left())).toEqual({ id: "gone-tasks~u_asha", seq: 4, at: 9, day: "2026-12-28", cover: ben, tasks: ["t1", "t2"] });
+    for (const value of [null, "x", { v: 2 }, { v: 1, day: "soon", cover: ben }]) expect(parseLeft(left({ value }))).toBeNull();
+    // Nobody to cover, or nobody who can: only that it was said.
+    for (const value of [leftValue("2026-12-28", null, ["t1"]), { v: 1, day: "2026-12-28", cover: "Ben", tasks: ["t1"] }, { v: 1, day: "2026-12-28", cover: { id: "u_asha", name: "Me" }, tasks: ["t1"] }]) expect(parseLeft(left({ value }))).toMatchObject({ day: "2026-12-28", cover: null, tasks: [] });
+    for (const e of [left({ by: "u_ben" }), left({ id: "gone-tasks~u_ben" }), left({ id: "back-u_asha~u_asha" })]) expect(parseLeft(e)).toBeNull();
+    expect(parseLeft(left({ value: { v: 1, day: "2026-12-28", cover: ben, tasks: [5, "", "a b", "t9", ...Array.from({ length: 300 }, (_, n) => `n${n}`)] } }))?.tasks).toHaveLength(LEFT_MAX);
+    expect(parseLeft(left({ value: { v: 1, day: "2026-12-28", cover: ben, tasks: "t1" } }))?.tasks).toEqual([]);
+  });
+  it("takes a yes only from whoever covers", () => {
+    const yes = (over: object = {}) => ({ id: yesId("u_asha", "u_ben"), by: "u_ben", seq: 5, at: 9, value: yesValue("2026-12-28", ["t1"]), ...over });
+    expect(parseYes(yes())).toEqual({ to: "u_asha", by: "u_ben", day: "2026-12-28", seq: 5, tasks: ["t1"] });
+    for (const e of [yes({ by: "u_asha" }), yes({ id: yesId("u_ben", "u_ben") }), yes({ value: { v: 1 } }), yes({ value: 1 }), yes({ id: "yes-u_ben" })]) expect(parseYes(e)).toBeNull();
+  });
+  it("counts what is done, what is with somebody else and what is still theirs", () => {
+    const at = (id: string, assignee: string | null, done = false, label = "") => standsOf({ task: { id, title: `Task ${id}`, assignee, assigneeLabel: label }, standing: { done } });
+    const all = [at("1", "user:u_asha", true), at("2", "user:u_ben", true), at("3", "user:u_ben"), at("4", "user:u_asha")].flatMap((t) => t ?? []);
+    expect(cameCounts(cameOfTasks(all, "u_asha", ben, "board"))).toBe("2 done, 1 with Ben now, 1 still yours");
+    expect(cameCounts(cameOfTasks([...all, ...[at("5", "user:u_cy", false, "Cy"), at("6", null)].flatMap((t) => t ?? [])], "u_asha", ben, "board"))).toBe("2 done, 3 with others now, 1 still yours");
+    expect([standsOf(null), standsOf({ task: { id: 4, title: "x" } }), standsOf({ task: { id: "x", title: " " } }), cameCounts([])]).toEqual([null, null, null, ""]);
   });
 });

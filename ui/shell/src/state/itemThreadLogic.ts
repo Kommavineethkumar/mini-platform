@@ -81,6 +81,13 @@ export function withMention<D extends { text: string; picked: Person[] }>(d: D, 
   return { ...d, text: `${d.text}${!d.text || /\s$/.test(d.text) ? "" : " "}@${p.name} `, picked: there ? d.picked : [...d.picked, p] };
 }
 
+/** The same words to somebody else: every "@Asha" is "@Ben". A longer name that begins the same is another person's, and stays. */
+export function withInstead<D extends { text: string; picked: Person[] }>(d: D, was: Person, now: Person): D {
+  const longer = d.picked.filter((p) => p.address !== was.address && p.name.length > was.name.length && p.name.startsWith(was.name)).map((p) => `@${p.name}`);
+  const text = d.text.replace(new RegExp(`@${literal(was.name)}(?![\\p{L}\\p{N}_])`, "gu"), (at, i: number) => (longer.some((l) => d.text.startsWith(l, i)) ? at : `@${now.name}`));
+  return { ...d, text, picked: [...d.picked.filter((p) => p.address !== was.address && p.address !== now.address), now] };
+}
+
 /** What is sent for what was typed. Two people picked under one name stay as text: better no notice than one to the wrong person. */
 export function wireBody(text: string, picked: readonly Person[]): string {
   const by = new Map<string, Set<Address>>();

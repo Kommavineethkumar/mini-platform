@@ -55,6 +55,7 @@ export const PAPER_CSS = [
   `${P} dl>.whole{grid-column:1/-1}`,
   `${P} dt{color:var(--soft);font-size:11px}`, // style-ok: on paper
   `${P} dd{margin:0;white-space:pre-line;overflow-wrap:anywhere}`,
+  `${P} .shots{display:flex;flex-wrap:wrap;gap:8px}${P} .shots img{max-width:210px;max-height:210px}`, // style-ok: on paper
   `${P} img{display:block;max-width:100%;max-height:300px;margin-top:4px;border-radius:4px;break-inside:avoid}`, // style-ok: on paper
 ].join("");
 
@@ -146,8 +147,16 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
       }
       return el("div", { class: "part" }, ...title, ...rows.map((r) => el("div", { class: "one" }, single ? null : el("h2", {}, tools.title(p.t, r)), el("dl", {}, ...p.fields.filter((f) => f.name !== p.t.title && filled(f, r[f.name])).map((f) => {
         const v = r[f.name];
-        const picture = f.type === "file" && isPicture(v) && pictures ? el("img", { alt: "" }) : null;
-        if (picture) pictures?.(picture, v);
+        const files = f.type === "file" ? [v].flat() : [], shots = pictures ? files.filter(isPicture) : [];
+        // Each picture stands with its name until it is there (`load`); what is no picture is named after them.
+        if (files.length > 1 && shots.length > 0)
+          return el("div", { class: "whole" }, el("dt", {}, label(f)), el("dd", {}, el("div", { class: "shots" }, ...shots.map((k) => {
+            const img = el("img", { alt: "" });
+            pictures?.(img, k);
+            return el("div", {}, img, el("span", {}, bulk.show({ ...f, many: undefined }, k)));
+          })), bulk.show(f, files.filter((k) => !shots.includes(k)))));
+        const picture = shots.length > 0 ? el("img", { alt: "" }) : null;
+        if (picture) pictures?.(picture, shots[0]);
         const words = bulk.show(f, v);
         return el("div", { class: picture || f.type === "long" || words.length > 90 ? `whole${f.type === "long" ? " l" : ""}` : "" }, el("dt", {}, label(f)), el("dd", {}, ...(picture ? [picture, el("span", {}, words)] : [words])));
       })))));

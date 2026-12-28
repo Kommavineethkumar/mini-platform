@@ -470,6 +470,10 @@ export class History<T> {
     this.future = [];
     return (this.current = next);
   }
+  /** What was found out about the thing as it is: no step of its own. */
+  note(next: T): T {
+    return (this.current = next);
+  }
   undo(): T {
     if (this.canUndo) {
       this.future.push(this.current);

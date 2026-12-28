@@ -33,6 +33,7 @@ import { sentenceAppOn } from "../core/sentenceApp";
 import type { HandHeld } from "./HandPanel";
 import { foldPointed, listFull, notePin, onOneLine, pinNext, pinOfComment, pointOn, pointedPaths, relocate, splitPointed, withPointed, type Pointed } from "../core/point";
 import { beforeOf, compareOn } from "../core/compare";
+import { testsRetold } from "../core/app/jobTests";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
 import { ideasOn } from "../core/ideas";
 import { MAX_PASSED, nextIdeas } from "../core/nextIdeas";
@@ -181,6 +182,7 @@ import type { SheetPlan, SheetRows } from "../core/fromSheet";
 import type { HeldRows } from "../core/keptRows";
 import { trialStore } from "../core/keptTrial";
 import { type RowsHost, useKeptRows } from "./useKeptRows";
+import { useJobTests, withTestsRun } from "./useJobTests";
 import { type TeamHost, useTeamApps } from "./useTeamApps";
 import { useTeamBuild } from "./useTeamBuild";
 
@@ -1244,7 +1246,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           const r = await smokeRun(html, signal);
           smoked.current = { html, result: r };
           if (live()) setSample(r.sample);
-          return { problems: r.problems, ...(r.seen ? { seen: r.seen } : {}), ...(r.ease ? { ease: r.ease } : {}) };
+          return { problems: r.problems, ...(r.seen ? { seen: r.seen } : {}), ...(r.ease ? { ease: r.ease } : {}), ...(r.tests ? { tests: r.tests } : {}) };
         },
         // Allow / Not now in the thread answer; a Stop counts as Not now, so the engine never waits on an answer that cannot come.
         approve: (added, asks) => new Promise<boolean>((resolve) => {
@@ -1696,7 +1698,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const got = retext(base.app.html, r.before, r.after);
     if (!("html" in got)) { send(withPointed(retextAsk(r), [retextPointed(r)])); return; }
     try {
-      const app = await commit(base.app, { html: got.html, ask: retextAsk(r), say: RETEXT_SAY, status: "done", mine: true });
+      const app = await commit(base.app, { html: testsRetold(got.html, r.before, r.after), ask: retextAsk(r), say: RETEXT_SAY, status: "done", mine: true });
       if ((currentDraft.current ?? draft) !== base) return;
       setProblem(undefined);
       // The part that was pressed to type over is selected too: its chip says what stands there now.
@@ -2756,6 +2758,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     smokeRun(appHtml, ctl.signal).then((r) => { if (ctl.signal.aborted) return; smoked.current = { html: appHtml, result: r }; setSample(r.sample); }, () => { if (!ctl.signal.aborted) setSampleFailed(appHtml); });
     return () => ctl.abort();
   }, [working, stageData, samplePictures, sample, appHtml, smokeRun]);
+
+  // The app's own tests, for a version that Builder's steps did not try them on. No step to undo: the app itself is as it was.
+  useJobTests({ app: draft.app, idle: working && !atStart && !running && !testing, run: async (html, signal) => (host.smoke ? [...((await host.smoke(html, signal)).tests ?? [])] : (await loadSmoke()).runTestsInFrame(html, signal)),
+    onDone: (html, results) => {
+      const d = currentDraft.current, app = d?.app && withTestsRun(d.app, html, results);
+      if (!d || !app || app === d.app) return;
+      const next = history.current.note({ ...d, app });
+      currentDraft.current = next;
+      setDraft(next);
+      save();
+    } });
 
   /** Trail (Labs): the chips of a path, each earlier stop opening the work there again by that app's own way back. */
   const trailView = (stops: readonly TrailStop[], here: string, people: readonly (TrailHere | undefined)[] = [], open?: TrailHereOpen) => (
