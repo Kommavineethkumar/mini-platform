@@ -3,7 +3,7 @@
 // apps (core/fieldRows.ts). Alt with an arrow key moves the row or the word that has the keyboard.
 import { Button, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, useListMotion } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { canBeOnly, canRequire, type FieldRow, type FieldWord, guessWork, kindLabel, KINDS, MAX_LABEL, MAX_WORD, moved, named, newRow, newWord, type RowKind, rowProblem, usedBy, withKind, workWords } from "../core/fieldRows";
+import { canBeOnly, canRequire, type FieldRow, type FieldWord, guessWork, kindLabel, KINDS, looksFor, looksForWords, MAX_LABEL, MAX_WORD, moved, named, newRow, newWord, type RowKind, rowProblem, usedBy, withKind, workWords } from "../core/fieldRows";
 import { WorkedOut } from "./WorkedOut";
 import "./FieldRows.css";
 
@@ -22,9 +22,11 @@ export interface FieldRowsProps {
   note?: (row: FieldRow) => string | undefined;
   /** A new line may be worked out from others. With what stands under such a line: an example of it. */
   worked?: (row: FieldRow) => string | undefined;
+  /** A new line may hold a record of another app. */
+  records?: boolean;
 }
 
-export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", max = 30, strict = false, note, worked }: FieldRowsProps) {
+export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", max = 30, strict = false, note, worked, records = false }: FieldRowsProps) {
   const root = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -76,7 +78,10 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
       const to = withKind(r, type);
       next.current = `word-${to.options?.[0]?.id}`;
       put(r.id, () => to);
-    } else put(r.id, (x) => withKind(x, type));
+    } else {
+      if (type === "record") next.current = `finds-${r.id}`;
+      put(r.id, (x) => withKind(x, type));
+    }
   };
   const menuRow = menu ? rows.find((r) => r.id === menu.id) : undefined;
   const user = menuRow && usedBy(menuRow, rows);
@@ -89,7 +94,7 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
       <ul ref={list} class="bd-rows-list" aria-label={label}>
         {rows.map((r, i) => {
           const wrong = strict && !r.label.trim() ? "Give it a name." : rowProblem(r, rows);
-          const kinds = r.kinds ?? [...KINDS.map((k) => k.type), ...(worked ? ["worked" as const] : [])];
+          const kinds = r.kinds ?? [...KINDS.map((k) => k.type), ...(worked ? ["worked" as const] : []), ...(records ? ["record" as const] : [])];
           const all = kinds.includes(r.type) ? kinds : [r.type, ...kinds];
           const isOpen = open.has(r.id);
           return (
@@ -142,6 +147,14 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
                     <Icon name="edit" size={13} />
                   </button>
                 ))}
+              {r.type === "record" && all.length > 1 && (
+                <label class="bd-row-finds">
+                  <span>Finds</span>
+                  <input class="inp" data-at={`finds-${r.id}`} value={r.kind ?? ""} maxLength={40} placeholder={looksFor(r).replace(/-/g, " ") || "customer"} autocomplete="off"
+                    aria-label={`What ${nameOf(r)} finds in your other apps`} onInput={(e) => { const kind = e.currentTarget.value.replace(/[<>:|]/g, ""); put(r.id, (x) => ({ ...x, kind })); }} />
+                </label>
+              )}
+              {r.type === "record" && !wrong && <p class="bd-row-note">{looksForWords(r)}</p>}
               {r.type === "worked" && !wrong && worked?.(r) && <p class="bd-row-note" role={isOpen ? "status" : undefined}>{worked(r)}</p>}
               {(wrong || note?.(r) || r.required || r.unique) && (
                 <p id={`bd-row-${r.id}`} class={wrong ? "bd-row-wrong" : "bd-row-note"} role={wrong ? "alert" : undefined}>

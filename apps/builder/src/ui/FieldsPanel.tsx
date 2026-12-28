@@ -111,7 +111,7 @@ export function FieldsPanel({ fields, table, nudge, show, dirty, onKeep, onClose
         {tables.length > 1 && (tables.length <= 3
           ? <Segmented label="List" value={now.name} onChange={setAt} items={tables.map((t) => ({ value: t.name, label: capital(t.many) }))} />
           : <select class="inp" aria-label="List" value={now.name} onChange={(e) => setAt(e.currentTarget.value)}>{tables.map((t) => <option key={t.name} value={t.name} selected={t === now}>{capital(t.many)}</option>)}</select>)}
-        <FieldRows key={now.name} rows={now.rows} onChange={put} label={`What is kept of each ${now.one}`} strict={tried} note={note} worked={(r) => workExample(r, now.rows, records)}
+        <FieldRows key={now.name} rows={now.rows} onChange={put} label={`What is kept of each ${now.one}`} strict={tried} note={note} records worked={(r) => workExample(r, now.rows, records)}
           removeWord={(r) => (old?.rows.some((x) => x.id === r.id) ? "Hide" : "Remove")} max={30 - now.hidden.length} />
         <Hidden key={`${now.name}-hidden`} rows={now.hidden} onAgain={again} />
         {offer && (

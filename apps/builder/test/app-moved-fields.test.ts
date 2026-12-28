@@ -302,3 +302,34 @@ describe("two people at once", () => {
     }
   });
 });
+
+describe("a field of words that now holds a record of another app", () => {
+  const WORDS = page({ company: "text!", customer: "text" });
+  const LINKED = page({ company: "text!", client: "record: customer" }, { moved: { client: "customer: text" } });
+  const ACME = { ref: "local.crm/customers/c1", name: "Acme" };
+  it("keeps the name that was typed, and an earlier version reads the one picked since", async () => {
+    const mini = kept();
+    const { id } = await run(mini, WORDS, (l) => l.add({ company: "Pump", customer: "Acme" }));
+    expect((await run(mini, LINKED, only)).client).toMatchObject({ ref: "", name: "Acme" });
+    await run(mini, LINKED, (l) => l.update(id, { client: ACME }));
+    expect((await run(mini, LINKED, only)).client).toMatchObject(ACME);
+    expect((await run(mini, WORDS, only)).customer).toBe("Acme");
+    // Saved there for something else, it stays linked; another name typed there is the later one.
+    await run(mini, WORDS, (l) => l.update(id, { company: "Pump 2" }));
+    expect((await run(mini, LINKED, only)).client).toMatchObject(ACME);
+    await run(mini, WORDS, (l) => l.update(id, { customer: "Bolt" }));
+    expect((await run(mini, LINKED, only)).client).toMatchObject({ ref: "", name: "Bolt" });
+  });
+  it("reads as its name once it is a field of words again, and says what else would be lost", async () => {
+    const mini = kept();
+    const was = page({ company: "text!", client: "record: customer" });
+    await run(mini, was, (l) => l.add({ company: "Pump", client: ACME }));
+    expect((await run(mini, page({ company: "text!", client: "text" }), only)).client).toBe("Acme");
+    expect(lossesBetween(was, page({ company: "text!", client: "record: supplier" })).length).toBeGreaterThan(0);
+  });
+  it("is shown by name in Mini's own list of a team's apps, which leaves choosing to the app", () => {
+    const t = tablesOf(LINKED);
+    const [d] = declaredKinds("com.acme.leads", "Leads", [...recordManifestActions("leads", "Leads", t), ...sharedManifestActions("leads", "Leads", t, "k3y1")]);
+    expect(d?.kind.fields.find((f) => f.name === "client")).toMatchObject({ type: "text", fixed: true });
+  });
+});
