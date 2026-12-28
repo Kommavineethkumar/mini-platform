@@ -6,7 +6,7 @@ import { problem } from "./core";
 import { suggestDates } from "./dates";
 import { localDay } from "./days";
 import { giveUpSeats, handOver, takeBack, takeSeats, type Seat } from "./leaving";
-import { andFollow } from "./schedule";
+import { andFollow, type Missed } from "./schedule";
 import { shownOf } from "./team";
 import type { Gone, Past } from "@mini/past";
 import type { Kept, Made, TeamTrips } from "./teamRooms";
@@ -115,6 +115,8 @@ export interface Place { trip: string; tab: Tab; /** A booking to bring into sig
 export interface Desk {
   /** Says what was done, with a way back: an action, or work of its own that may answer with something to say. */
   tell: (text: string, undo?: Undo | (() => Promise<string | undefined>), sub?: string, /** A way to what was made, in another app. */ see?: { label: string; run: () => void }) => void;
+  /** Says what was done to a trip and what Schedule did not take of it (`sub`), with a press that tries that part again. `gone`: the trip was deleted. */
+  missed: (text: string, sub: string, trip: Missed, gone?: boolean, undo?: Undo) => void;
   fail: (e: unknown) => void;
   /** Takes something back that the trip on screen may go away with: that is then no news. Shows the list instead of a trip that went. */
   takingBack: <T extends { deletedTrip?: string } | null>(work: () => Promise<T>) => Promise<T>;
