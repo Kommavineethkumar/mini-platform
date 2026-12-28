@@ -661,7 +661,7 @@ describe("comments on a record", () => {
     it("alsoOn names the others chosen together, counts them where not everyone sees them, and says nothing of one", async () => {
       const f = await put({}, {}, { owner: "Ben Ode" });
       f.records.push({ table: "deals", id: "x", value: { name: "Birch" }, at: 5 } as never, { table: "deals", id: "y", value: { name: "Cedar" }, at: 5 } as never);
-      const rest = ["x", "y", "gone"].map((id) => ({ table: "deals", id })), words = { deals: { one: "deal", many: "deals" } };
+      const rest = ["x", "y", "gone"].map((id) => ({ table: "deals", id })), words = { deals: { one: "deal", many: "deals", title: "name" } };
       expect(alsoOn(f.team as never, words, rest)).toBe("Also yours now: Birch and Cedar.");
       Object.assign(f.team, { roles: () => ({ all: "none", owner: "me", people: {} }) });
       expect(alsoOn(f.team as never, words, rest)).toBe("Also yours now: 2 more deals.");
