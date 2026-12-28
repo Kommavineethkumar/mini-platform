@@ -5,6 +5,7 @@
 // carries no files, so it never reaches this code; moving cards stays the board's.
 import { useEffect, useRef } from "preact/hooks";
 import type { RefObject } from "preact";
+import { carriesSignIn } from "@mini/types/pageAddress";
 import { carriesFiles, MAX_AT_ONCE, mediaOf, readTransfer, SHARED_NOTE, type CardMedia, type Incoming } from "./media";
 import { onDevice } from "./kept";
 
@@ -45,16 +46,22 @@ export function laneAt(el: EventTarget | null, laneIds: readonly string[]): stri
   return id && laneIds.includes(id) ? id : null;
 }
 
+/** Said in place of a card for a link that may let whoever has it in: a card is for everyone in the session. */
+export const CODE_LINK = "This link may hold a sign-in code, and everyone in the session would see it, so it was not added.";
+
 /** Make the cards, one after another, in the order they came. */
 export async function makeCards(things: readonly Incoming[], lane: string, add: MediaDropOptions["add"], say: MediaDropOptions["say"], tooMany = false): Promise<void> {
   const kinds = new Set<CardMedia["k"]>();
+  let coded = false;
   for (const m of things) {
+    if (m.kind === "link" && carriesSignIn(m.url)) { coded = true; continue; }
     const made = await mediaOf(m);
     if (!made) continue;
     add(lane, made.text, made.media);
     kinds.add(made.media.k);
   }
   const notes = [...kinds].filter((k) => noteOnce(k)).map((k) => SHARED_NOTE[k]);
+  if (coded) notes.push(CODE_LINK);
   if (tooMany) notes.push(`Only the first ${MAX_AT_ONCE} were added.`);
   if (notes.length) say(notes.join(" "));
 }
