@@ -20,9 +20,8 @@ export const GoTo = laterPart(() => import("./start/GoTo").then((m) => m.GoTo));
 export const SpaceSheet = laterPart(() => import("./space/SpaceSheet").then((m) => m.SpaceSheet));
 export const TidySheet = laterPart(() => import("./tidy/TidySheet").then((m) => m.TidySheet));
 export const AwaySheet = laterPart(() => import("./belongs/AwaySheet").then((m) => m.AwaySheet));
-export const ZipFile = laterPart(() => import("./zip/ZipFile").then((m) => m.ZipFile));
-export const ZipList = laterPart(() => import("./zip/ZipList").then((m) => m.ZipList));
+export const ZipView = laterPart(() => import("./zip/ZipView").then((m) => m.ZipView));
 
 // Tests draw these and look at once; read one by one, since some lead to each other. One that a test cannot read says so when it is
 // drawn. Left out of the build.
-if (import.meta.env.MODE === "test") for (const part of [KeysDialog, FolderPicker, TrashSheet, PageView, AskPanel, AwaySheet, DiffPane, ComparePicker, CompareSheet, CopiesSheet, RenameSheet, KeepSheet, PapersSheet, ReadySheet, SpaceSheet, GoTo, TidySheet, ZipFile, ZipList]) await part.ready().catch(() => {});
+if (import.meta.env.MODE === "test") for (const part of [KeysDialog, FolderPicker, TrashSheet, PageView, AskPanel, AwaySheet, DiffPane, ComparePicker, CompareSheet, CopiesSheet, RenameSheet, KeepSheet, PapersSheet, ReadySheet, SpaceSheet, GoTo, TidySheet, ZipView]) await part.ready().catch(() => {});

@@ -29,7 +29,7 @@ const at = ({ place }: NamedPlace) => (place.kind === "project" ? { workspace: p
 /** The teammate is a member there who may work on its board. `inProject` is their own role in the project, when it is known. */
 function worksOn(person: Person, one: NamedPlace, inProject = ""): boolean {
   const { workspace, project } = at(one);
-  const team = person.teams?.find((t) => bare(t.workspaceId) === workspace)?.role ?? "";
+  const team = one.shared ? "" : person.teams?.find((t) => bare(t.workspaceId) === workspace)?.role ?? "";
   if (!team && !inProject) return false;
   return mayWriteTasks({ role: person.role ?? "", workspaces: [{ id: workspace, role: team, projects: project ? [{ id: project, role: inProject }] : [] }] }, workspace, project);
 }

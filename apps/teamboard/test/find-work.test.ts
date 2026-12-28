@@ -138,6 +138,7 @@ it("takes a web address clean, and says why another one cannot be added", () => 
   expect(typedAddress("www.example.com")).toEqual({ url: "https://www.example.com/" });
   expect(typedAddress("example.com/plan")).toEqual({ url: "https://example.com/plan" });
   for (const words of ["", "launch plan", "plan.md", "docs/plan.md", "javascript:alert(1)", "see https://a.test"]) expect(typedAddress(words), words).toBeNull();
+  expect(typedAddress("mini://open?app=local.interviews&item=record%3Acandidates%3Ac1")).toEqual({ problem: "A link to something in Mini goes in the notes of the task. It opens from there with one press." });
   for (const wrong of ["file:///etc/passwd", "ftp://a.test/x", "https://"]) expect(typedAddress(wrong), wrong).toHaveProperty("problem");
 });
 

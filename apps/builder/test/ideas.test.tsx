@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FOLLOW_UPS } from "../src/core/examples";
-import { ideasFor, ideasOn, MAX_IDEAS } from "../src/core/ideas";
+import { basicIdeas, type Idea, ideasOn, readApp } from "../src/core/ideas";
 import type { Turn } from "../src/core/types";
 import { Thread, type ThreadProps } from "../src/ui/Thread";
 
@@ -73,66 +73,32 @@ describe("reading ideas from the app", () => {
     expect(ideasOn({ labsIdeas: true })).toBe(true);
   });
 
+  const ids = (html: string) => basicIdeas(readApp(html)).map((i) => i.id);
+  const asks = (html: string) => basicIdeas(readApp(html)).map((i) => i.ask);
+
   it("puts what makes the app harder to use first, each with a reason about this app", () => {
-    const ideas = ideasFor(ROUGH);
-    expect(ideas).toHaveLength(MAX_IDEAS);
-    expect(ideas.map((i) => i.id)).toEqual(["icon-names", "field-labels", "empty-state"]);
+    const ideas = basicIdeas(readApp(ROUGH));
+    expect(ideas.map((i) => i.id)).toEqual(["icon-names", "field-labels", "empty-state", "remember", "search", "count", "undo-delete", "edit", "dark", "focus"]);
     expect(ideas[0]?.why).toBe("1 button shows only an icon, so a screen reader can only say “button”.");
     expect(ideas[1]?.why).toMatch(/^1 field has only a hint/);
-    for (const i of ideas) expect(i.ask).not.toMatch(/[<>{}]/);
+    for (const i of ideas) { expect(i.ask).not.toMatch(/[<>{}]/); expect(i.why).not.toBe(""); expect(i.key).toBe(i.id); }
   });
 
-  it("offers more when asked for more, in order of how much they help", () => {
-    expect(ideasFor(ROUGH, [], 20).filter((i) => i.id !== "follow-up").map((i) => i.id)).toEqual(["icon-names", "field-labels", "empty-state", "remember", "search", "count", "undo-delete", "sort", "dark", "focus"]);
-  });
-
-  it("does not offer what the app already does, and fills up with the plain follow-ups", () => {
-    const ideas = ideasFor(TIDY);
-    expect(ideas.every((i) => i.id === "follow-up")).toBe(true);
-    // It can already search, so the plain "Add a search box" is not offered either.
-    expect(ideas.map((i) => i.ask)).toEqual(FOLLOW_UPS.filter((a) => !/search/i.test(a)).slice(0, MAX_IDEAS));
-    expect(ideas.every((i) => i.why === "")).toBe(true);
-  });
-
-  it("leaves out a plain follow-up for what the app already does", () => {
-    const does = (body: string, script: string) => ideasFor(`<input type="search" aria-label="Find">${body}<script>${script}</script>`, [], 20).filter((i) => i.id === "follow-up").map((i) => i.ask);
-    expect(does("<p>Hi</p>", "go();")).toEqual(FOLLOW_UPS.filter((a) => !/search/i.test(a)));
-    expect(does("<button>Edit all</button>", "go();")).not.toContain("Let me edit something after I add it");
-    expect(does("<p>Hi</p>", 'b.textContent = "Edit"; b.onclick = () => { d.showModal(); };')).not.toContain("Let me edit something after I add it");
-    expect(does("<p>Hi</p>", 'a.download = "list.csv"; a.click();')).not.toContain("Let me save the list as a file");
-    expect(does('<button role="tab">Overview</button>', "go();")).not.toContain("Add a short summary at the top");
-  });
-
-  it("leaves out an idea the person already asked for, by its words", () => {
-    const ideas = ideasFor(ROUGH, ["give every icon button a name a screen-reader can say!"]);
-    expect(ideas.map((i) => i.id)).toEqual(["field-labels", "empty-state", "remember"]);
-  });
-
-  it("never offers the plain search follow-up beside the search idea", () => {
-    const listOnly = `<style>button:focus-visible{} @media (prefers-color-scheme: dark){}</style><label>Item <input></label>
-<ul id="list"></ul><p>Nothing here yet</p><script>localStorage; const li = document.createElement("li");</script>`;
-    const asks = ideasFor(listOnly, [], 6).map((i) => i.ask);
-    expect(asks).toContain("Add a search box above the list");
-    expect(asks).not.toContain("Add a search box");
+  it("does not offer what the app already does", () => {
+    expect(ids(TIDY).filter((id) => id !== "edit" && id !== "save-file")).toEqual([]);
+    expect(asks('<input type="search" aria-label="Find"><p>Hi</p>').join()).not.toMatch(/search/i);
   });
 
   it("leaves the look to Mini in an app Mini dresses, and offers what Mini can do with it", () => {
     const kept = `<style data-mini-style="focus blue regular sans">body{--accent:#0b63ce}</style><style>.row{display:flex}</style><h1>Follow-ups</h1><p>Nothing here yet</p>
 <input type="search" aria-label="Search"><label>Due <input type="date"></label><ul id="list"></ul><script>var rows = JSON.parse(localStorage.getItem("app:rows") || "[]"); rows.sort(); /* newest */ var undo; function total() { el.textContent = rows.length; }</script>`;
-    const ids = ideasFor(kept, [], 20).map((i) => i.id);
-    expect(ids).not.toContain("dark");
-    expect(ids).not.toContain("focus");
-    expect(ids).toEqual(expect.arrayContaining(["records", "widget", "reminders"]));
-  });
-
-  it("has only the plain follow-ups with no app yet", () => {
-    expect(ideasFor(undefined).map((i) => i.ask)).toEqual(FOLLOW_UPS.slice(0, MAX_IDEAS));
-    expect(ideasFor("   ").map((i) => i.id)).toEqual(["follow-up", "follow-up", "follow-up"]);
+    expect(ids(kept)).not.toContain("dark");
+    expect(ids(kept)).not.toContain("focus");
+    expect(ids(kept)).toEqual(expect.arrayContaining(["records", "widget", "reminders"]));
   });
 
   it("reads comments as nothing", () => {
-    const ideas = ideasFor(`<!-- <button>${ICON}</button> --><p>Hello</p>`);
-    expect(ideas.map((i) => i.id)).not.toContain("icon-names");
+    expect(ids(`<!-- <button>${ICON}</button> --><p>Hello</p>`)).not.toContain("icon-names");
   });
 });
 
@@ -147,39 +113,88 @@ describe("ideas under the latest change", () => {
     act(() => { render(h(Thread, props), root); });
     return props;
   };
+  const IDEAS: Idea[] = [
+    { id: "fits", key: "board:orders", ask: "Show orders on a board", why: "An order moves from “New” to “Sent”." },
+    { id: "planned", key: "said:let me add a note", ask: "Let me add a note", why: "" },
+    { id: "dark", key: "dark", ask: "Add a dark mode", why: "It has one look." },
+  ];
   const chips = () => [...root.querySelectorAll<HTMLButtonElement>(".bd-turn-next button")];
+  const rows = () => [...root.querySelectorAll<HTMLElement>(".bd-next-row")];
+  const press = async (name: string) => {
+    const b = [...root.querySelectorAll<HTMLButtonElement>(".bd-next button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent) === name);
+    expect(b, name).toBeDefined();
+    await act(async () => { b?.click(); });
+  };
   const box = () => root.querySelector<HTMLTextAreaElement>("textarea") as HTMLTextAreaElement;
   const why = () => root.querySelector(".bd-idea-why")?.textContent ?? null;
 
-  it("shows the app's ideas with their reasons, under a name that says where they came from", () => {
-    show({ ideas: ideasFor(ROUGH) });
-    expect(root.querySelector(".bd-turn-next")?.getAttribute("aria-label")).toBe("Ideas from your app");
-    expect(chips().map((c) => c.textContent?.trim())).toEqual(ideasFor(ROUGH).map((i) => i.ask));
-    expect(chips()[0]?.getAttribute("title")).toMatch(/only an icon/);
+  it("shows each idea with why it fits, in place of the fixed ones", () => {
+    show({ ideas: IDEAS });
+    expect(root.querySelector(".bd-next")?.getAttribute("aria-label")).toBe("Ideas for this app");
+    expect(rows().map((r) => r.querySelector(".bd-next-ask")?.textContent)).toEqual(IDEAS.map((i) => i.ask));
+    expect(rows().map((r) => r.querySelector(".bd-next-why")?.textContent ?? "")).toEqual(IDEAS.map((i) => i.why));
+    expect(chips()).toEqual([]);
   });
 
-  it("fills the box with the idea, says why above it, and sends nothing", async () => {
-    const props = show({ ideas: ideasFor(ROUGH) });
-    expect(why()).toBeNull();
-    await act(async () => { chips()[0]?.click(); });
-    expect(box().value).toBe("Give every icon button a name a screen reader can say");
-    expect(why()).toMatch(/1 button shows only an icon/);
+  it("makes one with one press, sent as if the person had typed it", async () => {
+    const props = show({ ideas: IDEAS });
+    await press("Make it: Show orders on a board");
+    expect(props.onSend).toHaveBeenCalledExactlyOnceWith("Show orders on a board");
+    expect(box().value).toBe("");
+  });
+
+  it("puts one in the box to change its words, with why above it until they change, and sends nothing", async () => {
+    const props = show({ ideas: IDEAS });
+    await press("Change the words first: Show orders on a board");
+    expect(box().value).toBe("Show orders on a board");
+    expect(why()).toMatch(/An order moves/);
     expect(props.onSend).not.toHaveBeenCalled();
+    await act(async () => { box().value = "Show orders on a big board"; box().dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(why()).toBeNull();
+    expect(rows()).toHaveLength(0);
   });
 
-  it("lets go of the reason once the words in the box are changed", async () => {
-    show({ ideas: ideasFor(ROUGH) });
-    await act(async () => { chips()[1]?.click(); });
-    expect(why()).not.toBeNull();
-    await act(async () => { box().value = "Give the fields labels in bold"; box().dispatchEvent(new Event("input", { bubbles: true })); });
-    expect(why()).toBeNull();
+  it("turns one down for this app, and takes that back, with the keyboard kept in place", async () => {
+    const onPass = vi.fn((key: string, down: boolean) => show({ ideas: down ? IDEAS.filter((i) => i.key !== key) : IDEAS, onPass }));
+    show({ ideas: IDEAS, onPass });
+    await press("Not for this app: Let me add a note");
+    expect(onPass).toHaveBeenLastCalledWith("said:let me add a note", true);
+    expect(rows()).toHaveLength(2);
+    expect(root.querySelector(".bd-next-down")?.textContent).toContain("won't suggest that for this app again");
+    expect(document.activeElement?.textContent).toBe("Undo");
+    await press("Undo");
+    expect(onPass).toHaveBeenLastCalledWith("said:let me add a note", false);
+    expect(root.querySelector(".bd-next-down")).toBeNull();
+    expect(rows()[1]?.contains(document.activeElement)).toBe(true);
   });
 
-  it("shows a plain follow-up with no reason line", async () => {
-    show({ ideas: ideasFor(TIDY) });
-    expect(chips()[0]?.hasAttribute("title")).toBe(false);
-    await act(async () => { chips()[0]?.click(); });
-    expect(why()).toBeNull();
+  it("still lets the last one be taken back", async () => {
+    const onPass = vi.fn((_key: string, down: boolean) => show({ ideas: down ? [] : IDEAS.slice(0, 1), onPass }));
+    show({ ideas: IDEAS.slice(0, 1), onPass });
+    await press("Not for this app: Show orders on a board");
+    expect(rows()).toHaveLength(0);
+    await press("Undo");
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("shows one under the app until the rest are asked for", async () => {
+    show({ ideas: IDEAS, docked: true });
+    expect(rows()).toHaveLength(1);
+    await press("2 more ideas");
+    expect(rows()).toHaveLength(3);
+  });
+
+  it("offers nothing when nothing fits, and nothing while a change runs or an older version is on show", () => {
+    show({ ideas: [] });
+    expect(root.querySelector(".bd-next")).toBeNull();
+    expect(chips()).toEqual([]);
+    show({ ideas: IDEAS, running: { ask: "More" } });
+    expect(root.querySelector(".bd-next")).toBeNull();
+    show({ ideas: IDEAS, turns: [turn("a"), turn("b")], head: 0 });
+    expect(root.querySelector(".bd-next")).toBeNull();
+    // What does not work yet comes before anything new.
+    show({ ideas: IDEAS, turns: [{ ...turn("a"), left: [{ code: "everyday.keep", message: "What a person adds is lost." }] }] });
+    expect(root.querySelector(".bd-next")).toBeNull();
   });
 
   it("keeps the fixed follow-ups when the lab is off", () => {

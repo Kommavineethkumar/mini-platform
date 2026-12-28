@@ -151,6 +151,10 @@ describe("who may publish where", () => {
     as("usr_r");
     expect(teamTargets(contexts.value).map((t) => t.canManage)).toEqual([false, false]);
     expect(teamTargets(null)).toEqual([]);
+    as("usr_v");
+    const tree = structuredClone(contexts.value)!;
+    Object.assign(tree.accounts[0].orgs[0].workspaces[0].projects[0], { sharedFrom: "Studio" });
+    expect(teamTargets({ ...tree, active: { ...tree.active, project: "prj_1" } }).map((t) => t.canManage)).toEqual([true, false]);
   });
 });
 

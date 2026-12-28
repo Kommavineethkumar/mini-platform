@@ -11,7 +11,7 @@
 .stands { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 12px; background: color-mix(in srgb, var(--text) 6%, transparent); }
 .stands button { min-height: 34px; padding: 4px 6px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
 .stands button:hover { color: var(--text); }
-.stands button[aria-pressed="true"] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.stands button[aria-pressed="true"] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: var(--soft); }
 .narrowed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .narrowed .field { flex: 1 1 120px; min-width: 0; }
 .asks { display: grid; gap: 2px; margin: 0; padding: 6px; list-style: none; }
@@ -140,6 +140,7 @@ const TABLES = { requests: mini.table("requests"), answers: mini.table("answers"
 /** What goes with a record when it is removed, the fields with a name of a teammate, and the ones the app sets itself. */
 const PARTS = { requests: [["messages", "request"]] };
 const WHO = { requests: ["who"], answers: ["who"], messages: ["who"] };
+const HOLDS = { requests: "who" };
 const QUIET = { requests: ["state", "ended"], answers: ["checked"], messages: ["request", "side", "answer"] };
 // Kept as text, so that Schedule shows when to look at a request again, and not every word that was said.
 const MOMENTS = { requests: { came: "datetime-local" }, messages: { at: "datetime-local" } };

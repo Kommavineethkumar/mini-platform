@@ -222,7 +222,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a word goes to the workspace on Share, 
       const r = await t.admin("GET", `/orgs/${t.org}/collab/workspace/${t.workspace}/${APP}/words`).catch((e: Error) => { if (/: 404 /.test(e.message)) return {}; throw e; });
       return Object.values(((r.doc ?? r).entries ?? {}) as Record<string, { value?: unknown; by: string; tomb?: true }>).filter((e) => !e.tomb);
     };
-    const settings = async (p: typeof sam) => { await p.press("Voice settings"); if (!p.text().includes("Shared with Studio")) await p.press("More voice options"); await p.says("Shared with Studio"); };
+    const settings = async (p: typeof sam) => { await p.press("Voice settings"); if (!p.text().includes("Shared with Studio")) await p.press("Open Words and snippets"); await p.says("Shared with Studio"); };
     for (const p of [sam, kim, lee]) await settings(p);
 
     // Two of Sam's own. Neither leaves Sam's Mini, and one goes only on the press that shows it.

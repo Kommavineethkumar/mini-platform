@@ -12,7 +12,9 @@
 //     before the app's styles (`miniCss`), so an app can still restyle them;
 // Pure: no DOM at module level, no Preact.
 
+import { REPEAT_OPTIONS } from "@mini/types/recordRepeat";
 import { EVERYDAY_BLOCKS, EVERYDAY_NEEDS, EVERYDAY_PARTS } from "./everyday";
+import { VIEWS_BLOCK, VIEWS_NEEDS } from "./views";
 
 const r = String.raw;
 
@@ -48,8 +50,13 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
   if (!v || Number.isNaN(d.getTime())) return "";
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }`,
+  miniText: r`function miniText() {
+  return +document.documentElement.style.getPropertyValue("--text-scale") || 1;
+}`,
   miniWide: r`function miniWide(el, s) {
   if (s.seen || typeof ResizeObserver === "undefined") return;
+  let z = miniText();
+  addEventListener("resize", () => { if (el.isConnected && z !== (z = miniText())) s.draw(); });
   s.seen = new ResizeObserver(() => requestAnimationFrame(() => { if (el.clientWidth && Math.abs(el.clientWidth - s.width) > 1) s.draw(); }));
   s.seen.observe(el);
 }`,
@@ -138,7 +145,7 @@ const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   board: JSON.stringify('.mk-lanes *{text-wrap:wrap}.mk-lanes .list,.mk-card,.mk-open{display:block}.mk-card+.mk-card{margin-top:8px}.mk-card{user-select:none;-webkit-user-select:none}.mk-card:not([data-move]){cursor:default}.mk-open{width:100%;border-radius:6px;outline-offset:0;min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500;text-align:start;cursor:pointer;overflow-wrap:anywhere}.mk-open:hover{text-decoration:underline}span.mk-open{cursor:inherit;text-decoration:none}.mk-top{display:flex;align-items:center;gap:8px}.mk-top h2,.mk-foot .sub{flex:1;min-width:0;overflow-wrap:anywhere}.mk-foot{display:flex;align-items:center;gap:8px;min-height:28px}.mk-move{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:28px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-align-last:center;cursor:pointer}.mk-move:hover{color:var(--text);border-color:var(--muted)}.mk-move option{background:var(--card);color:var(--text)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2);list-style:none}.mk-lifted{opacity:.4}.lanes.mk-lanes{display:flex;gap:12px}.mk-lanes .lane{flex:1 0 78%}@media (min-width:761px){.lanes.mk-lanes{scroll-snap-type:none}.mk-lanes .lane{flex-basis:200px}}@media (prefers-reduced-motion:no-preference){.mk-card{transition:border-color 150ms,opacity 150ms}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  month: JSON.stringify('.mk-bar{flex-wrap:nowrap;margin-bottom:12px}.mk-month{width:100%;table-layout:fixed;border-collapse:collapse}.mk-month th{padding:0 8px 8px;color:var(--muted);font-size:12px;font-weight:500;text-align:start}.mk-month td{height:104px;padding:4px;border:1px solid var(--border);vertical-align:top;overflow:hidden}.mk-month td[data-day]:hover,.mk-month td[data-over]{background:var(--accent-soft)}.mk-month td[data-over]{box-shadow:inset 0 0 0 2px var(--accent)}.mk-turn[data-over]{border-color:var(--accent);color:var(--accent)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2)}.mk-ghost.mk-item{outline:1px solid var(--border);background:var(--card);background-image:linear-gradient(var(--accent-soft),var(--accent-soft))}.mk-lifted{opacity:.4}.mk-item[data-move]{user-select:none;-webkit-user-select:none}.mk-hint{min-height:20px;margin:8px 0 0;color:var(--muted);font-size:12px;line-height:20px;visibility:hidden}.mk-month:has([data-move]:focus-visible)+.mk-hint{visibility:visible}.mk-num{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 4px;border:0;border-radius:999px;background:none;color:var(--text);font:inherit;font-size:12px}button.mk-num,button.mk-item,.mk-month td[data-day]{cursor:pointer}button.mk-num:hover{background:var(--accent-soft)}.mk-out .mk-num{color:var(--muted)}.mk-num.mk-now{background:var(--accent);color:var(--on-accent);font-weight:600}.mk-item{display:block;width:100%;min-height:28px;margin-top:2px;padding:4px 8px;border:0;border-radius:6px;background:var(--accent-soft);color:var(--text);font:inherit;font-size:12px;line-height:20px;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}button.mk-item:hover{box-shadow:inset 0 0 0 1px var(--accent)}.mk-item.mk-on{background:none;box-shadow:inset 0 0 0 1px var(--border);color:var(--muted)}.mk-item.mk-more{background:none;color:var(--muted)}.mk-agenda{display:grid;gap:16px}.mk-item{text-wrap:wrap}.mk-agenda .mk-item{margin-top:4px;padding:8px 12px;font-size:14px;white-space:normal;overflow-wrap:anywhere}.mk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);font-size:1px;line-height:1px;text-overflow:ellipsis;white-space:nowrap}:dir(rtl)>.mk-turn svg{transform:scaleX(-1)}@media (forced-colors:active){.mk-num.mk-now,.mk-item{outline:1px solid}}'),
+  month: JSON.stringify('.mk-bar{margin-bottom:12px}.mk-bar>h2{flex-basis:8em}.mk-turns{flex-wrap:nowrap}.mk-month{width:100%;table-layout:fixed;border-collapse:collapse}.mk-month th{padding:0 8px 8px;color:var(--muted);font-size:12px;font-weight:500;text-align:start}.mk-month td{height:104px;padding:4px;border:1px solid var(--border);vertical-align:top;overflow:hidden}.mk-month td[data-day]:hover,.mk-month td[data-over]{background:var(--accent-soft)}.mk-month td[data-over]{box-shadow:inset 0 0 0 2px var(--accent)}.mk-turn[data-over]{border-color:var(--accent);color:var(--accent)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2)}.mk-ghost.mk-item{outline:1px solid var(--border);background:var(--card);background-image:linear-gradient(var(--accent-soft),var(--accent-soft))}.mk-lifted{opacity:.4}.mk-item[data-move]{user-select:none;-webkit-user-select:none}.mk-hint{min-height:20px;margin:8px 0 0;color:var(--muted);font-size:12px;line-height:20px;visibility:hidden}.mk-month:has([data-move]:focus-visible)+.mk-hint{visibility:visible}.mk-num{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 4px;border:0;border-radius:999px;background:none;color:var(--text);font:inherit;font-size:12px}button.mk-num,button.mk-item,.mk-month td[data-day]{cursor:pointer}button.mk-num:hover{background:var(--accent-soft)}.mk-out .mk-num{color:var(--muted)}.mk-num.mk-now{background:var(--accent);color:var(--on-accent);font-weight:600}.mk-item{display:block;width:100%;min-height:28px;margin-top:2px;padding:4px 8px;border:0;border-radius:6px;background:var(--accent-soft);color:var(--text);font:inherit;font-size:12px;line-height:20px;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}button.mk-item:hover{box-shadow:inset 0 0 0 1px var(--accent)}.mk-item.mk-on{background:none;box-shadow:inset 0 0 0 1px var(--border);color:var(--muted)}.mk-item.mk-more{background:none;color:var(--muted)}.mk-agenda{display:grid;gap:16px}.mk-item{text-wrap:wrap}.mk-agenda .mk-item{margin-top:4px;padding:8px 12px;font-size:14px;white-space:normal;overflow-wrap:anywhere}.mk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);font-size:1px;line-height:1px;text-overflow:ellipsis;white-space:nowrap}:dir(rtl)>.mk-turn svg{transform:scaleX(-1)}@media (forced-colors:active){.mk-num.mk-now,.mk-item{outline:1px solid}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   chart: JSON.stringify('.mk-chart{position:relative;min-width:0}.mk-name{text-wrap:wrap}.mk-chart svg{display:block;width:100%;height:220px;overflow:visible;direction:ltr;border-radius:6px;touch-action:pan-y}.mk-chart svg:focus{outline:none}.mk-chart svg:focus-visible{outline:2px solid var(--accent);outline-offset:4px}.mk-chart text{fill:var(--muted);font-size:11px}.mk-grid{stroke:var(--border)}.mk-bar1{fill:var(--accent);transition:opacity 150ms}.mk-dim .mk-bar1:not(.mk-on){opacity:.45}.mk-line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.mk-area{fill:var(--accent-soft)}.mk-dot{fill:var(--accent);stroke:var(--card);stroke-width:2}.mk-tip{position:absolute;top:0;left:0;z-index:5;display:grid;max-width:200px;padding:6px 10px;border-radius:8px;background:var(--text);color:var(--page);font-size:12px;line-height:1.4;pointer-events:none;overflow-wrap:anywhere}.mk-tip strong{font-size:14px;font-variant-numeric:tabular-nums}.mk-split{display:flex;gap:2px;height:20px;margin-bottom:12px;border-radius:6px;overflow:hidden}.mk-split i,.mk-key,.mk-track i{display:block;min-width:3px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}.mk-key{flex:none;width:12px;height:12px;border-radius:4px}.mk-parts{display:grid;gap:8px}.mk-parts li{display:flex;align-items:center;gap:8px}.mk-parts li>.sub{min-width:40px;text-align:end}.mk-parts .mk-name{flex:1;min-width:0;overflow-wrap:anywhere}.mk-rows{display:grid;gap:10px}.mk-rows li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.mk-rows .mk-name{min-width:0;overflow-wrap:anywhere}.mk-track{grid-column:1/-1;height:10px;border-radius:4px;background:var(--accent-soft)}.mk-track i{height:100%;border-start-end-radius:4px;border-end-end-radius:4px;background:var(--accent)}@media (forced-colors:active){.mk-bar1,.mk-dot{fill:CanvasText}.mk-line{stroke:CanvasText}.mk-split i,.mk-key,.mk-track i{forced-color-adjust:none;border:1px solid CanvasText}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
@@ -168,7 +175,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   };
   for (const name of Object.keys(t.fields)) {
     if (((t.hidden && t.hidden.includes(name)) || (skip && skip.includes(name))) && name !== t.title) continue;
-    const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1")) || [];
+    const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1").replace(/^repeat\b[\s\S]*/i, "choice: ${REPEAT_OPTIONS.join("|")}")) || [];
     const type = String(m[1]).toLowerCase(), more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link", far = type === "record" && host && host.records ? host.records(more) : null;
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
     if (type === "worked" || (type === "file" && !(host && host.keepFile))) continue;
@@ -423,7 +430,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   };
   s.draw = () => miniKeep(el, () => {
     s.width = el.clientWidth;
-    const first = s.at + "-01", now = miniDay(new Date()), slim = s.slim = s.width > 0 && s.width < (s.slim ? 580 : 560), title = say(first, { month: "long", year: "numeric" });
+    const first = s.at + "-01", now = miniDay(new Date()), slim = s.slim = s.width > 0 && s.width < (s.slim ? 580 : 560) * miniText(), title = say(first, { month: "long", year: "numeric" });
     const loc = new Intl.Locale(new Intl.DateTimeFormat().resolvedOptions().locale), week = loc.getWeekInfo ? loc.getWeekInfo() : loc.weekInfo;
     const starts = week ? week.firstDay % 7 : /^(en(?!-(GB|IE|AU|NZ))|ja|ko|he|hi|pt-BR|zh-TW)/.test(String(loc)) ? 0 : 1;
     const from = add(first, -((date(first).getDay() - starts + 7) % 7)), last = add(add(first, 32).slice(0, 7) + "-01", -1), days = s.days = new Map();
@@ -442,7 +449,9 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       return b;
     }, today = miniEl("button", "button quiet", "Today", { type: "button", "data-k": "today" });
     today.addEventListener("click", () => show(now.slice(0, 7)));
-    bar.append(miniEl("h2", "grow", title, { "aria-live": "polite" }), today, jump("Previous month", -1, "M10 3 5 8l5 5"), jump("Next month", 1, "m6 3 5 5-5 5"));
+    const turns = miniEl("div", "toolbar mk-turns");
+    turns.append(today, jump("Previous month", -1, "M10 3 5 8l5 5"), jump("Next month", 1, "m6 3 5 5-5 5"));
+    bar.append(miniEl("h2", "grow", title, { "aria-live": "polite" }), turns);
     const number = (k, text, tab) => {
       const n = (days.get(k) || []).length, cls = "mk-num" + (k === now ? " mk-now" : "");
       const words = say(k, { weekday: "long", month: "long", day: "numeric" }) + (k === now ? ", today" : "") + (n ? ", " + n : "");
@@ -555,8 +564,8 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       });
       return s.box.replaceChildren(bar, list);
     }
-    const w = s.box.clientWidth || 640, h = 220, n = rows.length, longest = Math.max(...rows.map((x) => x.label.length));
-    if (!line && n <= 12 && longest * 6.5 + 8 > (w - 48) / n && !real.some((v) => v < 0)) {
+    const w = s.box.clientWidth || 640, h = 220, ch = 6.5 * miniText(), n = rows.length, longest = Math.max(...rows.map((x) => x.label.length));
+    if (!line && n <= 12 && longest * ch + 8 > (w - 48) / n && !real.some((v) => v < 0)) {
       const list = miniEl("ul", "list mk-rows", null, { "aria-label": name }), most = Math.max(...real);
       for (const x of rows) {
         const li = miniEl("li"), track = miniEl("span", "mk-track", null, { "aria-hidden": "true" }), fill = miniEl("i");
@@ -577,11 +586,11 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     while (marks[marks.length - 1] < hi - 1e-9) marks.push(Number((lo + step * marks.length).toFixed(10)));
     if (marks.length < 2) marks.push(lo + step);
     hi = marks[marks.length - 1];
-    const left = Math.max(...marks.map((v) => text(v).length)) * 6.5 + 12, slot = (w - left - 4) / n, x = (i) => left + slot * (i + 0.5), y = (v) => 10 + (hi - v) / (hi - lo) * (h - 36);
+    const left = Math.max(...marks.map((v) => text(v).length)) * ch + 12, slot = (w - left - 4) / n, x = (i) => left + slot * (i + 0.5), y = (v) => 10 + (hi - v) / (hi - lo) * (h - 36);
     const svg = miniEl("svg", "", null, { viewBox: "0 0 " + w + " " + h, role: "img", tabindex: 0, "data-k": "chart", "aria-label": name + ": " + rows.slice(-60).map((v) => v.label + " " + text(v.v)).join(", ") });
     for (const v of marks) svg.append(put("line", "mk-grid", { x1: left, x2: w, y1: y(v), y2: y(v) }), put("text", "", { x: left - 8, y: y(v) + 4, "text-anchor": "end" }, text(v)));
-    const short = (v) => v.length > 14 ? v.slice(0, 13) + "\u2026" : v, size = Math.min(longest, 14) * 6.2, every = Math.ceil((size * 1.5 + 8 - Math.min(size, slot) / 2) / slot);
-    rows.forEach((v, i) => { if ((n - 1 - i) % every === 0) svg.append(put("text", "", { x: Math.max(size / 2, Math.min(w - short(v.label).length * 3.1, x(i))), y: h - 6, "text-anchor": "middle" }, short(v.label))); });
+    const short = (v) => v.length > 14 ? v.slice(0, 13) + "\u2026" : v, size = Math.min(longest, 14) * ch * 0.95, every = Math.ceil((size * 1.5 + 8 - Math.min(size, slot) / 2) / slot);
+    rows.forEach((v, i) => { if ((n - 1 - i) % every === 0) svg.append(put("text", "", { x: Math.max(size / 2, Math.min(w - short(v.label).length * ch * 0.48, x(i))), y: h - 6, "text-anchor": "middle" }, short(v.label))); });
     const bars = [], dot = put("circle", "mk-dot", { r: 4.5 }), rule = put("line", "mk-grid", { y1: 10, y2: h - 26 }), tip = miniEl("div", "mk-tip", null, { role: "status" });
     if (line) {
       let path = "", area = "", from = -1;
@@ -699,6 +708,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
  * declaration has them, so one that was added, renamed or hidden by hand (core/fieldsEdit.ts) changes the whole app by itself.
  */
 export const COMPOSED: Readonly<Record<string, string>> = {
+  savedViews: VIEWS_BLOCK,
   /** A record's file: a picture small, or its name. A press opens it large in Mini's viewer (fileView.ts), which goes on to the others in `all`. */
   miniFile: r`function miniFile(v, small, all) {
   miniCss("file", ${css.file});
@@ -760,6 +770,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
 /** What each block calls. */
 export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   miniCss: ["miniEl"],
+  miniWide: ["miniText"],
   miniFile: ["miniEl", "miniCss"],
   fields: ["miniEl", "miniCss", "miniKeep", "miniFile"],
   miniMoved: ["undoToast"],
@@ -767,6 +778,7 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   month: ["miniEl", "miniCss", "miniKeep", "miniDay", "miniWide", "miniDrag", "miniMoved"],
   chart: ["miniEl", "miniCss", "miniKeep", "miniWide"],
   tableFields: ["miniEl", "miniFile"],
+  savedViews: VIEWS_NEEDS,
   picker: ["miniEl", "miniCss", "miniKeep"],
   undoToast: ["miniEl"],
   ...EVERYDAY_NEEDS,

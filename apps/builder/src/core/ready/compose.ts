@@ -78,8 +78,8 @@ const RECORD = `
     <header class="toolbar">
       <div class="grow"><h2 id="record-name"></h2><p class="sub" id="record-sub"></p></div>
       <div class="toolbar"><div class="toolbar" id="record-quick"></div>
-      <button class="button" type="button" id="record-said" hidden></button>
-      <button class="button" type="button" id="record-hand" hidden>Hand over…</button>
+      <button class="button" type="button" id="record-open"></button><button class="button" type="button" id="record-hand">Hand over…</button>
+      <button class="button" type="button" id="record-history">History</button>
       <button class="button" type="button" id="record-edit">Edit</button></div>
     </header>
     <div class="figures" id="record-figures"></div>
@@ -199,7 +199,7 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set
   for (const show of Object.values(spec.show)) for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k);
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.every))) uses.add("every");
   // Helpers an app's own words call.
-  for (const [part, call] of [["money", /\bmoney\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/]] as const) if (call.test(own)) uses.add(part);
+  for (const [part, call] of [["money", /\bmoney\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/], ["often", /\boften\(/]] as const) if (call.test(own)) uses.add(part);
   return uses;
 }
 

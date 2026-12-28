@@ -4,7 +4,8 @@ import type { OrgRole } from "./perms";
 import type { FoundBy } from "./profile";
 
 export interface User { id: string; email: string; name: string; isOperator?: boolean }
-export interface MeProject { id: string; name: string; slug?: string; role: string }
+/** `sharedFrom`: the workspace that owns a project this one takes part in. `sharedWith`: the workspaces that take part in this one's. */
+export interface MeProject { id: string; name: string; slug?: string; role: string; sharedFrom?: string; sharedWith?: string[] }
 export interface MeWorkspace { id: string; name: string; slug?: string; role: string; projects: MeProject[] }
 export interface MeOrg { id: string; name: string; role: OrgRole | string; slug?: string; workspaces: MeWorkspace[] }
 export interface Me { user: User; orgs: MeOrg[] }
@@ -28,6 +29,7 @@ export interface Project {
   id: string; workspaceId?: string; slug: string; name: string; createdAt?: number; role?: string;
   description?: string | null; status?: ProjectStatus | string | null; health?: ProjectHealth | string | null; targetDate?: string | null; lead?: Brief | string | null;
   leadUserId?: string | null; updatedAt?: number;
+  /** The workspace that owns it, when it is another one. */ sharedFrom?: string;
 }
 export type ProjectHealth = "on_track" | "at_risk" | "off_track";
 export type ProjectStatus = "planned" | "active" | "at_risk" | "paused" | "completed" | "archived";
@@ -48,7 +50,8 @@ export interface ProjectSummary {
   milestones: { open: number; closed: number; nextDue: string | null };
   latestUpdate: ProjectUpdate | null;
 }
-export interface ScopeMember { userId: string; email: string; name: string; role: string }
+/** `fromWorkspace`: another workspace takes part in the project and chose this person. */
+export interface ScopeMember { userId: string; email: string; name: string; role: string; fromWorkspace?: string }
 
 export type ListingStatus = "pending" | "approved" | "rejected" | "blocked" | "withdrawn";
 export interface Listing {
@@ -243,7 +246,7 @@ export interface OrgAccess { joinMode: JoinMode; allowedDomains: string[]; ssoPr
 
 // ---------------------------------------------------------------- project access (who can use a project, and what a change would do)
 
-export interface AccessReason { kind: "operator" | "org" | "workspace" | "project"; role?: string; scopeId?: string; scopeName?: string; text: string }
+export interface AccessReason { kind: "operator" | "org" | "workspace" | "project" | "share"; role?: string; scopeId?: string; scopeName?: string; text: string }
 export interface AccessSurface { key: string; label: string; agent: boolean; checks: string[] }
 export interface AccessAgent { address: string; name: string; workspaceId: string }
 export interface AccessPerson {

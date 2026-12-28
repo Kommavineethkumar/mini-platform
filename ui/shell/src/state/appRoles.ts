@@ -91,6 +91,35 @@ export function roleOps(a: AppRoles, me: { id: string; name: string }, can: Team
   return ops;
 }
 
+/** What is said of several at once, with what holds for everybody. `can` null: the person goes with everybody. */
+export function levelOps(a: AppRoles, me: { id: string; name: string }, all: TeamLevel, people: readonly { id: string; name: string; can: TeamLevel | null }[], now = Date.now()): Obj[] {
+  const first: AppRoles = { ...a, roles: a.roles ?? { all, owner: a.keeper ?? me, people: {} } };
+  return [...roleOps(a, me, all, null, now), ...people.flatMap((p) => roleOps(first, me, p.can, p, now))];
+}
+
+export interface ForProject {
+  /** Who of the project cannot see the records, once they are kept to chosen people. Empty while everybody sees them. */
+  without: string[];
+  /** Everyone of the project who is here, by name. */
+  names: string[];
+  all: TeamLevel;
+  people: { id: string; name: string; can: TeamLevel | null; was: TeamLevel | null }[];
+}
+/** What it takes to keep the records to the people of the project the app is open in, or to let in who came to it since. Null where
+ *  that changes nothing. Nobody of the project gets more than they have; whoever runs the workspace sees the records all the same. */
+export function forProject(rows: readonly PersonRow[], inside: ReadonlySet<string>, all: TeamLevel): ForProject | null {
+  const here = rows.filter((p) => inside.has(p.id)), kept = all === "none";
+  if (here.length < 2 || !rows.some((p) => !inside.has(p.id) && !p.fixed)) return null;
+  const people = rows.filter((p) => !p.fixed).flatMap((p): ForProject["people"] => {
+    const row = { id: p.id, name: p.name, was: p.own ?? null };
+    if (!inside.has(p.id)) return !kept && p.own ? [{ ...row, can: null }] : [];
+    // What was said of somebody stays, also that they are left out.
+    return p.own ? [] : [{ ...row, can: p.looks ? "view" as const : kept ? "edit" as const : all }];
+  });
+  if (kept && !people.length) return null;
+  return { without: kept ? people.map((p) => p.name) : [], names: here.map((p) => p.name), all: "none", people };
+}
+
 /** What the toast says once it holds: "Ben can add records in CRM now". */
 export function roleDone(app: string, workspace: string, can: TeamLevel, person: { name: string } | null): string {
   const who = person?.name ?? `Everyone in ${workspace}`;
