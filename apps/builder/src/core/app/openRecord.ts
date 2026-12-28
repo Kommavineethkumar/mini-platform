@@ -96,7 +96,7 @@ interface TableApi {
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -325,6 +325,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     const said = mini().comments?.(t.name, r.id);
     if (said) foot.append(button(said.count ? `${said.count} comment${said.count === 1 ? "" : "s"}` : "Comment", () => { close(); said.open(); }));
     if (said?.hand) foot.append(button("Hand to a teammate…", () => said.hand?.()));
+    if (said?.history) foot.append(button("History", () => said.history?.()));
     if (mini().can?.("edit", t.name, r.id) ?? true) foot.append(button("Edit", () => { editing = true; draw(); }, "main"));
     put(head(words.cap(t.one), words.title(t, r) || `${words.cap(t.one)} without a name`), body, foot);
   };
