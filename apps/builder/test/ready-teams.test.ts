@@ -719,6 +719,46 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#one-line")).toContain("Ben Hall");
     } finally { await close(); }
   });
+  it("does not count what was finished long ago in another tool as finished this week", async () => {
+    const { win, close } = await openApp(composePage(support).html.replace("const WAITS =", "window.kept = TABLES;\nconst WAITS ="), { "app:me": JSON.stringify("Tom Reed") });
+    try {
+      const { requests } = (win as unknown as { kept: { requests: { add(v: object): object } } }).kept;
+      const came = (days: number) => `${new Date(Date.now() - days * 86400000).toLocaleDateString("sv")}T09:00`;
+      requests.add({ title: "Cannot sign in", from: "Ines Duarte", state: "Done", came: came(60) });
+      requests.add({ title: "Old invoice", from: "Omar Diaz", state: "Done", came: came(2) });
+      await drawn();
+      const by = hands(win);
+      await by.press("Trends");
+      expect(by.text("#sums")).toMatch(/Finished, last 7 days1Wait/);
+      await by.press("Requests");
+      await by.press("Finished");
+      await by.press("Cannot sign in · Ines Duarte · nobody has it yet");
+      expect(by.text("#one-line")).toMatch(/^Done(?! )/);
+    } finally { await close(); }
+  });
+  it("says what is asked often and has no saved answer, and starts one from the last reply", async () => {
+    const { win, close } = await openApp(composePage(support).html.replace("const WAITS =", "window.kept = TABLES;\nconst WAITS ="), { "app:me": JSON.stringify("Tom Reed") });
+    try {
+      const { requests, messages } = (win as unknown as { kept: Record<string, { add(v: object): { id: string } }> }).kept as { requests: { add(v: object): { id: string } }; messages: { add(v: object): object } };
+      const at = `${day(-1)}T09:00`, asks = (title: string, from: string) => requests.add({ title, from, state: "Waiting for them", came: at });
+      asks("Where can I find the guide?", "Ana Costa");
+      const second = asks("I cannot find the guide", "Mia Hart");
+      asks("The door is locked", "Ben Hall");
+      await drawn();
+      const by = hands(win), hidden = () => (win.document.getElementById("gaps") as unknown as HTMLElement).hidden;
+      await by.press("Trends");
+      expect(hidden()).toBe(true); // two people are not often
+      asks("Find the guide", "Leo Park");
+      messages.add({ request: second.id, side: "Us", text: "Hello Mia, it is under Help, at the top.", at });
+      await drawn();
+      expect(by.text("#often")).toMatch(/guide.*3 times in 4 weeks/s);
+      await by.press((win.document.querySelector("#often button") as unknown as HTMLElement).getAttribute("aria-label") as string);
+      expect((win.document.querySelector('#editor [name="text"]') as unknown as HTMLTextAreaElement).value).toBe("Hello {name}, it is under Help, at the top.");
+      await by.fill({ title: "Find the guide" });
+      await by.press("Trends");
+      expect(hidden()).toBe(true);
+    } finally { await close(); }
+  });
   it("says who has a request once it was handed over in Mini, and who had it when that is taken back", async () => {
     const page = composePage(support).html.replace("const WAITS =", "window.kept = TABLES;\nconst WAITS =").replace("mini.handed?.(", "((fn) => { window.give = fn; })(");
     const { win, close } = await openApp(page, {});
