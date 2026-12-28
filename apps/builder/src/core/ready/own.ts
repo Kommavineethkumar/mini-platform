@@ -270,7 +270,7 @@ export function ownApp(app: OwnApp): ReadySpec {
   const helpers = [
     "const counted = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;",
     `/** From A to Z, and 2 before 10. */\nconst letters = new Intl.Collator(undefined, { numeric: true });\nconst inOrder = (a, b) => letters.compare(a.${title.key}, b.${title.key});`,
-    ...(numbers.length ? ["/** A number as a person writes it: 1,234.5. */\nconst numberWords = (n) => (n === null ? \"\" : new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n));"] : []),
+    ...(numbers.length ? ["/** A number as a person writes it: 1,234.5. */\nconst numberWords = (n) => (n === null ? \"\" : written(n, { maximumFractionDigits: 2 }));"] : []),
     ...(hasOver ? [`const isOver = (r) => ${done ? `r.${done.key}` : `${J(over)}.includes(r.${status?.key})`};`] : []),
     ...(due ? [`/** Near, or past for less than 30 days. */\nconst soon = (r) => { const day = ${day(due)}; return !!day && Math.abs(daysTo(day)) <= 30${hasOver ? " && !isOver(r)" : ""}; };`] : []),
     ...(views.summary && number ? [`const sum = (records) => records.reduce((n, r) => n + (r.${number.key} || 0), 0);`] : []),
@@ -279,7 +279,7 @@ export function ownApp(app: OwnApp): ReadySpec {
 function months() {
   const by = new Map();
   for (const r of rows(MAIN)) if (r.${date.key}) by.set(r.${date.key}.slice(0, 7), (by.get(r.${date.key}.slice(0, 7)) || 0) + (r.${number?.key} || 0));
-  return [...by].sort().slice(-12).map(([m, value]) => ({ label: asDate(\`\${m}-01\`).toLocaleDateString(undefined, { month: "short", year: "numeric" }), value }));
+  return [...by].sort().slice(-12).map(([m, value]) => ({ label: written(asDate(\`\${m}-01\`), { month: "short", year: "numeric" }), value }));
 }`] : []),
   ].join("\n");
 

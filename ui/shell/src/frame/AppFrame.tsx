@@ -97,6 +97,7 @@ import { tailWatched } from "../state/pointerTailStore";
 import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
 import { reportStarted } from "../state/probation";
+import { maybeNewTo } from "../state/appTour";
 import { sayRolledBack } from "../state/updates";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, recordWaiting, relayCollabLocal, frameCollabScopes, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
@@ -700,7 +701,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const movedKeys = appKeysFor(a.id);
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true, liveOverlays: liveTold,
-              view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
+              view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}), ...(maybeNewTo(a) ? { newcomer: true } : {}) },
               context: reg.ctx.context ?? { workspace: "" }, ...(team ? { team } : {}), theme: resolvedTheme.value, ...materialField(), ...(movedKeys.length ? { appKeys: movedKeys } : {}), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
               ...initBundle({
                 look: lookMessages(a.id, resolvedTheme.value), appearance: appearanceMessage(), visible: visibleNow, lifecycle: lifecycleOf(hiddenNow), motion: motionNow, off: getMotion() === "off",

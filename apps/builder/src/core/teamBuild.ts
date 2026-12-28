@@ -15,7 +15,7 @@ import { sanitize } from "./app/sanitize";
 import { TEAM_KEY } from "./teamBase";
 import { ENTRY_MOST, isPiece, isSha, loaded, type Piece, readNumber, readSent, type SentPage, sent, type TeamPage, wholePage } from "./teamPages";
 import type { TeamApp } from "./teamApps";
-import { isRecord, line, ownerOf } from "./teamText";
+import { clearRoom, isRecord, line, ownerOf, slugOf } from "./teamText";
 
 /** The most that an entry says about what was changed. */
 export const MAX_BUILD_NOTE = 300;
@@ -92,14 +92,12 @@ const problem = (id: string, v: unknown): string | null =>
 
 type Collab = Pick<MiniCollab, "scope" | "room">;
 type Room = CollabRoom<Value, never>;
-const slug = (key: string): string => (key.split("~")[1] ?? "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "app";
 const openRoom = async (collab: Collab, key: string, live: boolean): Promise<Room> => {
   const options: CollabRoomOptions<Value> = { scope: "team", ...(live ? {} : { presenceMs: 0 }), maxEntryBytes: ENTRY_MOST, validate: problem };
-  const room = await collab.room<Value, never>(`team-build-${slug(key)}-${(await snapshotSha(key)).slice(0, 12)}`, options);
+  const room = await collab.room<Value, never>(`team-build-${slugOf(key)}-${(await snapshotSha(key)).slice(0, 12)}`, options);
   await loaded(room);
   return room;
 };
-const clear = async (room: Room): Promise<void> => { const all = room.entries(); if (all.length) await room.batch(all.map((e) => ({ op: "del" as const, id: e.id }))); };
 const codeOf = (e: unknown): string => { const { collabCode, code } = (e ?? {}) as { collabCode?: unknown; code?: unknown }; return String(collabCode ?? code ?? ""); };
 const said = (e: unknown): Error => {
   const code = codeOf(e);
@@ -111,7 +109,7 @@ const said = (e: unknown): Error => {
 /** The app goes with everything that waited to be added. Each person keeps the app that they have. */
 export async function dropBuild(collab: Collab, key: string): Promise<void> {
   const room = await openRoom(collab, key, false);
-  try { await clear(room); } finally { room.close(); }
+  try { await clearRoom(room); } finally { room.close(); }
 }
 
 /** `first` starts it with this page: only the person who shows the app does. */
@@ -229,7 +227,7 @@ export async function openTeamBuild(collab: Collab, key: string, first?: { page:
     live();
     if (ownerOf(key) !== me) throw new Error("Only the person who shows this app can start this.");
     // What an earlier time left behind.
-    await clear(room);
+    await clearRoom(room);
     if ((await build.add({ after: 0, note: first.note, page: first.page })) === "late") throw new Error("Your team didn't get this. Try again in a moment.");
     return build;
   } catch (e) { room.close(); throw e; }

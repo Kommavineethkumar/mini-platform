@@ -21,6 +21,15 @@ const closed = failure("closed", "The preview was closed or reloaded.");
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const previewChannel = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
 
+/** What the page in `frame` says over `channel`; undefined for anything else, and for more than `most` allows. */
+function heard(event: MessageEvent<unknown>, frame: HTMLIFrameElement, channel: string, most: (payload: string) => number): unknown {
+  if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") return undefined;
+  const envelope = event.data;
+  if (!isRecord(envelope) || envelope.miniPreview !== 1 || envelope.channel !== channel) return undefined;
+  if (typeof envelope.payload !== "string" || envelope.payload.length > most(envelope.payload)) return undefined;
+  try { return JSON.parse(envelope.payload); } catch { return undefined; }
+}
+
 /** One connection per document. The channel distinguishes reloads in the same iframe. */
 export function connectPreview(frame: HTMLIFrameElement, channel: string, onEvent?: (event: Record<string, unknown>) => void) {
   const pending = new Map<number, { send(): void; finish(result: RunResult): void }>();
@@ -29,13 +38,8 @@ export function connectPreview(frame: HTMLIFrameElement, channel: string, onEven
   let nextId = 0;
 
   const onMessage = (event: MessageEvent<unknown>) => {
-    if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") return;
-    const envelope = event.data;
-    if (!isRecord(envelope) || envelope.miniPreview !== 1 || envelope.channel !== channel) return;
     // What the app holds (`tried`, core/preview.ts) may be long: rows of a spreadsheet are in it.
-    if (typeof envelope.payload !== "string" || envelope.payload.length > (envelope.payload.startsWith('{"type":"tried"') ? TRIED_CHARS : 1_000_000)) return;
-    let data: unknown;
-    try { data = JSON.parse(envelope.payload); } catch { return; }
+    const data = heard(event, frame, channel, (payload) => (payload.startsWith('{"type":"tried"') ? TRIED_CHARS : 1_000_000));
     if (!isRecord(data)) return;
     if (data.type === "ready" && !ready) {
       ready = true;
@@ -160,13 +164,7 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
     // On screen but unseen, so the browser does not throttle its timers (see SMOKE_FRAME_STYLE).
     frame.style.cssText = mode?.kind === "narrow" ? SMOKE_NARROW_STYLE : SMOKE_FRAME_STYLE;
     const onMessage = (event: MessageEvent<unknown>) => {
-      if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") return;
-      const envelope = event.data;
-      if (!isRecord(envelope) || envelope.miniPreview !== 1 || envelope.channel !== channel) return;
-      if (typeof envelope.payload !== "string" || envelope.payload.length > MAX_REPORT_CHARS) return;
-      let data: unknown;
-      try { data = JSON.parse(envelope.payload); } catch { return; }
-      const pass = readSmokePass(data);
+      const pass = readSmokePass(heard(event, frame, channel, () => MAX_REPORT_CHARS));
       if (!pass) return;
       close();
       resolve(pass);

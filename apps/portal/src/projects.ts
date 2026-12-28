@@ -97,10 +97,14 @@ export function deriveHealth(r: { open: number; overdue: number; targetDate?: st
   return "on_track";
 }
 
+/** Only looking in the project or in the workspace around it means only looking, whatever the other role is, as the Portal has
+ *  it. A project manager, a workspace admin and an org admin are above that. */
+export const looksOnly = (projectRole: string | undefined, wsRole: string | undefined, orgAdmin: boolean): boolean =>
+  !orgAdmin && wsRole !== "admin" && projectRole !== "manager" && (projectRole === "viewer" || wsRole === "viewer");
+
 function roleLabel(projectRole: string | undefined, wsRole: string | undefined, orgAdmin: boolean): string {
   if (projectRole === "manager") return "Project manager";
-  // With no part in the workspace around it, a role that only looks says so.
-  if (projectRole === "viewer" && !wsRole && !orgAdmin) return "Project viewer";
+  if (looksOnly(projectRole, wsRole, orgAdmin)) return projectRole ? "Project viewer" : "Viewer";
   if (projectRole) return "Project member";
   if (wsRole === "admin") return "Workspace admin";
   if (wsRole) return "Workspace member";
@@ -141,7 +145,7 @@ export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = fals
       const around = theirs ? undefined : w.role || undefined;
       rows.set(pid, { ...blank({
         key: pid, kind: "project", workspaceId: wid, workspaceName: w.name, projectId: pid, name: p.name,
-        role: p.role || around || null, roleLabel: notGuest ? roleLabel(p.role || undefined, around, orgAdmin) : "Guest",
+        role: looksOnly(p.role || undefined, around, orgAdmin) ? "viewer" : p.role || around || null, roleLabel: notGuest ? roleLabel(p.role || undefined, around, orgAdmin) : "Guest",
         member: !!p.role, manages: notGuest && (orgAdmin || around === "admin" || p.role === "manager"),
       }), sharedFrom: theirs, sharedWith: p.sharedWith ?? [] });
     }
@@ -212,9 +216,9 @@ export const summaryMap = (list: ProjectSummary[]) => new Map(list.filter((x) =>
 
 /** Project managers, workspace admins and org admins edit the project header (PORTAL_API § Project management). */
 export const canEditProject = (r: Pick<ProjectRow, "kind" | "manages">) => r.kind === "project" && r.manages;
-/** Non-guest project members may post a check-in; a manager may too even when not a listed member. Somebody a sharing workspace only lets look may not. */
-export const canPostUpdate = (r: Pick<ProjectRow, "kind" | "member" | "manages"> & Partial<Pick<ProjectRow, "sharedFrom" | "role">>, orgRole: string) =>
-  r.kind === "project" && orgRole !== "guest" && (r.manages || (r.member && !(r.sharedFrom && r.role === "viewer")));
+/** Non-guest project members may post a check-in; a manager may too even when not a listed member. Somebody who only looks may not. */
+export const canPostUpdate = (r: Pick<ProjectRow, "kind" | "member" | "manages"> & Partial<Pick<ProjectRow, "role">>, orgRole: string) =>
+  r.kind === "project" && orgRole !== "guest" && (r.manages || (r.member && r.role !== "viewer"));
 /** The author, a project manager, a workspace admin or an org owner/admin may delete a check-in. */
 export const canDeleteUpdate = (u: Pick<ProjectUpdate, "author" | "authorId">, meId: string, r: Pick<ProjectRow, "manages">) =>
   r.manages || bare(u.author?.id ?? u.authorId ?? "") === bare(meId);

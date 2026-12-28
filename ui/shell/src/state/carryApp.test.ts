@@ -9,6 +9,11 @@ describe("the parcel, read again", () => {
   it("keeps what is named and nothing else", () => {
     expect(readParcel({ ...good, type: "mini.builder.carry", chat: ["secret"], turns: [1] })).toEqual(good);
   });
+  it("takes the tour along, and leaves one that is too big", () => {
+    const tour = { steps: [{ title: "Hello", text: "" }] };
+    expect(readParcel({ ...good, tour })?.tour).toEqual(tour);
+    for (const bad of ["x", [1], { steps: "y".repeat(8001) }]) expect(readParcel({ ...good, tour: bad })).toEqual(good);
+  });
   it("is refused when it is not an app, or too big", () => {
     for (const bad of [{ project: "../x" }, { project: 3 }, { html: "" }, { html: "x".repeat(96 * 1024 + 1) }, { header: null }, { header: { x: "y".repeat(70_000) } }, { number: 0 }, { number: 1.5 }, { version: "abc" }]) expect(readParcel({ ...good, ...bad })).toBeNull();
   });

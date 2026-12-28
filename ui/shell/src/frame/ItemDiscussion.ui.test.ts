@@ -594,6 +594,7 @@ describe("resolving and handing over", () => {
 
   it("keeps whom and what is being written while a teammate writes the first comment", async () => {
     await show(); await open({ hand: true });
+    expect(sheet().textContent).toContain("No discussion yet");
     await flush(200);
     await click([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")?.textContent === "Priya"));
     const words = must(sheet().querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]'));

@@ -8,6 +8,7 @@
 // What arrives is a name and an id from outside the page: the table has to be declared and the record has to be there. All three
 // functions below are serialised into the page with `toString()`: none may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
+import type { DraftHold } from "./drafts";
 import type { AppRecord, RecordLinksHere, recordTools, TableField, TableSpec } from "./records";
 import { readOfferedSharedData } from "./sharedData";
 
@@ -94,9 +95,10 @@ interface TableApi {
   all(): AppRecord[];
   get(id: string): AppRecord | null;
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
+  check?(values: Record<string, unknown>, id: string): Record<string, string>;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -190,6 +192,12 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     ".box:not(.tick) select{appearance:none;padding-inline-end:var(--sp-8,32px);background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:.3rem .3rem;background-position:calc(100% - 1.05rem) 50%,calc(100% - .75rem) 50%;background-repeat:no-repeat}",
     "textarea{min-height:6rem;resize:vertical}",
     ".error{color:var(--danger)}",
+    ".box>.error{font-size:var(--fs-sm,calc(12px*var(--text-scale,1)))}",
+    ".box.tick{flex-wrap:wrap}",
+    ".box.tick>.error{flex-basis:100%}",
+    '.box:not(.tick) [aria-invalid="true"]{border-color:var(--danger)}',
+    ".draft{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-1,4px) var(--sp-3,12px);padding:var(--sp-1,4px) var(--sp-1,4px) var(--sp-1,4px) var(--sp-3,12px);border-radius:var(--r-lg,10px);background:var(--accent-soft,transparent);text-wrap:balance}",
+    ".draft button{flex:none;border-color:transparent;background:none}",
     "@media (pointer:coarse){button:not(.link){min-height:2.75rem}}",
   ].join("\n");
   const ICONS: Record<string, string> = { close: "M6 6l12 12M18 6L6 18", back: "M15 5l-7 7 7 7" };
@@ -352,7 +360,58 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     const form = doc.createElement("form");
     form.style.cssText = "display:contents";
     const body = el("div", "", "body");
-    const given = new Map<string, { was: unknown; now: () => unknown }>();
+    type Given = { f: TableField; box: HTMLElement; on: HTMLElement; err: HTMLElement; was: unknown; now: () => unknown; set: (v: unknown) => void };
+    const given = new Map<string, Given>();
+    const table = mini().table(t.name);
+    /** What was typed here before and not saved (drafts.ts). */
+    const draft = mini().draft?.(t.name, r.id) ?? null;
+    const changed = () => Array.from(given.values()).filter((g) => g.now() !== g.was && !(g.f.many && JSON.stringify(g.now()) === JSON.stringify(g.was)));
+    const keep = () => {
+      const of = changed();
+      if (of.length) draft?.keep(Object.fromEntries(of.map((g) => [g.f.name, g.now()])), Object.fromEntries(of.map((g) => [g.f.name, g.was])));
+      else draft?.drop();
+    };
+    /** Half a day typed reads as none at all. */
+    const half = (g: Given) => (g.f.type === "date" || g.f.type === "datetime") && (g.on as HTMLInputElement).validity?.badInput === true;
+    const problems = (): Record<string, string> => ({
+      ...table.check?.(Object.fromEntries(changed().map((g) => [g.f.name, g.now()])), r.id),
+      ...Object.fromEntries(Array.from(given.values()).filter(half).map((g) => [g.f.name, `Finish the ${words.label(g.f).toLowerCase()}, or clear it.`])),
+    });
+    const mark = (g: Given, why = "") => {
+      if (g.err.textContent !== why) g.err.textContent = why;
+      g.err.hidden = !why;
+      if (why) g.on.setAttribute("aria-invalid", "true");
+      else g.on.removeAttribute("aria-invalid");
+    };
+    /** Beside the field, as it is left; one that is said goes as soon as it is right. */
+    const look = () => {
+      const no = problems();
+      for (const g of given.values()) mark(g, g.now() !== g.was || half(g) ? no[g.f.name] : "");
+    };
+    const take = (f: TableField, box: HTMLElement, on: HTMLElement, was: unknown, now: () => unknown, set: (v: unknown) => void) => {
+      const err = el("span", "", "error");
+      err.id = `${on.id}-e`;
+      err.hidden = true;
+      err.setAttribute("aria-live", "polite");
+      on.setAttribute("aria-describedby", err.id);
+      box.append(err);
+      const g = { f, box, on, err, was, now, set };
+      given.set(f.name, g);
+      const typed = () => {
+        keep();
+        if (g.err.textContent) look();
+      };
+      on.addEventListener("input", typed);
+      on.addEventListener("change", typed);
+      // A press on Save or Cancel is on its way when the field is left by it: a line that came in now would move the button.
+      on.addEventListener("focusout", () => {
+        if (!pressing) look();
+        else form.addEventListener("pointerup", () => setTimeout(() => { if (form.isConnected) look(); }, 60), { once: true });
+      });
+    };
+    let pressing = false;
+    form.addEventListener("pointerdown", () => { pressing = true; }, true);
+    for (const type of ["pointerup", "pointercancel"]) form.addEventListener(type, () => { pressing = false; }, true);
     let adding = 0;
     const error = el("p", "", "error");
     error.setAttribute("role", "alert");
@@ -386,7 +445,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
         const paint = (busy = "") => {
           list.replaceChildren(...kept.map((k) => {
             const row = el("div", "", "pick");
-            const off = button("Remove", () => { set(kept.filter((o) => o !== k)); paint(); choose.focus(); });
+            const off = button("Remove", () => { set(kept.filter((o) => o !== k)); paint(); keep(); choose.focus(); });
             off.setAttribute("aria-label", f.many ? `Remove the file ${k.name}` : `Remove the ${words.label(f).toLowerCase()}`);
             row.append(el("span", k.name), off);
             return row;
@@ -416,12 +475,14 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
           }
           adding--;
           paint();
+          if (form.isConnected) keep();
           if (all.length > room && !error.isConnected) wrong(new Error(`The ${words.label(f).toLowerCase()} can hold up to ${most} files, so not all of them were added.`));
         });
         line.append(said, choose, pick);
         box.append(name, list, line);
         paint();
-        given.set(f.name, { was: now, now: () => now });
+        choose.id = `c${i}`;
+        take(f, box, choose, now, () => now, (x) => { kept = ([] as Kept[]).concat((x as Kept | Kept[] | null) ?? []); now = (x as Kept | Kept[] | null) ?? null; paint(); });
         body.append(box);
         return;
       }
@@ -432,6 +493,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
           const got = await from.pick?.(now);
           if (got !== undefined) now = got;
           paint();
+          keep();
           pick.focus();
         }, "from");
         const paint = () => { pick.textContent = now?.name || `Choose ${words.an(words.label({ name: String(f.kind).replace(/-/g, "_") } as TableField).toLowerCase())}`; };
@@ -441,7 +503,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
         pick.setAttribute("aria-labelledby", `n${i} f${i}`);
         pick.setAttribute("aria-haspopup", "dialog");
         box.append(name, pick);
-        given.set(f.name, { was: v, now: () => now });
+        take(f, box, pick, v, () => now, (x) => { now = x as Other; paint(); });
         body.append(box);
         return;
       }
@@ -472,12 +534,13 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (f.type === "yesno") {
         (field as HTMLInputElement).checked = v === true;
         box.append(field, name);
-        given.set(f.name, { was: v === true, now: () => (field as HTMLInputElement).checked });
+        take(f, box, field, v === true, () => (field as HTMLInputElement).checked, (x) => { (field as HTMLInputElement).checked = x === true; });
       } else {
         const text = v === null || v === undefined ? "" : Array.isArray(v) ? v.join(", ") : f.type === "record" ? String((v as Other)?.name ?? "") : String(v);
         field.value = text;
         box.append(name, field);
-        given.set(f.name, { was: field.value, now: () => field.value });
+        if (f.type === "url") field.addEventListener("change", () => { if (/^[^\s:/@]+\.[^\s:/@]{2,}(\/\S*)?$/.test(field.value.trim())) field.value = `https://${field.value.trim()}`; });
+        take(f, box, field, field.value, () => field.value, (x) => { field.value = String(x ?? ""); });
       }
       body.append(box);
     });
@@ -485,19 +548,50 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     const foot = el("footer");
     const save = el("button", "Save", "main");
     save.setAttribute("type", "submit");
-    foot.append(button("Cancel", back), save);
+    foot.append(button("Cancel", () => { draft?.drop(); back(); }), save);
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       // Only what was changed here goes in, so a change someone made meanwhile to another field stays.
       const patch = Object.fromEntries(Array.from(given).filter(([, g]) => g.now() !== g.was).map(([k, g]) => [k, g.now()]));
       try {
         if (adding) throw new Error("Wait a moment: the file is still being added.");
-        if (Object.keys(patch).length) mini().table(t.name).update(r.id, patch, r);
+        const no = problems();
+        const bad = Array.from(given.values()).filter((g) => no[g.f.name]);
+        for (const g of given.values()) mark(g, no[g.f.name]);
+        error.remove();
+        if (bad.length) {
+          bad[0]?.on.focus();
+          bad[0]?.box.scrollIntoView?.({ block: "nearest" });
+          return;
+        }
+        draft?.given(true);
+        if (Object.keys(patch).length) table.update(r.id, patch, r);
         back();
       } catch (err) {
+        draft?.given(false);
         wrong(err);
       }
     });
+    if (draft?.kept) {
+      const { v, w, at } = draft.kept;
+      for (const g of given.values()) {
+        if (!Object.hasOwn(v, g.f.name)) continue;
+        const now = g.now();
+        g.set(v[g.f.name]);
+        // The word or the record that was picked is not there any more.
+        if ((g.on as HTMLElement).tagName === "SELECT" && g.now() !== v[g.f.name]) g.set(now);
+        const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+        if (Object.hasOwn(w, g.f.name) && !same(w[g.f.name], g.was) && !same(v[g.f.name], g.was)) g.box.append(el("span", `Changed meanwhile${words.said(g.f, r, nameOf) ? ` to “${words.said(g.f, r, nameOf).slice(0, 80)}”` : ". It is empty there"}. Saving puts yours back.`, "more"));
+      }
+      if (changed().length) {
+        const line = el("div", "", "draft");
+        line.setAttribute("role", "status");
+        const day = new Date(at);
+        const today = new Date().toDateString() === day.toDateString();
+        line.append(el("span", `Your draft from ${today ? day.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : day.toLocaleDateString([], { day: "numeric", month: "long" })} is back. Only you see it.`), button("Start over", () => { draft.drop(); draw(); }));
+        body.prepend(line);
+      } else draft.drop();
+    }
     form.append(body, foot);
     put(head(words.cap(t.one), `Edit ${words.title(t, r) || t.one}`), form);
     body.querySelector<HTMLElement>("input:not([hidden]),select,textarea,button")?.focus();

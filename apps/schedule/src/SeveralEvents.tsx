@@ -79,11 +79,11 @@ export function SeveralEvents(p: SeveralEventsProps) {
     setSaid(partSaid({ added: answer.added.length, queued: answer.queued.length, of: asks.length, why: answer.why }));
   };
   return (
-    <Dialog title={p.page ? (p.title ? `Dates on “${p.title}”` : "Dates on this page") : p.title ? `Events from “${p.title}”` : p.pasted ? "Events from what you pasted" : "Events from this text"} class="several" typed={changed} width={600} first=".df .btn.primary"
+    <Dialog title={p.page ? (p.title ? `Dates on “${p.title}”` : "Dates on this page") : p.title ? `Events from “${p.title}”` : p.pasted ? `${rows.length === 1 ? "Event" : "Events"} from what you pasted` : "Events from this text"} class="several" typed={changed} width={600} first=".df .btn.primary"
       sub={<span class="audience"><Icon name={audience.startsWith("Only") ? "lock" : "users"} size={12} /> {audience}</span>}
       onClose={() => { if (!busy.current) { p.onKeep?.(rows); p.onClose(); } }}
       footer={<>
-        {p.onOne && <Button kind="ghost" onClick={p.onOne} disabled={adding}>Make one event</Button>}
+        {p.onOne && rows.length > 1 && <Button kind="ghost" onClick={p.onOne} disabled={adding}>Make one event</Button>}
         <span class="grow" />
         <Button onClick={p.onClose} disabled={adding}>Cancel</Button>
         <Button kind="primary" onClick={() => void add()} disabled={adding || chosen.length === 0}>{adding ? "Adding…" : chosen.length ? `Add ${eventsWord(chosen.length)}` : "Add"}</Button>
@@ -102,7 +102,7 @@ export function SeveralEvents(p: SeveralEventsProps) {
           const about = <>{r.there ? "On your schedule already. " : ""}{r.check && <strong>{r.check} </strong>}</>;
           return <li key={r.key} class="sv-row" data-off={r.include ? undefined : ""}>
             <Checkbox checked={r.include} disabled={adding} onChange={(include) => edit(r.key, { include })}
-              label={r.include ? <span class="sr-only">Add “{r.title}”</span> : <span class="sv-ti" dir="auto">{r.title}</span>} sub={!r.include && <>{about}{[whenIs(r, now), p.page && rowRepeats(r, now).replace(/\.$/, ""), r.said].filter(Boolean).join(". ")}</>} />
+              label={r.include ? <span class="sr-only">Add “{r.title}”</span> : <span class="sv-ti" dir="auto">{r.title}</span>} sub={!r.include && <>{about}{[whenIs(r, now), (p.page || r.repeat) && rowRepeats(r, now).replace(/\.$/, ""), r.said].filter(Boolean).join(". ")}</>} />
             {r.include && <div class="sv-main">
               <div class="sv-fields">
                 <input class="inp sv-title" aria-label={`Title of event ${r.key}`} aria-describedby={hint} value={r.title} maxLength={LIMITS.title} readOnly={adding} aria-invalid={bad === "title" || undefined} onInput={(e) => edit(r.key, { title: e.currentTarget.value })} />
@@ -111,7 +111,7 @@ export function SeveralEvents(p: SeveralEventsProps) {
                 {r.last ? <><span class="sv-to" aria-hidden="true">to</span><DateInput class="inp sv-date" boxClass="sv-date" aria-label={`Last day of “${r.title}”`} aria-describedby={bad === "last" ? hint : undefined} aria-invalid={bad === "last" || undefined} value={r.last} min={r.date} readOnly={adding} onInput={(last) => edit(r.key, { last })} /></>
                   : <input class="inp sv-time" type="time" aria-label={`Start of “${r.title}”, empty for the whole day`} aria-describedby={bad === "time" ? hint : undefined} aria-invalid={bad === "time" || undefined} value={r.start} readOnly={adding} onInput={(e) => edit(r.key, { start: e.currentTarget.value })} />}
               </div>
-              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{about}{r.last ? `${daysOn(r)} days. ` : r.start ? "" : "Whole day. "}{p.page && `${rowRepeats(r, now)} `}{r.said && `${r.said} `}{r.under && <><q>{r.under}</q>, </>}{r.line && <q>{r.line}</q>}</>}</p>
+              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{about}{r.last ? `${daysOn(r)} days. ` : r.start ? "" : "Whole day. "}{(p.page || r.repeat) && `${rowRepeats(r, now)} `}{r.said && `${r.said} `}{r.under && <><q>{r.under}</q>, </>}{r.line && <q>{r.line}</q>}</>}</p>
             </div>}
           </li>;
         })}</ul>

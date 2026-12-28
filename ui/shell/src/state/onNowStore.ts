@@ -44,7 +44,8 @@ function onEvent(ev: MiniEvent): void {
   later = setTimeout(() => { void lookOnNow(true); }, SETTLE_MS);
 }
 
-const dayWords = (key: string): string => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }); };
+/** The day "2026-12-28", in a few letters. */
+export const dayWords = (key: string): string => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }); };
 const projectOf = (s: CollabScope | null): string | null => (s?.kind === "project" ? bare(s.projectId ?? "") || null : null);
 const changesOf = (s: CollabScope): Change[] => liveChangesIn(s).map((entry) => ({ entry, project: projectOf(s) }));
 const tasksHere = computed<TeamTask[]>(() => { const r = read.value; return r && r.place === placeOf(statusScope.value) ? r.tasks : []; });

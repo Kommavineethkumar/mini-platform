@@ -1,7 +1,7 @@
-/* "Copy to another workspace" (PlaceCopyPanel.tsx): two open trays with one paper between them. The paper comes before the trays in the page, so their
+/* "Copy to another workspace" (PlaceCopyPanel.tsx): two pockets with one paper between them. The paper comes before the trays in the page, so their
    fronts are drawn over it: it sits in one, leans to the other once it is chosen, and is lifted out, carried over and let down on the press. */
 .plc-trays { --plc-gap: var(--sp-4); position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: var(--plc-gap); padding-top: var(--sp-8); overflow: hidden; }
-.plc-tray { display: flex; align-items: flex-end; min-width: 0; min-height: 76px; border: 1px solid var(--hair2); border-top: 0; border-radius: 0 0 var(--r-md) var(--r-md); background: var(--wash); }
+.plc-tray { display: flex; align-items: flex-end; min-width: 0; min-height: 76px; border: 1px solid var(--hair2); border-radius: var(--r-md); background: var(--wash); }
 .plc-tray.empty { border-style: dashed; background: transparent; }
 .plc-front { position: relative; display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; width: 100%; min-height: 46px; padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair2); border-radius: 0 0 var(--r-md) var(--r-md); background: var(--raised); }
 .plc-tray.empty .plc-front { border-top-style: dashed; background: transparent; }

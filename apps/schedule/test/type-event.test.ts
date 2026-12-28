@@ -2,8 +2,9 @@
 import { describe, expect, it } from "vitest";
 import { eventOf, newDraft } from "../src/form";
 import { labsOf } from "../src/labs";
-import { eventProblem } from "../src/model";
+import { dayKey, eventProblem } from "../src/model";
 import { chipsOf, opensAs, readLine, typedDraft, understood } from "../src/typeEvent";
+import { readTyped } from "../src/stretch";
 
 // Wednesday 7 February 2024, 9:05.
 const NOW = new Date(2024, 1, 7, 9, 5).getTime();
@@ -357,5 +358,20 @@ describe("an event on several weekdays", () => {
     expect(several("Gym every Tuesday 7am")).toMatchObject({ title: "Gym", repeat: "weekly" });
     expect(several("Gym every Tuesday 7am").on).toBeUndefined();
     expect(read("Study every Tue and Thu 5pm")).toMatchObject({ title: "Study every Tue and Thu", repeat: "none", notes: ["The form takes one day, so “every Tue and Thu” stays in the title."] });
+  });
+});
+
+describe("a weekday that comes back, and the day it starts", () => {
+  const at = new Date(2026, 11, 28, 20, 0).getTime();
+  const read = (line: string, dayFirst = true) => { const t = readTyped(line, { now: at, weekStart: 1, names: [], dayFirst, several: true }); return [t.title, t.day === null ? "" : dayKey(t.day), t.repeat, t.until]; };
+  it("starts on the first of them from there on, and the weekday leaves the title", () => {
+    expect(read("Volunteers meeting every Tuesday 7pm from 5 January")).toEqual(["Volunteers meeting", "2027-01-05", "weekly", ""]);
+    expect(read("Volunteers meeting every Tuesday 7pm from 4 January")).toEqual(["Volunteers meeting", "2027-01-05", "weekly", ""]);
+    expect(read("Swimming, Tuesdays 2pm, 12 January to 16 March")).toEqual(["Swimming", "2027-01-12", "weekly", "2027-03-16"]);
+  });
+  it("a weekday beside a date in figures says which number is the month, and two figures are a year", () => {
+    for (const way of [true, false]) expect(read("Disco Fri 5/2 6-8pm", way)).toEqual(["Disco", "2027-02-05", "none", ""]);
+    expect(read("Bake sale 29/1/27 3.15pm")).toEqual(["Bake sale", "2027-01-29", "none", ""]);
+    expect(read("Bake sale 5/2", false)[1]).toBe("2027-05-02");
   });
 });

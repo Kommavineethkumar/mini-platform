@@ -41,9 +41,12 @@ describe("which apps can share", () => {
     expect(teamKeyFor(d, { tables: [{} as never] })).toBe(d.teamKey);
     expect(pageOf(d)).toContain(`"team":"${d.teamKey}"`);
     // Mini finds the key there for whoever goes on with the app: the first options in the page, as one JSON value (builder_team_key in crates/mini-host/src/apps.rs).
-    const page = pageOf(d), at = page.search(/,\{"kv":(?:true|false),"notify":/), end = page.indexOf(");</script>", at);
+    const page = pageOf(d), at = page.search(/,\{"kv":(?:true|false),"notify":/), first = (end = page.indexOf("}", at)): unknown => {
+      expect(end).toBeGreaterThan(at);
+      try { return JSON.parse(page.slice(at + 1, end + 1)); } catch { return first(page.indexOf("}", end + 1)); }
+    };
     expect(at).toBeGreaterThan(0);
-    expect(JSON.parse(page.slice(at + 1, page.lastIndexOf("}", end) + 1))).toMatchObject({ team: d.teamKey });
+    expect(first()).toMatchObject({ team: d.teamKey });
     const none = draft(html("", "document.title = localStorage.getItem('app:x') || 'x';"));
     expect(pageOf(none)).not.toContain("__mbTeam =");
     expect(pageOf(none)).not.toContain('"team"');
