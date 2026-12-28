@@ -37,6 +37,7 @@ import { watchBootSource } from "./watch";
 import { siteBootSource } from "./siteCalls";
 import { webReaderSource } from "./webData";
 import { sharedDataBootSource } from "./sharedData";
+import { sharedRecordsBootSource } from "./sharedRecords";
 import { type AppSurfaces, surfaceBootSource, WIDGET_KEY } from "./surfaces";
 import { RECORD_PREFIX, SEEDED_KEY, type RecordStore } from "./records";
 import { type CallHow, SAVE_LIMITS, type SaveError, saveNotice, saveQueue } from "./saving";
@@ -108,8 +109,8 @@ export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders"
   const config: BootConfig = { prefix: KV_PREFIX, sources: SOURCES_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts),
-  // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts), `mini.web` (webData.ts) or `mini.shared` (sharedData.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${surfaces?.sharedRead ? sharedDataBootSource(html) : ""}${siteBootSource(html)}${agentWorkBootSource(html)}${pressBootSource(html)}`;
+  // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts), `mini.web` (webData.ts), `mini.shared` (sharedData.ts) or `mini.records` (sharedRecords.ts).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${surfaces?.sharedRead ? sharedDataBootSource(html) : ""}${sharedRecordsBootSource(html)}${siteBootSource(html)}${agentWorkBootSource(html)}${pressBootSource(html)}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;

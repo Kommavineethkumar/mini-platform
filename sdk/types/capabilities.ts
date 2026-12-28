@@ -161,7 +161,10 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "shared.data.set": return { id, title: "Data from another app", sentence: `Read ${typeof k.title === "string" && k.title ? `“${k.title}”` : "one set of data"}${typeof k.appName === "string" && k.appName ? ` from ${k.appName}` : ""}`, sensitive: true };
     // The same: changing one kind of record in another app made in Builder (crates/mini-host/src/made_access.rs).
     case "apps.records.change": return { id, title: "Changes in another app", sentence: `${k.reach === "remove" ? "Remove" : "Add and change"} ${typeof k.title === "string" && k.title ? `“${k.title}”` : "what another app keeps"}${typeof k.appName === "string" && k.appName ? ` in ${k.appName}` : ""}${k.reach === "team" ? ", for everyone who shares it" : ""}`, sensitive: true };
-    case "shared.data": return { id, title: "Data from other apps", sentence: "Read data your other apps offer, set by set: you are asked about each one", sensitive: false };
+    case "shared.data": {
+      const kinds = Array.isArray(k.kinds) ? k.kinds.filter((x) => typeof x === "string").join(", ") : "";
+      return { id, title: "Data from other apps", sentence: kinds ? `See which of your other apps keep records of these kinds, and read them: ${kinds}. You are asked about each app` : "Read data your other apps offer, set by set: you are asked about each one", sensitive: false };
+    }
     case "collab.room": return { id, title: "Its own team rooms", sentence: "Read its own team collab rooms in this workspace or project", sensitive: false };
     case "web.data": return { id, title: "Website data", sentence: "Read data from websites, source by source: you are asked about each one, and Mini fetches it signed in nowhere", sensitive: false };
     case "net.listen": return { id, title: "Answering other programs", sentence: "Answer other programs on this computer, at an address only this computer can reach, while its window is open", sensitive: true };

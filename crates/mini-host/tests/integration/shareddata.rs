@@ -84,8 +84,19 @@ impl T {
         let worker = r#"export default { async "shared.data.host.v1"(input, ctx) { return { rows: [{ name: "one", place: 7, secret: "s3cret" }] }; } };"#;
         self.install(m, worker.into()).await;
     }
+    /// The same app, saying that each of its things is a `kind` and where it keeps them.
+    async fn keeps(&self, kind: &str) {
+        let m = json!({ "id": GIVES, "version": "2.0.0", "actions": [], "capabilities": [{ "id": "storage.kv", "reason": "test" }],
+            "sharedData": [{ "id": "things", "title": "Things", "description": "What there is.", "fields": [{ "id": "name", "name": "Name", "kind": "text" }], "record": { "kind": kind, "one": "thing", "name": "name", "table": "things" } },
+                { "id": "totals", "title": "Totals", "description": "Sums.", "fields": [{ "id": "name", "name": "Name", "kind": "text" }] }] });
+        let worker = r#"export default { async "shared.data.host.v1"(input, ctx) { return { rows: [{ _id: "r1", name: "one", secret: "s3cret" }] }; } };"#;
+        self.install(m, worker.into()).await;
+    }
     async fn reads(&self, id: &str, caps: &[&str]) {
-        let m = json!({ "id": id, "version": "1.0.0", "capabilities": caps.iter().map(|c| json!({ "id": c, "reason": "test" })).collect::<Vec<_>>(),
+        self.looks(id, "1.0.0", caps.iter().map(|c| json!({ "id": c, "reason": "test" })).collect()).await;
+    }
+    async fn looks(&self, id: &str, version: &str, caps: Vec<Value>) {
+        let m = json!({ "id": id, "version": version, "capabilities": caps,
             "actions": [{ "id": "reads.go.v1", "title": "Go", "handler": "worker", "sideEffect": "none", "input": { "type": "object", "additionalProperties": true }, "output": { "type": "object" }, "agents": { "expose": true } }] });
         let worker = r#"export default { async "reads.go.v1"(input, ctx) { try { return { ok: await ctx.cap("shared.data", input.op ?? "read", input) }; } catch (e) { return { no: e.message, detail: e.detail ?? null }; } } };"#;
         self.install(m, worker.into()).await;
@@ -187,4 +198,31 @@ async fn an_agent_reads_what_the_app_was_allowed_until_it_is_stopped() {
     assert_eq!(st, 200, "{r}");
     assert_eq!(read().await.1["output"]["detail"]["reason"], "not_allowed_yet");
     assert_eq!(why(&t.cap("read", set()).await.1), "said_no");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_finds_others_by_the_kinds_of_record_it_named_and_reads_the_records_ids_after_a_yes() {
+    let t = T::start().await;
+    t.keeps("thing").await;
+    let found = |r: (u16, Value)| -> Vec<String> { r.1["sets"].as_array().unwrap_or_else(|| panic!("{r:?}")).iter().map(|s| format!("{}/{} {}", s["appName"].as_str().unwrap(), s["set"].as_str().unwrap(), s["allowed"])).collect() };
+    assert!(found(t.cap("find", json!({})).await).is_empty(), "it named no kind");
+
+    t.looks(READS, "1.1.0", vec![json!({ "id": "shared.data", "reason": "test", "kinds": ["thing", "bill"] })]).await;
+    let r = t.cap("find", json!({})).await;
+    assert_eq!(r.1["sets"][0]["record"], json!({ "kind": "thing", "one": "thing", "name": "name", "table": "things" }), "{r:?}");
+    assert_eq!(found(r), ["gives/things false"], "and not the totals, which are no records");
+    assert_eq!(t.cap("list", json!({})).await.1, json!({ "sets": [] }), "nothing is read yet");
+
+    let run = t.agent_run();
+    let agent = || t.go("POST", "/api/v1/actions/invoke", &run, json!({ "action": "reads.go.v1", "input": { "op": "find" }, "waitMs": 0 }));
+    assert_eq!(agent().await.1["output"]["ok"], json!({ "sets": [] }), "an agent hears of what was allowed and no more");
+
+    let (_, (st, r)) = t.answered("allow_always").await;
+    assert_eq!((st, &r["rows"]), (200, &json!([{ "_id": "r1", "name": "one" }])), "{r}");
+    assert_eq!(found(t.cap("find", json!({})).await), ["gives/things true"]);
+    assert_eq!(agent().await.1["output"]["ok"]["sets"].as_array().map(Vec::len), Some(1));
+
+    // Another kind of record: not found by this one any more.
+    t.keeps("bill-line").await;
+    assert!(found(t.cap("find", json!({})).await).is_empty());
 }
