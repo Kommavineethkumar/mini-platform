@@ -78,7 +78,7 @@
  "access":{"one":"access","many":"access","title":"who","fields":{"who":"text!","system":"link!: systems","level":"text","since":"date","until":"date","state":"choice: Has it | To take away | Taken away","ended":"date","endedBy":"text"},"labels":{"level":"what they may do","ended":"taken away on","endedBy":"taken away by"}},
  "asks":{"one":"request","many":"requests","title":"title","fields":{"title":"text!","who":"text!","system":"link!: systems","level":"text","why":"long!","until":"date","askedBy":"text!","state":"choice: Waiting | Approved | Sent back | Done","answeredBy":"text","answer":"text","doneBy":"text"},"labels":{"who":"who needs it","level":"what they need to do there","why":"what for","until":"only until","askedBy":"who asks","answeredBy":"answered by","answer":"what was said","doneBy":"set up by"}},
  "reviews":{"one":"review","many":"reviews","title":"name","fields":{"name":"text!","due":"date!","began":"date!","over":"date"},"labels":{"due":"to be done by","over":"finished on"}},
- "checks":{"one":"answer in a review","many":"answers in reviews","title":"who","fields":{"who":"text","review":"link!: reviews","access":"text","system":"text","level":"text","said":"choice: Keep | Take away","by":"text","on":"date"},"hidden":["access"],"labels":{"by":"who said so"}}}
+ "checks":{"one":"answer in a review","many":"answers in reviews","title":"who","fields":{"who":"text","review":"link!: reviews","access":"link: access","system":"text","level":"text","said":"choice: Keep | Take away","by":"text","on":"date"},"labels":{"access":"which line","by":"who said so"}}}
 </script>
 <script>
 // ---- What this app keeps ----
