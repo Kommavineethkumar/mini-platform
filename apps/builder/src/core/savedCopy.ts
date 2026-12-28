@@ -43,7 +43,7 @@ export function planCopy(tables: readonly TableSpec[], t: TableSpec, ids: Readon
     const to: AppRecord = { ...r, id: tools.id(), createdAt: now, updatedAt: now };
     placed.set(at, to.id);
     for (const f of x.fields) {
-      if (f.type === "file" && r[f.name]) { to[f.name] = null; out.emptied++; }
+      if (f.type === "file" && !tools.blank(r[f.name])) { to[f.name] = f.many ? [] : null; out.emptied++; }
       if (f.type !== "link" || !r[f.name]) continue;
       const o = tables.find((y) => y.name === f.table), linked = o && rowsOf.get(o.name)?.get(String(r[f.name]));
       const inMini = o && linked && there(o, linked);
