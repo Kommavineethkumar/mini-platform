@@ -34,6 +34,7 @@ import { kindOf } from "./recordKinds";
 import { SAMPLES_KEY, sampleMarksSource, sampleShelf } from "./sampleRecords";
 import { type ActedMaker, actedSource } from "./acted";
 import { type QuickAsk, type QuickPageIo, type QuickPlans, quickPlans, quickSource } from "./quickActs";
+import { quickTexts, tongueOf } from "./quickTongue";
 import { type YoursIo, type YoursPage, yoursSource } from "./yours";
 import { OPEN_RECORD_BUILD_TEXT } from "./openRecord";
 import { type TeamViews, VIEW_LIMITS, viewKeeper } from "./views";
@@ -1578,8 +1579,8 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
-  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER, quick: quickPlans(tables) };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource()},(${handKeeper.toString()}));${more}})(${recordToolsSource(tables, words)});`;
+  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER, quick: quickPlans(tables, tongueOf(code)) };
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource(quickTexts(code))},(${handKeeper.toString()}));${more}})(${recordToolsSource(tables, words)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */

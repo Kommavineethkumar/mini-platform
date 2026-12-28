@@ -21,7 +21,10 @@ Mini reads it from the table's declaration as the app is built (`quickPlans`), s
 - Nothing is offered on a line of a log, or for a status that only says what somebody is (a member that is a "Member").
 - Nothing is offered once a record is finished, or to somebody who can only look.
 - Days of the thing itself (it renews, expires or is delivered) are not moved.
-- The words a status is understood by are English, so apps in other languages have none yet.
+- Apps in the 19 languages of [Apps in every language](builder-app-languages.md) have them too. As an app is built, each word of a
+  status and each field's name or label is read as the English word that means the same (`core/app/quickTongue.ts`), so the rules above
+  hold in every language, and a button says the app's own word. A word that is in no list is a step on the way. An app in a language
+  without a list has none.
 
 ## How it looks
 
@@ -41,6 +44,6 @@ go count once. When the pressed button is gone afterwards, the keyboard stays at
 - Mini's window for a record (`openRecord.ts`), the "Yours" page (`yours.ts`) and the launcher (`launch.ts`) use the same plan. In the
   launcher they come right after Open in the record's Actions, once the person has pressed "Look in" the app. A shared record asks once more
   there before it changes, as every change from outside the app does. The launcher does not know who is at the keyboard, so "Take it" and
-  answers that wait for one person are not there.
+  answers that wait for one person are not there. The launcher itself speaks English, around the app's own words.
 
 Apps made earlier get the actions in Mini's own places the next time they are packaged, and in their own rows when they are changed.
