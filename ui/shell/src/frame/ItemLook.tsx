@@ -15,6 +15,7 @@ import { toast } from "../state/store";
 import { placeOf, type NameOf } from "./ItemOutcomes";
 import { usePeople } from "./MentionList";
 import { StatusHint } from "./StatusHint";
+import { useWhoLooks } from "./useWhoLooks";
 
 /** What the form is opened with: nobody yet, or those a look was asked of before. */
 export interface LookAsk { people: Person[]; instead?: Asked }
@@ -77,7 +78,7 @@ export function LookForm({ t, item, title, ask, onDone }: { t: Thread; item: Dis
   const [failed, setFailed] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const id = useId();
-  const found = usePeople(item, q), full = picked.length >= LOOK_PEOPLE_MAX;
+  const found = usePeople(item, q), looks = useWhoLooks(item.scope), full = picked.length >= LOOK_PEOPLE_MAX;
   // Whoever is picked stays in the list while another name is looked for.
   const people = [...picked.filter((p) => !found.people.some((x) => x.address === p.address)), ...found.people];
   // After the menu that opened this has given the keyboard back.
@@ -101,8 +102,9 @@ export function LookForm({ t, item, title, ask, onDone }: { t: Thread; item: Dis
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset has a frame and a legend of its own */}
       <div class="idisc-pick" role="group" aria-label="Who to ask" aria-busy={found.status === "busy"}>
         {people.slice(0, Math.max(PEOPLE_SHOWN, picked.length)).map((p) => {
-          const on = picked.some((x) => x.address === p.address);
-          return <Checkbox key={p.address} checked={on} disabled={busy || (full && !on)} label={p.name} onChange={(v) => setPicked(v ? [...picked, p] : picked.filter((x) => x.address !== p.address))} />;
+          // Somebody who may only look could never answer, and the look would wait for them. One who was asked before can be left out.
+          const on = picked.some((x) => x.address === p.address), mute = looks.has(p.address.slice(5));
+          return <Checkbox key={p.address} checked={on} disabled={busy || ((full || mute) && !on)} label={p.name} {...(mute ? { sub: "Can only look here, so cannot answer" } : {})} onChange={(v) => setPicked(v ? [...picked, p] : picked.filter((x) => x.address !== p.address))} />;
         })}
         {!people.length && <p class="idisc-quiet">{none}</p>}
         {people.length > Math.max(PEOPLE_SHOWN, picked.length) && <p class="idisc-quiet">Type a name to find someone else.</p>}
