@@ -29,7 +29,7 @@ export interface PageBridge {
   onRecordPressed?(cb: (at: { table: string; record: string }) => void): void;
 }
 
-const EVENTS = ["portal.collab.ops", "portal.collab.presence", "portal.resync", "events.lagged"];
+const EVENTS = ["portal.collab.ops", "portal.collab.presence", "portal.resync", "portal.feed", "events.lagged"];
 
 export function pageHost(bridge: PageBridge): CollabHost {
   const start = bridge.init();

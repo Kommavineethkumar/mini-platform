@@ -11,8 +11,8 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
 const NAMESPACE = "mini-barrel";
-/** Marks this plugin's own questions, which want the usual answer. */
-const PLAIN = "mini-barrel-plain";
+/** Marks the questions of the plugins that narrow imports, which want the usual answer. */
+export const PLAIN = "mini-barrel-plain";
 const COMMENT_RE = /\/\*[\s\S]*?\*\/|(^|[\s;,{}])\/\/[^\n]*/g;
 const withoutComments = (text) => text.replace(COMMENT_RE, "$1");
 /** One statement of a file that only passes names on. */
@@ -63,7 +63,7 @@ const barrelAt = (path) => cached(barrels, path, () => (/^index\.tsx?$/.test(bas
 const askedBy = (path) => cached(asks, path, () => (/\.[jt]sx?$/.test(path) && existsSync(path) ? namesAsked(readFileSync(path, "utf8")) : new Map()));
 
 /** Whether reading a file does something, by the `sideEffects` of its package.json; yes when that is not plain to see. */
-function runsAlone(path) {
+export function runsAlone(path) {
   const pkg = (dir) => cached(packages, dir, () => {
     const at = join(dir, "package.json");
     if (existsSync(at)) return { dir, effects: JSON.parse(readFileSync(at, "utf8")).sideEffects ?? true };
@@ -107,10 +107,11 @@ function filesOf(barrel, stars, names) {
 
 /**
  * Narrows every library's `index.ts` in a build to what each importing file asks of it. `made` holds the text of files that
- * other plugins make up: `namespace → (path) => text`. `narrow` is filled with the narrowed ones: `id → { text, dir, asked }`.
+ * other plugins make up: `namespace → (path) => text`. `asks` says what a module asks for where that is not what its source says
+ * (esbuild-split.mjs): `(namespace, path) => asked | undefined`. `narrow` is filled with the narrowed ones: `id → { text, dir, asked }`.
  * @param {typeof import("esbuild")} esbuild
  */
-export function barrelPlugin(esbuild, { made = {}, narrow = new Map() } = {}) {
+export function barrelPlugin(esbuild, { made = {}, asks = () => undefined, narrow = new Map() } = {}) {
   /** False for the many imports of one plain file, which need no closer look. */
   const mayBeBarrel = (dir, to) => (to.startsWith(".")
     ? /(?:^|\/)(?:index(?:\.tsx?)?|\.\.?)$/.test(to) || cached(folders, resolve(dir, to), () => existsSync(resolve(dir, to, "index.ts")) || existsSync(resolve(dir, to, "index.tsx")))
@@ -118,7 +119,7 @@ export function barrelPlugin(esbuild, { made = {}, narrow = new Map() } = {}) {
   return {
     name: "mini-barrels",
     setup(build) {
-      const askedIn = { file: askedBy, [NAMESPACE]: (id) => narrow.get(id)?.asked };
+      const askedIn = { file: (path) => asks("file", path) ?? askedBy(path), "mini-rest": (path) => asks("mini-rest", path), [NAMESPACE]: (id) => narrow.get(id)?.asked };
       for (const [namespace, text] of Object.entries(made)) askedIn[namespace] = (path) => namesAsked(text(path));
       /** The files of a barrel that every importer keeps, whatever it asks for. */
       const kept = (path) => cached(runs, path, async () => {
@@ -179,6 +180,19 @@ export async function narrowed(esbuild, inputs, { extra = {}, resolved = {} } = 
   }
   for (const [file, wants] of Object.entries(extra)) out[file] = Object.entries(wants).flatMap(([from, names]) => reached(resolved[from], names).map((path) => ({ path, kind: "import-statement" })));
   return out;
+}
+
+/** Where the names of each `index.ts` among a build's `inputs` are: `is` such a file, and `of` a name of it, `[specifier, name there]`. */
+export async function barrelNames(esbuild, inputs) {
+  const found = new Map();
+  for (const file of Object.keys(inputs)) {
+    const path = file.includes("node_modules") || !existsSync(resolve(file)) ? null : realpathSync(resolve(file)), barrel = path && barrelAt(path);
+    if (barrel) found.set(file, { barrel, stars: await starsOf(esbuild, path) });
+  }
+  return {
+    is: (file) => found.has(file),
+    of(file, name) { const { barrel, stars } = found.get(file), [at] = filesOf(barrel, stars, [name]); return at ? [at[0], at[1][0][0]] : null; },
+  };
 }
 
 /** The names the file at `path` asks of each module it imports (`namesAsked`). */

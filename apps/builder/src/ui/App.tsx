@@ -1198,7 +1198,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           setRunning((r) => r && { ...r, progress: line, ...(step ? { step } : {}) });
           if (tgRun && step && step !== tgRun.step) { tgRun.step = step; pushTogether(); }
         },
-        smoke: async (html, signal) => {
+        smoke: async (html, signal, aside) => {
+          // The version before the change, run to compare with: nothing on screen is about it.
+          if (aside) return (await smokeRun(html, signal)).problems;
           // The smoke run is the "Try it out" step: the stage's checklist hears it here, where it really starts.
           if (live()) setRunning((r) => r && { ...r, step: "checking" });
           // Build together: the stage's sketch follows each version Builder tries.
@@ -2939,7 +2941,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               : {})}
             {...(unsent && !running ? { unsent: { ask: unsent.ask, message: unsent.message, ...(draft.app ? { onRetry: () => void sendWithModel(unsent.ask) } : {}) } } : {})}
             {...(stoppedAt !== undefined && stoppedAt === versionOf(draft) ? { stopped: true } : {})}
-            onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)), onPin: (path: string) => { setSide("app"); setOpenPin((o) => ({ key: (o?.key ?? 0) + 1, path })); } } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)}
+            onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)), onPin: (path: string) => { setSide("app"); setOpenPin((o) => ({ key: (o?.key ?? 0) + 1, path })); } } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)} onFixLeft={send}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             published={liveVersion(draft)?.turn} canGoTo={(i) => Boolean(draft.app && (canGoTo(draft.app, i) || canGoForwardTo(draft.app, i)))} onGoTo={versionTo}
             onAllow={() => answer.current?.(true)} onNotNow={() => { declined.current = true; answer.current?.(false); }}

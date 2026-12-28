@@ -1,5 +1,5 @@
 // What the team pays for: what has to be decided or cancelled, what runs on, and what is over folded away.
-import { Button, Disclosure, EmptyPanel, SearchField, IconButton, LinkButton, ListRow, Skeleton, useListMotion, RollingFigures } from "@mini/kit";
+import { AskForAccess, Button, Disclosure, EmptyPanel, SearchField, IconButton, ListRow, Skeleton, useListMotion, RollingFigures } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { Fragment } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
@@ -36,7 +36,7 @@ export function TeamNote({ subs }: { subs: TeamSubs }) {
     : subs.stale ? "You are offline. This is the list as it was last read here, so nothing can be changed just now."
     : subs.viewOnly ? `You can look at what ${team} pays for. Changing it needs edit access to the workspace.` : "";
   const ask = subs.state === "ready" && !subs.stale && subs.viewOnly;
-  return <p class="hint bi-team-note" role="status">{words}{ask && <> <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></>}</p>;
+  return <p class="hint bi-team-note" role="status">{words}{ask && <>{" "}<AskForAccess collab={mini.collab} /></>}</p>;
 }
 
 /** What it all costs in a year, in place of the person's own sums. */

@@ -340,6 +340,9 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
       const onVisible = () => {
         if (!hidden() && listeners.size > 0) void look();
       };
+      // Mini marks the page of an app in a tab that is not on screen, which raises no event of its own.
+      const Observer = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+      const seen = Observer ? new Observer(onVisible) : null;
       host.watch?.((keys) => {
         if (listeners.size > 0 && (keys === null || keys.includes(cfg.prefix + kind))) void look(true);
       });
@@ -348,11 +351,15 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
         if (typeof fn !== "function") return () => {};
         const own = (rows: SharedRecordRow[], info: RecordsInfo) => fn(rows, info);
         listeners.add(own);
-        if (listeners.size === 1) doc.addEventListener("visibilitychange", onVisible);
+        if (listeners.size === 1) {
+          doc.addEventListener("visibilitychange", onVisible);
+          seen?.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-frame-hidden"] });
+        }
         void look();
         return () => {
           if (!listeners.delete(own) || listeners.size > 0) return;
           doc.removeEventListener("visibilitychange", onVisible);
+          seen?.disconnect();
           for (const key of [...feeds.keys()]) drop(key);
         };
       };

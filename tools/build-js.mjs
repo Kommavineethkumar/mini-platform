@@ -51,6 +51,7 @@ const GLOBAL_INPUTS = [
   "tools/build-esbuild.mjs",
   "tools/esbuild-barrels.mjs",
   "tools/esbuild-parts.mjs",
+  "tools/esbuild-split.mjs",
 ];
 const REQUIRED_OUTPUT = { "sdk/js": "layout-edit.iife.js", "ui/shell": "index.html" };
 

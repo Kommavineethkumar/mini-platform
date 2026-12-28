@@ -17,6 +17,7 @@ import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
 import { useMoreRows, useRowMotion } from "../pages/common/hooks";
+import { acrossListed } from "../state/acrossDayStore";
 import { audienceContext, lockedNow } from "../state/audience";
 import { deskHourOn, listedAbove } from "../state/deskHourStore";
 import { glanceRequest, shields } from "../state/glanceSafe";
@@ -415,7 +416,9 @@ export function Home({ column, note }: { column: number; /** A line about this p
   // The welcome and a teammate's handed over work say who gave this person a task, and the welcome lists the first things of the shelf.
   const welcome = team ? newHere.value?.things ?? [] : [], over = team ? handed.value?.overs ?? [] : [];
   const givenAbove = new Set([...welcome.flatMap((w) => (w.kind === "task" && w.given ? [w.taskId] : [])), ...over.flatMap((o) => o.tasks.map((task) => task.id))]);
-  const news = useTeamNews(team && (!!p || shows("team")), working, t, page, (thing) => givenAbove.has(thing.key) && thing.appId === TEAMBOARD_APP);
+  // What "Your work across workspaces" lists is not said again under it.
+  const listed = !p && !quiet && shows("across") ? acrossListed.value : null;
+  const news = useTeamNews(team && (!!p || shows("team")), working, t, page, (thing) => givenAbove.has(thing.key) && thing.appId === TEAMBOARD_APP, listed?.works);
   // One thing, one row: what "With your team" shows is not on the shelf here, and what either shows is not in "Pick up" as well, and neither is
   // what the next thing's card or the day's list shows, or what the person keeps on Home (state/homeKeptStore.ts).
   // A part the person hid takes nothing from the others.
@@ -423,7 +426,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
   const shelf = shelfShown(team && shows("shelf") ? shelfRows.value : [], (r) => working(r) || welcome.some((w) => w.kind === "shelf" && w.entryId === r.id) || news.things.some((n) => n.appId === r.appId && n.key === r.key));
   const things: readonly Thing[] = [...news.things, ...shelf.rows];
   const withTeam = (row: Parameters<typeof sameThing>[1], key?: string) => things.some((thing) => (thing.appId === row.appId && thing.key === key) || sameThing(thing, row));
-  const covers = live && new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && (withTeam(e) || above.entry(e) || (shows("kept") && isKept(e)))).map(keyOf)]);
+  const covers = live && new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && (withTeam(e) || (e.appId === TEAMBOARD_APP && listed?.tasks.has(e.id)) || above.entry(e) || (shows("kept") && isKept(e)))).map(keyOf)]);
   const recent = covers && !p ? recentRows(entries.value, closedViews().filter((v) => !above.view(v) && !withTeam({ appId: v.appId, id: "", title: v.name }, sharedKeyOf(v.params) ?? undefined)), covers, t, appName) : [];
   const waits = (mine ?? live)?.rows.filter((r) => r.kind === "request" || r.kind === "needs").length ?? 0;
   // What is new in the person's projects, since they were last in each.
@@ -451,7 +454,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
   const parts: Record<HomePartId, () => ComponentChildren> = {
     ideas: () => <HomeIdeas ask={(text) => { askHere(column, text); }} />,
     next: () => <><SeasonCard /><MiseCard /><NextThingCard /><StarterCard /><InviteCard quiet={quiet === true} /></>,
-    across: () => <HomeAcross open={(appId, params) => openHere(column, appId, undefined, params)} />,
+    across: () => <HomeAcross open={(appId, params, view) => openHere(column, appId, view, params)} />,
     kept: () => <HomeKept />,
     now: () => live && <RightNow rows={live.rows} onMenu={setMenu} />,
     team: () => <WithTeam news={news} />,

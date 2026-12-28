@@ -1532,7 +1532,11 @@ pub(crate) struct CatalogRead {
 }
 
 /// Drop cached portal catalog snapshots (called on account changes, publish, SSE `catalog.changed`, or `?refresh=1`).
+///
+/// The count goes up before anything is dropped: an answer asked for before this moment is older than what the drop is
+/// about, and `store_catalog_cache` (and the catalog body in api.rs) leaves it out by that count.
 pub(crate) fn invalidate_catalog_cache(state: &crate::state::HostState) {
+    state.caches.portal_catalog_drops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     if let Ok(mut cache) = state.caches.portal_catalog.write() {
         cache.clear();
     }
@@ -1622,8 +1626,18 @@ fn parse_catalog_items(acct_id: &str, resp: &Value) -> Option<Vec<Value>> {
     Some(out)
 }
 
-fn store_catalog_cache(state: &crate::state::HostState, key: (String, String), entries: Vec<Value>) {
+/// How often the snapshots were dropped so far: read it before asking a portal, and hand it to `store_catalog_cache`.
+pub(crate) fn catalog_drops(state: &crate::state::HostState) -> u64 {
+    state.caches.portal_catalog_drops.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Keeps a portal's answer, unless the snapshots were dropped after it was asked for: two apps shared one right after the
+/// other would leave the list without the second until the snapshot aged.
+fn store_catalog_cache(state: &crate::state::HostState, key: (String, String), entries: Vec<Value>, drops: u64) {
     let Ok(mut cache) = state.caches.portal_catalog.write() else { return };
+    if catalog_drops(state) != drops {
+        return;
+    }
     if cache.len() >= PORTAL_CATALOG_CACHE_MAX && !cache.contains_key(&key) {
         if let Some(oldest) = cache.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| k.clone()) {
             cache.remove(&oldest);
@@ -1634,6 +1648,7 @@ fn store_catalog_cache(state: &crate::state::HostState, key: (String, String), e
 }
 
 async fn fetch_account_catalog(state: &S, acct: &AccountRow, path: &str, strict: bool) -> MiniResult<Option<Vec<Value>>> {
+    let drops = catalog_drops(state);
     let resp = match call(state, acct, "GET", path, None).await {
         Ok(r) if r.ok() => r.json(),
         Ok(r) if strict => r.into_result()?,
@@ -1652,7 +1667,7 @@ async fn fetch_account_catalog(state: &S, acct: &AccountRow, path: &str, strict:
     let Some(entries) = parse_catalog_items(&acct.id, &resp) else {
         return Ok(None);
     };
-    store_catalog_cache(state, (acct.id.clone(), path.to_string()), entries.clone());
+    store_catalog_cache(state, (acct.id.clone(), path.to_string()), entries.clone(), drops);
     Ok(Some(entries))
 }
 
@@ -3703,6 +3718,27 @@ mod tests {
         // A neighboring project request is still handled by ordinary account lookup.
         let error = proxy(&host.state, "disposable", "GET", "projects/fixture/research-packets/packet", None, None).await.err().expect("the generic proxy must refuse the request");
         assert_eq!(error.message, "No such portal account.");
+    }
+
+    #[tokio::test]
+    async fn an_answer_asked_for_before_the_snapshots_were_dropped_is_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile"))
+            .detect_agents(false).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let key = || ("acct".to_string(), "catalog".to_string());
+        let kept = || host.state.caches.portal_catalog.read().unwrap().get(&key()).map(|(_, e)| e.clone());
+
+        // Two apps are shared one right after the other: the read for the first is still on its way when the second drops it.
+        let asked = catalog_drops(&host.state);
+        invalidate_catalog_cache(&host.state);
+        store_catalog_cache(&host.state, key(), vec![json!({"packageId": "first"})], asked);
+        assert_eq!(kept(), None);
+
+        // The read the second one starts is kept, and so is another account's answer beside it.
+        let asked = catalog_drops(&host.state);
+        store_catalog_cache(&host.state, ("other".into(), "catalog".into()), vec![], asked);
+        store_catalog_cache(&host.state, key(), vec![json!({"packageId": "first"}), json!({"packageId": "second"})], asked);
+        assert_eq!(kept().map(|e| e.len()), Some(2));
     }
 
     fn resp(status: u16, body: Value) -> PortalResponse {

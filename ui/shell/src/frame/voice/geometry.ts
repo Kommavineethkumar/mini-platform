@@ -92,6 +92,14 @@ export function centredRoom(band: { left: number; width: number }, free: { left:
   return Math.max(0, Math.floor(2 * (Math.min(centre - free.left, free.right - centre) - gap)));
 }
 
+/** Enough for the pill to say what it is about. Under this width it leaves the band's middle for wherever it has more room. */
+export const PILL_READS = 260;
+/** The width the pill may have: what is free in the middle, or, where a view's own buttons take that, what is free beside them once
+ *  the title has `reads` px more for what is open. */
+export function pillRoom(band: { left: number; width: number }, free: { left: number; right: number }, reads = 0, gap = 8): number {
+  return Math.max(centredRoom(band, free), Math.min(PILL_READS, Math.floor(free.right - free.left - reads - 2 * gap)));
+}
+
 /** How far the pill moves off the middle of the band, in px (minus is left), so that it stands in the free stretch and not on a button.
  *  0 while it fits in the middle, and while the free stretch is too small to hold it anywhere. */
 export function pillShift(centre: number, free: { left: number; right: number }, pill: number, gap = 8): number {
@@ -106,6 +114,9 @@ export function pillShift(centre: number, free: { left: number; right: number },
 export const TITLE_GAP = 20;
 /** The pill always leaves the title this much for the view's name (its icon included), however long the pill's own text is. */
 export const TITLE_NAME_MAX = 200;
+/** What the title keeps for the name of what is open (a note, a file) where it shares a crowded band with the pill, and the "/" before it. */
+export const TITLE_OPEN_READS = 150;
+export const TITLE_SEP = 20;
 
 /** How much of the band's left half the title may not use: what stands before it and after it (its menu), half the pill and the gap. */
 export function titleTaken(o: { lead: number; after: number; pill: number }): number {

@@ -15,7 +15,7 @@ export function createTeam() {
   let seq = 0;
   const at = (key: string) => { const m = kept.get(key) ?? new Map<string, Entry>(); kept.set(key, m); return m; };
   const apply = (key: string, op: Op, by: string, from?: object) => {
-    if (op.op === "del") { at(key).delete(op.id); gone.set(`${key}/${op.id}`, { by, at: Date.now() }); } else at(key).set(op.id, { id: op.id, value: structuredClone(op.value), seq: ++seq, by, at: Date.now() });
+    if (op.op === "del") { at(key).delete(op.id); gone.set(`${key}/${op.id}`, { by, at: Date.now() }); } else at(key).set(op.id, { id: op.id, value: structuredClone(op.value), seq: ++seq, by, at: Date.now(), ...(from && state.status === "offline" ? { pending: true } : {}) });
     const e = op.op === "del" ? { entries: [], removed: [op.id] } : { entries: [at(key).get(op.id)], removed: [] };
     for (const r of [...rooms]) if (r.key === key) r.emit("change", { ...e, origin: r === from ? "local" : "remote" });
   };

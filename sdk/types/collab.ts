@@ -25,6 +25,8 @@ export interface CollabScope {
   /** Human names for the pill and announcements. */
   label: { workspace: string; project?: string; org?: string };
   role: CollabRole;
+  /** A guest of the organisation, whatever their role in this place says. `role` is "viewer" for a guest who was given a project to look at. */
+  guest?: boolean;
   capabilities: CollabCapabilities;
   /** Me, for presence. Absent in personal scope. */
   self?: { id: string; name: string };

@@ -12,7 +12,7 @@ import { buildAppDoc } from "../preview";
 import type { FixtureRun, FixtureStep } from "../workshop";
 import { syntaxProblem } from "./check";
 import type { SmokeProblem } from "./engine";
-import { EVERYDAY_PASS, type EverydayMode, type EverydayReport, everydayLine, everydayProblems, everydayScript, readEveryday, withKept } from "./flows";
+import { EVERYDAY_ERROR, EVERYDAY_PASS, type EverydayMode, type EverydayReport, everydayLine, everydayProblems, everydayScript, readEveryday, withKept } from "./flows";
 import { RECORD_PREFIX } from "./records";
 import { MAX_SEEN_BOXES, MAX_SEEN_TEXTS, readSeen, type Seen, type SeenScreens } from "./seen";
 import { armedTries } from "./tries";
@@ -255,7 +255,10 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
   const used = empty !== "timeout" && !empty.syntax ? await using : undefined;
   if (used) {
     steps.push({ action: EVERYDAY_PASS, ok: used.errors.length === 0, ...(used.errors.length ? { error: used.errors[0].message } : { output: everydayLine(used.report) }) });
-    problems.push(...used.errors, ...everydayProblems(used.report));
+    // Warnings like the other faults: an app that starts and runs stays one that can be kept, shared and published while they are fixed.
+    const known = new Set(problems.map((p) => p.message));
+    for (const e of used.errors) if (!known.has(e.message)) problems.push({ ...e, code: EVERYDAY_ERROR, severity: "warn" });
+    problems.push(...everydayProblems(used.report));
   }
 
   const found = capPerCode(dedupe(problems, (p) => `${p.code}\n${p.line ?? ""}\n${p.message}`));

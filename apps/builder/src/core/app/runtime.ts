@@ -685,6 +685,10 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
                   if (!hidden()) void startWatch();
                 };
                 doc.addEventListener("visibilitychange", onVis);
+                // Mini marks the page of an app in a tab that is not on screen, which raises no event of its own.
+                const Observer = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+                const seen = Observer ? new Observer(onVis) : null;
+                seen?.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-frame-hidden"] });
                 void startWatch();
                 return () => {
                   if (over) return;
@@ -692,6 +696,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
                   clearTimeout(timer);
                   offEv?.();
                   doc.removeEventListener("visibilitychange", onVis);
+                  seen?.disconnect();
                   if (watchId !== null) void h.cap("shared.data", "unwatch", { watchId }).catch(() => undefined);
                 };
               },
