@@ -31,7 +31,7 @@ import { opensLink } from "./press";
 import { hasLong, longBootSource } from "./longText";
 import { openRecordBootSource, recordWords } from "./openRecord";
 import { SHOW_RECORD } from "./sharedRecordLinks";
-import { isEnglish, pageLanguage } from "./language";
+import { isEnglish, pageLanguage, wordsFor } from "./language";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
 import { quickActs, quickPlans } from "./quickActs";
 import { quickWords } from "./quickWords";
@@ -52,6 +52,7 @@ import { ASKED_LIMITS, recordSums, recordUndo } from "./asked";
 import { teamKeyFor } from "./team";
 import { linkAnswers, linkManifestActions, linkWorkerConfig } from "./madeLinks";
 import { liveAnswers, liveManifest, liveWorkerConfig } from "./liveWidget";
+import { workWords } from "./workWords";
 
 /** The kv prefix the storage shim keeps localStorage under (runtime.ts `KV_PREFIX`; a test pins that they agree). */
 export const LS_PREFIX = "ls:";
@@ -371,7 +372,7 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini
  * uses no tables, no inbox and no reminders. runtime.ts `appBootSource` appends it.
  */
 export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables">, html = "", panel = ""): string {
-  const records = recordBootSource(surfaces?.tables ?? [], openRecordBootSource(surfaces?.tables ?? [], html), panel) + longBootSource(surfaces?.tables ?? []);
+  const records = recordBootSource(surfaces?.tables ?? [], openRecordBootSource(surfaces?.tables ?? [], html), panel, wordsFor(pageLanguage(html)), workWords(html)) + longBootSource(surfaces?.tables ?? []);
   if (!surfaces || (!surfaces.inbox && !surfaces.reminders)) return records;
   const config: SurfaceBootConfig = {
     inbox: surfaces.inbox,

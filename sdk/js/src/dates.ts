@@ -84,10 +84,10 @@ export interface DateDone {
 export interface DateRecordDone { label: string; said: string; record: string; set: Record<string, string | boolean> }
 /**
  * How this date is put on another day from Schedule: `day` and `until` are the names of the record's own fields, and `timed` says that
- * they hold a time as well. With `record`, a team's record; with `action`, one of the provider's own, as in `done`, given `input` and
+ * they hold a time as well; `clock` that `until` holds the time alone, `HH:mm`. With `record`, a team's record; with `action`, one of the provider's own, as in `done`, given `input` and
  * the fields.
  */
-export type DateMove = { day: string; until?: string; timed?: true } & ({ record: string } | { action: string; input?: Record<string, unknown> });
+export type DateMove = { day: string; until?: string; timed?: true; clock?: true } & ({ record: string } | { action: string; input?: Record<string, unknown> });
 export interface DatesInput { from: string; to: string }
 export interface DatesList {
   dates: DateItem[];
@@ -154,7 +154,7 @@ function parseDateDone(raw: unknown): DateDone | DateRecordDone | null {
 function parseDateMove(raw: unknown): DateMove | null {
   if (!isRecord(raw)) return null;
   const day = own(raw, "day"), until = own(raw, "until"), record = recordIn(raw), by = record ? { record } : parseAct(raw);
-  return typeof day === "string" && FIELD.test(day) && by ? { ...by, day, ...(typeof until === "string" && FIELD.test(until) && until !== day ? { until } : {}), ...(own(raw, "timed") === true ? { timed: true as const } : {}) } : null;
+  return typeof day === "string" && FIELD.test(day) && by ? { ...by, day, ...(typeof until === "string" && FIELD.test(until) && until !== day ? { until } : {}), ...(own(raw, "timed") === true ? { timed: true as const, ...(own(raw, "clock") === true ? { clock: true as const } : {}) } : {}) } : null;
 }
 /** `HH:mm`, `minutes` later: the end of a timed one that stays on its day. Null when it would not. */
 const laterOn = (time: string, minutes: number): string | null => { const at = Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes; return at < 1440 ? `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}` : null; };
@@ -173,7 +173,7 @@ export function movedTo(it: Pick<DateItem, "day" | "until" | "time" | "minutes" 
   // The time a timed one over several days ends at is not known here: the app gives no move for one.
   if (m.timed && it.until) return null;
   const end = m.timed ? laterOn(time, minutes) : last;
-  return end === null ? null : { [m.day]: start, [m.until]: m.timed ? `${to.day}T${end}` : end };
+  return end === null ? null : { [m.day]: start, [m.until]: m.timed && !m.clock ? `${to.day}T${end}` : end };
 }
 
 /** What the record's fields say while a date stands where it is, by name: to change it only if nobody has since, and to put it back. */
@@ -182,7 +182,7 @@ export function standsAt(it: Pick<DateItem, "day" | "until" | "time" | "minutes"
   if (!m) return null;
   if (!m.timed || !it.time) return { [m.day]: it.day, ...(m.until && it.until && !m.timed ? { [m.until]: it.until } : {}) };
   const end = m.until && it.minutes ? laterOn(it.time, it.minutes) : null;
-  return { [m.day]: `${it.day}T${it.time}`, ...(m.until && end ? { [m.until]: `${it.day}T${end}` } : {}) };
+  return { [m.day]: `${it.day}T${it.time}`, ...(m.until && end ? { [m.until]: m.clock ? end : `${it.day}T${end}` } : {}) };
 }
 
 /**

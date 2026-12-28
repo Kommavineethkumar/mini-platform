@@ -227,6 +227,26 @@ describe("an app without it", () => {
     await vi.waitFor(() => expect(p.kv.get("tb:visits:v1")).toMatchObject({ what: "Garden B", rating: 5 }));
   });
 
+  it("a record from before a rule says beside the field what to put, and is saved without it", async () => {
+    const tables = { visits: { one: "visit", title: "what", fields: { what: "text!", phone: "text!", weight: "number", rating: "number" }, checks: { rating: "1 to 5" } } };
+    const html = `<!doctype html><html><head><title>Shop</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify(tables)}</script><script>mini.table("visits");</script></body></html>`;
+    const p = await open('mini.table("visits");', { "tb:visits:v1": rec("v1", { what: "Garden", weight: "12 kg", rating: 9 }) }, { table: "visits", record: "v1" }, html);
+    p.press("Edit");
+    const at = (id: string) => p.dialog().querySelector(`#${id}`);
+    const note = (n: number) => { const e = at(`f${n}-o`); return !e || e.hidden ? "" : e.textContent; };
+    const type = (n: number, value: string) => { at(`f${n}`).value = value; for (const e of ["input", "focusout"]) at(`f${n}`).dispatchEvent(new (p.win as any).Event(e, { bubbles: true })); };
+    expect([0, 1, 2, 3].map(note)).toEqual(["", "Give the phone of the visit.", "The weight must be a number. It was “12 kg” before.", "The rating must be from 1 to 5."]);
+    expect(p.shown()).toContain("Some of this does not fit what is asked for now. It can stay as it is.");
+    expect(at("f1").getAttribute("aria-describedby")).toBe("f1-e f1-o");
+    type(3, "8");
+    expect([note(3), at("f3-e").hidden]).toEqual(["", false]);
+    type(3, "9");
+    expect([note(3), at("f3-e").hidden]).toEqual(["The rating must be from 1 to 5.", true]);
+    type(0, "Garden and shed");
+    p.dialog().querySelector("form").dispatchEvent(new (p.win as any).Event("submit", { cancelable: true, bubbles: true }));
+    await vi.waitFor(() => expect(p.kv.get("tb:visits:v1")).toMatchObject({ what: "Garden and shed", rating: 9, "~weight": "12 kg" }));
+  });
+
   it("hostile text is text", async () => {
     const p = await open(SILENT, { "tb:customers:x": rec("x", { name: "<img src=x onerror=alert(1)>", notes: "</p><script>1</script>", tags: ["<b>"] }) }, { table: "customers", record: "x" });
     expect(p.dialog().querySelectorAll("img,script,b")).toHaveLength(0);
@@ -418,6 +438,16 @@ describe("the window in an app of another language", () => {
     expect(p.shown()).toContain("Gelöscht: Kunde");
   });
 
+  it("says why a sum has no answer, in the app's language", async () => {
+    const tables = { posten: { one: "Posten", title: "name", labels: { preis: "Preis", menge: "Menge", summe: "Summe" }, fields: { name: "text!", preis: "number", menge: "number", summe: "worked: preis times menge" } } };
+    const said = async (lang: string) => {
+      const html = page('mini.table("posten");').replace("<html>", `<html lang="${lang}">`).replace(JSON.stringify(TABLES), JSON.stringify(tables));
+      return (await open('mini.table("posten");', { "tb:posten:p1": rec("p1", { name: "Kaffee", preis: 4 }) }, { table: "posten", record: "p1" }, html)).shown();
+    };
+    expect(await said("de")).toContain("SummeNoch kein Wert: Menge");
+    expect(await said("en")).toContain("SummeMenge is empty");
+    expect(await said("fi")).toContain("SummeMenge is empty");
+  });
   it("has every text in each language Mini has words for, with the same places to fill", () => {
     expect(WINDOW_LANGUAGES).toEqual(WORD_LANGUAGES);
     const holes = (t: string) => [...t.matchAll(/\{\d\}/g)].map((m) => m[0]).sort().join();

@@ -191,6 +191,13 @@ describe("fields", () => {
     expect($(".mk-drop").hidden).toBe(false);
   });
 
+  it("goes on from a field's only file to the others the app names", () => {
+    const { miniFile } = new Function("mini", `${blocksFor("miniFile();")}\nreturn { miniFile };`)(mini) as { miniFile(v: unknown, small?: boolean, all?: unknown[]): HTMLElement };
+    const plan = { id: "a", name: "plan.pdf", type: "application/pdf" }, all = [plan, { id: "b", name: "photo.png", type: "image/png" }];
+    miniFile([plan], false, all).click();
+    expect(viewed).toEqual([[plan, all]]);
+  });
+
   it("takes a file that is dropped on it, and says why one cannot be kept", async () => {
     const form = b.fields(host, "leads", {});
     const drop = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [new Blob(["x"])] } });

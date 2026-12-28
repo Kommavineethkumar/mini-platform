@@ -79,15 +79,12 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   if (opened) {
     const off = miniEl("button", "button quiet danger", "Remove", { type: "button" });
     off.addEventListener("click", () => {
-      const held = [];
-      for (const other of Object.keys(s.all)) for (const x of miniSpec(other).fields)
-        if (x.type === "link" && x.need && x.more.trim().toLowerCase() === s.key.toLowerCase()) held.push(...mini.table(other).all().filter((n) => n[x.name] === id && n.demo === opened.demo).map(() => other));
-      if (held.length) return form.error((held.length === 1 ? "1 record in " : held.length + " records in ") + held[0].replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase() + (held.length === 1 ? " still belongs to this. Move or remove it first." : " still belong to this. Move or remove them first."));
       try {
-        const gone = table.remove(id);
-        d.close();
-        undoToast(name(gone) + " removed", () => { table.restore(gone); if (o.onDone) o.onDone(gone); });
-        if (o.onRemove) o.onRemove(gone);
+        mini.removeRecord(s.key, id, (undo, gone) => {
+          d.close();
+          undoToast(name(gone) + " removed", () => { undo(); if (o.onDone) o.onDone(gone); });
+          if (o.onRemove) o.onRemove(gone);
+        });
       } catch (err) { form.error(err.message); }
     });
     bar.append(off);
@@ -119,6 +116,13 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   if (o.skip && o.skip.includes(String(o.sort || "").replace(/^-/, ""))) sorts.unshift([o.sort, "In order"]);
   const dated = (f) => /^date/.test(f.type) || (f.type === "worked" && /(day|month)s (after|before) /.test(f.more));
   for (const f of s.fields) if (f.shown && f !== title && !(o.skip && o.skip.includes(f.name)) && /^(date|datetime|number|worked)$/.test(f.type)) sorts.push([f.name, f.label + (dated(f) ? ", soonest first" : ", lowest first")], ["-" + f.name, f.label + (dated(f) ? ", latest first" : ", highest first")]);
+  // An order the app asks for and nobody could pick: text by the alphabet, a choice as its options go.
+  const optionsOf = (f) => f.more.split("|").map((x) => x.trim()), first = o.sort || "", asked = known(first.replace(/^-/, ""));
+  if (first === "createdAt") sorts.push([first, "Oldest first"]);
+  else if (asked && !/^(files?|list|long|yesno)$/.test(asked.type) && !sorts.some((x) => x[0] === first)) {
+    const [a, z] = asked.type === "choice" ? [optionsOf(asked)[0], optionsOf(asked).pop()] : ["A", "Z"];
+    sorts.push([first, asked.label + ", " + (dated(asked) ? ["soonest first", "latest first"] : /^(number|worked)$/.test(asked.type) ? ["lowest first", "highest first"] : [a + " to " + z, z + " to " + a])[+(first[0] === "-")]]);
+  }
   const inOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   let typing = false, names = null;
   // Looked up once for each redraw: many records link to the same few, and a full table asks for thousands.
@@ -201,9 +205,10 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   el.classList.add("mk-find");
   el.setAttribute("role", "search");
   el.replaceChildren(views.select, box, ...picks.map((p) => p.e), order, ...views.more, line, ...(sum ? [sum] : []));
-  const value = (x) => {
-    const n = sort.replace(/^-/, ""), v = miniPlain(x[n]);
-    return v === null || v === undefined || v === "" ? null : v;
+  const value = (x, options) => {
+    const n = sort.replace(/^-/, ""), f = known(n), v = f && f.type === "link" ? titleOf(f, x[n]) : miniPlain(x[n]);
+    if (v === null || v === undefined || v === "") return null;
+    return options ? options.indexOf(v) + 1 || null : v;
   };
   const api = {
     active: false,
@@ -218,10 +223,10 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
         const text = flat(s.fields.map((f) => f.type === "link" ? titleOf(f, x[f.name]) : /^(files?|yesno)$/.test(f.type) ? "" : Array.isArray(x[f.name]) ? x[f.name].join(" ") : miniPlain(x[f.name]) ?? "").join(" ") + " " + (o.words ? o.words(x) : ""));
         return asked.every((w) => text.includes(w));
       });
-      const down = sort.startsWith("-") ? -1 : 1;
+      const down = sort.startsWith("-") ? -1 : 1, f = known(sort.replace(/^-/, "")), options = f && f.type === "choice" ? optionsOf(f) : null;
       out.sort((a, b) => {
         if (!sort) return (b.createdAt || 0) - (a.createdAt || 0);
-        const x = value(a), y = value(b);
+        const x = value(a, options), y = value(b, options);
         if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
         return down * (typeof x === "number" && typeof y === "number" ? x - y : inOrder.compare(String(x), String(y)));
       });

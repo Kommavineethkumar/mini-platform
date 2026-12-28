@@ -20,7 +20,7 @@ import { timesHere } from "@mini/types/recordTimes";
 import { JOINED_FROM } from "./joined";
 import { attrsOf } from "./look";
 import { kindOf, tableKind } from "./recordKinds";
-import { RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec } from "./records";
+import { plainSource, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec } from "./records";
 
 export const SHARED_ATTR = "data-mini-shared";
 /** `mini.shared` as a call or feature check, never `somemini.shared` or `x.mini.shared`. */
@@ -398,7 +398,7 @@ export function sharedDataWorkerSource(tables: readonly TableSpec[], html: strin
   const data = JSON.stringify(cfg).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   // A field with another name than before is read by the same rules as in the app (records.ts, "A field that changed").
   const from = tables.filter((t) => t.fields.some((f) => f.moved) && sets.some((s) => s.from.kind === "table" && (s.from.table === t.name || s.fields.some((f) => f.names?.table === t.name))));
-  const read = from.length ? `{tables:${JSON.stringify(from).replace(/</g, "\\u003c")},tools:(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)})}` : "undefined";
+  const read = from.length ? `{tables:${JSON.stringify(from).replace(/</g, "\\u003c")},tools:(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)},null,null,${plainSource(from)})}` : "undefined";
   return `(${sharedDataHost.toString()})(${data},${read},(${timesHere.toString()}))`;
 }
 

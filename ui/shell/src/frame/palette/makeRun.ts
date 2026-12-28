@@ -6,6 +6,7 @@ import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import { api } from "../../api/client";
 import { columns } from "../../state/layout";
+import { openAdd } from "../../state/addOpen";
 import { openUrl } from "../../state/openUrl";
 import { openOnStage } from "../../state/stageMode";
 import { appById, contexts, createWorkspace, failToast, focused, isRuntimeWindow, layout, newWorkspaceOpen, openCore, openView, toast } from "../../state/store";
@@ -88,6 +89,7 @@ export async function runMake(p: MakePick): Promise<void> {
         show(CREATIVE, { begin: { ...(title ? { title } : {}), ...(p.session ? { kind: p.session } : {}) } });
         return;
       }
+      case "record": if (p.appId && p.table) openAdd({ app: p.appId, table: p.table, ...(name ? { name } : {}) }); return;
       case "workspace": {
         if (isRuntimeWindow) return;
         const problem = name ? validateWorkspace({ name, folder: "" }, contexts.peek()?.local.map((w) => w.name)).name : "";
@@ -107,10 +109,10 @@ export async function runMake(p: MakePick): Promise<void> {
   } catch (e) { failToast(e); }
 }
 
-const KINDS: ReadonlySet<string> = new Set(["note", "chat", "terminal", "tab", "private", "file", "folder", "workspace", "in-app", "session", "choose-folder"]);
+const KINDS: ReadonlySet<string> = new Set(["note", "chat", "terminal", "tab", "private", "file", "folder", "workspace", "in-app", "session", "choose-folder", "record"]);
 /** A pick of the floating launcher, checked: a kind Mini knows and a short name, and for a session one of its four kinds. */
 export function runMakePayload(raw: Record<string, unknown>): void {
   if (typeof raw.make !== "string" || !KINDS.has(raw.make)) return;
   const session = raw.make === "session" ? SESSION_KINDS.find((k) => k === raw.session) : undefined;
-  void runMake({ make: raw.make as MakePick["make"], ...(typeof raw.name === "string" ? { name: raw.name.slice(0, 2000) } : {}), ...(typeof raw.appId === "string" ? { appId: raw.appId } : {}), ...(session ? { session } : {}), ...(raw.next === "file" || raw.next === "folder" ? { next: raw.next } : {}) });
+  void runMake({ make: raw.make as MakePick["make"], ...(typeof raw.name === "string" ? { name: raw.name.slice(0, 2000) } : {}), ...(typeof raw.appId === "string" ? { appId: raw.appId } : {}), ...(session ? { session } : {}), ...(typeof raw.table === "string" ? { table: raw.table.slice(0, 60) } : {}), ...(raw.next === "file" || raw.next === "folder" ? { next: raw.next } : {}) });
 }

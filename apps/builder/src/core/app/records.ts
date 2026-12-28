@@ -14,6 +14,7 @@
 // Like surfaces.ts this is one plain script on both sides, serialised with `toString()`: none of `recordTools`,
 // `kvRecordStore`, `bootRecords` and `recordActions` may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
+import { plainLong } from "@mini/types/plainLong";
 import { timesHere } from "@mini/types/recordTimes";
 import { REPEAT_OPTIONS, type RepeatPlan, repeatPlanOf, type RepeatRules, repeatRules, type Rolled } from "@mini/types/recordRepeat";
 import { readRules as readActs, type RecordRule, rulesText, type RuleTools, ruleTools } from "@mini/types/recordRules";
@@ -425,7 +426,7 @@ Declare the tables once, before the app's script. A type is one of ${PLAIN_TYPES
 "checks" is what fits: "1 to 5", "today or later", "after start" (a field), "3 to 20 characters". "defaults" is what a new one starts with: a value, "today", "me" (their name) or "last" (as before). Mini's forms say what does not fit and keep drafts.
 In the script (not async; Mini saves):
 - const leads = mini.table("leads"); leads.all() -> copies, oldest first: id, createdAt, updatedAt and the fields. Empty is "" for text, null for a number, date or link, [] for a list or files. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
-- leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), from get() before and from update(); null: changed since, theirs stays. null or "" clears one not required; a choice keeps its word. Links to a removed record stay: clear them too.
+- leads.get(id); leads.add({ company: "Acme" }) -> it; leads.update(id, { stage: "Won" }) sets only those; leads.remove(id) -> the record; leads.restore(record) is its Undo. A change's: leads.restore(was, saved), from get() before and update(); null: changed since, theirs stays. null or "" clears one not required; a choice keeps its word. People remove with mini.removeRecord("leads", id, (undo) => ...): it says what breaks.
 - add and update throw an Error that says what does not fit: show err.message beside it. A form of your own saves with leads.update(id, values, opened), the record as it opened: what others changed stays.
 - Work that comes back (the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date field that moves on, then what the next one starts without. It is a choice of ${REPEAT_OPTIONS.map((o) => `"${o}"`).join(", ")}, shown on the row. When one is finished, Mini adds the next: no code for it, show open ones apart. table.next(id) -> the one that followed, or null.
 - What a stage does by itself, beside "fields": "rules": {"stage: Won": {"owner": "me", "followUp": "in 3 days", "note?": "Call"}} ("?": if empty; "me": who changed it; also "same as askedBy", "2 days before due"). Mini says why, with Undo: no code for it. leads.why(id) -> { text, undo() } or null, for its page.
@@ -476,7 +477,7 @@ type Held = (f: TableField, value: unknown, but?: string) => AppRecord | undefin
  * What both sides do with a record, so the page and the Agent keep the same rules. Everything that does not fit is an
  * Error whose message is a plain sentence for the person. Serialised into both.
  */
-export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null, acts: RuleTools | null = null) {
+export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null, acts: RuleTools | null = null, plainer: typeof plainLong | null = plainLong, words: readonly string[] | null = null) {
   /** A field as a person reads it: its label, else its name in words. */
   const say = (f: string | Pick<TableField, "name" | "label">) =>
     typeof f !== "string" && f.label ? f.label : (typeof f === "string" ? f : f.name).replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase();
@@ -493,8 +494,10 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   const blank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
   const empty = (f: TableField): unknown =>
     f.type === "choice" ? (f.options?.[0] ?? "") : f.type === "yesno" ? false : f.type === "list" || f.many ? [] : f.type === "number" || f.type === "date" || f.type === "datetime" || f.type === "link" || f.type === "file" || f.type === "record" ? null : "";
+  /** A long text without its marks (sdk/types/plainLong.ts). Nothing in the page makes it plain where no table has one. */
+  const plain = (v: unknown, file?: boolean): string => (plainer ? plainer(String(v ?? ""), file) : String(v ?? ""));
   const title = (t: TableSpec, r: Record<string, unknown>): string => {
-    const v = r[t.title];
+    const v = plainer && typeof r[t.title] === "string" && t.fields.some((f) => f.name === t.title && f.type === "long") ? plain(r[t.title]) : r[t.title];
     // A record named after a record of another app says that one's name.
     return v === null || v === undefined ? "" : text(typeof v === "object" && !Array.isArray(v) ? ((v as { name?: unknown }).name ?? "") : v, 120, false);
   };
@@ -612,7 +615,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     }
     if (f.type === "email") {
       const s = text(v, 254, false);
-      if (!/^[^\s@]+@[^\s@]+$/.test(s)) throw new Error(`The ${name} must be an email address.`);
+      if (!/^[^\s@]+@[^\s@]+$/.test(s)) throw new Error(`The ${name} must be an email address, like name@example.com.`);
       return s;
     }
     if (typeof v === "object") throw new Error(`The ${name} must be text.`);
@@ -630,6 +633,8 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     if (typeof v !== "number" || Number.isInteger(v) || String(Math.abs(v)).replace(/e.*$/, "").replace(".", "").replace(/^0+/, "").length < 15) return v;
     return Math.abs(v) >= 1 ? Number(v.toFixed(2)) : Number(v.toPrecision(4));
   };
+  /** One of `words`, with the names of fields in it as the app shows them. */
+  const because = (at: number, names: readonly string[]) => (words?.[at] ?? "–").replace("{0}", () => names.map((n) => n.charAt(0).toLocaleUpperCase() + n.slice(1)).join(words?.[6] ?? ", "));
   /**
    * The fields that work themselves out (worked.ts), each with its value and, where it has none, why in a few words ("Price is
    * empty"). The one place where that is done, for the page, the Agent, jobs and what is saved as a spreadsheet. `only`: just that field.
@@ -655,11 +660,13 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     };
     const name = (f: string) => say(t.fields.find((x) => x.name === f) ?? f);
     const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+    // One of `words` (workWords.ts) in an app in another language, else the English text.
+    const told = (at: number, en: string, ...of: string[]) => (words ? because(at, of) : en);
     const side = (s: WorkSide): { v: unknown; why: string; lacks: string[] } => {
       if ("number" in s) return { v: s.number, why: "", lacks: [] };
       if ("today" in s) return { v: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`, why: "", lacks: [] };
       const f = t.fields.find((x) => x.name === s.field);
-      if (!f) return { v: null, why: `${upper(name(s.field))} is not kept here any more`, lacks: [] };
+      if (!f) return { v: null, why: told(1, `${upper(name(s.field))} is not kept here any more`, name(s.field)), lacks: [] };
       return f.works ? of(f.name, f.works) : { v: r[f.name], why: "", lacks: blank(r[f.name]) ? [f.name] : [] };
     };
     const of = (field: string, { a, op, b }: Work): { v: unknown; why: string; lacks: string[] } => {
@@ -678,18 +685,18 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         const from = midnight(y.v);
         if (typeof x.v === "number" && from !== null) {
           v = shift(from, Math.round(op === "days before" ? -x.v : x.v), op === "months after");
-          if (v === null) why = "That date is too far away";
+          if (v === null) why = told(5, "That date is too far away");
         }
       } else if (typeof x.v === "number" && typeof y.v === "number") {
         const most = Math.max(placesOf(x.v), placesOf(y.v));
         const n = op === "plus" ? near(x.v + y.v, most) : op === "minus" ? near(x.v - y.v, most) : op === "times" ? near(x.v * y.v, placesOf(x.v) + placesOf(y.v)) : x.v / y.v;
         if (Number.isFinite(n)) v = n + 0;
-        else why = op === "divided by" && y.v === 0 ? ("field" in b ? `${upper(name(b.field))} is 0, and nothing can be divided by 0` : "Nothing can be divided by 0") : "The answer is too large";
+        else why = op === "divided by" && y.v === 0 ? ("field" in b ? told(2, `${upper(name(b.field))} is 0, and nothing can be divided by 0`, name(b.field)) : told(3, "Nothing can be divided by 0")) : told(4, "The answer is too large");
       }
       const lacks = blank(v) ? [...new Set([...x.lacks, ...y.lacks])] : [];
       if (blank(v) && !why) {
         const empty = lacks.map(name);
-        why = x.why || y.why || (empty.length ? upper(empty.length > 1 ? `${empty.slice(0, -1).join(", ")} and ${empty[empty.length - 1]} are empty` : `${empty[0]} is empty`) : "");
+        why = x.why || y.why || (empty.length ? told(0, upper(empty.length > 1 ? `${empty.slice(0, -1).join(", ")} and ${empty[empty.length - 1]} are empty` : `${empty[0]} is empty`), ...empty) : "");
       }
       const out = { v, why: blank(v) ? why : "", lacks };
       got.set(field, out);
@@ -767,6 +774,8 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     return kinds.size < 2 ? [] : [...kinds.values()].sort((a, b) => b.of.length - a.of.length || (a.name < b.name ? -1 : 1))
       .map((k) => `${figure(total(f.name, k.of))?.toLocaleString(lang, { maximumFractionDigits: 10 }) ?? "–"} ${k.name}`.trim());
   };
+  /** In place of a total that is none, in an app that is not in English: why, or only the sign for it where Mini has no words of its language. */
+  const noTotal = (f: TableField, got: { count: number }): string => (words ? because(got.count > 0 ? 4 : 0, [say(f)]) : "–");
   /** A total in words: "1,240", and how many have none: "1,240 (2 have no price)". */
   const totalWords = (f: TableField, got: { sum: number | null; count: number; missing: number }, each: readonly string[] = []): string => {
     if (got.count === 0) return `No ${say(f)} yet`;
@@ -776,7 +785,8 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   const counting = (t: TableSpec, all: () => AppRecord[]) => {
     // An app in another language gets the number and what is empty, with none of these English words around them (builder-app-languages.md).
     const lang = (globalThis as { document?: { documentElement?: { lang?: string } } }).document?.documentElement?.lang ?? "";
-    const english = !lang || /^en\b/i.test(lang);
+    // A job has no page to ask, so there the words it was given say it.
+    const english = !words && (!lang || /^en\b/i.test(lang));
     return {
       /** What a number field comes to over some of the records, or all of them. */
       total: (field: unknown, list?: unknown) => {
@@ -785,12 +795,12 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         const rows = Array.isArray(list) ? list : all(), got = total(f.name, rows), each = apart(t, f, rows);
         // Euros and rupees are no number together: the words say what each comes to.
         if (each.length > 0) return { ...got, sum: null, average: null, lowest: null, highest: null, text: english ? totalWords(f, got, each) : each.join(", ") };
-        return { ...got, text: english ? totalWords(f, got) : got.count > 0 && got.sum !== null ? got.sum.toLocaleString(undefined, { maximumFractionDigits: 10 }) : "–" };
+        return { ...got, text: english ? totalWords(f, got) : got.count > 0 && got.sum !== null ? got.sum.toLocaleString(undefined, { maximumFractionDigits: 10 }) : noTotal(f, got) };
       },
       /** Why a field that is worked out is empty in this record, or "". */
       reason: (record: unknown, field: unknown) => {
         if (!record || typeof record !== "object") return "";
-        if (english) return unworked(t, record as AppRecord, String(field));
+        if (english || words) return unworked(t, record as AppRecord, String(field));
         const got = sums(t, record as AppRecord, String(field)).get(String(field));
         return !got?.why ? "" : got.lacks.length > 0 ? `${got.lacks.map((n) => say(t.fields.find((f) => f.name === n) ?? n)).join(", ")}: –` : "–";
       },
@@ -860,14 +870,19 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   const beside = (f: TableField): string[] => [kept(f.name), mark(f.name), ...(f.moved ?? []).flatMap((o) => [o.name, mark(o.name)])];
   /**
    * What goes with the fields of `out` under the names they had before, and what no longer holds of them. Only for a field whose value is
-   * another one than in `from`: a record that is saved for something else keeps every word that was put in.
+   * another one than in `from`: a record that is saved for something else keeps every word that was put in. A value that an Undo puts
+   * back has with it again what it had in `was`.
    */
-  const along = (t: Pick<TableSpec, "fields">, out: Record<string, unknown>, from: Record<string, unknown> | null): Record<string, unknown> => {
+  const along = (t: Pick<TableSpec, "fields">, out: Record<string, unknown>, from: Record<string, unknown> | null, was?: AppRecord): Record<string, unknown> => {
     for (const f of t.fields) {
       if (f.works || !(f.name in out)) continue;
       const olds = f.moved ?? [];
       for (const k of beside(f)) delete out[k];
       if (from && equal(out[f.name], from[f.name])) continue;
+      if (was && equal(out[f.name], was[f.name])) {
+        for (const k of beside(f)) if (was[k] !== undefined) out[k] = was[k];
+        continue;
+      }
       const said = from?.[kept(f.name)];
       if (from && !blank(said)) {
         // Several files, kept by a later version of the app, where this one shows the first: only that one changes, the others stay.
@@ -986,9 +1001,9 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
    * The fields of `input`, checked: over an empty record when `from` is null, over that record otherwise. `whole` is for a page,
    * where a person is there to read that their text is too long; a job or a tool, with nobody there, keeps what fits.
    * `held` finds who has a unique value; without it the table is read. `tell` hears what is wrong with each field, instead of
-   * the first of them being thrown: what is wrong is then empty in what comes back.
+   * the first of them being thrown: what is wrong is then empty in what comes back. `was` is for an Undo: the record as it was.
    */
-  const make = (tables: TableSpec[], t: TableSpec, input: unknown, from: AppRecord | null, rowsOf: Rows, whole = false, held?: Held, tell?: (name: string, why: string) => void): Record<string, unknown> => {
+  const make = (tables: TableSpec[], t: TableSpec, input: unknown, from: AppRecord | null, rowsOf: Rows, whole = false, held?: Held, tell?: (name: string, why: string) => void, was?: AppRecord): Record<string, unknown> => {
     const no = (f: TableField, err: unknown) => {
       if (!tell) throw err;
       tell(f.name, err instanceof Error ? err.message : String(err));
@@ -1000,6 +1015,12 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       const has = Object.hasOwn(given, f.name) && given[f.name] !== undefined;
       if (!has && from) {
         out[f.name] = from[f.name] === undefined ? empty(f) : from[f.name];
+        continue;
+      }
+      // What is as it was, or was, is not looked at: it may be from before the field was needed, or was of this kind.
+      const old = [from, was].find((r) => r && r[f.name] !== undefined && (equal(given[f.name], r[f.name]) || (blank(given[f.name]) && blank(r[f.name]))));
+      if (old) {
+        out[f.name] = old[f.name];
         continue;
       }
       // A word that is no longer in the list shows as an empty menu in a form: saving that form keeps the word, never the first option.
@@ -1022,7 +1043,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     for (const f of t.fields) {
       const v = out[f.name];
       // A value the record already had is not looked at: older records may share one from before the field was unique.
-      if (!f.unique || blank(v) || (from && !blank(from[f.name]) && same(String(from[f.name]), String(v)))) continue;
+      if (!f.unique || blank(v) || [from, was].some((r) => r && !blank(r[f.name]) && same(String(r[f.name]), String(v)))) continue;
       const scan: Held = (_f, _v, but) => {
         for (const r of rowsOf(t.name)) if (r.id !== but && (r.demo === true) === (from?.demo === true) && !blank(r[f.name]) && same(String(r[f.name]), String(v))) return r;
         return undefined;
@@ -1031,7 +1052,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       if (other) no(f, new Error(`There is already ${/^[aeiou]/i.test(t.one) ? "an" : "a"} ${t.one} with the ${say(f)} "${text(v, 60, false)}"${f.name !== t.title && title(t, other) ? `: ${title(t, other)}` : ""}.`));
     }
     if (!tell && JSON.stringify(out).length > limits.record) throw new Error(`This ${t.one} is too long to keep.`);
-    return along(t, out, from);
+    return along(t, out, from, was);
   };
 
   const clock = (at: Date) => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`;
@@ -1068,6 +1089,23 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         if (!tell) throw Object.assign(new Error(why), { check: f.name });
         tell(f.name, why);
       }
+    return out;
+  };
+  /**
+   * What the table would not take of a record as it stands: it is from before a field was needed, or had its check or its kind. Nothing
+   * is in the way of that; a form says it beside the field. `was` is what was put in while the field was of another kind. A day that
+   * has passed since, a file and a record that was removed are no fault of it.
+   */
+  const older = (tables: TableSpec[], t: TableSpec, r: AppRecord, rowsOf: Rows, held?: Held): Record<string, { message: string; was: string }> => {
+    const out: Record<string, { message: string; was: string }> = {};
+    const put = (f: TableField | undefined) => {
+      const was = f && r[kept(f.name)];
+      return f && !blank(was) && typeof was !== "object" && (blank(r[f.name]) || r[f.name] === empty(f)) ? was : undefined;
+    };
+    const tell = (name: string, message: string) => void (out[name] ??= { message, was: text(put(t.fields.find((f) => f.name === name)) ?? "", 80, false) });
+    const given = Object.fromEntries(t.fields.filter((f) => blank(r[f.name]) || !["file", "link", "record"].includes(f.type)).map((f) => [f.name, put(f) ?? r[f.name]]));
+    const fields = t.fields.map((f) => ({ ...f, rules: f.rules && { ...f.rules, all: f.rules.all.filter(({ to }) => "number" in to || "field" in to) } }));
+    fits({ ...t, fields }, make(tables, t, given, { id: r.id, demo: r.demo } as unknown as AppRecord, rowsOf, false, held, tell), null, tell);
     return out;
   };
   /**
@@ -1182,12 +1220,20 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, start, id, order, read, act, roll, linked, nextId, newest, acts };
+  return { say, text, or, same, plain, title, pick, blank, empty, value, work, unworked, total, noTotal, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, older, start, id, order, read, act, roll, linked, nextId, newest, acts };
 }
 /** `kvRecordStore` for a page or a worker. */
 export const recordStoreSource = (): string => `((h,p,q,t)=>(${kvRecordStore.toString()})(h,p,q,t,(${timesHere.toString()})))`;
-/** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
-export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}${tables.some((t) => t.repeats) ? `,(${repeatRules.toString()})()` : tables.some((t) => t.rules) ? ",null" : ""}${tables.some((t) => t.rules) ? `,(${ruleTools.toString()})()` : ""})`;
+/** What makes their long texts plain, or "null" where they have none. Whoever writes `recordTools` into an app says one of the two: its own default is only for Builder. */
+export const plainSource = (tables: readonly TableSpec[]): string => (tables.some((t) => t.fields.some((f) => f.type === "long")) ? `(${plainLong.toString()})` : "null");
+/**
+ * The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. `words`: why
+ * there is no answer, in the language of the app (workWords.ts); only where something is counted.
+ */
+export const recordToolsSource = (tables: readonly TableSpec[], words: readonly string[] | null = null): string => {
+  const own = words && tables.some((t) => t.fields.some((f) => f.works || f.type === "number")) ? `,${inScript(words)}` : "";
+  return `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)},${tables.some((t) => t.repeats) ? `(${repeatRules.toString()})()` : "null"},${tables.some((t) => t.rules) ? `(${ruleTools.toString()})()` : "null"},${plainSource(tables)}${own})`;
+};
 
 // ---- where records are kept --------------------------------------------------------------------------
 
@@ -1362,9 +1408,8 @@ type CapHost = {
  * `closed()`: the workspace answered that this person may not see it, so nothing is read, not from the copy either.
  * `away()`: it did not answer at all, so what is there cannot be said.
  * `can()`: how far this person goes with them, as the workspace said last ("none", "view", "add", "edit", "manage"); null where it said nothing.
- * `on()` asks whether the workspace still shares them; yes while it does not answer, so a copy stays as it was.
  */
-export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; can(): Promise<string | null>; closed(): boolean; away(): boolean; on(): Promise<boolean> };
+export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; can(): Promise<string | null>; closed(): boolean; away(): boolean };
 
 /**
  * Records in the app's own storage, one key each. With `team`, the app's key, shared ones are read from the workspace. Serialised into the page and the worker. `queue` is how a page saves (saving.ts);
@@ -1399,6 +1444,11 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
       const mark = ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
       const at = typeof mark === "string" ? mark : "";
       if (!at && !(always && team)) return null;
+      // The entry the app's page goes by, too (sdk/js/src/teamRecords.ts). Stopped records stay in their rooms, out of sight, also for who has not
+      // opened the app since. While the workspace cannot be asked, it is as it was.
+      const switched = team ? ((await host?.cap("collab.room", "read", { room: `${team}.sharing`, scope: "workspace" }).catch(() => null)) as { live?: unknown; entries?: unknown } | null | undefined) : null;
+      const says = switched?.live === true && Array.isArray(switched.entries) ? (switched.entries as Array<{ id?: unknown; value?: { on?: unknown } | null } | null>).find((e) => e?.id === "sharing")?.value : null;
+      if (says && says.on !== true) return null;
       let copies = 0, closed = false, away = false;
       let said: string | null = null;
       const can = async (): Promise<string | null> => {
@@ -1428,13 +1478,7 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
           return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...here(kept.value as Record<string, unknown>), id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
         });
       };
-      // The entry the app's page goes by, too (sdk/js/src/teamRecords.ts). Stopped records stay in their rooms, out of sight.
-      const on = async () => {
-        const room = (await host?.cap("collab.room", "read", { room: `${team}.sharing`, scope: "workspace" }).catch(() => null)) as { live?: unknown; entries?: unknown } | null | undefined;
-        if (room?.live !== true || !Array.isArray(room.entries)) return true;
-        return (room.entries as Array<{ id?: unknown; value?: { on?: unknown } | null } | null>).some((e) => e?.id === "sharing" && e.value?.on === true);
-      };
-      return Object.assign(read, { live: () => copies === 0, can, closed: () => closed, away: () => away, on });
+      return Object.assign(read, { live: () => copies === 0, can, closed: () => closed, away: () => away });
     },
     put: (table, record, from) => queue?.put(`${prefix}${table}:${record.id}`, record, from),
     drop: (table, id) => queue?.drop(`${prefix}${table}:${id}`),
@@ -1525,13 +1569,14 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini
 /**
  * The source the page runs before the app's script when it declares tables, or "" (runtime.ts `appBootSource` appends it).
  * `more` also gets `tools` (openRecord.ts). `panel` is the source of what draws the way into Mini's own Records window (recordsPanel.ts): an installed app has it, a preview does not.
+ * `code` is the language of Mini's own words (language.ts `wordsFor`), `words` its list of why a number is missing (workWords.ts).
  */
-export function recordBootSource(tables: readonly TableSpec[], more = "", panel = ""): string {
+export function recordBootSource(tables: readonly TableSpec[], more = "", panel = "", code = "", words: readonly string[] | null = null): string {
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER, quick: quickPlans(tables) };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource()},${quickSource()});${more}})(${recordToolsSource(tables)});`;
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource()});${more}})(${recordToolsSource(tables, words)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */
@@ -1562,6 +1607,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
   }
   /** Per table: who has a unique value, and the time of the last record made, so adding one does not read them all. */
   const held = new Map(cfg.tables.map((t) => [t.name, tools.holder(t, () => rows.get(t.name) as Map<string, AppRecord>)] as const));
+  /** Each record that this page changed, as it was before the last time: an Undo may put back what a check of today would refuse. */
+  const before = new Map<string, AppRecord>();
   const made = new Map<string, number>();
   const keep = (name: string, r: AppRecord) => {
     rows.get(name)?.set(r.id, r);
@@ -1811,12 +1858,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       };
 
       const apis = new Map<string, unknown>();
-      /** Each record that this page changed, as it was before the last time: an Undo may put back what a check of today would refuse. */
-      const before = new Map<string, AppRecord>();
       const api = (t: TableSpec) => {
         // `opened`: the record as it was when a form opened on it. What the person did not change there is not put back over
         // what a teammate, the Agent or a job wrote since.
-        const change = asked((id: unknown, patch: unknown, opened?: unknown, quiet?: boolean) => {
+        // `back`: something is put back, to this. What the record had it may have again, and nothing starts by it.
+        const change = asked((id: unknown, patch: unknown, opened?: unknown, back?: Partial<AppRecord>) => {
           const from = one(t.name, id);
           const sample = isSample(t.name, id);
           if (!from) throw new Error(`This ${t.one} is not there any more.`);
@@ -1832,11 +1878,13 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             const both = tools.bothFiles(f, had[f.name], given[f.name], from[f.name]);
             if (both) { given[f.name] = both; joined.add(f.name); }
           }
-          const made = tools.make(cfg.tables, t, given, from, rowsOf, true, real && !sample ? held.get(t.name)?.find : undefined);
+          const last = before.get(`${t.name}/${from.id}`);
+          const was = back && ({ ...last, ...back } as AppRecord);
+          const made = tools.make(cfg.tables, t, given, from, rowsOf, true, real && !sample ? held.get(t.name)?.find : undefined, undefined, was);
           // What goes back to how it was is as it was, also a day that has passed since.
-          const next = quiet ? made : tools.rules(t, made, from, undefined, before.get(`${t.name}/${from.id}`));
+          const next = back ? made : tools.rules(t, made, from, undefined, last);
           for (const f of t.fields) if (had[f.name] !== undefined && same(next[f.name]) === same(had[f.name])) next[f.name] = from[f.name];
-          tools.along(t, next, from);
+          tools.along(t, next, from, was);
           // Both changed one field: the person hears once what is there now, and saving again uses theirs.
           const over = t.fields.filter((f) => {
             const [mine, there, was] = [next[f.name], from[f.name], had[f.name]].map(same);
@@ -1853,7 +1901,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             });
             throw new Error(`Changed since you opened this: ${now.join(", ")}. Save again to use yours instead.`);
           }
-          const { to: r, next: after, drop } = rolled(t, from, { ...from, ...(real ? known(t, next) : next), updatedAt: Date.now() } as AppRecord, rowsOf, quiet);
+          const { to: r, next: after, drop } = rolled(t, from, { ...from, ...(real ? known(t, next) : next), updatedAt: Date.now() } as AppRecord, rowsOf, !!back);
           // The next one first: a table with no room for it says so before anything is changed.
           if (real && after && !sample) save(t, after, undefined, true);
           // An example is tried out in place and stays an example: nothing about it is saved. A sample stays one too, and so does the one after it.
@@ -1870,7 +1918,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           if (early) take(t, early);
           else if (drop && isSample(t.name, drop)) samples.drop(t.name, drop);
           before.set(`${t.name}/${from.id}`, from);
-          if (!quiet) doing?.show(t, from, r, linkName, () => unruled(t, r.id));
+          if (!back) doing?.show(t, from, r, linkName, () => unruled(t, r.id));
           return copy(r, t);
         });
         /** Puts back what the record did by itself, and leaves the change that started it. */
@@ -1878,7 +1926,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const r = one(t.name, id);
           if (!r || !tools.acts) return null;
           const { _auto: _no, ...was } = tools.acts.undo(r);
-          return Object.keys(was).length > 0 ? change(id, was, undefined, true) : null;
+          return Object.keys(was).length > 0 ? change(id, was, undefined, was) : null;
         };
         return Object.freeze({
           all: () => all(t),
@@ -1920,6 +1968,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             return r && text ? { text, undo: () => unruled(t, r.id) } : null;
           },
           check: (values: unknown, id?: unknown) => check(t, values, id),
+          /** What today's rules would not take of this record as it stands: `{ message, was }` for each field. */
+          older: (id: unknown) => {
+            const r = one(t.name, id);
+            return r ? tools.older(cfg.tables, t, r, rowsOf, real && !isSample(t.name, id) ? held.get(t.name)?.find : undefined) : {};
+          },
           /** The least and the most a number or a day can be, for the field itself: the arrows and the calendar stop there. */
           get limits() {
             const now = new Date();
@@ -1970,10 +2023,10 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
               const is = (a: AppRecord, b: AppRecord, name: string) => JSON.stringify(a[name]) === JSON.stringify(b[name]);
               const mine = t.fields.filter((f) => !is(r, after, f.name));
               if (!from || mine.some((f) => !is(from, after, f.name))) return null;
-              const back = change(from.id, Object.fromEntries(mine.map((f) => [f.name, r[f.name]])), undefined, true);
+              const back = change(from.id, Object.fromEntries(mine.map((f) => [f.name, r[f.name]])), undefined, r);
               // Set to come back and finished in one go: taking the finish back gives it the repeat of the next one, which it did not have.
               const again = t.fields.filter((f) => f.repeat && !mine.includes(f) && !is(r, back, f.name));
-              return again.length ? change(from.id, Object.fromEntries(again.map((f) => [f.name, r[f.name]])), undefined, true) : back;
+              return again.length ? change(from.id, Object.fromEntries(again.map((f) => [f.name, r[f.name]])), undefined, r) : back;
             }
             // A teammate put it back already, and may have gone on with it: it stays as they have it.
             const there = removed.has(r.id) && live(t.name).get(r.id);
@@ -2444,7 +2497,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         }
         const alike = (a: unknown, b: unknown) => (tools.blank(a) && tools.blank(b)) || JSON.stringify(a) === JSON.stringify(b);
         /** How a record was, only what changed: in the shape that puts it back when it is sent again. */
-        const before = (from: AppRecord, to: AppRecord) => Object.fromEntries([["id", from.id], ...t.fields.filter((f) => !f.works && !alike(from[f.name], to[f.name])).map((f) => [f.name, from[f.name] ?? null])]);
+        const asWas = (from: AppRecord, to: AppRecord) => Object.fromEntries([["id", from.id], ...t.fields.filter((f) => !f.works && !alike(from[f.name], to[f.name])).map((f) => [f.name, from[f.name] ?? null])]);
         if (what === "change-many") {
           const list = given.records;
           if (!Array.isArray(list) || list.length === 0) throw new Error(`Give the ${t.many} to change, as a list.`);
@@ -2462,7 +2515,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
               // Said here for each record. The workspace holds everybody to it, whatever this page thinks.
               if (!(store.may?.(from ? "edit" : "add", t.name, from?.id) ?? true)) throw new Error(from && store.may?.("add", t.name) ? "Someone else added it, and you may only change the ones you added." : "You can look at these records but not change them.");
               for (const k of Object.keys(values)) tools.settable(t, k);
-              const fields = tools.rules(t, tools.make(cfg.tables, t, from ? values : tools.start(t, values), from, over, false, taken.find), from);
+              const was = from ? before.get(`${t.name}/${from.id}`) : undefined;
+              const fields = tools.rules(t, tools.make(cfg.tables, t, from ? values : tools.start(t, values), from, over, false, taken.find, undefined, was), from, undefined, was);
               const item = (from ? { ...from, ...fields, updatedAt: now } : { ...fields, id: tools.id(), createdAt: now + i, updatedAt: now }) as AppRecord;
               const got: Rolled<AppRecord> = from ? rolled(t, from, item, over) : { to: tools.act(t, null, item, myName(), values) };
               for (const r of [got.to, ...(got.next ? [got.next] : [])]) {
@@ -2490,16 +2544,19 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
               const why = err instanceof Error ? err.message : String(err);
               throw new Error(saved === 0 ? why : `Only ${saved} of ${go.length} ${t.many} were saved. ${why}`);
             });
-          return { changed: changed.length, added: added.length, leftCount: problems.length, problems, before: changed.map((m) => before(m.from as AppRecord, m.to as AppRecord)), addedIds: added.map((m) => m.to?.id) };
+          for (const m of changed) before.set(`${t.name}/${m.to?.id}`, m.from as AppRecord);
+          return { changed: changed.length, added: added.length, leftCount: problems.length, problems, before: changed.map((m) => asWas(m.from as AppRecord, m.to as AppRecord)), addedIds: added.map((m) => m.to?.id) };
         }
         const from = id === undefined || id === "" ? null : tools.pick(t, own, id);
-        const fields = tools.rules(t, tools.make(cfg.tables, t, from ? given : tools.start(t, given), from, rowsOf, false, held.get(t.name)?.find), from);
+        const was = from ? before.get(`${t.name}/${from.id}`) : undefined;
+        const fields = tools.rules(t, tools.make(cfg.tables, t, from ? given : tools.start(t, given), from, rowsOf, false, held.get(t.name)?.find, undefined, was), from, undefined, was);
         const item = (from ? { ...from, ...fields, updatedAt: now } : { ...fields, id: tools.id(), createdAt: now, updatedAt: now }) as AppRecord;
         const { to, next, drop } = from ? rolled(t, from, item, rowsOf) : { to: tools.act(t, null, item, myName(), given) };
         if (next) await store.follow?.(t.name, next);
         await store.changeShared(t.name, to.id, to);
         if (drop) await store.changeShared(t.name, drop, null);
-        return { item: tools.copy(to, t), ...(next ? { next: tools.copy(next, t) } : {}), ...(from ? { before: before(from, to) } : {}) };
+        if (from) before.set(`${t.name}/${from.id}`, from);
+        return { item: tools.copy(to, t), ...(next ? { next: tools.copy(next, t) } : {}), ...(from ? { before: asWas(from, to) } : {}) };
       });
     },
   );

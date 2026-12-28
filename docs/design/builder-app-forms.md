@@ -30,6 +30,20 @@ a date is never guessed.
 The Agent, a job and Mini's search bar add a record with the same defaults, except `last` and `me`: those are for a person, who sees
 them in the form before saving. A field that must be given and has one of those two still has to be given there.
 
+## A record from before a rule
+
+An app that changes asks for more than its older records have: a phone that must be given now, a weight that is a number and no longer
+words, one stage fewer. Such a record opens, and is saved with whatever else is changed on it.
+
+- **Beside each field** a quiet line says what to put there: "Give the phone of the visit.", "The weight must be a number. It was “12 kg”
+  before." It is no fault, so it is not marked as one. It goes while something else stands in the field, which is then held to the
+  rules, and is back when the field is as it was. One line above the fields says that all of it can stay as it is.
+- **Only what is another value is looked at,** in the page, to the Agent and in jobs. An app's own form that hands back the whole record is
+  taken, with an address that never was one or a client that was removed.
+- **An Undo puts back what was there,** also an empty field that must be given, and the words that stood beside a number.
+- `mini.table("visits").older(id)` says it to the page: `{ phone: { message, was } }`. A day that has passed since, a file and
+  a record that was removed are not in it: nobody has to mend those. The forms call it themselves, so the model is not told of it.
+
 ## While somebody fills it in
 
 - Nothing is said of a field before the person has typed in it and left it. Once something is said, it goes as soon as it is right,

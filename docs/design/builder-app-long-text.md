@@ -46,16 +46,30 @@ address is. When a link cannot be opened, the reason stands beside it. On paper 
 
 ## Names
 
-A name is marked, not told: naming somebody in a note sends them nothing. To hand a record to somebody or to write to them there are
-"Hand over" and "Comment" (`builder-room.md`). A name that nobody has any more reads as it was typed.
+A name is marked, and in a record the workspace shares it is told too: whoever is named there for the first time gets one notice in Mini's
+inbox, which opens the record ("Named in a note" in `made-app-links.md`). Mini does that and not the app, so apps made before do it as well.
+In a person's own records a name is only marked. To give a record to somebody there is "Hand over" (`builder-room.md`). A name that nobody has any more reads as it was typed.
 
 ## Safe by how it is made
 
 Every word of the person reaches the page through `textContent`, never as markup. The longest text a field keeps is read in well under a
 second whatever is in it (`test/app-long-text.test.ts`).
 
+## In plain words
+
+Where a long text is shown without being drawn, it is said in plain words (`sdk/types/plainLong.ts`, serialised into the app as
+`tools.plain`): a heading without its `#`, a list with `•`, a link by its words, a number and an `@Name` as they are. A link whose words read
+as another address is said by its address, as on the page. That goes for the app's rows in the launcher, Mini's own search, the name of a
+record that is named by a long text, one line of a list, and the line that says what happened by itself.
+
+What the Agent and the form in the launcher read is still what was typed. A search also finds the address of a link.
+
+A `.csv` has the plain words too, with the address after the words of a link. When it is brought back in to update the records, each line that
+is still the same keeps what was typed (`typedAgain`): a file that nobody changed changes nothing, and an edited line takes only its own
+marks along. A file that has the marks itself says exactly what it says. An `.xlsx` holds what was typed, so it is the one to take notes to
+another app with.
+
 ## Not there
 
-- The app's widget and Mini's search show a long text as it was typed, with its marks.
 - A made app shows a text this way where its script calls `mini.long`, or where Mini draws the record. An app made before says it as plain
   text in its own lists until it is changed in Builder.

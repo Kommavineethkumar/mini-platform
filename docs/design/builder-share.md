@@ -28,6 +28,11 @@ Tried on 2026-12-24 in Mini's real window, with a workspace admin and two member
 3. **Share.** A member may share their own app in their own workspace. Where the organisation wants an admin asked first, or an
    admin said no to the app before, it says **Ask to share** or waits for that yes.
 
+**The name is taken.** When another app here has the same name, the window says so before the press: "Priya already shares an app
+called Team lunch here", with what that app is for. **Change the name** goes to Name and icon in Builder, which then offers to share it.
+**See that app** opens its page in the Library. Share still works as it is, since two teams may both want a "Request desk". It is
+said once: not for the next version of an app that is out there under that name, nor while a request with it waits.
+
 The people it is for find it in the inbox, "Asha shared an app with you", and on top of the Library under **Shared with you**. From
 the inbox one press adds it, for that person only, and the end offers Open and what it can do in their day (`builder-settle-in.md`). An app that asks for a permission shows its review first.
 
@@ -88,6 +93,8 @@ smaller: it is for one place, and says nothing to the people who have the app.
 | The admin's answer | `ui/shell/src/frame/AppReview.tsx` |
 | Who a listing is for, stopping, the inbox rows | `crates/mini-portal/src/service/app_sharing.rs` |
 
+- Whether a name is taken is read from the Portal's list of apps for that place, the one the Library shows (`nameTaken` in
+  `shareModel.ts`). So it speaks only of apps the person may see. When the list cannot be read, the window says nothing of it.
 - Builder hands Mini the package and nothing else (`mini.builder.share`). Mini draws the window, so an app or Builder cannot choose
   who gets something, and nothing leaves the computer before the press in it.
 - A shared app is a listing, as before, with one more thing: `people`. Without it, a listing is for everyone in its scope.

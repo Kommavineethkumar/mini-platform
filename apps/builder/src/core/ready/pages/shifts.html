@@ -142,19 +142,22 @@ function give(s, a) {
   const back = backOf(s, a), but = [s.id, back?.id], wrong = busy(s, a.who, but) || (back && busy(back, s.who, but));
   if (wrong) return undoToast(wrong);
   $("one").close?.();
-  if (back) swap = { at: Date.now(), id: s.id, back: back.id, to: a.who, from: s.who };
+  if (back) swaps.push({ at: Date.now(), away: !navigator.onLine, id: s.id, back: back.id, to: a.who, from: s.who });
   changeAll("shifts", [[s.id, { who: a.who }], ...(back ? [[back.id, { who: s.who }]] : [])], back ? `${a.who} and ${s.who} swapped` : `${a.who} has ${short(inWords(s))}`);
 }
-/** When somebody else gave the shift away in the same moment, the one in return goes back too: a swap is both or nothing. */
-let swap = null;
+/** When somebody else gave the shift away in the same moment, the one in return goes back too: a swap is both or nothing. One made with no connection is looked at for the first minute with one: what others did comes in then. */
+let swaps = [];
 function bothOrNothing() {
-  if (!swap || Date.now() - swap.at > 20000) return;
-  const { id, back, to, from } = swap, s = TABLES.shifts.get(id), x = TABLES.shifts.get(back);
-  if (!s || !x || same(s.who, to) || !same(x.who, from)) return;
-  swap = null;
-  TABLES.shifts.update(back, { who: to });
-  undoToast(`${short(inWords(s))} went to ${s.who || "nobody"} first, so nothing was swapped`);
+  swaps = swaps.filter((x) => x.away || Date.now() - x.at < 20000);
+  for (const x of [...swaps]) {
+    const s = TABLES.shifts.get(x.id), b = TABLES.shifts.get(x.back);
+    if (!s || !b || same(s.who, x.to) || !same(b.who, x.from)) continue;
+    swaps.splice(swaps.indexOf(x), 1);
+    TABLES.shifts.update(b.id, { who: x.to });
+    undoToast(`${short(inWords(s))} went to ${s.who || "nobody"} first, so nothing was swapped`);
+  }
 }
+addEventListener("online", () => { for (const x of swaps) if (x.away) Object.assign(x, { at: Date.now() + 40000, away: false }); });
 /** The shift somebody wants to give in return, while it is still theirs. */
 const backOf = (s, a) => { const x = a.instead && TABLES.shifts.get(a.instead); return x && s.who && same(x.who, a.who) && isComing(x) ? x : null; };
 
@@ -167,7 +170,7 @@ function row(s, key) {
       a !== off && changer(back ? "Swap them" : `Give it to ${a.who}`, "", "shifts", s.id, () => give(s, a), `give ${key} ${a.id}`),
       isMe(a.who) && may("remove", "answers", a.id) && needs(button("Take it back", "quiet", () => remove("answers", a.id), `back ${key} ${a.id}`), "remove", "answers", a.id));
   }) : [];
-  return make("li", "item row", make("div", "grow", make("strong", "", `${nearWords(dayIs(s))}, ${times(s)}`), make("p", "sub", line(s.what, branchName(s.branch))), s.note && make("p", "words", s.note), two && make("p", "bad", `${s.who} is at ${branchName(two.branch)} then too`)),
+  return make("li", "item row", make("div", "grow", make("strong", "", `${nearWords(dayIs(s))}, ${times(s)}`), make("p", "sub", line(s.what, branchName(s.branch))), s.note && make("div", "words", mini.long(s.note)), two && make("p", "bad", `${s.who} is at ${branchName(two.branch)} then too`)),
     taker("shifts", s.id, s.who, what, () => { const wrong = busy(s, me()); if (wrong) undoToast(wrong); else changeAll("shifts", [[s.id, { who: me() }]], `Yours: ${short(what)}`); }, "Take it", undefined, `${key} ${s.id}`),
     isComing(s) && me() && mine && !off && adder("I cannot come", "", "answers", () => answer(s, "Cannot come"), `cannot ${key} ${s.id}`),
     isOpen(s) && me() && !mine && told?.says !== "Can take it" && !busy(s, me()) && (s.who || !may("edit", "shifts", s.id)) && adder("I can take it", "", "answers", () => answer(s, "Can take it"), `can ${key} ${s.id}`),

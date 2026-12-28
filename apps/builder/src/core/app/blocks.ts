@@ -154,7 +154,7 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
 /** The rules each block needs beside the kit's, as a string literal for its source. They dress a made app, not Mini. */
 const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  fields: JSON.stringify('[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}.mk-far{overflow:hidden;white-space:nowrap;text-align:start;cursor:pointer}.mk-far.mk-none{color:var(--muted)}' + SELECT_CSS + '.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;min-height:64px;color:var(--text);font-size:14px;overflow-wrap:anywhere}.mk-lot .mk-file,.mk-lot .mk-drop{min-height:52px}.mk-in{position:absolute;width:1px;height:1px;opacity:0}.mk-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 12px;border:1px dashed var(--muted);border-radius:var(--radius,8px);color:var(--muted);font-size:14px;text-align:center;cursor:pointer}.mk-drop:hover,.mk-over .mk-drop{border-color:var(--accent);color:var(--text)}.mk-over .mk-drop{background:var(--accent-soft)}.mk-drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}.mk-drop[hidden],.mk-draft[hidden]{display:none}.mk-draft{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:6px 6px 6px 12px;border-radius:var(--radius,8px);background:var(--accent-soft);color:var(--text);font-size:13px}.mk-draft .button{min-height:32px;padding:0 10px;font-size:13px}.mk-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}'),
+  fields: JSON.stringify('[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}.dialog:has([data-mini-fields]){scroll-padding-bottom:84px}.dialog>form:has([data-mini-fields])>.toolbar:last-child{position:sticky;bottom:-24px;z-index:1;margin-bottom:-24px;padding-block:12px 24px;background:var(--card)}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}.mk-far{overflow:hidden;white-space:nowrap;text-align:start;cursor:pointer}.mk-far.mk-none{color:var(--muted)}' + SELECT_CSS + '.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;min-height:64px;color:var(--text);font-size:14px;overflow-wrap:anywhere}.mk-lot .mk-file,.mk-lot .mk-drop{min-height:52px}.mk-in{position:absolute;width:1px;height:1px;opacity:0}.mk-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 12px;border:1px dashed var(--muted);border-radius:var(--radius,8px);color:var(--muted);font-size:14px;text-align:center;cursor:pointer}.mk-drop:hover,.mk-over .mk-drop{border-color:var(--accent);color:var(--text)}.mk-over .mk-drop{background:var(--accent-soft)}.mk-drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}.mk-drop[hidden],.mk-draft[hidden]{display:none}.mk-draft{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:6px 6px 6px 12px;border-radius:var(--radius,8px);background:var(--accent-soft);color:var(--text);font-size:13px}.mk-draft .button{min-height:32px;padding:0 10px;font-size:13px}.mk-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   board: JSON.stringify('.mk-lanes *{text-wrap:wrap}.mk-lanes .list,.mk-card,.mk-open{display:block}.mk-card+.mk-card{margin-top:8px}.mk-card{user-select:none;-webkit-user-select:none}.mk-card:not([data-move]){cursor:default}.mk-open{width:100%;border-radius:6px;outline-offset:0;min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500;text-align:start;cursor:pointer;overflow-wrap:anywhere}.mk-open:hover{text-decoration:underline}span.mk-open{cursor:inherit;text-decoration:none}.mk-top{display:flex;align-items:center;gap:8px}.mk-top h2,.mk-foot .sub{flex:1;min-width:0;overflow-wrap:anywhere}.mk-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 8px;min-height:28px}.mk-foot .sub{flex:1 1 auto}.mk-move{appearance:none;-webkit-appearance:none;flex:none;min-width:52px;max-width:100%;height:28px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-align-last:center;cursor:pointer}.mk-move:hover{color:var(--text);border-color:var(--muted)}.mk-move option{background:var(--card);color:var(--text)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2);list-style:none}.mk-lifted{opacity:.4}.lanes.mk-lanes{display:flex;gap:12px}.mk-lanes .lane{flex:1 0 78%}@media (min-width:761px){.lanes.mk-lanes{scroll-snap-type:none}.mk-lanes .lane{flex-basis:200px}}@media (prefers-reduced-motion:no-preference){.mk-card{transition:border-color 150ms,opacity 150ms}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
@@ -177,16 +177,22 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   const t = find(tableName);
   if (!t) throw new Error('This app has no table called "' + tableName + '".');
   const table = host && host.table ? host.table(tableName) : {}, given = values || {}, id = given.id, from = !id && table.start ? table.start(given) : given;
-  const draft = host && host.draft ? host.draft(tableName, id, given) : null;
+  const draft = host && host.draft ? host.draft(tableName, id, given) : null, old = id && table.older ? table.older(id) : {};
   let box = [...el.children].find((n) => n.hasAttribute("data-mini-fields"));
   if (!box) el.prepend(box = miniEl("div", "form-grid whole", null, { "data-mini-fields": "" }));
-  const form = el.closest("form"), foot = miniEl("p", "form-error whole", "", { role: "alert" }), nodes = [];
+  const form = el.closest("form"), foot = miniEl("p", "form-error whole", "", { role: "alert" }), nodes = [], top = miniEl("p", "sub whole", "Some of this does not fit what is asked for now. It can stay as it is.");
   if (form) form.noValidate = true;
   foot.hidden = true;
+  const as = (f) => JSON.stringify(f.raw()) === JSON.stringify(f.was);
+  const hint = (f) => {
+    if (f.old) f.old.hidden = !as(f) || !f.err.hidden;
+    top.hidden = !all.some((o) => o.old && as(o));
+  };
   const mark = (f, message) => {
     if (f.err.textContent !== message) f.err.textContent = message;
     f.err.hidden = !message;
     if (message) f.input.setAttribute("aria-invalid", "true"); else f.input.removeAttribute("aria-invalid");
+    hint(f);
   };
   for (const name of Object.keys(t.fields)) {
     const out = skip && skip.includes(name);
@@ -300,10 +306,16 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       }
       row.append(f.err);
     }
+    const e = old[name];
+    if (e) {
+      row.append(f.old = miniEl("span", "sub", e.message + (e.was ? " It was “" + e.was + "” before." : ""), { id: id + "-o" }));
+      input.setAttribute("aria-describedby", id + "-e " + id + "-o");
+    }
     if (type === "url") input.addEventListener("change", () => { if (/^[^\s:\/@]+\.[^\s:\/@]{2,}(\/\S*)?$/.test(input.value.trim())) input.value = "https://" + input.value.trim(); });
     const typed = () => {
       f.typed = true;
       f.said = "";
+      hint(f);
       keep();
       if (f.err.textContent || ((type === "text" || type === "long") && input.value.length > 400)) look();
     };
@@ -349,7 +361,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const shut = el.closest("dialog");
     if (!draft || (shut && !shut.open)) return;
     const v = {}, w = {};
-    for (const f of all) if (JSON.stringify(f.raw()) !== JSON.stringify(f.was)) { v[f.name] = f.raw(); w[f.name] = f.was; }
+    for (const f of all) if (!as(f)) { v[f.name] = f.raw(); w[f.name] = f.was; }
     if (Object.keys(v).length) draft.keep(v, w); else draft.drop();
   };
   const back = miniEl("div", "whole mk-draft", null, { role: "status" });
@@ -362,8 +374,9 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       if (f.input.tagName === "SELECT" && f.input.value !== v[f.name]) f.set(now);
       if (moved) f.err.after(f.note = miniEl("span", "sub", "Changed meanwhile" + (f.type === "yesno" || f.type === "link" ? "" : f.type === "file" || f.far ? (f.was && f.was.name ? " to " + '"' + f.was.name + '"' : "") : f.was ? " to " + '"' + String(f.was).slice(0, 80) + '"' : ". It is empty there") + ". Saving puts yours back."));
       f.typed = true;
+      hint(f);
     }
-    if (!all.some((f) => JSON.stringify(f.raw()) !== JSON.stringify(f.was))) { draft.drop(); return; }
+    if (all.every(as)) { draft.drop(); return; }
     const day = new Date(at), ago = Math.round((new Date().setHours(12, 0, 0, 0) - new Date(at).setHours(12, 0, 0, 0)) / 864e5), time = day.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     const off = miniEl("button", "button quiet", "Start over", { type: "button" });
     back.hidden = false;
@@ -386,8 +399,9 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     });
   };
   box.classList.toggle("mk-many", nodes.length > 5);
+  for (const f of all) hint(f);
   const starts = miniStarts({ el, all, id, table: tableName, host, given: fixed || given, made: given.createdAt, blank: id && table.start ? table.start({}) : {}, title: t.title, after: () => { look(); keep(); } });
-  miniKeep(el, () => box.replaceChildren(back, starts.top, ...nodes, foot, starts.foot));
+  miniKeep(el, () => box.replaceChildren(back, ...(top.hidden ? [] : [top]), starts.top, ...nodes, foot, starts.foot));
   if (draft && draft.kept) bring(draft.kept.v, draft.kept.w, draft.kept.at);
   return {
     read: () => {
@@ -397,7 +411,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       return asked();
     },
     focus: () => { if (all[0]) all[0].input.focus(); },
-    dirty: () => all.some((f) => f.busy || JSON.stringify(f.raw()) !== JSON.stringify(f.was)),
+    dirty: () => all.some((f) => f.busy || !as(f)),
     drop: () => { if (draft) draft.drop(); },
     keep,
     drafts: Boolean(draft),
@@ -867,7 +881,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   miniFile: r`function miniFile(v, small, all) {
   miniCss("file", ${css.file});
   if (Array.isArray(v)) {
-    if (v.length < 2) return v[0] ? miniFile(v[0], small) : "";
+    if (v.length < 2) return v[0] ? miniFile(v[0], small, all) : "";
     const row = miniEl("div", "mk-files");
     row.append(...v.map((x) => miniFile(x, small, all || v)));
     return row;

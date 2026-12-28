@@ -303,7 +303,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
             mine.how = v;
             draw();
           })),
-          el("p", { class: "sub" }, t ? "The spreadsheet opens in Excel, Numbers and Google Sheets. " : "The spreadsheet has one sheet for each list. It opens in Excel, Numbers and Google Sheets.", t && el("button", { type: "button", class: "link", onclick: () => void saveAs("csv") }, "Save as .csv instead"))),
+          el("p", { class: "sub" }, t ? "The spreadsheet opens in Excel, Numbers and Google Sheets. " : "The spreadsheet has one sheet for each list. It opens in Excel, Numbers and Google Sheets.", t && el("button", { type: "button", class: "link", onclick: () => void saveAs("csv") }, "Save as .csv instead"), t?.fields.some((f) => f.type === "long") && ". Notes are plain words in it.")),
         desk),
     ], [button("Back", leave), button("Save as a spreadsheet", () => saveAs("xlsx")), button("Print or save as PDF", onPaper, "go")], true);
     draw();
