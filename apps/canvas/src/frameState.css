@@ -9,7 +9,7 @@
 .canvas-app .state-mark[data-look="changes"], .canvas-app button.state-mark[data-look="changes"]:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--warn-ink); }
 /* Who looked, in small faces that lie over each other. */
 .canvas-app .state-faces { display: inline-flex; flex: none; padding-inline-start: var(--sp-05); }
-.canvas-app .state-faces > * { margin-inline-start: -2px; box-shadow: 0 0 0 1px var(--pop); }
+.canvas-app .state-faces > * { margin-inline-start: calc(-1 * var(--sp-05)); box-shadow: 0 0 0 1px var(--pop); }
 /* No room for the words beside the name: the icon stays, and the button's name says the rest. */
 .canvas-app .state-mark[data-small] { width: calc(var(--sp-4) + var(--sp-05)); padding: 0; justify-content: center; }
 .canvas-app .state-mark[data-small] > span { display: none; }
