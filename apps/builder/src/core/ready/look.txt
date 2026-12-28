@@ -173,7 +173,7 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
   .page.beside { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; max-width: max(var(--page-max), 1200px); }
   .beside > * { grid-column: 1 / -1; }
   .beside > section[data-tab] { grid-column: 1; }
-  .beside > #record { grid-column: 2; position: sticky; top: 16px; max-height: calc(100vh - 32px); margin: -4px; padding: 4px; overflow-y: auto; }
+  .beside > #record { grid-column: 2; position: sticky; top: 16px; max-height: calc(100vh - 32px); margin: -4px -12px -24px; padding: 4px 12px 24px; overflow-y: auto; }
   .beside #back { justify-self: end; margin: 0 0 -8px; }
   .beside #back svg { display: none; }
 }

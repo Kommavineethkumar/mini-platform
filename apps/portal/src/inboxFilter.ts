@@ -9,16 +9,17 @@ export type InboxFilter = "all" | InboxKind;
 export const INBOX_FILTERS: readonly InboxFilter[] = ["all", "mention", "handoff", "review", "work"];
 export const FILTER_LABEL: Record<InboxFilter, string> = { all: "All", mention: "Mentions", handoff: "Handed to you", review: "Reviews", work: "From your bots" };
 export const KIND_PILL: Record<InboxKind, { label: string; tone: "warn" | "progress" | "agent" | "neutral" }> = {
-  mention: { label: "Mention", tone: "warn" },
+  mention: { label: "Mention", tone: "neutral" },
   handoff: { label: "Handed to you", tone: "progress" },
   review: { label: "Review", tone: "agent" },
   work: { label: "From your bots", tone: "neutral" },
 };
 
-/** The pill of a row. A reply and a direct message are told apart from a mention, and are found under Mentions. */
+/** The pill of a row. A reply and a direct message are told apart from a mention, and are found under Mentions. Amber is for what went wrong,
+ *  as on a late task: someone who wrote to you is no warning. */
 export const noticePill = (n: OrgNotification): (typeof KIND_PILL)[InboxKind] => {
   const pill = KIND_PILL[inboxKind(n)];
-  return n.kind === "message" && n.why ? { ...pill, label: n.why === "reply" ? "Reply" : n.why === "saved" ? "Reminder" : n.why === "unsent" ? "Not sent" : n.why === "thanks" ? "Thanks" : "Message" } : pill;
+  return n.kind === "message" && n.why ? { ...pill, ...(n.why === "unsent" ? { tone: "warn" as const } : {}), label: n.why === "reply" ? "Reply" : n.why === "saved" ? "Reminder" : n.why === "unsent" ? "Not sent" : n.why === "thanks" ? "Thanks" : "Message" } : pill;
 };
 
 /** What a row is: a mention in a comment or message, work handed to the reader, a review to give or read, or bot work. */
