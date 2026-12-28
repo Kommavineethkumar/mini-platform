@@ -299,7 +299,7 @@ describe("while a workspace shares the records", () => {
     await h.title("Check before you bring them in");
     expect(h.text()).toContain("There is room for 2,000 deals, and this would make 2,001.");
     const eye = o.person("Vi", "viewer"), v = hand(eye);
-    await says(eye, "Sam shares"); eye.press("Open the shared records"); await says(eye, "You can look");
+    await says(eye, "Sam shares"); eye.press("Open the shared records"); await says(eye, "You can look but not change them.");
     await v.open();
     await wait(() => expect(v.text()).toContain("You can look at these records but not change them."));
     expect(o.portal.filter((c) => c.startsWith("Vi POST"))).toEqual([]);

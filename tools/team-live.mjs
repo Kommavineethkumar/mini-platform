@@ -37,7 +37,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const USUAL = ["notes", "teamboard", "schedule", "canvas", "tables", "checkin", "files", "builder"];
 const ROLES = ["org-admin", "admin", "member", "viewer", "guest"];
 /** The words a person sees there: what is hidden is left out. */
-const words = (place, options = { timeout: 8000 }) => place.locator("body").innerText(options);
+/** With what Mini's own notes in a made app say: they stand in a shadow root, which `innerText` leaves out. */
+const words = async (place, options = { timeout: 8000 }) => `${await place.locator("body").innerText(options)}${await place.locator("[data-mini-saves] section").allInnerTexts().then((all) => all.map((x) => `\n${x}`).join(""))}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Packages of Builder's ready-made apps, made by Builder's own code, one file for each. */
@@ -95,7 +96,10 @@ async function up(o) {
       app: (id) => { const f = frame(id); if (!f) throw new Error(`${p.name} does not have ${id} open.`); return f; },
       /** Opens an app's view as another app would, and answers its page. */
       open: async (id, params, viewId = "main") => {
-        await p.call("POST", "/views/open", { appId: id, viewId, ...(params ? { params } : {}) });
+        const ask = () => p.call("POST", "/views/open", { appId: id, viewId, ...(params ? { params } : {}) });
+        await ask();
+        // A window that has only just come up is not listening yet: asked once more.
+        await until("", () => frame(id), 4000).catch(ask);
         return until(`${p.name}'s ${id}`, async () => { const f = frame(id); return f && (await words(f)).trim() ? f : undefined; }, 20000);
       },
       /** What the window, or an app's page, says now. */
