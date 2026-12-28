@@ -32,6 +32,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const wait = (ms: number): Promise<void> => new Promise((ok) => { setTimeout(ok, ms); });
 const NOT_HERE = "it is not in your Mini, or does not share its records";
 const NOT_YOURS = "you may not change it";
+/** The app lets this person look, or add records of their own, and no more: asking again would bring the same answer. */
+const REFUSED = new Error(NOT_YOURS);
 
 /** A number this rule changed: for the rules that wait for it to come to a line. */
 export interface Moved { app: string; table: string; id: string; field: string; seq: number; was: unknown; now: Record<string, unknown> }
@@ -75,15 +77,21 @@ function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
 }
 
 /** Bring the number to what it should have in it. Throws while the team cannot be reached; what was begun is finished the next time. */
-const carry = (scope: CollabScope, task: Task): Promise<Carried> => inTurn(`${scope.key} ${task.app} ${task.id}`, () => carryNow(scope, task));
+const carry = (scope: CollabScope, task: Task): Promise<Carried> => inTurn(`${scope.key} ${task.app} ${task.id}`, () => carryNow(scope, task)).catch((e: unknown) => {
+  if (e !== REFUSED) throw e;
+  return { state: "not", changes: task.changes, why: NOT_YOURS };
+});
 async function carryNow(scope: CollabScope, task: Task): Promise<Carried> {
   const { changes } = task, t = tableOf(await sharedTables(), task.app, task.table) as SharedTable | undefined;
   if (!t) return task.first || task.off ? { state: "not", changes, why: NOT_HERE } : { state: "none", changes };
   const room = movesRoom(t.team);
   let sure: { seqOf: number; n: number } | null = null, unsure: string | undefined, seen = { seqOf: 0, since: 0 };
   /** Write into the book, if nobody else has since. */
-  const book = async (m: Move, kept: Kept | null, sweep: readonly CoreOp[] = []): Promise<number | null> =>
-    (await writeTeamRoom(scope, task.app, room, session, [{ op: "set", id: task.id, value: moveValue(m), ifSeq: kept?.seqOf ?? 0 }, ...sweep]))?.applied.find((a) => a.i === 0)?.seq ?? null;
+  const book = async (m: Move, kept: Kept | null, sweep: readonly CoreOp[] = []): Promise<number | null> => {
+    const r = await writeTeamRoom(scope, task.app, room, session, [{ op: "set", id: task.id, value: moveValue(m), ifSeq: kept?.seqOf ?? 0 }, ...sweep]);
+    if (r?.rejected.some((x) => x.i === 0 && x.code === "not_yours")) throw REFUSED;
+    return r?.applied.find((a) => a.i === 0)?.seq ?? null;
+  };
   for (let tries = 0; tries < TRIES; tries++) {
     if (tries > 3) await wait(60 + Math.random() * 240);
     const from = task.now ? await task.now() : null, entries = await readTeamRoom(scope, task.app, room), rows = await rowsOf(scope, t);

@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 type Entry = { value: unknown; seq: number; by: string; at: number };
 interface Op { op: "set" | "del"; id: string; value?: unknown; ifSeq?: number }
 interface Hold { /** Called before a write is taken; throwing is a Portal that did not answer. */ before?: (who: string, room: string, ops: Op[]) => void | Promise<void>; /** The same after it was taken: the answer is lost. */ after?: (who: string, room: string, ops: Op[]) => void }
-const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, seq: 0, heard: [] as { who: string; ev: Record<string, unknown> }[], hold: {} as Hold, tables: null as unknown[] | null, only: [] as string[] }));
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, seq: 0, heard: [] as { who: string; ev: Record<string, unknown> }[], hold: {} as Hold, tables: null as unknown[] | null, only: [] as string[], /** What the app itself lets somebody do, for `<who> <app>`. */ levels: {} as Record<string, "view" | "add"> }));
 const roomOf = (name: string): Record<string, Entry> => { const room = portal.rooms[name] ?? {}; portal.rooms[name] = room; return room; };
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
@@ -20,6 +20,8 @@ vi.mock("../api/client", async (orig) => {
     if (portal.only.includes(`${who} ${name}`)) throw new m.HostError(403, { code: "forbidden", message: "no" } as never);
     const applied: { i: number; seq: number }[] = [], rejected: object[] = [];
     ops.forEach((op, i) => {
+      const level = portal.levels[`${who} ${app}`];
+      if (level === "view" || (level === "add" && room[op.id] && room[op.id]?.by !== who)) { rejected.push({ i, code: "not_yours" }); return; }
       if (op.ifSeq !== undefined && op.ifSeq !== (room[op.id]?.seq ?? 0)) { rejected.push({ i, code: "conflict" }); return; }
       portal.seq++;
       if (op.op === "set") room[op.id] = { value: structuredClone(op.value), seq: portal.seq, by: who, at: Date.now() }; else delete room[op.id];
@@ -101,7 +103,7 @@ beforeAll(async () => { await mini(); }, 60_000);
 beforeEach(async () => {
   vi.useFakeTimers({ now: new Date("2027-03-01T09:00:00") });
   localStorage.clear(); minis = []; taps.clear();
-  Object.assign(portal, { rooms: {}, seq: 0, heard: [], hold: {}, tables: TABLES, only: [] });
+  Object.assign(portal, { rooms: {}, seq: 0, heard: [], hold: {}, tables: TABLES, only: [], levels: {} });
   raw = await import("@mini/types/teamRules");
   product("mug", { name: "Blue mug", stock: 40 }); product("cup", { name: "Red cup", stock: 10 });
 });
@@ -242,9 +244,20 @@ describe("when it cannot", () => {
     ["the app is not here", {}, () => { portal.tables = TABLES.slice(0, 1); }, "it is not in your Mini, or does not share its records"],
     ["not theirs to change", {}, () => { portal.only = [`u_ben ${PRODUCTS}`]; }, "you may not change it"],
     ["nor its book", {}, () => { portal.only = [`u_ben ${BOOK}`]; }, "you may not change it"],
+    ["they may only look at the app", {}, () => { portal.levels = { [`u_ben ${STOCK}`]: "view" }; }, "you may not change it"],
+    ["they may only add to the app", {}, () => { portal.levels = { [`u_ben ${STOCK}`]: "add" }; }, "you may not change it"],
   ])("says why, and changes nothing: %s", async (_n, o, before, why) => {
     expect(await says(o, before)).toBe(`The stock in Stockroom was not changed: ${why}`);
     expect([40, null]).toContain(stock());
+  });
+  it("tells it once and at once when the app says no", async () => {
+    const asks: string[] = [];
+    expect(await says({}, () => { portal.levels = { [`u_ben ${STOCK}`]: "view" }; portal.hold = { before: (_w, room) => { if (room === BOOK || room === PRODUCTS) asks.push(room); } }; })).toContain("you may not change it");
+    expect(asks).toEqual([BOOK]);
+    // Somebody who may change it corrects that sale: it is told as that one's own doing, and nothing is counted that never was.
+    const sam = await mini("u_sam");
+    await sam.save("s1", { quantity: 3 }); await rest();
+    expect([stock(), did().length]).toEqual([40, 1]);
   });
   it("counts it once the sale is filled in, or the product is there", async () => {
     expect(await says({ quantity: null, product: "Green jug" })).toContain("no product");
