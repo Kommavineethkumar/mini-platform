@@ -113,17 +113,19 @@ before use; the rest is changed by asking.
 
 ## Made for a team
 
-Most apps can be shared; four are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; five are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads, what is known, and what to do
-after) and **Event day** (the plan minute by minute, with what is on now and one press to move the rest).
+after), **Event day** (the plan minute by minute, with what is on now and one press to move the rest) and **Access desk** (who asks for a system,
+who says yes, who sets it up, everything to take away when somebody leaves, and a review where each owner says what stays). Access desk only
+keeps the record: it gives and takes nothing by itself and says so with "To do by hand".
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
   sharing from the line at the top, who added what, comments, handing over, mentions, the Agent and search.
 - **`together.ts` puts the shared part in.** A page says `/*together*/`, `<!--together-->` and `//together` where the styles, the form and the
   script go, and gives its tables (`TABLES`), what goes with a record that is removed (`PARTS`), the fields that hold a name (`WHO`), and the fields the app
   sets itself (`QUIET`). It gets a form for every table, Undo over several records, people with their initials, Only mine, copying as
-  text, views by keyboard, and the widget and reminders.
+  text, views by keyboard, and the widget and reminders. A helper that a page never names is left out of it, so the page stays small.
 - **Who somebody is comes from Mini** once the app is shared (`mini.people()`); before that a name is typed once. Names are suggested from the
   team and from the records, and a part nobody has says so.
 - **What nobody has can be taken with one press** ("Take it", "Be the buddy"), and what somebody may not do is not offered to them: buttons
