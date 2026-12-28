@@ -4,6 +4,7 @@
 // somebody made reads other apps through `mini.sharedData`, which asks the person. Which workspace it is comes from the frame, never
 // from the message. Nothing read here is stored or logged, and the app's own examples are left out.
 import { effect, signal } from "@preact/signals";
+import { atLeast, isLevel, isOwn, type TeamLevel } from "@mini/sdk/team-roles";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { APP_RECORDS, NO_APP_RECORDS, type AppFieldValue, type AppRecordKind, type AppRecordChanged, type AppRecordsRead } from "@mini/types/appRecords";
 import { api, req } from "../api/client";
@@ -89,7 +90,7 @@ export function sharedHere(place: Place, fresh = false): Promise<Shared[] | null
 }
 
 // ---------------------------------------------------------------- the lists
-interface List { id: string; scope: CollabScope; app: string; table: string; room: string; head: number; entries: ReadonlyMap<string, CoreEntry>; state: "new" | "ready" | "offline" | "unshared"; reading?: Promise<void>; again?: boolean; /** When the Portal said that this person may only look. */ lookOnly?: number; retry?: ReturnType<typeof setTimeout> }
+interface List { id: string; scope: CollabScope; app: string; table: string; room: string; head: number; entries: ReadonlyMap<string, CoreEntry>; state: "new" | "ready" | "offline" | "unshared"; reading?: Promise<void>; again?: boolean; /** How far this person goes with the records of that app, where its people chose that and the Portal says it. */ can?: TeamLevel; /** When the Portal said that this person may only look. */ lookOnly?: number; retry?: ReturnType<typeof setTimeout> }
 const lists = new Map<string, List>();
 /** Which views look at which lists, by list, the one asked for last at the end. */
 const askers = new Map<FrameCtx, Set<string>>();
@@ -118,8 +119,9 @@ function read(list: List): Promise<void> {
       list.again = false;
       const since = list.state === "ready" || list.state === "offline" ? list.head : 0, path = teamRoomPath(list.scope, list.app, list.room, "", since ? { since: String(since) } : {});
       try {
-        const doc: CoreDoc = parseCoreDoc(path ? await req<unknown>("GET", path) : null);
-        Object.assign(list, afterRead(list, since, doc, itself), { state: "ready" });
+        const raw = path ? await req<{ made?: { can?: unknown } } | null>("GET", path) : null, doc: CoreDoc = parseCoreDoc(raw), can = raw?.made?.can;
+        // A level nobody knows gives a look, as in the Portal. One that says nothing knows no levels.
+        Object.assign(list, afterRead(list, since, doc, itself), { state: "ready", can: raw?.made ? (isLevel(can) ? can : "view") : undefined });
       } catch (e) {
         if (roomClosed(e)) Object.assign(list, { state: "unshared", head: 0, entries: new Map() });
         else {
@@ -140,6 +142,10 @@ function listOf(scope: CollabScope, { kind, key }: Pick<Shared, "kind" | "key">)
   lists.set(id, list);
   return list;
 }
+
+/** Whether this person may change records here at all, and this one. The Portal decides; this is so nobody is offered what it would refuse. */
+const mayWriteIn = (list: List): boolean => list.scope.capabilities.canWrite && atLeast(list.can ?? "edit", "add") && !(Date.now() - (list.lookOnly ?? 0) < LOOK_ONLY_MS);
+const isLocked = (list: List, e: CoreEntry): boolean => list.can === "add" && !isOwn((e.value ?? {}) as Record<string, unknown>, e.by, list.scope.self?.id ?? "");
 
 /** Who can be named on a record: everyone in the workspace, and those who use the app. */
 const members = signal<ReadonlyMap<string, readonly string[]>>(new Map());
@@ -168,8 +174,8 @@ export async function readRecords(ctx: FrameCtx, of: { app: string; table: strin
   if (list.state !== "ready") await read(list);
   if (list.state === "unshared") return { ...NO_APP_RECORDS, state: "unshared" };
   if (list.state === "offline" && !list.head) return NO_APP_RECORDS;
-  const records = [...list.entries.values()].sort((a, b) => a.seq - b.seq).flatMap((e) => toRecord(shared.kind, e) ?? []).slice(-APP_RECORDS.records);
-  return { state: list.state === "ready" ? "ready" : "offline", records, mayWrite: scope.capabilities.canWrite && !(Date.now() - (list.lookOnly ?? 0) < LOOK_ONLY_MS), people: [...new Set([...(await namesIn(scope)), ...shared.people])].slice(0, APP_RECORDS.people) };
+  const records = [...list.entries.values()].sort((a, b) => a.seq - b.seq).flatMap((e) => { const r = toRecord(shared.kind, e); return r ? [isLocked(list, e) ? { ...r, locked: true as const } : r] : []; }).slice(-APP_RECORDS.records);
+  return { state: list.state === "ready" ? "ready" : "offline", records, mayWrite: mayWriteIn(list), people: [...new Set([...(await namesIn(scope)), ...shared.people])].slice(0, APP_RECORDS.people) };
 }
 
 // ---------------------------------------------------------------- changing one
@@ -180,7 +186,7 @@ export async function changeRecord(from: Asker, c: Change): Promise<AppRecordCha
   const no = (says: string): AppRecordChanged => ({ ok: false, says }), place = placeFor(from), shared = place && (await findShared(place, c));
   if (!place || shared === null) return no("The workspace could not be reached. Nothing was changed.");
   if (!shared) return no("These records are not shared here any more.");
-  const { kind } = shared, only = `You can look at the ${kind.many} of ${kind.appName}, not change them.`, unreached = `${kind.appName} could not be reached. Nothing was changed.`;
+  const { kind } = shared, only = `You can look at the ${kind.many} of ${kind.appName}, not change them.`, own = `In ${kind.appName} you can change the ${kind.many} you added, not other people’s.`, unreached = `${kind.appName} could not be reached. Nothing was changed.`;
   if (!place.scope.capabilities.canWrite) return no(only);
   const checked = checkedFields(kind, c.fields);
   if (!checked.ok) return checked;
@@ -192,11 +198,15 @@ export async function changeRecord(from: Asker, c: Change): Promise<AppRecordCha
     const now = list.entries.get(c.record), is = now && toRecord(kind, now);
     if (list.state !== "ready" || !path) return no(unreached);
     if (!now || !is) return no(`That ${kind.one} is not in ${kind.appName} any more.`);
+    if (!atLeast(list.can ?? "edit", "add")) { tell(list); return no(only); }
+    if (isLocked(list, now)) return no(own);
     const moved = movedOn(kind, now, c.expect);
     if (moved) { tell(list); return no(`Somebody changed the ${moved.words} of “${String(is.fields[kind.title] ?? kind.one).slice(0, 80)}” first. It is here now.`); }
     const value = { ...(now.value as Record<string, unknown>), ...checked.fields };
     try {
       const r = await req<Partial<CoreAnswer> | null>("POST", path, { session, ops: [{ op: "set", id: c.record, value, ifSeq: now.seq }] }), took = Array.isArray(r?.applied) ? r.applied[0] : undefined;
+      // Who may change what was chosen anew a moment ago: what is known here is not it any more.
+      if (!took && Array.isArray(r?.rejected) && r.rejected[0]?.code === "not_yours") { await read(list); tell(list); return no(atLeast(list.can ?? "view", "add") ? own : only); }
       if (!took) continue;
       if ((list.entries.get(c.record)?.seq ?? 0) < took.seq) list.entries = new Map(list.entries).set(c.record, { id: c.record, value, seq: took.seq, by: place.scope.self?.id ?? "", at: Date.now() });
       tell(list);
@@ -229,8 +239,9 @@ export function onRecordsEvent(ev: MiniEvent): void {
     if (!Array.isArray(data.ops) || l.reading || l.state !== "ready" || missedOps(l.head, doc, data.ops.length)) void read(l).then(() => tell(l));
     else { Object.assign(l, afterRead(l, l.head, doc, itself)); tell(l); }
   }
-  // An app began to share its records, or stopped.
+  // An app began to share its records or stopped, or somebody said who can do what with them.
   if (!/\/[a-z0-9]{2,16}\.sharing$/.test(target)) return;
+  for (const l of lists.values()) if (target.startsWith(`${l.app}/`) && eventIn(ev, l.scope)) void read(l).then(() => tell(l));
   for (const ctx of askers.keys()) { const scope = placeFor(ctx)?.scope; if (scope && eventIn(ev, scope)) { tellKinds(scope); return; } }
 }
 

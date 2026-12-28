@@ -125,6 +125,8 @@ export interface Row {
   day: string;
   /** "14:30" where the app keeps a time with it. */
   time: string;
+  /** Somebody else added it, and this person may only change their own there. */
+  locked?: true;
 }
 const DAY = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/;
 export const rowKeyOf = (k: Pick<MadeKind, "app" | "table">, id: string): string => `${kindId(k)}/${id}`;
@@ -133,7 +135,7 @@ export function toRow(k: MadeKind, roles: Roles, r: MadeRecord): Row {
   return {
     key: rowKeyOf(k, r.id), kind: k, roles, id: r.id, title: plain(v[k.title]).slice(0, 200) || `${upper(k.one)} without a name`,
     status: statusOf(roles.status, roles.status ? v[roles.status.name] : undefined), who: roles.who ? plain(v[roles.who.name]).slice(0, 80) : "",
-    day: when?.[1] ?? "", time: when?.[2] ?? "",
+    day: when?.[1] ?? "", time: when?.[2] ?? "", ...(r.locked ? { locked: true } : {}),
   };
 }
 /** The key the record is opened by in its own app (docs/design/builder-team-data.md). */

@@ -69,6 +69,6 @@ export function useAppsRecords(source: AppsSource, view: ListedView, kinds: read
   const people = useMemo(() => [...new Set(parts.flatMap((p) => p.read.people))], [parts]);
   return {
     parts, rows, people, change, loading: parts.some((p) => p.read.state === "loading"),
-    mayChange: (r) => parts.some((p) => p.kind && kindId(p.kind) === kindId(r.kind) && p.read.mayWrite && p.read.state === "ready"),
+    mayChange: (r) => parts.some((p) => p.kind && kindId(p.kind) === kindId(r.kind) && p.read.mayWrite && !r.locked && p.read.state === "ready"),
   };
 }

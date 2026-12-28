@@ -16,7 +16,7 @@ export function AppsRow({ row, day, hue, mayChange, onOpen, onAsk, asked }: { ro
   const cell = (role: Role, name: string, value: string, shown: preact.ComponentChildren) => {
     const f = roles[role];
     if (!f) return <span class={`ap-cell ap-${role}`} />;
-    if (!mayChange || f.fixed) return <span class={`ap-cell ap-${role}`} data-late={role === "date" && late ? "" : undefined}><span class="sr-only">{name}: </span>{value ? shown : <span class="ap-none"><span aria-hidden="true">–</span><span class="sr-only">none</span></span>}</span>;
+    if (!mayChange || f.fixed) return <span class={`ap-cell ap-${role}`} data-late={role === "date" && late ? "" : undefined} title={row.locked && !f.fixed ? "Somebody else added this. You can change the ones you added." : undefined}><span class="sr-only">{name}: </span>{value ? shown : <span class="ap-none"><span aria-hidden="true">–</span><span class="sr-only">none</span></span>}</span>;
     return (
       <button type="button" class={`ap-cell ap-${role}`} data-col={role} data-empty={value ? undefined : ""} data-late={role === "date" && late ? "" : undefined} aria-haspopup={role === "status" ? "menu" : "dialog"} aria-expanded={asked === role} aria-label={`${name}: ${value || "none"}${role === "date" && late ? ", late" : ""}. Change it`} title={`Change ${f.words}`}
         onClick={(e) => { const el = e.currentTarget, r = el.getBoundingClientRect(); onAsk({ row, role, from: el, at: { x: Math.max(8, Math.min(r.left, window.innerWidth - WIDTH[role] - 8)), y: r.bottom + 4 } }); }}>

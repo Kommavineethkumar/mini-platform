@@ -7,8 +7,8 @@ import type { FrameCtx } from "../frame/bridge";
 import { made } from "./appRecordsFixture";
 
 const h = vi.hoisted(() => ({
-  rooms: new Map<string, { head: number; entries: Record<string, { value?: unknown; seq: number; by: string; at: number; tomb?: boolean }> }>(),
-  calls: [] as string[], fail: null as null | ((method: string, path: string) => void), kv: {} as Record<string, unknown>,
+  rooms: new Map<string, { head: number; entries: Record<string, { value?: unknown; seq: number; by: string; at: number; tomb?: boolean }>; can?: string }>(),
+  notYours: false, calls: [] as string[], fail: null as null | ((method: string, path: string) => void), kv: {} as Record<string, unknown>,
   posts: [] as [unknown, { type: string; [k: string]: unknown }][], frames: [] as unknown[], central: new Map<string, (ctx: unknown, msg: unknown) => void>(), installed: [] as unknown[],
 }));
 const roomOf = (path: string) => { const u = new URL(path, "http://x"), [, , , , , , room = "", ops] = u.pathname.split("/"); return { id: `${u.searchParams.get("app_id")}/${room}`, ops: ops === "ops", since: Number(u.searchParams.get("since") ?? 0) }; };
@@ -21,9 +21,10 @@ vi.mock("../api/client", async (o) => {
       h.fail?.(method, path);
       const { id, ops, since } = roomOf(path), r = h.rooms.get(id);
       if (!r) throw new real.HostError(404, { code: "not_found", message: "No." } as never);
-      if (!ops) return since ? { head: r.head, ops: Object.entries(r.entries).filter(([, e]) => e.seq > since).map(([k, e]) => ({ op: e.tomb ? "del" : "set", id: k, ...e })) } : { head: r.head, entries: structuredClone(r.entries) };
+      const made = r.can ? { made: { can: r.can } } : {};
+      if (!ops) return since ? { head: r.head, ...made, ops: Object.entries(r.entries).filter(([, e]) => e.seq > since).map(([k, e]) => ({ op: e.tomb ? "del" : "set", id: k, ...e })) } : { head: r.head, ...made, entries: structuredClone(r.entries) };
       const applied: unknown[] = [], rejected: unknown[] = [];
-      body?.ops.forEach((op, i) => { if (op.ifSeq !== undefined && (r.entries[op.id]?.seq ?? 0) !== op.ifSeq) { rejected.push({ i, code: "conflict" }); return; } r.entries[op.id] = { value: op.value, seq: ++r.head, by: "u", at: 2 }; applied.push({ i, seq: r.head }); });
+      body?.ops.forEach((op, i) => { if (h.notYours) { rejected.push({ i, code: "not_yours" }); return; } if (op.ifSeq !== undefined && (r.entries[op.id]?.seq ?? 0) !== op.ifSeq) { rejected.push({ i, code: "conflict" }); return; } r.entries[op.id] = { value: op.value, seq: ++r.head, by: "u", at: 2 }; applied.push({ i, seq: r.head }); });
       return { applied, rejected };
     },
     api: { ...real.api, portal: async () => ({ members: [{ userId: "u", name: "Me" }, { userId: "v", name: "Asha" }] }), appToken: async (id: string) => { h.calls.push(`token ${id}`); return { token: id }; }, capAs: async (_t: string, _c: string, op: string) => (op === "get" ? { value: h.kv["team/v1/in-use"] } : { keys: Object.keys(h.kv) }) },
@@ -49,7 +50,7 @@ const no = (status: number) => { throw new HostError(status, { code: "x", messag
 const event = (ops: unknown[] | undefined, head: number, over: Partial<MiniEvent> = {}): MiniEvent => ({ type: "portal.collab.ops", account: "acc", orgId: "acme", scope: { kind: "workspace", workspaceId: "w" }, target: { id: ROOM }, data: { head, ...(ops ? { ops } : {}) }, ...over }) as unknown as MiniEvent;
 
 beforeEach(() => {
-  h.calls = []; h.posts = []; h.fail = null; h.kv = {}; h.rooms.clear();
+  h.notYours = false; h.calls = []; h.posts = []; h.fail = null; h.kv = {}; h.rooms.clear();
   h.installed = [app("local.repairs", "Repair desk"), app("dev.mini.board", "Board")];
   share("local.repairs");
   h.rooms.set(ROOM, { head: 2, entries: { r1: { value: { name: "Printer", status: "New", note: "kept" }, seq: 1, by: "v", at: 1 }, r2: { value: { name: "Lamp", status: "Done", demo: true }, seq: 2, by: "v", at: 1 } } });
@@ -183,6 +184,27 @@ describe("changing one", () => {
     h.fail = (m) => { if (m === "POST") no(403); };
     expect(await set({ status: "Done" })).toEqual(only);
     expect(await readRecords(frame(), OF)).toMatchObject({ state: "ready", mayWrite: false });
+  });
+  it("keeps to what the app's people chose: with \"add\" one's own records, with \"view\" none", async () => {
+    const room = h.rooms.get(ROOM);
+    if (!room) throw new Error("no room");
+    room.entries.r3 = { value: { name: "Mine", status: "New", addedById: "u" }, seq: 3, by: "v", at: 1 }; room.head = 3; room.can = "add";
+    expect(await readRecords(frame(), OF)).toMatchObject({ mayWrite: true, records: [{ id: "r1", locked: true }, { id: "r3" }] });
+    expect(await set({ status: "Done" })).toEqual({ ok: false, says: "In Repair desk you can change the repairs you added, not other people’s." });
+    expect(h.calls.filter((c) => c.startsWith("POST"))).toEqual([]);
+    expect(await changeRecord(frame(), { ...OF, record: "r3", fields: { status: "Done" } })).toEqual({ ok: true });
+    room.can = "view";
+    expect(await changeRecord(frame(), { ...OF, record: "r3", fields: { status: "New" } })).toMatchObject({ ok: false, says: "You can look at the repairs of Repair desk, not change them." });
+    room.can = "something new";
+    onRecordsEvent(event(undefined, 9, { target: { id: "local.repairs/k3y1.sharing" } }));
+    await vi.waitFor(async () => expect(await readRecords(frame(), OF)).toMatchObject({ mayWrite: false }));
+  });
+  it("says so when the Portal knows of a level chosen a moment ago", async () => {
+    const room = h.rooms.get(ROOM);
+    if (!room) throw new Error("no room");
+    h.fail = (m) => { if (m === "POST") { room.can = "add"; h.notYours = true; } };
+    expect(await set({ status: "Done" })).toEqual({ ok: false, says: "In Repair desk you can change the repairs you added, not other people’s." });
+    expect(await readRecords(frame(), OF)).toMatchObject({ records: [{ id: "r1", locked: true }] });
   });
   it("is refused when the record is gone, is an example, or could not be kept", async () => {
     expect(await changeRecord(frame(), { ...OF, record: "nope", fields: { status: "Done" } })).toEqual({ ok: false, says: "That repair is not in Repair desk any more." });

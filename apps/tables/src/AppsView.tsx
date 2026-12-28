@@ -117,7 +117,7 @@ export function AppsView({ views, view, source, kinds, keep, onHome, onTakeOff, 
         {views.mayWrite && views.mayTakeOff(view) && <><MenuSep /><MenuItem icon="trash" onClick={pick(() => setAsking(true))}>Take it off…</MenuItem></>}
       </Popover>}
     </div>
-    <div class="line"><Line parts={parts} readOnly={rows.length > 0 && !rows.some(mayChange)} onAgain={onAgain} /></div>
+    <div class="line"><Line parts={parts} readOnly={rows.length > 0 && !parts.some((p) => p.read.mayWrite)} onAgain={onAgain} /></div>
     <main class="work ap" aria-label={view.name} ref={box}>
       {rows.length === 0 ? <None {...{ parts, loading }} onOpen={(app) => mini.ui.openView({ app, view: "main" })} />
         : !shown.length ? <div class="center" role="status"><Icon name={look.words ? "search" : "check"} size={22} />

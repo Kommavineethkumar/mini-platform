@@ -17,7 +17,7 @@ export interface AppField {
 }
 /** One kind of record that an app of the team shares: one of its tables. */
 export interface AppRecordKind { app: string; appName: string; table: string; /** "repair", "repairs" */ one: string; many: string; /** The field that names a record. */ title: string; fields: readonly AppField[] }
-export interface AppRecord { id: string; fields: Readonly<Record<string, string | number | boolean>> }
+export interface AppRecord { id: string; fields: Readonly<Record<string, string | number | boolean>>; /** This person may add records here and change their own, and this is somebody else's. */ locked?: true }
 
 /** `none`: that app is not in this Mini, or keeps no such records. `unshared`: they are not shared, or not with this person. `offline`: what was read last. */
 export const APP_RECORD_STATES = ["ready", "offline", "none", "unshared", "failed"] as const;
@@ -25,7 +25,7 @@ export type AppRecordState = (typeof APP_RECORD_STATES)[number];
 export interface AppRecordsRead {
   state: AppRecordState;
   records: readonly AppRecord[];
-  /** This person may change them. */
+  /** This person may change them, but for the ones that are `locked`. */
   mayWrite: boolean;
   /** The names of those who use them, as the app itself offers them. */
   people: readonly string[];
@@ -79,7 +79,7 @@ export function parseAppRecordsRead(raw: unknown): AppRecordsRead {
     if (!isObj(r) || !isRecordId(r.id) || !isObj(r.fields)) return [];
     const fields: Record<string, AppFieldValue> = {};
     for (const [name, v] of Object.entries(r.fields)) { const value = appValue(v); if (isFieldName(name) && value !== undefined) fields[name] = value; }
-    return [{ id: r.id, fields }];
+    return [{ id: r.id, fields, ...(r.locked === true ? { locked: true } : {}) }];
   });
   return { state, records, mayWrite: raw.mayWrite === true, people: (Array.isArray(raw.people) ? raw.people : []).map((p) => appWords(p, 80)).filter(Boolean).slice(0, APP_RECORDS.people) };
 }
