@@ -1418,12 +1418,57 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         });
       };
 
+      /**
+       * A teammate's earlier version of this app, or of Mini, does not know that a record comes back: one finished there is done and
+       * still says how often, which nothing here ever writes. Whoever has the app open then makes the next one, as if it had been
+       * finished here. Only of a record that was seen open, or that changed long after it was made: a list of old work brought in from
+       * elsewhere stays as it is. A moment later, so one that is opened again at once is left alone.
+       */
+      const seenOpen = new Set<string>();
+      const late = new Map<string, [TableSpec, string]>();
+      const often = (t: TableSpec, r: AppRecord) => t.fields.some((f) => f.name === t.repeats?.field && f.options?.[0] !== r[f.name]);
+      const isDone = (t: TableSpec, r: AppRecord) => t.repeats?.done.includes(r[t.repeats.status] as string) === true;
+      let comes: ReturnType<typeof setTimeout> | null = null;
+      const comeBack = () => {
+        comes = null;
+        const list = Array.from(late.values());
+        late.clear();
+        if (store?.sharing?.()?.problem) return;
+        for (const [t, id] of list) {
+          const r = rows.get(t.name)?.get(id);
+          if (!r || !t.repeats || !isDone(t, r) || !often(t, r)) continue;
+          const { to, next } = rolled(t, { ...r, [t.repeats.status]: t.repeats.open }, r, (n) => tools.over(rows.get(n) ?? new Map<string, AppRecord>()));
+          if (to === r) continue;
+          try {
+            // Whose the record is, the next one is too: it is not of whoever happened to look.
+            if (next) save(t, { ...next, ...(typeof r.addedById === "string" ? { addedBy: r.addedBy, addedById: r.addedById } : {}) }, undefined, true);
+            save(t, { ...to, updatedAt: Date.now() }, r);
+          } catch {
+            // No room for the next one: the record still says how often.
+          }
+        }
+      };
+      const look = () => {
+        for (const t of cfg.tables)
+          if (t.repeats)
+            for (const r of rows.get(t.name)?.values() ?? []) {
+              if (!often(t, r)) continue;
+              const key = `${t.name}/${r.id}`;
+              if (!isDone(t, r)) seenOpen.add(key);
+              else if (seenOpen.has(key) || r.updatedAt - r.createdAt > 3_600_000) late.set(key, [t, r.id]);
+            }
+        if (late.size > 0 && !comes) comes = setTimeout(comeBack, 3000);
+      };
+      look();
+
       // Changes made elsewhere: the Agent, another app, or this app open in a second pane.
       store?.watch((name, id, saved) => {
+        look();
         if (!name || !id) {
           void load().then(() => {
             if (any()) settle();
             tellAll();
+            look();
           }, () => undefined);
           return;
         }
@@ -1442,6 +1487,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           tellAll();
         }
         tell(t.name);
+        look();
       });
 
       /** One's own examples can be tried out, whatever is shared. `record`: one of the table's, or its id. */
