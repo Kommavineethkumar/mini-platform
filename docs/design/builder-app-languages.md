@@ -35,13 +35,14 @@ An app in English gets exactly what Mini's own apps get. One that is told no cou
   your own work. An app carries only its own language's list.
   A new text is written as `say("…")` and goes into the window's list with its translations in the same place in each language;
   the tests (`test/said.ts`) fail while one is missing.
+- `core/app/workWords.ts`: why a total or a worked-out field shows none ("Noch kein Wert: Preis"), for the page, Mini's windows and jobs.
 - `core/app/tourWords.ts`: the short tour's buttons and the steps it writes itself. A maker's own steps stay as written.
 - `core/app/prompt.ts`: the app speaks the language of the request, gives its words to the pieces (`labels`, `one`,
   `many`), and names its currency. The person's country and its currency go along with the request when Mini knows it.
 - `core/app/flows.ts`, `smoke.ts`: Builder's own try-out presses buttons by what they say, so it knows the words for
   add, save, remove and so on in the same languages.
 
-A new language is one more entry in `KIT_WORDS`, `KIT_ERRORS` and `ACTION_WORDS`, and in the list of each window; the test in
+A new language is one more entry in `KIT_WORDS`, `KIT_ERRORS`, `ACTION_WORDS` and `workWords.ts`, and in the list of each window; the test in
 `test/app-language.test.ts` says what is missing.
 
 ## Room for longer words

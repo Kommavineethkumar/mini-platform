@@ -84,13 +84,13 @@ export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWo
     say: (en: string, ...of: unknown[]): string => (own?.words[en] ?? en).replace(/\{(\d)\}/g, (_, n) => String(of[Number(n)] ?? "")),
     /** A field's name inside a sentence: a small letter where English has one, as it is elsewhere. */
     named: (f: TableField): string => (own ? cap(tools.say(f)) : tools.say(f).toLowerCase()),
-    /** Why an answer is missing. In another language only the sign for it: the reasons are in English. */
-    unworked: (t: TableSpec, r: AppRecord, field: string): string => (own ? tools.unworked(t, r, field) && "–" : tools.unworked(t, r, field)),
+    /** Why an answer is missing: `tools` has the words of the app's language. */
+    unworked: tools.unworked,
     /** What the numbers of these records come to, in words: "Hours: 12.5". The one that is worked out before the others, two at most. */
     totals: (t: TableSpec, list: AppRecord[]): string[] =>
       [...t.fields].filter((f) => tools.adding(t, f) === "sum").sort((a, b) => Number(!!b.works) - Number(!!a.works)).flatMap((f) => {
         const got = tools.total(f.name, list), each = tools.apart(t, f, list, undefined, own ? here || undefined : undefined);
-        return got.count > 0 ? [`${cap(tools.say(f))}: ${own && each.length > 0 ? each.join(", ") : own ? got.sum?.toLocaleString(here || undefined, { maximumFractionDigits: 10 }) ?? "–" : tools.totalWords(f, got, each)}`] : [];
+        return got.count > 0 ? [`${cap(tools.say(f))}: ${own && each.length > 0 ? each.join(", ") : own ? got.sum?.toLocaleString(here || undefined, { maximumFractionDigits: 10 }) ?? tools.noTotal(f, got) : tools.totalWords(f, got, each)}`] : [];
       }).slice(0, 2),
     /** One field: "" when it holds nothing. `linked` gives the name of a record of another table. */
     said: (f: TableField, r: Record<string, unknown>, linked: (table: string, id: string) => string): string => {
