@@ -45,6 +45,7 @@ const portal = vi.hoisted(() => ({
   /** The lists of who is in the place, by the end of their path. */ lists: {} as Record<string, { userId: string; name: string; role: string }[]>,
   /** The Portal takes a message, and its answer is lost on the way. */ noAnswer: false,
   /** Schedule's rooms and the polls. */ meetings: {} as Record<string, Record<string, unknown>>, noMeetings: false,
+  /** What it holds of who can do what in a made app. */ sharing: {} as unknown,
 }));
 /** What must be there, or the test stops here. */
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
@@ -62,6 +63,7 @@ vi.mock("../api/client", async (orig) => {
     const people = /people\?limit=20(?:&q=(.*))?$/.exec(path);
     if (people) return { people: Object.entries(NAMES).map(([a, name]) => ({ userId: a.slice(5), name })).filter((p) => p.name.toLowerCase().includes(decodeURIComponent(people[1] ?? "").toLowerCase())) };
     if (path.includes("/notifications")) return {};
+    if (path.endsWith(".sharing")) return json(portal.sharing);
     if (/\/members(\?|$)/.test(path)) return { members: portal.lists[path] ?? [] };
     if (path.startsWith("workspaces/ws/board")) return json({ tasks: [], people: portal.people });
     if (path === "workspaces/ws/tasks" && method === "POST") {
@@ -1150,6 +1152,28 @@ describe("somebody who may only look", () => {
     await click(button("Hand to a teammate…", sheet())); await flush(200);
     expect(row("radio", "Dev").textContent).toContain("Can only look here");
     expect(row("radio", "Dev").querySelector("input")?.disabled).toBe(false);
+  });
+
+  it("is not handed a record of a made app they do not see, also when that app has their name on it", async () => {
+    portal.lists = { "workspaces/ws/members": [...members, { userId: "u_gil", name: "Gil", role: "member" }] };
+    const by = { id: "u_me", name: "Sara" };
+    portal.sharing = { capabilities: { canWrite: true }, made: { can: "manage" }, doc: { entries: Object.fromEntries(Object.entries({ sharing: { on: true, by }, roles: { all: "edit", owner: by }, "role-u_priya": { can: "none", name: "Priya" }, "role-u_out": { can: "view", name: "Omar" } }).map(([k, value], i) => [k, { value, seq: i + 1 }])) } };
+    const source = vi.spyOn(api, "appSource").mockResolvedValue({ source: {}, teamKey: "k1" });
+    await show();
+    await act(async () => { sharedSaid("p", { appId: "local.crm", viewId: "main", key: "deal.1", title: "A deal", bound: team as never, discussion: "handOver" }); }); await flush();
+    await open({ hand: true, to: { id: "u_priya", name: "Priya" } }); await flush(200);
+    expect(source).toHaveBeenCalledWith("local.crm");
+    expect(row("radio", "Priya").textContent).toBe("PriyaCannot see this, so cannot be handed it");
+    expect(row("radio", "Priya").querySelector("input")).toMatchObject({ disabled: true, checked: false });
+    expect(must(button("Hand over", sheet())).disabled).toBe(true);
+    expect(row("radio", "Omar").textContent).toContain("Can only look here");
+    expect(row("radio", "Dev").querySelector("input")?.disabled).toBe(false);
+    await act(async () => { must(button("Cancel", sheet())).click(); }); await flush();
+    await fromAsk("Ask for a look…"); await flush(200);
+    expect(row("check", "Priya").textContent).toBe("PriyaCannot see this, so cannot be asked");
+    expect(row("check", "Priya").querySelector("input")?.disabled).toBe(true);
+    expect(row("check", "Omar").textContent).toBe("Omar");
+    source.mockRestore();
   });
 
   it("is named under a question that asks them, and only then", async () => {

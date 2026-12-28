@@ -489,7 +489,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     show("Records", [
       word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word),
       note(home),
-      with_ && el("p", {}, with_.problem ?? `These records are shared with ${with_.workspace}. What you bring in, everyone there sees.`),
+      with_ && el("p", {}, with_.problem ?? `These records are shared with ${with_.workspace}. ${with_.readers} sees what you bring in.`),
       full.length > 0 && el("section", {}, el("h3", {}, "Look after many at once"), el("p", { class: "sub" }, "Search, sort, change or delete them in a table, and find the same one twice."), button("Open the table", () => screens.open(), "go")),
       el("section", {}, el("h3", {}, "Bring in"), el("p", { class: "sub" }, "From Excel, Numbers, Google Sheets or a .csv file."), button("Bring in from a spreadsheet", () => bring(), full.length > 0 ? "" : "go", { disabled: !!with_?.problem })),
       past(!!with_?.problem),
@@ -531,7 +531,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const could = everything ? 0 : p.later.filter(({ t, r }) => one.tables.some((x) => x.t === t && x.added.includes(r))).length;
     const names = (items: { t: TableSpec; r: AppRecord }[]) => el("ul", { class: "list", tabindex: "0", role: "list" }, ...items.slice(0, 200).map(({ t, r }) => el("li", {}, tools.title(t, r) || `${capital(t.one)} without a name`)), items.length > 200 && el("li", { class: "sub" }, `And ${num(items.length - 200)} more.`));
     show("Take this back?", [
-      el("p", { role: "status" }, el("strong", {}, `${did ? capital(did) : "Nothing changes"}.`), with_ && did && ` Everyone in ${with_.workspace} sees that.`),
+      el("p", { role: "status" }, el("strong", {}, `${did ? capital(did) : "Nothing changes"}.`), with_ && did && ` ${with_.readers} sees that.`),
       (could > 0 || everything) && el("label", { class: "c" }, el("input", { type: "checkbox", checked: everything, onchange: () => takeBack(id, !everything) }), "Also remove the ones that were changed since"),
       p.later.length > 0 && el("section", {}, el("h3", {}, `${num(p.later.length)} ${are(p.later.length, "was changed since and stays", "were changed since and stay")}`), names(p.later)),
       p.needed.length > 0 && el("section", {}, el("h3", {}, `${num(p.needed.length)} ${are(p.needed.length, "stays, because another record needs it", "stay, because other records need them")}`), names(p.needed)),
@@ -900,7 +900,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const unread = j.cols.filter((c, i) => c.filled > 0 && !j.map[i]).map((c) => c.header);
     show("Check before you bring them in", [
       moved && el("p", { class: "note", role: "alert" }, "Something here was changed in the meantime. This is what would happen now."),
-      el("p", { role: "status" }, el("strong", {}, `${tools.or(parts).replace(" or ", " and ") || "Nothing is added"}.`), ...linked.map(([n, o]) => ` ${count(n, o)} ${are(n, "is", "are")} added too.`), with_ && ` Everyone in ${with_.workspace} sees them.`),
+      el("p", { role: "status" }, el("strong", {}, `${tools.or(parts).replace(" or ", " and ") || "Nothing is added"}.`), ...linked.map(([n, o]) => ` ${count(n, o)} ${are(n, "is", "are")} added too.`), with_ && ` ${with_.readers} sees them.`),
       unread.length > 0 && el("p", { class: "sub" }, unread.length > 4 ? `${num(unread.length)} columns are not read: ${unread.slice(0, 3).join(", ")} and ${num(unread.length - 3)} more.` : `${unread.length > 1 ? `${unread.slice(0, -1).join(", ")} and ${unread[unread.length - 1]}` : unread[0]} ${are(unread.length, "is", "are")} not read. Go back to choose where ${are(unread.length, "it goes", "they go")}.`),
       p.theirs.length > 0 && el("p", { class: "sub" }, `You can change the ${t.many} you added. ${num(p.theirs.length)} of these ${are(p.theirs.length, "was added by someone else, so it stays as it is", "were added by others, so they stay as they are")}.`),
       p.here > 0 && el("section", { role: "radiogroup", "aria-label": `${capital(t.many)} that are here already` }, el("h3", {}, `${num(p.here)} of these ${t.many} ${are(p.here, "is", "are")} here already`), ...([["skip", "Skip the ones already here"], ["update", "Update them with what the spreadsheet says"], ["all", "Add all, also the ones already here"]] as const).map(([value, words]) => el("label", { class: "c" }, el("input", { type: "radio", name: "found", checked: j.found === value, onchange: () => { j.found = value; void check(j); } }), words))),

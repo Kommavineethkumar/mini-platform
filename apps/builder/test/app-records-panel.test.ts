@@ -416,6 +416,18 @@ describe("while a workspace shares the records", () => {
     sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
     return sam;
   };
+  it("says who sees what is brought in, where that is not everyone", async () => {
+    const o = office(draft(), { levels: true }), sam = await share(o), h = hand(sam);
+    o.say("Sam", "none"); await says(sam, "Shared with some people in Sales");
+    await h.open();
+    await h.drop("deals.csv", "Name,Stage\nAcme,Won\n");
+    await h.press("Next");
+    await h.title("Check before you bring them in");
+    expect(h.text()).toContain("Everyone who can see these records sees them.");
+    await h.press("Bring in 1 deal"); await h.press("Done"); sam.el("#name").focus();
+    await h.open();
+    await wait(() => expect(h.text()).toContain("Everyone who can see these records sees what you bring in."));
+  });
   it("stands in the line that says so, brings records in for everyone, and takes them back", async () => {
     const o = office(draft()), sam = await share(o), h = hand(sam);
     const kim = o.person("Kim");

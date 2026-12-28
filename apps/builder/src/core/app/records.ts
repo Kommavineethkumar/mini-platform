@@ -952,7 +952,7 @@ export interface RecordStore {
    */
   saveAll?(moves: Move[], saved: (part: Move[], sure?: boolean) => void): Promise<void>;
   /** While a workspace shares what this store holds: its name, how many records a table takes, and why nothing can be changed now. */
-  sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
+  sharing?(): { workspace: string; readers?: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them. A store without it holds only their own: always. */
   may?(what: May, table?: string, id?: string): boolean;
   /** The saved views the workspace shares on what this store holds. Null while it is the person's own. */
@@ -1010,7 +1010,7 @@ export interface RecordsIo {
   any(table: string): boolean;
   /** Records a table takes. */
   limit(): number;
-  sharing(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
+  sharing(): { workspace: string; /** Who sees them, in words that begin a sentence. */ readers: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   may(what: May, table: string, id?: string): boolean;
   /** The teammates' names to choose from in this field; none where it is not for a person, or the records are not shared. */
   names?(table: string, field: string): string[];
@@ -1666,7 +1666,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           rows: (name) => Array.from(rows.get(name)?.values() ?? []).sort(tools.order),
           any: (name) => (rows.get(name)?.size ?? 0) > 0,
           limit: () => store?.sharing?.()?.rows ?? cfg.rows,
-          sharing: () => store?.sharing?.() ?? null,
+          sharing: () => { const s = store?.sharing?.(); return s ? { readers: `Everyone in ${s.workspace}`, ...s } : null; },
           may: (what, name, id) => store?.may?.(what, name, id) ?? true,
           names: (name, field) => store?.names?.(name, field) ?? [],
           handTo: () => store?.handTo?.() ?? [],

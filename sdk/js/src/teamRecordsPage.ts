@@ -12,6 +12,7 @@ import type { OwnFiles } from "./teamFiles";
 import type { TeamReads } from "./teamJoin";
 import { namesFor, offerNames } from "./teamNames";
 import { pastWindow } from "./teamPastView";
+import { everyoneSees } from "./teamRoles";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 import type { TeamKept } from "./teamKept";
 import type { TeamReports } from "./teamReports";
@@ -125,7 +126,7 @@ export interface PageStore {
   /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
   /** The saved views the workspace shares on these records. Null while they are private or still opening. */
   views?(): TeamKept | null;
-  sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
+  sharing?(): { workspace: string; /** Who sees them, where that is not everyone in it. */ readers?: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them; `manage`: say who can do what. Private records: always. */
   may?(what: "add" | "edit" | "remove" | "manage", table?: string, id?: string): boolean;
   /** The reports the workspace shares on these records. Null while they are private. */
@@ -249,7 +250,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       const s = team.state();
       if (s.using !== "team") return null;
       const problem = s.opening ? "The shared records are still opening." : s.readOnly ? "You can look at these records but not change them." : s.offline ? "You are offline. Shared records can be changed here when you are connected." : undefined;
-      return { workspace: s.workspace, rows: team.room, me: team.me(), ...(problem ? { problem } : {}) };
+      return { workspace: s.workspace, ...(everyoneSees(team.roles()) ? {} : { readers: "Everyone who can see these records" }), rows: team.room, me: team.me(), ...(problem ? { problem } : {}) };
     },
     views: () => (shared() && !team.state().opening ? team.views : null),
     may: (what, t, id) => team.may(what, t, id),

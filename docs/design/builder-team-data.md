@@ -242,6 +242,8 @@ Where people meet it:
   others is taken back, all with one Undo. It is a list and no link to the project: whoever joins the project later is named in the window ("Dee is
   in Hiring and cannot see it") with **Let them see it**, and whoever leaves it is taken out by hand. Whoever runs the workspace sees the records all
   the same. The question before sharing points there. The rooms stay the workspace's (`forProject` in `ui/shell/src/state/appRoles.ts`).
+- **Handing a record over**: in Mini's window, a person at `none` can't be chosen and it says why; one at `view` can, and it says that they can't finish it.
+  Mini reads the levels itself (`readReach` in `ui/shell/src/state/appRolesStore.ts`), so an app published earlier has it too.
 - **The line above the app** says what this person can do where that is less than changing everything, and whether everybody sees the records.
 - **The app's own controls**: `mini.can("add" | "edit" | "remove" | "manage", table?, recordOrId?)` for code, and two marks for the page:
   `data-mini-needs="add leads"` on New and its form, `data-mini-needs="edit leads" data-mini-record="<id>"` on what changes one record.

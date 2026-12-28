@@ -360,7 +360,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         const more = [
           plan.links > 0 && `${num(plan.links)} ${are(plan.links, "link to them is", "links to them are")} emptied.`,
           plan.left.length > 0 && `${count(plan.left.length, t)} ${are(plan.left.length, "stays", "stay")}, because ${tools.or([...new Set(plan.left.map((l) => l.message))]).replace(" or ", " and ")} must have one.`,
-          io.sharing() && `Everyone in ${io.sharing()?.workspace} loses them.`,
+          io.sharing() && `${io.sharing()?.readers} loses them.`,
         ].filter(Boolean).join(" ");
         drawn = "";
         act.replaceChildren(el("p", {}, n > 0 ? `Delete ${count(n, t)}?${more ? ` ${more}` : ""}` : more),
@@ -593,7 +593,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
           }));
         }))));
       const n = group.length - 1;
-      fate.textContent = `Empty fields are filled from the ${are(n, "other", "others")}, and what is crossed out goes.${plan.links > 0 ? ` ${num(plan.links)} ${are(plan.links, "link moves", "links move")} to the one you keep.` : ""}${io.sharing() ? ` Everyone in ${io.sharing()?.workspace} sees it.` : ""}`;
+      fate.textContent = `Empty fields are filled from the ${are(n, "other", "others")}, and what is crossed out goes.${plan.links > 0 ? ` ${num(plan.links)} ${are(plan.links, "link moves", "links move")} to the one you keep.` : ""}${io.sharing() ? ` ${io.sharing()?.readers} sees it.` : ""}`;
       go.textContent = `Keep one, delete ${n === 1 ? "the other" : num(n)}`;
     };
     const join = async () => {
