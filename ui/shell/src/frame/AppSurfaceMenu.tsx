@@ -41,7 +41,7 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   const ofOpen = (isOpen ? 1 : 0) + (create ? 1 : 0);
   // Open, Open beside, Fill or Restore, the apps to pair with, the pin and Settings stay; the surfaces' rows are the rest.
   const mine = canChangeApp(a);
-  const customise = canCustomiseApp(a) && (!mine || !hasLocalHome(a.id));
+  const customise = canCustomiseApp(a);
   const asks = canAskAbout(a);
   // Whoever makes the app sees its tour in Builder, where they can change it.
   const tour = hasTour(a) && !hasLocalHome(a.id);
@@ -67,7 +67,7 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
       <MenuSep />
       {mine && <MenuItem icon="wand" onClick={() => { onClose(); changeAppInBuilder(a.id); }}>Change in Builder</MenuItem>}
       {mine && <MenuItem icon="edit" onClick={() => { onClose(); nameAppInBuilder(a.id); }}>Name and icon…</MenuItem>}
-      {customise && <MenuItem icon="wand" onClick={() => { onClose(); customiseAppInBuilder(a); }}>{mine ? "Customise a copy…" : "Customise in Builder…"}</MenuItem>}
+      {customise && <MenuItem icon="wand" onClick={() => { onClose(); customiseAppInBuilder(a); }}>Make a copy…</MenuItem>}
       {tour && <MenuItem icon="map" onClick={() => { onClose(); showAround(a.id); }}>{TOUR_LABEL}</MenuItem>}
       {asks && <MenuItem icon="chat" onClick={() => { onClose(); openAppAsks(a.id); }}>{asksLabel(a.id)}</MenuItem>}
       <MenuItem icon="pin" onClick={() => { onClose(); if (pinned) togglePin(a); else pinInSight([a.id]); }}>{pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</MenuItem>

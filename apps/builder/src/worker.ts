@@ -101,7 +101,7 @@ const kvOf = (ctx: WorkerCtx): KvLike => ({
 });
 
 /** The same, and several values at once: all of them are kept, or none. */
-const kvAll = (ctx: WorkerCtx): KvAll => ({ ...kvOf(ctx), setAll: async (entries) => { await ctx.cap("storage.kv", "setMany", { entries }); } });
+const kvAll = (ctx: WorkerCtx): KvAll => ({ ...kvOf(ctx), delete: (key) => ctx.cap("storage.kv", "delete", { key }), setAll: async (entries) => { await ctx.cap("storage.kv", "setMany", { entries }); } });
 
 /** The person's AI model as the reader of a vibe check, or null when there is none to ask. It gets no tools and nothing of theirs. */
 async function modelOf(ctx: WorkerCtx): Promise<Ask | null> {
@@ -204,7 +204,7 @@ export default defineWorker<BuilderActions & OffersData>({
   },
   async "builder.app.take.v1"(input, ctx) {
     personOnly(ctx.actor);
-    return takeApp(kvAll(ctx), input);
+    return takeApp(kvAll(ctx), input, Date.now(), ctx.context);
   },
   async "builder.app.copies.v1"(input, ctx) {
     personOnly(ctx.actor);

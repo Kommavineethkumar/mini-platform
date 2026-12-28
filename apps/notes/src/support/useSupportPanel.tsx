@@ -18,7 +18,7 @@ import type { Mode, Ref, Sel } from "../ui/types";
 import { follow, underSentence, type Anchor } from "./edit";
 import { SUPPORT_KEY, SUPPORT_LABEL } from "./key";
 import type { Support } from "./model";
-import { SupportList } from "./SupportList";
+import { SupportList } from "../later";
 
 const TITLE = "Find support", NOWHERE = "Choose some words, or put the cursor in a sentence, then try again.";
 

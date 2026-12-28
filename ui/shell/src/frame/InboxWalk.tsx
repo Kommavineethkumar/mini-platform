@@ -177,6 +177,7 @@ function Row({ s, v }: { s: Stop; v: InboxView }) {
           {v.count > 1 && <Fact icon="bell">{v.count} updates</Fact>}
         </p>
         {said && <blockquote class="walk-said">{said}</blockquote>}
+        {v.also && !around.length && <section class="walk-around" aria-label="Also said there"><h4>Also said there</h4><ul><li><b>{v.also.who}</b> {v.also.words}</li></ul></section>}
         {a.about && <section class="walk-around" aria-label="What the task says"><h4>What the task says</h4><p>{a.about}</p></section>}
         {around.length > 0 && (
           <section class="walk-around"><h4 id="walk-around">Also said there</h4>

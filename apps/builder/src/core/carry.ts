@@ -12,14 +12,17 @@ import { deriveCaps } from "./app/permissions";
 import { sanitize } from "./app/sanitize";
 import { isTeamKey } from "./app/team";
 import { reviveTour, type Tour } from "./app/tour";
+import type { Context } from "@mini/types";
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
 import { type CarriedFrom, readCarried, readTooks, sameApp, type Took, type TookAt } from "./carried";
 import { MAX_NAME } from "./draftCreate";
 import { duplicateName } from "./duplicateName";
 import { revive } from "./edit";
 import { lookOf, namingOf, withNaming } from "./naming";
-import { AWAY_KEY, type KvLike, withRow } from "./persist";
+import type { HeldRows } from "./keptRows";
+import { AWAY_KEY, type KvLike, ROWS_KEY, withRow } from "./persist";
 import { sentEntry, withSent } from "./published";
+import { mayTakeRecords, recordsFor, type TakenRecords } from "./takeRecords";
 import { together } from "./teamMerge";
 import type { AppDraft, Draft } from "./types";
 import { uniqueId } from "./visual";
@@ -128,9 +131,11 @@ export interface TakeInput extends Known {
   same?: { id: string; version: string; teamKey?: string };
   /** The press that asks. Asked again with the same one, because the answer was lost, the copy it made is found and no second one is made. */
   token?: string;
+  /** The records that go along, for a new app only (takeRecords.ts), and the workspace they are of. */
+  records?: { of: Context; tables: { table: string; rows: unknown[] }[] };
 }
 /** `mark`, for a press with a `token`: the app as it was put here (`markOf`), so that Undo can tell whether anything was done with it since. */
-export interface TakeOutput { project: string; name: string; number: number; mark?: string }
+export interface TakeOutput { project: string; name: string; number: number; mark?: string; records?: TakenRecords }
 export interface CopyRow {
   project: string; name: string;
   /** The version of the other app that it has, and the sha of that page here. */
@@ -256,16 +261,17 @@ async function carriedOn(here: (Draft & { app: AppDraft; projectId: string }) | 
 }
 
 /** Storage that writes several values together or not at all (`storage.kv` `setMany`), so that nothing is half made. */
-export interface KvAll extends KvLike { setAll(entries: Record<string, unknown>): Promise<void> }
+export interface KvAll extends KvLike { setAll(entries: Record<string, unknown>): Promise<void>; delete?(key: string): Promise<unknown> }
 
-/** Keep the app as one of this workspace's own, or as the next version of the app that `onto` names. */
-export async function takeApp(kv: KvAll, raw: unknown, now = Date.now()): Promise<TakeOutput> {
+/** Keep the app as one of this workspace's own, or as the next version of the app that `onto` names. `here`: the workspace this is. */
+export async function takeApp(kv: KvAll, raw: unknown, now = Date.now(), here?: Context): Promise<TakeOutput> {
   const input = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof TakeInput, unknown>>;
   const from = readCarried(input.from), read = reviveHeader(input.header);
   if (!from || !read || typeof input.html !== "string" || !input.html.trim()) throw failed("invalid_input", "This app could not be read, so nothing was copied.");
   const page = cleanPage(read, input.html);
   if (!page) throw failed("invalid_input", "This app is too big to copy.");
   const { html, header } = page, about = oneLine(input.about, 400);
+  const along = input.records === undefined ? undefined : takeRecords(html, input, here);
   const name = oneLine(input.name, MAX_NAME) || header.name.slice(0, MAX_NAME) || "Untitled app", icon = reviveIcon(input.icon), tour = reviveTour(input.tour);
   const list = await kv.get(PROJECTS_KEY), notes = readNotes(await kv.get(CARRIED_KEY)), token = typeof input.token === "string" && input.token ? input.token.slice(0, 60) : undefined;
   const before = token && notes.find((n) => n.token === token && projectRows(list).some((r) => r.id === n.project));
@@ -321,15 +327,31 @@ export async function takeApp(kv: KvAll, raw: unknown, now = Date.now()): Promis
       projectId, carried,
     };
   }
+  const rows = `${ROWS_KEY}${draft.projectId}`, parts = along?.held?.parts ?? [];
   try {
+    // The records first, and what names them together with the app: a copy that broke off is no copy with half of its records.
+    for (const [n, part] of parts.entries()) await kv.set(`${rows}:${n}`, part);
     await kv.setAll({
+      ...(along?.held ? { [rows]: along.held.kept } : {}),
       [projectKey(draft.projectId)]: packDraft(draft),
       ...(draft.carried === carried ? { [CARRIED_KEY]: [...notes.filter((n) => n.project !== draft.projectId), { workspace: from.workspace, app: from.app, project: draft.projectId, ...(token && input.onto === undefined ? { token } : {}) }].slice(-MAX_CARRIED) } : {}),
       ...(away ? { [AWAY_KEY]: away } : {}),
       [PROJECTS_KEY]: withRow(list, draft, now),
     });
   } catch (e) {
+    for (const n of parts.keys()) await (kv.delete ? kv.delete(`${rows}:${n}`) : kv.set(`${rows}:${n}`, null)).catch(() => {});
     throw failed("internal", `The copy could not be saved, so nothing was added there. ${e instanceof Error ? e.message : "Try again in a moment."}`);
   }
-  return { project: draft.projectId, name: draft.name, number: (draft.app?.head ?? 0) + 1, ...(token ? { mark: await markOf(revive(packDraft(draft), DEFAULT_BLUEPRINT)) } : {}) };
+  return { project: draft.projectId, name: draft.name, number: (draft.app?.head ?? 0) + 1, ...(token ? { mark: await markOf(revive(packDraft(draft), DEFAULT_BLUEPRINT)) } : {}), ...(along ? { records: along.taken } : {}) };
+}
+
+/** The records as they wait beside the copy. Only a new app gets some: one that people use has its own. */
+function takeRecords(html: string, input: Partial<Record<keyof TakeInput, unknown>>, here: Context | undefined): { held: HeldRows | null; taken: TakenRecords } {
+  const { of, tables } = (input.records && typeof input.records === "object" ? input.records : {}) as { of?: unknown; tables?: unknown };
+  if (input.same !== undefined || input.onto !== undefined || !Array.isArray(tables)) throw failed("invalid_input", "Records go along only with a new copy, so nothing was copied.");
+  const may = mayTakeRecords(of, here);
+  if (!may.ok) throw failed("forbidden", "These records stay in the organisation they are from, so nothing was copied.");
+  const got = recordsFor(html, tables, `copy-${uniqueId().replace(/[^\w-]/g, "")}`, may.near);
+  if (!got) throw failed("too_large", "These records are too much to take along, so nothing was copied. Copy the app without them, and bring them in there from a spreadsheet.");
+  return got;
 }

@@ -45,7 +45,7 @@ export function CarryWhere({ places, place, busy, onPick }: { places: readonly C
     <fieldset class="cya-part" disabled={busy}>
       <legend>Where</legend>
       <div class={`cya-rows${places.length > SCROLL_FROM ? " long" : ""}`}>
-        {places.map((p) => <Radio key={p.context.workspace} name="carry-where" checked={p === place} disabled={busy} label={p.name} sub={p.whose} onChange={() => onPick(p.context.workspace)} />)}
+        {places.map((p) => <Radio key={p.context.workspace} name="carry-where" checked={p === place} disabled={busy} label={p.name} sub={p.whose === p.name ? undefined : p.whose} onChange={() => onPick(p.context.workspace)} />)}
       </div>
     </fieldset>
   );

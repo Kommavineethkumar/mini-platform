@@ -38,7 +38,8 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
   let at = null;
   try { at = a.selectionStart; } catch {}
   draw();
-  el.scrollLeft = x;
+  // Setting it makes the browser lay the page out there and then, also where nobody sees it.
+  if (x) el.scrollLeft = x;
   if (key === null) return;
   const all = [...el.querySelectorAll("[data-k]")], to = all.find((n) => n.getAttribute("data-k") === key) || all[0];
   if (!to || to === document.activeElement) return;
