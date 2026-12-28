@@ -1,4 +1,5 @@
 // What to improve next (core/nextIdeas.ts): changes that fit this very app, read from what it keeps, shows and how it is used.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AppRecord } from "../src/core/app/records";
 import { nextOf, withoutNext } from "../src/core/app/planread";
@@ -42,6 +43,13 @@ describe("what fits the app", () => {
     const plan = "NEXT:\n- Set a monthly limit for each category - You see it in time.";
     expect(ideas(app(SPENDING), { plan })[0]?.id).toBe("planned");
     expect(ideas(app(SPENDING, "", "<h2>Budgets</h2>"), { plan }).map((i) => i.id)).not.toContain("planned");
+  });
+
+  it("knows Mini's own list and dialog parts: apps with them can search, sort, edit and undo, and all with tables import and export", () => {
+    const html = readFileSync(new URL("./fixtures/blocks-app.html", import.meta.url), "utf8");
+    const plan = "APP: Jobs\nNEXT: Let me search the jobs - You will have many.\nExport the jobs as CSV - For the tax office.\nUndo a removed job - Slips happen.";
+    expect(topics(html, { plan })).toEqual(expect.arrayContaining(["remind"]));
+    for (const i of ideas(html, { plan, max: 12 })) expect(i.ask).not.toMatch(/search|sort|undo|edit|csv|as a file/i);
   });
 
   it("offers sorting in a long list, and not on a board, where the person puts things in order", () => {

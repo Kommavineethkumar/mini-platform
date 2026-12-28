@@ -7,7 +7,7 @@ import type { AppRecord, TableField, TableSpec } from "./app/records";
 import { nextOf } from "./app/planread";
 import { SEND_USE } from "./app/sends";
 import { surfacesOf } from "./app/surfaces";
-import { basicIdeas, hasSearch, hasSort, type Idea, MAX_IDEAS, type Read, readApp } from "./ideas";
+import { basicIdeas, hasSearch, hasSort, hasUndo, type Idea, MAX_IDEAS, type Read, readApp } from "./ideas";
 
 export interface NextInput {
   html: string | undefined;
@@ -70,8 +70,10 @@ const TOPICS: Readonly<Record<string, Topic>> = {
   widget: { said: /\bwidget\b/i, has: (r) => Boolean(surfacesOf(r.html).widget) },
   late: { said: /\b(?:late|overdue)\b/i, has: seen(/\b(?:late|overdue|past due)\b/i) },
   repeat: { said: /\b(?:repeat|recurring|every (?:week|month|day))/i, has: seen(/\b(?:repeats?|recurring)\b/i) },
-  export: { said: /\b(?:csv|spreadsheet|export)\b|save .{0,30} as a file/i, has: inScript(/\.download\s*=|setAttribute\(\s*["']download|\bcsv\b/i) },
-  import: { said: /\bimport\b/i, has: seen(/\bimport\b/i) },
+  undo: { said: /\bundo\b/i, has: hasUndo },
+  // Mini puts records into a file and takes them from one, for every app with tables.
+  export: { said: /\b(?:csv|spreadsheet|export)\b|save .{0,30} as a file/i, has: (r) => r.tables.length > 0 || /\.download\s*=|setAttribute\(\s*["']download|\bcsv\b/i.test(r.script) },
+  import: { said: /\bimport\b/i, has: (r) => r.tables.length > 0 || seen(/\bimport\b/i)(r) },
   dark: { said: /\bdark (?:mode|theme)\b/i, has: (r) => r.dressed },
   tasks: { said: /\b(?:to|on) (?:my|the|our) (?:tasks|board)\b/i, has: inScript(/mini\.send\s*\(\s*["'`]task/) },
   schedule: { said: /\bschedule\b|\bmy calendar\b/i, has: inScript(/schedule\.events|mini\.send\s*\(\s*["'`]event/) },

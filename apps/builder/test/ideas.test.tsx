@@ -192,6 +192,9 @@ describe("ideas under the latest change", () => {
     expect(root.querySelector(".bd-next")).toBeNull();
     show({ ideas: IDEAS, turns: [turn("a"), turn("b")], head: 0 });
     expect(root.querySelector(".bd-next")).toBeNull();
+    // What does not work yet comes before anything new.
+    show({ ideas: IDEAS, turns: [{ ...turn("a"), left: [{ code: "everyday.keep", message: "What a person adds is lost." }] }] });
+    expect(root.querySelector(".bd-next")).toBeNull();
   });
 
   it("keeps the fixed follow-ups when the lab is off", () => {

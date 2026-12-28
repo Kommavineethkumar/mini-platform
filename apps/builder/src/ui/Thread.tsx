@@ -607,8 +607,9 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const lastIndex = turns.length - 1;
   const last = turns[lastIndex];
   // Follow-ups only after a change that worked and is the one on show, and only while the box is empty; never one the person
-  // has already asked for here (ideas for the app leave those out themselves). A selected part has quick changes of its own.
-  const offerNow = !running && last !== undefined && head === lastIndex && last.status === "done" && !text.trim() && pinned.length === 0;
+  // has already asked for here (ideas for the app leave those out themselves). A selected part has quick changes of its own, and
+  // what does not work yet comes before anything new.
+  const offerNow = !running && last !== undefined && head === lastIndex && last.status === "done" && !last.left?.length && !text.trim() && pinned.length === 0;
   const chips = offerNow && !ideas && !unsent ? freshFollowUps(suggestions, turns.map((t) => splitPointed(t.ask).said)) : [];
   // The reason for the idea in the box, shown above it until the words are changed.
   const [filled, setFilled] = useState<Pick<Idea, "ask" | "why"> | null>(null);

@@ -220,7 +220,7 @@ export const BRIEF_MAX_TOKENS = 8000;
 const BRIEF_MIN_CHARS = 80;
 
 /** What the planner leaves for later: read by code alone (planread.ts `nextOf`), offered to the person once the app is made (core/nextIdeas.ts). */
-const NEXT_PLAN_TEXT = `NEXT: <what this person will most likely miss after a week with the app and you left out of this brief: up to 3 lines, best first, each "<the change as they would ask for it, starting with a verb and naming the app's own things> - <why it helps them, one short sentence>". Each is one change that Mini can do and that fits the app as planned, in everyday words. Never looks, settings, a second app, or a wish under SWAPPED. Example: Show which clients owe me for more than 30 days - Those are the ones to call first. The builder never sees this part.>`;
+const NEXT_PLAN_TEXT = `NEXT: <what this person will most likely miss after a week with the app and you left out of this brief: up to 3 lines, best first, each "<the change as they would ask for it, starting with a verb and naming the app's own things> - <why it helps them, one short sentence>". Each is one change that Mini can do and that fits the app as planned, in everyday words. Never what every app that keeps records already has (3 above), looks, settings, a second app, or a wish under SWAPPED. Example: Show which clients owe me for more than 30 days - Those are the ones to call first. The builder never sees this part.>`;
 
 // The meta-prompt (plan first). People describe an app in a sentence; the builder model writes the whole file in one pass
 // with thinking off, so it builds only what its prompt spells out. This asks the model to write that prompt itself: work out
