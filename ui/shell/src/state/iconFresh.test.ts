@@ -17,3 +17,12 @@ it("an app's icon gets a new address when its package changes, and only then", (
   expect(drawn).toEqual(["a", `a?v=${"3".repeat(12)}`, `a?v=${"4".repeat(12)}`]);
   stop();
 });
+
+it("a new icon that comes before its new version is drawn at once; without it the old one is back", () => {
+  const was = "5".repeat(64), mark = "6".repeat(12);
+  noteAppIcons([{ id: "leads", sha256: was }]);
+  noteAppIcons([{ id: "leads", sha256: was, iconMark: mark }]);
+  expect(iconVersion("leads")).toBe(`?v=${mark}`);
+  noteAppIcons([{ id: "leads", sha256: was }]);
+  expect(iconVersion("leads")).toBe(`?v=${"5".repeat(12)}`);
+});

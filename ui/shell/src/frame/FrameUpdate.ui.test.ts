@@ -34,6 +34,12 @@ it("says a newer version is here, what is new in it, and that everything stays; 
   expect(start).toHaveBeenCalledWith("com.acme.crm-ab12cd", expect.objectContaining({ to: "1.0.2" }));
 });
 
+it("says what the app was called, when its next version has another name", () => {
+  show({ ...app(), nameBefore: "Contacts" } as ShellApp); offers("1.0.9");
+  expect(said()).toContain("A newer version of Leads is here");
+  expect(said()).toContain("It was called Contacts until now.");
+});
+
 it("asks to look first when the new version wants more", () => {
   show(); offers("1.0.3", { added: ["net.fetch"] });
   expect(said()).toContain("It asks for more access");

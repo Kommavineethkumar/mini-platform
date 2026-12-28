@@ -1313,6 +1313,10 @@ fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, Strin
                                     return Some(bundled);
                                 }
                             }
+                            // The icon of its newest version, which this person has not taken yet.
+                            if let Some(new) = crate::app_look::icon(s, &app) {
+                                return Some(crate::icon_tile::tiled(&app.id, &new).unwrap_or(new));
+                            }
                             let name = app.manifest.icon.clone().unwrap_or_else(|| "icon.svg".into());
                             if name.contains("..") || name.starts_with('/') {
                                 return None;

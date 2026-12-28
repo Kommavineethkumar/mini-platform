@@ -41,7 +41,8 @@ same set by the same generator (`tools/icons/app-glyphs.json`). They live in Bui
 package on disk is not changed. The next time the app is added from Builder it brings its own tile, in its own colour.
 
 **A changed icon shows at once.** The address of an app's icon is the same for every version, and a page keeps the picture it has.
-The shell ends the address with the package's mark once the package changed while the window was open (`state/iconFresh.ts`).
+The shell ends the address with the package's mark once the package changed while the window was open (`state/iconFresh.ts`). Other
+apps read the marked address from `GET /api/v1/apps`, and are told by `apps.changed`.
 
 ## The name, and changing both
 
@@ -76,7 +77,30 @@ a package through unseen. What is different for an app that is already here: the
 refused permission back on. A package that asks for anything more is never called a rename. The "Mini
 can't check who made this file" warning still shows the first time an app is added, and no longer each time Builder sends that same app again.
 
+## For the whole team
+
+A team has one app, and talks about it by one name. Its maker's Mini has a new name at once; everyone else has their own copy, which
+stays as it is until they press Update. So for as long as that took, one person's Leads was another person's Customers.
+
+- **The maker shares it.** After a new name or icon for an app other people have, Builder says that they still see the old one, with
+  **Share it now**. Nothing goes out by itself: sharing is the maker's step, as for any version (`builder-share.md`).
+- **The name and icon come first, the version when each person takes it.** Once the list an app came from holds a newer version under
+  another name or icon, the installed copy goes by those (`crates/mini-host/src/app_look.rs`). Its code, what it asks for and its
+  version stay until Update. An app that is open is not reloaded.
+- **Everything follows, since nothing keeps a second name.** The name is written on the install, so the sidebar, tabs, search, links,
+  requests, notices, cards and widgets have it. Where an app has only another app's id, it asks Mini for the name
+  (`noteAppNames` in `sdk/types/appNames.ts`, `followAppNames` in the SDK) in place of making one from the id, which holds the first name for good.
+- **Old links open it.** A link holds the id. The old name still finds the app in search until the new version is taken, and the notice
+  that offers that version says what it was called.
+- **A name is not a way to pass for something else.** A name of one of Mini's own apps, an empty or very long one, or one with hidden or
+  turning characters is not taken before the version is. Only an app Builder made and a Portal lists follows at all.
+
+What a person wrote themselves (a note that says "Leads", a tile they gave a title) is theirs and stays.
+
 ## What was considered
+
+- **Updating everyone at once.** The shortest way to one name, and an app would change under people's hands, or ask for more without them.
+- **A list of names beside the installs.** Every place that reads a name would have to ask it, and the first one forgotten shows the old name.
 
 - **A symbol for every app, never a drawing.** This was the first choice, because pictures from a language model are uneven and a bad
   icon is worse than a plain one. Since then a drawing is measured, looked at as a picture and corrected, and one that does not come
