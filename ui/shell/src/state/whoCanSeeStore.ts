@@ -23,7 +23,8 @@ export const closeWhoSees = (): void => { seeSheet.value = null; };
 export function whyLookHere(scope: CollabScope): string {
   const ws = contexts.value?.accounts.find((a) => a.id === scope.account)?.orgs.find((o) => o.id === scope.orgId)?.workspaces.find((w) => w.id === scope.workspaceId);
   const project = scope.kind === "project" ? ws?.projects.find((p) => p.id === scope.projectId)?.role : undefined;
-  return whyLook(scope.guest ? "guest" : ws?.role === "viewer" ? "workspace" : project === "viewer" ? "project" : undefined, namesOf(scope));
+  // In a project another workspace shares, only the role somebody has in it counts.
+  return whyLook(scope.guest ? "guest" : ws?.role === "viewer" && !scope.sharedFrom ? "workspace" : project === "viewer" ? "project" : undefined, namesOf(scope));
 }
 
 const enc = encodeURIComponent;
