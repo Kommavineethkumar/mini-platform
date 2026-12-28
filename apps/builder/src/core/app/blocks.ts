@@ -717,9 +717,15 @@ export const BLOCKS: Readonly<Record<string, string>> = {
  * declaration has them, so one that was added, renamed or hidden by hand (core/fieldsEdit.ts) changes the whole app by itself.
  */
 export const COMPOSED: Readonly<Record<string, string>> = {
-  /** A record's file: a picture small, or its name. A press opens it large in Mini's viewer (fileView.ts), which goes on to the others in `all`. */
+  /** A record's file: a picture small, or its name. A press opens it large in Mini's viewer (fileView.ts), which goes on to the others in `all`. Several of one field stand beside each other. */
   miniFile: r`function miniFile(v, small, all) {
   miniCss("file", ${css.file});
+  if (Array.isArray(v)) {
+    if (v.length < 2) return v[0] ? miniFile(v[0], small) : "";
+    const row = miniEl("div", "mk-files");
+    row.append(...v.map((x) => miniFile(x, small, all || v)));
+    return row;
+  }
   const host = typeof mini === "undefined" ? null : mini, el = miniEl("button", "mk-see" + (small ? " mk-small" : ""), v.name, { type: "button", "aria-label": "Open " + v.name });
   if (!host || !host.viewFile) return miniEl("span", "", v.name);
   el.addEventListener("click", (e) => { e.stopPropagation(); host.viewFile(v, all); });

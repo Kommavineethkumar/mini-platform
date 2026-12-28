@@ -148,7 +148,7 @@ function steps(table, r) {
 //#end
 //#photo
 /** A kept photo as a picture, any other file by its name; a press opens it large. miniFile() is Mini's. */
-const attached = (kept) => { const all = [].concat(kept || []); return all.length > 1 ? make("div", "mk-files", ...all.map((x) => miniFile(x, false, all))) : all[0] ? miniFile(all[0]) : ""; };
+const attached = (file) => (file ? miniFile(file) : "");
 //#end
 /** A record as a row. `from` is the table whose page it stands on, not named again. */
 function row(table, r, from) {

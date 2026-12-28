@@ -3,6 +3,7 @@
 // spreadsheet an app saves, and the copy of everything. docs/design/builder-app-import.md
 import { describe, expect, it } from "vitest";
 import { cellReader, COPY_KIND, type TakeOptions, recordWriter, rowTaker } from "../src/core/app/bring";
+import { sheetWriter } from "../src/core/app/takeOut";
 import { type AppRecord, RECORD_LIMITS, recordTools, type TableField, type TableSpec, tablesOf } from "../src/core/app/records";
 import { inferColumns, readSheetText, sheetTable } from "../src/core/sheet";
 import { columnReader } from "../src/core/sheet/columns";
@@ -127,11 +128,11 @@ describe("columns to fields", () => {
 });
 
 describe("a table as a spreadsheet", () => {
-  const writer = recordWriter(tools, COPY_KIND);
   const here = [lead("a", 'Ann "A", Co', { value: -5, contact: "p1", hot: true, followUp: "2026-03-31", tags: ["x, y", "z"], notes: "one\ntwo", card: { id: "f1234567", name: "card.png", type: "image/png", size: 3 } }), lead("b", "=HYPERLINK(1)", { notes: "+44 20 7946", contact: "gone" }), lead("c", "@cmd", { notes: "-1+cmd|x" })];
   const rowsOf = (n: string) => (n === "leads" ? here : PEOPLE);
+  const csv = () => sheetWriter(tools, tables, rowsOf).csv({ t: leads, fields: leads.fields, records: here });
   it("opens right in Excel, and no text runs as a formula", () => {
-    const text = writer.csv(tables, leads, rowsOf);
+    const text = csv();
     expect(text.startsWith("\ufeffCompany,Stage,Value,Follow up,Hot,Contact,Tags,Notes,Card\r\n")).toBe(true);
     expect(text).toContain('"Ann ""A"", Co",New,-5,2026-03-31,Yes,Jo Park,"x, y; z","one\ntwo",card.png\r\n');
     expect(text).toContain("\r\n'=HYPERLINK(1),New,,,No,,,+44 20 7946,\r\n'@cmd,");
@@ -139,7 +140,7 @@ describe("a table as a spreadsheet", () => {
   });
   it("comes back the same", () => {
     const cells = cellReader(tools, columnReader("en-GB"));
-    const t = sheetTable(readSheetText(writer.csv(tables, leads, rowsOf)));
+    const t = sheetTable(readSheetText(csv()));
     const cols = inferColumns([t.headers, ...t.rows], "en-GB");
     const map = cells.guess(leads, cols);
     expect(map).toEqual(["company", "stage", "value", "followUp", "hot", "contact", "tags", "notes", null]);

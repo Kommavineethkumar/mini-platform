@@ -137,8 +137,8 @@ export interface TeamRecords {
   takeBack(table: string, id: string): Promise<void>;
   /** What this person and somebody else both changed, one question each, oldest first. The other's is in the records until this person says. */
   clashes(): TeamClash[];
-  /** Answer one of them: put this person's own in its place, keep both texts, or leave the other's. */
-  settleClash(key: string, keep: "mine" | "both" | "theirs"): Promise<void>;
+  /** Answer one of them, or several fields of one record in one change: put this person's own in its place, keep both texts, or leave the other's. */
+  settleClash(key: string | readonly string[], keep: "mine" | "both" | "theirs"): Promise<void>;
   /** Records a shared table takes. */
   readonly room: number;
   /** Who uses the app here, as the workspace knows them. */
@@ -1289,8 +1289,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       look();
     },
     async settleClash(key, keep) {
-      const ask = clashes().find((c) => c.key === key);
+      const keys = typeof key === "string" ? [key] : key, [ask, ...more] = clashes().filter((c) => keys.includes(c.key));
       if (!ask) return;
+      const fields = [ask, ...more].filter((c) => c.kind === "field" && c.table === ask.table && c.id === ask.id);
       const { table: t, id } = ask, k = `${t}/${id}`, room = roomOf(t), now = room?.get(id);
       if (keep !== "theirs") {
         if (!room) throw new Error(OPENING);
@@ -1299,15 +1300,15 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         try {
           if (ask.kind === "removed") await room.remove(id, { seen: true });
           else if (ask.kind === "gone") { backing.add(k); try { await room.update(id, ask.value, { ifSeq: 0 }); } finally { setTimeout(() => backing.delete(k), 0); } }
-          else if (now && ask.field) {
-            const both = keep === "both" && typeof ask.mine === "string" && typeof ask.theirs === "string" ? `${ask.theirs.trimEnd()}\n\n${ask.mine.trimStart()}` : ask.mine;
-            await room.update(id, { ...now.value, [ask.field]: both ?? null }, { base: now.value });
+          else if (now && fields.length) {
+            const both = (c: TeamClash) => (keep === "both" && typeof c.mine === "string" && typeof c.theirs === "string" ? `${c.theirs.trimEnd()}\n\n${c.mine.trimStart()}` : c.mine);
+            await room.update(id, { ...now.value, ...Object.fromEntries(fields.map((c) => [c.field, both(c) ?? null])) }, { base: now.value });
           }
         } catch (e) { throw plain(e); }
       }
       const c = clashing.get(k);
       if (c) {
-        const next = new Map(clashing), left = c.fields.filter((f) => f !== ask.field);
+        const next = new Map(clashing), left = c.fields.filter((f) => !fields.some((x) => x.field === f));
         if (ask.kind === "field" && left.length) next.set(k, { ...c, fields: left }); else next.delete(k);
         await keepClashes(next);
       }

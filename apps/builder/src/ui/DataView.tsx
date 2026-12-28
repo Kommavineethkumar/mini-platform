@@ -5,6 +5,7 @@ import { Button, Dialog, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popove
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { COPY_KIND, recordWriter } from "../core/app/bring";
+import { sheetWriter } from "../core/app/takeOut";
 import { type AppRecord, type Move, RECORD_LIMITS, type TableField, tablesOf, type TableSpec } from "../core/app/records";
 import {
   type Act, type Applied, applyToKv, bulkOf, count, isCut, keepsData, type Kv, label, makeRecord, nameOf, nothing, num, readRows, readValues, type Rows, sameRecord,
@@ -299,13 +300,12 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
       return out;
     } finally { setBusy(""); }
   };
+  const sheets = sheetWriter(tools, tables, (n) => rowsRef.current.get(n) ?? []);
   const exportCsv = async (list: AppRecord[]) => {
     if (!t) return;
     try {
       const all = await wholeRows(list, t);
-      // Names of linked records are read first, this table's own rows last: only the ones asked for go into the file.
-      let asked = t.fields.some((f) => f.type === "link" && f.table === t.name) ? 0 : 1;
-      const text = writer.csv(tables, t, (n) => (n === t.name && asked++ > 0 ? all : (rowsRef.current.get(n) ?? [])));
+      const text = sheets.csv({ t, fields: t.fields, records: all });
       const file = `${fileName(`${name} ${t.many}`)} ${today()}.csv`;
       saveFile(file, "text/csv;charset=utf-8", text);
       setNote({ words: `Exported ${count(all.length, t)} to ${file}. Look in your downloads.` });
