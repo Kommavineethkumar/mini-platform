@@ -8,7 +8,7 @@ import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft, SentTo } from "../core/types";
 import { FIELDS_SAY, readFields } from "../core/fieldsEdit";
 import { readScreens } from "../core/screensRead";
-import { keptAfter, liveLine, livePage, liveVersion, markedOut, putBack } from "../core/published";
+import { givenVersion, keptAfter, liveLine, livePage, liveVersion, markedOut, putBack } from "../core/published";
 import { History, type KvLike, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
@@ -3078,7 +3078,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {teamOpen && teamDialogMod && team && (
           <teamDialogMod.TeamDialog key={teamDialog} name={activeTitle} team={team.name} number={versionNow} waiting={draft.projectId ? team.waitingFor(draft.projectId) : []} {...(teamUi.card ? { shown: teamUi.card } : {})}
             behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} {...(teamUi.card ? { since: newSince(draft.app, teamUi.card) } : {})} {...(draft.app ? { app: draft.app } : {})} comments={teamUi.comments} answers={teamUi.answers} picks={teamUi.picks} onGoTo={(i) => { setTeamDialog(null); versionTo(i); }} suggested={teamUi.suggested} {...(teamUi.hand ? { hand: teamUi.hand } : {})} {...(teamUi.carries ? { carries: teamUi.carries } : {})}
-            onHand={handOver} onKeep={() => (teamUi.card ? team.keepHand(teamUi.card.key) : Promise.resolve())} {...(origin ? { origin: { app: origin, note: whatChanged(draft.app), ...(originNewer && originBase ? { behind: originBase.number } : {}) }, doing } : {})} onTry={(a) => { setTeamDialog(null); if (a.key !== teamUi.card?.key) setTeamKey(a.key); }} canWrite={team.canWrite()} busy={Boolean(running)}
+            onHand={handOver} given={Boolean(givenVersion(draft))} onKeep={() => (teamUi.card ? team.keepHand(teamUi.card.key) : Promise.resolve())} {...(origin ? { origin: { app: origin, note: whatChanged(draft.app), ...(originNewer && originBase ? { behind: originBase.number } : {}) }, doing } : {})} onTry={(a) => { setTeamDialog(null); if (a.key !== teamUi.card?.key) setTeamKey(a.key); }} canWrite={team.canWrite()} busy={Boolean(running)}
             onShow={showToTeam} {...(teamUi.tell ? { onTell: () => { setTeamDialog(null); teamUi.tell?.(); } } : {})} onSee={(together) => { const key = teamUi.card?.key ?? null; setTeamDialog(null); setTeamLook(key); setTeamWith(Boolean(together)); setTeamKey(key); }} onStop={() => (teamUi.card ? team.takeBack(teamUi.card.key) : Promise.resolve())}
             onChange={(list: TeamComment[]) => { setTeamDialog(null); askComments(list); }} onWords={wordsIn} worded={worded}
             onDone={(c, done) => team.setDone(c.id, done)} onReply={(c, text) => (teamUi.card ? team.reply(teamUi.card, c, text) : Promise.resolve())} onClose={() => setTeamDialog(null)} />

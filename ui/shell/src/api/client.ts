@@ -812,7 +812,7 @@ export const api = {
   app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; storage?: { keys: number; bytes: number }; uninstallReview?: { keep: string; purge: string }; actionNames?: unknown; customisable?: boolean }>("GET", `/api/v1/apps/${id}`)
     .then((a) => { noteActionNames(a?.actionNames); return a?.storage && a.storageBytes === undefined ? { ...a, storageBytes: a.storage.bytes } : a; }),
   /** Editable Builder source bundled with an installed app (`builder-source.json`). Shell-only. */
-  appSource: (id: string) => req<{ source: unknown }>("GET", `/api/v1/apps/${encodeURIComponent(id)}/source`),
+  appSource: (id: string) => req<{ source: unknown; teamKey?: string }>("GET", `/api/v1/apps/${encodeURIComponent(id)}/source`),
   /** Shell-mediated save of a personal skill copy (e.g. from a team skill). Local shell only. */
   savePersonalSkill: (body: { name: string; description: string; body: string }) =>
     req<{ id: string; name: string; description: string; source: string; bytes: number; hash?: string }>("POST", "/api/v1/skills/personal", body),

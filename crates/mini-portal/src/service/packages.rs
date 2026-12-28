@@ -89,6 +89,7 @@ pub fn check_publish(tx: &mut Tx<'_>, user: &User, scan: &ScanResult, input: &Pu
         }
         perm::require(tx, user, Perm::RequireListing, &Target::Scope(input.scope_kind, scope_id))?;
     }
+    app_keeping::refuse_if_retired(tx, target_org.as_deref(), &m.id)?;
     if let Some(p) = tx.package_by_id(&m.id)? {
         if !may_publish_version(tx, user, &p, target_org.as_deref())? {
             return Err(conflict(format!("{} is owned by another publisher.", m.id)));
@@ -187,6 +188,8 @@ pub fn request_listing(tx: &mut Tx<'_>, user: &User, package_id: &str, version: 
     let package_version = tx.version(package_id, version)?.ok_or_else(|| MiniError::not_found("Version not found."))?;
     let scope_id = normalized_scope_id(user, &input)?;
     perm::require(tx, user, Perm::Publish, &Target::Scope(input.scope_kind, scope_id.clone()))?;
+    let org_id = scope_org(tx, input.scope_kind, scope_id.as_deref())?;
+    app_keeping::refuse_if_retired(tx, org_id.as_deref(), package_id)?;
     let people = app_sharing::clean_people(tx, user, input.scope_kind, scope_id.as_deref(), input.people.clone())?;
     if input.availability == Availability::Required {
         if !matches!(input.scope_kind, ScopeKind::Org | ScopeKind::Workspace) || people.is_some() {
@@ -382,16 +385,25 @@ pub fn resolve_context(
     Ok((org_id, ws_id, project_id))
 }
 
-/// Approved listings visible in a context, latest approved version per package.
+/// Approved listings visible in a context, latest approved version per package, without the apps the organisation retired.
 pub fn catalog(tx: &mut Tx<'_>, user: &User, q: &CatalogQuery) -> MiniResult<Value> {
+    listed(tx, user, q, false)
+}
+/// `GET /retired-apps`: the retired ones of the same catalogue, each with `retired`. Whoever needs its records can still add one.
+pub fn retired(tx: &mut Tx<'_>, user: &User, q: &CatalogQuery) -> MiniResult<Value> {
+    listed(tx, user, q, true)
+}
+fn listed(tx: &mut Tx<'_>, user: &User, q: &CatalogQuery, retired: bool) -> MiniResult<Value> {
     let (org, ws, project) = resolve_context(tx, user, q.org.as_deref(), q.workspace.as_deref(), q.project.as_deref())?;
-    let items = catalog_items(tx, user, org.as_deref(), ws.as_deref(), project.as_deref(), q.q.as_deref())?;
+    let mut items = catalog_items(tx, user, org.as_deref(), ws.as_deref(), project.as_deref(), q.q.as_deref())?;
+    items.retain(|i| i["retired"].is_null() != retired);
     let mut result = json!({"context": {"org": org, "workspace": ws, "project": project}});
     result["items"] = Value::Array(items);
     Ok(result)
 }
 
-/// Visible catalog for an already-resolved context (permission checks done by the caller).
+/// Visible catalog for an already-resolved context (permission checks done by the caller). An app the organisation retired says so in
+/// `retired`: copies of it are still set up by what the catalogue holds.
 pub fn catalog_items(
     tx: &mut Tx<'_>,
     user: &User,
@@ -478,6 +490,10 @@ pub fn catalog_items(
             best.insert(l.package_id.clone(), l);
         }
     }
+    let gone: BTreeSet<String> = match org {
+        Some(o) => tx.app_retired_in(o)?.into_iter().collect(),
+        None => BTreeSet::new(),
+    };
     let mut out = Vec::with_capacity(best.len());
     let mut ls: Vec<Listing> = best.into_values().collect();
     ls.sort_by(|a, b| a.package_id.cmp(&b.package_id));
@@ -498,6 +514,10 @@ pub fn catalog_items(
         });
         if l.people.is_some() {
             item["forPeople"] = json!(true);
+        }
+        if let (Some(o), true) = (org, gone.contains(&p.id)) {
+            item["retired"] = app_keeping::retired_json(tx, user, o, &p.id)?.unwrap_or_default();
+            item["availability"] = json!(Availability::Available);
         }
         item["manifest"] = v.manifest;
         // newest first; absent when none is blocked, so an older host sees the same entry as before
