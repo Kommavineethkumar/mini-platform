@@ -538,14 +538,17 @@ function easeInFrame(
     win.removeEventListener("click", hear, true);
     return clicked || !went;
   };
-  const overlays = () => Array.from(doc.querySelectorAll<HTMLElement>("dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]")).filter(shown);
+  const BOXES = "dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]";
+  /** What covers the page and says nothing about it: a dialog to the eye alone. */
+  const covers = (el: Element) => { const r = el.getBoundingClientRect(); return css(el).position === "fixed" && css(el).pointerEvents !== "none" && r.width * r.height > win.innerWidth * win.innerHeight * 0.6 && Boolean(el.querySelector(CAN)); };
+  const overlays = () => Array.from(doc.querySelectorAll<HTMLElement>("body *")).filter((el) => (el.matches(BOXES) || (covers(el) && !el.querySelector(BOXES) && !el.closest(BOXES))) && shown(el));
   const menus = () => Array.from(doc.querySelectorAll<HTMLElement>(".menu-list, [role=menu]")).filter(shown);
-  const notes = () => Array.from(doc.querySelectorAll<HTMLElement>("body *")).filter((el) => css(el).position === "fixed" && tidy(el.textContent) && !el.closest(`${CUT}, dialog, [role=dialog], nav, header, [aria-modal]`) && shown(el));
+  const notes = () => Array.from(doc.querySelectorAll<HTMLElement>("body *")).filter((el) => css(el).position === "fixed" && tidy(el.textContent) && !el.closest(`${CUT}, dialog, [role=dialog], nav, header, [aria-modal]`) && !el.querySelector("input, select, textarea") && shown(el));
   /** Something round it hears keys: arrows move it, say, and Enter has nothing to add. */
   const keyed = (el: Element) => up(el).some((n) => n !== doc.body && n !== doc.documentElement && (heard.get(n)?.has("keydown") || typeof (n as HTMLElement).onkeydown === "function"));
   const signature = (el: Element) => `${ownSel(el) || el.tagName}|${el.closest("li, tr, article, .item, .tile, .list") ? tidy(el.getAttribute("aria-label") ?? el.textContent).split(" ")[0] : words(el)}`;
   const GONE = /delete|remove|clear|reset|erase|discard/i;
-  const pressable = () => Array.from(doc.querySelectorAll<HTMLElement>(`button, summary, input[type=button], input[type=submit], ${ROLES}`)).filter((el) => focusable(el) && !el.closest("[data-mini-jobs]"));
+  const pressable = () => Array.from(doc.querySelectorAll<HTMLElement>(`button, summary, input[type=button], input[type=submit], ${ROLES}, [tabindex="0"]`)).filter((el) => focusable(el) && !el.matches(FIELD) && !el.closest("[data-mini-jobs]"));
   let presses = 0;
   const began = Date.now();
   const late = () => Date.now() - began > cfg.budgetMs;
@@ -553,6 +556,7 @@ function easeInFrame(
   const looked = new Set<string>();
   const shut = async () => {
     for (const d of overlays()) if (typeof (d as HTMLDialogElement).close === "function" && (d as HTMLDialogElement).open) (d as HTMLDialogElement).close();
+      else Array.from(d.querySelectorAll<HTMLElement>("button")).sort((a, b) => Number(/cancel|close|×|✕/i.test(words(b))) - Number(/cancel|close|×|✕/i.test(words(a))))[0]?.click();
     await wait(cfg.stepMs);
   };
   const boxName = (box: Element) => (tidy(box.getAttribute("aria-label")) || (box.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => tidy(id ? doc.getElementById(id)?.textContent : "")).join(" ").trim());
@@ -560,7 +564,8 @@ function easeInFrame(
     const heading = tidy(box.querySelector("h1, h2, h3")?.textContent).slice(0, 40), name = boxName(box);
     const where = `in the dialog ${heading || name || `that ${words(by)} opens`}`;
     const id = ownSel(box) || heading;
-    if (!name) add("dialog", box, screen, { what: heading || words(by), note: "it has no name. Give it aria-labelledby with the id of its heading." }, `name|${id}`);
+    if (!box.matches(BOXES)) add("dialog", box, screen, { what: heading || words(by), note: "it covers the page, but nothing says that it is a dialog." }, `kind|${id}`);
+    else if (!name) add("dialog", box, screen, { what: heading || words(by), note: "it has no name. Give it aria-labelledby with the id of its heading." }, `name|${id}`);
     const inside = active();
     if (!inside || !box.contains(inside)) add("dialog", box, screen, { what: heading || name || words(by), note: "the keyboard stays behind it when it opens." }, `in|${id}`);
     const sort = `${id}|${heading.replace(/\d+/g, "")}`;
@@ -575,13 +580,15 @@ function easeInFrame(
     await shut();
     if (!active() && by.isConnected && shown(by) && !modal.has(box)) add("lost", by, screen);
   };
+  /** Parts of the page that a press may bring up: a step, a screen of a tab list of its own, a panel. */
+  const parts = () => new Set(Array.from(doc.querySelectorAll<HTMLElement>("section, article, form, main > *, main > * > div, [id]")).filter((el) => !el.closest(CUT) && el.childElementCount > 0 && shown(el)));
   const press = async (screen: string) => {
     for (let n = 0; n < cfg.presses && !late(); n++) {
       // What takes something away comes last: the rest needs it.
       const next = pressable().filter((el) => !el.closest("[role=tablist]") && !seen.has(`${screen}|${signature(el)}`)).sort((a, b) => Number(GONE.test(words(a))) - Number(GONE.test(words(b))))[0];
       if (!next) return;
       seen.add(`${screen}|${signature(next)}`);
-      const before = new Set(overlays()), menusBefore = new Set(menus()), notesBefore = new Set(notes().map((el) => tidy(el.textContent)));
+      const before = new Set(overlays()), menusBefore = new Set(menus()), notesBefore = new Set(notes().map((el) => tidy(el.textContent))), partsBefore = parts();
       const state = () => ["aria-pressed", "aria-selected", "aria-checked", "aria-current"].map((a) => next.getAttribute(a)).join();
       const was = state();
       next.focus();
@@ -590,7 +597,7 @@ function easeInFrame(
       const name = words(next), tag = tagOf(next), sel = selOf(next);
       presses += 1;
       const heard = enter(next);
-      if (!heard && !chosen && !next.matches(NATIVE) && !keyed(next)) add("keys", next, screen);
+      if (!heard && !chosen && next.matches(ROLES) && !keyed(next)) add("keys", next, screen);
       await wait(cfg.stepMs);
       const box = overlays().find((d) => !before.has(d));
       if (box) { await inBox(box, next, screen); continue; }
@@ -603,10 +610,19 @@ function easeInFrame(
         else if (!active()) add("lost", next, screen);
         continue;
       }
-      for (const el of notes()) {
+      const fresh = notes().filter((el) => { const t = tidy(el.textContent); return !notesBefore.has(t) && t.length >= 4 && t.length <= 200; });
+      // The page's own help says it a moment later.
+      if (fresh.length) await wait(cfg.stepMs);
+      const aloud = tidy(doc.querySelector("[data-mini-voice]")?.textContent);
+      for (const el of fresh) {
         const text = tidy(el.textContent);
-        if (notesBefore.has(text) || text.length < 4 || text.length > 200) continue;
+        if (aloud && aloud === text) continue;
         if (!el.closest("[role=status], [role=alert], [role=log], [aria-live=polite], [aria-live=assertive], output") && !el.querySelector("[role=status], [role=alert], [aria-live=polite], [aria-live=assertive], output")) add("said", el, screen, { what: text.slice(0, 60) });
+      }
+      for (const el of parts()) {
+        if (partsBefore.has(el) || looked.has(ownSel(el)) || !ownSel(el) || (el.parentElement && looked.has(ownSel(el.parentElement)))) continue;
+        looked.add(ownSel(el));
+        await look(el, `${screen ? `${screen}, ` : ""}after ${name}`);
       }
       // Its place: on the same part, or on what came instead of it. A part that went for good may leave it where the page says.
       if (!active()) {
@@ -628,7 +644,7 @@ function easeInFrame(
       count += 1;
       await look(doc.body, where);
       const heads = Array.from(doc.querySelectorAll("h1, h2, [role=heading]")).filter((h) => shown(h) && !h.closest("dialog"));
-      if (heads.length === 0) add("heading", doc.body, where, { what: screen || "page" }, `heading|${screen}`);
+      if (heads.length === 0) add("heading", doc.body, where, { what: screen || "page", tag: "<body>", sel: "", reach: 0 }, `heading|${screen}`);
     }
     for (const [i, screen] of (names.length ? names : [""]).entries()) {
       if (late()) break;

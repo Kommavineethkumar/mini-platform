@@ -25,12 +25,15 @@ const cacheDir = mkdtempSync(join(tmpdir(), "builder-ease-"));
 const vite = await createServer({ root: BUILDER, configFile: false, cacheDir, logLevel: "error", appType: "custom", server: { middlewareMode: true, watch: null } });
 const smokeMod = await vite.ssrLoadModule("/src/core/app/smoke.ts");
 const { byWeight, easeMessage } = await vite.ssrLoadModule("/src/core/app/ease.ts");
+const { applyStyle, DEFAULT_STYLE, readStyle } = await vite.ssrLoadModule("/src/core/app/look.ts");
+// Builder gives each new app a look of its own; a file written by hand gets the plain one.
+const looked = (html) => (readStyle(html) ? html : applyStyle(html, DEFAULT_STYLE));
 let apps;
 if (argv.ready) {
   const { READY, makeReady } = await vite.ssrLoadModule("/src/core/ready/index.ts");
   const want = positionals.flatMap((p) => p.split(","));
   apps = await Promise.all(READY.filter((r) => want.length === 0 || want.includes(r.id)).map(async (r) => ({ id: r.id, html: (await makeReady(r.id)).html })));
-} else apps = positionals.map((file) => ({ id: basename(file) === "app.html" ? basename(dirname(resolve(file))) : basename(file), html: readFileSync(file, "utf8") }));
+} else apps = positionals.map((file) => ({ id: basename(file) === "app.html" ? basename(dirname(resolve(file))) : basename(file), html: looked(readFileSync(file, "utf8")) }));
 
 const browser = await chromium.launch({ executablePath: chromePath() });
 const pass = passRunner(browser, smokeMod);
