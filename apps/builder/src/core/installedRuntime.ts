@@ -347,7 +347,7 @@ export function installedHost(): InstalledHost {
         "Open this app inside Mini to use this.",
         how,
       );
-      if (!ok) throw Object.assign(Error(message ?? `Mini refused ${capability} ${op}.`), { status, code: (data as { error?: { code?: unknown } } | null)?.error?.code });
+      if (!ok) throw Object.assign(Error(message ?? `Mini refused ${capability} ${op}.`), { status, code: (data as { error?: { code?: unknown } } | null)?.error?.code, detail: (data as { error?: { detail?: unknown } } | null)?.error?.detail });
       return data;
     },
     page: (fn) => void pageHeard.push(fn),

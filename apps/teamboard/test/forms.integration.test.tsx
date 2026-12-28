@@ -39,7 +39,7 @@ async function pageOf(mini: Mini) {
     write: async (label: string, text: string) => { const el = await until(label, () => field(label)).catch(say); if (el) await act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }); },
     says: (text: string) => until(`“${text}”`, () => root.textContent?.includes(text)).catch(say),
     undo: async () => { await act(async () => { for (const cb of [...hear]) cb({ name: "toast.action", args: { action: "Undo" } }); }); },
-    forms: async () => { await page.press("More"); await page.press("Request forms"); await until("the forms", () => root.querySelector('[role="dialog"]')).catch(say); },
+    forms: async () => { await page.press("More"); if (!page.button("Request forms")) await page.press("Set up this board"); await page.press("Request forms"); await until("the forms", () => root.querySelector('[role="dialog"]')).catch(say); },
   };
   return page;
 }
@@ -214,6 +214,7 @@ it.skipIf(off)("another team's form that was shut or changed meanwhile is not se
   const context = { ...b.context, project: other };
   const pb = await pageOf(new Proxy(b, { get: (m, k) => k === "context" ? context : k === "collab" ? undefined : Reflect.get(m, k) }) as Mini);
   await pb.press("More");
+  if (!pb.button("Request forms")) await pb.press("Set up this board");
   await pb.press("Request forms");
   await pb.press("Ask another team");
   await pb.press("Design request");

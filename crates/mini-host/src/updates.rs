@@ -173,7 +173,7 @@ fn constraint_within(prev: Option<&Value>, next: &Value) -> bool {
 
 /// Constraints that only add reach: without one the capability reaches less, or nothing. Every other key an installed version had is a limit,
 /// a word this Mini does not know included, so a version without it reaches further.
-const REACHES_LESS_WITHOUT: &[&str] = &["actions", "apps", "as", "askLocal", "commands", "create", "fields", "hosts", "manage", "mode", "privacy", "team"];
+const REACHES_LESS_WITHOUT: &[&str] = &["actions", "apps", "as", "askLocal", "commands", "create", "fields", "hosts", "kinds", "manage", "mode", "privacy", "team"];
 /// Flags that hold a capability back while they are `true`; left out is as wide as `false`.
 const HOLDS_BACK: &[&str] = &["confined", "publicOnly"];
 
