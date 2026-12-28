@@ -63,7 +63,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben sees what Asha added and changed, b
   } finally { for (const r of opened) r.close(); await t.end(); }
 }, 180_000);
 
-it.skipIf(!process.env.MINI_E2E_BINARY)("what Ben wrote with no connection and Asha changed meanwhile comes back to him, and what only he changed is kept", async () => {
+it.skipIf(!process.env.MINI_E2E_BINARY)("what Ben wrote with no connection and Asha changed meanwhile is asked of him, and what only he changed is kept", async () => {
   const t = await team({ people: ["Asha", "Ben"], apps: [APP] }), opened: TeamRecords[] = [];
   try {
     const open = async (who: string) => {
@@ -94,8 +94,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("what Ben wrote with no connection and A
     await asha.store("deals").set("b", { name: "Beta", note: "", stage: "won" }, { name: "Beta", note: "", stage: "new" });
     await t.of("Ben").online();
     await until("both changes of Beta at Asha's", async () => (await asha.store("deals").load()).some((r) => r.id === "b" && r.value.note === "Also from the train" && r.value.stage === "won"), 60_000);
-    await until("his words to come back to Ben", () => lost.length, 20_000);
-    expect(lost).toEqual([["deals", expect.objectContaining({ id: "a", note: "From the train" }), expect.stringMatching(/changed this first/)]]);
+    await until("Ben to be asked", () => ben.clashes().length, 20_000);
+    expect([ben.clashes(), lost]).toEqual([[expect.objectContaining({ table: "deals", id: "a", kind: "field", field: "note", mine: "From the train", theirs: "Asha was first" })], []]);
     expect((await asha.store("deals").load()).find((r) => r.id === "a")?.value.note).toBe("Asha was first");
   } finally { for (const r of opened) r.close(); await t.end(); }
 }, 180_000);
