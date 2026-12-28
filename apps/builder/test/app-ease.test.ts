@@ -18,6 +18,7 @@ import { runApp } from "./smokeRun";
 
 const finding = (kind: EaseFinding["kind"], more: Partial<EaseFinding> = {}): EaseFinding => ({ kind, what: "Milk", where: "", tag: "<div class=\"row\">", ...more });
 const report = (...findings: EaseFinding[]): EaseReport => ({ findings, screens: 1, controls: 4, pressed: 2, texts: 9 });
+// biome-ignore lint/suspicious/noTemplateCurlyInString: the page writes it, not the test
 const PAGE = '<!doctype html><html lang="en"><head><style>.row{color:red}</style></head><body><button class="x" data-del="1">×</button><p class="row">Milk</p><script>const a = `<button class="x" data-del="${1}">×</button>`;</script></body></html>';
 
 describe("the report of the look", () => {

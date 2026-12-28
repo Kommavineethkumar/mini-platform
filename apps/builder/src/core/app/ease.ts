@@ -363,6 +363,12 @@ function easeInFrame(
         if (/url\(|image-set|element\(/.test(image)) return null;
         const stops = (image.match(/(?:rgba?|color|oklch|oklab|hsla?)\([^()]*\)/g) ?? []).map(colour).filter((c): c is Rgba => c !== null);
         if (stops.length === 0) return null;
+        // A ring for progress: its middle is filled by the first layer, or by a part of its own in front, and the words stand there.
+        if (image.includes("conic-gradient")) {
+          const disc = ["::before", "::after"].map((p) => { const q = css(n, p); return q.content && q.content !== "none" ? colour(q.backgroundColor) : null; }).find((c) => c && c[3] > 0.98);
+          const middle = disc ?? (/^radial-gradient\(/.test(image) && (stops[0] as Rgba)[3] > 0.98 ? stops[0] : undefined);
+          if (middle) { layers.push([middle]); break; }
+        }
         layers.push(stops);
         if (stops.every((c) => c[3] > 0.98)) break;
       }
