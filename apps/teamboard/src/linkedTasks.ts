@@ -8,6 +8,9 @@ import { isDone } from "./widgets";
 
 const TEAM = "task:";
 export const taskLinkKey = (id: string, personal: boolean): string => (personal ? mineKey(id) : `${TEAM}${id}`);
+/** Mini's key for a whole board, in the workspace or the project it is in: the person's own, or a team's (moveSteps.ts). */
+export const OWN_BOARD = mineKey("board"), TEAM_BOARD = "board";
+export const isBoardKey = (key: string): boolean => key === OWN_BOARD || key === TEAM_BOARD;
 
 function detailOf(t: Task, data: BoardData, today: string): string {
   if (isDone(t, data)) return "Done";

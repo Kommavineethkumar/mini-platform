@@ -443,7 +443,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
 }
 
 const CSS = [
-  "[data-mini-team-bar]{display:block;font:400 13px/1.45 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif);color:var(--muted,#71717a)}",
+  "[data-mini-team-bar]{display:block;font:400 calc(13px*var(--text-scale,1))/1.45 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif);color:var(--muted,#71717a)}",
   "body>[data-mini-team-bar]{padding:10px 16px 0}",
   "[data-mini-team-bar] .mt-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}",
   "[data-mini-team-bar] svg{flex:none;width:16px;height:16px}",
@@ -484,7 +484,7 @@ const CSS = [
   "[data-mini-team-bar] li button:not(.mt-act):hover{text-decoration:underline}",
   "[data-mini-team-bar] .mt-when{flex:none;font-variant-numeric:tabular-nums}",
   "[data-mini-team-bar] .mt-error{flex-basis:100%;margin:4px 0 0;color:var(--danger,inherit)}",
-  "@media (pointer:coarse){[data-mini-team-bar] .mt-box{min-height:44px;font-size:16px}[data-mini-team-bar] button{min-height:44px}[data-mini-team-bar] .mt-name{padding:12px 10px}[data-mini-team-bar] li{padding:0}[data-mini-team-bar] li button:not(.mt-act){min-height:44px}}",
+  "@media (pointer:coarse){[data-mini-team-bar] .mt-box{min-height:44px;font-size:calc(16px*var(--text-scale,1))}[data-mini-team-bar] button{min-height:44px}[data-mini-team-bar] .mt-name{padding:12px 10px}[data-mini-team-bar] li{padding:0}[data-mini-team-bar] li button:not(.mt-act){min-height:44px}}",
 ].join("\n");
 
 /**

@@ -46,14 +46,14 @@ const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: "nume
 
 const CSS = [
   ":host{all:initial;color-scheme:inherit}",
-  "dialog{box-sizing:border-box;width:min(34rem,calc(100vw - 2rem));height:min(40rem,calc(100vh - 4rem));padding:0;border:1px solid var(--border,var(--hair,GrayText));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,0 12px 40px rgb(0 0 0/.22));font:400 var(--fs-body,13px)/1.5 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif);overflow:hidden}",
+  "dialog{box-sizing:border-box;width:min(34rem,calc(100vw - 2rem));height:min(40rem,calc(100vh - 4rem));padding:0;border:1px solid var(--border,var(--hair,GrayText));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,0 12px 40px rgb(0 0 0/.22));font:400 var(--fs-body,calc(13px*var(--text-scale,1)))/1.5 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif);overflow:hidden}",
   "dialog[open]{display:flex;flex-direction:column}",
   "dialog::backdrop{background:var(--scrim-modal,rgb(0 0 0/.35))}",
   "header{display:flex;align-items:flex-start;gap:8px;padding:16px 16px 8px}",
   "header>div{flex:1;min-width:0}",
   ".kind,.day,.when,.k,.was,.note,.quiet{color:var(--muted,GrayText)}",
-  ".kind,.day,.note,.when{font-size:var(--fs-sm,12px)}",
-  "h2{margin:0;font-size:var(--fs-lg,16px);font-weight:600;line-height:1.35;overflow-wrap:anywhere;outline:none}",
+  ".kind,.day,.note,.when{font-size:var(--fs-sm,calc(12px*var(--text-scale,1)))}",
+  "h2{margin:0;font-size:var(--fs-lg,calc(16px*var(--text-scale,1)));font-weight:600;line-height:1.35;overflow-wrap:anywhere;outline:none}",
   ".tabs{display:flex;gap:4px;padding:0 16px 10px}",
   ".tabs button{min-height:30px;padding:0 12px;border-color:transparent;border-radius:999px;color:var(--muted,GrayText)}",
   ".tabs button[aria-pressed=true]{border-color:var(--border,var(--hair,GrayText));color:inherit;background:color-mix(in srgb,currentColor 7%,transparent)}",

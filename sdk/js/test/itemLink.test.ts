@@ -24,6 +24,8 @@ describe("writing a link", () => {
     expect(itemLink({ app: "core", key: "a" })).toBeNull();
     expect(itemLink({ app: APP, key: "a", project: "prj_1" })).toBeNull();
     expect(itemLink({ app: APP, key: "a", workspace: "local:me" })).toBeNull();
+    // Only for what the person alone reads: what they moved out of their own workspace still leads back there.
+    expect(itemLink({ app: APP, key: "mine:a", workspace: "local:me" }, true)).toBe(`mini://open?app=${APP}&item=mine%3Aa&ws=local:me`);
   });
 });
 
@@ -48,7 +50,7 @@ describe("reading one a stranger may have written", () => {
     ["a character cut in half", `mini://open?app=${APP}&item=%E7%95`],
     ["a broken escape", `mini://open?app=${APP}&item=%zz`],
     ["an account in the workspace", `mini://open?app=${APP}&item=launch&ws=acct_9/ws_1`],
-    ["a personal workspace", `mini://open?app=${APP}&item=launch&ws=local:me`],
+    ["a personal workspace of an account", `mini://open?app=${APP}&item=launch&ws=local:a/me`],
     ["a project alone", `mini://open?app=${APP}&item=launch&prj=prj_1`],
     ["a view that cannot be", `mini://open?app=${APP}&view=../x&item=launch`],
     ["a fragment", `${LINK}#x`],

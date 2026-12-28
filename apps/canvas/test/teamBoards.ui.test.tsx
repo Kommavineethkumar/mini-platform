@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   collab: undefined as unknown, kv: undefined as unknown, params: {} as Record<string, unknown>, toast: vi.fn(),
   rows: new Map<string, SidebarEntry>(), commands: [] as ((c: { name: string; args?: unknown }) => void)[],
   handlers: new Map<string, (args: { id: string; action?: string }) => unknown>(),
-  shown: [] as unknown[], did: [] as string[], open: undefined as ((key: string) => unknown) | undefined,
+  shown: [] as unknown[], did: [] as string[], open: undefined as ((key: string) => unknown) | undefined, places: undefined as unknown,
 }));
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -20,7 +20,7 @@ vi.mock("@mini/sdk", async (actual) => {
     ...real,
     mini: {
       get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: "ws_1" }; },
-      settings: {}, get view() { return { params: mocks.params, instance: "v1" }; }, visible: true, handle, duplicate: real.makeDuplicate(handle),
+      settings: {}, get view() { return { params: mocks.params, instance: "v1" }; }, visible: true, handle, duplicate: real.makeDuplicate(handle), get places() { return mocks.places; },
       shared: { show: (item: unknown) => { mocks.shown.push(item); }, did: (words: string) => { mocks.did.push(words); }, onOpen: (cb: (key: string) => unknown) => { mocks.open = cb; return () => { mocks.open = undefined; }; } },
       on: (name: string, fn: (c: { name: string; args?: unknown }) => void) => { if (name === "command") mocks.commands.push(fn); return () => { mocks.commands = mocks.commands.filter((f) => f !== fn); }; },
       ui: { setTitle: vi.fn(), toast: (...a: unknown[]) => mocks.toast(...a), openView: vi.fn() },
@@ -57,7 +57,7 @@ const box = (x: number): BoxShape => ({ kind: "rect", parent: { id: "root", pos:
 const host = document.createElement("div");
 document.body.append(host);
 let net: ReturnType<typeof relay>;
-beforeEach(() => { net = relay(); mocks.rows.clear(); mocks.handlers.clear(); mocks.commands = []; mocks.toast.mockReset(); mocks.shown.length = 0; mocks.did.length = 0; mocks.params = {}; mocks.kv = fakeKv(); });
+beforeEach(() => { net = relay(); mocks.rows.clear(); mocks.handlers.clear(); mocks.commands = []; mocks.toast.mockReset(); mocks.shown.length = 0; mocks.did.length = 0; mocks.params = {}; mocks.places = undefined; mocks.kv = fakeKv(); });
 afterEach(async () => { await act(async () => { render(null, host); }); });
 
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
@@ -371,4 +371,60 @@ it("shares a board of the person's own as a copy, and keeps theirs", async () =>
   const still = await device.collab.room("canvas.copy.mine", { validate: validShape, scope: "personal" });
   expect(still.entries()).toHaveLength(2);
   still.close();
+});
+
+// "Move or copy to another workspace" (docs/design/move-work.md): the worker marks the team's entry, and every window's list is live.
+const MOVE = "Move or copy to another workspace…";
+const moved = async (id: string, by: { id: string; name: string }, back = false) => {
+  const hers = await ashaList();
+  await hers.patch(id, { gone: back ? null : { ...by, at: 9, moved: "tok_12345678" } }, at(hers, id));
+  hers.close();
+  await settle();
+};
+const places = (follow = vi.fn(async () => false)) => { const move = vi.fn(async () => true); mocks.places = { canMove: async () => true, move, follow }; return { move, follow }; };
+
+it("has Mini move a team board by its own key, from its row and from the board", async () => {
+  const { move } = places();
+  await ashaMakes(LAUNCH, "Launch", 3);
+  mocks.params = { board: LAUNCH };
+  await mount();
+  await command("action", { id: LAUNCH, action: "move" });
+  await press(await moreRow(MOVE, host));
+  expect(move.mock.calls).toEqual([[{ key: LAUNCH, title: "Launch" }], [{ key: LAUNCH, title: "Launch" }]]);
+});
+
+it("goes to the first board when this person moved the one on screen, and back to it on Undo", async () => {
+  places();
+  await ashaDraws("canvas", 2);
+  await ashaMakes(LAUNCH, "Launch", 3);
+  mocks.params = { board: LAUNCH };
+  await mount();
+  await moved(LAUNCH, { id: "usr_me", name: "Me" });
+  expect([titles(), active()]).toEqual([["Design"], ["Design"]]);
+  expect(label()).toContain("2 shapes");
+  await moved(LAUNCH, { id: "usr_me", name: "Me" }, true);
+  expect([titles(), active()]).toEqual([["Design", "Launch"], ["Launch"]]);
+  expect(label()).toContain("3 shapes");
+});
+
+it("keeps a board on screen that a teammate moved, says so, and can put it back", async () => {
+  places();
+  await ashaMakes(LAUNCH, "Launch", 3);
+  mocks.params = { board: LAUNCH };
+  await mount();
+  await moved(LAUNCH, ASHA);
+  expect(label()).toContain("3 shapes");
+  expect(host.textContent).toContain("Asha moved this board to another workspace, so it is off the team’s list. Nothing on it was deleted.");
+  await press(button("Put it back"));
+  expect(titles()).toEqual(["Design", "Launch"]);
+});
+
+it("goes to a team board where it is now before it says that there is none", async () => {
+  const { follow } = places(vi.fn(async () => true));
+  await ashaDraws("canvas", 2);
+  mocks.params = { board: "canvas.team.nowhere" };
+  await mount();
+  expect(follow.mock.calls).toEqual([[{ key: "canvas.team.nowhere" }]]);
+  expect(label()).toContain("2 shapes");
+  expect(said()).not.toContain(TEAM_BOARD_MISSING);
 });

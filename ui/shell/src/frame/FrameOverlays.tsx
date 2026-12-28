@@ -80,6 +80,7 @@ import { ContactPickMount } from "./ContactPick";
 import { PlaceCopyMount } from "./PlaceCopyPanel"; // Copy to another workspace (labs)
 import { AcrossPickMount } from "./sidebar/AcrossMenu"; // Move tabs to another workspace (labs.pagesacross)
 import { wireAppRecords } from "../state/appRecords";
+import { workCard } from "./moveWorkFrames"; // Move or copy to another workspace
 import { itemPick, wireItemPick } from "./itemPickFrames";
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
@@ -104,6 +105,7 @@ import { wrapSheet } from "../state/wrapUpStore";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
 import { copySkillRequest } from "../state/skillCopy";
 
+const MoveWorkMount = lazyComponent(() => import("./MoveWork").then((m) => m.MoveWorkMount));
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const CopySkillToPersonal = lazyComponent(() => import("./CopySkillToPersonal").then((m) => m.CopySkillToPersonal));
 const WidgetSetDialogs = lazyComponent(() => import("./sidebar/WidgetSetDialogs").then((m) => m.WidgetSetDialogs));
@@ -289,6 +291,7 @@ export function Overlays() {
       <ProjectPickMount />
       <ContactPickMount />
       <PlaceCopyMount />
+      {workCard.value && <MoveWorkMount />}
       <AcrossPickMount />
       <ItemPickMount />
       <EnvironmentSheetMount />

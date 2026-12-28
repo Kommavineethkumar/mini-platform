@@ -12,14 +12,15 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (args: { id: string; action?: string }) => unknown>(),
   set: vi.fn(async (_entries: unknown[]) => 0),
   linkable: [] as unknown[], open: undefined as ((key: string) => unknown) | undefined,
+  places: undefined as unknown, stored: new Set<(d: unknown) => void>(),
 }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
     get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: mocks.workspace }; },
-    settings: {}, view: { params: {}, instance: "v1" }, visible: true,
+    settings: {}, view: { params: {}, instance: "v1" }, visible: true, get places() { return mocks.places; },
     shared: { show: () => {}, linkable: (item: unknown) => { mocks.linkable.push(item); }, onOpen: (cb: (key: string) => unknown) => { mocks.open = cb; return () => { mocks.open = undefined; }; } },
-    on: (name: string, fn: (c: { name: string; args?: unknown }) => void) => { if (name === "command") mocks.commands.push(fn); return () => { mocks.commands = mocks.commands.filter((f) => f !== fn); }; },
+    on: (name: string, fn: (c: { name: string; args?: unknown }) => void) => { if (name === "command") mocks.commands.push(fn); if (name === "storage.changed") mocks.stored.add(fn as (d: unknown) => void); return () => { mocks.commands = mocks.commands.filter((f) => f !== fn); }; },
     ui: { setTitle: vi.fn(), toast: (t: string) => mocks.toast(t), openView: vi.fn() },
     sidebar: {
       list: async () => [...mocks.rows.values()],
@@ -32,8 +33,8 @@ vi.mock("@mini/sdk", async (actual) => ({
 import { createCollabRoom, type SidebarEntry, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import { validShape, type BoxShape as Shape } from "../src/model";
-import { moreRow } from "./fixtures/boardMenus";
-import { boardsKey, type Boards } from "../src/boards";
+import { closeMenus, moreRow } from "./fixtures/boardMenus";
+import { boardsKey, cameBack, movedAway, type Boards } from "../src/boards";
 import { OWN_BOARD_GONE } from "../src/sharedBoard";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
@@ -70,11 +71,11 @@ const LEFT = "abc:1", RIGHT = "abc:2";
 
 const host = document.createElement("div");
 document.body.append(host);
-let appKv: ReturnType<typeof fakeKv>;
+let appKv: ReturnType<typeof fakeKv>, boardKv: ReturnType<typeof fakeKv>;
 beforeEach(async () => {
-  mocks.handlers.clear(); mocks.rows.clear(); mocks.commands = []; mocks.set.mockClear(); mocks.toast.mockReset(); mocks.workspace = "local:ws_1";
+  mocks.handlers.clear(); mocks.rows.clear(); mocks.commands = []; mocks.places = undefined; mocks.stored.clear(); mocks.set.mockClear(); mocks.toast.mockReset(); mocks.workspace = "local:ws_1";
   const f = fakeCollab(SCOPE);
-  appKv = fakeKv();
+  appKv = fakeKv(); boardKv = f.kv;
   const r = await f.collab.room<Shape, never>("canvas", { validate: validShape });
   await r.batch([
     { op: "set", id: LEFT, value: shape({ x: 100, y: 100, parent: { id: "root", pos: "V" } }), ifSeq: 0 },
@@ -275,4 +276,95 @@ it("names the board on screen for links to other apps, opens one by its key, and
   await send("mine:canvas.team.launch1");
   expect(host.textContent).toContain(OWN_BOARD_GONE);
   expect(mocks.linkable.at(-1)).toEqual({ key: "mine:canvas", title: "Personal canvas" });
+});
+
+// "Move or copy to another workspace" (docs/design/move-work.md). Mini's window asks where and has the worker do it; here it is played.
+const MOVE = "Move or copy to another workspace…";
+const withPlaces = async (o: { can?: boolean; move?: unknown; follow?: unknown } = {}) => {
+  mocks.places = { canMove: async () => o.can ?? true, move: o.move ?? vi.fn(async () => true), follow: o.follow ?? vi.fn(async () => false) };
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  await settle();
+};
+const actionsOf = (title: string) => (own(title).actions ?? []).map((a) => a.id);
+/** What the worker does to the list, as Mini tells the page of it. */
+const written = async (next: Boards) => {
+  appKv.store.set(boardsKey("local:ws_1"), copy(next));
+  await act(async () => { for (const f of mocks.stored) f({ workspace: "local:ws_1", key: boardsKey("local:ws_1") }); });
+  await settle();
+};
+
+it("offers to move a board only when there is another workspace to take it to", async () => {
+  await command("create", { id: "" });
+  await typeName("Launch plan");
+  expect(await row(MOVE)).toBeNull();
+  await closeMenus();
+  expect(actionsOf("Launch plan")).not.toContain("move");
+  await withPlaces({ can: false });
+  expect(actionsOf("Launch plan")).not.toContain("move");
+  await withPlaces();
+  expect(actionsOf("Launch plan")).toContain("move");
+  expect(await row(MOVE)).toBeTruthy();
+  await closeMenus();
+});
+
+it("asks Mini to move the board by its key and name, and says so when Mini could not", async () => {
+  const move = vi.fn(async () => true);
+  await withPlaces({ move });
+  await click(await row(MOVE));
+  expect(move.mock.calls).toEqual([[{ key: "mine:canvas", title: "Personal canvas" }]]);
+  await command("create", { id: "" });
+  await typeName("Launch plan");
+  const { id } = own("Launch plan");
+  await command("activate", { id: "canvas" });
+  await command("action", { id, action: "move" });
+  expect(move.mock.calls.at(-1)).toEqual([{ key: `mine:${id}`, title: "Launch plan" }]);
+  expect(toasts()).toEqual([]);
+  move.mockResolvedValueOnce(false);
+  await command("action", { id, action: "move" });
+  expect(`${host.textContent} ${toasts().join(" ")}`).toContain("Mini could not open that now. Try again.");
+});
+
+it("keeps what is being typed before Mini reads the board", async () => {
+  let read: unknown;
+  await withPlaces({ move: async () => { read = [...boardKv.store].filter(([k]) => k.startsWith("collab/v1/p/canvas/e/")).map(([, e]) => (e as { value: Shape }).value.text); return true; } });
+  canvas().focus();
+  for (const type of ["pointerdown", "pointerup"]) await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: 190, clientY: 190, bubbles: true, button: 0, pointerId: 1 })); });
+  await act(async () => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  await settle();
+  const field = must(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "the text field");
+  await act(async () => { field.value = "Half a thought"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click(await row(MOVE));
+  expect(read).toContain("Half a thought");
+});
+
+it("leaves the list and the screen once a board has moved, and comes back to both on Undo", async () => {
+  await withPlaces();
+  await command("create", { id: "" });
+  await typeName("Launch plan");
+  const { id } = own("Launch plan"), before = must(kept(), "the list");
+  expect(active()).toEqual(["Launch plan"]);
+  const gone = must(movedAway(before, id, "tok_12345678", Date.now()), "the board that left");
+  await written(gone);
+  expect(titles()).toEqual(["My space"]);
+  expect(active()).toEqual(["My space"]);
+  expect(label()).toBe("Canvas with 2 shapes");
+  await written(must(cameBack(gone, id, "tok_12345678"), "the board that came back"));
+  expect(titles()).toEqual(["My space", "Launch plan"]);
+  expect(active()).toEqual(["Launch plan"]);
+});
+
+it("goes to a moved board where it is now, and says that it is gone only when Mini does not know it", async () => {
+  const follow = vi.fn(async () => true);
+  await withPlaces({ follow });
+  await command("create", { id: "" });
+  await typeName("Launch plan");
+  const { id } = own("Launch plan"), send = async () => { await act(async () => { mocks.open?.(`mine:${id}`); }); await settle(); };
+  await written(must(movedAway(must(kept(), "the list"), id, "tok_12345678", Date.now()), "the board that left"));
+  await send();
+  expect(follow.mock.calls).toEqual([[{ key: `mine:${id}` }]]);
+  expect(host.textContent).not.toContain(OWN_BOARD_GONE);
+  follow.mockResolvedValue(false);
+  await send();
+  expect(host.textContent).toContain(OWN_BOARD_GONE);
+  expect(active()).toEqual(["My space"]);
 });
