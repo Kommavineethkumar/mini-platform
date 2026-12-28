@@ -10,7 +10,7 @@ import { appWords, discussionEntryId } from "@mini/types/itemDiscussion";
 import { parseSharedItem } from "@mini/types/sharedItem";
 import { DID_STOPPED } from "@mini/types/teamActivity";
 import { HostError } from "../api/client";
-import { awayNews } from "./awayHanded";
+import { awayNews, forgetAway } from "./awayHanded";
 import { parseCoreDoc, readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { activeTeamScope, closeDiscussions, discussionSheet, eventIn, indexOf } from "./itemDiscussions";
 import { missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
@@ -19,7 +19,7 @@ import { CORE } from "./layout";
 import { showOpen } from "./peopleHere";
 import { selfWindowId } from "./runtimeBus";
 import { didTaps, goneTaps, owing, sharedRef, type DoneItem, type GoneItem } from "./sharedItems";
-import { appById, eventTaps } from "./store";
+import { appById, contexts, eventTaps } from "./store";
 import { closeShelf, reachable, shelfSheet } from "./teamShelf";
 import { activityId, activityValue, addDid, changedItems, liveEntries, markIn, newsLine, nextEntry, parseMarks, parseSlot, putMark, takenAt, takenOps, thinned, type ActivityEntry, type ActivitySlot, type ChangedItem } from "./teamActivityLogic";
 
@@ -311,6 +311,8 @@ export function wireActivity(): void {
       for (const [k, s] of want) if (!rooms.peek().has(k)) void loadActivity(s);
     });
   });
+  // What the person handed over in a place they are no longer in goes from this computer.
+  effect(() => { const accounts = contexts.value?.accounts; if (accounts) untracked(() => forgetAway(accounts)); });
   // Back in reach: what may have changed since is read again.
   let away = new Set<string>();
   effect(() => {
