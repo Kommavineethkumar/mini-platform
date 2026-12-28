@@ -28,6 +28,9 @@ Mini's own **Records** window (`builder-app-import.md`) has it, the same in ever
 
 Every act is one Undo in the note at the top, until the app is closed or another act takes its place.
 
+**Print or save** (`builder-app-take-out.md`) takes what the table shows: the ticked records, those that match the search, or all, in the
+order they stand in.
+
 ## Rules it keeps
 
 - The checks are `recordTools.make`: a value that is no good is said before anything is saved; a record it would not fit is left and

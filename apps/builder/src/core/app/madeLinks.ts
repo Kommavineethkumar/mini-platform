@@ -111,6 +111,13 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
       const fields = cfg.dated[t.name];
       if (!fields) continue;
       const s = cfg.status[t.name];
+      // A loan is called "Ben", so its date says of what as well, and which one it is where a record has several: "Ben, ThinkPad: due back".
+      const links = t.fields.filter((f) => f.type === "link"), on = links.length === 1 ? cfg.tables.find((o) => o.name === links[0]?.table) : undefined;
+      const names = new Map(!on ? [] : kept(on, await (shared ? shared(on.name) : store.load(on.name)).catch(() => [])).map((r) => [r.id, tools.title(on, r)] as const));
+      const called = (r: Row, f: DateFields) => {
+        const other = on ? names.get(String(r[links[0]?.name ?? ""])) : "", which = fields.length > 1 ? `: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}` : "";
+        return `${titled(t, r)}${other ? `, ${other}` : ""}`.slice(0, 120 - which.length) + which;
+      };
       for (const r of kept(t, shared ? await shared(t.name) : await store.load(t.name))) {
         for (const f of fields) {
           const start = r[f.day], day = dayOf(start), end = f.until ? r[f.until] : null, last = dayOf(end);
@@ -120,7 +127,7 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
           // Whose word it is to change it: Mini's window, for what the workspace shares; the app's own worker, for the person's own.
           const by = shared ? { record: key } : { action: `${String(cfg.dates).replace(/dates\.list\.v1$/, t.name)}.update.v1`, input: { id: r.id } };
           dates.push({
-            id: `${t.name}:${r.id}:${f.day}`.slice(0, 128), title: titled(t, r).slice(0, 120), day,
+            id: `${t.name}:${r.id}:${f.day}`.slice(0, 128), title: called(r, f), day,
             ...(span ? { until: last } : time ? { time, ...(minutes ? { minutes } : {}) } : {}),
             detail: [f.label, how?.label].filter(Boolean).join(", ").slice(0, 120),
             open: { view: "main", params: shared ? { sharedItem: key } : { table: t.name, record: r.id } },

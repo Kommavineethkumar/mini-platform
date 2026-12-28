@@ -12,6 +12,7 @@ import { blueprint, draftOf, tailoredFiles } from "./blueprints";
 import { newCapability } from "./capabilities";
 import { reviveIntro } from "./intro";
 import { reviveNotes } from "./appnotes";
+import { MAX_PASSED } from "./nextIdeas";
 import { reviveWidgetDesign } from "./widgetDesign";
 import type { CapDraft, Draft, FileKey, SurfaceId, Tailor } from "./types";
 
@@ -66,6 +67,7 @@ export function revive(raw: unknown, fallback: string): Draft {
   const intro = reviveIntro(r.intro); // drafts kept before First look have none
   const widgetDesign = reviveWidgetDesign(r.widgetDesign);
   const notes = reviveNotes(r.notes);
+  const passed = Array.isArray(r.passed) ? [...new Set(r.passed.filter((k): k is string => typeof k === "string" && k !== "" && k.length <= 200))].slice(-MAX_PASSED) : [];
   const icon = reviveIcon(r.icon);
   const drawn = r.drawn === undefined ? undefined : readIcon(r.drawn);
   const sent = reviveSent(r.sent);
@@ -95,6 +97,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(intro ? { intro } : {}),
     ...(widgetDesign ? { widgetDesign } : {}),
     ...(notes ? { notes } : {}),
+    ...(passed.length > 0 ? { passed } : {}),
     ...(typeof r.style === "string" && /^[a-z0-9-]{1,40}$/.test(r.style) ? { style: r.style } : {}),
     ...(r.noTeamRules === true ? { noTeamRules: true as const } : {}),
     ...(icon ? { icon } : {}),

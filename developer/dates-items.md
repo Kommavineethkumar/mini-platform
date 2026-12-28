@@ -102,7 +102,7 @@ Your action gets `input` with those names filled in, and Undo runs it once more 
 
 ## A team's records
 
-An app made in Builder that shares its records answers `dates.list` with two differences.
+An app made in Builder names a date for what it is about: the record, the record it is linked to where it has one such link, and which date it is where a record has several ("Ben, ThinkPad 14: due back"). One that shares its records answers `dates.list` with two more differences.
 
 * **It may be asked for the workspace's records**, `{ from, to, shared: true }`: also for a person who has not opened the app. Schedule asks no other app that way.
 * **`move` and `done` name the record, not an action**: `move: { record, day, until?, timed? }` and `done: { label, said, record, set }`, where `record` is the shared item's key (`record:<table>:<id>`) and `set` is one field and its value. Mini changes the record as the person who pressed, only while the field still says what they saw, and says why when it does not. Schedule takes a `record` only from an app the team made, and only for a table that app shares.

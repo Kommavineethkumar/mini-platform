@@ -120,7 +120,7 @@ async function planned() {
 }
 
 /** The look of a new app whose plan names none (vibe/styles.ts `styleFor`). */
-const NEW_STYLE = { ...DEFAULT_STYLE, ground: "plain", shape: "soft" } as const;
+const NEW_STYLE = { ...DEFAULT_STYLE, soft: true } as const;
 
 describe("the brief is kept with the app", () => {
   it("stores the plan on the first turn and sends it with every later change", async () => {

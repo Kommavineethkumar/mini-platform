@@ -1,6 +1,6 @@
-// "Records" in an app that keeps some (docs/design/builder-app-import.md): bring them in from a spreadsheet, save them as one, and
-// keep a copy of everything. Mini draws it, not the model, so it is there in every app, works the same in all, and follows the same
-// rules as `mini.table`: it works on a `RecordsIo` (records.ts) and never on the app's page.
+// "Records" in an app that keeps some (docs/design/builder-app-import.md): bring them in from a spreadsheet, print them or
+// save them as one, keep a copy of everything. Mini draws it, not the model, so it is there in every app, works the same in all, and
+// follows the same rules as `mini.table`: it works on a `RecordsIo` (records.ts) and never on the app's page.
 //
 // Two parts, serialised with `toString()`, so neither may reference anything outside its own body. `recordsWay` is the button, in
 // the page of an installed app. `recordsPanel` is the window and all it needs to read a spreadsheet: a file of its own beside the
@@ -13,8 +13,11 @@ import { cellReader, COPY_KIND, type Goes, recordWriter, type RowProblem, rowTak
 import { BROUGHT_IN, type Import, importBook } from "./broughtIn";
 import { recordBulk } from "./bulk";
 import { BULK_CSS, recordsBulkScreens } from "./bulkPanel";
+import { PRINT_CSS, printer } from "./print";
 import type { AppRecord, Move, RecordsIo, TableField, TableSpec } from "./records";
 import { REPORTS_FILE, REPORTS_NAME } from "./reports";
+import { sheetWriter } from "./takeOut";
+import { OUT_CSS, PAPER_CSS, recordsOutScreen } from "./takeOutPanel";
 
 /** The window's file in the package, beside the page, and the name it puts itself under. */
 export const PANEL_FILE = "records.js";
@@ -112,6 +115,7 @@ export const WINDOW_CSS = [
   ".past li{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-3);padding:var(--sp-2) 0;border-top:1px solid var(--border,currentColor)}",
   ".past li:first-child{border-top:0}",
   ".past li>div{flex:1 1 220px;min-width:0}",
+  OUT_CSS,
   "@media (max-width:480px){header{padding-left:var(--sp-4)}.body{padding:var(--sp-3) var(--sp-4) var(--sp-4)}footer{padding:var(--sp-3) var(--sp-4)}.map{grid-template-columns:minmax(0,1fr) minmax(0,150px)}}",
   "@media (pointer:coarse){.b,select,.tabs button{min-height:44px}}",
 ].join("");
@@ -123,6 +127,9 @@ interface PanelConfig {
   css: string;
   limits: typeof SHEET_LIMITS;
   kind: string;
+  /** The looks of paper: of the records on it, and of everything else while it is printed. */
+  paper: string;
+  ink: string;
 }
 interface PanelKit {
   sheets: typeof sheetReader;
@@ -133,6 +140,9 @@ interface PanelKit {
   bulk: typeof recordBulk;
   book: typeof importBook;
   screens: typeof recordsBulkScreens;
+  sheet: typeof sheetWriter;
+  print: typeof printer;
+  out: typeof recordsOutScreen;
 }
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
@@ -142,9 +152,9 @@ export const recordsWaySource = (): string => `(io)=>(${recordsWay.toString()})(
 
 /** The window, as the text of `PANEL_FILE`. */
 export function recordsPanelSource(app: string): string {
-  const config: PanelConfig = { brought: BROUGHT_IN, app, css: WINDOW_CSS, limits: SHEET_LIMITS, kind: COPY_KIND };
-  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()})}`;
-  return `// Mini's own: brings records in from a spreadsheet, saves them as one, keeps a copy, and looks after many at once.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
+  const config: PanelConfig = { brought: BROUGHT_IN, app, css: WINDOW_CSS, limits: SHEET_LIMITS, kind: COPY_KIND, paper: PAPER_CSS, ink: PRINT_CSS };
+  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()}),sheet:(${sheetWriter.toString()}),print:(${printer.toString()}),out:(${recordsOutScreen.toString()})}`;
+  return `// Mini's own: brings records in from a spreadsheet, prints them or saves them as one, keeps a copy, and looks after many at once.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
 }
 
 function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string; name: string; reports: { file: string; name: string } }) {
@@ -298,8 +308,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     shadow.append(el("style", {}, cfg.css));
     return shadow;
   };
-  const save = (name: string, type: string, text: string) => {
-    const url = URL.createObjectURL(new Blob([text], { type }));
+  const save = (name: string, type: string, data: BlobPart) => {
+    const url = URL.createObjectURL(new Blob([data], { type }));
     const a = el("a", { href: url, download: name });
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -442,7 +452,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       full.length > 0 && el("section", {}, el("h3", {}, "Look after many at once"), el("p", { class: "sub" }, "Search, sort, change or delete them in a table, and find the same one twice."), button("Open the table", () => screens.open(), "go")),
       el("section", {}, el("h3", {}, "Bring in"), el("p", { class: "sub" }, "From Excel, Numbers, Google Sheets or a .csv file."), button("Bring in from a spreadsheet", () => bring(), full.length > 0 ? "" : "go", { disabled: !!with_?.problem })),
       past(!!with_?.problem),
-      full.length > 0 && el("section", {}, el("h3", {}, "Save as a spreadsheet"), el("p", { class: "sub" }, "A file you can open in Excel, Numbers or Google Sheets."), el("div", { class: "row" }, ...full.map((t) => button(`${capital(t.many)} (${num(io.rows(t.name).length)})`, () => home(`Saved as ${save(`${fileName(capital(t.many))} ${today()}.csv`, "text/csv;charset=utf-8", writer.csv(io.tables, t, io.rows))}. Look in your downloads.`), "", { "aria-label": `Save the ${t.many} as a spreadsheet` })))),
+      full.length > 0 && el("section", {}, el("h3", {}, "Print or save as a spreadsheet"), el("p", { class: "sub" }, "A clean page for paper or a PDF, or a file for Excel, Numbers or Google Sheets."), el("div", { class: "row" }, ...full.map((t) => button(`${capital(t.many)} (${num(io.rows(t.name).length)})`, () => out.open({ t, back: () => home() }), "", { "aria-label": `Print or save the ${t.many}` })), full.length > 1 && button("Everything", () => out.open({ t: null, back: () => home() })))),
       el("section", {}, el("h3", {}, "Keep a copy"), el("p", { class: "sub" }, `One file with everything this app keeps${files ? ", pictures and files too" : ""}. Save one before a big change.`), el("div", { class: "row" }, full.length > 0 && button("Save a copy of everything", saveCopy), button("Put a copy back", () => pickFile(".json,application/json", restore), "", { disabled: !!with_?.problem }))),
     ]);
   };
@@ -946,9 +956,9 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       return draw;
     }, (message) => home(message, true));
 
-  const screens = kit.screens(win, io, {
-    el, button, choose, show, home: () => home(), num, count, capital, label, said, breathe, note,
-    act: async (words, moves) => {
+  const lent = {
+    el, button, choose, show, home: () => home(), num, count, capital, label, said, breathe, note, during, save, fileName, today,
+    act: async (words: string, moves: Move[]) => {
       busy = true;
       try {
         await io.apply(moves);
@@ -957,10 +967,14 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
         busy = false;
       }
     },
-  }, kit.bulk(tools, io.tables, io.rows));
+  };
+  const bulk = kit.bulk(tools, io.tables, io.rows);
+  const out = kit.out(win, io, lent, cfg, kit.sheet(tools, io.tables, io.rows), kit.print(win, cfg.ink), bulk);
+  const screens = kit.screens(win, io, { ...lent, takeOut: out.open }, bulk);
 
   dialog.addEventListener("close", () => {
     screens.away();
+    out.away();
     io.back?.();
   });
   return {
