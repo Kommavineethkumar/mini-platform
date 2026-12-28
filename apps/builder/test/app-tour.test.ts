@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The tour of a made app for someone new to it (core/app/tour.ts, docs/design/builder-tour.md): the steps an app works out for itself
 // and the ones its maker writes, shown over the page with the parts this person has, once, and again when they ask.
+import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commit, withApp } from "../src/core/app/history";
@@ -167,16 +168,18 @@ describe("the tour on the page", () => {
     await until("the next", () => card(win)?.title === "Find one");
   });
   it("waits until they have said whether to open the records a teammate shares", async () => {
-    const win = page(`<section data-mini-team-bar data-open="">Asha shares this app's records.</section>${LEADS}`), bar = win.document.querySelector("[data-mini-team-bar]");
+    const win = page(`<section data-mini-team-bar><button data-key="Open the shared records">Open</button></section>${LEADS}`), bar = win.document.querySelector("[data-mini-team-bar]");
     kit(win, { steps: STEPS.slice(1) }).run({ asked: false, end: () => {} });
     expect(card(win)).toBeUndefined();
     // They may only look at those: the button for more goes, and its step with it.
     win.document.querySelector("#add")?.setAttribute("data-mini-off", "");
-    bar?.removeAttribute("data-open");
+    bar?.replaceChildren();
     await until("the tour", () => card(win)?.title === "Find one");
     expect(card(win)?.count).toBe("");
+    // The words are the ones on the button that Mini draws there.
+    expect(readFileSync("../../sdk/js/src/teamBar.ts", "utf8").match(/label: "Open the shared records", primary: true/g)).toHaveLength(2);
     // Whoever asks for it has it at once.
-    const other = page(`<section data-mini-team-bar data-open="">x</section>${LEADS}`);
+    const other = page(`<section data-mini-team-bar><button data-key="Open the shared records">Open</button></section>${LEADS}`);
     kit(other, { steps: STEPS }).run({ asked: true, end: () => {} });
     expect(card(other)?.title).toBe("Hello");
   });

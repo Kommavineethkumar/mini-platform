@@ -253,7 +253,7 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
     const mine = () => steps.map((_, k) => k).filter(can);
     /** The tour waits behind a window of the app's own, and while Mini asks whether to open the records a teammate shares
      *  (sdk/js/src/teamBar.ts): what this person can do in the app hangs on their answer. */
-    const covered = () => Array.from(doc.querySelectorAll(`dialog[open],[aria-modal=true]${o.asked ? "" : ",[data-mini-team-bar][data-open]"}`)).some(seen);
+    const covered = () => Array.from(doc.querySelectorAll(`dialog[open],[aria-modal=true]${o.asked ? "" : ",[data-mini-team-bar] [data-key='Open the shared records']"}`)).some(seen);
     const place = () => {
       const s = steps[at];
       if (!s || over) return;
@@ -276,7 +276,7 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
       card.style.left = `${Math.max(12, Math.min(x, W - c.width - 12))}px`;
       card.style.top = `${Math.max(12, y)}px`;
       // It waited: the keyboard goes on from here, unless the person is somewhere else by now.
-      if (back && !maker && (!doc.activeElement || doc.activeElement === doc.body)) next.focus({ preventScroll: true });
+      if (back && !maker && (!doc.activeElement || doc.activeElement === doc.body || !!doc.activeElement.closest("[data-mini-team-bar]"))) next.focus({ preventScroll: true });
       shownAt = at;
     };
     const say = () => {
