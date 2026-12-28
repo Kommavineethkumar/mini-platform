@@ -437,6 +437,52 @@ describe("the ready-made apps for a team", () => {
       expect(names.all().filter((n) => n.who === "Tom Reed" && n.state === "Coming").length).toBeGreaterThan(0);
     } finally { await close(); }
   });
+  it("asks everybody again when a job moves, and keeps their place meanwhile", { timeout: 60_000 }, async () => {
+    const { win, close } = await openApp(composePage(helpers).html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS ="), { "app:me": JSON.stringify("Tom Reed") });
+    try {
+      const { jobs, names } = (win as unknown as { kept: Record<"jobs" | "names", { add(v: object): { id: string }; get(id: string): Record<string, unknown> | null; update(id: string, v: object): void; all(): Array<Record<string, unknown>> }> }).kept, by = hands(win);
+      const cake = jobs.add({ what: "Cake stall", at: `${day(6)}T11:00`, until: "13:00", needed: 2, where: "School hall", lead: "Mira Olsen" }).id;
+      names.add({ title: "Cake stall", job: cake, who: "Ana Costa", since: "2026-01-01" }); // Written by a Mini from before this: nobody knows what it was a yes to.
+      await drawn();
+      await by.press("I can help: Cake stall");
+      expect(by.text("#yours")).not.toContain("changed");
+      jobs.update(cake, { note: "Bring a knife" });
+      await drawn();
+      expect(by.text("#yours")).not.toContain("changed");
+      jobs.update(cake, { at: `${day(7)}T14:00`, until: "16:00" });
+      await drawn();
+      expect(by.text("#yours")).toMatch(/This has changed\. You said yes to .*11:00.*School hall\./);
+      expect(by.text("#days .places")).toMatch(/Enough people.*1 to ask again/);
+      await by.press("That suits me too: Cake stall");
+      expect(by.text("#yours")).not.toContain("changed");
+      expect(by.text("#days .places")).not.toContain("ask again");
+      await by.press("Undo");
+      expect(by.text("#yours")).toContain("This has changed");
+      await by.press("I can't come: Cake stall");
+      expect(by.text("#yours")).toBe("");
+      expect(by.text("#days .places")).toMatch(/1 more needed/);
+      // Somebody without Mini: whoever keeps the list writes to them, and says it for them.
+      await by.press("Cake stall");
+      await by.press("Add a name");
+      await by.fill({ who: "Sam Lee" });
+      await by.press("Change");
+      await by.fill({ where: "Playground" });
+      expect(by.text("#days .changed")).toMatch(/^Sam Lee said yes before this changed/);
+      await by.press("Copy a message");
+      expect((win.document.querySelector("#copy-text") as unknown as HTMLTextAreaElement).value).toMatch(/^Hello Sam Lee,\n\nCake stall has changed\. It is now .*Playground\. Can you still help\? Please say so in Helpers, or tell Mira Olsen\.$/);
+      await by.press("Close");
+      await by.press("Sam Lee still comes");
+      expect(by.text("#days .changed")).toBe("");
+      // Whoever moves a job they help with has said that it suits them.
+      jobs.update(cake, { needed: 5 });
+      await drawn();
+      await by.press("I can help: Cake stall");
+      await by.press("Change");
+      await by.fill({ where: "Garden" });
+      expect(by.text("#yours")).not.toContain("changed");
+      expect(by.text("#days .changed")).toMatch(/^Sam Lee said yes/);
+    } finally { await close(); }
+  });
   it("says which job is at the same time, copies what is open, and thanks and plans again what is over", { timeout: 60_000 }, async () => {
     const { win, close } = await openApp(composePage(helpers).html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS ="), { "app:me": JSON.stringify("Tom Reed") });
     try {
@@ -949,6 +995,28 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#waiting")).toMatch(/Desk lamp.*Mina Park asks.*Tom Reed said yes to \$40/);
       await by.press("Approve: Desk lamp");
       expect(by.text("#buy")).toMatch(/Desk lamp.*Tom Reed said yes.*\$90/);
+    }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+
+  it("counts a yes for the budget it was given for, and keeps one from before that says none", { timeout: 60_000 }, async () => {
+    await use({ ...purchases, html: purchases.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      type Rows = { all(): { id: string; name?: string; askedIn?: string }[]; update(id: string, v: object): void };
+      const { buys, budgets } = (by.win as unknown as { kept: { buys: Rows; budgets: Rows } }).kept, idOf = (name: string) => budgets.all().find((b) => b.name === name)?.id ?? "";
+      await by.press("Spent");
+      for (const name of ["Office", "Events"]) { await by.press("Add a budget"); await by.fill({ name, owner: "Tom Reed", monthly: "300" }); }
+      await by.press("Ask to buy");
+      await by.fill({ what: "Desk lamp", cost: "40", askedBy: "Mina Park", budget: idOf("Office") });
+      await by.press("Approve: Desk lamp");
+      const lamp = buys.all()[0];
+      expect([lamp?.askedIn, by.text("#waiting")]).toEqual([idOf("Office"), ""]);
+      // Moved by somebody who was away and had not seen the yes.
+      buys.update(lamp?.id ?? "", { budget: idOf("Events") }); await drawn();
+      expect(by.text("#buy")).toBe("");
+      expect(by.text("#waiting")).toMatch(/Desk lamp.*Events.*Tom Reed said yes to \$40 from Office/);
+      await by.press("Approve: Desk lamp");
+      expect(by.text("#buy")).toMatch(/Desk lamp.*Events.*Tom Reed said yes/);
+      buys.update(lamp?.id ?? "", { askedIn: "", budget: idOf("Office") }); await drawn();
+      expect(by.text("#buy")).toContain("Desk lamp");
     }, { "app:me": JSON.stringify("Tom Reed") });
   });
 

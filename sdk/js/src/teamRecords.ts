@@ -10,7 +10,7 @@
 //
 // `key` is made once per app and travels in its package, so two apps that happen to have the same id never share a room.
 import { COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, type CollabEntry, type CollabRole, type CollabScope, type MiniEvent } from "@mini/types";
-import { NO_LINKS, linksOf, linksRoom, type RecordLinks } from "@mini/types/recordLinks";
+import { NO_LINKS, RECORD, linksOf, linksRoom, type RecordLinks } from "@mini/types/recordLinks";
 import { timesHere } from "@mini/types/recordTimes";
 import { createCollabRoom, type CollabHost, type CollabRoom } from "./collab";
 import { readKvPrefix } from "./collabOutbox";
@@ -25,7 +25,7 @@ import { teamFiles, type TeamFiles, type TeamFilesOptions } from "./teamFiles";
 import { addClash, asksOf, readClashes, takeApart, wantedIn, withMine, type Clash, type TeamClash, type TeamReads } from "./teamJoin";
 import { teamPast, type TeamPast } from "./teamPast";
 import { teamReports, type TeamReports } from "./teamReports";
-import { atLeast, isLevel, isOwn, levelOf, readRoles, ROLE, ROLES, type TeamLevel, type TeamRoles } from "./teamRoles";
+import { atLeast, everyoneSees, isLevel, isOwn, levelOf, readRoles, ROLE, ROLES, type TeamLevel, type TeamRoles } from "./teamRoles";
 import { onThisClock, type TimedRoom } from "./teamTimes";
 
 export type RecordValue = Record<string, unknown>;
@@ -1306,6 +1306,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     call(stateSubs);
   }
 
+  /** Mini lets go of the names it keeps of these records for the team: on the shelf, in "What changed", in its list of discussions. */
+  const letGoOfNames = () => host.post?.("shared.gone", { under: RECORD });
+
   /** What `now` last had the Portal keep of a record, until the room has it too. */
   const sent = new Map<string, number>();
 
@@ -1380,6 +1383,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       await read();
       host.post?.("collab.local", { room: CONTROL, scopeKey: s.key, payload: { k: "roles" } });
       await settle();
+      if (everyoneSees(said ?? null) && !everyoneSees(known.roles ?? null)) letGoOfNames();
     }),
     people: () => (using === "team" ? Object.entries(known.people ?? {}).filter(([id]) => levelOf(known.roles ?? null, id) !== "none").map(([id, name]) => { const version = known.versions?.[id]; return { id, name, ...(version ? { version } : {}) }; }).sort((a, b) => a.name.localeCompare(b.name)) : []),
     async now(t, id, given) {
@@ -1609,6 +1613,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       const sharing = known.sharing;
       if (!sharing || !(await write(s, { ...sharing, on: false, stopped: me() }))) { await read(); await settle(); throw new Error("Someone else changed this first. Try again."); }
       await settle();
+      letGoOfNames();
       // Sharing again asks everyone again: nobody counts as using them until they join.
       const ops = Object.keys(known.people ?? {}).map((id) => ({ op: "del", id: PERSON + id }));
       // The Portal takes 50 changes at a time.
@@ -1622,6 +1627,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (!can.kept) return;
       if (!can.canDelete) throw new Error("Only an owner or admin can delete the shared records.");
       await erase(s);
+      letGoOfNames();
     }),
     views,
     meets,

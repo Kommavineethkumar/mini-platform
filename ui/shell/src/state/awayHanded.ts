@@ -2,9 +2,10 @@
 // computer, and what became of it once they are back, for "What changed" and its line on the home page. The rules and the words are in
 // awayHandedLogic.ts. Where an item stands is read from the index of discussions, which this window has; nothing is fetched.
 import { computed, signal, untracked } from "@preact/signals";
-import type { CollabScope } from "@mini/types";
+import type { CollabScope, ContextsTree } from "@mini/types";
 import { explain } from "../api/client";
 import { cameLine, cameNow, keptAfter, parseBook, putGone, sameItem, type Came, type Gone, type GoneBook } from "./awayHandedLogic";
+import { stillIn } from "./collabScope";
 import { activeTeamScope, changeEntry, entryOf, indexOf } from "./itemDiscussions";
 import type { DiscussedItem, DiscussionEntry } from "./itemDiscussionsLogic";
 import { amAway } from "./teamStatus";
@@ -23,6 +24,16 @@ function change(scope: CollabScope, to: (was: readonly Gone[]) => readonly Gone[
   if (!was.length && !next.length) return;
   book.value = putGone(now, placeOf(scope), next);
   try { ls?.setItem(KEY, JSON.stringify(book.peek())); } catch { /* kept for this session */ }
+}
+/** As with the shelf (teamShelf.ts): a place the person is no longer in, or whose account is signed out, leaves nothing of its team's here. */
+export function forgetAway(accounts: ContextsTree["accounts"]): void {
+  const was = stored() ?? (ls ? {} : book.peek());
+  const kept = Object.entries(was).filter(([place]) => {
+    try { const [account, , key] = JSON.parse(place) as unknown[]; return stillIn(accounts, String(account), String(key)); } catch { return false; }
+  });
+  if (kept.length === Object.keys(was).length) return;
+  book.value = Object.fromEntries(kept);
+  try { if (kept.length) ls?.setItem(KEY, JSON.stringify(book.peek())); else ls?.removeItem(KEY); } catch { /* gone for this session */ }
 }
 const idOf = (i: Pick<DiscussedItem, "appId" | "key">): Pick<Gone, "app" | "key"> => ({ app: i.appId, key: i.key });
 /** This item is with a teammate now, and `was` how it was before. */
