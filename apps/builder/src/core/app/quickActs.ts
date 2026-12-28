@@ -296,6 +296,8 @@ export function quickButtons(win: Window, io: QuickPageIo, acts: typeof quickAct
       });
       if (act.kind === "take") taken(table, id, act.values, name, tell);
     } catch (err) {
+      // What is still to do first (steps.ts) stands in a window of its own.
+      if ((err as { shown?: boolean } | null)?.shown) return;
       tell(err instanceof Error && err.message ? why(err.message) : put("That could not be saved. Try again."), null);
     }
   };
