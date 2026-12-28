@@ -149,6 +149,8 @@ export interface EventDialogProps {
   apps?: AppHere[] | null;
   /** Opens the thing the event was made from. */
   onOpenOrigin?: (origin: Origin) => void;
+  /** The meeting this one follows, as everyone here has it: said where the event itself does not say where it is from. It may be known only after the dialog opened. */
+  follows?: Origin | undefined;
   /** What the event leads to (doing.ts): how it stands, and what can be done about it. */
   doing?: Doing | undefined;
   /** The words it was filled in from name several days: how many, and the list of them as events of their own. */
@@ -226,7 +228,7 @@ const wayOf = (d: Draft): Way => ({ there: d.there ?? 0, back: d.back ?? 0 });
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, linksTogether, host, known, places = [], travel, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, onTemplate, startFrom, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label, remind }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, places = [], travel, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, onTemplate, startFrom, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, follows, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label, remind }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -728,6 +730,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
           {draft.from && <OriginLine origin={draft.from} apps={apps} beside={draft.title} shared={!audience.startsWith("Only")} onOpen={(o) => onOpenOrigin?.(o)}
             still={followsSaid(draft.from) !== null && (mode === "new" || changed)}
             onRemove={readOnly ? undefined : () => { patch({ from: undefined }); form.current?.querySelector("input")?.focus(); }} />}
+          {!draft.from && follows && <OriginLine origin={follows} apps={apps} beside={draft.title} still={changed} onOpen={(o) => onOpenOrigin?.(o)} />}
           <div class="kind-row">
             <span class="lbl" id="schedule-kind">Kind</span>
             {readOnly

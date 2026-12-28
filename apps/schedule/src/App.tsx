@@ -1785,7 +1785,7 @@ export function App() {
   /** The event with where it was made from: on it when nobody else can write there or when everyone can go there, else what this device kept. */
   const withFrom = (s: Stored): ScheduleEvent => {
     const own = s.private || scope.kind === "personal", told = own ? null : originHere(s.value, { workspace: scope.workspaceId, project: scope.projectId });
-    const from = own ? s.value.from : told ? { ...told, title: s.value.title } : originOf(s.id) ?? followedBy(s.id), { from: _said, ...value } = s.value;
+    const from = own ? s.value.from : told ? { ...told, title: s.value.title } : originOf(s.id), { from: _said, ...value } = s.value;
     return from ? { ...value, from } : own ? s.value : value;
   };
 
@@ -4134,7 +4134,7 @@ export function App() {
             ? <SpentMore why={notNeeded} freeing={spent.freeing} free={editing.readOnly || !canFree(editing, now) ? undefined : () => void spent.free([editing]).then((all) => { if (all) setOpen(null); })} />
             : labs.fitTasks ? <TaskBlockMore value={editing.value} tasks={fit.tasks} focusHere={fit.focusHere} now={now} /> : undefined)}
           elsewhere={elsewhere}
-          apps={apps} onOpenOrigin={openOrigin}
+          apps={apps} onOpenOrigin={openOrigin} follows={editing.private ? undefined : followedBy(editing.id)}
           doing={doingFor(editing, open.at, open.day)}
           onSend={(value, on) => void sendEvent(editing, value, open.day, on)} onToTask={taskLine ? undefined : (value) => void eventOnTask(editing, value.title, open.day)}
           onToProject={canAddToProject ? () => { if (addToProject([{ id: projectKey(editing), title: editing.value.title }])) setNotice("This event can’t go in a project."); } : undefined}
