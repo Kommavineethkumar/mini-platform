@@ -227,6 +227,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
     }
     root.route("/shared/v1/fonts/{name}", get(assets::shared_font))
         .route(assets::SHARED_KIT_CSS, get(assets::shared_kit_stylesheet))
+        .route(assets::SHARED_DOCUMENTS, get(assets::shared_documents))
         .route("/apps/{id}/{version}/{*path}", get(assets::app_asset))
         .route("/_grant/{grant}/apps/{id}/{version}/{*path}", get(assets::granted_app_asset))
         .fallback(assets::shell)
