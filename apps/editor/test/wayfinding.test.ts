@@ -160,3 +160,63 @@ it("walks the bookmarks of the file, then of the next one, and around", () => {
   expect([to("b", 3, 1), to("b", 3, -1), to(null, 0, 1)]).toEqual(["c5", "a9", "a2"]);
   expect(stepFrom([], { path: "a", line: 1 }, 1)).toBeNull();
 });
+
+it("only publishes the newest mounted buffer placement, and retries an untold same-buffer place", () => {
+  vi.useFakeTimers();
+  const requests: (() => unknown)[] = [], queued: (() => void)[] = [], said: string[][] = [];
+  const original = EditorView.prototype.requestMeasure;
+  const measure = vi.spyOn(EditorView.prototype, "requestMeasure").mockImplementation(function (this: EditorView, request) {
+    // keep/overview are off; hold the placer's read-only keyed measure while other view work runs normally.
+    if (request?.key && request.read && !request.write) { requests.push(() => request.read(this)); return; }
+    original.call(this, request);
+  });
+  const read = () => {
+    const last = requests.at(-1);
+    expect(last).toBeTruthy();
+    requests.length = 0;
+    const hold = vi.spyOn(globalThis, "queueMicrotask").mockImplementation(fn => { queued.push(fn); });
+    try { last!(); } finally { hold.mockRestore(); }
+  };
+  const drain = () => { for (const fn of queued.splice(0)) fn(); };
+  const make = (heading: string) => EditorState.create({
+    doc: `# ${heading}\nText\n`,
+    extensions: wayfinding({ name: () => "fixture.md", saved: () => undefined, onPlace: p => { said.push(names(p.list, p.chain) as string[]); }, onMarks: () => {}, onToggle: () => {} }, { keep: false, overview: false }),
+  });
+  const v = new EditorView({ parent: document.body, state: make("Alpha") });
+  views.push(v);
+  try {
+    vi.advanceTimersByTime(0);
+    read(); // Alpha measured, publication held
+    expect(queued).toHaveLength(1);
+    v.setState(make("Beta")); // same live view, different buffer
+    vi.advanceTimersByTime(0);
+    read();
+    drain();
+    expect(said).toEqual([["Beta"]]);
+
+    // An ordinary current place still publishes; if its state changes before the held callback,
+    // it must not be remembered as told until the remeasure accepts it.
+    v.setState(make("Gamma"));
+    vi.advanceTimersByTime(0);
+    read();
+    v.dispatch({ selection: { anchor: 2 } });
+    drain();
+    expect(said).toEqual([["Beta"]]);
+    read();
+    drain();
+    expect(said).toEqual([["Beta"], ["Gamma"]]);
+    v.dispatch({ selection: { anchor: 3 } });
+    read();
+    drain();
+    expect(said).toEqual([["Beta"], ["Gamma"]]); // same place dedup
+
+    v.setState(make("Retired"));
+    vi.advanceTimersByTime(0);
+    read();
+    v.setState(EditorState.create({ doc: "" })); // text field gone (picture/close analogue)
+    drain();
+    expect(said).toEqual([["Beta"], ["Gamma"]]);
+  } finally {
+    measure.mockRestore();
+  }
+});
