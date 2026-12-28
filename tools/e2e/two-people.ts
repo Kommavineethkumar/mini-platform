@@ -228,7 +228,7 @@ export async function team({ people, apps, project, portal: portalVersion = "new
         return {
           kind, key: collabScopeKey(kind, { account, orgId: org, workspaceId: context.workspace, projectId }), account, orgId: org, workspaceId: context.workspace,
           ...(projectId ? { projectId } : {}), label: { workspace: ws.name, org: o.name, ...(prj ? { project: prj.name } : {}) },
-          role: mine, capabilities: capabilitiesFor(mine, kind), self: { id, name },
+          role: mine, ...(o.role === "guest" ? { guest: true } : {}), capabilities: capabilitiesFor(mine, kind), self: { id, name },
         };
       };
       let views = 0;

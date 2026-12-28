@@ -130,7 +130,7 @@ export function parseCollabScope(x: unknown): { ok: true; scope: CollabScope } |
       kind, key: x.key, workspaceId: x.workspaceId,
       ...(str(x.account) ? { account: x.account } : {}), ...(str(x.orgId) ? { orgId: x.orgId } : {}), ...(str(x.projectId) ? { projectId: x.projectId } : {}),
       label: { workspace: label.workspace, ...(typeof label.project === "string" ? { project: label.project } : {}), ...(typeof label.org === "string" ? { org: label.org } : {}) },
-      role,
+      role, ...(x.guest === true ? { guest: true } : {}),
       capabilities: { canRead: c.canRead, canWrite: c.canWrite, canArrange: c.canArrange, isPersonal: c.isPersonal },
       ...(self ? { self } : {}),
     },
