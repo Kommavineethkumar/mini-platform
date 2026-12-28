@@ -49,7 +49,7 @@ const openTask = async (id: string) => { await press(card(id)); await vi.waitFor
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
 const press = async (el: Element | null | undefined) => { const e = must(el) as HTMLElement; await act(async () => { e.focus(); }); await act(async () => { e.click(); }); await settle(); };
 const item = (text: string) => [...document.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')].find((r) => r.textContent?.startsWith(text));
-const open = async () => { await press(document.querySelector('button[aria-label="More"], button[title="More"]')); await press(item("Work periods")); };
+const open = async () => { await press(document.querySelector('button[aria-label="More"], button[title="More"]')); if (!item("Work periods")) await press(item("Set up this board")); await press(item("Work periods")); };
 const dialog = (name: string) => document.querySelector(`[role="dialog"][aria-label="${name}"]`) ?? [...document.querySelectorAll('[role="dialog"]')].find((d) => d.textContent?.startsWith(name));
 const box = (title: string) => must([...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith(title))?.querySelector("input"));
 type Stored = Record<string, { name: string; tasks: Record<string, number>; done?: { to: string; moved: string[]; finished: { tasks: number; sum: number }; left: { tasks: number; sum: number } } }>;

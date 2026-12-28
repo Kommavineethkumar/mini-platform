@@ -7,7 +7,8 @@ import { leftAs } from "@mini/sdk/undo";
 import { whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
-import { eventsOf } from "./tellRoutines";
+import { eventsOf, telling } from "./tellRoutines";
+import { type SentAway, sendAway, waitingKey } from "./sendAway";
 import { realDay } from "./comesRound";
 import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, resolveMilestone, riskOf, serverAssignee, slimTask, standsAt, visibleFields } from "./core";
 import type { BoardData, Comment, Ctx, FieldDef, MyTask, Person, Risk, SlimTask, Task } from "./core";
@@ -57,6 +58,7 @@ export type Actions = {
   };
   "teamboard.task.get.v1": { input: { id: string; comments?: boolean; project?: string }; output: OneTask };
   "teamboard.room.v1": { input: { project?: string } | undefined; output: RoomAnswer };
+  "teamboard.waiting.send.v1": { input: Record<string, never> | undefined; output: SentAway & { room: string } };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
   "teamboard.work.tasks.v1": { input: { from?: string; back: Record<string, unknown>; tasks?: string[] }; output: WorkTasks };
   "teamboard.work.linked.v1": { input: { from: string; board?: string }; output: LinkedWork };
@@ -793,6 +795,17 @@ export default defineWorker<Actions>({
     const same = was && seen && (column === undefined || was.column === task.column) && (patch.due === undefined || (was.due ?? null) === (task.due ?? null));
     const undo = was && isPersonal(ctx) ? putBack(was, task, data.tasks.filter((t) => t.column === was.column).sort((a, b) => a.order - b.order).findIndex((t) => t.id === id)) : same ? null : undefined;
     return { task: slimTask(task, data.board.columns, 600, data.board.fields ?? [], data.people), ...(undo === undefined ? {} : { undo }) };
+  },
+
+  /** For Mini itself, back online with no board open: sends what waited on this device for the board in front. */
+  async "teamboard.waiting.send.v1"(_input, ctx): Promise<SentAway & { room: string }> {
+    if (ctx.actor.kind !== "user") throw Object.assign(new Error("Only Mini sends the changes that wait here."), { code: "forbidden" });
+    if (isPersonal(ctx)) return { room: "tasks", sent: 0, refused: 0, left: 0 };
+    const c = capClient(ctx), told: Promise<unknown>[] = [], { account, project } = ctx.context as Ctx;
+    const api = telling(boardApi(c, ctx.context as Ctx), (event, payload) => told.push(tellRoutines(ctx, "dev.mini.teamboard", event, payload)));
+    const done = await sendAway({ api, store: workerStore(ctx), key: waitingKey(bare(account), bare(project)), me: () => c.request<{ user: { id: string; name: string } }>("GET", "/me").then((r) => r.user) });
+    await Promise.allSettled(told);
+    return { room: "tasks", ...done };
   },
 
   async "teamboard.task.comment.v1"(input, ctx) {

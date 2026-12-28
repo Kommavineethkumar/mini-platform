@@ -206,6 +206,7 @@ export async function getBuilderApp(kv: KvLike, input: { app?: unknown } | null 
     if (tables.length) surfaceList.push("tables");
     if (offered.length) surfaceList.push("sharedData");
     if (sur.sharedRead) surfaceList.push("sharedRead");
+    if (sur.recordsRead) surfaceList.push("records");
     if (sur.inbox) surfaceList.push("inbox");
     if (sur.reminders) surfaceList.push("reminders");
     if (tools.length) surfaceList.push("tools");
@@ -237,7 +238,7 @@ export async function getBuilderApp(kv: KvLike, input: { app?: unknown } | null 
       surfaces: surfaceList,
       capabilities: caps,
       screens: screensOf(d.app).map((s) => s.name),
-      tables: tables.map((t) => ({ name: t.name, one: t.one, fields: t.fields.map((f) => f.name), sharedData: Boolean(t.shareData) })),
+      tables: tables.map((t) => ({ name: t.name, one: t.one, fields: t.fields.map((f) => f.name), sharedData: offered.some((o) => o.from.kind === "table" && o.from.table === t.name) })),
       sharedDataOffered: offered.map((s) => ({ id: s.id, title: s.title, fields: s.fields.map((f) => f.id) })),
       sharedDataRead: sharedRead,
       tools: tools.map((t) => ({ id: t.id, title: t.title })),
