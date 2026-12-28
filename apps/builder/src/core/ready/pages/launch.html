@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launch check</title>
+<style>
+/*together*/
+
+/* The answer, readable from the other end of a table. */
+.answer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px 24px; padding: 24px; }
+.answer h2 { font-size: 15px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
+.verdict { margin-top: 2px; font-size: clamp(30px, 6vw, 46px); font-weight: 650; line-height: 1.1; letter-spacing: -.02em; }
+.answer .why { margin-top: 8px; max-width: 60ch; overflow-wrap: anywhere; }
+.days { min-width: 104px; padding-inline-start: 24px; border-inline-start: 1px solid var(--border); text-align: center; align-self: start; }
+.days strong { display: block; font-size: 46px; font-weight: 650; line-height: 1.1; letter-spacing: -.02em; }
+.lamps { grid-column: 1 / -1; display: flex; gap: 4px; }
+.lamps i { flex: 1; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--text) 12%, transparent); }
+.lamps i[data-state="Ready"] { background: var(--good); }
+.lamps i[data-state="Not ready"] { background: repeating-linear-gradient(-45deg, var(--danger) 0 5px, color-mix(in srgb, var(--danger) 55%, var(--card)) 5px 9px); }
+.answer > .toolbar { grid-column: 1 / -1; }
+
+/* One card for each area. */
+.areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.area { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.area[data-state="Not ready"] { border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); }
+.area h3 { margin: 0; font-size: 15px; }
+.area h3 .press { font-weight: 600; }
+.area .missing { overflow-wrap: anywhere; }
+.area .foot { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }
+.area .foot .button { flex: 1; min-height: 34px; padding: 0 10px; }
+.area .foot .quiet { flex: none; }
+.button.said { background: color-mix(in srgb, var(--tone) 14%, var(--card)); border-color: var(--tone); color: var(--tone); }
+.said.yes { --tone: var(--good); }
+.said.no { --tone: var(--danger); }
+.other { display: grid; gap: 2px; }
+#say textarea { min-height: 72px; }
+@media (max-width: 480px) {
+  .answer { grid-template-columns: minmax(0, 1fr); padding: 18px; }
+  .days { display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; text-align: start; }
+  .days strong { font-size: 24px; }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Launch check</h1><p class="sub">Every area says if it is ready, and then you decide together</p></div><button class="button primary" type="button" id="new">New launch</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a launch of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="check">Check</button>
+    <button type="button" role="tab" data-view="all">All launches</button>
+  </nav>
+
+  <section class="view" data-tab="check">
+    <div class="panel empty" id="none" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15l-3-3c1-5 4-9 11-9 0 7-4 10-9 11z"></path><path d="M9 12H5l2-4h4M12 15v4l4-2v-4M5 16c-1 1-2 4-2 5 1 0 4-1 5-2"></path></svg>
+      <h2>Nothing to launch yet</h2><p>Add what goes out and when. A list of areas that have to be ready comes with it.</p><button class="button primary" type="button" id="first">Add a launch</button>
+    </div>
+    <div class="view" id="launch" hidden>
+      <section class="panel answer" aria-labelledby="launch-name">
+        <div><h2 id="launch-name"></h2><p class="verdict" id="verdict"></p><p class="why" id="why"></p><p class="sub" id="about"></p></div>
+        <p class="days" id="days"><strong class="digits" id="days-number"></strong><span class="sub" id="days-words"></span></p>
+        <div class="lamps" id="lamps" aria-hidden="true"></div>
+        <div class="toolbar" id="acts"></div>
+      </section>
+      <div class="head"><h2 class="grow">Areas</h2><div class="whose" id="whose"></div><button class="button" type="button" id="add-area">Add an area</button></div>
+      <ul class="areas" id="areas"></ul>
+      <p class="sub" id="areas-none" hidden></p>
+    </div>
+  </section>
+  <section class="view" data-tab="all" hidden><div class="panel"><ul class="list" id="all"></ul><p class="sub" id="all-none">No launches yet.</p></div></section>
+</main>
+
+<dialog class="dialog" id="say" aria-labelledby="say-name"><form id="say-form" autocomplete="off">
+  <div><h2 id="say-name"></h2><p class="sub" id="say-hint"></p></div>
+  <label class="label"><span id="say-label"></span><textarea class="field" id="say-text" maxlength="500"></textarea></label>
+  <div class="form-grid"><label class="label">Your name<input class="field" id="say-who" list="people" maxlength="60"></label><label class="label" id="say-due-row">To be solved by<input class="field" id="say-due" type="date"></label></div>
+  <p class="form-error" id="say-error" role="alert" hidden></p>
+  <div class="toolbar"><button class="button primary" id="say-go"></button><button class="button quiet" type="button" id="say-cancel">Cancel</button></div>
+</form></dialog>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"launches":{"one":"launch","many":"launches","title":"name","fields":{"name":"text!","day":"date!","about":"long","decision":"choice: Open | Go | No go","decidedBy":"text","decidedOn":"date","reason":"long"},"labels":{"name":"what goes out","day":"launch day","about":"what is in it"}},
+ "areas":{"one":"area","many":"areas","title":"name","fields":{"launch":"link!: launches","name":"text!","who":"text","state":"choice: Not checked | Ready | Not ready","missing":"long","due":"date","saidBy":"text","saidOn":"date"},"labels":{"who":"who says if it is ready","missing":"what is missing","due":"to be solved by"}}}
+</script>
+<script>
+// ---- What this app keeps ----------------------------------------------------------------
+const TABLES = { launches: mini.table("launches"), areas: mini.table("areas") };
+/** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
+const PARTS = { launches: [["areas", "launch"]] };
+const WHO = { areas: ["who", "saidBy"], launches: ["decidedBy"] };
+const QUIET = { launches: ["decision", "decidedBy", "decidedOn", "reason"], areas: ["launch", "state", "missing", "due", "saidBy", "saidOn"] };
+const CHECK = {};
+/** What a first launch is asked about. The next one starts with the areas of the one before. */
+const USUAL = ["It works, and was tried by somebody else", "Help pages and answers", "The people who answer customers know", "Price and terms", "The announcement", "Who watches on the day", "The way back, if it goes wrong"];
+
+//together
+
+// ---- One launch -------------------------------------------------------------------------
+const areasOf = (l) => partsOf("areas", "launch", l.id);
+const isOver = (l) => daysTo(l.day) < 0;
+/** The next ones first, then the ones that are over, the latest first. */
+const inOrder = () => rows("launches").sort((a, b) => isOver(a) - isOver(b) || (isOver(a) ? b.day.localeCompare(a.day) : a.day.localeCompare(b.day)));
+const current = () => TABLES.launches.get(load("open", "")) || inOrder()[0];
+const ORDER = ["Not ready", "Not checked", "Ready"];
+const inState = (areas, state) => areas.filter((a) => a.state === state).length;
+
+/** The answer in words: what was decided, or how far the areas are. */
+function verdictOf(l) {
+  const areas = areasOf(l), ready = inState(areas, "Ready"), no = inState(areas, "Not ready"), left = inState(areas, "Not checked");
+  if (l.decision !== "Open") return { words: l.decision === "Go" ? "Go" : "No go", tone: l.decision === "Go" ? "good" : "bad", why: line(`Decided${l.decidedBy ? ` by ${l.decidedBy}` : ""}${l.decidedOn ? ` on ${dateWords(l.decidedOn)}` : ""}`, l.reason) };
+  if (!areas.length) return { words: "No areas yet", tone: "", why: "Add what has to be ready before this goes out." };
+  if (ready === areas.length) return { words: "Everything is ready", tone: "good", why: "Every area said yes. The decision is yours." };
+  return { words: `${ready} of ${areas.length} ready`, tone: "", why: line(no && `${no} not ready`, left && `${left} still to say`) };
+}
+function dayWords(l) {
+  const n = daysTo(l.day);
+  return n > 0 ? [String(n), n === 1 ? "day to go" : "days to go"] : n === 0 ? ["Today", ""] : [String(-n), n === -1 ? "day ago" : "days ago"];
+}
+
+function say(area, state) {
+  TABLES.areas.update(area.id, state === "Ready" ? { state, missing: "", due: null, saidBy: me() || area.who, saidOn: today() } : { state, missing: "", due: null, saidBy: "", saidOn: null });
+}
+function areaCard(a) {
+  const press = (state, tone) => {
+    const el = button(state, a.state === state ? `said ${tone}` : "", () => (a.state === state ? say(a, "Not checked") : state === "Ready" ? say(a, state) : ask("missing", a)), `${state} ${a.id}`);
+    el.setAttribute("aria-pressed", String(a.state === state));
+    el.setAttribute("aria-label", `${state}: ${a.name}`);
+    if (a.state === state) el.title = "Press again to take it back";
+    return el;
+  };
+  const card = make("li", "area",
+    make("h3", "", named(button(a.name, "press", () => edit("areas", { id: a.id }), `area ${a.id}`), `Change ${a.name}`)),
+    person(a.who),
+    a.state === "Not ready" && make("div", "other", make("p", "missing", a.missing || "Nothing written down about what is missing."), a.due && make("p", daysTo(a.due) < 0 ? "bad" : "", `${daysTo(a.due) < 0 ? "Was to be solved" : "To be solved"} by ${nearly(a.due)}`)),
+    a.state !== "Not checked" && a.saidOn && make("p", "sub", `Said ${a.saidBy && a.saidBy !== a.who ? `by ${a.saidBy} ` : ""}${daysTo(a.saidOn) < -1 ? "on " : ""}${nearly(a.saidOn)}`),
+    make("div", "foot", press("Ready", "yes"), press("Not ready", "no"), talk("areas", a)));
+  card.dataset.state = a.state;
+  return card;
+}
+function drawCheck() {
+  const l = current();
+  $("none").hidden = !!l;
+  $("launch").hidden = !l;
+  mini.viewing?.(l ? "launches" : undefined, l?.id);
+  if (!l) return;
+  const areas = areasOf(l), said = verdictOf(l), [number, words] = dayWords(l);
+  $("launch-name").textContent = l.name;
+  $("verdict").textContent = said.words;
+  $("verdict").className = `verdict ${said.tone}`;
+  $("why").textContent = said.why;
+  $("about").textContent = l.about;
+  $("days-number").textContent = number;
+  $("days-words").textContent = line(words, dateWords(l.day));
+  const ordered = areas.sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
+  $("lamps").replaceChildren(...[...ordered].reverse().map((a) => { const i = make("i"); i.dataset.state = a.state; return i; }));
+  $("acts").replaceChildren(...(l.decision === "Open"
+    ? [button("Go", "primary", () => ask("go", l), "go"), button("No go", "", () => ask("nogo", l), "nogo")]
+    : [button("Open it again", "", () => changeAll("launches", [[l.id, { decision: "Open", decidedBy: "", decidedOn: null, reason: "" }]], "Open again"), "again")]),
+    make("span", "grow"), ...talk("launches", l), button("Copy as text", "quiet", () => copyText(l.name, asText(l)), "copy"), button("Change", "quiet", () => edit("launches", { id: l.id }), "change"));
+  drawWhose($("whose"));
+  const shown = ordered.filter((a) => forMe(a.who));
+  $("areas").replaceChildren(...shown.map(areaCard));
+  $("areas-none").hidden = shown.length > 0;
+  $("areas-none").textContent = areas.length ? (me() ? "None of these areas is yours." : "Type your name to see your areas.") : "No areas yet.";
+}
+function asText(l) {
+  const said = verdictOf(l);
+  return [`${l.name}, ${dateWords(l.day)}`, line(said.words, said.why), "",
+    ...ORDER.flatMap((state) => areasOf(l).filter((a) => a.state === state).map((a) => `- ${state}: ${line(a.name, a.who, a.missing.replace(/\s*\n\s*/g, " "), a.due && `to be solved by ${dateWords(a.due)}`)}`))].join("\n");
+}
+
+// ---- Saying no, and deciding ------------------------------------------------------------
+let asking = null;
+function ask(what, r) {
+  const open = what === "go" ? areasOf(r).filter((a) => a.state !== "Ready") : [];
+  asking = { what, id: r.id };
+  $("say-name").textContent = { missing: r.name, go: `Go with ${r.name}`, nogo: `No go for ${r.name}` }[what];
+  $("say-hint").textContent = what === "missing" ? "" : what === "nogo" ? "Everybody sees why, and it can be opened again." : open.length ? `${count(open.length, "area is", "areas are")} not ready: ${open.map((a) => a.name).join(", ")}.` : "Every area is ready.";
+  $("say-label").textContent = what === "missing" ? "What is missing?" : what === "go" && !open.length ? "Anything to add" : "Why?";
+  $("say-text").value = "";
+  $("say-who").value = me();
+  $("say-due").value = "";
+  $("say-due-row").hidden = what !== "missing";
+  $("say-go").textContent = { missing: "Not ready", go: open.length ? "Go anyway" : "Go", nogo: "No go" }[what];
+  $("say-error").hidden = true;
+  $("say").showModal();
+  $("say-text").focus();
+}
+$("say-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!asking) return;
+  const { what, id } = asking, text = $("say-text").value.trim(), who = $("say-who").value.trim();
+  const wrong = !text && $("say-label").textContent.endsWith("?") ? (what === "missing" ? "Write what is missing, so that somebody can help." : "Write why, so that everybody knows.") : "";
+  $("say-error").textContent = wrong;
+  $("say-error").hidden = !wrong;
+  if (wrong) return $("say-text").focus();
+  try {
+    if (who && !me()) save("me", who);
+    if (what === "missing") TABLES.areas.update(id, { state: "Not ready", missing: text, due: $("say-due").value || null, saidBy: who, saidOn: today() });
+    else changeAll("launches", [[id, { decision: what === "go" ? "Go" : "No go", decidedBy: who, decidedOn: today(), reason: text }]], what === "go" ? "It is a go" : "It is a no go");
+    $("say").close();
+  } catch (err) {
+    $("say-error").textContent = err.message;
+    $("say-error").hidden = false;
+  }
+});
+$("say-cancel").addEventListener("click", () => $("say").close());
+
+// ---- Launches ---------------------------------------------------------------------------
+function newLaunch() {
+  const last = rows("launches").filter((l) => !l.demo).sort((a, b) => b.createdAt - a.createdAt)[0];
+  const areas = last ? areasOf(last).map((a) => ({ name: a.name, who: a.who })) : USUAL.map((name) => ({ name }));
+  edit("launches", {
+    given: { day: inDays(14) }, why: last ? `It starts with the areas of ${last.name}.` : "It starts with seven usual areas, which you can change.",
+    then: (l) => { for (const a of areas) TABLES.areas.add({ ...a, launch: l.id }); save("open", l.id); show("check"); },
+  });
+}
+function openLaunch(id) { save("open", id); show("check"); scrollTo(0, 0); }
+function drawAll() {
+  const all = inOrder();
+  $("all-none").hidden = all.length > 0;
+  $("all").replaceChildren(...all.map((l) => {
+    const said = verdictOf(l);
+    return make("li", "item", make("div", "other grow", button(l.name, "press", () => openLaunch(l.id), `open ${l.id}`), make("span", "sub", dateWords(l.day))), make("span", `state ${said.tone || "none"}`, said.words));
+  }));
+}
+function openRecord(table, r) { openLaunch(table === "areas" ? r.launch : r.id); }
+
+/** How far the next launch is, and what is still to say. */
+const widget = (own) => {
+  const l = inOrder().find((x) => !x.demo && !isOver(x)), areas = l ? areasOf(l) : [];
+  if (!areas.length) return { label: "Next launch", value: "0", caption: "No launch is coming up" };
+  const left = areas.filter((a) => a.state !== "Ready").sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
+  return {
+    label: l.name, caption: line(l.decision !== "Open" && l.decision, dateWords(l.day)), progress: { value: areas.length - left.length, max: areas.length },
+    items: left.map((a) => ({ title: a.name, subtitle: line(a.state, a.who), table: "areas", record: a.id, ...(a.state === "Not ready" ? { tint: "warn" } : {}) })),
+  };
+};
+/** At nine on the day before a launch that is not decided, and on the day something of one's own has to be solved. */
+const reminders = (own) => [
+  ...own("launches").filter((l) => l.decision === "Open").map((l) => ({ at: +new Date(`${addDays(l.day, -1)}T09:00`), text: `${l.name} goes out tomorrow and is not decided yet` })),
+  ...own("areas").filter((a) => a.state === "Not ready" && a.due && isMe(a.who)).map((a) => ({ at: +new Date(`${a.due}T09:00`), text: `${a.name} has to be solved today` })),
+];
+function draw() { drawCheck(); drawAll(); }
+
+$("new").addEventListener("click", newLaunch);
+$("first").addEventListener("click", newLaunch);
+$("add-area").addEventListener("click", () => edit("areas", { given: { launch: current().id } }));
+
+// ---- Examples ---------------------------------------------------------------------------
+// They show until the person adds a first launch of their own, and are never saved.
+TABLES.launches.examples([
+  { id: "l1", name: "Online booking", day: inDays(6), about: "Customers book and move a visit by themselves." },
+  { id: "l2", name: "Spring price list", day: inDays(-20), decision: "Go", decidedBy: "Mira Olsen", decidedOn: inDays(-21), reason: "The old prices stay for open orders." },
+]);
+TABLES.areas.examples([
+  { launch: "l1", name: "Booking works on a phone", who: "Jonas Berg", state: "Ready", saidBy: "Jonas Berg", saidOn: inDays(-1) },
+  { launch: "l1", name: "Moving a visit", who: "Priya Nair", state: "Not ready", missing: "The old time stays in the calendar when a visit is moved twice.", due: inDays(2), saidBy: "Priya Nair", saidOn: inDays(-1) },
+  { launch: "l1", name: "Help pages and answers", who: "Tom Reed", state: "Ready", saidBy: "Tom Reed", saidOn: inDays(-3) },
+  { launch: "l1", name: "The front desk knows", who: "Ana Costa" },
+  { launch: "l1", name: "The announcement", who: "Mira Olsen", state: "Ready", saidBy: "Mira Olsen", saidOn: today() },
+  { launch: "l1", name: "The way back, if it goes wrong", who: "" },
+  { launch: "l2", name: "Prices in the shop", who: "Tom Reed", state: "Ready", saidBy: "Tom Reed", saidOn: inDays(-22) },
+  { launch: "l2", name: "The letter to customers", who: "Mira Olsen", state: "Ready", saidBy: "Mira Olsen", saidOn: inDays(-22) },
+]);
+redraw();
+</script>
+</body>
+</html>

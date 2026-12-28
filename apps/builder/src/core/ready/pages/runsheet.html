@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event day</title>
+<style>
+/*together*/
+
+/* What is on and what comes next, to be read while walking past. */
+.two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; }
+.on { display: grid; align-content: start; gap: 6px; padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); }
+.on h2 { font-size: 26px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.on .left { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.on .label-words { color: var(--muted); font-size: 13px; }
+.on.first { border-color: var(--accent); background: var(--accent-soft); }
+.on.next h2 { font-size: 18px; }
+.on .bar { height: 6px; margin-top: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
+.on .bar i { display: block; height: 100%; width: calc(var(--part) * 1%); border-radius: 3px; background: var(--accent); }
+.shift { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.shift .button { min-height: 34px; padding: 0 12px; font-variant-numeric: tabular-nums; }
+
+/* The day as a rail: the time, a dot, and what happens. */
+.day { margin: 0; padding: 0; list-style: none; }
+.day > .row { position: relative; display: grid; grid-template-columns: 92px 18px minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 12px 0; }
+.day > .row + .row { border-top: 1px solid var(--border); }
+.day time { font-weight: 600; font-variant-numeric: tabular-nums; line-height: 22px; }
+.day .lasting { color: var(--muted); font-size: 12px; }
+.day .was { display: block; color: var(--wait); font-size: 12px; }
+.row .box { margin-top: 2px; }
+.row .press { min-height: 24px; font-weight: 600; line-height: 22px; }
+.row[data-on] { background: var(--accent-soft); box-shadow: -12px 0 var(--accent-soft), 12px 0 var(--accent-soft); }
+.row[data-done] :is(time, .press) { color: var(--muted); font-weight: 400; }
+.row[data-done] .press { text-decoration: line-through; }
+.row .note { color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.here { display: flex; align-items: center; gap: 10px; color: var(--danger); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.here::after { content: ""; flex: 1; height: 2px; border-radius: 1px; background: currentColor; }
+.here + .row { border-top: 0; }
+@media (max-width: 560px) {
+  .two { grid-template-columns: minmax(0, 1fr); }
+  .day > .row { grid-template-columns: 70px 18px minmax(0, 1fr); gap: 4px 10px; }
+  .row > .person { grid-column: 3; }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Event day</h1><p class="sub">The plan of the day, minute by minute, for everybody who helps</p></div><button class="button primary" type="button" id="new">New event</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add an event of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="day">The day</button>
+    <button type="button" role="tab" data-view="events">All events</button>
+  </nav>
+
+  <section class="view" data-tab="day">
+    <div class="panel empty" id="none" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+      <h2>No event yet</h2><p>Add the event and its day. Then write down what happens when, and who does it.</p><button class="button primary" type="button" id="first">Add an event</button>
+    </div>
+    <div class="view" id="one" hidden>
+      <div class="head"><div class="grow"><h2 id="event-name"></h2><p class="sub" id="event-day"></p></div><div class="toolbar" id="acts"></div></div>
+      <div class="two" id="two" aria-live="polite"></div>
+      <div class="head"><div class="shift grow" id="shift"></div><div class="whose" id="whose"></div><button class="button" type="button" id="add-line">Add to the plan</button></div>
+      <div class="panel" id="sheet"><ol class="day" id="plan"></ol><p class="sub" id="plan-none"></p></div>
+    </div>
+  </section>
+  <section class="view" data-tab="events" hidden>
+    <div class="head"><h2>All events</h2></div>
+    <div class="panel"><ul class="list" id="events"></ul><p class="sub" id="events-none">No events yet.</p></div>
+  </section>
+</main>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"events":{"one":"event","many":"events","title":"name","fields":{"name":"text!","day":"date!","place":"text"},"labels":{"name":"what is it","place":"where"}},
+ "lines":{"one":"part of the plan","many":"parts of the plan","title":"what","fields":{"event":"link!: events","what":"text!","at":"datetime!","minutes":"number","who":"text","where":"text","note":"long","done":"yesno","planned":"datetime"},"labels":{"what":"what happens","at":"starts","minutes":"minutes it takes","who":"who does it","note":"good to know"}}}
+</script>
+<script>
+// ---- What this app keeps ----------------------------------------------------------------
+const TABLES = { events: mini.table("events"), lines: mini.table("lines") };
+/** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
+const PARTS = { events: [["lines", "event"]] };
+const WHO = { lines: ["who"] };
+const QUIET = { lines: ["event", "done", "planned"] };
+const CHECK = { lines: (v) => (v.minutes != null && !(v.minutes >= 0 && v.minutes <= 1440) ? "Give the minutes as a number from 0 to 1440." : "") };
+
+//together
+
+// ---- One event --------------------------------------------------------------------------
+const ms = (at) => +new Date(at);
+const later = (at, minutes) => timeOf(new Date(ms(at) + minutes * 60000));
+const linesOf = (e) => partsOf("lines", "event", e.id).sort((a, b) => a.at.localeCompare(b.at) || a.createdAt - b.createdAt);
+const isPast = (e) => daysTo(e.day) < 0;
+const inOrder = () => rows("events").sort((a, b) => isPast(a) - isPast(b) || (isPast(a) ? b.day.localeCompare(a.day) : a.day.localeCompare(b.day)));
+const current = () => TABLES.events.get(load("open", "")) || inOrder()[0];
+/** When something ends: after its minutes, or else when the next one starts. */
+const endOf = (x, all) => (x.minutes ? ms(x.at) + x.minutes * 60000 : ms(all.find((y) => y.at > x.at)?.at || x.at));
+
+/** What is on now and what is next. What is ticked off is over, also when its time is not. */
+function nowAndNext(all) {
+  const now = Date.now(), left = all.filter((x) => !x.done), on = left.filter((x) => ms(x.at) <= now && endOf(x, all) > now);
+  return { on: on.at(-1), beside: on.slice(0, -1), next: left.find((x) => ms(x.at) > now), late: left.filter((x) => endOf(x, all) <= now && ms(x.at) <= now) };
+}
+const waitWords = (at) => { const m = Math.ceil((ms(at) - Date.now()) / 60000); return m <= 1 ? "in a minute" : m < 24 * 60 ? `in ${lasts(m)}` : `${nearly(at.slice(0, 10))}, ${clock(at)}`; };
+function drawNow() {
+  const e = current(), all = e ? linesOf(e) : [], { on, beside, next, late } = nowAndNext(all), box = $("two");
+  box.hidden = !all.length || (!on && !next);
+  if (box.hidden) return box.replaceChildren();
+  const card = (kind, words, x, left) => {
+    const el = make("section", `on ${kind}`, make("span", "label-words", words), make("h2", "", x.what), make("span", "left", left), make("span", "person", face(x.who), make("span", "", line(x.who || "Nobody yet", x.where))));
+    return el;
+  };
+  const cards = [];
+  if (on) {
+    const end = endOf(on, all), el = card("first", beside.length ? `Now, with ${beside.map((x) => x.what).join(", ")}` : "Now", on, `${lasts(Math.ceil((end - Date.now()) / 60000))} left, until ${clock(end)}`), bar = make("i");
+    bar.style.setProperty("--part", Math.min(100, ((Date.now() - ms(on.at)) / Math.max(1, end - ms(on.at))) * 100).toFixed(1));
+    el.append(make("div", "bar", bar));
+    cards.push(el);
+  }
+  if (next) cards.push(card(on ? "next" : "first", on ? "Next" : late.length || all.some((x) => x.done) ? "Nothing now. Next" : "First", next, `${waitWords(next.at)}${daysTo(next.at.slice(0, 10)) === 0 ? `, at ${clock(next.at)}` : ""}`));
+  // Only what reads differently is written, so nobody hears the same words every half a minute.
+  if (box.dataset.said === cards.map((x) => x.textContent).join() && cards[0].querySelector("i")) { box.querySelector("i")?.setAttribute("style", cards[0].querySelector("i").getAttribute("style")); return; }
+  box.dataset.said = cards.map((x) => x.textContent).join();
+  box.replaceChildren(...cards);
+}
+
+function drawDay() {
+  const e = current();
+  $("none").hidden = !!e;
+  $("one").hidden = !e;
+  mini.viewing?.(e ? "events" : undefined, e?.id);
+  if (!e) return;
+  const all = linesOf(e), shown = all.filter((x) => forMe(x.who)), { on, beside, late } = nowAndNext(all), now = timeOf(new Date());
+  $("event-name").textContent = e.name;
+  $("event-day").textContent = line(nearWords(e.day), e.place, all.length && `${all.filter((x) => x.done).length} of ${all.length} done`);
+  $("acts").replaceChildren(...talk("events", e), button("Copy as text", "quiet", () => copyText(e.name, asText(e, shown)), "copy"), button("Print", "quiet", () => mini.print($("sheet"), `${e.name}, ${dateWords(e.day)}`), "print"), button("Change", "quiet", () => changeEvent(e.id), "change"));
+  const ahead = all.filter((x) => !x.done && !(x === on || beside.includes(x) || late.includes(x)));
+  $("shift").hidden = !ahead.length;
+  $("shift").replaceChildren(make("span", "sub", "Move what is still to come"), ...[-5, 5, 10, 15].map((n) => named(button(`${n > 0 ? "+" : "\u2212"}${Math.abs(n)}`, "", () => move(ahead, n), `move ${n}`), `${count(Math.abs(n), "minute")} ${n > 0 ? "later" : "earlier"}`)), make("span", "sub", "min"));
+  drawWhose($("whose"));
+  const list = [];
+  let marked = daysTo(e.day) !== 0;
+  let day = e.day;
+  for (const x of shown) {
+    if (!marked && x.at > now) { list.push(hereNow()); marked = true; }
+    const row = lineRow(x, late.includes(x));
+    if (x === on || beside.includes(x)) row.setAttribute("data-on", "");
+    if (x.at.slice(0, 10) !== day) { day = x.at.slice(0, 10); row.querySelector("time").before(make("span", "lasting", dateWords(day)), make("br")); }
+    list.push(row);
+  }
+  $("plan").replaceChildren(...list);
+  $("plan-none").hidden = shown.length > 0;
+  $("plan-none").textContent = all.length ? (me() ? "Nothing in this plan is yours." : "Type your name to see what is yours.") : "Nothing is planned yet. Begin with what happens first, often long before the doors open.";
+}
+const hereNow = () => { const li = make("li", "here", make("span", "", clock(new Date()))); li.id = "here"; return li; };
+function lineRow(x, isLate) {
+  const box = named(make("input", "box"), `Done: ${x.what}`);
+  box.type = "checkbox";
+  box.checked = x.done;
+  box.dataset.key = `tick ${x.id}`;
+  box.addEventListener("change", () => changeAll("lines", [[x.id, { done: !x.done }]], !x.done && `Done: ${short(x.what)}`));
+  const li = make("li", "row",
+    make("div", "", make("time", "", clock(x.at)), x.minutes ? make("div", "lasting", lasts(x.minutes)) : "", x.planned && x.planned !== x.at && make("span", "was", `was ${clock(x.planned)}`)),
+    box,
+    make("div", "", named(button(x.what, "press", () => edit("lines", { id: x.id }), `line ${x.id}`), `Change ${x.what}`), make("p", "sub", x.where, isLate && make("span", "bad", `${x.where ? " \u00b7 " : ""}Not ticked off yet`)), x.note && make("p", "note", x.note)),
+    person(x.who));
+  li.toggleAttribute("data-done", x.done);
+  return li;
+}
+/** Everything that is still to come starts earlier or later. The first time as planned stays beside it. */
+function move(ahead, n) {
+  changeAll("lines", ahead.map((x) => { const at = later(x.at, n); return [x.id, { at, planned: (x.planned || x.at) === at ? null : x.planned || x.at }]; }), `${count(ahead.length, "part")} ${Math.abs(n)} min ${n > 0 ? "later" : "earlier"}`);
+}
+function asText(e, all) {
+  return [line(e.name, dateWords(e.day), e.place), "", ...all.map((x) => `${clock(x.at)} ${line(x.what, x.minutes && lasts(x.minutes), x.who, x.where, x.note.replace(/\s*\n\s*/g, " "))}`)].join("\n");
+}
+
+// ---- Events -----------------------------------------------------------------------------
+/** A new event starts with the plan of the one before, on its own day. */
+function newEvent() {
+  const last = rows("events").filter((e) => !e.demo).sort((a, b) => b.createdAt - a.createdAt)[0], plan = last ? linesOf(last) : [];
+  edit("events", { given: { day: inDays(7), place: last?.place || "" }, why: plan.length ? `It starts with the plan of ${last.name}.` : "", then: (e) => {
+    const by = last ? Math.round((asDate(e.day) - asDate(last.day)) / 86400000) : 0;
+    for (const x of plan) { const at = x.planned || x.at; TABLES.lines.add({ event: e.id, what: x.what, at: `${addDays(at.slice(0, 10), by)}${at.slice(10)}`, minutes: x.minutes, who: x.who, where: x.where, note: x.note }); }
+    openEvent(e.id);
+  } });
+}
+function changeEvent(id) {
+  edit("events", { id, then: (e, was) => {
+    const by = Math.round((asDate(e.day) - asDate(was.day)) / 86400000), all = by ? linesOf(e) : [], on = (at) => at && `${addDays(at.slice(0, 10), by)}${at.slice(10)}`;
+    if (all.length) changeAll("lines", all.map((x) => [x.id, { at: on(x.at), planned: on(x.planned) || null }]), "The plan moved with the day");
+  } });
+}
+function addLine() {
+  const e = current(), last = linesOf(e).at(-1);
+  edit("lines", { given: { event: e.id, at: last ? later(last.at, last.minutes || 15) : `${e.day}T09:00`, minutes: 15 }, title: `Add to ${e.name}` });
+}
+function openEvent(id) { save("open", id); show("day"); scrollTo(0, 0); }
+function openRecord(table, r) { openEvent(table === "events" ? r.id : r.event); }
+function drawEvents() {
+  const all = inOrder();
+  $("events").replaceChildren(...all.map((e) => { const n = linesOf(e).length; return make("li", "item", make("div", "grow", button(e.name, "press", () => openEvent(e.id), `open ${e.id}`), make("p", "sub", line(nearWords(e.day), e.place))), make("span", "sub", n ? count(n, "part") : "No plan yet")); }));
+  $("events-none").hidden = all.length > 0;
+}
+$("new").addEventListener("click", newEvent);
+$("first").addEventListener("click", newEvent);
+$("add-line").addEventListener("click", addLine);
+// The day goes on by itself: the two cards every ten seconds, and the plan when something begins or ends.
+let on = "";
+setInterval(() => {
+  const e = current();
+  if (document.hidden || !e) return;
+  drawNow();
+  const { on: x, next, late } = nowAndNext(linesOf(e)), is = [x?.id, next?.id, late.length].join();
+  if (is !== on && !document.querySelector("dialog[open]")) { on = is; redraw(); }
+  const here = $("here");
+  if (here) here.firstChild.textContent = clock(new Date());
+}, 10000);
+
+const widget = (own) => {
+  const e = inOrder().find((x) => !x.demo && !isPast(x)), left = e ? linesOf(e).filter((x) => !x.done && ms(x.at) + (x.minutes || 0) * 60000 > Date.now()) : [];
+  return e
+    ? { label: e.name, caption: line(nearWords(e.day), e.place), items: left.map((x) => ({ title: x.what, subtitle: line(x.who, x.where), time: ms(x.at), table: "lines", record: x.id })) }
+    : { label: "Event day", value: "0", caption: own("events").length ? "No event is coming up" : "No event yet" };
+};
+/** Ten minutes before what one does oneself. */
+const reminders = (own) => own("lines").filter((x) => !x.done && isMe(x.who)).map((x) => ({ at: ms(x.at) - 600000, text: `In 10 minutes: ${line(x.what, x.where)}` }));
+function draw() { drawDay(); drawNow(); drawEvents(); }
+
+// ---- Examples ---------------------------------------------------------------------------
+// The day of the example is today and in full swing, whatever the time is, so that Now and Next show how they work.
+{
+  const near = new Date(Math.floor(Date.now() / 900000) * 900000), at = (minutes) => timeOf(new Date(+near + minutes * 60000));
+  TABLES.events.examples([
+    { id: "e1", name: "Open house", day: today(), place: "The workshop" },
+    { id: "e2", name: "Supplier morning", day: inDays(23), place: "Room 2" },
+  ]);
+  TABLES.lines.examples([
+    { event: "e1", what: "Tables, chairs and signs", at: at(-90), minutes: 45, who: "Jonas Berg", where: "Hall", done: true },
+    { event: "e1", what: "Sound and screen tried out", at: at(-45), minutes: 20, who: "Priya Nair", where: "Stage", done: true },
+    { event: "e1", what: "Doors open", at: at(-15), minutes: 15, who: "Ana Costa", where: "Entrance", done: true },
+    { event: "e1", what: "Welcome", at: at(0), minutes: 20, who: "Mira Olsen", where: "Stage", note: "Say where the exits are." },
+    { event: "e1", what: "Tour of the workshop", at: at(20), minutes: 40, who: "Tom Reed", where: "Meet at the door", note: "Two groups of 15." },
+    { event: "e1", what: "Coffee and cake", at: at(60), minutes: 30, who: "Ana Costa", where: "Garden" },
+    { event: "e1", what: "Questions and answers", at: at(90), minutes: 30, who: "Mira Olsen", where: "Stage" },
+    { event: "e1", what: "Clear up", at: at(120), minutes: 45, who: "", where: "Hall" },
+  ]);
+}
+redraw();
+</script>
+</body>
+</html>
