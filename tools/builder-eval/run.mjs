@@ -280,7 +280,7 @@ async function runOne(p, sample) {
     smoke: async (html, signal) => {
       const r = await runSmokeInChrome(html, signal);
       inTurnSmokes.push({ bytes: Buffer.byteLength(html), problems: r.problems });
-      return r.problems;
+      return { problems: r.problems, seen: r.seen };
     },
     // A person answering Allow (logged); App.tsx waits for the person here.
     approve: async (added, asks) => { approvals.push({ kind: "caps", added, asks }); return true; },

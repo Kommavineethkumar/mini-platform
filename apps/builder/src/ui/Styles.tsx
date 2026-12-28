@@ -12,7 +12,7 @@ import "./Styles.css";
 const said = (e: unknown) => (e instanceof Error && e.message ? e.message : "That didn't work. Try again in a moment.");
 /** The colour of a style as it is drawn in a light window. */
 const colourOf = (s: Pick<HouseStyle, "look">): string => { const a = fullLook(s).accent; return isHex(a) ? a : ACCENT_COLOURS[a as Accent].light[0]; };
-export const Swatch = ({ look }: Pick<HouseStyle, "look">) => <span class="bd-swatch" style={{ "--swatch": colourOf({ look }) }} aria-hidden="true" />;
+export const Swatch = ({ look, fit }: Pick<HouseStyle, "look" | "fit">) => <span class="bd-swatch" data-fit={fit ? "" : undefined} style={fit ? undefined : { "--swatch": colourOf({ look }) }} aria-hidden="true" />;
 
 // ---------------------------------------------------------------- which style
 
@@ -35,7 +35,7 @@ export function StylePick({ now, value, onPick, onManage, line, disabled }: Styl
     <>
       <button type="button" class={line ? "bd-notes-line has-notes" : "btn ghost sm bd-style-pick"} aria-haspopup="menu" aria-expanded={Boolean(at)} disabled={disabled} onClick={open}
         title="How the app looks and reads. What you ask for in your own words comes first.">
-        {value ? <Swatch look={value.look} /> : <Icon name="sliders" size={12} />}<span class="ell">{value ? `Style: ${value.name}` : "Choose a style"}</span><Icon name="down" size={12} />
+        {value ? <Swatch look={value.look} fit={value.fit} /> : <Icon name="sliders" size={12} />}<span class="ell">{value ? `Style: ${value.name}` : "Choose a style"}</span><Icon name="down" size={12} />
       </button>
       {at && (
         <Popover x={at.x} y={at.y} width={300} label="Style" onClose={() => setAt(null)}>
@@ -108,7 +108,7 @@ export function StylesDialog({ now, names, onSave, bots, onClose }: StylesDialog
               <ul class="bd-rules">
                 {own.map((s, i) => (
                   <li key={s.id}>
-                    <Swatch look={s.look} />
+                    <Swatch look={s.look} fit={s.fit} />
                     <div class="bd-say-body"><p class="bd-say-text">{s.name}</p><p class="muted small">{[lookWords(s), s.rules.length === 1 ? "1 rule" : `${s.rules.length} rules`].join(" · ")}</p></div>
                     <Button size="sm" kind="ghost" label={`Change the style ${s.name}`} disabled={busy} onClick={() => setEdit(s)}>Change</Button>
                     <IconButton icon="x" size={12} label={`Remove the style ${s.name}`} disabled={busy} onClick={() => { void save({ styles: own.filter((x) => x !== s), ...(first === s.id ? { first: null } : {}) }).then((ok) => { if (ok) setGone({ style: s, at: i }); }); }} />
@@ -138,7 +138,7 @@ function Readable({ now, starts, nameOf }: { now: PlaceNow; starts: readonly Hou
     <>
       <ul class="bd-rules">
         {starts.map((s) => (
-          <li key={s.id}><Swatch look={s.look} /><div class="bd-say-body"><p class="bd-say-text">{s.name}</p><p class="muted small">{[s.about ?? lookWords(s), s.from ? `Set for ${nameOf(s.from)}` : ""].filter(Boolean).join(" · ")}</p>
+          <li key={s.id}><Swatch look={s.look} fit={s.fit} /><div class="bd-say-body"><p class="bd-say-text">{s.name}</p><p class="muted small">{[s.about ?? lookWords(s), s.from ? `Set for ${nameOf(s.from)}` : ""].filter(Boolean).join(" · ")}</p>
             {s.rules.length > 0 && s.from && <ul class="bd-style-rules muted small">{s.rules.map((r) => <li key={r}>{r}</li>)}</ul>}</div></li>
         ))}
       </ul>
