@@ -89,7 +89,7 @@ export async function lookAgain(t: Target, id: string): Promise<{ form: RequestF
 export const fitsStill = (task: NewTask, { board, people }: BoardData): boolean =>
   (!task.column || board.columns.some((c) => c.id === task.column)) && (!task.assignee || people.some((p) => userAddress(p.id) === task.assignee));
 
-/** What this person asked those boards for: the open ones first, then what was turned down, then the last few that are done. */
+/** What this person asked those boards for: the open ones first, then what was turned down, then what is done. OtherTeams.tsx shows the last few of those. */
 export async function readAsked(boards: readonly OtherBoard[]): Promise<Asked[]> {
   const all = (await Promise.all(boards.filter((b) => b.mine.length).map(async ({ target, mine, refusals }) => {
     try {
@@ -98,11 +98,11 @@ export async function readAsked(boards: readonly OtherBoard[]): Promise<Asked[]>
       const turned = refusedOf(new Map(mine.map((r) => [r.task, r])), refusals, mine[0]?.person ?? "", (id) => by.has(id), Date.now());
       return [...turned.map((r): Asked => ({ task: { id: r.task, title: r.title }, form: r.form, at: r.at, target, column: REFUSED, done: true, no: r.no })), ...mine.flatMap((r): Asked[] => {
         const task = by.get(r.task);
-        return task ? [{ task, form: r.form.name, at: r.at, target, column: board.columns.find((c) => c.id === task.column)?.name ?? "On the board", done: task.column === boardDoneColumn(board), there: { task, data, links: links.get(task.id) ?? [] } }] : [];
+        return task && bare(task.createdBy?.id) === r.person ? [{ task, form: r.form.name, at: r.at, target, column: board.columns.find((c) => c.id === task.column)?.name ?? "On the board", done: task.column === boardDoneColumn(board), there: { task, data, links: links.get(task.id) ?? [] } }] : [];
       })];
     } catch { return []; }
   }))).flat().sort((a, b) => b.at - a.at);
-  return [...all.filter((r) => !r.done), ...all.filter((r) => r.no), ...all.filter((r) => r.done && !r.no).slice(0, 5)];
+  return [...all.filter((r) => !r.done), ...all.filter((r) => r.no), ...all.filter((r) => r.done && !r.no)];
 }
 
 /** What filling in a form needs to know of the board it is for. */

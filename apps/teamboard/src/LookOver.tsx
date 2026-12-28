@@ -107,6 +107,9 @@ export function useLookOver({ task, data, comments, meId, api, asker, row = fals
         </div>
       </section>
     );
+  } else if (canEdit && look?.asker && giver && look.is === "waiting" && a.phase === "done") {
+    // The answer is there, and the comments that say so are still to be read again.
+    shown = <p class="ho-line"><Icon name="check" size={12} /><span>{a.decided ? "You said what is missing" : "You said that this is it"}</span></p>;
   } else if (canEdit && look?.asker && giver && (look.is === "waiting" || (look.is === "good" && asks))) {
     must = true;
     const off = sending || locked, to = look.holder.name;
@@ -203,8 +206,8 @@ function EscapeTo({ onEscape }: { onEscape: () => void }) {
 }
 
 /** The same question and what came of it, under a task's row in a list: this person asked for the task with a request form. */
-export function AskerLook(p: { task: Task; data: BoardData; comments: Comment[] | null; meId: string; api: BoardApi; onRead: (t: Task) => void; onSaid: (c: Comment) => void }) {
+export function AskerLook(p: { task: Task; data: BoardData; comments: Comment[] | null; meId: string; api: BoardApi; onRead: (t: Task) => void; onSaid: (c: Comment) => void; onCheck: () => void }) {
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
-  return <>{useLookOver({ ...p, asker: p.meId, row: true, isOpen: () => here.current, locked: false, onCheck: () => {}, onAsk: () => {} }).top}</>;
+  return <>{useLookOver({ ...p, asker: p.meId, row: true, isOpen: () => here.current, locked: false, onAsk: () => {} }).top}</>;
 }

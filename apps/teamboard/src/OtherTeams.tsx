@@ -8,7 +8,7 @@ import type { BoardData, Ctx, Task } from "./core";
 import { targetContext } from "./copyTo";
 import { formWords, type RequestForm } from "./forms";
 import { useSaid } from "./handReads";
-import { MyRequest, saysMore } from "./MyRequest";
+import { MyRequest, doneShown, saysMore, waitsForAsker } from "./MyRequest";
 import type { AppNames } from "./privateWork";
 import { RefusedRow } from "./RefusedRow";
 import { MOST_BOARDS, openOther, readAsked, readOthers, whereWords, type Asked, type OtherBoard, type Others } from "./otherForms";
@@ -42,6 +42,8 @@ export function OtherTeams({ ctx, names, onPick, onOpen, onBack, onClose }: {
   const live = useRef(apis); live.current = apis;
   const read = useMemo(() => ({ comments: async (id: string) => (await live.current.get(id)?.comments(id)) ?? [] }), []);
   const mine = asked.flatMap((r) => (r.there && saysMore(r.there.task, Date.now()) ? [r.there.task] : [])), said = useSaid(read, others?.me ? `${ctx.account} ${others.me}` : "", mine, true);
+  const saidOf = (t: Task) => (saysMore(t, Date.now()) ? said.of(t.id) ?? null : null), stay = useRef(new Set<string>());
+  const shown = [...asked.filter((r) => !r.done || r.no), ...doneShown(asked.filter((r) => r.done && !r.no), (r) => r.task.id, (r) => !!r.there && !!others && waitsForAsker(r.there.task, r.there.data, saidOf(r.there.task), others.me), stay.current)];
   /** A task that was answered here, as its board has it now. */
   const now = (task: Task) => setAsked((all) => all.map((r) => (r.there?.task.id !== task.id ? r : {
     ...r, task, column: r.there.data.board.columns.find((c) => c.id === task.column)?.name ?? "On the board", done: task.column === boardDoneColumn(r.there.data.board), there: { ...r.there, task },
@@ -76,11 +78,11 @@ export function OtherTeams({ ctx, names, onPick, onOpen, onBack, onClose }: {
         ); })}
         {asked.length > 0 && <section class="rf-mine" aria-labelledby="rf-asked-t">
           <h3 id="rf-asked-t" class="cap">Your requests to other teams</h3>
-          <ul class="rf-list">{asked.map((r) => {
+          <ul class="rf-list">{shown.map((r) => {
             const key = `${r.target.key}|${r.task.id}`, sub = `${whereWords(r.target, ctx)} · ${r.form} · ${ago(r.at)}`, api = apis.get(r.task.id);
             if (r.no) return <RefusedRow key={key} title={r.task.title} sub={sub} no={r.no} />;
             return r.there && api && others && <MyRequest key={key} task={r.there.task} data={r.there.data} sub={sub} meId={others.me} api={api} links={r.there.links} names={names}
-              comments={saysMore(r.there.task, Date.now()) ? said.of(r.task.id) ?? null : null} onOpen={() => onOpen(r)} onRead={now} onSaid={(c) => said.add(r.task.id, c.author.id, c.body)} />;
+              comments={saidOf(r.there.task)} onOpen={() => onOpen(r)} onRead={now} onSaid={(c) => said.add(r.task.id, c.author.id, c.body)} onCheck={() => said.again(r.task.id)} />;
           })}</ul>
         </section>}
         {others && others.missed > 0 && <p class="muted rf-note">{others.missed === 1 ? "One board could not be read." : `${others.missed} boards could not be read.`} <button type="button" class="rf-link" onClick={load}>Try again</button></p>}

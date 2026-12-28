@@ -26,7 +26,7 @@ const markOf = (t: Said): string => `${t.updatedAt}:${t.commentCount ?? "?"}`;
 
 /** The comments of these tasks, read while `on`. `of` is undefined for a task whose comments are not known: say nothing then. */
 export function useSaid(api: Pick<BoardApi, "comments">, who: string, tasks: readonly Said[], on: boolean, asked = 0) {
-  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const [, redraw] = useReducer((n: number) => n + 1, 0), [turn, readOn] = useReducer((n: number) => n + 1, 0);
   const now = useRef(tasks);
   now.current = tasks;
   const keyOf = (id: string) => `${who} ${id}`;
@@ -49,11 +49,13 @@ export function useSaid(api: Pick<BoardApi, "comments">, who: string, tasks: rea
       } catch { /* said above */ }
     });
     return () => { live = false; };
-  }, [api, who, marks, on, asked]);
+  }, [api, who, marks, on, asked, turn]);
   return {
     of: (id: string): Comment[] | undefined => kept.get(keyOf(id))?.comments,
     /** Comments that something else just read. */
     put: (t: Said, comments: Comment[]) => { keep(keyOf(t.id), { mark: markOf(t), comments }); redraw(0); },
+    /** Reads one task's comments again: something may have been written there that nobody here heard of. */
+    again: (id: string) => { const had = kept.get(keyOf(id)); if (had) keep(keyOf(id), { ...had, mark: "" }); readOn(0); },
     /** What this person just wrote, until the task is read again. */
     add: (id: string, author: string, body: string) => {
       const had = kept.get(keyOf(id));

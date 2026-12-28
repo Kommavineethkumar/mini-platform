@@ -204,3 +204,13 @@ it("sends nothing to a column or a person that board does not have any more", ()
   expect(fitsStill({ title: "Prices", column: "gone" }, board)).toBe(false);
   expect(fitsStill({ title: "Prices", column: "todo", assignee: "user:ben" }, board)).toBe(false);
 });
+
+it("keeps what waits for an answer there, however many newer ones are done, and lists only what this person made", async () => {
+  const ids = ["w1", "w2", "w3", "w4", "w5", "w6", "w7"], MONTH = 31 * 86_400_000;
+  rooms["prj_2/board.requests"] = Object.fromEntries([...ids, "x1"].map((id, i) => [`r:${id}`, { value: { t: "request", v: 1, task: id, person: "ana", form: { id: "form.page-1", name: "New page" }, at: i + 1 }, by: "ana", seq: 3 }]));
+  // The oldest was finished today; nothing was said of the others for a month.
+  there = [...ids.map((id, i) => task(id, { title: `Page ${id}`, projectId: "prj_2", column: "done", createdBy: ANA, updatedAt: i ? Date.now() - MONTH : Date.now() })), task("x1", { title: "Not hers", projectId: "prj_2" })];
+  await others();
+  await vi.waitFor(() => expect(button("This is it")).toBeTruthy());
+  expect([...ids.map((id) => `Page ${id}`), "Not hers"].filter((t) => said().includes(t))).toEqual(["Page w1", "Page w4", "Page w5", "Page w6", "Page w7"]);
+});

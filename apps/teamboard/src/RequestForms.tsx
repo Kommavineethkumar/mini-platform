@@ -10,14 +10,14 @@ import type { BoardData, Comment, Ctx, FieldDef, FieldValues, Person, Task } fro
 import { FieldControl } from "./fields";
 import {
   ABOUT_MAX, ASK_KINDS, CHOICE_MAX, LABEL_MAX, LONG_MAX, MAX_ASKS, MAX_CHOICES, NAME_MAX, STARTS, TAG_MAX, TITLE_MAX, YES,
-  FORM_MOVED_ON, FORM_NOT_SENT, addedAsk, answerProblems, blankForm, draftOf, draftProblems, formWords, refusedOf, requestTask, seenBy, tooLong, untouched,
+  FORM_MOVED_ON, FORM_NOT_SENT, addedAsk, answerProblems, blankForm, draftOf, draftProblems, formWords, refusedOf, requestFor, requestTask, seenBy, tooLong, untouched,
   type Answers, type AskDraft, type AskKind, type FormAsk, type FormDraft, type Named, type RequestForm,
 } from "./forms";
 import { Incoming, type IncomingProps } from "./WhatCameIn";
 import { waitingWords } from "./incoming";
 import { useSaid } from "./handReads";
 import { NO_LINKS, type LinksByTask, type WorkLink } from "./linkedWork";
-import { MyRequest, saysMore } from "./MyRequest";
+import { MyRequest, doneShown, saysMore, waitsForAsker } from "./MyRequest";
 import { OtherTeams } from "./OtherTeams";
 import type { AppNames } from "./privateWork";
 import { RefusedRow } from "./RefusedRow";
@@ -114,25 +114,24 @@ export function RequestForms(p: RequestFormsProps) {
 
 const isDone = (t: Task, doneColumn: string | undefined): boolean => !!doneColumn && t.column === doneColumn;
 
-/** What this person asked for here: the open ones first, then the last few that are done. */
+/** What this person asked for here, the newest first. */
 function useMyRequests(p: RequestFormsProps): { task: Task; form: string; at: number; done: boolean }[] {
-  return useMemo(() => {
-    const all = p.tasks.flatMap((task) => { const r = p.store.requests.get(task.id); return r && r.person === p.meId ? [{ task, form: r.form.name, at: r.at, done: isDone(task, p.doneColumn) }] : []; }).sort((a, b) => b.at - a.at);
-    return [...all.filter((r) => !r.done), ...all.filter((r) => r.done).slice(0, 5)];
-  }, [p.tasks, p.store.requests, p.meId, p.doneColumn]);
+  return useMemo(() => p.tasks.flatMap((task) => { const r = requestFor(p.store.requests, task); return r?.person === p.meId ? [{ task, form: r.form.name, at: r.at, done: isDone(task, p.doneColumn) }] : []; }).sort((a, b) => b.at - a.at), [p.tasks, p.store.requests, p.meId, p.doneColumn]);
 }
 
 function FormList({ p, place, onCame, onOthers, onFill, onEdit }: { p: RequestFormsProps; place: FormPlace; onCame: () => void; onOthers: () => void; onFill: (id: string) => void; onEdit: (id: string | null) => void }) {
-  const { store } = p, { list, mayWrite } = store, mine = useMyRequests(p), turned = useMemo(() => { const there = new Set(p.tasks.map((t) => t.id)); return refusedOf(store.requests, store.refusals, p.meId, (id) => there.has(id), Date.now()); }, [p.tasks, store.requests, store.refusals, p.meId]);
+  const { store } = p, { list, mayWrite } = store, asked = useMyRequests(p), turned = useMemo(() => { const there = new Set(p.tasks.map((t) => t.id)); return refusedOf(store.requests, store.refusals, p.meId, (id) => there.has(id), Date.now()); }, [p.tasks, store.requests, store.refusals, p.meId]);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null), picked = menu && list.find((f) => f.id === menu.id);
   const open = useMemo(() => {
     const n = new Map<string, number>();
-    for (const t of p.tasks) { const r = store.requests.get(t.id); if (r && !isDone(t, p.doneColumn)) n.set(r.form.id, (n.get(r.form.id) ?? 0) + 1); }
+    for (const t of p.tasks) { const r = requestFor(store.requests, t); if (r && !isDone(t, p.doneColumn)) n.set(r.form.id, (n.get(r.form.id) ?? 0) + 1); }
     return n;
   }, [p.tasks, store.requests, p.doneColumn]);
   const change = async (what: Promise<TakeBack | null>, words: string) => { const back = await what; if (back) store.told(words, back); };
   const then = (what: () => void) => () => { setMenu(null); what(); };
-  const said = useSaid(p.api, p.meId && `${p.ctx.account} ${p.meId}`, useMemo(() => mine.filter((r) => saysMore(r.task, Date.now())).map((r) => r.task), [mine]), true);
+  const said = useSaid(p.api, p.meId && `${p.ctx.account} ${p.meId}`, useMemo(() => asked.filter((r) => saysMore(r.task, Date.now())).map((r) => r.task), [asked]), true);
+  const saidOf = (t: Task): Comment[] | null => (saysMore(t, Date.now()) ? said.of(t.id) ?? null : null), stay = useRef(new Set<string>());
+  const mine = [...asked.filter((r) => !r.done), ...doneShown(asked.filter((r) => r.done), (r) => r.task.id, (r) => waitsForAsker(r.task, p.data, saidOf(r.task), p.meId), stay.current)];
   const team = p.place || "this team";
   return (
     <Dialog title="Request forms" sub={list.length ? `Ask ${team} for something. Each request becomes a task on this board.` : undefined} width={560} onClose={p.onClose} first=".rf-list .mini-lr button, .btn.primary"
@@ -157,8 +156,8 @@ function FormList({ p, place, onCame, onOthers, onFill, onEdit }: { p: RequestFo
         {mine.length + turned.length > 0 && <section class="rf-mine" aria-labelledby="rf-mine-t">
           <h3 id="rf-mine-t" class="cap">Your requests</h3>
           <ul class="rf-list">{turned.map((r) => <RefusedRow key={r.task} title={r.title} sub={`${r.form} · ${ago(r.at)}`} no={r.no} />)}{mine.map(({ task, form, at }) => (
-            <MyRequest key={task.id} task={task} data={p.data} sub={`${form} · ${ago(at)}`} meId={p.meId} api={p.api} comments={saysMore(task, Date.now()) ? said.of(task.id) ?? null : null} links={(p.links ?? NO_LINKS).get(task.id) ?? []} names={p.names}
-              onOpen={() => p.onOpen(task.id)} onOpenWork={p.onOpenWork} onRead={p.onTask} onSaid={(c: Comment) => said.add(task.id, c.author.id, c.body)} />
+            <MyRequest key={task.id} task={task} data={p.data} sub={`${form} · ${ago(at)}`} meId={p.meId} api={p.api} comments={saidOf(task)} links={(p.links ?? NO_LINKS).get(task.id) ?? []} names={p.names}
+              onOpen={() => p.onOpen(task.id)} onOpenWork={p.onOpenWork} onRead={p.onTask} onSaid={(c: Comment) => said.add(task.id, c.author.id, c.body)} onCheck={() => said.again(task.id)} />
           ))}</ul>
         </section>}
         <ul class="rf-list rf-others">{p.came.waiting.length + p.came.taken.length > 0 && <li><ListRow wrap icon="clock" title="What came in" sub={waitingWords(p.came.waiting, Date.now())} trail={<Icon name="right" size={14} />} onClick={onCame} /></li>}<li><ListRow wrap icon="users" title="Ask another team" sub="Forms of the other boards you can add tasks to, and what you asked them for" trail={<Icon name="right" size={14} />} onClick={onOthers} /></li></ul>
@@ -218,14 +217,17 @@ function FillForm({ p, form: now, elsewhere, onBack, onSent }: { p: RequestForms
   useEffect(() => { box.current?.querySelector<HTMLElement>("input:not([disabled]), textarea:not([disabled])")?.focus(); }, []);
   useEffect(() => () => { alive.current = false; }, []);
   // Whom the form gives it to may be away; whoever asks can choose the one who covers. Another team's days away are not known here.
-  const away = useAway(p.people, p.meId, p.today, !elsewhere && !!form?.give), [instead, setInstead] = useState<Person | null>(null), backTo = useRef<HTMLParagraphElement>(null);
+  const away = useAway(p.people, p.meId, p.today, !elsewhere && !!form?.give), [instead, setInstead] = useState<{ for: string; who: Person } | null>(null), backTo = useRef<HTMLParagraphElement>(null);
   if (!form) return (
     <Dialog title="This form is not here" width={420} onClose={p.onClose} footer={<><Button onClick={onBack}>See the other forms</Button><Button kind="primary" onClick={p.onClose}>Close</Button></>}>
       <p>It was removed, or it is on another board.</p>
     </Dialog>
   );
   const { task: asked, column, give: named } = requestTask(form, answers, { columns: p.addTo, people: p.people });
-  const other = named && p.people.find((x) => x.id === instead?.id), give = other ?? named, to = other && userAddress(other.id), task = to ? { ...asked, assignee: to } : asked;
+  // Whoever was chosen gets it only while they cover for that person on the day it is due: another day may need nobody else.
+  const covers = named ? away.cover(named.id, asked.due ?? null) : null, chose = named && instead?.for === named.id ? instead.who : undefined;
+  const other = chose && covers?.id === chose.id ? covers : undefined, back = !!chose && !other;
+  const give = other ?? named, to = other && userAddress(other.id), task = to ? { ...asked, assignee: to } : asked;
   const gone = named && named.id !== p.meId ? away.line(named.id, asked.due ?? null) : "";
   const wrong = answerProblems(form, answers, p.today), missing = p.required.filter((d) => { const v = fields[d.id]; return v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length); });
   const long = tooLong(task.notes ?? ""), open = now && !now.shut ? now : undefined, may = p.canWrite && !!open;
@@ -251,10 +253,10 @@ function FillForm({ p, form: now, elsewhere, onBack, onSent }: { p: RequestForms
         {p.canWrite && closed && <Banner tone="warn" icon="pause">{now ? "This form takes no requests for now." : "Somebody removed this form while it was open. What you wrote is still here to copy."}</Banner>}
         {may && open.at !== first.current && <Banner role="note">This form was changed while it was open. Check your answers before you send them.</Banner>}
         <p class="rf-seen" data-tells><Icon name="users" size={14} /><span>{goes && `${goes}. `}{seenBy(p.place)}{mini.collab && !elsewhere && <> <button type="button" class="rf-link" onClick={() => mini.collab?.who?.({ item: form.name })}>See who that is</button></>}</span></p>
-        {may && named && gone && <div class="rf-away">
-          <p ref={backTo} class="rf-note" role="status" tabIndex={-1}>{other ? `${other.name} covers for ${named.name}, who is away.` : `${named.name} is ${gone.charAt(0).toLowerCase()}${gone.slice(1)}.`}</p>
+        {may && named && (gone || back) && <div class="rf-away">
+          <p ref={backTo} class="rf-note" role="status" tabIndex={-1}>{other ? `${other.name} covers for ${named.name}, who is away.` : [back && `${named.name} gets it, not ${chose?.name}.`, gone ? `${named.name} is ${gone.charAt(0).toLowerCase()}${gone.slice(1)}.` : `${named.name} is not away then.`].filter(Boolean).join(" ")}</p>
           {other ? <div><Button size="sm" kind="ghost" disabled={busy} onClick={() => { setInstead(null); backTo.current?.focus(); }}>Choose {named.name} again</Button></div>
-            : <AwayInstead cover={away.cover(named.id, asked.due ?? null)} name={named.name} disabled={busy} onChoose={(x) => { setInstead(x); backTo.current?.focus(); }} />}
+            : <AwayInstead cover={covers} name={named.name} disabled={busy} onChoose={(x) => { setInstead({ for: named.id, who: x }); backTo.current?.focus(); }} />}
         </div>}
         {form.asks.map((a) => <div key={a.id} data-wrong={tried && wrong[a.id] ? "" : undefined}><AskControl ask={a} value={answers[a.id] ?? ""} error={tried ? wrong[a.id] : undefined} today={p.today} disabled={busy || !p.canWrite} onInput={(v) => setAnswers((x) => ({ ...x, [a.id]: v }))} /></div>)}
         {p.canWrite && p.required.map((d) => { const id = `rf-${d.id}`, bad = tried && missing.includes(d); return (

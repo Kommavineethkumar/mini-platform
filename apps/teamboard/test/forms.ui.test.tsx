@@ -3,6 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { forgetAnswers } from "@mini/briefs/answer-store";
 import { parseItemLink } from "@mini/types/itemLink";
 import type { Ctx, Task } from "../src/core";
 import type { FormEntry } from "../src/forms";
@@ -31,7 +32,7 @@ const ANA = { id: "ana", name: "Ana" }, ASHA = { id: "asha", name: "Asha" }, PRI
 const FORMS = "board.forms", REQUESTS = "board.requests", ID = "form.design-1", SHARED: Ctx = { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" };
 const DESIGN: FormEntry = { v: 1, name: "Design request", about: "For anything that needs a designer", asks: [{ id: "q1", kind: "line", label: "What do you need?", need: true }, { id: "q2", kind: "choice", label: "How big?", need: true, choices: ["Small", "Large"] }, { id: "q3", kind: "text", label: "What is it for?" }], give: PRIYA, by: ASHA, at: 5 };
 const root = document.body.appendChild(document.createElement("div"));
-let net = teamNet(), portal = followNet(), me = ANA, canWrite = true, mayDelete = false, gone: Task[] = [], tasks: Task[] = [], fields: unknown[] = [], failing: Error | null = null, left: typeof ANA | null = null, comments: { id: string; taskId: string; author: typeof ANA; via: null; body: string; createdAt: number }[] = [];
+let net = teamNet(), portal = followNet(), me = ANA, canWrite = true, mayDelete = false, gone: Task[] = [], tasks: Task[] = [], fields: unknown[] = [], failing: Error | null = null, /** The next comment is written, and its answer never comes. */ lost = false, left: typeof ANA | null = null, comments: { id: string; taskId: string; author: typeof ANA; via: null; body: string; createdAt: number }[] = [];
 const open: { close(): void }[] = [];
 const task = (id: string, o: Partial<Task> = {}): Task => ({
   id, title: `Task ${id}`, order: 1, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column: "todo", notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
@@ -39,7 +40,7 @@ const task = (id: string, o: Partial<Task> = {}): Task => ({
 });
 
 beforeEach(() => {
-  h.schedule = null; forgetAway(); net = teamNet(); portal = followNet(); me = ANA; canWrite = true; mayDelete = false; gone = []; failing = null; left = null; comments = []; fields = []; h.command.clear(); h.shared.clear(); h.params = undefined;
+  h.schedule = null; forgetAway(); forgetAnswers(); net = teamNet(); portal = followNet(); me = ANA; canWrite = true; mayDelete = false; gone = []; failing = null; lost = false; left = null; comments = []; fields = []; h.command.clear(); h.shared.clear(); h.params = undefined;
   tasks = [task("a")];
   // The comments of a task are read past the cache.
   h.fresh.mockImplementation(async (_method: string, path: string) => { const id = /tasks\/([^/]+)\/comments/.exec(path)?.[1]; return id ? { comments: comments.filter((c) => c.taskId === id) } : {}; });
@@ -67,7 +68,7 @@ beforeEach(() => {
       return { task: tasks.find((t) => t.id === patched) };
     }
     const talk = /tasks\/([^/]+)\/comments$/.exec(path)?.[1], one = method === "GET" ? /(?:^|\/)tasks\/([^/]+)$/.exec(path)?.[1] : undefined;
-    if (talk && method === "POST") { const c = { id: `c${comments.length + 1}`, taskId: talk, author: me, via: null, body: String((body as { body: string }).body), createdAt: Date.now() }; comments = [...comments, c]; tasks = tasks.map((t) => (t.id === talk ? { ...t, commentCount: t.commentCount + 1 } : t)); return { comment: c }; }
+    if (talk && method === "POST") { const c = { id: `c${comments.length + 1}`, taskId: talk, author: me, via: null, body: String((body as { body: string }).body), createdAt: Date.now() }; comments = [...comments, c]; tasks = tasks.map((t) => (t.id === talk ? { ...t, commentCount: t.commentCount + 1 } : t)); if (lost) { lost = false; throw Object.assign(new Error("Timed out"), { status: 408 }); } return { comment: c }; }
     if (talk) return { comments: comments.filter((c) => c.taskId === talk) };
     if (one) return { task: tasks.find((t) => t.id === one), comments: comments.filter((c) => c.taskId === one) };
     if (method === "POST" && path.endsWith("/tasks")) {
@@ -214,6 +215,23 @@ it("says that whoever gets it is away before it is sent, and gives it to the one
   expect(made().map((t) => t.assignee)).toEqual(["user:priya", "user:asha"]);
 });
 
+it("gives it back to whom the form names when the one who covers does not cover on the day it is due, and says so", async () => {
+  const today = dayString(new Date()), back = addDays(today, 10);
+  h.schedule = { events: [], away: [{ person: "Priya", id: "priya", from: today, to: addDays(today, 3), cover: "Asha", coverId: "asha" }], truncated: false };
+  await mount(); await keep({ asks: [...DESIGN.asks, { id: "q4", kind: "due", label: "When do you need it?" }] }); await press(button("Make a request"));
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Design request"))); await type("What do you need?", "A logo"); await pick("Small");
+  await press(labelled("Choose Asha, who covers for Priya"));
+  expect(dialog()?.textContent).toContain("Asha gets it");
+  await type("When do you need it?", back);
+  expect(dialog()?.textContent).toContain("It goes to To do and Priya gets it.");
+  expect(dialog()?.querySelector(".rf-away")?.textContent).toBe("Priya gets it, not Asha. Priya is not away then.");
+  // A day on which Priya is away again: the choice still stands.
+  await type("When do you need it?", addDays(today, 1));
+  expect(dialog()?.textContent).toContain("Asha covers for Priya, who is away.");
+  await type("When do you need it?", back); await press(button("Send request"));
+  expect(made()).toMatchObject([{ assignee: "user:priya", due: back }]);
+});
+
 it("keeps the answers when the task could not be made, and says why", async () => {
   await mount(); await keep(); await menu();
   failing = Object.assign(new Error("Too many tasks."), { status: 422 });
@@ -268,6 +286,57 @@ it("asks whoever asked for it whether it is what they needed, in the list, and s
   await press(button("This is it"));
   expect(comments.at(-1)?.body).toBe("Looks good. @{priya}");
   await vi.waitFor(() => expect(dialog()?.textContent).toContain("You said that this is it"));
+  expect(button("This is it")).toBeUndefined();
+});
+
+it("shows an answer that arrived though nobody heard so, in place of buttons that do nothing", async () => {
+  await asked({ column: "done" }); await mount(); await keep(); await asks();
+  await vi.waitFor(() => expect(button("This is it")).toBeTruthy());
+  lost = true;
+  await press(button("This is it"));
+  if (button("Check again")) await press(button("Check again"));
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain("You said that this is it"));
+  expect([button("This is it"), button("Check again")]).toEqual([undefined, undefined]);
+  expect(comments).toHaveLength(1);
+});
+
+it("keeps what waits for an answer in the list, however many newer ones are done", async () => {
+  await asked({ column: "done" });
+  const r = open.at(-2) as unknown as { update(id: string, v: unknown): Promise<unknown> }, newer = ["r2", "r3", "r4", "r5", "r6", "r7"];
+  for (const [i, id] of newer.entries()) {
+    tasks = [...tasks, task(id, { title: `Icon ${id}`, column: "done", createdBy: ANA, updatedAt: Date.now(), commentCount: 1 })];
+    comments = [...comments, { id: `old${i}`, taskId: id, author: ANA, via: null, body: "Looks good.", createdAt: Date.now() }];
+    await r.update(`r:${id}`, { t: "request", v: 1, task: id, person: "ana", form: { id: ID, name: "Design request" }, at: Date.now() + 1000 * (i + 1) });
+  }
+  await mount(); await keep(); await asks();
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain("Is this what you needed?"));
+  const shown = () => ["A logo", ...newer.map((id) => `Icon ${id}`)].filter((t) => dialog()?.textContent?.includes(t));
+  expect(shown()).toEqual(["A logo", "Icon r4", "Icon r5", "Icon r6", "Icon r7"]);
+  // Answered, it stays where it is until the list is opened again.
+  await press(button("This is it"));
+  await vi.waitFor(() => expect(button("This is it")).toBeUndefined());
+  expect(shown()).toContain("A logo");
+});
+
+it("believes nobody that they asked for what a teammate added", async () => {
+  await asked({ column: "doing", createdBy: ASHA, notes: "", assignee: null, assigneeLabel: null }); await as(PRIYA); await keep();
+  const card = root.querySelector('[data-task="r1"]');
+  await act(async () => { card?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })); }); await settle();
+  await press(row("Move to Done"));
+  await vi.waitFor(() => expect(tasks.find((t) => t.id === "r1")?.column).toBe("done"));
+  await settle();
+  expect(portal.bodies).toEqual([]);
+  await as(ANA); await press(button("Make a request"));
+  expect(dialog()?.textContent).not.toContain("Your requests");
+});
+
+it("asks nothing of whoever copied a request: the board knows who asked", async () => {
+  // A copy from before copies left that line out.
+  await asked({ column: "done" }); tasks = [...tasks, task("c1", { title: "A logo again", column: "done", createdBy: ANA, assignee: "user:priya" as Task["assignee"], assigneeLabel: "Priya", notes: "Asked with the form “Design request”.", updatedAt: Date.now() })];
+  await mount(); await press(root.querySelector('[data-task="r1"]'));
+  await vi.waitFor(() => expect(button("This is it")).toBeTruthy());
+  await act(() => render(null, root)); await mount(); await press(root.querySelector('[data-task="c1"]')); await settle();
+  expect(document.body.textContent).toContain("A logo again");
   expect(button("This is it")).toBeUndefined();
 });
 
