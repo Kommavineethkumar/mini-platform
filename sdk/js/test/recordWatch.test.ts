@@ -65,7 +65,7 @@ it("shows a new status at once, sends what it was, and takes it back with Undo",
   w.said(KEY)?.undo?.();
   await tick();
   expect(set).toHaveBeenLastCalledWith({ ...A, fields: { stage: "New" }, expect: { stage: "Won" } });
-  expect(w.said(KEY)).toEqual({ text: "Back to New" });
+  expect(w.said(KEY)).toEqual({ text: "Back to New", at: "New" });
   await vi.advanceTimersByTimeAsync(UNDO_MS);
   expect(w.said(KEY)).toBeUndefined();
 });
@@ -83,6 +83,26 @@ it("says why a status was refused, and an older answer never comes back over a c
   w.change(card(), WON); await tick();
   late([here(card())]); await tick();
   expect(w.of(KEY)).toMatchObject({ record: { status: { label: "Won" } } });
+});
+it("takes back what it said, and its Undo, when a teammate gives it another status or the team is in reach again", async () => {
+  const w = recordWatch(host), as = (c: typeof NEW) => [here(card({ status: { field: "stage", ...c, choices: [NEW, WON] } }))];
+  w.want([A]); w.start(); await tick();
+  answer = as(WON);
+  w.change(card(), WON); await tick();
+  expect(w.said(KEY)).toMatchObject({ text: "Now Won" });
+  answer = as(NEW);
+  heard?.({ app: A.app, keys: [A.key] });
+  await vi.advanceTimersByTimeAsync(HEARD_MS);
+  expect(w.said(KEY)).toBeUndefined();
+  // Out of reach: it says that it was not changed, until the record can be read again.
+  set.mockResolvedValue({ ok: false, why: "Mini could not reach your team. Try again." });
+  answer = null;
+  w.change(card(), WON); await tick();
+  expect([w.of(KEY)?.is, w.said(KEY)?.bad]).toEqual(["away", true]);
+  answer = as(NEW);
+  heard?.({});
+  await vi.advanceTimersByTimeAsync(HEARD_MS);
+  expect([w.of(KEY)?.is, w.said(KEY)]).toEqual(["here", undefined]);
 });
 it("asks about more than Mini answers at once in parts", async () => {
   const w = recordWatch(host);
