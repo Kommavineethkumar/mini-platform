@@ -112,10 +112,15 @@ many people open it, never who. `Change this…` there puts their words in the a
 it can. Closing it meanwhile leaves it open out of sight. An app published before Builder 1.8.0 needs `Add again` in Publish, or Share, to get this
 ([how it works](../design/builder-saves.md)).
 
-While a change is made, the box says the step and for how long. When your AI model has said nothing for a few seconds, a line says
+While a change is made, the chat lists what is done so far, a line for each thing, above the step it is at and for how long. When your AI model has said nothing for a few seconds, a line says
 that Mini asks a busy model again by itself, up to 4 times in all, and that `Stop` gives your words back. If it still does not
 answer, Builder ends there, for a new app too: it says how many times the model was asked, what the model said, and to wait or
 choose another model. A first version you stop leaves your words in the box, and the stage says so.
+
+Work that is cut off is not lost. When the model stops answering, you press `Stop`, or Mini closes, Builder says what happened and what
+it has: the plan, about so many lines, or a version that starts. `Go on` picks it up from there, also after you open Mini again, and
+`Discard` lets it go. An app that already starts is kept when the model stops answering during the last checks, and a line says that
+they were left out ([more](../design/builder-go-on.md)).
 
 Words typed in `Notes` or `Try another way` are still there after Esc or a press outside, until they are used or you press
 `Cancel`. When your latest changes cannot be saved, a notice over the app says so, with why and `Try again`, and goes by itself once

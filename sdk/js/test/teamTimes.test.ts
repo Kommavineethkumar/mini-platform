@@ -1,7 +1,8 @@
 // The times of shared records for people in different time zones (sdk/types/recordTimes.ts, sdk/js/src/teamTimes.ts).
 import { afterEach, describe, expect, it } from "vitest";
 import { recordTimes, timesHere } from "@mini/types/recordTimes";
-import type { CollabEntry, CollabRoom } from "../src/collab";
+import type { CollabEntry } from "@mini/types";
+import type { CollabRoom } from "../src/collab";
 import { CollabConflictError } from "../src/errors";
 import type { RecordValue } from "../src/teamRecords";
 import { onThisClock } from "../src/teamTimes";

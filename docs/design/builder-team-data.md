@@ -246,6 +246,29 @@ Where people meet it:
 - **Mini's window for a record and the one for several** (`openRecord.ts`, `bulkPanel.ts`) leave out Edit, or say which ones are not theirs.
 - A change an app tries all the same is refused by the Portal, taken back in the page and said, with the words to copy.
 
+## What a record was before
+
+People see who changed what and when, and take a mistake back without taking a teammate's work with it.
+
+- **Where**: History in the line Mini draws, on a record's page (a ready-made app, Mini's own window for a record, or an app that
+  shows `mini.comments(table, id).history`), and in the comments on a record. Mini draws the list in a window of its own
+  (`sdk/js/src/teamPastView.ts`), so every app has the same one.
+- **One record**: each change with who, when, and every field as it was and as it became. **Put back…** says first what will be
+  different. Fields that someone else changed since are not ticked and say whose change that was; the person can tick them.
+- **Everything**: all changes, the newest first, and **Removed** with what is still gone. Four or more of the same by one person in
+  one go are one line, "Priya removed 40 customers", with **Put them all back…**. What somebody changed since stays as it is.
+- **Putting back is a change like any other.** It carries the record as the person saw it (`base`), so the Portal keeps what changed
+  in other fields meanwhile and refuses where the same field changed (`conflict`). A removed record comes back only while it is
+  gone (`ifSeq: 0`), so two people who do it at once bring it back one time. It is told as "put back" in the list.
+- **The Portal keeps it** (`crates/mini-portal/src/service/collab_past.rs`), written in the same transaction as the change, so it covers
+  every device, the Agent and other apps. What one person does to one record within three minutes is one change, ten minutes at most.
+- **Who sees it**: whoever sees the records sees what happened to them. Someone who only looks is not told what was removed. Putting
+  back needs the level that the change itself needs. **Delete this history…** and **Delete for good…** are for `manage`, and are in the audit log.
+- **A field that an update gave another name** ([builder-updates.md](builder-updates.md), "When a field changes") is told under the name it
+  has now, and goes back with what the record keeps beside it (`also`), so the earlier version shows it too.
+- **Files** are told by name and go back with their record. A file that no record names is kept for a week, and the window says so when it may be gone.
+- `made: {past: true}` says that the Portal keeps it. An older Portal does not say so, and then Mini offers no History.
+
 ## The Agent, other apps and scheduled work
 
 These run in `worker.js` with no page, and a worker has no way to the Portal. While shared records are what this person uses
@@ -279,6 +302,9 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 
 ## Limits
 
+- History starts when the Portal that keeps it is in use. It goes back 90 days, 50 changes for a record, and 10,000 changes or 8 MB for a
+  table; the oldest go first. It needs a connection to the Portal. Private records have none.
+- History of an app published before this shows in the line and in Mini's own window for a record; the app's own page has the button once it is published again.
 - The list of new changes is kept per device. A record that was never on this device, or was removed before the person last read
   the list, cannot be put back from here.
 - A room holds 2,000 entries, 64 KB each, 4 MB together. That is per table. An app alone on one Mini can keep 20,000 records.
