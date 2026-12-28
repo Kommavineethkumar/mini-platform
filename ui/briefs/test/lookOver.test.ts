@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { TaskComment } from "../src/answer";
 import { answerAt, checkAnswer, forgetAnswers, setAnswer } from "../src/answerStore";
-import { askerIn, finishedBody, handoverBody, looksGoodBody, notYetBody, readyBody } from "../src/handover";
+import { askerIn, finishedBody, handoverBody, looksGoodBody, notYetBody, readyBody, withoutAsked } from "../src/handover";
 import { backColumn, dropLook, lookAt, sayLooksGood, sayNotYet, type LookInput, type LookTask } from "../src/lookOver";
 
 const asha = { id: "a", name: "Asha" }, ben = { id: "b", name: "Ben" };
@@ -185,6 +185,15 @@ describe("whoever asked for it with a request form", () => {
     expect(askerIn({ notes: `${notes}\nMore, added later.`, createdBy: { id: "user:d" } })).toBe("d");
     expect(askerIn({ notes: "Was it asked with the form “Design request”.", createdBy: { id: "d" } })).toBeUndefined();
     expect(askerIn({ notes })).toBeUndefined();
+  });
+  it("is nobody for a copy, which keeps everything else that stands in the notes", () => {
+    const line = "Asked with the form “Design request”.", answers = "What is it for?\nThe launch";
+    expect(withoutAsked(`${answers}\n\n${line}`)).toBe(answers);
+    expect(withoutAsked(`${answers}\n\n${line}\nMore, added later.`)).toBe(`${answers}\nMore, added later.`);
+    expect(withoutAsked(line)).toBe("");
+    expect(withoutAsked(`${line}\n\n- [ ] Draft`)).toBe("- [ ] Draft");
+    for (const notes of ["", "\n Two\n\n\nlines ", `Was it a${line.slice(1)}`]) expect(withoutAsked(notes)).toBe(notes);
+    expect(askerIn({ notes: withoutAsked(`${line}\n${answers}\n\n${line}`), createdBy: { id: "d" } })).toBeUndefined();
   });
   it("is asked once it is done, with or without a note, and not while it is open or theirs to do", () => {
     expect(lookAt(task, comments, true, toDana)).toMatchObject({ is: "waiting", asker: true, note: "", holder: ben, giver: { id: "d" } });

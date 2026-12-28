@@ -208,6 +208,9 @@ const WITH_FORM = /^Asked with the form “.+”\.$/m;
 export const askerIn = (task: { notes?: unknown; createdBy?: { id: string } | null }): string | undefined =>
   typeof task.notes === "string" && WITH_FORM.test(task.notes) ? task.createdBy?.id.replace(/^user:/, "") || undefined : undefined;
 
+/** A task's notes for a copy of it, without the lines that say it was asked for: whoever makes the copy asked for nothing. */
+export const withoutAsked = (notes: string): string => (WITH_FORM.test(notes) ? notes.replace(/(?:^|\n)\n?Asked with the form “[^\n]+”\.(?=\n|$)/g, "").replace(/^\n+/, "") : notes);
+
 /** The asker's answer is written as the giver's is, and names nobody when nobody has the task. */
 export const askerGoodBody = (holder: string): string => (holder ? looksGoodBody(holder) : "Looks good.");
 export const askerNotYetBody = (holder: string, missing: string): string => (holder ? notYetBody(holder, missing) : `Not finished yet.\n${missing.trim()}`);
