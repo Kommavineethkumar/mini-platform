@@ -92,10 +92,10 @@ describe("a record's notes", () => {
     expect(mock.calls.every((c) => c.action === RECORD_MENTIONS || c.action === ITEMS_LINKED)).toBe(true);
   });
   it("hold none of the team's when they are not this person's to read, and say so when they can't be read now", async () => {
-    mock.room = () => { throw new HostError(403, "forbidden", "no"); };
+    mock.room = () => { throw new HostError(403, { code: "forbidden", message: "no" } as never); };
     await show();
     expect(mock.calls.find((c) => c.action === RECORD_MENTIONS)?.input).toEqual({ team: [] });
-    mock.room = () => { throw new HostError(502, "portal_unavailable", "no"); };
+    mock.room = () => { throw new HostError(502, { code: "portal_unavailable", message: "no" } as never); };
     await sheet();
     expect(mock.calls.filter((c) => c.action === RECORD_MENTIONS).at(-1)?.input).toEqual({});
     expect(document.querySelector(".linked-behind")?.textContent).toMatch(/^Your team’s notes can’t be read now/);

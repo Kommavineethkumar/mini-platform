@@ -237,7 +237,14 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, o
       document.removeEventListener("selectionchange", onSelection);
     };
   }, [taRef]);
-  useEffect(() => { setOpen(null); }, [noteId, blocked, adds]);
+  const wasNote = useRef(noteId);
+  useEffect(() => {
+    // A new note that has just been kept gets its id while the person types in it: the menu they have open is still theirs.
+    const kept = wasNote.current === null && noteId !== null, ta = taRef.current, was = live.current.open;
+    wasNote.current = noteId;
+    if (kept && was && ta && !blocked && look(ta.value, ta.selectionStart)?.at === was.at) return;
+    setOpen(null);
+  }, [noteId, blocked, adds]);
 
   // The text box says which list it works and which row it is on, while the menu is up.
   useLayoutEffect(() => {

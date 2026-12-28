@@ -172,6 +172,15 @@ describe("Record from a team app, in the menu", () => {
     expect(ta.value).toBe(`Plan\nCall [Acme](${LINK})`);
     expect([ta.selectionStart, rows()]).toEqual([ta.value.length, []]);
   });
+  it("stays offered while a new note is kept for the first time", async () => {
+    api.create.mockImplementation(async (text: string) => ({ id: "n_b", note: { ...note(text), id: "n_b" } }));
+    await mount("Plan\n", false);
+    await press(button(/^New note/, host));
+    await type("Round [[ac");
+    await tick(1500);
+    expect(api.create).toHaveBeenCalled();
+    expect(rows().map((r) => r.textContent)).toEqual(["AcmeSales"]);
+  });
   it("is named by its app alone where not everyone may see it", async () => {
     limited = true;
     await mount("Plan\nCall", false);
