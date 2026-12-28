@@ -468,10 +468,10 @@ describe("comments on a record", () => {
     await press("Hand to a teammate…");
     expect(hand).toHaveBeenCalledWith({ table: "deals", id: "a" }, { id: "b", name: "Ben Ode" });
     // Handed over: it is not suggested again. Naming them in another comment does.
-    handed?.({ table: "deals", id: "b" }); expect(bar()?.textContent).toContain("in their inbox too");
-    handed?.({ table: "deals", id: "a" }); expect(bar()?.textContent).not.toContain("in their inbox too");
-    await type("@Ben Ode and this?"); await press("Comment");
-    expect(bar()?.textContent).toContain("in their inbox too");
+    handed?.({ table: "deals", id: "b" }); expect(bar()?.textContent).toContain("Hand it to them");
+    handed?.({ table: "deals", id: "a" }); expect(bar()?.textContent).not.toContain("Hand it to them");
+    await type("Ben Ode, and this?"); await press("Comment");
+    expect(bar()?.textContent).toContain("Hand it to them");
     // Named in an earlier one, or here now: the usual words.
     await type("Thanks"); await press("Comment");
     expect(bar()?.textContent).not.toContain("Hand it to them");
