@@ -141,6 +141,11 @@ describe("what the line says", () => {
     expect(view({ can: "manage", canSetRoles: true }, "manage", "view")).toMatch(/Only the people chosen for it can change them\. .*\[Who can do what…, /);
     expect(view({}, "manage", "edit", { ben: { can: "none", name: "Ben" } })).toContain("Not everyone in Design can see these records.");
     expect(view({}, "manage", "none")).toContain("Only the people chosen for this app can see these records.");
+    expect(view({}, "none", "none")).toContain("Shared with some people in Design");
+    // Open in a project, it points to keeping them to its people, until that is done.
+    const asks = { shared: false, using: "mine" as const, canShare: true, canSetRoles: true, project: "Hiring" };
+    expect(view(asks, "share", "edit")).toContain("To keep them to Hiring, choose “Who can do what” first.");
+    expect(view(asks, "share", "none")).toContain("Only the people you chose can see them. [");
     expect(view({ canSetRoles: true, offline: true }, "manage", "edit")).not.toContain("Who can do what…");
     // Said before anything is shared, by whoever is about to.
     expect(view({ shared: false, using: "mine", canShare: true, canSetRoles: true }, "share", "add")).toBe("Share this app's records with Design? Everyone in the workspace can see them, add more, and change what they added. Guests and viewers can only look. [Share with Design, Who can do what…, Cancel]");

@@ -127,7 +127,7 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
                 <IconButton icon="more" size={16} label={`More for ${r.label.trim() || `field ${i + 1}`}`} haspopup expanded={menu?.id === r.id}
                   onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ id: r.id, x: b.right - MENU, y: b.bottom + 4 }); }} />
               </div>
-              {r.type === "choice" && (isOpen
+              {r.type === "choice" && !r.fixed && (isOpen
                 ? <Words row={r} onWords={(to) => words(r.id, to)} say={setSaid} focus={(at) => { next.current = at; }}
                     onDone={() => { setOpen(new Set([...open].filter((x) => x !== r.id))); next.current = `words-${r.id}`; }} />
                 : (

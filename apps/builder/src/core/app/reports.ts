@@ -237,7 +237,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     const t = byName(part.table);
     if (!t) return "";
     const f = part.by ? fieldOf(t, part.by) : undefined;
-    const by = !part.by ? "" : part.by === WHO ? " by person" : isDay(t, part.by) ? ` by ${per ?? part.per ?? (f ? tools.say(f) : "day added")}` : f?.type === "yesno" ? `, ${tools.say(f)} or not` : ` by ${f ? tools.say(f) : ""}`;
+    const by = !part.by ? "" : part.by === WHO ? " by who added it" : isDay(t, part.by) ? ` by ${per ?? part.per ?? (f ? tools.say(f) : "day added")}` : f?.type === "yesno" ? `, ${tools.say(f)} or not` : ` by ${f ? tools.say(f) : ""}`;
     return capital(`${what(t, part)}${by}${onlyWords(t, part, rowsOf)}`);
   };
 

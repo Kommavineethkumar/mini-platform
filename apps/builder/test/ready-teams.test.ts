@@ -588,6 +588,9 @@ describe("the ready-made apps for a team", () => {
       await by.press("New candidate"); await by.fill({ name: "Kim Vu" });
       for (const about of ["Selling", "A walk"]) { await by.press("Add an interview"); await by.fill({ about, who: about === "Selling" ? "Tom Reed" : "", at: `${day(1)}T10:00` }); }
       expect(by.text("#talks")).toMatch(/At the same time as A walk with Kim Vu/);
+      // Nobody is late before the day: it says when they talk.
+      expect(by.text("#verdict h3")).toMatch(/^Your interview: Tomorrow, 10:00/);
+      expect(by.text("#everybody")).toMatch(/Kim VuYour interview: Tomorrow/);
       await by.press("Take it: A walk. Nobody has it yet");
       expect(by.text("#talks")).toMatch(/Tom Reed.*Tom Reed/);
     }, { "app:me": JSON.stringify("Tom Reed") });

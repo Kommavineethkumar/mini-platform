@@ -47,7 +47,7 @@ App open times (first open and second instance of five apps, with p95 budgets; `
 OUT=/tmp/mini-frame-opens.json pnpm --filter @mini/sdk exec node ../../tools/performance/frame-opens.mjs
 ```
 
-What a big team costs: Home, a long Board while teammates change it, the inbox and an app made in Builder with many records, with
+What a big team costs: Home and a long Board while teammates change it, the inbox and an app made in Builder with many records, with
 everybody online. Linux only (it reads `/proc`). It starts its own Portal and Mini in a new folder and removes both.
 
 ```sh

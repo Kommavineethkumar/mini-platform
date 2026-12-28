@@ -42,6 +42,15 @@ function nearWords(date) {
   if (n >= -1 && n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
   return n > 1 && n < 7 ? asDate(date).toLocaleDateString(undefined, { weekday: "long" }) : dateWords(date);
 }
+//#often
+/** "every week", for work that comes back. */
+const often = (repeats) => (!repeats || repeats === "Does not repeat" ? "" : repeats.toLowerCase());
+/** When a finished one comes back. Mini has added that one already, and Undo takes it away again. */
+function nextWords(table, r) {
+  const next = TABLES[table].next(r.id);
+  return next ? `. Next: ${dateWords(SHOW[table].due(next))}` : "";
+}
+//#end
 /** The heading a date goes under. Lists that use it are in date order, so the headings are too. */
 function dueGroup(date) {
   if (!date) return "No date";
@@ -104,7 +113,7 @@ function remove(table, id) {
 }
 function tick(table, r) {
   const was = SHOW[table].done(r), done = [[TABLES[table].get(r.id), change(table, r.id, SHOW[table].tick(r))]];
-  if (!was) ticked(table, done, short(titleOf(table, r)));
+  if (!was) ticked(table, done, short(titleOf(table, r))/*#often*/ + nextWords(table, r)/*#end*/);
 }
 /** Says so, with Undo of [[before, after]]. */
 function ticked(table, done, what) {
@@ -221,7 +230,7 @@ function drawList(name, v) {
   }
 //#end
   const bar = $(`${name}-bar`);
-  bar.hidden = all.length < (v.quick ? 15 : 4); // a short list needs no search
+  now.views.sync();
   // A filter is worth showing only when there is something to choose between.
   for (const [words, by] of Object.entries(v.filters || {})) {
     const select = bar.querySelector(`[data-filter="${words}"]`);
@@ -235,6 +244,7 @@ function drawList(name, v) {
     select.value = now.picks[words];
     select.hidden = values.length < 2;
   }
+  bar.hidden = !now.views.look() && all.length < (v.quick ? 15 : 4); // a short list needs no search
   const typed = now.text.toLowerCase().split(/\s+/).filter(Boolean);
   const holds = (r) => { const text = [...v.search(r), ...keeps(v.table).added(r)].join(" ").toLowerCase(); return typed.every((w) => text.includes(w)); };
   const found = all
@@ -254,16 +264,15 @@ function drawList(name, v) {
 function startList(name, v) {
   const now = (asked[name] ||= { text: "", picks: {} });
   const bar = $(`${name}-bar`);
-  const search = bar.querySelector("input");
   for (const field of keeps(v.table).addedChoices) {
     v.filters = { ...v.filters, [field]: field };
     const select = make("select", "field");
     select.dataset.filter = field;
     bar.append(select);
   }
-  search.addEventListener("input", () => { now.text = search.value; draw(); });
   for (const select of bar.querySelectorAll("select")) select.addEventListener("change", () => { now.picks[select.dataset.filter] = select.value; draw(); });
-  $(`${name}-clear`).addEventListener("click", () => { now.text = search.value = ""; now.picks = {}; draw(); search.focus(); });
+  now.views = savedViews({ table: v.table, at: name, list: now, bar, draw }); // Mini's
+  $(`${name}-clear`).addEventListener("click", () => { now.views.leave(); draw(); bar.querySelector("input").focus(); });
 //#whose
   if (v.whose) $(`${name}-whose`).addEventListener("change", (e) => { save("me", e.target.value); draw(); });
 //#end

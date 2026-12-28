@@ -8,7 +8,8 @@ import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
 import { parentPath } from "../policy";
 import { noteMade } from "../story/note";
-import { PapersSheet, type Start } from "./PapersSheet";
+import { PapersSheet } from "../later";
+import type { Start } from "./PapersSheet";
 import { inOrder, isPhoto, likelyPapers, MAX_PAGES, takenWith, type Item } from "./plan";
 
 export const PAPERS_KEY = "labsPapers";

@@ -208,7 +208,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   hourtargets: ["Where you want your hours to go", "Hours a week I want"],
   huddle: ["Huddle", "Talk while you work", "Push to talk", "Who is talking", "Hold Space to talk"],
   hyper: ["Hyper key"],
-  ideas: ["Ideas from your app", "Suggested changes"],
+  ideas: ["Ideas from your app", "Suggested changes", "What to improve next"],
   inboxbrief: ["Conversations as briefs", "Inbox brief", "Whose turn is it", "Waiting for a reply", "Unanswered questions", "Answer one question", "Better inbox", "Mail as a letter"],
   intenttile: ["Intent tiling", "Arrange for", "Describe a layout"],
   invite: ["Invite people to a session", "Invite link", "Invite QR code", "Show to the room", "Share a session", "Knock first", "Knock to join", "Let people in"],
