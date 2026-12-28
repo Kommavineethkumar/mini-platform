@@ -19,6 +19,7 @@ import { ImportTrip } from "./ImportTrip";
 import { useScreenSettles } from "./motion";
 import { tripOfCard } from "./pages";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
+import { onceMore } from "./schedule";
 import { attempt, explain, goes, showing, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
 import { TripPage } from "./TripPage";
 import { TripsPage } from "./TripsPage";
@@ -62,6 +63,7 @@ export function App() {
   });
   // A trip that a team no longer shares says so itself.
   const { list, trip, error, reload } = useTrips(place?.trip ?? null, () => !team || team.personal, (was) => { setPlace(null); if (!was?.trip.shared && !quiet.current) fail("That trip is not there any more."); });
+  const rows = useRef<readonly TripRow[]>([]); rows.current = list?.trips ?? [];
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     again.current = () => { clearTimeout(timer); timer = setTimeout(() => void reload(), GATHER_MS); };
@@ -78,6 +80,10 @@ export function App() {
   } : null;
 
   const desk: Desk = {
+    // A second try takes the trip as it is by then: it may have been changed since.
+    missed: (text, sub, of, gone = false, undo) => desk.tell(text, undo, sub, { label: "Try again", run: () => {
+      void onceMore(rows.current.find((t) => t.id === of.id) ?? of, gone).then((done) => desk.tell(done, undo), () => desk.missed(text, sub, of, gone, undo));
+    } }),
     fail, reload, fixed: !!named && !sharing?.canWrite, 
     takingBack: async (work) => {
       quiet.current = true;
@@ -99,11 +105,14 @@ export function App() {
         // The undone thing may be the trip on screen: a copy that goes away again.
         const leaving = undo.action === "trips.delete.v1" && undo.input.trip === place?.trip;
         try {
-          const r = await desk.takingBack(async (): Promise<{ message?: string; deletedTrip?: string } | null> => (await trips.call(undo.action as "trips.import.undo.v1", undo.input as { id: string }, { undo: true })) ?? null);
+          const r = await desk.takingBack(async (): Promise<{ message?: string; deletedTrip?: string; schedule?: string; missed?: true; trip?: TripRow; deleted?: { id: string; name: string } } | null> => (await trips.call(undo.action as "trips.import.undo.v1", undo.input as { id: string }, { undo: true })) ?? null);
           if (leaving) setPlace(null);
           await reload();
           // An import says what it left, because the person had changed it.
           if (undo.action === "trips.import.undo.v1" && typeof r?.message === "string") say({ text: r.message });
+          // What it could not put right on Schedule is not left for them to find there.
+          if (r?.missed && r.schedule && r.trip) desk.missed(`${undo.action === "trips.restore.v1" ? "Back again" : "Changed back"}: ${r.trip.name}`, r.schedule, r.trip);
+          if (r?.missed && r.schedule && r.deleted) desk.missed(`Deleted: ${r.deleted.name}`, r.schedule, r.deleted, true);
         } catch (e) { fail(e); }
       } }] : [])] } : {}) });
       if (typeof undo === "object" && undo.action === "trips.import.undo.v1") imported.current = id;
@@ -244,7 +253,7 @@ export function App() {
         const r = await trips.call("trips.restore.v1", { id });
         setDeleted(false);
         await reload();
-        desk.tell(`Back again: ${r.trip.name}`);
+        if (r.missed && r.schedule) desk.missed(`Back again: ${r.trip.name}`, r.schedule, r.trip); else desk.tell(`Back again: ${r.trip.name}`);
       })} />}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
     </main>

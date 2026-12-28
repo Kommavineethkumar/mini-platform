@@ -80,8 +80,11 @@ async function run(invoke: Invoke | undefined, steps: readonly Step[]): Promise<
 
 // ---------------------------------------------------------------- when the person changes a trip
 
-/** What became of the trip's days on the person's Schedule, in a few words for the notice; undefined when none stood there. `off`: none is left. */
-export async function follow(invoke: Invoke | undefined, before: Dated, after: Dated, today: string): Promise<{ schedule: string; off?: true } | undefined> {
+/** Said when an Undo should have put a trip's days back and Schedule did not take them. */
+export const NOT_BACK = "Its days could not be put back on your Schedule";
+/** What became of the trip's days on the person's Schedule, in a few words for the notice; undefined when none stood there. `off`: none is left.
+ *  `missed`: Schedule did not take it, so it is worth another try (schedule.ts `onceMore`). */
+export async function follow(invoke: Invoke | undefined, before: Dated, after: Dated, today: string): Promise<{ schedule: string; off?: true; missed?: true } | undefined> {
   if (before.from === after.from && before.to === after.to && before.name === after.name) return undefined;
   const there = await onSchedule(invoke, after.id);
   if (!there?.length) return undefined;
@@ -89,7 +92,7 @@ export async function follow(invoke: Invoke | undefined, before: Dated, after: D
   if (!sameDays(there, eventsFor(before, today))) return { schedule: "Its days on your Schedule are as you set them there" };
   const steps = stepsTo(there, after, before.name !== after.name, today);
   if (!steps.length) return undefined;
-  if (!await run(invoke, steps)) return { schedule: "Its days on your Schedule could not be changed" };
+  if (!await run(invoke, steps)) return { schedule: "Its days on your Schedule could not be changed", missed: true };
   return eventsFor(after, today).length ? { schedule: "Changed on your Schedule too" } : { schedule: "Taken off your Schedule too", off: true };
 }
 /** The days of a trip that is not there any more. Nobody waits for this, so Schedule has the time to open. "late" when it did not answer all the same. */

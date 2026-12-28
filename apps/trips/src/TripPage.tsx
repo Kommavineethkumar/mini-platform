@@ -19,7 +19,7 @@ import { packText } from "./packs";
 import { PlanTab } from "./PlanTab";
 import { type Seat, stillTheirs } from "./leaving";
 import { names } from "./people";
-import { attempt, goAfterAll, trips, under, type Desk, type Place, type Sharing, type Tab } from "./shared";
+import { attempt, explain, goAfterAll, trips, under, type Desk, type Place, type Sharing, type Tab } from "./shared";
 import type { Made } from "./teamRooms";
 import { StoryPage } from "./Story";
 import { NotGoing, SharedLines, ShareTrip, StopSharing } from "./Together";
@@ -56,7 +56,7 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
   const remove = () => attempt(desk, async () => {
     const r = await trips.call("trips.delete.v1", { trip: trip.id });
     onBack();
-    desk.tell(`Deleted: ${trip.name}`, r.undo, r.schedule);
+    if (r.missed && r.schedule) desk.missed(`Deleted: ${trip.name}`, r.schedule, trip, true, r.undo); else desk.tell(`Deleted: ${trip.name}`, r.undo, r.schedule);
   });
   const clear = () => attempt(desk, async () => {
     const r = await trips.call("trips.remove.v1", { trip: trip.id, items: packing.groups.flatMap((g) => g.items.map((i) => i.id)) });
@@ -71,7 +71,10 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onBack, story]);
-  const toSchedule = () => attempt(desk, async () => { const done = await calendar.press(); if (done) desk.tell(done.text, undefined, undefined, done.see); });
+  const toSchedule = async (): Promise<void> => {
+    try { const done = await calendar.press(); if (done) desk.tell(done.text, undefined, undefined, done.see); }
+    catch (e) { desk.tell(explain(e), undefined, undefined, { label: "Try again", run: () => void toSchedule() }); }
+  };
   /** After the person said that they do not go: what they left to the others, and the seats that are free again. */
   const left = (r: { left: number; key: string } | null, seats: readonly Seat[]) => {
     const free = seats.length ? `Free again: your seat in ${names(seats.map((s) => `“${s.title}”`))}` : "", back = () => goAfterAll(trip.id, seats, r?.key);
@@ -133,7 +136,8 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
       const r = await trips.call("trips.update.v1", { trip: trip.id, ...v }, made.current);
       setOpen(null);
       const now = await desk.reload(), out = now && r.trip.from ? now.outside.length : 0;
-      desk.tell(`Saved: ${r.trip.name}`, r.undo, [r.schedule, out > data.outside.length && `Outside the new dates: ${plural(out, "thing")}`].filter(Boolean).join(". ") || undefined);
+      const more = [r.schedule, out > data.outside.length && `Outside the new dates: ${plural(out, "thing")}`].filter(Boolean).join(". ");
+      if (r.missed) desk.missed(`Saved: ${r.trip.name}`, more, r.trip, false, r.undo); else desk.tell(`Saved: ${r.trip.name}`, r.undo, more || undefined);
       calendar.look();
     }} />}
     {open === "export" && <ExportTrip trip={trip} desk={desk} hasDetails={data.bookings.some((b) => b.code || b.phone || b.note)} onClose={() => setOpen(null)} />}
