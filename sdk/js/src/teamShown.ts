@@ -57,8 +57,11 @@ export function teamShown(
   mini.on("shared.info", (m) => {
     if (!asked || m.key !== asked.key) return;
     const info = parseSharedInfo(m), { act, to } = asked;
-    if (act !== "handOver" && !info.asks?.includes(act)) { settle(); team.say(NOT_HERE); return; }
-    if (!info.available) return;
+    if (act === "handOver" ? !info.available : !info.asks?.includes(act)) {
+      // Mini first says that it knows nothing of a record yet, and then what it has: only the second is a no.
+      if (info.available) { settle(); team.say(NOT_HERE); }
+      return;
+    }
     mini.post("shared.ask", { act, ...(to ? { to } : {}) });
     settle();
   });
