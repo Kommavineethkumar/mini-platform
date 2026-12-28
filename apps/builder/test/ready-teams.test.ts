@@ -952,6 +952,28 @@ describe("the ready-made apps for a team", () => {
     }, { "app:me": JSON.stringify("Tom Reed") });
   });
 
+  it("counts a yes for the budget it was given for, and keeps one from before that says none", { timeout: 60_000 }, async () => {
+    await use({ ...purchases, html: purchases.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      type Rows = { all(): { id: string; name?: string; askedIn?: string }[]; update(id: string, v: object): void };
+      const { buys, budgets } = (by.win as unknown as { kept: { buys: Rows; budgets: Rows } }).kept, idOf = (name: string) => budgets.all().find((b) => b.name === name)?.id ?? "";
+      await by.press("Spent");
+      for (const name of ["Office", "Events"]) { await by.press("Add a budget"); await by.fill({ name, owner: "Tom Reed", monthly: "300" }); }
+      await by.press("Ask to buy");
+      await by.fill({ what: "Desk lamp", cost: "40", askedBy: "Mina Park", budget: idOf("Office") });
+      await by.press("Approve: Desk lamp");
+      const lamp = buys.all()[0];
+      expect([lamp?.askedIn, by.text("#waiting")]).toEqual([idOf("Office"), ""]);
+      // Moved by somebody who was away and had not seen the yes.
+      buys.update(lamp?.id ?? "", { budget: idOf("Events") }); await drawn();
+      expect(by.text("#buy")).toBe("");
+      expect(by.text("#waiting")).toMatch(/Desk lamp.*Events.*Tom Reed said yes to \$40 from Office/);
+      await by.press("Approve: Desk lamp");
+      expect(by.text("#buy")).toMatch(/Desk lamp.*Events.*Tom Reed said yes/);
+      buys.update(lamp?.id ?? "", { askedIn: "", budget: idOf("Office") }); await drawn();
+      expect(by.text("#buy")).toContain("Desk lamp");
+    }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+
   it("closes a month with its list, keeps what it adds up to, and starts the next one the same", { timeout: 60_000 }, async () => {
     await use(purchases, async (by) => {
       await by.press("Month end");
