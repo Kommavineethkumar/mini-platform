@@ -66,23 +66,31 @@ export function useTodos(
   }, [open, on, blocked, sel.kind, selId]);
 
   // A library past the listed 200 notes: the older ones are read once here, and any that is listed again wins over that copy.
-  const [older, setOlder] = useState<{ ws: string | undefined; notes: NoteView[]; more: boolean } | null>(null);
-  const wide = on && !roomRef.current && (notes?.length ?? 0) >= LISTED;
+  const [older, setOlder] = useState<{ owner: object; notes: NoteView[]; more: boolean; state: "reading" | "ready" | "failed" } | null>(null);
+  const wide = on && !roomRef.current && (notes?.length ?? 0) >= LISTED, ws = workspace.current;
+  const visit = useRef({ wide, ws });
+  if (visit.current.wide !== wide || visit.current.ws !== ws) visit.current = { wide, ws };
+  const owner = visit.current;
   useEffect(() => {
     if (!wide) { setOlder(null); return; }
     let live = true;
-    const ws = workspace.current, listed = new Set(notes?.map((n) => n.id));
+    const listed = new Set(notes?.map((n) => n.id));
+    const here = () => live && owner === visit.current && ws === workspace.current && ws === mini.context?.workspace && !roomRef.current;
+    // Preserve any already read rows for this visit while a refresh is under way, but not its old coverage claim.
+    setOlder((cur) => cur?.owner === owner ? { ...cur, state: "reading" } : cur);
     api.list(undefined, MOST).then((all) => {
-      if (live && ws === workspace.current && ws === mini.context?.workspace && !roomRef.current) setOlder({ ws, notes: all.filter((n) => !listed.has(n.id)), more: all.length >= MOST });
-    }, () => { /* the listed notes are still shown */ });
+      if (here()) setOlder({ owner, notes: all.filter((n) => !listed.has(n.id)), more: all.length >= MOST, state: "ready" });
+    }, () => { if (here()) setOlder({ owner, notes: [], more: false, state: "failed" }); });
     return () => { live = false; };
-  }, [wide, shown, workspace.current]);
+  }, [owner, shown]);
+  const readOlder = wide && older?.owner === owner ? older : null;
+  const earlier = wide ? !readOlder || readOlder.state === "reading" ? "reading" : readOlder.state === "failed" ? "unavailable" : undefined : undefined;
   const all = useMemo(() => {
     if (!on || !notes) return null;
-    if (!wide || !older || older.ws !== workspace.current) return notes;
+    if (!readOlder || readOlder.state === "failed") return notes;
     const listed = new Set(notes.map((n) => n.id));
-    return [...notes, ...older.notes.filter((n) => !listed.has(n.id))];
-  }, [on, notes, wide, older]);
+    return [...notes, ...readOlder.notes.filter((n) => !listed.has(n.id))];
+  }, [on, notes, readOlder]);
   const count = useMemo(() => (all ? countTodos(all) : 0), [all]);
 
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -166,7 +174,7 @@ export function useTodos(
       </div>
     ),
     page: shown && (
-      <TodoPage key={where} notes={all} readOnly={readOnly} compact={compact} query={query} setQuery={setQuery} landing={open?.todo} more={!!older?.more}
+      <TodoPage key={where} notes={all} readOnly={readOnly} compact={compact} query={query} setQuery={setQuery} landing={open?.todo} more={readOlder?.state === "ready" && readOlder.more} earlier={earlier}
         tick={tick} openTodo={(t) => void openTodo(t)} onBack={() => { setOpen(null); setTimeout(() => row.current?.focus(), 0); }} />
     ),
   };

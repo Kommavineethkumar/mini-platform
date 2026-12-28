@@ -65,9 +65,9 @@ function Does({ icon, says, onClick, children }: { icon: string; says?: string; 
   return <button type="button" role="menuitem" class="sv-do" data-line="" onClick={onClick}><span class="sv-ic"><Icon name={icon} size={14} /></span><span class="sv-t"><span class="sv-name" data-cut-tip="">{children}</span>{says && <><span class="sr-only">, </span><span class="sv-says">{says}</span></>}</span></button>;
 }
 
-interface PageProps { desk: Desk; file: OpenFile; one: SavedView; kindOf: KindOf; onBack: () => void; onRename: () => void; onCopy: () => void; onDelete: () => void }
+interface PageProps { desk: Desk; file: OpenFile; one: SavedView; kindOf: KindOf; canAct: () => boolean; onBack: () => void; onRename: () => void; onCopy: () => void; onDelete: () => void }
 /** What one view holds, in full, and what can be done with it. */
-export function SavedPage({ desk, file, one, kindOf, onBack, onRename, onCopy, onDelete }: PageProps) {
+export function SavedPage({ desk, file, one, kindOf, canAct, onBack, onRename, onCopy, onDelete }: PageProps) {
   const { saved } = desk, list = saved.of(file), sheets = file.table?.sheets ?? [], sheet = sheetOf(one, sheets), shown = file.sheets.get(sheet)?.shown, first = list.first === one.id, back = useRef<HTMLDivElement>(null), kind = kindOf(one.kind);
   useLayoutEffect(() => { back.current?.querySelector("button")?.focus({ preventScroll: true }); }, []);
   return <>
@@ -81,27 +81,32 @@ export function SavedPage({ desk, file, one, kindOf, onBack, onRename, onCopy, o
     <MenuSep />
     <MenuItem icon="edit" onClick={onRename}>Rename…</MenuItem>
     <MenuItem icon="copy" disabled={list.views.length >= MOST_VIEWS} onClick={onCopy}>Duplicate</MenuItem>
-    {stays(file) && <MenuItem icon="pin" check={first} onClick={() => saved.first(file, first ? undefined : one.id)}>Open the file with this view</MenuItem>}
+    {stays(file) && <MenuItem icon="pin" check={first} onClick={() => { if (canAct()) saved.first(file, first ? undefined : one.id); }}>Open the file with this view</MenuItem>}
     <MenuSep />
     <MenuItem icon="trash" danger onClick={onDelete}>Delete</MenuItem>
   </>;
 }
 
 /** Asks for a name, with a good one there already: the first key replaces it. */
-export function NameView({ desk, file, view, naming, kindOf, onClose }: { desk: Desk; file: OpenFile; view: SheetView; naming: Naming; kindOf: KindOf; onClose: () => void }) {
+export function NameView({ desk, file, view, naming, kindOf, canAct, onClose }: { desk: Desk; file: OpenFile; view: SheetView; naming: Naming; kindOf: KindOf; canAct: () => boolean; onClose: () => void }) {
   const { saved } = desk, list = saved.of(file), id = naming.is === "rename" ? naming.id : undefined, one = list.views.find((v) => v.id === id), now = one ?? pack(view.shown, view), kind = kindOf(now.kind);
   const [name, setName] = useState(() => one?.name ?? freeName(list, suggestName(view.shown, view, kind.name))), [first, setFirst] = useState(false), [error, setError] = useState("");
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), finished = useRef(false);
+  useLayoutEffect(() => { finished.current = false; return () => { finished.current = true; }; }, []);
   useEffect(() => { const frame = requestAnimationFrame(() => box.current?.querySelector("input")?.select()); return () => cancelAnimationFrame(frame); }, []);
+  const close = () => { finished.current = true; onClose(); };
   const go = () => {
-    const wrong = nameProblem(list, cleanName(name), id);
+    if (finished.current || !canAct()) return;
+    const current = saved.of(file);
+    if (id && !current.views.some((v) => v.id === id)) { setError("This view is no longer there."); return; }
+    const wrong = nameProblem(current, cleanName(name), id);
     if (wrong) { setError(wrong); return; }
     if (id) saved.rename(file, id, name); else if (!saved.save(name, first)) return;
-    onClose();
+    close();
   };
   const all = id ? [] : holdsAll(view.shown, now);
   return (
-    <Dialog title={id ? "Rename view" : "Save this view"} width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={go}>{id ? "Rename" : "Save view"}</Button></>}>
+    <Dialog title={id ? "Rename view" : "Save this view"} width={400} onClose={close} footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" onClick={go}>{id ? "Rename" : "Save view"}</Button></>}>
       <div ref={box}><Field label="Name" value={name} onInput={(v) => { setName(v.slice(0, LONGEST_NAME)); setError(""); }} onEnter={go} error={error || undefined} autoFocus /></div>
       {!id && <>
         <div class="sv-card sv-keeps"><span class="sv-ic"><Icon name={kind.icon} size={15} /></span><div class="sv-card-t"><b>{kind.name}</b>{all.length ? all.map((t, i) => <span key={i}>{t}</span>) : <span>Every row, in the order of the file</span>}</div></div>

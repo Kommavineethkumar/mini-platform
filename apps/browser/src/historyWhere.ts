@@ -22,9 +22,10 @@ async function loadChoice(): Promise<void> {
   const mine = ++turn, ws = mini.context?.workspace;
   const every = await mini.kv.get<unknown>(KV.historyEverywhere, ws).then((v) => v === true, () => false);
   // A choice made while this was read is the newer one, and so is another workspace's.
-  if (mine === turn && mini.context?.workspace === ws) everyWorkspace.value = every;
+  if (mine === turn && workspaceHistoryOn.peek() && mini.context?.workspace === ws) everyWorkspace.value = every;
 }
 export function setEveryWorkspace(every: boolean): void {
+  if (!workspaceHistoryOn.peek()) return;
   turn++;
   everyWorkspace.value = every;
   void mini.kv.set(KV.historyEverywhere, every, mini.context?.workspace).catch(() => { /* holds until the Browser closes */ });
@@ -33,7 +34,10 @@ export function setEveryWorkspace(every: boolean): void {
 /** Read the choice while the switch is on, and again in another workspace. With it off nothing is read. */
 export function startHistoryWhere(): () => void {
   let ws = mini.context?.workspace;
-  const stopOn = effect(() => { if (workspaceHistoryOn.value) void loadChoice(); });
+  const stopOn = effect(() => {
+    if (workspaceHistoryOn.value) void loadChoice();
+    else { turn++; everyWorkspace.value = false; }
+  });
   const off = mini.on?.("context", () => {
     if (mini.context?.workspace === ws) return;
     ws = mini.context?.workspace;

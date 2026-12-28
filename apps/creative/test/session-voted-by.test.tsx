@@ -5,6 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { votedBy } from "../src/model";
+import { HOLD_PICK_MS } from "../src/holdPick";
 import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
@@ -37,11 +38,21 @@ const entries = () => [
 
 function fakeRoom(list: { id: string; value: unknown }[]) {
   const status: CollabStatus = "live";
+  const change = new Set<() => void>();
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status, readOnly: false,
     capabilities: { canArrange: true, canRead: true },
     entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
-    subscribe: () => () => {}, get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
+    subscribe: (event: string, fn: () => void) => {
+      if (event !== "change") return () => {};
+      change.add(fn);
+      return () => { change.delete(fn); };
+    },
+    replace(next: { id: string; value: unknown }[]) {
+      list.splice(0, list.length, ...next);
+      for (const fn of change) fn();
+    },
+    get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
   };
 }
@@ -119,4 +130,46 @@ it("tells screen readers who voted on the vote button, and keeps the hover title
   const none = card("Customer day").querySelector<HTMLElement>("button.vote") as HTMLElement;
   expect(none.hasAttribute("aria-description")).toBe(false);
   expect(none.getAttribute("title")).toBe("Vote for this card");
+});
+
+it("closes a voter list when the visible names leave and does not reopen it when names reappear", async () => {
+  await open();
+  const room = fx.room as unknown as ReturnType<typeof fakeRoom>;
+  await act(() => { more("Hack week").click(); });
+  await act(() => { items()[0]?.click(); });
+  expect(names()).toEqual(["Asha", "Ben", "Cy"]);
+  await act(() => { room.replace(entries().slice(0, 2)); });
+  expect(names()).toEqual([]);
+  await act(() => { room.replace(entries()); });
+  expect(names()).toEqual([]);
+  await act(() => { more("Hack week").click(); });
+  await act(() => { items()[0]?.click(); });
+  expect(names()).toEqual(["Asha", "Ben", "Cy"]);
+  expect(room.update).not.toHaveBeenCalled();
+});
+
+it("does not open a replacement visible list from a former hold; its release is still not a vote", async () => {
+  await open();
+  const room = fx.room as unknown as ReturnType<typeof fakeRoom>;
+  const button = card("Hack week").querySelector<HTMLElement>("button.vote") as HTMLElement;
+  const send = (type: string) => act(() => { button.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: 5, clientY: 5 })); });
+  vi.useFakeTimers();
+  try {
+    await send("pointerdown");
+    await act(() => { room.replace(entries().slice(0, 2)); });
+    await act(() => { room.replace(entries()); });
+    expect(card("Hack week").querySelector("button.vote")).toBe(button);
+    await act(() => { vi.advanceTimersByTime(HOLD_PICK_MS); });
+    expect(names()).toEqual([]);
+    await send("pointerup");
+    await act(() => { button.click(); });
+    expect(room.update).not.toHaveBeenCalled();
+    // A fresh current hold still opens the names and consumes its own release.
+    await send("pointerdown");
+    await act(() => { vi.advanceTimersByTime(HOLD_PICK_MS); });
+    expect(names()).toEqual(["Asha", "Ben", "Cy"]);
+    await send("pointerup");
+    await act(() => { button.click(); });
+    expect(room.update).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
 });

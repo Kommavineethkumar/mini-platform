@@ -2,7 +2,7 @@
 // and under them the views the person saved (SavedMenu.tsx).
 import { Icon, Popover } from "@mini/kit";
 import type { RefObject, VNode } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Desk, OpenFile } from "../desk";
 import { TABLE } from "./look";
 import { VIEWS, type ViewKind, viewOf } from "./registry";
@@ -61,36 +61,44 @@ export interface SwitchProps {
 /** Nothing while there is only the table: a choice of one is no choice. */
 export function ViewSwitch({ kind, onKind, views = VIEWS, desk, file, onPut }: SwitchProps) {
   const [at, setAt] = useState<{ x: number; y: number }>(), [page, setPage] = useState<string>(), [came, setCame] = useState<string>(), [naming, setNaming] = useState<Naming>();
-  const box = useRef<HTMLDivElement>(null);
-  const toList = (id?: string) => { setCame(id ?? page); setPage(undefined); };
-  useMenuKeys(box, !!at, page ? () => toList() : undefined);
+  const box = useRef<HTMLDivElement>(null), mounted = useRef(true), sheet = file?.sheet;
+  const owner = useRef({ desk, file, sheet });
+  const changed = owner.current.desk !== desk || owner.current.file !== file || owner.current.sheet !== sheet;
+  if (changed) owner.current = { desk, file, sheet };
+  const mine = owner.current;
+  const current = () => mounted.current && owner.current === mine && (!desk || !file || (desk.front === file && file.sheet === sheet));
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  // A menu or naming draft belongs to the file and sheet that offered it, not whichever table takes its place.
+  useLayoutEffect(() => { setAt(undefined); setPage(undefined); setCame(undefined); setNaming(undefined); }, [desk, file, sheet]);
+  const toList = (id?: string) => { if (current()) { setCame(id ?? page); setPage(undefined); } };
+  useMenuKeys(box, !changed && !!at, page ? () => toList() : undefined);
   if (!views.length) return null;
-  const kindOf = (id: string) => viewOf(id, views) ?? TABLE_KIND, now = kindOf(kind), close = () => { setAt(undefined); setPage(undefined); setCame(undefined); };
+  const kindOf = (id: string) => viewOf(id, views) ?? TABLE_KIND, now = kindOf(kind), close = () => { if (current()) { setAt(undefined); setPage(undefined); setCame(undefined); } };
   const view = desk && file ? desk.view(file) : undefined, on = desk && file && view ? desk.saved.on(file, view) : undefined, moved = !!on && !!view && !!desk?.saved.moved(view, on);
   const one = page && desk && file ? desk.saved.of(file).views.find((v) => v.id === page) : undefined;
-  const pick = (go: () => void) => () => { close(); go(); };
+  const pick = (go: () => void) => () => { if (current()) { close(); go(); } };
   return <>
-    <button type="button" class="view-on" data-saved={on ? "" : undefined} aria-haspopup="menu" aria-expanded={!!at} aria-label={`View: ${on ? `${on.name}${moved ? ", changed since you saved it" : ""}` : now.name}`} title={on ? `${on.name}${moved ? " (changed since you saved it)" : ""}` : "See the table another way"}
-      onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? undefined : { x: Math.max(8, Math.min(r.left, window.innerWidth - WIDTH - 8)), y: r.bottom + 4 }); if (!at && desk && file) void desk.saved.look(file); }}>
+    <button type="button" class="view-on" data-saved={on ? "" : undefined} aria-haspopup="menu" aria-expanded={!changed && !!at} aria-label={`View: ${on ? `${on.name}${moved ? ", changed since you saved it" : ""}` : now.name}`} title={on ? `${on.name}${moved ? " (changed since you saved it)" : ""}` : "See the table another way"}
+      onClick={(e) => { if (!current()) return; const r = e.currentTarget.getBoundingClientRect(); setAt(at ? undefined : { x: Math.max(8, Math.min(r.left, window.innerWidth - WIDTH - 8)), y: r.bottom + 4 }); if (!at && desk && file) void desk.saved.look(file); }}>
       <Icon name={now.icon} size={14} /><span class="view-on-name">{on?.name ?? now.name}</span>{moved && <span class="view-dot" aria-hidden="true" />}<Icon name="down" size={12} />
     </button>
-    {at && <Popover x={at.x} y={at.y} width={WIDTH} label="Views" onClose={close}>
+    {!changed && at && <Popover x={at.x} y={at.y} width={WIDTH} label="Views" onClose={close}>
       <div ref={box} class="view-menu" role="none">
-        {one && desk && file ? <SavedPage key={one.id} desk={desk} file={file} one={one} kindOf={kindOf} onBack={() => toList()} onRename={pick(() => setNaming({ is: "rename", id: one.id }))} onCopy={() => toList(desk.saved.duplicate(file, one.id))} onDelete={pick(() => desk.saved.remove(file, one.id))} /> : <>
+        {one && desk && file ? <SavedPage key={one.id} desk={desk} file={file} one={one} kindOf={kindOf} canAct={current} onBack={() => toList()} onRename={pick(() => setNaming({ is: "rename", id: one.id }))} onCopy={() => { if (current()) toList(desk.saved.duplicate(file, one.id)); }} onDelete={pick(() => desk.saved.remove(file, one.id))} /> : <>
           {/* biome-ignore lint/a11y/useSemanticElements: a group of menu rows, which no element of HTML is */}
           <div class="view-tiles" role="group" aria-label="See the table as">
             {[TABLE_KIND, ...views].map((v) => (
-              <button key={v.id} type="button" role="menuitemradio" aria-checked={v.id === now.id} class="view-tile" onClick={() => { close(); if (v.id !== now.id) onKind(v.id); }}>
+              <button key={v.id} type="button" role="menuitemradio" aria-checked={v.id === now.id} class="view-tile" onClick={() => { if (current()) { close(); if (v.id !== now.id) onKind(v.id); } }}>
                 <span class="view-sketch">{v.sketch()}</span>
                 <span class="view-tile-name">{v.name}</span>
                 <span class="view-tile-says">{v.says}</span>
               </button>
             ))}
           </div>
-          {desk && file && view && <SavedList desk={desk} file={file} view={view} kindOf={kindOf} back={came} onOpen={(id) => { close(); onPut?.(); void desk.saved.open(id); }} onPlain={pick(() => { onPut?.(); desk.saved.plain(); })} onUpdate={pick(() => desk.saved.update())} onNew={pick(() => setNaming({ is: "new" }))} onMore={setPage} />}
+          {desk && file && view && <SavedList desk={desk} file={file} view={view} kindOf={kindOf} back={came} onOpen={(id) => { if (current()) { close(); onPut?.(); void desk.saved.open(id); } }} onPlain={pick(() => { onPut?.(); desk.saved.plain(); })} onUpdate={pick(() => desk.saved.update())} onNew={pick(() => setNaming({ is: "new" }))} onMore={(id) => { if (current()) setPage(id); }} />}
         </>}
       </div>
     </Popover>}
-    {naming && desk && file && view && <NameView desk={desk} file={file} view={view} naming={naming} kindOf={kindOf} onClose={() => setNaming(undefined)} />}
+    {!changed && naming && desk && file && view && <NameView desk={desk} file={file} view={view} naming={naming} kindOf={kindOf} canAct={current} onClose={() => { if (current()) setNaming(undefined); }} />}
   </>;
 }

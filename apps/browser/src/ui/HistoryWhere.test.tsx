@@ -113,6 +113,37 @@ describe("with the switch off", () => {
   });
 });
 
+it("retires a saved All-workspaces choice arriving after the switch was turned off", async () => {
+  const get = mini.kv.get.bind(mini.kv);
+  const waiting: ((value: unknown) => void)[] = [];
+  const read = vi.spyOn(mini.kv, "get").mockImplementation(async (key, ...args) => {
+    if (key !== KV.historyEverywhere) return get(key, ...args);
+    return new Promise((resolve) => waiting.push(resolve));
+  });
+  try {
+    await lab(true);
+    expect(waiting).toHaveLength(1);
+    await lab(false);
+    await act(async () => { waiting[0]!(true); await wait(); });
+    expect(W.everyWorkspace.peek()).toBe(false);
+    await lab(true);
+    expect(waiting).toHaveLength(2);
+    expect(W.everyWorkspace.peek()).toBe(false);
+    await act(async () => { waiting[1]!(true); await wait(); });
+    expect(W.everyWorkspace.peek()).toBe(true);
+  } finally { read.mockRestore(); }
+});
+
+it("a retired All-workspaces choice cannot write with the switch off", async () => {
+  await lab(true);
+  W.setEveryWorkspace(true);
+  await lab(false);
+  const before = store.get(`home|${KV.historyEverywhere}`);
+  W.setEveryWorkspace(false);
+  expect(W.everyWorkspace.peek()).toBe(false);
+  expect(store.get(`home|${KV.historyEverywhere}`)).toBe(before);
+});
+
 describe("with it on", () => {
   beforeEach(async () => { await lab(true); await both(); });
 
