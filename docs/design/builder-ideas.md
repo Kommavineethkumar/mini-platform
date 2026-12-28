@@ -28,7 +28,7 @@ device.
    It is kept with the app's plan. The model that writes the app and the planner of a later change never read it, or they would
    make it (`withoutNext`).
 4. **What the app keeps, set against what it shows.** Its tables name things, dates, stages, amounts and people in the person's own
-   words. Stages with no board, a date that is still to come with no reminder or month view, an amount with no chart, a person with
+   words. Stages with no board, a date that is still to come with no reminder or month view, an amount that the screen never adds up (charts are in Reports), a person with
    no "only mine", a receipt with no photo, things that belong to another but are only shown apart.
 5. **Mini's own apps.** A button that puts a thing on the person's tasks or in their calendar, only where handing things over is on
    (`labsSends`) or the app does it already. Reading Schedule while picking a time, only where Schedule can be read.

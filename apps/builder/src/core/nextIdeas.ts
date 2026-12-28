@@ -58,9 +58,11 @@ const TOPICS: Readonly<Record<string, Topic>> = {
   board: { said: /\b(?:board|kanban)\b(?! (?:game|meeting|member))/i, has: (r) => /(?<![\w$.])board\s*\(|kanban|dragstart|data-move/i.test(r.script) },
   calendar: { said: /\bcalendar\b/i, has: (r) => /(?<![\w$.])month\s*\(/.test(r.script) || seen(/\bcalendar\b/i)(r) },
   remind: { said: /\bremind|\bnotif(?:y|ication)/i, has: (r) => Boolean(surfacesOf(r.html).reminders) || /app:reminders|mini\.notify/.test(r.script) },
-  // Bars drawn by hand count too: a heading that says what is added up by what, or over how many months.
-  chart: { said: /\b(?:chart|graph|plot)\b/i, has: (r) => /(?<![\w$.])chart\s*\(|polyline|\bbars?\b[^;]{0,80}(?:height|width)/i.test(r.script)
-    || /<h[1-6][^>]*>[^<]*\b(?:(?:spen[dt]\w*|spending|amounts?|totals?|costs?|income|hours|minutes|time) (?:by|per|for each) \w+|(?:last|past) (?:\w+ )?(?:weeks|months)|trends?|over time)\b/i.test(r.html) },
+  // Mini draws charts of an app's records itself, in its Reports window (core/app/reports.ts), for every app with tables.
+  chart: { said: /\b(?:chart|graph|plot)\b/i, has: (r) => r.tables.length > 0 || /(?<![\w$.])chart\s*\(|polyline|\bbars?\b[^;]{0,80}(?:height|width)/i.test(r.script) },
+  // What it comes to, on the app's own screen: a line that says it, or a heading over what is added up by what or over how many months.
+  total: { said: /\btotals?\b|\bso far\b|\b(?:this|last) (?:week|month)['’]s\b/i, has: (r) => seen(/\btotal\b|\bso far\b|\b(?:this|last) (?:week|month)\b/i)(r) || /(?<![\w$.])chart\s*\(/.test(r.script)
+    || /<h[1-6][^>]*>[^<]*\b(?:(?:spen[dt]\w*|spending|amounts?|costs?|income|hours|minutes|time) (?:by|per|for each) \w+|(?:last|past) (?:\w+ )?(?:weeks|months)|trends?|over time)\b/i.test(r.html) },
   limit: { said: /\b(?:budget|limit)s?\b/i, has: seen(/\bbudgets?\b|\b(?:monthly|weekly|daily|spending) limits?\b/i) },
   mine: { said: /\b(?:only (?:my|mine)|just my|my own|assigned to me)\b/i, has: seen(/\b(?:mine|my own|only my|just my|assigned to me)\b/i) },
   photo: { said: /\b(?:photo|picture|receipt|attach)/i, has: (r) => fileFields(r) || /type\s*=\s*["']?file|image\//i.test(`${r.body} ${r.script}`) },
@@ -107,7 +109,8 @@ const stageLike = (f: TableField) => STAGE.test(say(f)) || (f.options ?? []).fil
 const stage = (t: TableSpec) => kept(t).find((f) => f.type === "choice" && (f.options?.length ?? 0) >= 3 && (f.options?.length ?? 0) <= 7 && stageLike(f));
 /** The day something happened, for what is added up over time. */
 const happened = (t: TableSpec) => dates(t).find((f) => !COMING.test(say(f)) || f.type === "datetime") && !dates(t).every((f) => /\blast\b/i.test(say(f))) ? dates(t).find((f) => !/\blast\b/i.test(say(f))) : undefined;
-const amount = (t: TableSpec) => kept(t).find((f) => f.type === "number" && MONEY.test(say(f))) ?? kept(t).find((f) => f.type === "number" && EFFORT.test(say(f)));
+/** What is added up. A longer name of an effort is a setting or a plan ("minutes it takes"), not what was done. */
+const amount = (t: TableSpec) => kept(t).find((f) => f.type === "number" && MONEY.test(say(f))) ?? kept(t).find((f) => f.type === "number" && EFFORT.test(say(f)) && /^\S+(?: \S+)?$/.test(say(f)));
 /** Records that stand on their own, not the notes and lines of another. */
 const main = (tables: readonly TableSpec[]) => tables.filter((t) => !NOTE_LIKE.test(t.one));
 /** Whether this word of a choice says that it is over. The last of the stages does, unless it names trouble. */
@@ -170,12 +173,11 @@ function fromShape(r: Read, input: NextInput): Fit[] {
     const f = coming(t);
     return f && offer("remind", t, `Remind me when the ${dayOf(f)} of ${an(t.one)} comes`, `Each ${t.one} has a ${dayOf(f)}, but nothing tells you when it is here.`);
   });
-  once("chart", (t) => {
+  once("total", (t) => {
     const f = amount(t);
     if (!f || !happened(t)) return undefined;
-    const by = kept(t).find((x) => x.type === "link") ?? kept(t).find((x) => x.type === "choice" && (x.options?.length ?? 0) > 2 && !stageLike(x));
-    if (by) return offer("chart", t, `Show a chart of the ${say(f)} for each ${say(by)}, this month and last month`, `You keep ${field(f)} with every ${t.one}, but nothing shows where most of it goes.`);
-    return offer("chart", t, `Show a chart of the ${say(f)} week by week`, `You keep ${field(f)} with every ${t.one}, but nothing shows if it goes up or down.`);
+    const span = MONEY.test(say(f)) ? "month" : "week";
+    return offer("total", t, `Show this ${span}'s ${say(f)} at the top, next to last ${span}'s`, `You keep ${field(f)} with every ${t.one}. Reports adds it up, and here you would see it each time.`);
   });
   once("calendar", (t) => {
     const f = coming(t);
