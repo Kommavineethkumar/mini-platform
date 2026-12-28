@@ -5,12 +5,12 @@
 // They are kept as Builder's settings of the place, which only its admins change (crates/mini-portal/src/service/vibe.rs checks
 // and stores them), so everything read here has been checked once; it is read as untrusted all the same.
 // What a person asks for in their own words comes before any style. Pure: no I/O, no DOM.
-import { ACCENTS, type Accent, DENSITIES, type Density, HOUSE_DISPLAYS, type HouseDisplay, type Hex, isHex, type Style } from "../app/look";
+import { ACCENTS, type Accent, DENSITIES, type Density, DISPLAYS, type Display, type Hex, isHex, type Style } from "../app/look";
 import { isRecord, line } from "../teamText";
 import type { VibeRule } from "@mini/types/vibe";
 
 /** What a style says of the look. What it leaves out is Mini's standard. */
-export interface HouseLook { accent?: Accent | Hex; density?: Density; display?: HouseDisplay }
+export interface HouseLook { accent?: Accent | Hex; density?: Density; display?: Display }
 export type Level = "org" | "workspace" | "project";
 export interface HouseStyle {
   id: string;
@@ -54,7 +54,7 @@ const oneOf = <T extends string>(v: unknown, table: readonly T[]): T | undefined
 
 export function readLook(raw: unknown): HouseLook {
   const r = isRecord(raw) ? raw : {};
-  const accent = isHex(r.accent) ? (r.accent.toLowerCase() as Hex) : oneOf(r.accent, ACCENTS), density = oneOf(r.density, DENSITIES), display = oneOf(r.display, HOUSE_DISPLAYS);
+  const accent = isHex(r.accent) ? (r.accent.toLowerCase() as Hex) : oneOf(r.accent, ACCENTS), density = oneOf(r.density, DENSITIES), display = oneOf(r.display, DISPLAYS);
   return { ...(accent ? { accent } : {}), ...(density ? { density } : {}), ...(display ? { display } : {}) };
 }
 
@@ -134,8 +134,8 @@ const FACE = /\b(?:fonts?|typefaces?|lettering|serif|sans|book(?:ish)?|rounded|e
 /** Written in letters that the lists above cannot read: then the plan is believed about what the person named. */
 const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
 
-/** Every new app is drawn with the kit's newer look (app/kitLook.ts), whatever its style. */
-const NEW = { ground: "plain", shape: "soft" } as const;
+/** Every new app is drawn with the kit's soft look (app/kitLook.ts), whatever its style. */
+const NEW = { soft: true } as const;
 
 /**
  * The look of a new app. In Mini standard it is the one its plan chose to fit the app. In any other style the plan chooses the
@@ -161,7 +161,7 @@ export function styleFor(planned: Style, said: string, house: HouseStyle): Style
  */
 export function restyled(now: Style | null, house: HouseStyle): Style {
   if (house.fit && now && (!now.of || now.of === house.id)) return { ...now, of: house.id };
-  return { layout: now?.layout ?? "focus", ...fullLook(house), ...(!now || now.ground ? NEW : {}), of: house.id };
+  return { layout: now?.layout ?? "focus", ...fullLook(house), ...(!now || now.soft ? NEW : {}), of: house.id };
 }
 
 /** The ask that brings the words and the workings of an app in line with a style, once its look has been. */

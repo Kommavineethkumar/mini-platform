@@ -474,10 +474,10 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
 
     const draws = read.candidate.draws ?? [];
     // A new look keeps the layout: another one needs another page, which only a plan brings (`pageText`). An app made before
-    // grounds and shapes gets none here either.
+    // the soft look does not get it here either.
     if (previous && style) {
       const next = read.candidate.look ? parseStyle(read.candidate.look, style) : !newPage && ABOUT_LOOK.test(ask) ? styleWritten(read.candidate.html, style) : style;
-      style = { ...next, layout: style.layout, ...(style.ground ? {} : { ground: undefined, shape: undefined }) };
+      style = { ...next, layout: style.layout, soft: style.soft };
     }
     if (passed && (await passed)) triesOf.set(request, tryLines(brief ?? ""));
 
