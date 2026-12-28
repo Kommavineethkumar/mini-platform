@@ -27,9 +27,14 @@ export const world = {
   gone: [] as { room: string; id: string; seq: number; by: string }[],
   /** Who may change only what they added in the app ("Can add"), as the Portal holds them to it. */
   adders: new Set<string>(),
+  /** What the Portal keeps of the changes in each room, newest first; one from before that (`keeps` off) has none. */
+  past: {} as Record<string, object[]>, keeps: false,
+  /** The rooms do not answer (`away`: the discussions don't). */ out: false,
+  /** Rooms somebody's level in the app no longer reaches, as `who app/room`. */
+  shut: new Set<string>(),
 };
 export function newWorld(): void {
-  Object.assign(world, { rooms: {}, talks: [], seq: 0, viewers: new Set(), names: { ...NAMES }, did: [], events: [], seen: {}, away: false, apps: ACTIONS, levels: false, gone: [], adders: new Set() });
+  Object.assign(world, { rooms: {}, talks: [], seq: 0, viewers: new Set(), names: { ...NAMES }, did: [], events: [], seen: {}, away: false, apps: ACTIONS, levels: false, gone: [], adders: new Set(), past: {}, keeps: false, out: false, shut: new Set() });
 }
 const happened = (by: string, ev: Record<string, unknown>) => { world.events.push({ by, ev: { orgId: "org", ...ev } }); };
 const WS = { kind: "workspace", workspaceId: "ws" };
@@ -45,7 +50,8 @@ export function write(by: string, app: string, name: string, ops: Op[]) {
     const now = room[op.id];
     if (op.ifSeq !== undefined && op.ifSeq !== (now?.seq ?? 0)) { rejected.push({ i, code: "conflict", current: now }); return; }
     if (app === APP && now && now.by !== by && world.adders.has(by)) { rejected.push({ i, code: "not_yours" }); return; }
-    const seq = ++world.seq;
+    const seq = ++world.seq, before = now?.value ?? null, after = op.op === "set" ? structuredClone(op.value) : null;
+    world.past[`${app}/${name}`] = [{ id: op.id, seq, kind: !after ? "gone" : before ? "edit" : "add", by, began: Date.now(), at: Date.now(), before, after }, ...(world.past[`${app}/${name}`] ?? [])];
     if (op.op === "set") room[op.id] = { value: structuredClone(op.value), seq, by, at: Date.now() }; else { delete room[op.id]; world.gone.push({ room: `${app}/${name}`, id: op.id, seq, by }); }
     applied.push({ i, seq }); out.push({ ...op, seq, by, at: Date.now() });
     world.did.push(`${by} ${op.op} ${name} ${op.id}`);
@@ -62,8 +68,14 @@ const conversation = (t: Talk) => ({
   names: Object.fromEntries(Object.entries(world.names).filter(([id]) => t.members.has(`user:${id}`)).map(([id, n]) => [`user:${id}`, n])),
 });
 export const req = async (method: string, path: string, body?: { ops: Op[] }): Promise<unknown> => {
-  const [, name = "", write_] = /collab\/workspace\/[^/]+\/([a-z0-9.-]+)(\/ops)?\?/.exec(path) ?? [], app = /app_id=([^&]+)/.exec(path)?.[1] ?? "", by = /account=([^&]+)/.exec(path)?.[1] ?? "";
+  const [, name = "", write_] = /collab\/workspace\/[^/]+\/([a-z0-9.-]+)(\/ops|\/past)?\?/.exec(path) ?? [], app = /app_id=([^&]+)/.exec(path)?.[1] ?? "", by = /account=([^&]+)/.exec(path)?.[1] ?? "";
   if (!name) return NOT(404, "not_found");
+  if (world.out) return NOT(502, "upstream_error");
+  if (world.shut.has(`${by} ${app}/${name}`)) return NOT(403, "collab_forbidden");
+  if (write_ === "/past") {
+    const id = new URLSearchParams(path.split("?")[1]).get("id") ?? "", now = roomOf(app, name)[id];
+    return world.keeps ? structuredClone({ changes: (world.past[`${app}/${name}`] ?? []).filter((c) => (c as { id: string }).id === id), names: world.names, days: 90, ...(now ? { now: { id, ...now } } : {}) }) : NOT(404, "not_found");
+  }
   const since = Number(/since=(\d+)/.exec(path)?.[1] ?? 0);
   if (method === "GET" && since) return { head: world.seq, since, ops: Object.entries(roomOf(app, name)).filter(([, e]) => e.seq > since).map(([id, e]): object => ({ op: "set", id, ...structuredClone(e) })).concat(world.gone.filter((g) => g.room === `${app}/${name}` && g.seq > since).map(({ room: _, ...g }) => ({ op: "del", ...g }))) };
   if (method === "GET") return { head: world.seq, entries: structuredClone(roomOf(app, name)) };

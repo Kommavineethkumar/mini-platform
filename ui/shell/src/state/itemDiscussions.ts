@@ -20,6 +20,7 @@ import {
   type DiscussedItem, type DiscussionChange, type DiscussionEntry, type Marks,
 } from "./itemDiscussionsLogic";
 import type { SharedTo } from "@mini/types/sharedItem";
+import { isMadeApp } from "./inboxAppsLogic";
 import type { InboxItem, NoteWords } from "./inboxLogic";
 import { resetYoursForTests, saidThere, setYours, tidyYours, wireYours, yours } from "./itemYours";
 import { yoursRows } from "./itemYoursLogic";
@@ -259,8 +260,8 @@ const infos = computed<ReadonlyMap<string, SharedInfo>>(() => {
     const e = entryOf(v), { capabilities: { canWrite }, ...scope } = talkScope(v);
     out.set(sharedRef(v.scope.key, v.appId, v.key), {
       ...infoFor(e, canWrite || offIndex(v) !== undefined, e ? readSeq(scope, e.conversation) : 0, scope.self?.id),
-      // Whoever may only look can still open the task a record has, and choose when they hear that it is due.
-      ...(recordOfKey(v.key) ? { asks: canWrite ? ["approve", "board", "answer", "remind"] : ["board", "remind"] } : {}),
+      // Whoever may only look can still open the task a record has, choose when they hear that it is due, and hear what is new on it.
+      ...(recordOfKey(v.key) ? { asks: [...(canWrite ? ["approve" as const] : []), "board" as const, ...(canWrite ? ["answer" as const] : []), "remind" as const, ...(isMadeApp(v.appId) ? ["follow" as const] : [])] } : {}),
     });
   }
   return out;
@@ -419,7 +420,7 @@ export function wireDiscussions(): void {
   effect(() => { const next = infos.value; sharedInfos.value = keepInfos(sharedInfos.peek(), next); });
   effect(() => {
     const ask = sharedAsked.value;
-    if (!ask) return;
+    if (!ask || ask.act === "follow") return; // state/recordFollows.ts answers that
     untracked(() => {
       sharedAsked.value = null;
       if (ask.act === "board") { void import("./recordBoard").then((m) => m.recordToBoard(ask.view)); return; }
