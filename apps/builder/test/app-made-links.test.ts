@@ -28,7 +28,7 @@ type Rows = Record<string, Record<string, object>>;
 function answers(shared: Rows | null, mine: Rows = {}, d = draft(), joined = shared !== null) {
   const text = unzipStored(installPackage(d))["worker.js"] ?? "";
   const table = new Function(`return ${text.replace(/^\/\/.*\nexport default /, "").replace(/;\s*$/, "")}`)() as Record<string, (i: unknown, c: unknown) => Promise<unknown>>;
-  const kv = new Map(Object.entries(mine).flatMap(([t, rows]) => Object.entries(rows).map(([id, v]) => [`tb:${t}:${id}`, { id, createdAt: 1, updatedAt: 1, ...v }] as const)));
+  const kv = new Map<string, unknown>(Object.entries(mine).flatMap(([t, rows]) => Object.entries(rows).map(([id, v]) => [`tb:${t}:${id}`, { id, createdAt: 1, updatedAt: 1, ...v }] as const)));
   const cap = async (c: string, op: string, a: Record<string, unknown> = {}) => {
     if (c === "collab.room") {
       if (!shared) return { live: false, entries: [] };
@@ -40,7 +40,7 @@ function answers(shared: Rows | null, mine: Rows = {}, d = draft(), joined = sha
     if (op === "get") return { value: a.key === "team/v1/in-use" && joined ? { at: "team/v1/ws/" } : kv.get(String(a.key)) };
     if (op === "getMany") return { values: {} };
     if (op === "list") return { keys: [...kv.keys()] };
-    if (op === "set") kv.set(String(a.key), a.value as never);
+    if (op === "set") kv.set(String(a.key), a.value);
     return { ok: true };
   };
   const call = (name: string, input: unknown, actor: object = { kind: "user" }, task?: string) => (table[`${ID}.${name}.v1`] as (i: unknown, c: unknown) => Promise<unknown>)(input, { cap, actor, ...(task ? { task } : {}) });

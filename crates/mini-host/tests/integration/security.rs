@@ -2779,6 +2779,14 @@ async fn app_source_is_shell_only_and_rejects_symlinks() {
         assert!(!e.to_string().contains("<h1>Standup</h1>"), "{label} leaked source: {e}");
     }
 
+    // Nor may they have Mini fetch one that is only listed.
+    let own_app = t.app_token("com.acme.standup").await;
+    let ext = t.external_token("ExternalAgent").await;
+    for (label, tok) in [("own_app", own_app.as_str()), ("external", ext.as_str())] {
+        let (st, e) = t.post("/api/v1/packages/source", tok, json!({ "account": "acc", "packageId": "com.acme.standup", "version": "1.0.0" })).await;
+        assert!(matches!(st, 401 | 403), "{label} must be refused: {st} {e}");
+    }
+
     // Static app asset route never serves builder-source.json directly.
     let (st, asset) = call_h("GET", t.url("/apps/com.acme.standup/1.0.0/builder-source.json"), None, None, vec![]).await;
     assert!(matches!(st, 403 | 404), "builder-source.json must not be served as a static asset: {st} {asset}");

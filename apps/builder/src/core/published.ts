@@ -7,7 +7,7 @@ import { commit, keepSource, reviveHeader, reviveNamed, snapshotSha, withApp } f
 import { type Loss, lossesBetween } from "./app/keeps";
 import { newsStart, type Note, reviveNotes } from "./app/news";
 import { lookOf, namingOf, sentTurn, withNaming } from "./naming";
-import { splitPointed } from "./point";
+import { onOneLine, splitPointed } from "./point";
 import type { AppDraft, Draft, SentTo, SentVersion } from "./types";
 
 /** Sent versions kept with a draft. */
@@ -111,7 +111,7 @@ export interface Since {
 }
 const SHOWN = 3;
 const LINE = 90;
-const short = (ask: string) => { const s = splitPointed(ask).said.trim().replace(/\s+/g, " "); return s.length > LINE ? `${s.slice(0, LINE - 1).trimEnd()}…` : s; };
+const short = (ask: string) => { const s = onOneLine(splitPointed(ask).said); return s.length > LINE ? `${s.slice(0, LINE - 1).trimEnd()}…` : s; };
 
 /** What is different on screen from the version people have, in the person's own words where the chat still has them. Null when nothing is. */
 export function sinceLive(d: Draft, live: SentVersion): Since | null {

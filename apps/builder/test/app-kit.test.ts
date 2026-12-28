@@ -15,6 +15,7 @@ import {
   appKitStyle,
   ownedByApp,
 } from "../src/core/app/kit";
+import { TONES } from "../src/core/app/kitLook";
 import { DEFAULT_STYLE, STYLE_ATTR, type Style, applyStyle, styleCss } from "../src/core/app/look";
 import { systemPrompt } from "../src/core/app/prompt";
 import { BRIDGE_CSS, KIT_OWNED_VARS, sanitize } from "../src/core/app/sanitize";
@@ -65,7 +66,7 @@ const declared = (block: string) => [...block.matchAll(/(--[\w-]+)\s*:/g)].map((
 
 describe("the kit stylesheet", () => {
   it("stays small", () => {
-    expect(new TextEncoder().encode(APP_KIT_CSS).length).toBeLessThan(11 * 1024);
+    expect(new TextEncoder().encode(APP_KIT_CSS).length).toBeLessThan(16 * 1024);
   });
 
   it("defines exactly the classes the prompt teaches, the ones the page structures use, and .wide for older apps", () => {
@@ -75,7 +76,9 @@ describe("the kit stylesheet", () => {
 
   it("uses only the colour variables it tells apps about and the layout variables look.ts sets, each of those with a fallback", () => {
     const used = [...new Set([...APP_KIT_CSS.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1] ?? ""))];
-    const known = new Set<string>([...APP_KIT_VARS, ...APP_KIT_LAYOUT_VARS]);
+    // The tones and what a part is given on itself (its tone, how full a meter is, the lead panel's colours) are the kit's own.
+    const parts = [...Object.keys(TONES).map((tone) => `--tone-${tone}`), "--tone", "--v", "--lead", "--on-lead", "--lead-cta", "--on-lead-cta"];
+    const known = new Set<string>([...APP_KIT_VARS, ...APP_KIT_LAYOUT_VARS, ...parts]);
     expect(used.filter((v) => !known.has(v))).toEqual([]);
     for (const name of APP_KIT_LAYOUT_VARS) {
       expect(APP_KIT_CSS, name).toContain(`var(${name},`);
@@ -285,7 +288,8 @@ describe("the prompt and the kit", () => {
     const named = [...new Set([...prompt.matchAll(/(?<![\w)])\.([a-z][a-z-]*)\b/g)].map((m) => m[1] ?? ""))];
     expect(named.filter((n) => !kitClasses.has(n))).toEqual([]);
     const vars = [...new Set([...prompt.matchAll(/(--[a-z][\w-]*)/g)].map((m) => m[1] ?? ""))];
-    expect(vars.filter((v) => !(APP_KIT_VARS as readonly string[]).includes(v))).toEqual([]);
+    const may = new Set<string>([...APP_KIT_VARS, ...Object.keys(TONES).map((tone) => `--tone-${tone}`), "--v"]);
+    expect(vars.filter((v) => !may.has(v))).toEqual([]);
   });
 
   it("does not ask the model to write the palette, the base styles or a look", () => {

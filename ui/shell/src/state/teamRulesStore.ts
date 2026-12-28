@@ -2,17 +2,19 @@
 // keeping one, switching one off, and what they did. Every change can be taken back from its notice, and one a teammate has changed
 // since is left as it is, and said. Loaded with the dialog or the first rule that may run.
 import type { CollabScope, MiniEvent } from "@mini/types";
+import * as MINI from "@mini/types/appIds";
 import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
 import { RULES_MAX, RUNS_MAX, cleanRule, firstFrom, offFor, offId, ruleId, ruleValue, rulesOf, runsOf, sameId, type Rule, type RuleWords, type Run } from "@mini/types/teamRules";
 import { api } from "../api/client";
-import { readCoreRoom, writeCoreRoom } from "./coreRooms";
+import { readCoreRoom, readTeamRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
-import { appsOf, milestonesOf, placeOf, todayKey, type Place } from "./ruleDraft";
+import { appsOf, milestonesOf, placeOf, tablesOf, todayKey, type Place } from "./ruleDraft";
 import { sharedTables } from "./madeRecords";
 import { eventIn } from "./itemDiscussions";
 import { randomWord } from "./starterValues";
 import { placePath } from "./starters";
 import { apps, toast } from "./store";
+import { TABLE_ROOM } from "./teamRulesOpen";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
 export const rulesSession = `rules-${randomWord(12)}`;
@@ -20,9 +22,9 @@ export const rulesSession = `rules-${randomWord(12)}`;
 // Its answer has the columns and people beside its tasks: asked with a filter, it brings only a few of those.
 export async function readPlace(scope: CollabScope): Promise<Place> {
   const get = (what: string) => api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/${what}`);
-  // Without its milestones the rest still works.
-  const [board, milestones, tables] = await Promise.all([get("board?assignee=me"), get("milestones").then(milestonesOf, () => undefined), sharedTables().catch(() => undefined)]);
-  return { ...placeOf(board), apps: appsOf(apps.peek().filter((a) => a.enabled).map((a) => ({ id: a.id, name: a.manifest.name }))), ...(milestones ? { milestones } : {}), ...(tables ? { tables } : {}), whole: scope.kind === "workspace" };
+  // Without its milestones or its tables the rest still works.
+  const [board, milestones, tables, made] = await Promise.all([get("board?assignee=me"), get("milestones").then(milestonesOf, () => undefined), readTeamRoom(scope, MINI.tables, TABLE_ROOM).then(tablesOf, () => undefined), sharedTables().catch(() => undefined)]);
+  return { ...placeOf(board), apps: appsOf(apps.peek().filter((a) => a.enabled).map((a) => ({ id: a.id, name: a.manifest.name }))), ...(milestones ? { milestones } : {}), ...(tables ? { tables } : {}), ...(made ? { made } : {}), whole: scope.kind === "workspace" };
 }
 /** The board with its tasks: only the form asks for them, for their labels and for what a rule would find there. */
 export const readBoard = (scope: CollabScope): Promise<unknown> => api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board`);
@@ -86,6 +88,7 @@ export async function rulesForMe(scope: CollabScope, on: boolean): Promise<void>
   try {
     if (!(await writeCoreRoom(scope, "rules", rulesSession, [on ? { op: "del", id } : { op: "set", id, value: { v: 1, off: true } }]))) throw new NotKept("That was not kept. Try again.");
     try { if (on) localStorage.removeItem(offKey(scope)); else localStorage.setItem(offKey(scope), "1"); } catch { /* private mode: the room has it */ }
+    void import("./teamRulesRows").then((m) => m.rowsAnew(scope), () => undefined);
   } catch (e) { throw whyNotKept(e, scope); }
 }
 

@@ -48,7 +48,7 @@ it("has a late loan for today, which Schedule marks as back and takes back again
   await run("belongings.lend.v1", { id: await add("Ladder"), to: "Ana" });
   const before = await dates();
   expect(before).toEqual([{ id: `${drill}/back`, title: "Get Drill back", day: "2026-12-24", detail: expect.stringMatching(/^Lent to Sam, was due /), open: expect.anything(), done: { label: "It's back", said: "Marked as back", action: "belongings.returned.v1", input: { id: drill } } }]);
-  const { action, input } = before[0]?.done ?? { action: "" }, own = ownActs(manifest.actions.map((a) => ({ ...a, appId: manifest.id })), manifest.id);
+  const done = before[0]?.done, { action, input } = done && "action" in done ? done : { action: "", input: undefined }, own = ownActs(manifest.actions.map((a) => ({ ...a, appId: manifest.id })), manifest.id);
   const { undo } = await host.run<{ undo: { action: string; input: unknown } }>(worker, action, input, SCHEDULE);
   expect([own.has(action), own.has(undo.action), await dates()]).toEqual([true, true, []]);
   await host.run(worker, undo.action, undo.input, SCHEDULE);

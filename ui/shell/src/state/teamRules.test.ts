@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, freeTasks, lastTouched, stillNow, stillTasks, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, sameId, runValue, stepsFor, undoable, waitsFor, wholeSet, withNames, type RuleWords, type Run, type StepDone, type TaskDid } from "@mini/types/teamRules";
 import { dayAfter, dayFor, eachWords, isDay, parseEach, spanWords, type Each } from "@mini/types/ruleDays";
-import { appChoices, appsOf, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eventDay, hourChoices, ideas, labelChoices, labelsOf, listed, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, withOn, withSet, type Place } from "./ruleDraft";
+import { appChoices, appsOf, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eventDay, hourChoices, ideas, labelChoices, labelsOf, listed, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, tableChoices, tablesOf, underChoices, withOn, withSet, type Place } from "./ruleDraft";
 
 const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" }, REVIEW = { id: "review", name: "Review" };
 const entry = (id: string, value: unknown, by = "u_ben", at = 1000, seq = 1) => ({ id, value, by, at, seq });
@@ -104,6 +104,43 @@ describe("somebody who joins", () => {
     expect(runsOf([run("run-j", 0, { day: "joined" })])[0]?.day).toBe("joined");
     const goes = oldRuns(all, now).map((e) => e.id);
     expect([goes.includes("run-j"), goes.includes("run-k")]).toEqual([false, true]);
+  });
+});
+
+describe("a row in a table", () => {
+  const ORDERS = { id: "orders", name: "Orders" }, STATUS = { id: "c2", name: "Status" }, does = [{ do: "task" as const, title: "Pack it", to: "who" as const }];
+  const any: RuleWords = { when: { on: "row", table: ORDERS }, does }, paid: RuleWords = { when: { on: "row", table: ORDERS, where: { ...STATUS, is: "Paid" } }, does };
+  const here = { ...place, tables: [{ ...ORDERS, columns: [{ id: "c1", name: "Customer" }, STATUS] }] };
+  it("starts a rule for each one, or for those that say something", () => {
+    expect([any, paid].map((r) => ruleWords(r))).toEqual(["When a row is added to Orders, add a task “Pack it” for whoever wrote it", "When a row in Orders says “Paid” under Status, add a task “Pack it” for whoever wrote it"]);
+    expect([any, paid].map(cleanRule)).toEqual([any, paid]);
+    expect([any, paid].map((r) => ruleOf(draftOf(r), here))).toEqual([any, paid]);
+  });
+  it("is no rule without its table, nor without what the row has to say", () => {
+    const bad = [{ on: "row" }, { on: "row", table: ORDERS, where: { ...STATUS, is: " " } }, { on: "row", table: ORDERS, where: "Paid" }, { on: "row", table: ORDERS, label: "x" }];
+    expect(bad.map((when) => cleanRule({ when, does }))).toEqual([null, null, null, null]);
+    expect(cleanRule({ when: any.when, does: [{ do: "shelf" }] })).toBeNull();
+    expect(["", "c2"].map((under) => ruleOf({ ...draftOf(any), under, says: "" }, here))).toEqual([any, null]);
+    expect(ruleOf({ ...draftOf(any), table: "" }, here)).toBeNull();
+  });
+  it("goes by the names tables and columns have now, and says when one is gone", () => {
+    const now = { ...place, tables: [{ id: "orders", name: "Sales", columns: [{ id: "c1", name: "Customer" }, { id: "c2", name: "State" }] }] };
+    expect(ruleWords(withNames(paid, now))).toMatch(/^When a row in Sales says “Paid” under State,/);
+    expect([missingIn(paid, now), missingIn(paid, { ...place, tables: [] }), missingIn(paid, { ...place, tables: [{ ...ORDERS, columns: [{ id: "c1", name: "Customer" }] }] }), missingIn(paid, place)]).toEqual([null, "The table Orders is no longer shared here.", "The column Status is no longer in Orders.", null]);
+    const left = choices({ ...place, tables: [] }, paid);
+    expect([tableChoices(left), underChoices(left, "orders")]).toEqual([[{ value: "orders", label: "In Orders (gone)" }], [{ value: "", label: "Any new row" }, { value: "c2", label: "When it says something under Status" }]]);
+    expect(ruleOf(draftOf(paid), left)).toEqual(paid);
+  });
+  it("reads the tables a place has, each as far as it can be read", () => {
+    const T = (id: string, value: unknown) => entry(id, value);
+    expect(tablesOf([T("t:orders", { name: "Orders", columns: [{ id: "c1", name: "" }, { id: "x", name: "No" }] }), T("t:bugs", { name: "Bugs", columns: [STATUS] }), T("t:NO", { name: "No", columns: [STATUS] }), T("t:none", { name: "", columns: [STATUS] }), T("t:empty", { name: "Empty" }), T("other", 3)]))
+      .toEqual([{ id: "bugs", name: "Bugs", columns: [STATUS] }, { ...ORDERS, columns: [{ id: "c1", name: "Column 1" }] }]);
+  });
+  it("is remembered as far as a busy table allows", () => {
+    const now = 1e12, all = Array.from({ length: 700 }, (_, i) => entry(`run-${i}`, runValue({ rule: "r", words: "w", item: { app: "a", key: "k", title: "T" }, steps: [], state: "done", day: "row", who: BEN, at: now - 2 * 864e5 - i * 1000 }), "u_ben", now - 2 * 864e5 - i * 1000));
+    expect(runsOf(all)[0]?.day).toBe("row");
+    expect(oldRuns(all, now).map((e) => Number(e.id.slice(4))).sort((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, i) => 660 + i));
+    expect(oldRuns(all.slice(0, 600), now)).toEqual([]);
   });
 });
 
@@ -463,8 +500,8 @@ describe("writing one", () => {
 describe("a record of an app the team made", () => {
   const LEAD = { app: { id: "local.pipeline", name: "Pipeline" }, table: "leads", one: "lead" }, VISIT = { app: { id: "local.visits", name: "Visits" }, table: "visits", one: "visit" };
   const WON = { on: "record", ...LEAD, is: "becomes", field: "stage", words: "stage", value: "Won" } as const, TASK = { do: "task", title: "Send it", to: "none" } as const;
-  const tables = [{ appId: "local.pipeline", app: "Sales", table: "leads", one: "deal", many: "deals", title: "name", fields: [{ name: "name", words: "name", type: "text" }, { name: "stage", words: "status", type: "choice", options: ["New", "Won"] }, { name: "owner", words: "owner", type: "text" }] }];
-  const place = { columns: [], people: [PRIYA], tables };
+  const made = [{ appId: "local.pipeline", app: "Sales", table: "leads", one: "deal", many: "deals", title: "name", fields: [{ name: "name", words: "name", type: "text" }, { name: "stage", words: "status", type: "choice", options: ["New", "Won"] }, { name: "owner", words: "owner", type: "text" }] }];
+  const place = { columns: [], people: [PRIYA], made };
 
   it("reads as people say it", () => {
     const say = (when: object, ...does: object[]) => { const r = cleanRule({ when, does }); return r && ruleWords(r); };
@@ -497,11 +534,11 @@ describe("a record of an app the team made", () => {
     expect(missingIn(r({ value: "Signed" }), place)).toBe("“Signed” is no longer to choose for “status” in Sales.");
     expect(missingIn(r({ field: "paid", words: "paid", value: true }), place)).toBe("Sales no longer has “paid” in its deals.");
     expect(missingIn(r({}, { do: "set", ...LEAD, field: "owner", words: "owner", value: { who: { id: "u_gone", name: "Zoe" } } }), place)).toBe("Zoe is no longer here.");
-    expect(missingIn(r({}, { do: "record", ...LEAD, fields: [] }), { ...place, tables: tables.map((t) => ({ ...t, required: ["name", "owner"] })) })).toBe("Every deal in Sales needs “owner”, and the rule does not give it.");
-    expect(waitsFor(r({}, { do: "record", ...VISIT, fields: [] }), tables)).toBe("Visits");
+    expect(missingIn(r({}, { do: "record", ...LEAD, fields: [] }), { ...place, made: made.map((t) => ({ ...t, required: ["name", "owner"] })) })).toBe("Every deal in Sales needs “owner”, and the rule does not give it.");
+    expect(waitsFor(r({}, { do: "record", ...VISIT, fields: [] }), made)).toBe("Visits");
   });
   it("opens in the form as it was", () => {
     const words = cleanRule({ when: WON, does: [{ do: "record", ...VISIT, title: "Go", fields: [{ field: "day", words: "day", value: { days: 2 } }, { field: "host", words: "host", value: { who: PRIYA } }, { field: "kind", words: "kind", value: "Short" }] }, { do: "set", ...LEAD, field: "paid", words: "paid", value: true }] }) as RuleWords;
-    for (const p of [place, { ...place, tables: undefined }]) expect(ruleOf(draftOf(words), choices({ ...p, done: null } as Place, words))).toMatchObject({ when: { is: "becomes", value: "Won" }, does: [{ title: "Go", fields: words.does[0]?.do === "record" ? words.does[0].fields : [] }, { value: true }] });
+    for (const p of [place, { ...place, made: undefined }]) expect(ruleOf(draftOf(words), choices({ ...p, done: null } as Place, words))).toMatchObject({ when: { is: "becomes", value: "Won" }, does: [{ title: "Go", fields: words.does[0]?.do === "record" ? words.does[0].fields : [] }, { value: true }] });
   });
 });

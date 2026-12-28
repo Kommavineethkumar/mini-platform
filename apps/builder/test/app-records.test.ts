@@ -309,7 +309,7 @@ describe("the actions the Agent and other apps call", () => {
     expect(m.actions[6]?.input.properties.stage.enum).toEqual(["New", "Talking", "Won"]);
     expect(m.entry).toMatchObject({ worker: "worker.js" });
     expect(manifestProblems(m as never)).toEqual([]);
-    expect(surfaceNotes({ html: APP })).toEqual([...recordNotes(tablesOf(APP)), ...launcherNote(tablesOf(APP))]);
+    expect(surfaceNotes({ html: APP })).toEqual([...recordNotes(tablesOf(APP)), ...launcherNote(tablesOf(APP)), "Your other apps can use its contacts and leads. Mini asks you about each app first."]);
     expect(surfaceNotes({ html: APP })[0]).toBe("The Agent and your other apps can look up its contacts and leads. The Agent can also add, change and remove them, and asks you first.");
   });
 
@@ -474,7 +474,7 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
     const mini = shared(), { cap } = mini.host;
     const lead = (company: string, stage: string) => ({ company, stage, createdAt: 5 });
     mini.host.cap = async (capability, op, args) =>
-      capability !== "collab.room" ? cap(capability, op, args) : { live: true, entries: String(args?.room).endsWith(".t-leads") ? [{ id: "S", value: lead("Acme", "Talking"), seq: 4 }, { id: "N", value: lead("New Co", "Won"), seq: 5 }] : [] };
+      capability !== "collab.room" ? cap(capability, op, args) : { live: true, entries: String(args?.room).endsWith(".t-leads") ? [{ id: "S", value: lead("Acme", "Talking"), seq: 4 }, { id: "N", value: lead("New Co", "Won"), seq: 5 }] : [] } as never;
     const run = worker(mini, { ...draft(), teamKey: "k3y9k3y9" });
     expect((await run("leads.list", { stage: "Talking" })).items).toMatchObject([{ id: "S", company: "Acme", stage: "Talking" }]);
     expect((await run("leads.list")).note).toBe("These leads are shared with the workspace.");

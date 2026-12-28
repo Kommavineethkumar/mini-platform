@@ -16,8 +16,8 @@ export function clip(text: string, max: number): string {
   return (line > max / 2 ? cut.slice(0, line) : cut).trimEnd();
 }
 
-// RECIPE and LOOK are only in plans saved before STYLE: they are still headings, so their lines never run on into a part a
-// person reads, and nothing else reads them.
+// RECIPE is only in plans saved before STYLE: it is still a heading, so its lines never run on into a part a person reads, and
+// nothing else reads it.
 const HEADINGS = ["DONE WHEN", "FEATURES", "SWAPPED", "RECIPE", "SCREEN", "SAMPLE", "STATES", "CHANGE", "STYLE", "VIEWS", "RULES", "LOOK", "DATA", "DOES", "MINI", "JOB", "APP", "FOR", "TRY"] as const;
 type Heading = (typeof HEADINGS)[number];
 const HEADING_LINE = new RegExp(`^\\s*(?:#+\\s*)?\\**(${HEADINGS.join("|")})\\**\\s*:\\**\\s*(.*)$`);
@@ -66,12 +66,13 @@ export interface PlanPart {
 }
 
 // Only the parts written about the person's own experience are shown. DATA, SCREEN, RULES, MINI, VIEWS, SAMPLE, STATES,
-// STYLE, TRY and the older RECIPE and LOOK are instructions for the builder (storage keys, permission names, formulas, sample records, scripted
+// STYLE, TRY and the older RECIPE are instructions for the builder (storage keys, permission names, formulas, sample records, scripted
 // presses, the look) and stay behind the scenes. They are still headings, so their lines never run on into the section shown above them.
 const SHOWN: Partial<Record<Heading, string>> = {
   APP: "The app",
   CHANGE: "The change",
   FOR: "Who it is for",
+  LOOK: "How it looks",
   FEATURES: "What you can do",
   DOES: "What happens",
   SWAPPED: "Done a different way",
@@ -133,6 +134,11 @@ function part(plan: string, heading: Heading): string {
 /** The brief's RULES (formulas, sort orders, units), cut at a line end to `max` characters, for the review turn. */
 export function rulesOf(plan: string, max = 600): string {
   return clip(part(plan, "RULES"), max);
+}
+
+/** What the brief says is seen first, the signature element and what moves, for the design review. */
+export function lookOf(plan: string, max = 600): string {
+  return clip(part(plan, "LOOK"), max);
 }
 
 /** Every line of a plan that starts with a STYLE heading, so none is sent to the builder. */

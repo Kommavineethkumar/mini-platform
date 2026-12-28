@@ -237,6 +237,19 @@ describe("the currency, limits and categories", () => {
     expect((await run("spending.currency.set.v1", { currency: "INR" })).undo).toBeNull();
     expect(await refusal("spending.currency.set.v1", { currency: "Rupees" })).toContain("three-letter code");
   });
+  it("takes back only what a change did to a category or the currency, and only while it is still so", async () => {
+    await run("spending.category.save.v1", { name: "Pets" });
+    const named = await run("spending.category.save.v1", { category: "Pets", name: "Dog" });
+    await run("spending.category.save.v1", { category: "Dog", hidden: true });
+    // Hidden since: the name goes back, and it stays hidden.
+    expect((await run("spending.category.save.v1", named.undo?.input as never)).category).toMatchObject({ name: "Pets", hidden: true });
+    const shown = await run("spending.category.save.v1", { category: "Pets", hidden: false });
+    await run("spending.category.save.v1", { category: "Pets", hidden: true });
+    expect(await refusal("spending.category.save.v1", shown.undo?.input as never)).toBe("“Pets” was changed again since, so it was left as it is.");
+    const euro = await run("spending.currency.set.v1", { currency: "EUR" });
+    await run("spending.currency.set.v1", { currency: "JPY" });
+    expect(await refusal("spending.currency.set.v1", euro.undo?.input as never)).toBe("The currency was changed again since, so it was left as it is.");
+  });
   it("adds, renames, hides and shows a category", async () => {
     expect((await run("spending.category.save.v1", { name: "Pets" })).category).toEqual({ id: "c_pets", name: "Pets", hidden: false, limit: null });
     await run("spending.add.v1", { amount: 20, what: "vet", category: "pets" });

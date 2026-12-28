@@ -41,7 +41,7 @@ function SaveLayoutDialog({ ask, team, where, busy, failed, onSave, onClose }: {
   const name = cleanTitle(title), save = () => { if (!busy && !large && name) onSave(name, taken); };
   return (
     <Dialog title={team ? "Save as a team layout" : "Save as a layout"} sub={team ? `Everyone in ${where} can start from it on any board.` : "Start from it on any board. Only you see it."} width={400} onClose={onClose} first="input" class="canvas-save-layout"
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || large || !name} onClick={save}>Save layout</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || large || !name} onClick={save}>Save layout</Button></>}>
       <Field label="Name" value={title} placeholder="Weekly review" onInput={(t) => setTitle(t.slice(0, TITLE_MAX))} onEnter={save} />
       <div class="save-layout-what">
         <span class="save-layout-sketch"><LayoutSketch drawing={drawing} /></span>

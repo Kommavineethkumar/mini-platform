@@ -28,7 +28,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "keepintouch.remind.v1", "trips.remind.v1", "checkin.days.remind.v1", "browser.snooze.wake.v1", "browser.watch.tick.v1",
   "browser.watch.updates.tell.v1", "browser.team.watch.run.v1", "focus.session.alarm.v1", "focus.together.due.v1",
   "platform.reminder.fire.v1", "recipes.routine.arm.v1", "recipes.routine.fire.v1", "schedule.dates.morning.v1",
-  "schedule.reminder.tick.v1", "teamboard.personal.work.v1",
+  "schedule.reminder.tick.v1", "teamboard.personal.work.v1", "teamboard.waiting.send.v1",
   // Dates for the person and Schedule (`mayReadDates` in sdk/js/src/dates.ts).
   "belongings.dates.list.v1", "bills.dates.list.v1", "canvas.dates.list.v1", "chores.dates.list.v1",
   "cookbook.dates.list.v1", "keepintouch.dates.list.v1", "portal.dates.list.v1", "reader.dates.list.v1",

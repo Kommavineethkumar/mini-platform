@@ -18,6 +18,7 @@ import { notReached, offlineBoard, onlyHere, type Refusal } from "./offlineBoard
 import type { TaskTalk } from "./TaskTalk";
 import { OfflineNote, RefusedNote, WaitingHere, WaitingMark, useOfflineNow } from "./OfflineNotes";
 import { tellRecipes } from "./tellRecipes";
+import { takeAway, waitingKey } from "./sendAway";
 import { telling } from "./tellRoutines";
 import { useSavedElsewhere } from "./savedElsewhere";
 import { viewStore } from "./viewStore";
@@ -288,7 +289,7 @@ type ReadQuickAddDraft = () => { version: symbol; input: HTMLInputElement | null
 
 /** The one row useListMotion follows when the filters open above the view, and the board's cards while another view shows. */
 /** The most rows the board's menu shows before some of them go under a name. */
-const MORE_ROWS = 11;
+const MORE_ROWS = 10;
 const VIEW_ROW = ["view"];
 const NO_COLUMNS: { id: string; cards: string[] }[] = [];
 const VIEW_TITLES: Record<ViewMode, string> = { board: "Board", table: "Table", timeline: "Timeline", calendar: "Calendar", week: "Week", insights: "Insights" };
@@ -351,12 +352,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const stepStarts = useRef<(h: Happened) => void>(() => {}), [stepMarks] = useState<Marks>(() => new Set());
   /** What waited here is sent. */
   const wentOut = useRef<() => void>(() => {});
+  /** Tasks made here that Mini sent while no board was open (sendAway.ts). */
+  const sentAway = useRef<Readonly<Record<string, string>>>({});
   /** A team's board also works without a connection (offlineBoard.ts). Around the rest, so that followers and Recipes hear of what was sent, not of what waits. */
   const kept = useMemo(() => {
     if (local) return null;
     const knownTask = (id: string) => board.known(id) ?? latestBoard.current?.tasks.find((t) => t.id === id);
     const board = offlineBoard(noticing(hearing(telling(apiFor(ctx), tellRecipes), (id) => knownTask(id), (h) => hear.current(h)), (id) => knownTask(id), stepMarks, (h) => stepStarts.current(h)), {
-      store: viewStore(ctx.workspace), key: `teamboard.offline.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, me: () => whoAmI(ctx.account ?? ""),
+      store: viewStore(ctx.workspace), key: waitingKey(bare(ctx.account), bare(ctx.project)), me: () => whoAmI(ctx.account ?? ""),
       hold: () => { const d = openTaskDraft.current; return d && d.taskId === openIdNow.current && d.read() ? d.taskId : undefined; },
       onSent: (n) => { mini.ui.toast(`Back online. ${n === 1 ? "The change you made offline is" : `The ${n} changes you made offline are`} sent.`); wentOut.current(); },
       wake: () => void loadNow.current?.(),
@@ -1196,7 +1199,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const covers = useCoverUi({ on: !!data, ctx, personal, canWrite: can.write, tasks, isGone, look });
   hear.current = follows.hear;
   const forms = useForms({ on: !personal && !!data, ctx, meId, canWrite: can.write, tasks, isGone }), asked = useRequestMarks(tasks, forms.requests, columns, doneColumn);
-  const later = useAskedLater({ store: prefs, key: `teamboard.asked.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, sentAs: (id) => kept?.sentAs(id), ready: forms.mayAsk && follows.open,
+  const later = useAskedLater({ store: prefs, key: `teamboard.asked.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, sentAs: (id) => kept?.sentAs(id) ?? sentAway.current[id], ready: forms.mayAsk && follows.open,
     mark: async (task, form) => { const done = await forms.asked(task, form); if (done) follows.follow(task, true); return done; } });
   wentOut.current = later.look;
   /** The request forms are open: on their list, or on the form a link named. */
@@ -1605,6 +1608,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
     onEnd: (changed, failed, counts) => { if (changed) void sync(true); if (failed) void load(true); else flush(); finishedNow.current = []; if (counts) void reloadMilestones(); },
   } });
   stepStarts.current = auto.happened;
+  // What went out while no board was open has its followers told and its steps done now that one is.
+  useEffect(() => {
+    if (!kept || !follows.open) return;
+    void takeAway(viewStore(ctx.workspace), waitingKey(bare(ctx.account), bare(ctx.project))).then((a) => {
+      if (!a) return;
+      sentAway.current = { ...sentAway.current, ...a.sentAs };
+      wentOut.current();
+      for (const h of a.heard) hear.current(h);
+      for (const h of a.steps) stepStarts.current(h);
+    }).catch(() => { /* the changes themselves are sent */ });
+  }, [kept, follows.open]);
   const afterStepComment = (id: string) => setData((d) => (d ? { ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, commentCount: t.commentCount + 1 } : t)) } : d));
   // Time still to come on the person's Schedule for what they mark done
   const doneTime = useDoneTime({ active: activeUndo, show: setUndo, today, say, done: (ids) => ids.every((id) => { const now = latestBoard.current; return !!now && now.tasks.some((t) => t.id === id && t.column === boardDoneColumn(now.board)); }) });
@@ -2662,8 +2676,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const round = open && rounds.kept ? { words: `${openRule ? `${everyWords(openRule.every)}. ` : ""}On this device only`, onOpen: () => rounds.set(open.id) } : undefined;
   const closeMore = () => setMoreMenu(null);
   const forApp = makeApp && moreMenu && data ? boardSeed(data) : null;
-  // A menu this long keeps what brings tasks in and out under one name.
-  const moreRows = [data, data, data && planning.known, data && labs.plan, labs.walk && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, tasks.length > 0, data, data && !personal, data && !personal, data && !personal && can.restore, canConfigure, !personal].filter(Boolean).length + 2;
+  // A long menu keeps how the board is set up under one name, and what brings tasks in and out under another when it is still long.
+  const setUpRows = [data && planning.known, data && !personal, data, data && !personal, canConfigure].filter(Boolean).length;
+  const moreRows = [data, data && labs.plan, labs.walk && data && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, data && several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, data && tasks.length > 0, data && !personal && mayShareHere(mini), data && personal, data && !personal && can.restore, !personal].filter(Boolean).length + 2;
+  const setUpFolds = setUpRows > 1 && setUpRows + moreRows > MORE_ROWS, shareFolds = moreRows + (setUpFolds ? 1 : setUpRows) > MORE_ROWS;
   // Room in a column (Labs): the undo bar says when the card went into a column that now holds too many.
   const undoOver = undo && !undo.kind && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
   const arrived = arrivals.now;
@@ -2795,13 +2811,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {labs.walk && data && tasks.length > 0 && <MenuItem icon="play" onClick={() => { closeMore(); labs.show("walk"); }}>Walk the board</MenuItem>}
           {labs.room && data && !personal && <MenuItem icon="users" onClick={() => { closeMore(); labs.show("room"); }}>Who has room</MenuItem>}
           {data && <MenuItem icon="flag" onClick={() => { closeMore(); setMsManager({ focus: null }); }}>Milestones</MenuItem>}
+          {several.on && tasks.length > 0 && !noPicks && <MenuItem icon="check" onClick={() => { closeMore(); several.begin(); }}>Select tasks</MenuItem>}
+          {data && <MenuSep />}
+          <MenuGroup id="setup" label="Set up this board" icon="gear" groups={moreGroups} flat={!setUpFolds}>
           {data && planning.known && <MenuItem icon="clock" onClick={() => { closeMore(); setPeriodsOpen(true); }}>Work periods</MenuItem>}
           {data && !personal && <MenuItem icon="hand" onClick={() => { closeMore(); setFormsOpen({ start: null }); }}>Request forms</MenuItem>}
           {data && <MenuItem icon="wand" onClick={() => { closeMore(); setStepsOpen(true); }}>Automatic steps</MenuItem>}
           {data && !personal && <MenuItem icon="zap" onClick={() => { closeMore(); openTeamRules(); }}>Team rules</MenuItem>}
-          {data && <MenuSep />}
-          {several.on && tasks.length > 0 && !noPicks && <MenuItem icon="check" onClick={() => { closeMore(); several.begin(); }}>Select tasks</MenuItem>}
-          <MenuGroup id="share" label="Import and share" icon="share" groups={moreGroups} flat={moreRows <= MORE_ROWS}>
+          {canConfigure && <MenuItem icon="gear" onClick={() => { closeMore(); setSettingsOpen(true); }}>Board settings</MenuItem>}
+          </MenuGroup>
+          <MenuGroup id="share" label="Import and share" icon="share" groups={moreGroups} flat={!shareFolds}>
           {labs.list && data && can.write && <MenuItem icon="list" onClick={() => { closeMore(); if (!keepPendingAdd()) labs.show("list"); }}>Add from a list</MenuItem>}
           {forApp && <MenuItem icon="puzzle" onClick={() => { closeMore(); makeAppThis(forApp); }}>{MAKE_APP_LABEL}</MenuItem>}
           {data && can.write && <MenuItem icon="upload" onClick={() => { closeMore(); if (!keepPendingAdd()) setBringOpen(true); }}>Import tasks</MenuItem>}
@@ -2811,7 +2830,6 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {data && personal && <MenuItem icon="layers" onClick={() => { closeMore(); setProjectOpen(true); }}>Set up a project</MenuItem>}
           {data && !personal && can.restore && <MenuItem icon="trash" onClick={() => { closeMore(); setGoneOpen(true); }}>Recently deleted…</MenuItem>}
           {data && <MenuSep />}
-          {canConfigure && <MenuItem icon="gear" onClick={() => { closeMore(); setSettingsOpen(true); }}>Board settings</MenuItem>}
           {!personal && <MenuItem icon="mail" onClick={() => { closeMore(); setMentionsOpen(true); }}>Mentions</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { closeMore(); setHelpOpen(true); }}>Keyboard shortcuts</MenuItem>
           <MenuItem icon="refresh" onClick={() => { closeMore(); void load(); }}>Refresh board</MenuItem>
@@ -2838,7 +2856,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <div class="tb-empty">
           {!personal && boardReadError
             ? <Empty icon="kanban" title="Current task list unavailable" sub="The last confirmed board was empty. Use Refresh board to check again." />
-            : <Empty icon="kanban" title="No tasks yet" sub={personal ? "Your personal board is empty. Add a task: it stays on this device, and the Agent can pick it up." : can.write ? "Add the first task for your team. Anyone in this workspace can pick it up, and so can an agent." : "Nothing has been added to this board yet."}
+            : <Empty icon="kanban" title="No tasks yet" sub={personal ? "Your personal board is empty. Add a task: it stays on this device, and the Agent can pick it up." : (can.write ? "Add the first task for your team." : "Nothing has been added to this board yet.")
+                  + (data.board.project && data.board.workspace ? ` This board is for ${data.board.project.name} alone: ${data.board.workspace.name} has its own.` : can.write ? " Anyone in this workspace can pick it up, and so can an agent." : "")}
                 action={can.write ? <><Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> <Button onClick={() => setBringOpen(true)}>Import tasks</Button>
                   {personal && <Button kind="ghost" icon="layers" onClick={() => setProjectOpen(true)}>Set up a project</Button>}</> : undefined} />}
         </div>

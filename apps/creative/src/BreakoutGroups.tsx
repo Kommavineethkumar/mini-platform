@@ -117,7 +117,7 @@ export function BreakoutSetup({ people, me, hueOf, topics, onStart, onClose }: {
       class="bo-setup"
       footer={<>
         <span class="grow" />
-        <Button kind="ghost" onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>Cancel</Button>
         <Button kind="primary" icon="users" onClick={start}>Start breakouts</Button>
       </>}>
       <div class="bo-setup-row">

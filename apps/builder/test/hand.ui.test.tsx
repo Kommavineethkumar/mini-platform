@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { draftOf } from "../src/core/blueprints";
 import { pageOf } from "../src/core/hand";
+import type { Pointed } from "../src/core/point";
 import type { AppDraft, Draft } from "../src/core/types";
 import { placePanel } from "../src/ui/HandPanel";
 import { AppStage } from "../src/ui/PreviewPane";
@@ -19,11 +20,11 @@ describe("the panel beside a picked part", () => {
 
   const app: AppDraft = { html: PAGE, header: { name: "Habits" } as AppDraft["header"], turns: [{ id: "a", at: 1, ask: "habits", sha: "s1", status: "done", fixes: 0, added: [] }], head: 0, snapshots: { s1: PAGE } };
   const draft: Draft = { ...draftOf("focus"), app };
-  const onKeep = vi.fn(async () => true), onAsk = vi.fn(), onPointed = vi.fn();
-  const show = (busy = false) => act(() => {
+  const onKeep = vi.fn(async () => true), onAsk = vi.fn(), onList = vi.fn(), onPointed = vi.fn();
+  const show = (busy = false, pins: readonly Pointed[] = []) => act(() => {
     render(h(AppStage, {
       draft, theme: "light", data: "empty", onData: vi.fn(), width: "wide", onWidth: vi.fn(),
-      point: { on: true, onToggle: vi.fn(), pins: [], onPointed }, look: { onKeep: vi.fn(), busy: false }, hand: { onKeep, onAsk, busy, held: { current: null } },
+      point: { on: true, onToggle: vi.fn(), pins, onPointed }, look: { onKeep: vi.fn(), busy: false }, hand: { onKeep, onAsk, onList, busy, held: { current: null } },
     } as never), root);
   });
   const frame = () => root.querySelector('iframe[title="Your app"]') as HTMLIFrameElement;
@@ -62,6 +63,73 @@ describe("the panel beside a picked part", () => {
     expect(html).not.toContain("display: none !important");
     expect(ask).toBe("Change the heading “Habits” by hand");
     expect(say).toContain("words and weight");
+  });
+
+  const say = async (words: string, key: KeyboardEventInit | null = null) => {
+    const box = panel()?.querySelector(".bd-hand-askbox input") as HTMLInputElement;
+    await act(async () => { box.value = words; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    if (key) await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...key })); });
+  };
+  const does = () => panel()?.querySelector(".bd-hand-does")?.textContent;
+
+  it("does a plain ask at once, without the model, and says so before Enter", async () => {
+    onKeep.mockClear(); onAsk.mockClear();
+    show();
+    await says(heading);
+    await say("make it blue and bold");
+    expect(does()).toBe("Enter makes the text blue and bold, right away.");
+    await say("make it blue and bold", {});
+    expect(does()).toBe("Done. Undo takes it back.");
+    await say("change it to “Good habits”", {});
+    expect(panel()?.querySelector<HTMLInputElement>(".bd-hand-words input")?.value).toBe("Good habits");
+    await press("Done");
+    expect(onAsk).not.toHaveBeenCalled();
+    const [, html] = onKeep.mock.calls[0] as unknown as string[];
+    expect(html).toContain(">Good habits</h1>");
+    expect(html).toMatch(/font-weight: 700/);
+    expect(html).toMatch(/color: #2f6fdb/); // style-ok: the blue that is asked for by name
+  });
+
+  it("asks the model for anything else, or for a plain ask when the person wants that", async () => {
+    onAsk.mockClear();
+    show();
+    await says(heading);
+    await say("make it count the days", {});
+    expect(onAsk.mock.calls[0]).toEqual(["make it count the days", expect.objectContaining({ path: "body > h1", kind: "heading" })]);
+    expect(panel()).toBeNull();
+    await says(heading);
+    await say("make it blue");
+    await press("Ask Builder's AI instead");
+    expect(onAsk.mock.calls[1]?.[0]).toBe("make it blue");
+  });
+
+  it("puts a part in the list with Shift+Enter, and by Enter once there is a list; its words come back with it", async () => {
+    onAsk.mockClear(); onList.mockClear();
+    show();
+    await says(heading);
+    await say("make it count the days", { shiftKey: true });
+    expect(onList.mock.calls[0]).toEqual(["make it count the days", expect.objectContaining({ path: "body > h1" })]);
+    expect(panel()).toBeNull();
+    const about = onList.mock.calls[0]?.[1] as Pointed;
+    show(false, [{ ...about, said: "make it count the days" }]);
+    await says({ ...heading, kind: "button", name: "Add", path: "#add", at: { src: PAGE.indexOf("<button"), rel: "" }, texts: [{ src: PAGE.indexOf("<button"), n: 0, text: "Add" }] });
+    await say("add two at a time");
+    expect(does()).toContain("Enter adds this to your list.");
+    expect(does()).toContain("sends all 2 changes");
+    await say("add two at a time", {});
+    expect(onList.mock.calls[1]?.[1]).toMatchObject({ path: "#add" });
+    await says(heading);
+    expect(panel()?.querySelector<HTMLInputElement>(".bd-hand-askbox input")?.value).toBe("make it count the days");
+    await say("make it count the weeks", { ctrlKey: true });
+    expect(onAsk.mock.calls[0]?.[0]).toBe("make it count the weeks");
+  });
+
+  it("does nothing by itself while a change is running", async () => {
+    onAsk.mockClear();
+    show(true);
+    await says(heading);
+    await say("make it blue", {});
+    expect(onAsk.mock.calls[0]?.[0]).toBe("make it blue");
   });
 
   it("arranges parts, undoes one at a time, and keeps them with the other changes as one version", async () => {

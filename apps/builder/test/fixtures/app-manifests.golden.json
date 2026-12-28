@@ -1988,6 +1988,64 @@
         "title": "Tasks"
       }
     },
+    "sharedData": [
+      {
+        "id": "customers",
+        "title": "Customers",
+        "description": "The name, since and stage of each customer.",
+        "fields": [
+          {
+            "id": "name",
+            "name": "Name",
+            "kind": "text"
+          },
+          {
+            "id": "since",
+            "name": "Since",
+            "kind": "date"
+          },
+          {
+            "id": "stage",
+            "name": "Stage",
+            "kind": "text"
+          }
+        ],
+        "record": {
+          "kind": "customer",
+          "one": "customer",
+          "name": "name",
+          "table": "customers"
+        }
+      },
+      {
+        "id": "orders",
+        "title": "Orders",
+        "description": "The what, customer and price of each order.",
+        "fields": [
+          {
+            "id": "what",
+            "name": "What",
+            "kind": "text"
+          },
+          {
+            "id": "customer",
+            "name": "Customer",
+            "kind": "text"
+          },
+          {
+            "id": "price",
+            "name": "Price",
+            "kind": "number"
+          }
+        ],
+        "record": {
+          "kind": "order",
+          "one": "order",
+          "name": "what",
+          "table": "orders"
+        }
+      }
+    ],
     "capabilities": [
       {
         "id": "storage.kv",

@@ -127,6 +127,6 @@ export function formsScreen(forms: readonly RequestForm[], data: BoardData | nul
       id: f.id, title: oneLine(f.name, 200), subtitle: oneLine(f.about ?? asksWords(f.asks.length), 200), icon: "hand",
       actions: [{ do: "open" as const, title: "Fill in this form", icon: "edit", view: "main", params: { requestForm: f.id } }],
     })),
-    empty: data ? { title: "No request forms here", text: `${place || "This board"} has none that takes requests. In Board, open More, then Request forms, to make one or to ask another team.` } : { title: "This is a personal board", text: TEAM_ONLY },
+    empty: data ? { title: "No request forms here", text: `${place || "This board"} has none that takes requests. In Board, open More, then Set up this board, then Request forms, to make one or to ask another team.` } : { title: "This is a personal board", text: TEAM_ONLY },
   };
 }

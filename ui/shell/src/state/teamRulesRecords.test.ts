@@ -293,10 +293,10 @@ describe("what a rule does in an app", () => {
 });
 
 it("such a rule is taken over from another workspace, and not into a project, whose people may be others", async () => {
-  const tables = await sharedTables(), at = { columns: [], people: [PRIYA], done: null, tables };
+  const tables = await sharedTables(), at = { columns: [], people: [PRIYA], done: null, made: tables };
   expect(fitHere(WON, { ...at, whole: true }, [], "workspace").words).toEqual(WON);
   expect(fitHere(WON, at, [], "project").why).toMatch(/which the whole workspace has/);
-  expect(fitHere(WON, { ...at, whole: true, tables: [] }, [], "workspace").why).toBe("Pipeline is not in your Mini, or does not share its records.");
+  expect(fitHere(WON, { ...at, whole: true, made: [] }, [], "workspace").why).toBe("Pipeline is not in your Mini, or does not share its records.");
 });
 
 describe("adding a record from outside its app", () => {

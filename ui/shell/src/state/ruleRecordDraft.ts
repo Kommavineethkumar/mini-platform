@@ -42,11 +42,11 @@ export function firstWhat(t: TableHere | undefined): { what: string; value: stri
   const s = t && statusFieldOf(t.fields);
   return !s ? { what: "", value: "" } : { what: s.name, value: s.kind === "yesno" ? "y" : `t ${s.options.find(saysDone) ?? ""}` };
 }
-export const whenOf = (tables: readonly TableHere[] | undefined, d: { table: string; what: string; value: string }): object => {
-  const t = tableAt(tables, d.table), f = t?.fields.find((x) => x.name === d.what);
+export const whenOf = (tables: readonly TableHere[] | undefined, d: { records: string; what: string; value: string }): object => {
+  const t = tableAt(tables, d.records), f = t?.fields.find((x) => x.name === d.what);
   return { on: "record", ...(t ? named(t) : {}), ...(d.what ? { is: "becomes", field: f?.name, words: f?.words, value: typed(d.value) } : { is: "added" }) };
 };
-export const whenDraft = (w: RecordWhen): { table: string; what: string; value: string } => ({ table: `${w.app.id} ${w.table}`, what: w.is === "becomes" ? w.field : "", value: w.is === "becomes" ? kept(w.value) : "" });
+export const whenDraft = (w: RecordWhen): { records: string; what: string; value: string } => ({ records: `${w.app.id} ${w.table}`, what: w.is === "becomes" ? w.field : "", value: w.is === "becomes" ? kept(w.value) : "" });
 
 // ---------------------------------------------------------------- what it does
 
