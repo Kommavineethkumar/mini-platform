@@ -1,5 +1,6 @@
+import { parseDatesList } from "@mini/sdk/dates";
 import { describe, expect, it } from "vitest";
-import { dateCount, dateItems, folded, parsePicked, pickedSaid, rangeAround, withPicked } from "../src/appDates";
+import { dateCount, dateItems, dropAt, folded, moveFields, movedItem, once, parsePicked, pickedSaid, rangeAround, readTeamDates, sharedIn, stepAt, validTeamDates, withPicked } from "../src/appDates";
 import { overlaysOnDay, type OverlayItem } from "../src/overlays";
 import { dayFromKey } from "../src/model";
 
@@ -44,4 +45,67 @@ it("says what is picked and how much is coming", () => {
   expect([[], ["Bills"], ["Bills", "Trips"], ["Bills", "Chores", "Trips", "X"]].map(pickedSaid)).toEqual(["None picked yet", "Bills", "Bills and Trips", "Bills, Chores and 2 more"]);
   expect(dateCount([chore(1)], "dev.mini.chores", day("2024-02-06"))).toBe("1 date in the year ahead");
   expect(dateCount([chore(1)], "dev.mini.chores", day("2024-02-07"))).toBe("No dates coming up");
+});
+
+// ---- the records of an app the team made
+
+const CRM = { appId: "local.crm", appName: "Crm", list: "local.crm.dates.list.v1" };
+const listOf = (table: string, fields: Record<string, string>, team?: string) => ({
+  id: `local.crm.${table}.list.v1`, appId: "local.crm", appName: "Crm", sideEffect: "none", handler: "worker", input: { type: "object", properties: {} },
+  output: { type: "object", "x-record": { one: table.slice(0, -1), many: table, title: "name", fields, ...(team ? { team } : {}) }, properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } },
+});
+const record = (o: object) => ({ id: "leads:a:followUp", title: "Acme", day: "2024-02-06", open: { view: "main", params: { sharedItem: "record:leads:a" } }, ...o });
+const read = (...dates: object[]) => { const l = parseDatesList({ dates }); if (!l) throw new Error("not dates"); return dateItems(l, CRM, { tables: new Set(["leads"]), acts: new Set(["local.crm.leads.update.v1"]) }, true); };
+const one = (o: object): OverlayItem => { const i = read(record(o))[0]; if (!i) throw new Error("no item"); return i; };
+
+describe("a date of a team's record", () => {
+  it("is moved by the fields its app named, with what they say now", () => {
+    const day1 = one({ move: { record: "record:leads:a", day: "followUp" } });
+    expect(moveFields(day1, { day: "2024-02-08" })).toEqual({ fields: { followUp: "2024-02-08" }, expect: { followUp: "2024-02-06" } });
+    // There already, or no way to move it.
+    expect(moveFields(day1, { day: "2024-02-06" })).toBeNull();
+    expect(moveFields(one({}), { day: "2024-02-08" })).toBeNull();
+    const trip = one({ until: "2024-02-09", move: { record: "record:leads:a", day: "start", until: "end" } });
+    expect(moveFields(trip, { day: "2024-02-28" })).toEqual({ fields: { start: "2024-02-28", end: "2024-03-02" }, expect: { start: "2024-02-06", end: "2024-02-09" } });
+    expect(movedItem(trip, { day: "2024-02-28" })).toMatchObject({ day: "2024-02-28", until: "2024-03-02" });
+    const call = one({ time: "10:00", minutes: 45, move: { record: "record:leads:a", day: "starts", until: "ends", timed: true } });
+    expect(moveFields(call, { day: "2024-02-07", time: "14:15" })).toEqual({ fields: { starts: "2024-02-07T14:15", ends: "2024-02-07T15:00" }, expect: { starts: "2024-02-06T10:00", ends: "2024-02-06T10:45" } });
+    expect(movedItem(call, { day: "2024-02-07", time: "14:15" })).toMatchObject({ day: "2024-02-07", start: new Date(2024, 1, 7, 14, 15).getTime(), end: new Date(2024, 1, 7, 15).getTime() });
+    // It is moved and moved back to the same words.
+    const back = moveFields(movedItem(call, { day: "2024-02-07", time: "14:15" }), { day: "2024-02-06", time: "10:00" });
+    expect(back?.fields).toEqual({ starts: "2024-02-06T10:00", ends: "2024-02-06T10:45" });
+  });
+  it("lands on a quarter of an hour, and one with an end of its own stays on its day", () => {
+    const call = one({ time: "10:00", minutes: 45, move: { record: "record:leads:a", day: "starts", until: "ends", timed: true } });
+    expect(dropAt(call, day("2024-02-07"), 14 * 60 + 9, 15)).toEqual({ day: "2024-02-07", time: "14:15" });
+    const late = dropAt(call, day("2024-02-07"), 1439, 15);
+    expect(late).toEqual({ day: "2024-02-07", time: "23:00" });
+    expect(moveFields(call, late)?.fields).toEqual({ starts: "2024-02-07T23:00", ends: "2024-02-07T23:45" });
+    expect([stepAt(call, 1, 0, 15), stepAt(call, 0, -1, 15)]).toEqual([{ day: "2024-02-07", time: "10:00" }, { day: "2024-02-06", time: "09:45" }]);
+    expect(stepAt(movedItem(call, late), 0, 1, 15)).toBeNull();
+    const whole = one({ move: { record: "record:leads:a", day: "followUp" } });
+    expect([dropAt(whole, day("2024-02-07"), 600, 15), stepAt(whole, -1, 0, 15), stepAt(whole, 0, 1, 15)]).toEqual([{ day: "2024-02-07" }, { day: "2024-02-05" }, null]);
+  });
+  it("may name only a table its app shares, or one of its app's own actions", () => {
+    expect(one({ done: { label: "Mark done", said: "Marked done", record: "record:leads:a", set: { stage: "Won" } } }).done).toMatchObject({ set: { stage: "Won" } });
+    for (const record of ["record:secrets:a", "record:deals:a"]) expect(one({ move: { record, day: "followUp" }, done: { label: "Mark done", said: "Marked done", record, set: { stage: "Won" } } })).not.toHaveProperty("move");
+    expect(one({ move: { action: "local.crm.leads.update.v1", input: { id: "a" }, day: "followUp" } }).move).toBeTruthy();
+    expect(one({ move: { action: "notes.update.v1", day: "followUp" } }).move).toBeUndefined();
+  });
+  it("is there once when it was picked and stands here for everyone", () => {
+    const mine = dateItems({ dates: [{ ...record({}) }] }, CRM, {});
+    expect(once([...mine, ...read(record({}))])).toEqual(read(record({})));
+  });
+});
+
+it("knows the apps that share their records, by table, and no others", () => {
+  const all = [listOf("leads", { name: "text", followUp: "date" }, "k3y9k3y9"), listOf("ideas", { name: "text" }), { ...listOf("deals", { name: "text" }, "k3y9k3y9"), appId: "dev.mini.deals" }];
+  expect([...sharedIn({ actions: all })].map(([app, tables]) => [app, [...tables]])).toEqual([["local.crm", ["leads"]]]);
+  expect(sharedIn("nonsense").size).toBe(0);
+});
+
+it("reads who put an app here for everyone, and nothing that is not in the expected shape", () => {
+  const good = { v: 1, by: "Asha", at: 5 };
+  expect([...readTeamDates([{ id: "local.crm", value: good }, { id: "Not An App", value: good }, { id: "local.other", value: { v: 2, by: "Asha", at: 5 } }, { id: "local.third", value: null }])]).toEqual([["local.crm", "Asha"]]);
+  expect(validTeamDates("local.crm", { ...good, by: "x".repeat(200) })).toBeTruthy();
 });

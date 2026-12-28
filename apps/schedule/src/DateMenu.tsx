@@ -1,6 +1,6 @@
 // The small menu on another app's date ("Time for your dates", Labs, dateTime.ts): open it in its app, open a time that is
 // already set aside for it, or set aside one of a few open hours before it with one press. With "Tick off from Schedule" (Labs) a
-// chore or a bill is marked done here too.
+// chore or a bill is marked done here too, and a record of an app the team made goes to another day.
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { Occurrence, Span, Stored } from "./model";
 import { overlayApp, overlayIcon, type OverlayItem } from "./overlays";
@@ -27,6 +27,8 @@ export interface DateMenuProps {
   onAway?: (() => void) | undefined;
   /** Marks it done in its app; left out when that cannot be done from here. */
   onDone?: (() => void) | undefined;
+  /** Opens the form to put it on another day; left out where that cannot be done from here. */
+  onMove?: (() => void) | undefined;
   onOpenApp: () => void;
   onOpenKept: (s: Stored) => void;
   onKeep: (at: Span) => void;
@@ -34,7 +36,7 @@ export interface DateMenuProps {
   onClose: () => void;
 }
 
-export function DateMenu({ item, at, now, hour12, kept, times, during, onOpenEvent, onShowDays, onAway, onDone, onOpenApp, onOpenKept, onKeep, onOther, onClose }: DateMenuProps) {
+export function DateMenu({ item, at, now, hour12, kept, times, during, onOpenEvent, onShowDays, onAway, onDone, onMove, onOpenApp, onOpenKept, onKeep, onOther, onClose }: DateMenuProps) {
   const then = (run: () => void) => () => { onClose(); run(); };
   return (
     <Popover x={at.x} y={at.y} width={DATE_MENU_WIDTH} label={`${item.title}, ${daySaid(item.day)}`} onClose={onClose}>
@@ -43,6 +45,7 @@ export function DateMenu({ item, at, now, hour12, kept, times, during, onOpenEve
         <span class="date-menu-words"><span class="date-menu-name">{item.title}</span><span class="date-menu-said">{[daySaid(item.day), item.until && `to ${daySaid(item.until)}`].filter(Boolean).join(" ")}{item.detail ? ` · ${item.detail}` : ""}</span></span>
       </div>
       {onDone && <MenuItem icon="check" onClick={then(onDone)}>{item.done?.label}</MenuItem>}
+      {onMove && <MenuItem icon="cal" onClick={then(onMove)}>Move to…</MenuItem>}
       <MenuItem icon={overlayIcon(item)} onClick={then(onOpenApp)}>{`Open in ${overlayApp(item)}`}</MenuItem>
       {onAway && <MenuItem icon="user" onClick={then(onAway)}>Say you’re away…</MenuItem>}
       {kept.map((s) => <MenuItem key={`${s.private}${s.id}`} icon="lock" onClick={then(() => onOpenKept(s))}>{`Your time for it: ${whenSaid(s.value, now, hour12)}`}</MenuItem>)}

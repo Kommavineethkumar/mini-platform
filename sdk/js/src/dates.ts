@@ -174,6 +174,15 @@ export function movedTo(it: Pick<DateItem, "day" | "until" | "time" | "minutes" 
   return end === null ? null : { [m.day]: start, [m.until]: m.timed ? `${to.day}T${end}` : end };
 }
 
+/** What the record's fields say while a date stands where it is, by name: to change it only if nobody has since, and to put it back. */
+export function standsAt(it: Pick<DateItem, "day" | "until" | "time" | "minutes" | "move">): Record<string, string> | null {
+  const m = it.move;
+  if (!m) return null;
+  if (!m.timed || !it.time) return { [m.day]: it.day, ...(m.until && it.until && !m.timed ? { [m.until]: it.until } : {}) };
+  const end = m.until && it.minutes ? laterOn(it.time, it.minutes) : null;
+  return { [m.day]: `${it.day}T${it.time}`, ...(m.until && end ? { [m.until]: `${it.day}T${end}` } : {}) };
+}
+
 /**
  * One date, or null when it cannot be used: an `id` that is not 1..128 characters as it is, a `title` that is not text, a
  * `day` that is not a real day, an `until` before the day or over a year on, a `time` that is not one, or an `open` that

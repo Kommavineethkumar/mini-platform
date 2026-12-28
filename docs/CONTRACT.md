@@ -2566,6 +2566,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `widget.changed` | `{key, appId, widget}` | a watched widget has new state (§ 3.7) |
 | `surfaces.changed` | `{appId, surface, on}` | the person switched one of an app's surfaces on or off (§ 3.14) |
 | `storage.changed` | `{workspace, key}`; `{prefix}` when retention cleared the Browser's agent storage | app-scoped; a key in the app's `storage` changed or was removed |
+| `records.changed` | `{app, table}` | from the shell to Mini's own app frames that listen for it, never on the WebSocket: a table of records that an app made in Builder shares with the workspace changed. Not what changed or by whom; the app reads it again |
 | `trust.changed` | `{line}`, `{line, leash: true}`, `{ended: [line ids]}` or `{task}` | a trust line changed (a grant, a rule, a request allowed for a while, a guest line); `line` is its id, such as `grant:<id>`, `rule:<id>` or `req:<id>` |
 | `dataProtection.changed` | `{state: ready}`, `{state: locked, reason: user_locked}`, `{autoLock: true}` or `{touchId}` | data protection was unlocked or locked, or one of its settings changed |
 | `dataProtection.progress` | the migration's own progress object; at the end `{done: true, report}` | while stored data moves to the protected form |
