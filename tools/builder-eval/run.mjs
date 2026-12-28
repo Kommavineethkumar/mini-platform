@@ -3,14 +3,17 @@
 // ssrLoadModule) against a real Ollama model, with the options the only call site (apps/builder/src/ui/App.tsx runAsk)
 // passes, then renders, smoke-runs and probes each app in headless Chrome. See README.md.
 //
-//   node tools/builder-eval/run.mjs --set dev|holdout|all|d1,h2 --samples 1 --label <name> [--out <dir>] [--concurrency 1]
+//   node tools/builder-eval/run.mjs --set dev|holdout|advanced|varied|all|d1,h2 --samples 1 --label <name> [--out <dir>] [--concurrency 1]
 //     [--model qwen4:35b-a3b] [--base-url http://stellar:11434] [--variant <label>] [--num-ctx N] [--context-window N]
 //     [--call-timeout-s 900]
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { securePage, smokeRunner } from "./chrome.mjs";
+import { fileSdk } from "./files.mjs";
 import { ollamaSdk } from "./ollama.mjs";
+import { score } from "./score.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../..");
@@ -35,6 +38,8 @@ const { values: argv } = parseArgs({
     recheck: { type: "boolean", default: false },
     // Replay the model replies saved in <dir>/calls/NNN.json in order instead of calling Ollama (harness verification).
     replay: { type: "string" },
+    // No Ollama: each request is written to <app dir>/calls/NNN.request.md, and the reply is read from NNN.reply.txt when it is there.
+    "by-file": { type: "boolean", default: false },
   },
 });
 if (!argv.label || !/^[\w.-]+$/.test(argv.label)) {
@@ -80,61 +85,13 @@ async function loadedWindow() {
     return ps.models?.find((m) => m.name === model || m.model === model)?.context_length;
   } catch { return undefined; }
 }
-const psWindow = await loadedWindow();
+const psWindow = argv["by-file"] ? undefined : await loadedWindow();
 const contextWindow = Number(argv["context-window"]) || psWindow || undefined;
 
 const browser = await chromium.launch({ executablePath: chromePath() });
 
 // ---------------------------------------------------------------- smoke run (usePreview.ts runSmokeInFrame), in Chrome
-// runSmoke (smoke.ts) runs in Node; each pass builds the same hidden sandboxed iframe as smokePassInFrame
-// (usePreview.ts:134-173) in a blank Chrome page and hands the frame's report through readSmokePass.
-// Mini's webview serves Builder from a secure origin, so generated apps see crypto.randomUUID and the other
-// secure-context APIs. A page set from a string is about:blank, which is not secure and made such apps fail here only.
-// Nothing leaves the machine: the one URL is answered from memory.
-const EVAL_ORIGIN = "https://builder-eval.invalid/";
-async function securePage(page, html) {
-  await page.route(EVAL_ORIGIN, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
-  await page.goto(EVAL_ORIGIN, { waitUntil: "load" });
-}
-
-async function smokePass(html, seed, signal) {
-  if (signal.aborted) throw signal.reason;
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  const page = await ctx.newPage();
-  try {
-    const channel = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
-    return await new Promise((resolvePass, reject) => {
-      const onAbort = () => reject(signal.reason);
-      signal.addEventListener("abort", onAbort, { once: true });
-      page.exposeFunction("__evalSmokeReport", (data) => {
-        const pass = smokeMod.readSmokePass(data);
-        if (pass) { signal.removeEventListener("abort", onAbort); resolvePass(pass); }
-      }).then(() => securePage(page, "<!doctype html><html><body></body></html>")).then(() => page.evaluate(({ doc, channel, style, sandbox, max }) => {
-        const frame = document.createElement("iframe");
-        frame.title = "Smoke run";
-        frame.tabIndex = -1;
-        frame.setAttribute("aria-hidden", "true");
-        frame.setAttribute("sandbox", sandbox);
-        frame.style.cssText = style;
-        window.addEventListener("message", (event) => {
-          if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") return;
-          const env = event.data;
-          if (!env || typeof env !== "object" || env.miniPreview !== 1 || env.channel !== channel) return;
-          if (typeof env.payload !== "string" || env.payload.length > max) return;
-          let data;
-          try { data = JSON.parse(env.payload); } catch { return; }
-          window.__evalSmokeReport(data);
-        });
-        frame.srcdoc = doc;
-        document.body.append(frame);
-      }, { doc: smokeMod.smokeDoc(html, seed, channel), channel, style: smokeMod.SMOKE_FRAME_STYLE, sandbox: smokeMod.SMOKE_SANDBOX, max: smokeMod.MAX_REPORT_CHARS }))
-        .catch(reject);
-    });
-  } finally {
-    await ctx.close().catch(() => {});
-  }
-}
-const runSmokeInChrome = (html, signal) => smokeMod.runSmoke((seed, s) => smokePass(html, seed, s), { signal });
+const runSmokeInChrome = smokeRunner(browser, smokeMod);
 
 // ---------------------------------------------------------------- render + probe
 async function openApp(html, theme) {
@@ -231,10 +188,11 @@ async function probeApp(html) {
 
 // Check, smoke, render, probe and the function gate for one app's final html.
 async function evaluateApp(rec, html, header, dir) {
-  if (!html) { rec.gate = { pass: false, reasons: [rec.error ? "turn threw" : `no app (status ${rec.status})`] }; return; }
+  if (!html) { rec.gate = { pass: false, reasons: [rec.error ? "turn threw" : `no app (status ${rec.status})`] }; rec.score = score(rec, all.find((p) => p.id === rec.id)?.wants); return; }
   try {
     rec.check = checkApp(html, header);
     const sm = await runSmokeInChrome(html, new AbortController().signal);
+    rec.everyday = sm.everyday ?? null;
     rec.smoke = { problems: sm.problems, passed: sm.run?.passed ?? null, run: sm.run ?? null };
     rec.render = await renderApp(html, dir);
     rec.probe = await probeApp(html);
@@ -253,6 +211,7 @@ async function evaluateApp(rec, html, header, dir) {
     if (!rec.probe.domChanged) reasons.push("no interaction changed the page");
   }
   rec.gate = { pass: reasons.length === 0, reasons };
+  rec.score = score(rec, all.find((p) => p.id === rec.id)?.wants);
 }
 
 async function recheck(p, sample, dir, recordFile) {
@@ -261,7 +220,7 @@ async function recheck(p, sample, dir, recordFile) {
   const rec = JSON.parse(readFileSync(recordFile, "utf8"));
   const html = readFileSync(join(dir, "app.html"), "utf8");
   const header = JSON.parse(readFileSync(join(dir, "header.json"), "utf8"));
-  for (const k of ["check", "smoke", "render", "probe", "gate", "gateNote"]) delete rec[k];
+  for (const k of ["check", "smoke", "render", "probe", "gate", "gateNote", "everyday", "score"]) delete rec[k];
   rec.error = rec.error?.split("\npost-run:")[0] || null;
   await evaluateApp(rec, html, header, dir);
   rec.recheckedAt = new Date().toISOString();
@@ -297,7 +256,7 @@ async function runOne(p, sample) {
   if (existsSync(recordFile)) { console.log(`[eval] ${key} already done, skipping`); return; }
   mkdirSync(dir, { recursive: true });
   const calls = [];
-  const sdk = argv.replay ? replaySdk(argv.replay, (c) => calls.push(c)) : ollamaSdk({ baseUrl, model, numCtx, contextWindow, logDir: join(dir, "calls"), callTimeoutMs, onCall: (c) => calls.push(c) });
+  const sdk = argv.replay ? replaySdk(argv.replay, (c) => calls.push(c)) : argv["by-file"] ? fileSdk({ dir: join(dir, "calls"), name: key, contextWindow, callTimeoutMs, onCall: (c) => calls.push(c) }) : ollamaSdk({ baseUrl, model, numCtx, contextWindow, logDir: join(dir, "calls"), callTimeoutMs, onCall: (c) => calls.push(c) });
   const host = hostModel(sdk);
   // App.tsx: `...(modelStatus?.contextWindow ? { contextWindow } : {})`, modelStatus from hostModel().catalog().
   const modelStatus = await host.catalog();
@@ -362,7 +321,7 @@ async function runOne(p, sample) {
   }
   await evaluateApp(rec, html, app?.header, dir);
   atomicWrite(recordFile, JSON.stringify(rec, null, 2));
-  console.log(`[eval] ${key}: status=${rec.status} gate=${rec.gate.pass ? "PASS" : "FAIL " + rec.gate.reasons.join("; ")} calls=${rec.calls} ${seconds.toFixed(0)}s out=${rec.tokens.output}tok`);
+  console.log(`[eval] ${key}: score=${rec.score?.points} status=${rec.status} gate=${rec.gate.pass ? "PASS" : "FAIL " + rec.gate.reasons.join("; ")} calls=${rec.calls} ${seconds.toFixed(0)}s out=${rec.tokens.output}tok`);
   writeSummary();
 }
 
@@ -377,6 +336,7 @@ function writeSummary() {
     const img = (t) => existsSync(join(OUT, k, `${t}-fold.png`)) ? `<a href="${k}/${t}-full.png"><img src="${k}/${t}-fold.png" alt="${t}"></a>` : `<div class="none">no ${t} render</div>`;
     return `<section class="${r.gate?.pass ? "pass" : "fail"}"><h2>${esc(r.id)} · ${esc(r.ask)} <small>(${esc(r.set)}, sample ${r.sample})</small></h2>
 <p><b>${r.gate?.pass ? "PASS" : "FAIL"}</b> ${esc((r.gate?.reasons ?? []).join("; "))} · status ${esc(r.status)} · ${r.calls} calls · ${Math.round(r.seconds)} s · ${r.tokens.output} out tok · ${r.htmlBytes} B${r.question ? ` · asked: “${esc(r.question)}”` : ""}</p>
+<p>Score ${r.score?.points ?? "none"}${r.score?.of ? ` · everyday use ${r.score.works} of ${r.score.of}${r.score.missed.length ? `, without ${r.score.missed.join(", ")}` : ""}` : ""}</p>
 <div class="shots">${img("light")}${img("dark")}</div><p><a href="${k}/app.html">app.html</a> · <a href="${k}/record.json">record</a> · <a href="${k}/calls/">calls</a></p></section>`;
   }).join("\n");
   const pass = records.filter((r) => r.gate?.pass).length;

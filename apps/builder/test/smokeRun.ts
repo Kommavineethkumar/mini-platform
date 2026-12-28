@@ -1,15 +1,16 @@
 // A made app run in a window as the smoke run runs it (core/app/smoke.ts), for the tests of apps Builder writes itself.
 import { Window } from "happy-dom";
+import type { EverydayMode } from "../src/core/app/flows";
 import { readSmokePass, smokeDoc, type SmokePass } from "../src/core/app/smoke";
 
 const scripts = (doc: string) => [...doc.matchAll(/<script\b(?![^>]*application\/json)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
 
-export async function runApp(html: string, seed: Record<string, string>, look?: (words: (selector: string) => string | undefined, win: Window) => void): Promise<SmokePass> {
+export async function runApp(html: string, seed: Record<string, string>, look?: (words: (selector: string) => string | undefined, win: Window) => void, everyday?: EverydayMode): Promise<SmokePass> {
   const win = new Window({ url: "http://localhost:7561/" });
   const sent: unknown[] = [];
   Object.defineProperty(win.HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 40 });
   Object.defineProperty(win, "parent", { configurable: true, value: { postMessage: (message: unknown) => sent.push(message) } });
-  const doc = smokeDoc(html, seed, "chan", { settleMs: 0, stepMs: 0 });
+  const doc = smokeDoc(html, seed, "chan", { settleMs: everyday ? 30 : 0, stepMs: 0 }, undefined, everyday);
   win.document.write(doc.replace(/<script\b(?![^>]*application\/json)[^>]*>[\s\S]*?<\/script>/g, ""));
   const w = win as unknown as Record<string, unknown>;
   // happy-dom has no Option constructor; every browser does.
@@ -25,7 +26,7 @@ export async function runApp(html: string, seed: Record<string, string>, look?: 
   if (look) await new Promise((r) => setTimeout(r, 20));
   look?.((selector) => win.document.querySelector(selector)?.textContent, win);
   win.dispatchEvent(new win.Event("load"));
-  for (let i = 0; i < 400; i++) {
+  for (let i = 0; i < (everyday ? 1200 : 400); i++) {
     const got = sent.map((m) => (m as { payload?: unknown }).payload ?? m).map((m) => { try { return readSmokePass(typeof m === "string" ? JSON.parse(m) : m); } catch { return null; } }).find(Boolean);
     if (got) { await win.happyDOM.abort(); return got; }
     await new Promise((r) => setTimeout(r, 10));

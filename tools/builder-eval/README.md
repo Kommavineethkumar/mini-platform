@@ -3,7 +3,8 @@
 Measures the apps Builder makes from a short sentence. It runs the **real** Builder engine
 (`apps/builder/src/core/app/engine.ts` `runTurn`, loaded with Vite `ssrLoadModule`, no copy) against a real
 Ollama model. It then renders, smoke-runs and probes each app in headless Chrome. Nothing here writes app code.
-Every app comes from the model, and every raw request and reply is logged.
+Every app comes from the model, and every raw request and reply is logged. With no Ollama at hand, `--by-file` lets any other
+model answer through files.
 
 ## Commands
 
@@ -17,7 +18,10 @@ Options:
 
 - `node tools/builder-eval/dump-prompts.mjs [--out FILE]` writes every prompt the Builder sends for one sample request to
   `tmp/builder-eval/round3-prompts.txt`, with a canned plan and no model call.
-- `--set dev|holdout|all|<ids>` chooses the apps. The prompts are in `prompts.json`.
+- `--set dev|holdout|advanced|varied|all|<ids>` chooses the apps. The requests are in `prompts.json`, each with a `kind` and the
+  everyday things it calls for (`wants`). `varied` has short, long and vague requests, another language, and apps that keep nothing.
+- `--by-file` writes each request to `<app dir>/calls/NNN.request.md` and waits for the reply in `NNN.reply.txt` beside it.
+  Write the reply under another name and rename it, so a half-written one is never read. A label run again picks up the replies it has.
 - `--samples N` runs each prompt N times.
 - `--concurrency K` sets how many run at once (default 1). Stellar is a shared box, so keep it low.
 - `--model` (env `BUILDER_EVAL_MODEL`, default `qwen4:35b-a3b`).
@@ -31,6 +35,20 @@ Options:
   no model calls. Use it after you change the harness.
 - `--replay <app dir>` feeds the replies saved in `<app dir>/calls/` back in order instead of calling Ollama.
   Each call records `same` (did Builder send the identical request?). This verifies the harness without stellar.
+
+### Try an app out, and compare two runs
+
+```sh
+node tools/builder-eval/use.mjs app.html           # add, reopen, change, search, remove, undo: what works and what does not
+node tools/builder-eval/use.mjs --ready            # the same for every ready-made app Builder ships
+node tools/builder-eval/compare.mjs base-1 try-x   # two labels side by side, with their scores
+```
+
+The try-out is `apps/builder/src/core/app/flows.ts`. It adds an entry, changes it, opens the app again and so on, and looks at what
+the page and the saved data say afterwards. What it cannot tell is `unclear`, never a fault.
+
+Each app gets a **score** from 0 to 100 (`score.mjs`): 0 when the function gate fails, else 40, and the rest by the share of its
+`wants` that worked.
 
 ## Output
 
