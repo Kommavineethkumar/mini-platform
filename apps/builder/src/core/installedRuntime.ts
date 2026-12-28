@@ -3,7 +3,7 @@ import type { MiniTeamGlobal } from "@mini/sdk/team-records.global";
 import type { RecordStore } from "./app/records";
 import type { OpenAnswer } from "./app/links";
 import type { newsLine, NewsConfig } from "./app/news";
-import type { TourAsk, tourWay, TourWayConfig } from "./app/tour";
+import type { tourWay, TourWayConfig } from "./app/tour";
 import type { SendAnswer } from "./app/sends";
 import type { AppHost } from "./app/runtime";
 import type { CallHow } from "./app/saving";
@@ -15,6 +15,9 @@ import type { visualRuntime } from "./visualRuntime";
 // another comes in as an argument.
 
 /** How an installed page talks to Mini once the shell's handshake has arrived. */
+/** Who hears each kind of message from Mini. */
+export type Heard = Record<string, ((m: Record<string, unknown>) => void)[]>;
+
 export interface InstalledHost {
   /** An action (`/api/v1/actions/invoke`): the visual studio's connected blocks. */
   call(action: string, input: unknown): Promise<unknown>;
@@ -53,8 +56,8 @@ export interface InstalledHost {
   opens(fn: (at: { table: string; record: string }) => void): void;
   /** Opens the app at one of its records, as if Mini had. */
   openAt(at: { table: string; record: string }): void;
-  /** Calls `fn` when it is time for the tour (core/app/tour.ts), or when the person asks for it. */
-  tour(fn: (ask: TourAsk) => void): void;
+  /** Who hears each kind of message from Mini. The tour (core/app/tour.ts) adds itself. */
+  heard: Heard;
   /** Answers what Mini asks this view to do for the app's own `-shared` actions. Asked before `fn` is there, it waits. */
   commands(fn: (name: string, args: unknown) => Promise<unknown>): void;
   /** Subscribes to live `shared.data` change/ended notifications from Mini via the shell's multiplexed event stream. */
@@ -79,16 +82,7 @@ export function installedHost(): InstalledHost {
   // Only the question opens; an old press, as in a tab that Mini opens again, asks nothing.
   let sharePressed = 0;
   let onSharePressed: (() => void) | null = null;
-  // The same for "Show me around". Mini also says when it opened an app that somebody else shared: a new person gets the tour unasked.
-  let tour: TourAsk | null = null;
-  let onTour: ((ask: TourAsk) => void) | null = null;
-  const tourTime = (ask: TourAsk) => {
-    if (onTour) onTour(ask);
-    else tour = ask;
-  };
   const pressed = (params: unknown) => {
-    const around = params && typeof params === "object" && "tour" in params ? params.tour : 0;
-    if (typeof around === "number" && Math.abs(Date.now() - around) <= 120_000) tourTime({ why: "asked" });
     const at = params && typeof params === "object" && "shareRecords" in params ? params.shareRecords : 0;
     if (typeof at !== "number" || Math.abs(Date.now() - at) > 120_000) return;
     sharePressed = at;
@@ -145,7 +139,8 @@ export function installedHost(): InstalledHost {
     for (const type of types) events.add(type);
     parent.postMessage({ mini: 1, type: "events.sub", types: [...events] }, "*");
   };
-  const heard: Record<string, ((m: Record<string, unknown>) => void)[]> = {
+  const heard: Heard = {
+    init: [],
     command: [command],
     context: [],
     "collab.scope": [],
@@ -273,9 +268,7 @@ export function installedHost(): InstalledHost {
         if ("view" in data && data.view && typeof data.view === "object" && "params" in data.view) {
           pressed(data.view.params);
           // `resume`: this page took the place of one that showed the record already, as after moving the view to a window.
-          const resumed = "resume" in data.view && data.view.resume === true;
-          if (!resumed) opened(data.view.params);
-          if (!resumed && !tour && "newcomer" in data.view && data.view.newcomer === true) tourTime({ why: "first", busy: !!(openedAt || sent || sharePressed || newsPressed) });
+          if (!("resume" in data.view && data.view.resume === true)) opened(data.view.params);
         }
         if ("visible" in data && data.visible === false)
           document.documentElement.setAttribute("data-frame-hidden", "");
@@ -427,11 +420,7 @@ export function installedHost(): InstalledHost {
       if (openedAt) fn(openedAt);
     },
     openAt: opened,
-    tour: (fn) => {
-      onTour = fn;
-      if (tour) fn(tour);
-      tour = null;
-    },
+    heard,
     commands: (fn) => resolveAnswerer(fn),
     onSharedEvent: (fn) => {
       const wrap = (m: Record<string, unknown>) => {
@@ -592,7 +581,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
     // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
     { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length, uses: caps.uses ? [...caps.uses] : [] },
   );
-  if (way && tour) way(window, tour, (op, args) => fence().then(() => host.cap("storage.kv", op, args)), host.tour);
+  if (way && tour) way(window, tour, (op, args) => fence().then(() => host.cap("storage.kv", op, args)), host.heard);
   // Outside Mini, or when Mini does not answer, there is nothing to tell.
   if (news && told) void fence().then(() => news(window, told, (op, args) => host.cap("storage.kv", op, args))).catch(() => undefined);
 }

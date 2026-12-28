@@ -9,6 +9,7 @@
 // Pure: no DOM at module level, no Preact.
 import { partWords } from "../pointAt";
 import { surfacesOf } from "./surfaces";
+import type { Heard } from "../installedRuntime";
 
 export type TourKind = "tab" | "button" | "field" | "heading";
 /** A part of the app, by what a person reads on it. `tab` is the screen it is on, in an app with more than one. */
@@ -81,11 +82,8 @@ export const tourSource = (cfg: TourConfig): string =>
   `// Mini's own: a short tour of the app for someone new to it.\nwindow.${TOUR_NAME}=(${tourKit.toString()})(window,(${partWords.toString()}),${JSON.stringify(cfg)});\n`;
 
 export interface TourWayConfig { file: string; name: string; key: string; /** The app may keep things for this person, so what they have seen too. */ kept: boolean }
-/** "first": Mini opened a made app that somebody else shared. "asked": the person asked to be shown around. */
-export type TourAsk = { why: "first" | "asked"; /** Opened at one record: they came for that, so the tour waits for the next time. */ busy?: boolean };
-
 /** Serialised into every made app's page: whether it is time for the tour, and the tour's file when it is. */
-export function tourWay(win: Window & typeof globalThis, cfg: TourWayConfig, cap: (op: string, args: Record<string, unknown>) => Promise<unknown>, onAsk: (fn: (ask: TourAsk) => void) => void): void {
+export function tourWay(win: Window & typeof globalThis, cfg: TourWayConfig, cap: (op: string, args: Record<string, unknown>) => Promise<unknown>, heard: Heard): void {
   const doc = win.document;
   const tours = win as unknown as Record<string, { run(o: { asked: boolean; end(): void }): unknown } | undefined>;
   const keep = (value: string) => { if (cfg.kept) void cap("set", { key: cfg.key, value }).catch(() => undefined); };
@@ -124,18 +122,26 @@ export function tourWay(win: Window & typeof globalThis, cfg: TourWayConfig, cap
       up = false;
     }
   };
-  onAsk((ask) => {
-    if (ask.why === "asked") return void show(true);
-    void (async () => {
-      if (cfg.kept) {
-        // Asked before the app's own script has read what it keeps, so what it saves on a first start does not make a new person look like an old one.
-        const [had, any] = (await Promise.all([cap("get", { key: cfg.key }), cap("getPrefix", { prefix: "", limit: 1 })])) as [{ value?: unknown } | null, { entries?: unknown[] } | null];
-        if (had?.value !== "later" && (had?.value || any?.entries?.length)) return;
-        if (ask.busy) return keep("later");
-      } else if (ask.busy) return;
-      await show(false);
-    })().catch(() => undefined);
+  // "Show me around" opens the view with the time of that press. An old press, as in a tab that Mini opens again, asks nothing.
+  const asked = (params: Record<string, unknown>) => typeof params.tour === "number" && Math.abs(Date.now() - params.tour) <= 120_000;
+  const first = async (busy: boolean) => {
+    if (cfg.kept) {
+      // Asked before the app's own script has read what it keeps, so what it saves on a first start does not make a new person look like an old one.
+      const [had, any] = (await Promise.all([cap("get", { key: cfg.key }), cap("getPrefix", { prefix: "", limit: 1 })])) as [{ value?: unknown } | null, { entries?: unknown[] } | null];
+      if (had?.value !== "later" && (had?.value || any?.entries?.length)) return;
+      if (busy) return keep("later");
+    } else if (busy) return;
+    await show(false);
+  };
+  const of = (it: unknown) => (it && typeof it === "object" ? it : {}) as Record<string, unknown>;
+  // `newcomer`: Mini opened an app that somebody else shared.
+  heard.init?.push((m) => {
+    const view = of(m.view), params = of(view.params);
+    if (asked(params)) return void show(true);
+    // Opened at one record: they came for that, so the tour waits for the next time.
+    if (view.newcomer === true && view.resume !== true) void first(["shareRecords", "sharedItem", "intent", "record"].some((k) => params[k])).catch(() => undefined);
   });
+  heard.command?.push((m) => { if (m.name === "view.params" && asked(of(m.args))) void show(true); });
 }
 
 /**

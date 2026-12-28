@@ -5,11 +5,12 @@ import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commit, withApp } from "../src/core/app/history";
-import { reviveTour, samePart, stillWritten, TOUR_FILE, TOUR_KEY, TOUR_LIMITS, TOUR_NAME, type Tour, tourAboutOf, tourKit, type TourConfig, tourSteps, tourWay, type TourAsk, type TourStep } from "../src/core/app/tour";
+import { reviveTour, samePart, stillWritten, TOUR_FILE, TOUR_KEY, TOUR_LIMITS, TOUR_NAME, type Tour, tourAboutOf, tourKit, type TourConfig, tourSteps, tourWay, type TourStep } from "../src/core/app/tour";
 import { draftOf } from "../src/core/blueprints";
 import { type KvAll, parcelOf, takeApp } from "../src/core/carry";
 import { revive } from "../src/core/edit";
 import { installPackage } from "../src/core/package";
+import type { Heard } from "../src/core/installedRuntime";
 import { partWords } from "../src/core/pointAt";
 import { buildAppDoc } from "../src/core/preview";
 import { builderSourceJson, parseBuilderSource } from "../src/core/sourceParcel";
@@ -97,11 +98,11 @@ describe("the tour on the page", () => {
     const win = page(LEADS), end = vi.fn();
     kit(win, { steps: STEPS }).run({ asked: false, end });
     expect(card(win)).toEqual({ title: "Hello", text: "One place for leads.", count: "1 of 3", buttons: ["Skip", "Next"] });
-    expect((root(win)?.querySelector(".ring") as unknown as HTMLElement).hidden).toBe(true);
+    expect((root(win)?.querySelector(".ring") as { hidden?: boolean } | null | undefined)?.hidden).toBe(true);
     press(win, "Next");
     await until("the second", () => card(win)?.title === "Add one");
     expect(card(win)?.buttons).toEqual(["Skip", "Back", "Next"]);
-    expect((root(win)?.querySelector(".ring") as unknown as HTMLElement).hidden).toBe(false);
+    expect((root(win)?.querySelector(".ring") as { hidden?: boolean } | null | undefined)?.hidden).toBe(false);
     press(win, "Next");
     await until("the last", () => card(win)?.count === "3 of 3");
     expect(card(win)?.buttons).toEqual(["Back", "Got it"]);
@@ -201,36 +202,43 @@ describe("when it is time", () => {
       if (op === "set") { kept[String(a.key)] = a.value; return {}; }
       return { entries: Object.keys(kept).filter((k) => k.startsWith(String(a.prefix))).slice(0, Number(a.limit)) };
     };
-    let ask: (a: TourAsk) => void = () => {};
-    (new Function(`return (${tourWay.toString()})`)() as typeof tourWay)(win as never, { ...cfg, ...over }, cap, (fn) => { ask = fn; });
-    return { ran, ask: async (a: TourAsk) => { ask(a); await wait(650); } };
+    const heard: Heard = { init: [], command: [] };
+    (new Function(`return (${tourWay.toString()})`)() as typeof tourWay)(win as never, { ...cfg, ...over }, cap, heard);
+    const hear = async (type: string, m: Record<string, unknown>) => { for (const fn of heard[type] ?? []) fn(m); await wait(650); };
+    return { ran, open: (params: Record<string, unknown> = {}, view: Record<string, unknown> = { newcomer: true }) => hear("init", { view: { params, ...view } }), told: (args: unknown) => hear("command", { name: "view.params", args }) };
   }
   it("comes once to someone new, and not to someone who has used the app", async () => {
     const kept: Record<string, unknown> = {}, a = app(kept);
-    await a.ask({ why: "first" });
+    await a.open();
     expect([a.ran, kept[TOUR_KEY]]).toEqual([[false], "seen"]);
-    await a.ask({ why: "first" });
+    await a.open();
     const used = app({ "ls:app": "x" });
-    await used.ask({ why: "first" });
+    await used.open();
     expect([a.ran.length, used.ran.length]).toEqual([1, 0]);
   });
   it("comes whenever they ask", async () => {
     const a = app({ [TOUR_KEY]: "seen", "ls:app": "x" });
-    await a.ask({ why: "asked" });
-    await a.ask({ why: "asked" });
+    await a.open({ tour: Date.now() }, {});
+    await a.told({ tour: Date.now() });
     expect(a.ran).toEqual([true, true]);
+    // An old press asks nothing, and neither does a page that took another's place.
+    await a.told({ tour: Date.now() - 600_000 });
+    await a.open({ tour: Date.now() - 600_000 }, {});
+    const moved = app({});
+    await moved.open({}, { newcomer: true, resume: true });
+    expect([a.ran.length, moved.ran.length]).toEqual([2, 0]);
   });
   it("waits for the next time when they came for one record", async () => {
     const kept: Record<string, unknown> = {}, a = app(kept);
-    await a.ask({ why: "first", busy: true });
+    await a.open({ table: "leads", record: "1" });
     expect([a.ran.length, kept[TOUR_KEY]]).toEqual([0, "later"]);
     kept["ls:app"] = "x";
-    await a.ask({ why: "first" });
+    await a.open();
     expect([a.ran.length, kept[TOUR_KEY]]).toEqual([1, "seen"]);
   });
   it("keeps nothing for an app that may not", async () => {
     const kept: Record<string, unknown> = {}, a = app(kept, { kept: false });
-    await a.ask({ why: "first" });
+    await a.open();
     expect([a.ran.length, Object.keys(kept)]).toEqual([1, []]);
   });
 });
