@@ -87,6 +87,10 @@ describe("bringing records in", () => {
     // Two columns cannot both be the price.
     h.choose("Where Status goes", "Value");
     await wait(() => expect(selects()).toEqual(["Name", "Value", "Leave out", "Firm"]));
+    // What is not read is said again before anything is added.
+    await h.press("Next");
+    await wait(() => expect(h.text()).toContain("Price is not read. Go back to choose where it goes."));
+    await h.press("Back");
     h.choose("Where Name goes", "Leave out");
     await wait(() => expect(h.text()).toContain("Choose the column with the name of each deal."));
     expect([...h.dialog().querySelectorAll("button")].find((b) => b.textContent === "Next")?.disabled).toBe(true);

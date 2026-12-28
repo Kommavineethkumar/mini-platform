@@ -405,8 +405,10 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
 
   // ---- the first screen
 
+  let hurdle: string | undefined;
   const home = (word = "", bad = false) => {
     const with_ = io.sharing();
+    hurdle = with_?.problem;
     const full = io.tables.filter((t) => io.rows(t.name).length > 0);
     const files = io.file && io.tables.some((t) => t.fields.some((f) => f.type === "file"));
     show("Records", [
@@ -807,7 +809,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       }
       const usual = f.options?.[0] ?? "";
       const options: { label: string; value: WordMeans }[] = [{ label: usual, value: { empty: true } }, ...(f.options ?? []).slice(1).map((option) => ({ label: option, value: { option } }))];
-      return el("section", {}, el("h3", {}, `${num(list.length)} ${are(list.length, "word is", "words are")} not a ${tools.say(f)} here`), el("p", { class: "sub" }, `Choose what ${are(list.length, "it is", "they are")} in this app. Without a choice it is ${usual}, the first one.`),
+      return el("section", {}, el("h3", {}, `${num(list.length)} ${are(list.length, "word is", "words are")} not ${/^[aeiou]/i.test(tools.say(f)) ? "an" : "a"} ${tools.say(f)} here`), el("p", { class: "sub" }, `Choose what ${are(list.length, "it is", "they are")} in this app. Without a choice it is ${usual}, the first one.`),
         el("div", { class: "map" }, ...list.slice(0, 40).flatMap((w) => {
           const means = answers?.get(cells.wordOf(w.word));
           const now = means && "option" in means ? options.findIndex((o) => "option" in o.value && o.value.option === means.option) : 0;
@@ -818,9 +820,11 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const linked = p.put.flatMap((x) => (x.table === t.name ? [] : [[x.records.length, io.tables.find((o) => o.name === x.table) as TableSpec] as const]));
     const parts = [p.added.length > 0 && `${count(p.added.length, t)} ${are(p.added.length, "is", "are")} added`, p.updated.length > 0 && `${num(p.updated.length)} ${are(p.updated.length, "is", "are")} updated`, p.skipped > 0 && `${num(p.skipped)} ${are(p.skipped, "is", "are")} skipped`, p.problems.length > 0 && `${num(p.problems.length)} ${are(p.problems.length, "is", "are")} left out`, p.theirs.length > 0 && `${num(p.theirs.length)} ${are(p.theirs.length, "stays as it is", "stay as they are")}`].filter(Boolean) as string[];
     const total = p.added.length + p.updated.length;
+    const unread = j.cols.filter((c, i) => c.filled > 0 && !j.map[i]).map((c) => c.header);
     show("Check before you bring them in", [
       moved && el("p", { class: "note", role: "alert" }, "Something here was changed in the meantime. This is what would happen now."),
       el("p", { role: "status" }, el("strong", {}, `${tools.or(parts).replace(" or ", " and ") || "Nothing is added"}.`), ...linked.map(([n, o]) => ` ${count(n, o)} ${are(n, "is", "are")} added too.`), with_ && ` Everyone in ${with_.workspace} sees them.`),
+      unread.length > 0 && el("p", { class: "sub" }, unread.length > 4 ? `${num(unread.length)} columns are not read: ${unread.slice(0, 3).join(", ")} and ${num(unread.length - 3)} more.` : `${unread.length > 1 ? `${unread.slice(0, -1).join(", ")} and ${unread[unread.length - 1]}` : unread[0]} ${are(unread.length, "is", "are")} not read. Go back to choose where ${are(unread.length, "it goes", "they go")}.`),
       p.theirs.length > 0 && el("p", { class: "sub" }, `You can change the ${t.many} you added. ${num(p.theirs.length)} of these ${are(p.theirs.length, "was added by someone else, so it stays as it is", "were added by others, so they stay as they are")}.`),
       p.here > 0 && el("section", { role: "radiogroup", "aria-label": `${capital(t.many)} that are here already` }, el("h3", {}, `${num(p.here)} of these ${t.many} ${are(p.here, "is", "are")} here already`), ...([["skip", "Skip the ones already here"], ["update", "Update them with what the spreadsheet says"], ["all", "Add all, also the ones already here"]] as const).map(([value, words]) => el("label", { class: "c" }, el("input", { type: "radio", name: "found", checked: j.found === value, onchange: () => { j.found = value; void check(j); } }), words))),
       ...words,
@@ -931,6 +935,10 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     },
   }, kit.bulk(tools, io.tables, io.rows));
 
+  // The shared records opened, or the connection came back, while this stood there: what could not be pressed now can.
+  io.onChange(() => {
+    if (dialog.open && !busy && heading.textContent === "Records" && io.sharing()?.problem !== hurdle) home();
+  });
   dialog.addEventListener("close", () => {
     screens.away();
     io.back?.();

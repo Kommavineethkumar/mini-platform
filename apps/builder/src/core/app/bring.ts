@@ -206,7 +206,8 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
     ["status", "state", "stage"],
     ["category", "type", "kind", "group"],
     ["tags", "labels", "keywords"],
-    ["owner", "assignee", "assigned to", "responsible", "who"],
+    ["owner", "assignee", "assigned", "assigned to", "responsible", "taken by", "who"],
+    ["priority", "urgency", "importance"],
   ];
 
   /** How sure it is that a column belongs to a field, 0 when it cannot. */
@@ -248,6 +249,10 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
       const to = t.fields.filter((f) => !used.has(f.name) && !f.works && (f.type === kind || (kind === "date" && f.type === "datetime")));
       if (from.length === 1 && to.length === 1) out[from[0] ?? 0] = to[0]?.name ?? null;
     }
+    // A column that only holds words of one free list belongs to that list, when no other column and no other list would do.
+    const lists = t.fields.filter((f) => f.type === "choice" && !used.has(f.name) && !out.includes(f.name) && !f.works);
+    const suits = cols.flatMap((c, i) => (out[i] === null && c.samples.length > 1 ? lists.filter((f) => c.samples.every((w) => (f.options ?? []).some((o) => wordOf(o) === wordOf(w)))).map((f) => ({ i, f })) : []));
+    for (const m of suits) if (suits.filter((o) => o.i === m.i || o.f === m.f).length === 1) out[m.i] = m.f.name;
     const title = t.fields.find((f) => f.name === t.title);
     if (title?.type === "text") {
       // "First name" and "Last name" make one name.

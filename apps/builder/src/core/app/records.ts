@@ -423,7 +423,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     }
     if (f.type === "choice") {
       const found = (f.options ?? []).find((o) => same(o, String(v))) ?? f.was?.[String(v)];
-      if (typeof found !== "string") throw new Error(`"${text(v, 60, false)}" is not a ${name}. Use ${or(f.options ?? [])}.`);
+      if (typeof found !== "string") throw new Error(`"${text(v, 60, false)}" is not ${/^[aeiou]/i.test(name) ? "an" : "a"} ${name}. Use ${or(f.options ?? [])}.`);
       return found;
     }
     if (f.type === "link") {
@@ -590,7 +590,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
         continue;
       }
       if (!has || blank(given[f.name])) {
-        if (f.required && f.type !== "choice" && f.type !== "yesno") throw new Error(`Give the ${say(f)} of the ${t.one}.`);
+        if (f.required && f.type !== "choice" && f.type !== "yesno") throw new Error(say(f) === t.one ? `Write what the ${t.one} is.` : `Give the ${say(f)} of the ${t.one}.`);
         out[f.name] = empty(f);
         continue;
       }
