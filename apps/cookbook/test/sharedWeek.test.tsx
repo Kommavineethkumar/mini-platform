@@ -531,9 +531,12 @@ describe("moving one's own week", () => {
 describe("when the week cannot be changed or reached", () => {
   it("lets a viewer read it and cook from it, and offers nothing else", async () => {
     team.say(team.scope({ role: "viewer" }));
+    const who = vi.fn(); Object.assign(team.collab, { who });
     await dinner("a1", "Dal", { serves: 4 }, dal); await run("cookbook.week.plan.v1", { text: "Leftovers" });
     await open();
     expect(text()).toContain("You can look at this week but not change it.");
+    await press("Ask for access…");
+    expect(who).toHaveBeenCalledWith({ ask: true });
     for (const name of ["Plan something for tomorrow", "I’ll cook Dal", "Add this week to shopping"]) expect(has(name)).toBe(false);
     await act(async () => { document.querySelector<HTMLElement>(".meal-main")?.focus(); });
     await key("Delete");

@@ -19,7 +19,9 @@ export const STYLES = { tracker: "board #6d4fd8 regular sans", desk: "list-detai
   // style-ok: the tools and games (pages/), as above
   meeting: "list-detail #2f4fb5 regular sans", retro: "board #a63d64 regular book", price: "list-detail #9a4a14 regular book", quiz: "focus #6a3bd1 regular rounded", workout: "focus #c2410c regular rounded", score: "dashboard #0f6b4f regular rounded", wheel: "focus #a21caf regular rounded", mood: "dashboard #1f6f8b regular book", till: "list-detail #8a6600 regular sans", register: "list-detail #a11d33 regular book", sums: "focus #7b2d72 regular rounded", room: "canvas #7b5132 regular sans", kitchen: "focus #b5333b regular rounded", palette: "canvas #6b3f69 regular sans",
   // style-ok: as above
-  invoice: "list-detail #24507a regular book", split: "dashboard #0e6d78 regular rounded", habits: "focus #35713b regular rounded" } as const;
+  invoice: "list-detail #24507a regular book", split: "dashboard #0e6d78 regular rounded", habits: "focus #35713b regular rounded",
+  // style-ok: the apps for a team (together.ts), as above
+  launch: "dashboard #35508f regular sans", starters: "list-detail #117a52 regular sans", incident: "focus #4a5d78 regular sans", runsheet: "list-detail #8f3f97 regular sans" } as const;
 
 export interface ReadyTable {
   /** One and many of them, in words. */
