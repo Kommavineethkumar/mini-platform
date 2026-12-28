@@ -110,9 +110,9 @@ const addMonths = (key, n) => { const [y, m] = key.split("-").map(Number); retur
 const monthWords = (key) => asDate(`${key}-01`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 /** The same day a month later, or the last one where a month is shorter. */
 const monthLater = (date) => { const key = addMonths(monthOf(date), 1), d = asDate(`${addMonths(key, 1)}-01`); d.setDate(0); return `${key}-${two(Math.min(d.getDate(), Number(date.slice(8))))}`; };
-const oldest = (a, b) => a.createdAt - b.createdAt;
+const oldest = (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1);
 const soonest = (day) => (a, b) => (a[day] || "9999").localeCompare(b[day] || "9999") || oldest(a, b);
-// Two people can start the same month at once: the first list shows, and all of them are closed.
+// Two people can start the same month at once. The first list stays, and whoever made the other takes theirs away (drawClose).
 const lists = (key) => rows("months").filter((m) => m.month === key).sort(oldest);
 const closed = (key) => lists(key).some((m) => m.over);
 const going = () => rows("months").filter((m) => !closed(m.month)).sort(soonest("month"))[0];
@@ -288,24 +288,30 @@ on("add-bought", () => withBudget((budget) => {
 
 // ---- Month end ----
 const USUAL = [["Add every receipt that is missing", 1], ["Compare the list with the bank and the card", 2], ["Pay what is still to be paid", 3], ["Send the numbers to whoever needs them", 5]];
+let made = null;
 function addList(key, due, steps) {
-  const m = TABLES.months.add({ name: monthWords(key), month: key, due });
-  for (const s of steps) TABLES.steps.add({ ...s, month: m.id });
-  return m;
+  made = TABLES.months.add({ name: monthWords(key), month: key, due });
+  for (const s of steps) TABLES.steps.add({ ...s, month: made.id });
+}
+function dropList() {
+  if (!TABLES.months.get(made.id)) return;
+  for (const s of partsOf("steps", "month", made.id)) TABLES.steps.remove(s.id);
+  TABLES.months.remove(made.id);
 }
 on("start", () => { const key = monthNow(), next = addMonths(key, 1); addList(key, `${next}-05`, USUAL.map(([step, d]) => ({ step, who: "", due: `${next}-${two(d)}` }))); });
 /** Closes the month, and gives the next one the same list a month later. */
 function close(m) {
   say("Close the month", false, (by) => {
-    const next = addMonths(m.month, 1);
-    const made = m.demo || lists(next).length ? null : addList(next, monthLater(m.due), partsOf("steps", "month", m.id).sort(soonest("due")).map((s) => ({ step: s.step, who: s.who, due: s.due && monthLater(s.due) })));
+    const next = addMonths(m.month, 1), starts = !m.demo && !lists(next).length;
+    if (starts) addList(next, monthLater(m.due), partsOf("steps", "month", m.id).sort(soonest("due")).map((s) => ({ step: s.step, who: s.who, due: s.due && monthLater(s.due) })));
     const done = lists(m.month).map((x) => ["months", x, TABLES.months.update(x.id, { over: today(), closedBy: by })]);
-    undoToast(`${m.name} is closed`, () => { takeBack(done); if (made) for (const [t, list] of [["steps", partsOf("steps", "month", made.id)], ["months", [made]]]) for (const x of list) TABLES[t].remove(x.id); });
+    undoToast(`${m.name} is closed`, () => { takeBack(done); if (starts) dropList(); });
   });
 }
 const still = (key, state) => rows("buys").filter((r) => r.state === state && monthOf(dayOf(new Date(r.createdAt))) <= key);
 const loose = (key) => [[still(key, "Waiting"), "still waits for a yes", "asks"], [still(key, "Approved"), "has a yes, and is not ordered", "asks"], [boughtIn(key).filter((r) => r.state === "Ordered"), "has not arrived", "asks"], [boughtIn(key).filter(missing), "has no receipt"]].flatMap(([list, ...say]) => list.map((r) => [r, ...say]));
 function drawClose() {
+  if (made && lists(made.month).findIndex((m) => m.id === made.id) > 0) dropList();
   const m = going(), past = [...new Map(rows("months").filter((x) => x.over).sort((a, b) => oldest(b, a)).map((x) => [x.month, x])).values()].sort((a, b) => b.month.localeCompare(a.month));
   $("calm").hidden = !!m;
   $("closing").hidden = !m;
