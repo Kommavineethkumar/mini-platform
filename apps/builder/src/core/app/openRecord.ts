@@ -117,6 +117,7 @@ interface TableApi {
   get(id: string): AppRecord | null;
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
   check?(values: Record<string, unknown>, id: string): Record<string, string>;
+  older?(id: string): Record<string, { message: string; was: string }>;
   onChange(fn: () => void): () => void;
   why?(id: string): { text: string; undo(): unknown } | null;
 }
@@ -453,9 +454,11 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     const form = doc.createElement("form");
     form.style.cssText = "display:contents";
     const body = el("div", "", "body");
-    type Given = { f: TableField; box: HTMLElement; on: HTMLElement; err: HTMLElement; was: unknown; now: () => unknown; set: (v: unknown) => void };
+    type Given = { f: TableField; box: HTMLElement; on: HTMLElement; err: HTMLElement; old?: HTMLElement; was: unknown; now: () => unknown; set: (v: unknown) => void };
     const given = new Map<string, Given>();
     const table = mini().table(t.name);
+    /** What is from before a rule of today: said beside the field, in the way of nothing. */
+    const older = table.older?.(r.id) ?? {};
     /** What was typed here before and not saved (drafts.ts). */
     const draft = mini().draft?.(t.name, r.id) ?? null;
     const changed = () => Array.from(given.values()).filter((g) => g.now() !== g.was && !(g.f.many && JSON.stringify(g.now()) === JSON.stringify(g.was)));
@@ -483,7 +486,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       g.err.hidden = !why;
       if (why) g.on.setAttribute("aria-invalid", "true");
       else g.on.removeAttribute("aria-invalid");
+      hint(g);
     };
+    const hint = (g: Given) => { if (g.old) g.old.hidden = g.now() !== g.was || !g.err.hidden; };
     /** Beside the field, as it is left; one that is said goes as soon as it is right. */
     const look = () => {
       const no = problems();
@@ -496,9 +501,17 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       err.setAttribute("aria-live", "polite");
       on.setAttribute("aria-describedby", err.id);
       box.append(err);
-      const g = { f, box, on, err, was, now, set };
+      const g: Given = { f, box, on, err, was, now, set };
+      const old = older[f.name];
+      if (old) {
+        g.old = el("span", `${told(old.message)}${old.was ? ` ${say("It was “{0}” before.", old.was)}` : ""}`, "more");
+        g.old.id = `${on.id}-o`;
+        on.setAttribute("aria-describedby", `${err.id} ${g.old.id}`);
+        box.append(g.old);
+      }
       given.set(f.name, g);
       const typed = () => {
+        hint(g);
         keep();
         if (g.err.textContent) look();
       };
@@ -650,6 +663,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       }
       body.append(box);
     });
+    if (Array.from(given.values()).some((g) => g.old)) body.prepend(el("p", say("Some of this does not fit what is asked for now. It can stay as it is."), "more"));
     const back = () => { editing = false; draw(); };
     const foot = el("footer");
     const save = el("button", say("Save"), "main");
@@ -686,6 +700,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
         g.set(v[g.f.name]);
         // The word or the record that was picked is not there any more.
         if ((g.on as HTMLElement).tagName === "SELECT" && g.now() !== v[g.f.name]) g.set(now);
+        hint(g);
         const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
         if (Object.hasOwn(w, g.f.name) && !same(w[g.f.name], g.was) && !same(v[g.f.name], g.was)) g.box.append(el("span", words.said(g.f, r, nameOf) ? say("Changed meanwhile to “{0}”. Saving puts yours back.", words.said(g.f, r, nameOf).slice(0, 80)) : say("Changed meanwhile. It is empty there. Saving puts yours back."), "more"));
       }
