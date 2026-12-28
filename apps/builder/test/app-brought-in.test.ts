@@ -1,13 +1,13 @@
 // What a record says of the spreadsheet it came from, and what taking that back comes to (core/app/broughtIn.ts). No page.
 import { describe, expect, it } from "vitest";
 import { BROUGHT_IN, importBook } from "../src/core/app/broughtIn";
-import { type AppRecord, type Move, recordTools, type TableSpec } from "../src/core/app/records";
+import { type AppRecord, type Move, RECORD_LIMITS, recordTools, type TableSpec } from "../src/core/app/records";
 
 const TABLES = [
   { name: "firms", one: "firm", many: "firms", title: "name", fields: [{ name: "name", type: "text", required: true }] },
   { name: "deals", one: "deal", many: "deals", title: "name", fields: [{ name: "name", type: "text", required: true }, { name: "value", type: "number" }, { name: "firm", type: "link", table: "firms" }] },
 ] as unknown as TableSpec[];
-const tools = recordTools();
+const tools = recordTools(RECORD_LIMITS);
 const book = importBook(tools, TABLES, BROUGHT_IN);
 const rec = (id: string, o: object = {}) => ({ id, name: id, createdAt: 1, updatedAt: 1, ...o }) as unknown as AppRecord;
 /** The records of an app, and what is done to them. */
