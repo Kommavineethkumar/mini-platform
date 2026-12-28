@@ -16,6 +16,7 @@ import { REPEAT_OPTIONS } from "@mini/types/recordRepeat";
 import { EVERYDAY_BLOCKS, EVERYDAY_NEEDS, EVERYDAY_PARTS } from "./everyday";
 import { SELECT_CSS } from "./kitLook";
 import { HAND_NEEDS, HAND_PARTS } from "./hand";
+import { LABELS_BLOCKS, LABELS_NEEDS, LABELS_PARTS } from "./labels";
 import { RECORD_LIMITS } from "./records";
 import { STARTS_BLOCK, STARTS_NEEDS } from "./starts";
 import { NAMED_BLOCK, NAMED_NEEDS, VIEWS_BLOCK, VIEWS_NEEDS } from "./views";
@@ -28,6 +29,7 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
   ...EVERYDAY_PARTS,
   ...WAYS_PARTS,
   ...HAND_PARTS,
+  ...LABELS_PARTS,
   miniEl: r`function miniEl(tag, cls, text, attrs) {
   const e = tag === "svg" || cls === null ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
   if (cls) e.setAttribute("class", cls);
@@ -338,7 +340,8 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const out = {};
     for (const f of all) {
       const v = f.raw();
-      if (f.type === "file" || f.type === "yesno" || f.far) out[f.name] = v;
+      if (f.tags) { const said = f.change(); if (said) out[f.name] = said; }
+      else if (f.type === "file" || f.type === "yesno" || f.far) out[f.name] = v;
       else if (v === f.was && f.had !== undefined && !half(f)) out[f.name] = f.had;
       else if (f.type === "number") out[f.name] = v !== "" ? Number(v) : f.input.validity && f.input.validity.badInput ? NaN : null;
       else if (f.type === "list") out[f.name] = v.split(/[,\n]/).map((i) => i.trim()).filter(Boolean);
@@ -408,6 +411,8 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   };
   box.classList.toggle("mk-many", nodes.length > 5);
   for (const f of all) hint(f);
+  const tags = miniLabelBox(tableName, id, () => keep());
+  if (tags) { all.push(tags); nodes.push(tags.row); }
   const starts = miniStarts({ el, all, id, table: tableName, host, given: fixed || given, made: given.createdAt, blank: id && table.start ? table.start({}) : {}, title: t.title, after: () => { look(); keep(); } });
   miniKeep(el, () => box.replaceChildren(back, ...(top.hidden ? [] : [top]), starts.top, ...nodes, foot, starts.foot));
   if (draft && draft.kept) bring(draft.kept.v, draft.kept.w, draft.kept.at);
@@ -491,6 +496,8 @@ export const BLOCKS: Readonly<Record<string, string>> = {
         foot.append(to);
       }
       li.append(open);
+      const tags = labelTags(x.id);
+      if (tags) li.append(tags);
       if (moves || sub) li.append(foot);
       list.append(li);
     }
@@ -882,6 +889,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
  * declaration has them, so one that was added, renamed or hidden by hand (core/fieldsEdit.ts) changes the whole app by itself.
  */
 export const COMPOSED: Readonly<Record<string, string>> = {
+  ...LABELS_BLOCKS,
   savedViews: VIEWS_BLOCK,
   miniNamed: NAMED_BLOCK,
   miniStarts: STARTS_BLOCK,
@@ -1039,12 +1047,12 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   return all[name] = {
     has, label, renamed, shown,
     words: (f) => kind(f) === "choice" ? after(f) : null,
-    added: (r) => more.filter((f) => kind(f) !== "yesno").map((f) => shown(f, r, true)),
+    added: (r) => more.filter((f) => kind(f) !== "yesno").map((f) => shown(f, r, true)).concat(host && host.labels ? host.labels.of(r.id) : []),
     worked: (r) => more.filter((f) => kind(f) === "worked" && shown(f, r)).slice(0, 2).map((f) => label(f) + " " + shown(f, r)).join(" · "),
     addedChoices: more.filter((f) => kind(f) === "choice"),
     lines: (r, own, texts) => {
       const names = Object.keys(t.fields).filter((f) => has(f) && (own.includes(f) || (more.includes(f) && long(f) === Boolean(texts)))), one = (f) => [label(f), shown(f, r) || why(f, r)];
-      return [...own.map((x) => typeof x !== "string" ? [has(x[0]) ? label(x[0]) : x[0], x[1](r)] : names.length ? one(names.shift()) : ["", ""]), ...names.map(one)].filter((x) => x[1]);
+      return [...own.map((x) => typeof x !== "string" ? [has(x[0]) ? label(x[0]) : x[0], x[1](r)] : names.length ? one(names.shift()) : ["", ""]), ...names.map(one), ...(texts ? [] : [["Labels", labelTags(r.id)]])].filter((x) => x[1]);
     },
   };
 }`,
@@ -1055,12 +1063,12 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   miniCss: ["miniEl"],
   miniWide: ["miniText"],
   miniFile: ["miniEl", "miniCss"],
-  fields: ["miniEl", "miniCss", "miniKeep", "miniFile", "miniOften", "miniStarts"],
+  fields: ["miniEl", "miniCss", "miniKeep", "miniLabelBox", "miniFile", "miniOften", "miniStarts"],
   miniMoved: ["undoToast"],
-  board: ["miniEl", "miniCss", "miniKeep", "miniDrag", "miniMoved"],
+  board: ["miniEl", "miniCss", "miniKeep", "miniDrag", "miniMoved", "labelTags"],
   month: ["miniEl", "miniCss", "miniKeep", "miniDay", "miniWide", "miniDrag", "miniMoved"],
   chart: ["miniEl", "miniCss", "miniKeep", "miniWide"],
-  tableFields: ["miniEl", "miniFile", "miniOften"],
+  tableFields: ["miniEl", "labelTags", "miniFile", "miniOften"],
   savedViews: VIEWS_NEEDS,
   miniNamed: NAMED_NEEDS,
   miniStarts: STARTS_NEEDS,
@@ -1072,4 +1080,5 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   ...EVERYDAY_NEEDS,
   ...WAYS_NEEDS,
   ...HAND_NEEDS,
+  ...LABELS_NEEDS,
 };

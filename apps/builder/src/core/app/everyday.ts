@@ -117,6 +117,8 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   const own = o.also, base = own ? own.get() : undefined, title = known(s.title), box = miniEl("input", "field", null, { type: "search", placeholder: "Search", "aria-label": "Search " + (o.label || s.key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()), autocomplete: "off", "data-k": "q" });
   const flat = (v) => /^[\x00-\x7f]*$/.test(v) ? String(v).toLowerCase() : String(v).normalize("NFKD").replace(/[\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670\u0640]/g, "").toLowerCase().replace(/ı/g, "i").normalize("NFC"), where = "app:find:" + s.key;
   const by = (o.by || s.fields.filter((f) => f.shown && f.type === "choice").slice(0, 2).map((f) => f.name)).map(known).filter((f) => f && /^(choice|link|yesno)$/.test(f.type));
+  // The labels people put on the records, whatever fields the table has (labels.ts).
+  if (mini.labels) by.push({ name: "~labels", type: "labels", label: "Labels" });
   const sorts = [["", "Newest first"], [s.title, title.label + ", A to Z"]];
   if (o.skip && o.skip.includes(String(o.sort || "").replace(/^-/, ""))) sorts.unshift([o.sort, "In order"]);
   const dated = (f) => /^date/.test(f.type) || (f.type === "worked" && /(day|month)s (after|before) /.test(f.more));
@@ -153,9 +155,10 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   const picks = by.map((f) => {
     const e = miniEl("select", "field", null, { "aria-label": f.label, "data-k": "by:" + f.name }), p = { f, e, want: "" };
     p.fill = () => {
-      const was = p.want || e.value, to = f.type === "link" ? miniSpec(f.more) : null, list = to ? mini.table(to.key).all().map((x) => [String(x.id), String(miniPlain(x[to.title]) || "")]).sort((a, b) => inOrder.compare(a[1], b[1])) : f.type === "yesno" ? [["true", f.label], ["false", "Not " + f.label.toLowerCase()]] : f.more.split("|").map((x) => x.trim()).filter(Boolean).map((x) => [x, x]);
+      const was = p.want || e.value, to = f.type === "link" ? miniSpec(f.more) : null, list = to ? mini.table(to.key).all().map((x) => [String(x.id), String(miniPlain(x[to.title]) || "")]).sort((a, b) => inOrder.compare(a[1], b[1])) : f.type === "labels" ? mini.labels.used().map((x) => [x, x]) : f.type === "yesno" ? [["true", f.label], ["false", "Not " + f.label.toLowerCase()]] : f.more.split("|").map((x) => x.trim()).filter(Boolean).map((x) => [x, x]);
       const all = [["", f.type === "yesno" ? "All" : f.label + ": all"], ...list];
       if (p.want && !all.some((x) => x[0] === p.want)) all.push([p.want, f.type === "link" ? f.label + ": not here any more" : p.want]);
+      if (f.type === "labels") e.hidden = all.length < 2;
       const key = JSON.stringify(all);
       if (e.miniKey === key) {
         if (p.want) e.value = p.want;
@@ -235,9 +238,10 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       views.sync();
       names = new Map();
       const asked = flat(box.value).split(/\s+/).filter(Boolean), out = records.filter((x) => {
-        if (picks.some((p) => p.e.value && String(x[p.f.name] ?? (p.f.type === "yesno" ? false : "")) !== p.e.value)) return false;
+        const tags = mini.labels ? mini.labels.of(x.id) : [];
+        if (picks.some((p) => p.e.value && (p.f.type === "labels" ? !tags.some((w) => w.toLowerCase() === p.e.value.toLowerCase()) : String(x[p.f.name] ?? (p.f.type === "yesno" ? false : "")) !== p.e.value))) return false;
         if (!asked.length) return true;
-        const text = flat(s.fields.map((f) => f.type === "link" ? titleOf(f, x[f.name]) : /^(files?|yesno)$/.test(f.type) ? "" : Array.isArray(x[f.name]) ? x[f.name].join(" ") : miniPlain(x[f.name]) ?? "").join(" ") + " " + (o.words ? o.words(x) : ""));
+        const text = flat(s.fields.map((f) => f.type === "link" ? titleOf(f, x[f.name]) : /^(files?|yesno)$/.test(f.type) ? "" : Array.isArray(x[f.name]) ? x[f.name].join(" ") : miniPlain(x[f.name]) ?? "").concat(tags).join(" ") + " " + (o.words ? o.words(x) : ""));
         return asked.every((w) => text.includes(w));
       });
       const down = sort.startsWith("-") ? -1 : 1, f = known(sort.replace(/^-/, "")), options = f && f.type === "choice" ? optionsOf(f) : null;
@@ -288,7 +292,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   const first = !el.miniList, s = el.miniList = el.miniList || { most: 100, more: miniEl("button", "button", "", { type: "button" }) };
   const can = "button, a[href], input, select, textarea, [tabindex]", held = document.activeElement, at = [...el.children].find((n) => n.contains(held));
   const back = at ? { id: at.miniId, n: at === held ? -1 : [...at.querySelectorAll(can)].indexOf(held) } : null;
-  const draw = (x) => { const n = row(x); n.miniId = x.id; return n; };
+  const draw = (x) => { const n = row(x); n.miniId = x.id; return miniLabelled(n, x.id); };
   // The pins and the handles of an order by hand, where the finder says so.
   const dress = (some, more) => { const how = some[0] && miniHand.all && miniHand.all.get(some[0]); if (how) miniDress(el, some.map((x, i) => [el.children[i + (more || 0)], x]), how, s.records, more); };
   s.add = () => {
@@ -331,7 +335,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
 export const EVERYDAY_NEEDS: Readonly<Record<string, readonly string[]>> = {
   editor: ["miniEl", "miniCss", "miniSpec", "miniPlain", "fields", "undoToast", "miniPin"],
   finder: ["miniEl", "miniCss", "miniSpec", "miniPlain", "miniWay", "savedViews", "miniHand", "miniInOrder", "miniPin"],
-  longList: ["miniEl", "miniHand", "miniDress"],
+  longList: ["miniEl", "miniLabelled", "miniHand", "miniDress"],
 };
 
 /** How the model calls them (look.ts `HELPER_SIGNATURES`). */

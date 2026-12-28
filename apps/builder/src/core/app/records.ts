@@ -30,6 +30,7 @@ import { askedInput, askedOutput, type recordSums, type recordUndo, recordUndoId
 import { BROUGHT_IN } from "./broughtIn";
 import { type Hand, type HandIo, handKeeper } from "./hand";
 import { JOINED_FROM } from "./joined";
+import { fitLabels, HUES, LABEL_LIMITS, labelKeeper, type Labels } from "./labels";
 import { MADE_LINKS_BUILD_TEXT } from "./madeLinks";
 import { kindOf } from "./recordKinds";
 import { SAMPLES_KEY, sampleMarksSource, sampleShelf } from "./sampleRecords";
@@ -55,6 +56,9 @@ export const SEEDED_KEY = "app:seeded";
 export const RECORD_LIMITS = {
   tables: 8,
   fields: 30,
+  /** Labels on one record, and the characters of one (labels.ts). */
+  labels: 8,
+  label: 24,
   options: 24,
   /**
    * Records one table may hold. Measured with two linked tables both this full, eight fields a record: Mini gives the page a table
@@ -490,7 +494,7 @@ type Held = (f: TableField, value: unknown, but?: string) => AppRecord | undefin
  * What both sides do with a record, so the page and the Agent keep the same rules. Everything that does not fit is an
  * Error whose message is a plain sentence for the person. Serialised into both.
  */
-export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null, acts: RuleTools | null = null, plainer: typeof plainLong | null = plainLong, words: readonly string[] | null = null, steps: StepRules | null = null) {
+export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null, acts: RuleTools | null = null, plainer: typeof plainLong | null = plainLong, words: readonly string[] | null = null, steps: StepRules | null = null, labels: typeof fitLabels | null = null) {
   /** A field as a person reads it: its label, else its name in words. */
   const say = (f: string | Pick<TableField, "name" | "label">) =>
     typeof f !== "string" && f.label ? f.label : (typeof f === "string" ? f : f.name).replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase();
@@ -1065,6 +1069,12 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       if (other) no(f, new Error(`There is already ${/^[aeiou]/i.test(t.one) ? "an" : "a"} ${t.one} with the ${say(f)} "${text(v, 60, false)}"${f.name !== t.title && title(t, other) ? `: ${title(t, other)}` : ""}.`));
     }
     if (!tell && JSON.stringify(out).length > limits.record) throw new Error(`This ${t.one} is too long to keep.`);
+    // Labels stand beside the fields (labels.ts): what this change put on and took off, on what the record has now.
+    const tags = given["~:labels"] as { add?: unknown; off?: unknown } | undefined;
+    if (labels && tags && typeof tags === "object") {
+      const off = labels(tags.off, 99, 99).map((w) => w.toLowerCase());
+      out["~:labels"] = labels([...labels(from?.["~:labels"], 99, 99).filter((w) => !off.includes(w.toLowerCase())), ...labels(Array.isArray(tags) ? tags : tags.add, 99, 99)], limits.labels, limits.label);
+    }
     return along(t, out, from, was);
   };
 
@@ -1243,7 +1253,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, plain, title, pick, blank, empty, value, work, unworked, total, noTotal, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, older, start, id, order, read, act, roll, linked, nextId, newest, acts, steps };
+  return { say, text, or, same, plain, title, pick, blank, empty, value, work, unworked, total, noTotal, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, older, start, id, order, read, act, roll, linked, nextId, newest, acts, steps, labels };
 }
 /** `kvRecordStore` for a page or a worker. */
 export const recordStoreSource = (): string => `((h,p,q,t)=>(${kvRecordStore.toString()})(h,p,q,t,(${timesHere.toString()})))`;
@@ -1256,8 +1266,8 @@ export const plainSource = (tables: readonly TableSpec[]): string => (tables.som
 export const recordToolsSource = (tables: readonly TableSpec[], words: readonly string[] | null = null): string => {
   const plans = Object.fromEntries(tables.flatMap((t) => { const plan = stepPlanOf(t.fields, t.steps); return plan ? [[t.name, plan]] : []; }));
   const own = words && tables.some((t) => t.fields.some((f) => f.works || f.type === "number")) ? `,${inScript(words)}` : "";
-  const ticks = Object.keys(plans).length ? `${own || ",null"},(${stepRules.toString()})((t)=>(${inScript(plans)})[t],${JSON.stringify(STEP_KEY)})` : own;
-  return `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)},${tables.some((t) => t.repeats) ? `(${repeatRules.toString()})()` : "null"},${tables.some((t) => t.rules) ? `(${ruleTools.toString()})()` : "null"},${plainSource(tables)}${ticks})`;
+  const ticks = Object.keys(plans).length ? `${own || ",null"},(${stepRules.toString()})((t)=>(${inScript(plans)})[t],${JSON.stringify(STEP_KEY)})` : `${own || ",null"},null`;
+  return `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)},${tables.some((t) => t.repeats) ? `(${repeatRules.toString()})()` : "null"},${tables.some((t) => t.rules) ? `(${ruleTools.toString()})()` : "null"},${plainSource(tables)}${ticks},(${fitLabels.toString()}))`;
 };
 
 // ---- where records are kept --------------------------------------------------------------------------
@@ -1603,7 +1613,7 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER, quick: quickPlans(tables, tongueOf(code)) };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource(quickTexts(code))},(${handKeeper.toString()}));${more}})(${recordToolsSource(tables, words)});`;
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource(quickTexts(code))},(${handKeeper.toString()}),(io)=>(${labelKeeper.toString()})(tools.labels,${JSON.stringify(LABEL_LIMITS)},${JSON.stringify(HUES)},io));${more}})(${recordToolsSource(tables, words)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */
@@ -1625,7 +1635,7 @@ export interface StepsHere {
   drop(id: string): void;
 }
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
-function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, makeActed: ActedMaker | null, panel: ((io: RecordsIo) => (table: string) => Several | null) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void, makeDrafts: (host: CapHost, queue: SaveQueue) => ReturnType<typeof draftKeeper>, yours: (io: YoursIo) => YoursPage, quickOf: (io: QuickPageIo) => (t: TableSpec, r: AppRecord, o?: QuickAsk) => HTMLElement, makeHand: (io: HandIo) => (table: string) => Hand) {
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, makeActed: ActedMaker | null, panel: ((io: RecordsIo) => (table: string) => Several | null) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void, makeDrafts: (host: CapHost, queue: SaveQueue) => ReturnType<typeof draftKeeper>, yours: (io: YoursIo) => YoursPage, quickOf: (io: QuickPageIo) => (t: TableSpec, r: AppRecord, o?: QuickAsk) => HTMLElement, makeHand: (io: HandIo) => (table: string) => Hand, makeLabels: (io: Parameters<typeof labelKeeper>[3]) => Labels) {
   const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>) => void; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const { queue, read, no, say } = mb.saving;
@@ -2458,6 +2468,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const t = byName(String(name));
           return (t && several && several(t.name)) || null;
         },
+        // The labels people put on records (labels.ts): Mini's own blocks show and change them.
+        labels: makeLabels({
+          lists: () => cfg.tables.flatMap((t) => [live(t.name).values(), ...(real ? [samples.of(t.name).values()] : [])]),
+          one: (id) => { for (const t of cfg.tables) { const r = one(t.name, id); if (r) return r; } return null; },
+        }),
         // The saved views of one table's list (views.ts): Mini's own blocks draw them.
         views: (name: unknown) => {
           const t = byName(String(name));

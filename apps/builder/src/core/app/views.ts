@@ -286,6 +286,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   miniCss("views", ${css});
   const api = typeof mini !== "undefined" && mini.views ? mini.views(o.table) : null, where = "app:view:" + (o.at || o.table), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const several = typeof mini !== "undefined" && mini.several ? mini.several(o.table) : null, more = several ? [several.key] : [];
+  let tags = null;
   const select = miniEl("select", "field mk-views", null, { "aria-label": "View", "data-k": "view", hidden: "" }), keys = miniEl("span", "cluster mk-view-keys");
   const hand = o.list && typeof mini !== "undefined" && mini.hand ? mini.hand(o.table) : null, order = hand ? [miniEl("button", "button quiet mk-order", "By hand", { type: "button", hidden: "", "data-key": "order " + o.at })] : [], spot = "app:order:" + o.at;
   // The team's order where there is one, until this person says otherwise. A page that does not ask for its order (made before) has no button.
@@ -305,19 +306,25 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   if (o.list) {
     // A page's own search and filters: list has text, picks by name and what a view holds; bar has their controls.
     const { list, bar } = o, box = bar.querySelector("input"), said = (s) => Object.values(s.by || {});
-    const some = () => Object.fromEntries(Object.entries(list.picks).filter((x) => x[1]));
+    const some = () => Object.fromEntries([...Object.entries(list.picks), ["~labels", list.label]].filter((x) => x[1]));
+    // The labels people put on the records (labels.ts): the page's own filters go by its fields.
+    tags = typeof mini !== "undefined" && mini.labels ? miniEl("select", "field", null, { "aria-label": "Labels", "data-key": "labels", hidden: "" }) : null;
     o = {
       ...o,
-      keys: () => [...bar.querySelectorAll("[data-filter]")].map((f) => f.dataset.filter),
-      show: (s) => { list.text = box.value = s.q || ""; list.picks = { ...s.by }; list.held = { ...s.by }; },
+      keys: () => [...bar.querySelectorAll("[data-filter]")].map((f) => f.dataset.filter).concat(tags ? "~labels" : []),
+      show: (s) => { list.text = box.value = s.q || ""; list.held = { ...s.by }; list.label = list.held["~labels"] || ""; delete list.held["~labels"]; list.picks = { ...list.held }; },
       now: () => { const q = list.text.trim(), by = some(); return { ...(q ? { q } : {}), ...(Object.keys(by).length ? { by } : {}) }; },
       name: (s) => [...said(s), s.q].filter(Boolean).join(", ").slice(0, 40),
-      words: (s) => [...Object.entries(s.by || {}).map(([k, v]) => k + ": " + v), s.q ? '"' + s.q + '"' : ""].filter(Boolean).join(" · "),
+      words: (s) => [...Object.entries(s.by || {}).map(([k, v]) => (k === "~labels" ? "Labels" : k) + ": " + v), s.q ? '"' + s.q + '"' : ""].filter(Boolean).join(" · "),
     };
     o.clear = () => o.show({});
     list.held = {};
     bar.addEventListener("change", () => { list.held = {}; }, true);
     box.addEventListener("input", () => { list.text = box.value; o.draw(); });
+    if (tags) {
+      tags.addEventListener("change", () => { list.label = tags.value; o.draw(); });
+      bar.append(tags);
+    }
     bar.prepend(select);
     bar.append(...order, ...more, keys);
   }
@@ -405,6 +412,8 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     },
     shown: (records) => { if (several) several.look(records); if (typeof mini !== "undefined" && mini.listing) mini.listing(o.table, records, (o.bar || select.parentElement)?.parentElement); },
     leave: () => { o.clear(); hold(""); },
+    /** Whether a record has the label that is picked above a ready-made page's list. */
+    has: (id) => !tags || !o.list.label || mini.labels.of(id).some((w) => w.toLowerCase() === o.list.label.toLowerCase()),
     sync: () => {
       if (!first) first = now();
       const v = at ? one() : null;
@@ -418,6 +427,12 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
         else hold("");
       }
       if (at && !v && api && api.ready()) hold("");
+      if (!tags) return;
+      const list = mini.labels.used(), want = o.list.label || "";
+      if (want && !list.includes(want)) list.push(want);
+      tags.hidden = !list.length;
+      tags.replaceChildren(...["", ...list].map((w) => miniEl("option", "", w || "Any label", { value: w })));
+      tags.value = want;
     },
     look: (is) => {
       if (o.list) for (const f of o.bar.querySelectorAll("[data-filter]")) {
