@@ -187,7 +187,7 @@ Under the apps shown, **Asked for in Garden** has what someone needs an app for 
    waits for it.
 5. **Take back**, or **Remove** once there is an app, is for the person who asked, and takes along what the others said to it.
 
-An app made in one workspace can go on in another: see [Copy an app to another workspace](builder-carry.md).
+An app made in one workspace can go on in another: see [Move or copy an app to another workspace](builder-carry.md).
 
 ### Asking for a fix or a change in an app the team uses
 
