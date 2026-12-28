@@ -686,6 +686,15 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#open")).not.toMatch(/Tell/);
       expect(by.text("#changes")).toMatch(/The client knows/);
 
+      // Times are those of the place: a flight may land before it left, but not a whole night before.
+      await by.press("Add a booking");
+      await by.fill({ kind: "Flight", what: "Over the date line", day: day(43), at: "17:00", to: "10:00", state: "Booked" });
+      expect(by.text("#plan")).toMatch(/Over the date line/);
+      await by.press("It changed: Over the date line");
+      await by.fill({ at: "22:00", to: "06:00" });
+      expect(by.text(".form-error")).toMatch(/If it ends the next day/);
+      await by.press("Remove");
+
       // The text for the client keeps what it costs and what is written for the team out.
       await by.press("Change"); await by.fill({ notes: "Pays late", price: "900" });
       await by.press("Copy the plan for the client");

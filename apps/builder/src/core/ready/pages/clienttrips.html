@@ -59,7 +59,7 @@
 <!--together-->
 <script type="application/json" data-mini-tables>
 {"trips":{"one":"trip","many":"trips","title":"trip","fields":{"trip":"text!","client":"record: customer","start":"date","back":"date","who":"text","state":"choice: Planning | Agreed | Cancelled","price":"number","notes":"long"},"labels":{"trip":"where to, or what for","client":"for which client","start":"first day","back":"last day","who":"who looks after it","state":"how far it is","price":"price agreed with the client","notes":"what they like, and what to know"},"checks":{"back":"not before start","price":"0 or more"}},
- "bookings":{"one":"booking","many":"bookings","title":"what","fields":{"trip":"link!: trips","kind":"choice: Flight | Train or bus | Stay | Transfer or car | Tour or ticket | Other","what":"text!","day":"date","at":"text","until":"text","to":"text","whom":"text","state":"choice: To book | On hold | Booked | Cancelled","expires":"date","supplier":"record: supplier","phone":"text","code":"text","price":"number","files":"files","who":"text"},"labels":{"what":"what is it?","day":"day it starts","at":"time it starts","until":"day it ends, if later","to":"time it ends","whom":"for whom, if not everybody","state":"how far it is","expires":"on hold until","supplier":"booked with","phone":"number to call when something goes wrong","code":"booking code","price":"what it costs us","files":"voucher or ticket","who":"who books it"},"checks":{"price":"0 or more"}},
+ "bookings":{"one":"booking","many":"bookings","title":"what","fields":{"trip":"link!: trips","kind":"choice: Flight | Train or bus | Stay | Transfer or car | Tour or ticket | Other","what":"text!","day":"date","at":"text","until":"text","to":"text","whom":"text","state":"choice: To book | On hold | Booked | Cancelled","expires":"date","code":"text","supplier":"record: supplier","phone":"text","price":"number","files":"files","who":"text"},"labels":{"what":"what is it?","day":"day it starts","at":"time it starts","until":"day it ends, if later","to":"time it ends","whom":"for whom, if not everybody","state":"how far it is","expires":"on hold until","supplier":"booked with","phone":"number to call in trouble","code":"booking code","price":"what it costs us","files":"voucher or ticket","who":"who books it"},"checks":{"price":"0 or more"}},
  "travellers":{"one":"traveller","many":"travellers","title":"name","fields":{"trip":"link!: trips","name":"text!","note":"text"},"labels":{"name":"name, as in the passport","note":"what to know, like a window seat"}},
  "papers":{"one":"paper","many":"papers","title":"what","fields":{"traveller":"link!: travellers","what":"text!","due":"date","done":"yesno","until":"text","checked":"text"},"labels":{"what":"which paper","due":"needed by","done":"we have seen it","until":"valid until","checked":"fine for a trip until"}},
  "changes":{"one":"change","many":"changes","title":"what","fields":{"trip":"link!: trips","what":"text!","kind":"choice: Moved | Wanted","who":"text","on":"text","done":"yesno"},"labels":{"what":"what changes?","kind":"what it is","who":"who wrote it down","on":"when","done":"dealt with, and the client knows"}}}
@@ -78,7 +78,12 @@ const QUIET = { bookings: ["trip"], travellers: ["trip"], papers: ["traveller", 
 const CHECK = {
   bookings: (v) => {
     if (v.state !== "On hold") v.expires = null;
-    return v.state === "On hold" && !v.expires ? "Say until when it is on hold." : v.until && !v.day ? "Give the day it starts too." : v.until && v.until < v.day ? "It ends before it starts. Change one of the two days." : v.at && v.to && (v.until || v.day) === v.day && v.to < v.at ? "It ends before it starts. If it ends the next day, give that day." : "";
+    if (v.state === "On hold" && !v.expires) return "Say until when it is on hold.";
+    if (v.until && !v.day) return "Give the day it starts too.";
+    // Each time is that of its place, so a long flight may land before it left, even on the day before.
+    const flight = v.kind === "Flight", hours = (t) => Number(t.slice(0, 2)) + Number(t.slice(3)) / 60;
+    if (v.until && v.until < (flight ? addDays(v.day, -1) : v.day)) return "It ends before it starts. Change one of the two days.";
+    return v.at && v.to && (v.until || v.day) === v.day && hours(v.at) - hours(v.to) > (flight ? 10 : 0) ? "It ends before it starts. If it ends the next day, give that day." : "";
   },
 };
 /** Many countries want a passport to be valid this many months after the trip. The app asks to check, it does not know the rules. */
@@ -91,7 +96,7 @@ const addMonths = (date, n) => { const d = asDate(date), day = d.getDate(); d.se
 const full = (date) => written(asDate(date), { day: "numeric", month: "short", year: "numeric" });
 const hour = (time) => (time ? clock(`2026-01-05T${time}`) : "");
 const range = (a, b) => (a && b && a !== b ? `${dateWords(a)} to ${dateWords(b)}` : dateWords(a));
-/** The form on a record, with only these fields in it. */
+/** The form on a record, with only these of its fields in it. A record to choose, like the supplier, stays. */
 function only(...names) {
   const all = [...$("editor-fields").querySelectorAll("[name]")];
   for (const el of all) el.closest(".label").hidden = !names.includes(el.name);
@@ -107,6 +112,8 @@ const changesOf = (t) => partsOf("changes", "trip", t.id).sort((a, b) => (b.on |
 const lastDay = (t) => t.back || t.start || "";
 const isOver = (t) => t.state === "Cancelled" || (!!lastDay(t) && lastDay(t) < today());
 const away = (t) => t.state !== "Cancelled" && !!t.start && t.start <= today() && lastDay(t) >= today();
+/** So many days before a day, and never a day that is gone: nobody is late for a trip that was added today. */
+const by = (day, n) => [addDays(day, -n), today()].sort()[1];
 const client = (t) => t.client?.name || "the client";
 const ends = (b) => b.until || b.day;
 const goes = (b) => b.state !== "Cancelled";
@@ -143,13 +150,13 @@ const openOf = (t) => once(`open ${t.id}`, () => {
   for (const b of bookingsOf(t).filter(goes)) {
     const who = b.who || t.who, change = () => changer("Change", "", "bookings", b.id, () => editBooking(b), `see ${b.id}`);
     if (b.state === "On hold") put(b.id, `Book it or let it go: ${b.what}`, b.expires, () => [booked(b), setTo(b, "Cancelled", "Let it go", "quiet")], { who });
-    if (b.state === "To book") put(b.id, `Book: ${b.what}`, b.day && t.start ? addDays(b.day, -14) : "", () => [booked(b)], { who });
+    if (b.state === "To book") put(b.id, `Book: ${b.what}`, b.day && t.start ? by(b.day, 14) : "", () => [booked(b)], { who });
     if (b.day && t.start && (b.day < t.start || (lastDay(t) && ends(b) > addDays(lastDay(t), 1)))) put(`out ${b.id}`, `${b.what} is not within the days of the trip (${whenOf(b)})`, today(), () => [change()], { who, bad: true });
   }
   for (const [a, b] of clashes(t)) put(`clash ${b.id}`, `${b.what} starts at ${hour(b.at)}, before ${a.what} ends at ${hour(a.to)}`, today(), () => [changer("Change", "", "bookings", b.id, () => editBooking(b), `see ${b.id}`)], { who: b.who || t.who, bad: true });
-  for (const [a, b] of noBed(t)) put(`bed ${a}`, `No place to stay for ${a === b ? `the night of ${dateWords(a)}` : `the nights ${range(a, b)}`}`, addDays(t.start, -14), () => [adder("Add a stay", "", "bookings", () => newBooking(t, { kind: "Stay", day: a, until: addDays(b, 1) }), `stay ${t.id} ${a}`)]);
+  for (const [a, b] of noBed(t)) put(`bed ${a}`, `No place to stay for ${a === b ? `the night of ${dateWords(a)}` : `the nights ${range(a, b)}`}`, by(t.start, 14), () => [adder("Add a stay", "", "bookings", () => newBooking(t, { kind: "Stay", day: a, until: addDays(b, 1) }), `stay ${t.id} ${a}`)]);
   for (const p of travellersOf(t)) for (const x of papersOf(p)) {
-    if (!x.done) put(x.id, `${x.what} of ${p.name} is still to come`, x.due || (t.start && addDays(t.start, -30)), () => [act("We have it", "papers", x, () => seen(x, p))]);
+    if (!x.done) put(x.id, `${x.what} of ${p.name} is still to come`, x.due || (t.start && by(t.start, 30)), () => [act("We have it", "papers", x, () => seen(x, p))]);
     else if (x.until && lastDay(t) && x.until < lastDay(t)) put(x.id, `${x.what} of ${p.name} runs out on ${full(x.until)}, before the trip is over`, today(), () => [changer("Change", "", "papers", x.id, () => edit("papers", { id: x.id, why: p.name }), `paper see ${x.id}`)], { bad: true });
     else if (x.until && /passport/i.test(x.what) && lastDay(t) && x.until < addMonths(lastDay(t), SPARE) && x.checked !== lastDay(t)) put(x.id, `${x.what} of ${p.name} runs out on ${full(x.until)}, within ${SPARE} months after the trip. Check what the country asks for`, today(), () => [act("It is fine", "papers", x, () => changeAll("papers", [[x.id, { checked: lastDay(t) }]], `Fine for this trip: ${short(p.name)}`, x))]);
   }
@@ -158,8 +165,16 @@ const openOf = (t) => once(`open ${t.id}`, () => {
 const act = (words, table, r, press, name = "") => named(changer(words, name, table, r.id, press, `${words} ${r.id}`), `${words}: ${titleOf(table, r)}`);
 const setTo = (b, state, words, name) => act(words, "bookings", b, () => { changeAll("bookings", [[b.id, { state, expires: null }]], `${words}: ${short(b.what)}`, b); }, name);
 /** Booked: the form asks only for what one knows then. */
+let booking = "";
 function booked(b) {
-  return act("Booked", "bookings", b, () => { edit("bookings", { id: b.id, title: "Booked", why: line(short(b.what), whenOf(b)) }); $("editor-fields").querySelector('[name="state"]').value = "Booked"; only("code", "price", "phone", "files"); $("editor-remove").hidden = $("editor-board").hidden = true; });
+  return act("Booked", "bookings", b, () => { booking = b.id; edit("bookings", { id: b.id, title: "Booked", why: line(short(b.what), whenOf(b)) }); $("editor-fields").querySelector('[name="state"]').value = "Booked"; only("code", "price", "phone", "files"); $("editor-remove").hidden = $("editor-board").hidden = true; });
+}
+/** Two people had the same thing to book: whoever still has the form open hears of it before booking it again. */
+function drawBooked() {
+  const b = booking && $("editor").open && editing?.id === booking && TABLES.bookings.get(booking);
+  if (!b) booking = "";
+  $("editor-why").classList.toggle("bad", !!b && b.state !== editing.opened.state);
+  if (b && b.state !== editing.opened.state) $("editor-why").textContent = b.state === "Booked" ? `Somebody has just booked it${b.code ? `, code ${b.code}` : ""}. Nobody has to do it again.` : `Somebody has just changed it to ${b.state}.`;
 }
 function seen(x, p) {
   edit("papers", { id: x.id, title: `We have it: ${x.what}`, why: `${p.name}. Leave the day empty if it does not run out. Its number does not belong here.` });
@@ -185,7 +200,7 @@ function newTraveller(t) {
   edit("travellers", { given: { trip: t.id }, title: "Add a traveller", why: t.trip, then: (p) => {
     // Somebody who went before: the passport is known, if it was seen for this client.
     const old = client(t) !== "the client" && rows("papers").filter((x) => { const q = get("travellers", x.traveller), trip = q && get("trips", q.trip); return x.done && x.until > today() && /passport/i.test(x.what) && key(q?.name) === key(p.name) && key(trip?.client?.name) === key(t.client.name); }).sort((a, b) => b.until.localeCompare(a.until))[0];
-    add("papers", { traveller: p.id, what: "Passport", due: t.start ? [addDays(t.start, -30), today()].sort()[1] : null, done: !!old, until: old?.until || "" });
+    add("papers", { traveller: p.id, what: "Passport", due: t.start ? by(t.start, 30) : null, done: !!old, until: old?.until || "" });
     undoToast(old ? `${short(p.name)} went before: the passport is valid until ${full(old.until)}` : `Added ${short(p.name)}, with a passport still to come`);
   } });
 }
@@ -216,7 +231,9 @@ function drawTodo() {
 }
 /** What happens on a day in any trip that somebody is on. */
 function onDay(d) {
-  return rows("trips").filter((t) => t.state !== "Cancelled").flatMap((t) => bookingsOf(t).filter((b) => goes(b) && (b.day === d || (ends(b) === d && (b.kind === "Stay" || b.to)))).map((b) => ({ t, b, end: b.day !== d, time: b.day !== d ? b.to : b.at }))).sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
+  // Without a time, what ends is left before the next thing starts.
+  const first = (x) => x.time || (x.end ? "" : "99");
+  return rows("trips").filter((t) => t.state !== "Cancelled").flatMap((t) => bookingsOf(t).filter((b) => goes(b) && (b.day === d || (ends(b) === d && (b.kind === "Stay" || b.to)))).map((b) => ({ t, b, end: b.day !== d, time: b.day !== d ? b.to : b.at }))).sort((a, b) => first(a).localeCompare(first(b)));
 }
 function drawWeek() {
   const now = rows("trips").filter(away), days = [...Array(7).keys()].map((n) => inDays(n)).map((d) => [d, onDay(d)]).filter(([, list]) => list.length);
@@ -290,7 +307,7 @@ const widget = (own) => {
 const reminders = (own) => own("trips").filter((t) => !isOver(t) && isMe(t.who) && t.start).map((t) => ({ at: +new Date(`${addDays(t.start, -1)}T09:00`), text: `${short(t.trip)} starts tomorrow${openOf(t).length ? `, with ${openOf(t).length} still to do` : ""}` }));
 function draw() {
   $("tabs").hidden = view === "trip";
-  drawTodo(); drawWeek(); drawTrips(); drawTrip();
+  drawTodo(); drawWeek(); drawTrips(); drawTrip(); drawBooked();
 }
 
 // ---- Examples ----
