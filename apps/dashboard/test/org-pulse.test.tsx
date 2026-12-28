@@ -128,7 +128,7 @@ describe("Portal refresh", () => {
     vi.useFakeTimers();
     const listeners = new Map<string, (event?: unknown) => void>(), refresh = vi.fn();
     watchPortal((type, fn) => { listeners.set(type, fn); return () => {}; }, refresh)(true);
-    const say = (action: string, times: number, apart: number) => { for (let i = 0; i < times; i++) { listeners.get("portal.event")!({ action }); vi.advanceTimersByTime(apart); } };
+    const say = (action: string, times: number, apart: number) => { for (let i = 0; i < times; i++) { listeners.get("portal.event")?.({ action }); vi.advanceTimersByTime(apart); } };
     say("task.update", 20, 250); // five seconds of changes
     expect(refresh).toHaveBeenCalledTimes(2);
     vi.advanceTimersByTime(3_000);
