@@ -7,7 +7,7 @@ import { blocksOf, type BoardTask } from "../src/taskBlocks";
 
 // February 2024: the 5th is a Monday.
 const at = (d: number, h: number, m = 0) => new Date(2024, 1, d, h, m).getTime();
-const me = { id: "u1", name: "Rico" }, asha = { id: "u2", name: "Asha" };
+const me = { id: "u1", name: "Rico" };
 const ev = (o: Partial<ScheduleEvent>): ScheduleEvent => ({ title: "Event", kind: "meeting", start: 0, end: 1, host: me, attendees: [], ...o });
 const block = (id: string, start: number, minutes = 60, o: Partial<Stored> = {}, v: Partial<ScheduleEvent> = {}): Stored =>
   ({ id, private: true, readOnly: false, value: ev({ title: `Work ${id}`, kind: "build", start, end: start + minutes * MINUTE, about: { app: "dev.mini.teamboard", task: id, title: `Work ${id}` }, ...v }), ...o });
