@@ -80,6 +80,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one absence, from the days in Schedule 
     await see(/Teammates read: “Asha says: On holiday, until .+\. Ben covers”/);
     await press("Ask Ben to cover");
     await see("They have not answered yet");
+    // The dialog closes once what is due is kept too: the next person's window must not cut that off.
+    await vi.waitFor(async () => { await flush(); expect(document.querySelector(".going-away")).toBeNull(); }, 15_000);
 
     // 2. Ben is told once, has one list and nothing else, and says yes.
     await be(ben);
