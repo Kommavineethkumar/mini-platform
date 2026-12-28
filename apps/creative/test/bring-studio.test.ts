@@ -43,7 +43,7 @@ describe("Creative Bring in from Builder and Canvas", () => {
     });
     expect(card?.detail).toContain("Draft");
     // Builder draft links never leak onto shared team session cards.
-    expect(card && teamSource(card.card.source)).toBeNull();
+    expect(card?.card.source && teamSource(card.card.source)).toBeNull();
   });
 
   it("lists personal Canvas boards with previews, hides team workspaces quietly, and refuses untrusted callers", async () => {
@@ -79,7 +79,7 @@ describe("Creative Bring in from Builder and Canvas", () => {
     });
     expect(board?.detail).toContain("1 frame");
     expect(board?.detail).toContain("Verify email");
-    expect(board && teamSource(board.card.source)).toBeNull();
+    expect(board?.card.source && teamSource(board.card.source)).toBeNull();
 
     // In a team workspace, Canvas refuses with conflict and BringIn translates that to Refused so the tab hides cleanly.
     const teamHost: BringHost = {

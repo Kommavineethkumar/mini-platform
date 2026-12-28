@@ -32,6 +32,10 @@ for oneself or for everyone who shares the records.
 
 A board, calendar or chart that is drawn from what the finder found follows the view too. One drawn from all records does not.
 
+Where the app shows its records as a list, a board or a calendar (`recordViews`, builder-app-kit.md), a view opens the way it was saved. Switching is not
+something to save by itself. It counts once a view is open: then the buttons to save the change stand there. While a view is open the
+switch belongs to the view, so when the view is left the person's own way is there again.
+
 ## How it works
 
 `core/app/views.ts` has both halves.
@@ -40,7 +44,7 @@ A board, calendar or chart that is drawn from what the finder found follows the 
 - **`savedViews`** is the block that `finder` and the ready-made lists call. Like the other blocks it is added to the page at the
   preview and at publishing, never to the app's own html.
 
-A view is `{ q, by, sort, also }`: the words, the filters by field, the order, and what the app itself gave. It holds no records.
+A view is `{ q, by, sort, also, as }`: the words, the filters by field, the order, what the app itself gave, and list, board or calendar. It holds no records.
 `savedViews` compares what is on screen with the view as it was opened, so it knows whether anything changed. A field is kept under its first
 name (`moved` in the table's schema), which every version of the app can read, and turned into today's when the view is read.
 

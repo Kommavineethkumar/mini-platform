@@ -19,6 +19,8 @@ import { dayKey } from "./dayGlance";
 import { TASKS_LIST } from "./dayGlanceAsk";
 import { inboxHeard, inboxItems, inboxLoading, inboxTeam, markInboxRead, openItem, refreshInbox } from "./inbox";
 import { bare, group, hush, sameWork, toItems, type InboxItem, type InboxNote } from "./inboxLogic";
+import { holdApps } from "./inboxAppsLogic";
+import { appChoices } from "./inboxApps";
 import { keepBack } from "./inboxMuteLogic";
 import { mutes } from "./inboxMutes";
 import { putAway } from "./inboxSnoozeLogic";
@@ -53,7 +55,7 @@ const known = signal<Known>(NOTHING);
 const asks = computed(() => {
   const front = inboxTeam.value, frontKey = front ? orgKey(front) : "", live = !!front && !(inboxLoading.value && !inboxItems.value.length);
   const others = [...known.value.asks].flatMap(([key, s]) => (key === frontKey && live ? [] : s.rows));
-  const { heard } = keepBack(putAway(others, snoozes.value, snoozeNow.value).here, mutes.value, (account) => noteWords.me?.(account));
+  const { heard } = keepBack(holdApps(putAway(others, snoozes.value, snoozeNow.value).here, appChoices.value, noteWords).heard, mutes.value, (account) => noteWords.me?.(account));
   const all = [...(live ? inboxHeard.value : []), ...heard];
   return group(contexts.value, all, now.value, noteWords).filter((g) => g.id === "yours").flatMap((g) => g.items);
 });

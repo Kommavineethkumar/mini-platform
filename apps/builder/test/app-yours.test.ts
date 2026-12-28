@@ -196,6 +196,18 @@ describe("the first page of a shared app", () => {
     await wait(() => expect(h.shown()).toBe("all"));
   });
 
+  it("stays when somebody presses Manage in the team's line, which draws that line again", async () => {
+    const { open } = await team();
+    const ben = await open(), h = at(ben);
+    await wait(() => expect(h.shown()).toBe("mine"));
+    // A real press lets the line be drawn again before the click has come all the way up.
+    ben.el("[data-mini-team-bar]").addEventListener("click", (e) => (e.target as Element).remove(), { once: true });
+    ben.press("Manage");
+    await wait(() => expect(ben.bar()).toContain("can see these records"));
+    await new Promise((r) => setTimeout(r, 120));
+    expect(h.shown()).toBe("mine");
+  });
+
   it("comes back when the app draws its whole page again, and leaves an app alone that has no place for it", async () => {
     const { open } = await team();
     const ben = await open(), h = at(ben);

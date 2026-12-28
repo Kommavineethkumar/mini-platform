@@ -765,12 +765,14 @@ export async function buildBuilderApp(
 
   const head = builtApp.head;
   const turn = builtApp.turns[head];
+  // A person's own copy: whoever hears of the change should not think that the others have it.
+  const only = nextDraft.build ? "Only the person's own copy has this. Those who build the app with them get it once it is added there, in Builder. " : nextDraft.fromTeam ? "This is the person's own copy of a teammate's app, which stays as it is. They can suggest the change to that teammate in Builder. " : "";
   return {
     draftId: row.id,
     name: nextDraft.name,
     built: true,
     version: head + 1,
     ...(turn?.say ? { summary: oneLine(turn.say, 240) } : {}),
-    next: `${turn?.said ? `Tell the person what this means for the people using the app. ${[...turn.said.people, turn.said.records].join(" ")} They keep the version they have until it is shared again. ` : ""}Built version ${head + 1} of "${nextDraft.name}" in Builder. Nothing is installed, shared, or published yet — open "${nextDraft.name}" in Builder to try it and press Publish when ready.`,
+    next: `${turn?.said ? `Tell the person what this means for the people using the app. ${[...turn.said.people, turn.said.records].join(" ")} They keep the version they have until it is shared again. ` : ""}${only}Built version ${head + 1} of "${nextDraft.name}" in Builder. Nothing is installed, shared, or published yet — open "${nextDraft.name}" in Builder to try it and press Publish when ready.`,
   };
 }

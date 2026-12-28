@@ -75,6 +75,8 @@ function onEvent(ev: MiniEvent): void {
   if (!isRuntimeWindow && mayJoin(ev)) void Promise.all([import("./teamRulesJoined"), store()]).then(([m, s]) => { loaded = s; m.joinHeard(ev); }, () => undefined);
   if (!isRuntimeWindow && mayRow(ev)) void Promise.all([import("./teamRulesRows"), store()]).then(([m, s]) => { loaded = s; m.rowsHeard(ev); }, () => undefined);
   if (!isRuntimeWindow && mayBeRecord(ev) && (records || ev.mine === true)) void Promise.all([import("./teamRulesRecords"), store()]).then(([m, s]) => { loaded = s; records = true; return m.recordsWritten(ev); }, () => undefined);
+  // A number in another app may have it in it (teamRulesAmounts.ts).
+  if (!isRuntimeWindow && ev.mine === true && mayBeRecord(ev)) void Promise.all([import("./teamRulesAmounts"), store()]).then(([m, s]) => { loaded = s; return m.followHeard(ev); }).catch(() => undefined);
   if (!isRuntimeWindow && (recordRuleSet(ev) || (records && (ev.type === "portal.resync" || ev.type === "events.lagged")))) readyForRecords(ev.type !== "portal.collab.ops");
   // The Portal is back: what it did not answer about is looked at now.
   if (ev.type === "portal.resync" || (ev.type === "portal.feed" && (ev as { open?: unknown }).open === true)) resume();

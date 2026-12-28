@@ -174,7 +174,10 @@ function drawWeeks() {
 }
 
 // ---- Pressing and opening ----
-$("new").addEventListener("click", () => { const all = branches(), b = TABLES.branches.get(load("branch", "")) || all.find((x) => isMe(x.lead)) || (all.length === 1 ? all[0] : undefined); enter(b, b && !dayOfBranch(b, today()) ? today() : undefined); });
+$("new").addEventListener("click", () => withOwn("branches", (then) => edit("branches", { title: "First, which branch is it?", why: "Add the branch, and what a good day brings in.", then }), (first) => {
+  const all = branches(), b = TABLES.branches.get(first || load("branch", "")) || all.find((x) => isMe(x.lead)) || (all.length === 1 ? all[0] : undefined);
+  enter(b, b && !dayOfBranch(b, today()) ? today() : undefined);
+}));
 $("before").addEventListener("click", () => { shown = addDays(shown, -7); redraw(); });
 $("after").addEventListener("click", () => { shown = addDays(shown, 7); redraw(); });
 $("branch").addEventListener("change", () => { save("branch", $("branch").value); redraw(); });

@@ -112,6 +112,10 @@ const LISTS: readonly ReadyApp[] = [
     text: "A guest list for an event. Keep each guest or family with how many they are, whether they are coming, what they eat, their table and how to reach them, and each table with its seats. Count how many are coming, show who has not answered, who has no table and what to tell the kitchen, and the seats left at each table.",
     has: ["Who is coming, and who still has to answer", "Tables with the seats left", "What everyone eats, for the kitchen"],
     next: ["Add the presents, and who has been thanked", "Print name cards for the tables", "Add costs for each guest"] },
+  { id: "members", name: "Members and fees", group: "Team", find: "club society choir band sports school parents membership subscription dues paid treasurer contact list", icon: "card",
+    text: "A list of the members of our group. Keep each member with their group, whether they are a member, trying it out or have left, phone, email, parent or carer, the day they joined, a fee of their own if it is not the usual one, and notes, and each term with its first day and fee. Let me tick off who has paid for a term, and show who still has to pay, how many have paid for each term and what came in.",
+    has: ["Everybody, with how to reach them", "Who still has to pay for the term, ticked off as they do", "How many have paid for each term, and what came in"],
+    next: ["Add birthdays, and remind me a day before", "Add who may be called in an emergency", "Print the list of one group"] },
   { id: "plants", name: "Plant care", group: "Home", find: "garden water watering flowers balcony houseplants", icon: "plant",
     text: "A plant care app. Keep each plant with where it stands, how many days it can wait for water, when it was last watered, its light, what it likes and a photo, and dated notes. Show which plants need water now and in the next 3 days, let me tick one when it is watered, and remind me on the day.",
     has: ["Which plants need water today", "What each one likes, with a photo and notes", "A reminder on the day"],
@@ -184,7 +188,9 @@ const PAGES: Readonly<Record<string, () => Promise<{ default: ReadyPage }>>> = {
   legal: () => import("./pages/legal"),
   support: () => import("./pages/support"),
   helpers: () => import("./pages/helpers"),
-  oncall: () => import("./pages/oncall"), jobs: () => import("./pages/jobs"),
+  oncall: () => import("./pages/oncall"),
+  frontdesk: () => import("./pages/frontdesk"),
+  jobs: () => import("./pages/jobs"),
   branches: () => import("./pages/branches"), daily: () => import("./pages/daily"), shifts: () => import("./pages/shifts"),
 };
 const pageOf = async (id: string): Promise<ReadyPage> => {

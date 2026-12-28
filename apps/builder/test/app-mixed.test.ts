@@ -281,7 +281,7 @@ describe("the same one twice", () => {
     expect(h.text()).toContain("Roofroof");
     // A total goes by what the one that is kept will hold.
     expect(h.text()).toContain("Total20");
-    await h.press("Keep one, delete the other");
+    await h.press("Join into one");
     await h.say("No two visits have the same what.");
     await wait(() => expect(all(p)).toEqual(["a Done 2099-01-05", "Roof Planned 2099-01-05", "a Planned 2099-01-12"]));
     expect(api(p).visits.get("b")).toMatchObject({ outcome: "leaks", price: 10 });

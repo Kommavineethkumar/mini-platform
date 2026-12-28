@@ -945,6 +945,18 @@ describe("opened at a record a teammate sent", () => {
     to({ using: "team" }); await tick();
     expect(open).not.toHaveBeenCalled();
   });
+  it("waits for the workspace's first answer where the app was never open before, and asks then", async () => {
+    const f = fakeTeam({ available: false }), open = vi.fn();
+    let answered: () => void = () => {};
+    Object.assign(f.team, { say: vi.fn(), checked: new Promise<void>((done) => { answered = done; }) });
+    off = mountTeamBar(f.team, document, undefined, { open, onSent: (cb) => cb(sent) }); await tick();
+    // The app says how it stands before anybody answered.
+    f.to({}); await tick();
+    f.to({ available: true, shared: true, sharedBy: "Asha", undecided: true }); answered(); await tick();
+    expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
+    await press("Open the shared records");
+    expect(open).toHaveBeenCalledWith("deals", "a");
+  });
   it("says so when the records are not shared any more", async () => {
     const { say, open } = await at({});
     expect(say).toHaveBeenCalledWith("That record is not shared any more, so it cannot be opened here.");
