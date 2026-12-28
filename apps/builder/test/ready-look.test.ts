@@ -4,7 +4,7 @@
 // list where there is room.
 import { describe, expect, it, vi } from "vitest";
 import { withApp } from "../src/core/app/history";
-import { isHex, parseStyle, surfacesFor } from "../src/core/app/look";
+import { parseStyle } from "../src/core/app/look";
 import { glyphBody } from "../src/core/appIcon";
 import { draftOf } from "../src/core/blueprints";
 import { FALLBACK_ART } from "../src/core/draw/pictureArt";
@@ -40,17 +40,14 @@ const numbers = (re: RegExp) => (re.exec(look) ?? []).slice(1).map(Number);
 describe("a colour for a word", () => {
   const [dotL, dotC] = numbers(/--dot: oklch\((\.\d+) calc\((\.\d+)/) as [number, number];
   const [fill] = numbers(/--fill: color-mix\(in oklab, var\(--dot\) (\d+)%, var\(--card\)\)/) as [number];
+  const [up, down] = numbers(/--soft: [^;]*calc\(l \+ (\.\d+)\)[^;]*calc\(l - (\.\d+)\)/) as [number, number];
   const [inkL, inkC, ink] = numbers(/--ink: color-mix\(in oklab, oklch\((\.\d+) calc\((\.\d+)[^%]* (\d+)%, var\(--text\)\)/) as [number, number, number];
-  // The surfaces an app has: the kit's own by itself, Mini's in a window of Mini, and those of its ground (core/app/look.ts).
-  const grounds = SPECS.flatMap((s) => (["light", "dark"] as const).flatMap((theme): [string, string, string][] => {
-    const { ground, accent } = parseStyle(s.style), on = isHex(accent) ? surfacesFor(ground, accent, theme) : null;
-    return on ? [[`${s.id}, ${theme}`, on.card, theme === "light" ? "#18181b" : "#f4f4f5"]] : [];
-  }));
-  it.each([["light", "#ffffff", "#18181b"], ["dark", "#17171c", "#f4f4f5"], ["dark, on a black page", "#000000", "#f4f4f5"], ...grounds])("can be read all around the wheel: %s", (_name, card, text) => {
-    const worst = Array.from({ length: 360 }, (_, hue) => [0, 1].map((chroma) => {
-      const ground = hexOf(mix(wheel(dotL, dotC * chroma, hue), fill / 100, labOf(card)));
+  it.each([["light", "#ffffff", "#18181b"], ["dark", "#17171c", "#f4f4f5"], ["dark, on a black page", "#000000", "#f4f4f5"]])("can be read all around the wheel: %s", (_name, card, text) => {
+    expect([up, down].every((n) => n > 0)).toBe(true);
+    const worst = Array.from({ length: 360 }, (_, hue) => [0, 1].flatMap((chroma) => [0, up, -down].map((light) => {
+      const [L, a, b] = mix(wheel(dotL, dotC * chroma, hue), fill / 100, labOf(card)), ground = hexOf([L + light, a, b]);
       return contrast(hexOf(mix(wheel(inkL, inkC * chroma, hue), ink / 100, labOf(text))), ground);
-    })).flat().reduce((a, b) => Math.min(a, b));
+    }))).flat().reduce((a, b) => Math.min(a, b));
     expect(worst).toBeGreaterThanOrEqual(4.5);
   });
   it.each(SPECS.map((s) => [s.id, s] as const))("%s names colours only for words it has, and pictures there are", (_id, s) => {

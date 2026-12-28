@@ -1,1 +1,1 @@
-minor: Every ready-made app has a look of its own: colours that mean something, people and things you can tell at a glance, and a record beside its list
+minor: The ready-made apps look softer and are easier to scan: small pictures and initials in pale colours like an app's icon, colours that mean something, and a record beside its list

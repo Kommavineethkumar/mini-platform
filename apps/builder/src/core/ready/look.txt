@@ -1,14 +1,15 @@
-/* Colours: tint() in the script sets --hue, a place on the colour wheel. */
+/* Colours: tint() in the script sets --hue, a place on the colour wheel. --soft is lit from the top left, as an app's icon is. */
 .tint {
   --dot: oklch(.65 calc(.15 * var(--chroma, 1)) var(--hue));
   --fill: color-mix(in oklab, var(--dot) 16%, var(--card));
   --ink: color-mix(in oklab, oklch(.55 calc(.15 * var(--chroma, 1)) var(--hue)) 58%, var(--text));
+  --soft: linear-gradient(145deg, oklch(from var(--fill) calc(l + .035) c h), oklch(from var(--fill) calc(l - .045) c h));
 }
 .tag.tint, .field.tint, .mk-item.tint { background-color: var(--fill); color: var(--ink); }
 .field.tint { border-color: transparent; font-weight: 600; }
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
 .face, .mark, .ring, .leaf { position: relative; flex: none; display: inline-grid; place-items: center; align-content: center; width: var(--size, 38px); height: var(--size, 38px); font-size: calc(var(--size, 38px) * .36); font-weight: 600; line-height: 1; }
-.face, .mark { background: var(--fill); color: var(--ink); }
+.face, .mark { background: var(--fill); background-image: var(--soft); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--dot) 14%, transparent), 0 2px 5px color-mix(in oklab, var(--dot) 16%, transparent); }
 .nobody { border: 1.5px dashed color-mix(in srgb, var(--muted) 60%, transparent); background: none; }
 //#face
 .face { border-radius: 50%; }
@@ -20,8 +21,8 @@
 .faces > .sub { margin-inline-start: 4px; }
 //#end
 //#mark
-.mark { border-radius: 28%; font-size: calc(var(--size, 38px) * .45); }
-.mark svg { width: calc(var(--size, 38px) * .56); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.mark { border-radius: 32%; font-size: calc(var(--size, 38px) * .45); }
+.mark svg { width: calc(var(--size, 38px) * .56); fill: color-mix(in oklab, var(--dot) 22%, transparent); stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 //#end
 //#leaf
 .leaf { gap: 2px; border-radius: var(--r-field, 10px); background: color-mix(in srgb, var(--text) 6%, var(--card)); }
