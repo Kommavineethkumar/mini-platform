@@ -5,6 +5,7 @@ import { useMemo } from "preact/hooks";
 import type { Done, ShopList } from "./api";
 import type { BuyAgain } from "./BuyAgainDialog";
 import { type Bought, keepOf, needAgain, toOffer } from "./buyAgain";
+import { costOf, FROM_MAX } from "./costs";
 import { oneLine } from "./dish";
 import { typedText, counted } from "./sentences";
 import { backTo, entryProblem, getsKey, gotKey, keyOf, lineKey, lineValue, myName, opsBetween, type Person, readShared, PARTS_MAX, readBought, ROOM, SHARED_MAX, type SharedEntry, sharedOut, type SharedOp, type SharedValue, signed } from "./shared";
@@ -185,8 +186,10 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
       async change(id, to) {
         const name = to.name === undefined ? undefined : capital(oneLine(to.name)).slice(0, THING_MAX), amount = to.amount === undefined ? undefined : oneLine(to.amount);
         if (name === "") throw problem("Give it a name.");
+        const from = to.from === undefined ? undefined : oneLine(to.from).slice(0, FROM_MAX), cost = typeof to.cost === "number" ? costOf(to.cost, to.currency ?? "") : to.cost;
+        if (cost && "help" in cost) throw problem(cost.help);
         const { out, back } = await change((s) => {
-          const l = lineIn(s, id), next = changeLine(s, l, { name, amount, group: to.group });
+          const l = lineIn(s, id), next = changeLine(s, l, { name, amount, group: to.group, from, cost });
           s.lines[next.id] = { ...next, parts: next.parts.map((p) => (p.who ? p : signed(p, me))) };
           return { line: next, moved: next.group !== l.group };
         });

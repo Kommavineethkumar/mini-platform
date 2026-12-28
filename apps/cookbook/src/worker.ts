@@ -4,6 +4,9 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput, parseKeptSubject } from "@mini/sdk/kept";
+import { plainMoney } from "@mini/sdk/money";
+import { isCurrency } from "@mini/types/currencies";
+import { homeCurrency } from "@mini/types/region";
 import { type LinkedItem, linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/linked";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { dishesScreen, type DishOut, dishOut, tonightWidget } from "./answers";
@@ -16,6 +19,8 @@ import { TEAM_DISHES, teamDishProblem, type TeamValue } from "./teamDishes";
 import { type TeamAnswer, teamAnswer, teamDates, teamLinks, teamSection, teamToBuy, teamTonight } from "./teamGlance";
 import { tripProblem, TRIPS, type TripValue } from "./trips";
 import { type Cooked, type CookedOut, cookedOut, histories, isVerdict, newestFirst, type Verdict, VERDICTS, verdictText } from "./cooked";
+import { foodKey } from "./food";
+import { cashOf, costOf, FROM_MAX, type KnownOf, type Says, totalText } from "./costs";
 import { addDays, daysFrom, dayInWords, dayOf, isDay, WEEK } from "./days";
 
 import { type Dish, type DishFields, dishProblem, type DishRow, findDishes, flat, LIMITS, minutesText, oneLine, pickDish, SERVES, tagsOf, tidyFields, withFields } from "./dish";
@@ -50,7 +55,7 @@ export interface WeekOut { from: string; to: string; today: string; days: DayOut
 export interface FillInput { from?: string; days?: number; busy?: { date: string; minutes?: number }[]; skip?: string[]; avoid?: string[]; dishes?: string[]; servings?: number; shopping?: boolean }
 /** What went on the shopping list with the plan. `notAdded`: kept dinners that name a food to leave out. */
 export interface FilledShopping { added: string[]; already: string[]; leftOut: string[]; atHome: string[]; notAdded: string[]; left: number }
-export interface ListOut { groups: GroupOut[]; left: number; ticked: number; text: string }
+export interface ListOut { groups: GroupOut[]; left: number; ticked: number; text: string; /** What it costs in all, in words. Only when something on it has a cost. */ total?: string }
 
 export type Actions = {
   "cookbook.dishes.search.v1": { input: { query?: string; tag?: string; limit?: number }; output: { dishes: Omit<DishRow, "page">[]; count: number; more: number; total: number; tags: { name: string; count: number }[] } };
@@ -75,7 +80,7 @@ export type Actions = {
   "cookbook.shopping.needed.v1": { input: { from?: string; days?: number }; output: ToBuyOut };
   "cookbook.shopping.add.v1": { input: ShopInput; output: Said & { added: ItemOut[]; already: string[]; leftOut: string[]; atHome: string[]; left: number } };
   "cookbook.shopping.tick.v1": { input: Which & { ticked?: boolean }; output: { message: string; /** Null: it was so already. */ undo: Undo | null; item: ItemOut; left: number } };
-  "cookbook.shopping.change.v1": { input: { id: string; name?: string; amount?: string; group?: string }; output: Said & { item: ItemOut } };
+  "cookbook.shopping.change.v1": { input: { id: string; name?: string; amount?: string; group?: string; from?: string; cost?: number | null; currency?: string }; output: Said & { item: ItemOut } };
   "cookbook.shopping.remove.v1": { input: { ids?: string[]; ticked?: boolean; everything?: boolean }; output: Said & { removed: number; left: number } };
   "cookbook.basics.get.v1": { input: Record<string, never>; output: { items: string[] } };
   "cookbook.basics.set.v1": { input: { items: string[] }; output: Said & { items: string[] } };
@@ -259,7 +264,18 @@ function shopFor(s: State, meals: readonly Meal[], again: boolean): { put: Put; 
 }
 
 function shopAnswer(s: State, p: Put, already: string[], leftOut: string[], message: string, atHome: string[] = []): Omit<Actions["cookbook.shopping.add.v1"]["output"], "undo"> {
-  return { added: p.lines.map((l) => itemOut(l, today())), already, leftOut, atHome, left: left(s), message };
+  return { added: p.lines.map((l) => itemOut(l, today(), s.shopping.known)), already, leftOut, atHome, left: left(s), message };
+}
+
+/** The currency of a cost that came without one: what this thing or the last one with a cost was paid in, or else the one of this region. */
+const codeFor = (known: KnownOf, name: string): string => known[foodKey(name)]?.paid?.code ?? Object.values(known).reverse().find((k) => k.paid)?.paid?.code ?? homeCurrency();
+/** What a thing costs, as it was given. */
+function costIn(v: unknown, code: string): Says["cost"] {
+  if (v === undefined || v === null) return v;
+  if (typeof v !== "number") throw refuse("cost must be a number, or null for none.");
+  const c = costOf(v, code);
+  if ("help" in c) throw refuse(c.help);
+  return c;
 }
 
 /** Days in one read of what was cooked. */
@@ -486,8 +502,8 @@ export default defineWorker<Actions>({
   // ---------------------------------------------------------------- shopping
 
   async "cookbook.shopping.list.v1"(_input, ctx) {
-    const s = await read(ctx, { shopping: true }), groups = groupsOf(s.shopping, today()), open = left(s);
-    return { groups, left: open, ticked: linesOf(s.shopping).length - open, text: listText(groups) };
+    const s = await read(ctx, { shopping: true }), groups = groupsOf(s.shopping, today()), open = left(s), total = totalText(groups.flatMap((g) => g.items), (minor, code) => plainMoney(minor, cashOf(code)));
+    return { ...(total ? { total } : {}), groups, left: open, ticked: linesOf(s.shopping).length - open, text: listText(groups) };
   },
 
   async "cookbook.shopping.needed.v1"(input, ctx) {
@@ -547,7 +563,7 @@ export default defineWorker<Actions>({
       const { ticked: was, ...rest } = l, next: Line = ticked ? { ...rest, ticked: was ?? Date.now() } : rest;
       already = isLeft(l) !== ticked;
       s.shopping.lines[l.id] = next;
-      return { item: itemOut(next, today()), left: left(s) };
+      return { item: itemOut(next, today(), s.shopping.known), left: left(s) };
     }, false);
     return { ...out, message: ticked ? `Ticked ${out.item.name}. ${out.left ? `${counted(out.left, "thing")} left.` : "That was the last one."}` : `${out.item.name} is back on the list.`,
       undo: already ? null : { action: "cookbook.shopping.tick.v1", input: { id: out.item.id, ticked: !ticked }, title: `${ticked ? "Untick" : "Tick"} ${out.item.name}` } };
@@ -558,13 +574,15 @@ export default defineWorker<Actions>({
     if (name === "") throw refuse("Give it a name.");
     const wanted = input?.group, group: GroupId | undefined = wanted === undefined ? undefined : isGroup(wanted) ? wanted : GROUPS.find((g) => g.name.toLowerCase() === String(wanted).toLowerCase())?.id;
     if (wanted !== undefined && !group) throw refuse(`There is no group “${String(wanted)}”. Use one of these: ${GROUPS.map((g) => g.name).join(", ")}.`);
+    const from = input?.from === undefined ? undefined : oneLine(textOf(input.from, "from", FROM_MAX));
+    if (input?.currency !== undefined && !isCurrency(input.currency)) throw refuse("currency must be a code like EUR.");
     const { out, undo } = await change(ctx, { shopping: true }, (s) => {
       const l = s.shopping.lines[String(input?.id)];
       if (!l) throw refuse("That is not on the shopping list any more.", "not_found");
-      const next = changeLine(s.shopping, l, { name, amount, group });
-      return { line: next, moved: next.group !== l.group };
+      const next = changeLine(s.shopping, l, { name, amount, group, from, cost: costIn(input.cost, input.currency ?? codeFor(s.shopping.known, l.name)) });
+      return { line: next, item: itemOut(next, today(), s.shopping.known), moved: next.group !== l.group };
     });
-    return { item: itemOut(out.line, today()), message: `${lineText(out.line)}${out.moved ? ` is now under ${groupName(out.line.group)}` : " is saved"}.`, ...undoOf(undo, `Put ${out.line.name} back as it was`) };
+    return { item: out.item, message: `${lineText(out.line)}${out.moved ? ` is now under ${groupName(out.line.group)}` : " is saved"}.`, ...undoOf(undo, `Put ${out.line.name} back as it was`) };
   },
 
   async "cookbook.shopping.remove.v1"(input, ctx) {
