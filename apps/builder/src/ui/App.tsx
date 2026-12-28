@@ -2173,10 +2173,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (!origin || built) return teamBuild.bringIn();
       const mine = currentDraft.current, page = await team?.page(origin), since = mine && baseOf(mine, teamUi.card)?.version;
       if (!mine?.app || !page || !since) throw new Error("Open your copy again, then try once more.");
-      const own = whatChanged(mine.app) !== "";
+      const put = (await import("../core/teamMerge")).together(mine.app, since, page, keptPage(mine, since));
       // Both changed the same part: the person looks at the two, and chooses there.
-      if (own && typeof (await import("../core/teamMerge")).together(mine.app, since, page, keptPage(mine, since)) === "string") { setTeamKey(origin.key); return false; }
-      await takeNewer(origin, page, own);
+      if (typeof put === "string") { setTeamKey(origin.key); return false; }
+      // With nothing of the person's own in it, it is the teammate's version as it is.
+      await takeNewer(origin, page, put.page.html !== page.html);
       return true;
     },
   });
