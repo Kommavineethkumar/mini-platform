@@ -9,8 +9,8 @@ import { readTeamRoom, roomClosed, teamRoomPath } from "./coreRooms";
 import { changesIn, isQuiet, madeMark, madeWeek, unclear, type MadeChange, type MadeWeek } from "./madeWeek";
 import { weekStart } from "./weekRecap";
 
-/** One kind of record of one app, and its week. */
-export interface MadePart { mark: string; kind: AppRecordKind; week: MadeWeek }
+/** One app and its week, for each kind of record it had something of. */
+export interface MadePart { mark: string; app: string; appName: string; kinds: { kind: AppRecordKind; week: MadeWeek }[] }
 export interface MadeRead { parts: MadePart[]; /** Some of it did not answer. */ missed: boolean }
 export const NO_MADE: MadeRead = { parts: [], missed: false };
 
@@ -39,8 +39,8 @@ async function look(scope: CollabScope, week: string, only: ReadonlySet<string> 
   if (!shared) return { parts: [], missed: true };
   // Its id on the Portal: in front of it stands what this computer calls the account.
   const bare = (scope.workspaceId ?? "").split("/").at(-1) ?? "";
-  const markOf = (s: Shared) => madeMark(bare, week, { app: s.kind.app, key: s.key, table: s.kind.table });
-  const queue = shared.map((s, at) => ({ s, at, mark: markOf(s) })).filter((x) => !only || only.has(x.mark)), found: (MadePart & { at: number })[] = [];
+  const markOf = (s: Shared) => madeMark(bare, week, { app: s.kind.app, key: s.key });
+  const queue = shared.map((s, at) => ({ s, at, mark: markOf(s) })).filter((x) => !only || only.has(x.mark)), found: { s: Shared; at: number; mark: string; week: MadeWeek }[] = [];
   let missed = false;
   const lane = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
@@ -48,12 +48,18 @@ async function look(scope: CollabScope, week: string, only: ReadonlySet<string> 
       try {
         const entries = await readTeamRoom(scope, s.kind.app, room), ids = unclear(s, entries, week);
         const w = madeWeek(s, entries, ids.size ? await historyOf(scope, s.kind.app, room, ids, start) : null, week, Date.now());
-        if (!isQuiet(w)) found.push({ mark, kind: s.kind, week: w, at });
+        if (!isQuiet(w)) found.push({ s, at, mark, week: w });
       } catch (e) { if (!roomClosed(e)) missed = true; }
     }
   };
   await Promise.all(Array.from({ length: LANES }, lane));
-  return { parts: found.sort((a, b) => a.at - b.at).map(({ at: _at, ...part }) => part), missed };
+  const parts = new Map<string, MadePart>();
+  for (const { s, mark, week: w } of found.sort((a, b) => a.at - b.at)) {
+    const part = parts.get(mark) ?? { mark, app: s.kind.app, appName: s.kind.appName, kinds: [] };
+    part.kinds.push({ kind: s.kind, week: w });
+    parts.set(mark, part);
+  }
+  return { parts: [...parts.values()], missed };
 }
 
 const kept = new Map<string, { at: number; found: Promise<MadeRead>; got?: MadeRead }>();

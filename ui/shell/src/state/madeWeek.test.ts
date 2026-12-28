@@ -27,9 +27,9 @@ describe("a week in a made app", () => {
     const all = [entry("r1", { name: "Door", status: "Done" }, at(24)), entry("r2", { name: "Sink", status: "Done" }, at(24)), entry("r3", { name: "New one", status: "Done", createdAt: at(22) }, at(22)), entry("r4", { name: "Open" }, at(24)), entry("r5", { name: "Old", status: "Done" }, at(2))];
     expect([...unclear(OF, all, WEEK)]).toEqual(["r1", "r2", "r3"]);
     const change = (id: string, d: number, before: string | null, after: string) => ({ id, at: at(d), before: before && { name: "x", status: before }, after: { name: "x", status: after } });
-    // The sink was done long before and only got a note this week. The new one was put in as finished.
+    // The sink was done long before and only got a note this week. The new one was put in as finished, so it ended then.
     const past = [change("r1", 24, "Done", "Done"), change("r2", 24, "Done", "Done"), change("r1", 22, "Doing", "Done"), change("r3", 22, null, "Done"), change("r2", 15, "New", "Done")];
-    expect(names(madeWeek(OF, all, past, WEEK, NOW))).toEqual([["New one"], ["Door"], []]);
+    expect(names(madeWeek(OF, all, past, WEEK, NOW))).toEqual([["New one"], ["Door", "New one"], []]);
   });
   it("tells a week that is over as it ended, also when the work is finished by now", () => {
     const all = [entry("r1", { name: "Door", status: "Done", due: "2026-12-17" }, at(23)), entry("r2", { name: "Fan", due: "2026-12-22" }), entry("r3", { name: "Later", due: "2026-12-15", createdAt: at(22) })];
@@ -55,7 +55,7 @@ describe("a week in a made app", () => {
     expect(madeLines(OF.kind, w, 3, (d) => d)).toEqual([{ key: "added", says: "1 repair added", names: "N0", more: 0 }, { key: "finished", says: "5 repairs finished", names: "N0, N1, N2", more: 2 }, { key: "late", says: "1 repair late", names: "Fan (was due 2026-12-23)", more: 0 }]);
   });
   it("marks an app without its name, another way each week, and reads nothing from what is not in shape", () => {
-    const of = { app: "local.repairs", key: "k3y1", table: "repairs" }, mark = madeMark("w1", WEEK, of);
+    const of = { app: "local.repairs", key: "k3y1" }, mark = madeMark("w1", WEEK, of);
     expect(mark).toMatch(/^[0-9a-f]{16}$/);
     expect(new Set([mark, madeMark("w1", "2026-12-14", of), madeMark("w2", WEEK, of), madeMark("w1", WEEK, { ...of, key: "other" })]).size).toBe(4);
     expect(changesIn({ changes: [1, { id: "a" }, { id: "a", at: 5, before: null, after: {} }], before: "x" })).toEqual({ changes: [{ id: "a", at: 5, before: null, after: {} }] });

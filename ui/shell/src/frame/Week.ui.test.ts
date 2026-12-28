@@ -22,7 +22,8 @@ import { WeekDialog } from "./WeekDialog";
 const NOTES = "dev.mini.notes", BOARD = "dev.mini.teamboard";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
 type Entry = { value: unknown; seq: number; by: string; at: number };
-const portal = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, rooms: {} as Record<string, Record<string, Entry>>, seq: 0, writes: 0, down: false, shut: new Set<string>(), past: [] as unknown[], installed: [] as unknown[] }));
+const portal = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, rooms: {} as Record<string, Record<string, Entry>>, seq: 0, writes: 0, down: false, shut: new Set<string>(), past: [] as unknown[], installed: [] as unknown[], opened: [] as string[] }));
+vi.mock("../state/launcher", async (o) => ({ ...(await o<object>()), openApp: (a: { id: string }) => { portal.opened.push(a.id); } }));
 vi.mock("../state/takeStore", async (o) => ({ ...(await o<object>()), appsIn: async () => portal.installed }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
@@ -78,7 +79,7 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   localStorage.clear(); resetGoalsForTests(); resetWeekForTests();
   resetMadeForTests(); resetAppRecordsForTests();
-  Object.assign(portal, { rooms: {}, seq: 0, writes: 0, down: false, shut: new Set(), past: [], installed: [] });
+  Object.assign(portal, { rooms: {}, seq: 0, writes: 0, down: false, shut: new Set(), past: [], installed: [], opened: [] });
   portal.answers = {
     "workspaces/ws/board": { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [task("t1", "Write the copy", "done"), task("t2", "Take the pictures"), task("t3", "Check it on phones", "todo", { due: dayKey(Date.now()) })] },
     "workspaces/ws/milestones": { milestones: [] },
@@ -225,7 +226,7 @@ describe("the apps the team made", () => {
     repair("r1", "Printer"); repair("r2", "Lamp"); repair("r3", "Our example", { demo: true });
     repair("r4", "Door", { createdAt: MONDAY - 9e8, due: dayKey(MONDAY - 5e8) });
   });
-  const said = (from: Element | null = root) => [...must(from).querySelectorAll(".week-apps p")].map((p) => p.textContent);
+  const said = (from: Element | null = root) => [...must(from).querySelectorAll(".week-apps li p")].map((p) => p.textContent);
   const marks = () => kept()?.made as string[] | undefined;
 
   it("can be put in, and what everyone's recap keeps of them has no name and no number", async () => {
@@ -281,7 +282,6 @@ describe("the apps the team made", () => {
   it("opens the app from its name", async () => {
     await show(); await open(); await flush(30); await click(button("Share recap")); await flush(30);
     await click(button("Open Repair desk"));
-    expect(weekSheet.value).toBeNull();
-    expect(layout.value.items.map((i) => i.appId)).toContain("local.repairs");
+    expect([weekSheet.value, portal.opened]).toEqual([null, ["local.repairs"]]);
   });
 });

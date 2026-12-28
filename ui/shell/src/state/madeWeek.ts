@@ -1,8 +1,8 @@
 // What a week brought in the apps that people made in Builder and share with a workspace (docs/design/project-starters.md, "How the
 // week went"): the records that were added, those that were finished, and those that are late. Pure; madeWeekStore.ts reads the rooms.
 //
-// A recap is read by everyone in the place, and an app may be open to some of them only. So a recap holds a mark for each app and kind
-// of record its writer chose, and nothing else of them: no name, no number. Every reader's own Mini finds the app behind a mark among
+// A recap is read by everyone in the place, and an app may be open to some of them only. So a recap holds a mark for each app its writer
+// chose, and nothing else of them: no name, no number. Every reader's own Mini finds the app behind a mark among
 // those that person may open, and works out the week from the records the Portal gives them. A mark it can't place is left alone.
 import { sha256Hex } from "@mini/sdk/sha256";
 import type { AppField, AppRecordKind } from "@mini/types/appRecords";
@@ -13,8 +13,8 @@ import type { CoreEntry } from "./coreRooms";
 import { dayFromKey, dayKey } from "./starterSets";
 import { weekEnd, weekStart } from "./weekRecap";
 
-/** The mark of an app's kind of record in the recap of one week. Another week has another one. */
-export const madeMark = (workspace: string, week: string, of: { app: string; key: string; table: string }): string => sha256Hex(JSON.stringify([workspace, week, of.app, of.key, of.table])).slice(0, 16);
+/** The mark of an app in the recap of one week. Another week has another one. */
+export const madeMark = (workspace: string, week: string, of: { app: string; key: string }): string => sha256Hex(JSON.stringify([workspace, week, of.app, of.key])).slice(0, 16);
 
 export interface MadeItem { id: string; name: string; /** The day it was due, of one that is late. */ due?: string }
 export interface MadeWeek { added: MadeItem[]; finished: MadeItem[]; late: MadeItem[] }
@@ -56,8 +56,6 @@ export function unclear(of: Declared, entries: readonly CoreEntry[], week: strin
   return new Set(end ? entries.filter((e) => e.at >= start && end(fieldsOf(of, e.id, e.value) ?? {})).map((e) => e.id) : []);
 }
 
-/** A record put in as finished was never open: it only counts as added. Without its history, a change so soon after is part of putting it in. */
-const AT_ONCE_MS = 3 * 60_000;
 /**
  * A week of one kind of record, as it stands now. `changes`: what the Portal says of the records in `unclear`, the last change first;
  * null where it keeps no history, and then the last change to a record is taken for its end.
@@ -68,16 +66,17 @@ export function madeWeek(of: Declared, entries: readonly CoreEntry[], changes: r
   const stop = weekEnd(start), inWeek = (t: number) => t >= start && t < stop, end = endOf(of.kind), due = end && dueFieldOf(of.kind), today = dayKey(Math.min(now, stop));
   const past = new Map<string, MadeChange[]>();
   for (const c of changes ?? []) past.set(c.id, [...(past.get(c.id) ?? []), c]);
-  const endedAt = (e: CoreEntry, made: number): number | null => {
+  /** One that was put in as finished ended then. */
+  const endedAt = (e: CoreEntry): number | null => {
     const mine = past.get(e.id);
-    if (!mine) return e.at - made > AT_ONCE_MS ? e.at : null;
-    return mine.find((c) => { const was = fieldsOf(of, c.id, c.before), is = fieldsOf(of, c.id, c.after); return was && is && !end?.(was) && end?.(is); })?.at ?? null;
+    if (!mine) return e.at;
+    return mine.find((c) => { const was = fieldsOf(of, c.id, c.before), is = fieldsOf(of, c.id, c.after); return is && end?.(is) && !(was && end?.(was)); })?.at ?? null;
   };
   const found = entries.flatMap((e) => {
     const fields = fieldsOf(of, e.id, e.value);
     if (!fields || !isObj(e.value)) return [];
     const made = typeof e.value.createdAt === "number" ? e.value.createdAt : 0, over = end?.(fields) ?? null, name = appWords(fields[of.kind.title], 80) || `${/^[aeiou]/i.test(of.kind.one) ? "An" : "A"} ${of.kind.one} without a name`;
-    return [{ item: { id: e.id, name }, made, over, ended: over ? endedAt(e, made) : null, due: due ? fields[due] : undefined }];
+    return [{ item: { id: e.id, name }, made, over, ended: over ? endedAt(e) : null, due: due ? fields[due] : undefined }];
   });
   out.added = found.filter((r) => inWeek(r.made)).sort((a, b) => a.made - b.made).map((r) => r.item);
   out.finished = found.filter((r) => r.over === "done" && r.ended !== null && inWeek(r.ended)).sort((a, b) => (a.ended ?? 0) - (b.ended ?? 0)).map((r) => r.item);
