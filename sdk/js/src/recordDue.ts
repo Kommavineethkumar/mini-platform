@@ -1,11 +1,11 @@
 // When a record of a made app is due, who should hear of it and in which words (docs/design/made-app-due-dates.md). Mini's window
 // tells each person with it (ui/shell/src/state/recordDue.ts), and the app's own page says with it what Mini will do
 // (teamRecordsPage.ts). All of it is read from the table's declaration and the record, which a teammate may have written. Pure.
-import { saysDone, statusFieldOf } from "@mini/types/recordLinks";
+import { doneIn, saysDone, saysDropped, saysWhose, statusFieldOf } from "@mini/types/recordLinks";
 import { saysWho } from "./whoWords";
 
 /** A field as the app declares it. The page knows no options. */
-export interface DueFieldFrom { name: string; type: string; words?: string; options?: readonly string[] }
+export interface DueFieldFrom { name: string; type: string; words?: string; options?: readonly string[]; /** What its options were called before. */ was?: Readonly<Record<string, string>> }
 export interface DueTable { one: string; title: string; fields: readonly DueFieldFrom[] }
 export interface Person { id: string; name: string }
 
@@ -33,6 +33,46 @@ const STRONG = /\b(?:due|deadline|expires?|expiry|expiration|renews?|renewal|fol
 const SOON = /\b(?:next|until|by|cancel|goes out|publish|deliver|delivery|look again|target|ends?|end date)\b/;
 /** What has happened, or only says when something begins. */
 const PAST = /\b(?:last|previous|created|added|bought|purchased|paid|received|returned|signed|sent|applied|decided|born|birth|birthday|met|starts?|started|begins?|began|from|since|closed|done|completed|finished|delivered|published|issued|joined|hired|made|updated|opened|reported|requested|approved|assigned|taken|lent|borrowed|logged)\b/;
+/**
+ * The same in the languages an app made in Builder may be in (recordLinks.ts), as the name of the whole field: what is due, what runs out, and
+ * what somebody wants to come back to. An accent may be missing: a name in an app's data has none. Such a date is said with the English word.
+ */
+const ELSEWHERE: readonly (readonly [string, RegExp])[] = [
+  ["due", new RegExp(`^(?:${[
+    "fa?e?llig(?: am| bis| zum)?|falligkeit|fa?e?lligkeitsdatum|frist|abgabe(?:termin|datum|frist)?|stichtag|zu erledigen bis|bis(?: wann)?",
+    "echeance|date d ?echeance|date limite|a faire (?:pour|avant)(?: le)?|a rendre(?: le)?|pour le",
+    "vence(?: el| em)?|(?:fecha de |data de )?venc?imi?ento|(?:fecha|data) limite|plazo|prazo|fecha de entrega|data de entrega|para el",
+    "scadenza|data di scadenza|scade(?: il)?|entro(?: il)?|termine",
+    "vervaldatum|uiterlijk|uiterste datum|inleverdatum",
+    "forfaller|forfallodatum|forfalder|forfaldsdato|forfallsdato|sista dag|seneste dato|klart? senast",
+    "termin (?:platnosci|wykonania|oddania)|do kiedy",
+    "son tarih|vade(?: tarihi)?|teslim tarihi|bitis tarihi",
+    "срок(?: сдачи| исполнения| оплаты)?|крайний срок|дедлайн|выполнить до",
+    "tenggat(?: waktu)?|jatuh tempo|batas waktu",
+    "han|han chot|den han|ngay den han|ngay het han|thoi han",
+    "नियत तारीख|नियत तिथि|अंतिम तिथि|अंतिम तारीख|देय तिथि|समय सीमा",
+    "கடைசி தேதி|காலக்கெடு|இறுதி தேதி|முடிக்க வேண்டிய தேதி",
+    "గడువు|గడువు తేదీ|చివరి తేదీ",
+    "تاريخ الاستحقاق|الاستحقاق|الموعد النهائي|آخر موعد|موعد التسليم",
+    "期限|期限日|締切|締切日|締め切り|期日|納期|提出日",
+    "마감|마감일|기한|납기|납기일",
+    "截止|截止日期|截止日|到期|到期日|到期日期|期限|限期|交付日期",
+  ].join("|")})$`, "u")],
+  ["expires", new RegExp(`^(?:${[
+    "la?e?uft ab(?: am)?|ablauf(?:datum)?|gultig bis|gueltig bis|expire(?: le)?|(?:date d ?)?expiration|valable jusqu ?au|caduca(?: el)?|(?:fecha de )?caducidad|valid[oa] hasta|expira(?: em)?|validade|valid[oa] ate|data de validade",
+    "valido fino al?|verloopt(?: op)?|geldig tot|utgar|utloper|udlober|giltig till|gyldig til|wygasa|wazn[eya] do|gecerlilik(?: tarihi)?|истекает|действует до|годен до|kedaluwarsa|berlaku hingga|berlaku sampai|het han",
+    "समाप्ति तिथि|காலாவதி தேதி|గడువు ముగింపు|تاريخ الانتهاء|ينتهي في|صالح حتى|有効期限|만료|만료일|유효기간|有效期|有效期至|失效日期",
+  ].join("|")})$`, "u")],
+  ["follow up", new RegExp(`^(?:${[
+    "wiedervorlage|erinnerung|nachfassen(?: am)?|na?e?chster kontakt|relance|rappel(?: le)?|prochain contact|prochaine relance|recordatorio|seguimiento|proximo contacto|lembrete|proximo contato|promemoria|prossimo contatto|sollecito",
+    "herinnering|volgend contact|paminnelse|nasta kontakt|nasta uppfoljning|naeste kontakt|neste kontakt|przypomnienie|nastepny kontakt|hatirlatma|sonraki gorusme|напоминание|следующий контакт|pengingat|tindak lanjut|nhac(?: lai)?",
+    "अनुस्मारक|अगला संपर्क|நினைவூட்டல்|అనుస్మారకం|تذكير|المتابعة|次回連絡|リマインド|리마인더|다음 연락|提醒|下次联系|跟进",
+  ].join("|")})$`, "u")],
+];
+/** Latin letters with nothing on them. Other scripts stay whole. */
+const bareName = (s: string): string => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[\s_'’-]+/g, " ").trim().toLowerCase().replace(/ß/g, "ss").replace(/đ/g, "d").replace(/ı/g, "i").replace(/ł/g, "l").replace(/ø/g, "o")
+  .replace(/[a-zÀ-ɏḀ-ỿ]\p{M}*/gu, (c) => c.normalize("NFD").replace(/\p{M}+/gu, "")).normalize("NFC");
+const elsewhere = (f: DueFieldFrom): string | undefined => { const names = [f.name, f.words ?? ""].map(bareName); return ELSEWHERE.find(([, are]) => names.some((n) => are.test(n)))?.[0]; };
 const isDate = (f: DueFieldFrom): boolean => f.type === "date" || f.type === "datetime";
 const DATE = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/, TIME = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d$/;
 
@@ -40,7 +80,8 @@ const DATE = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/, TIME = /^\d{4}
 export function dueFieldsOf(t: Pick<DueTable, "fields">): { name: string; words: string; sure: boolean }[] {
   const away = t.fields.some((f) => isDate(f) && split(f.name) === "from");
   return t.fields.filter(isDate).flatMap((f) => {
-    const said = split(f.name), strong = STRONG.test(said);
+    const said = split(f.name), strong = STRONG.test(said), other = strong ? undefined : elsewhere(f);
+    if (other) return [{ name: f.name, words: other, sure: true }];
     if (!strong && PAST.test(said)) return [];
     // An event that ends at three o'clock is not due at three, and nobody has to do anything on the last day of a holiday.
     const sure = strong || (SOON.test(said) && !(f.type === "datetime" && /\bends?\b/.test(said)) && !(away && said === "until"));
@@ -50,15 +91,15 @@ export function dueFieldsOf(t: Pick<DueTable, "fields">): { name: string; words:
 }
 
 /** An answer that means nothing is left to do, beyond the work being done (recordLinks.ts `saysDone`). */
-const OVER = /^(?:cancell?ed|called off|archived|lost|rejected|declined|skipped|dropped|expired|retired|sold|not needed|no longer needed)$/;
+const OVER = /^(?:expired|retired|sold)$/;
 const STATUS = /^(?:status|state|stage|progress|step|column)$/;
-const over = (v: unknown): boolean => typeof v === "string" && (saysDone(v) || OVER.test(split(v)));
+const over = (f: DueFieldFrom, v: unknown): boolean => typeof v === "string" && (doneIn(f, v) || saysDropped(v) || OVER.test(split(v)));
 /** The record says itself that its work is finished: its status, a tick called done or returned, or the day that happened. */
 export function isFinished(t: Pick<DueTable, "fields">, value: Record<string, unknown>): boolean {
   const said = t.fields.filter((f) => f.type === "choice" && STATUS.test(split(f.name))), one = statusFieldOf(t.fields);
   const choice = said.length > 0 || one?.kind === "choice";
   const from = said.length ? said : one ? t.fields.filter((f) => f.name === one.name) : t.fields.filter((f) => f.type === "choice" && !f.options);
-  if (from.some((f) => (f.type === "choice" ? over(value[f.name]) : value[f.name] === true))) return true;
+  if (from.some((f) => (f.type === "choice" ? over(f, value[f.name]) : value[f.name] === true))) return true;
   // "Paid" is not the end of an order that has a status of its own.
   return t.fields.some((f) => saysDone(split(f.name).replace(/\s+(?:date|day|on|at)$/, "")) && (f.type === "yesno" ? !choice && value[f.name] === true : isDate(f) && typeof value[f.name] === "string" && value[f.name] !== ""));
 }
@@ -80,7 +121,8 @@ const namesIn = (v: unknown): string[] => (typeof v === "string" ? (v.length <= 
 /** Whom a record names: as the one doing it, else in another field for a person. Two people with one name are both meant, since the record cannot tell them apart. */
 export function whoNamed(t: Pick<DueTable, "fields">, value: unknown, people: readonly Person[]): Person[] {
   if (!isObject(value)) return [];
-  const fields = t.fields.filter((f) => !isDate(f) && (saysWho(f.name) || OWNS.test(split(f.name)))), first = fields.filter((f) => OWNS.test(split(f.name)));
+  const owns = (f: DueFieldFrom): boolean => OWNS.test(split(f.name)) || saysWhose(split(f.name)) || saysWhose(f.words ?? "");
+  const fields = t.fields.filter((f) => !isDate(f) && (saysWho(f.name) || owns(f))), first = fields.filter(owns);
   const named = (some: readonly DueFieldFrom[]): Person[] => {
     const names = new Set(some.flatMap((f) => namesIn(value[f.name])));
     return people.filter((p) => {

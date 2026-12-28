@@ -51,6 +51,10 @@ export function readSays(v: unknown, fields: readonly Of[]): Says | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+/** The fields with what their options were called before, for whoever asks what an option means (recordLinks.ts `doneIn`). */
+export const withWas = <F extends { name: string }>(fields: F[], says: Says | undefined): (F & { was?: Record<string, string> })[] =>
+  fields.map((f) => { const was = says?.[f.name]?.was; return was ? { ...f, was } : f; });
+
 /** An option by the name it has now. */
 export const optionNow = (says: Says | undefined, field: string, v: unknown): unknown => {
   const was = typeof v === "string" ? says?.[field]?.was : undefined;

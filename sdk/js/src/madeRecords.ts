@@ -6,7 +6,7 @@ import { plainLong } from "@mini/types/plainLong";
 import { type RepeatPlan, readRepeatPlan } from "@mini/types/recordRepeat";
 import { readSteps, type Step, STEP_LIMITS } from "@mini/types/recordSteps";
 import { type RecordRule, readRules } from "@mini/types/recordRules";
-import { readSays, type Says } from "@mini/types/recordSays";
+import { readSays, type Says, withWas } from "@mini/types/recordSays";
 
 /** `tabId`, `created_at`, `HTMLText` → its words, lower case. */
 export function keyWords(key: string): string[] {
@@ -25,7 +25,7 @@ export { saysWho } from "./whoWords";
 /** An action as the host lists it. */
 export interface MadeAction { id: string; appId?: unknown; appName?: unknown; sideEffect?: unknown; input?: unknown; output?: unknown }
 export type MadeType = "text" | "long" | "number" | "date" | "datetime" | "yesno" | "choice" | "link" | "email" | "url" | "list";
-export interface MadeField { name: string; /** "next contact" */ words: string; type: MadeType; options?: string[]; /** What a link leads to, as its table calls one: "customer". */ to?: string; /** It holds a record of another app, and reads as its name: only the app itself can choose another. Or the app works it out. */ fixed?: true; /** No two records have the same. */ unique?: true }
+export interface MadeField { name: string; /** "next contact" */ words: string; type: MadeType; options?: string[]; /** What its options were called before. */ was?: Record<string, string>; /** What a link leads to, as its table calls one: "customer". */ to?: string; /** It holds a record of another app, and reads as its name: only the app itself can choose another. Or the app works it out. */ fixed?: true; /** No two records have the same. */ unique?: true }
 export interface MadeTable {
   appId: string; app: string; table: string;
   /** "customer", "customers". */
@@ -99,7 +99,7 @@ export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
     const says = readSays(said.says, fields);
     // One that no longer fits what this table keeps, or sets a kind of field that only the app knows, is passed over.
     const rules = readRules(said.rules, "", fields.filter((f) => !elsewhere(f.name))).rules;
-    out.push({ appId: a.appId, app: appLine(a.appName) || upper(a.appId.split(".").pop() ?? a.appId), table: m[1].split(".").pop() ?? "", one, many, title, list: a.id, fields, ...(typeof said.team === "string" && TEAM.test(said.team) ? { team: said.team } : {}), ...(needs.length ? { required: needs } : {}), ...(earlier.length ? { moved: Object.fromEntries(earlier) } : {}), ...(repeats ? { repeats } : {}), ...(rules.length ? { rules } : {}), ...(says ? { says } : {}), ...(steps.length ? { steps } : {}) });
+    out.push({ appId: a.appId, app: appLine(a.appName) || upper(a.appId.split(".").pop() ?? a.appId), table: m[1].split(".").pop() ?? "", one, many, title, list: a.id, fields: withWas(fields, says), ...(typeof said.team === "string" && TEAM.test(said.team) ? { team: said.team } : {}), ...(needs.length ? { required: needs } : {}), ...(earlier.length ? { moved: Object.fromEntries(earlier) } : {}), ...(repeats ? { repeats } : {}), ...(rules.length ? { rules } : {}), ...(says ? { says } : {}), ...(steps.length ? { steps } : {}) });
   }
   return out.sort((a, b) => a.app.localeCompare(b.app));
 }
