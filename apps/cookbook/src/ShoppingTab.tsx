@@ -1,7 +1,7 @@
 // The Shopping tab. In a team workspace there are two lists: the person's own, and one that everyone there adds to and ticks off.
 // What is on one's own list stays on this device until it is moved.
 import { mini } from "@mini/sdk";
-import { BusyButton, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, Waiting } from "@mini/kit";
+import { AskForAccess, BusyButton, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, Waiting } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { toBuyText } from "./answers";
 import { BuyAgainDialog } from "./BuyAgainDialog";
@@ -51,6 +51,7 @@ export function ShoppingTab({ list, shared, trips, side, onSide, desk, onList, h
   }
 
   const planned = <EmptyPanel size="compact" icon="list" title="Nothing on the list" body={hasPlan ? "Type what you need, or add what your planned dishes need." : "Type what you need, or plan a few dishes and add what they need."} secondary={{ label: hasPlan ? "Go to this week" : "Plan some dishes", onClick: onPlan }} />;
+  const looks = onShared && !shared.offline && !!shared.shop && !shared.shop.mayWrite;
   const note = onShared ? notice(shared) : "";
   return (
     <>
@@ -60,7 +61,7 @@ export function ShoppingTab({ list, shared, trips, side, onSide, desk, onList, h
           ? <EmptyPanel size="compact" icon="users" announce title="Mini cannot reach your team just now" body="The shared list shows here once it can. Your own is under Yours." />
           : <Waiting class="waiting" aria-busy="true"><Skeleton height={34} radius={8} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></Waiting>)
         : <>
-          {note && <p class="muted" role="status">{note}</p>}
+          {note && <p class="muted" role="status">{note}{looks && <>{" "}<AskForAccess collab={mini.collab} /></>}</p>}
           <ShoppingPage key="shared" shop={shared.shop} desk={desk} top={trips && <TripsLine trips={trips} desk={desk} onChange={() => setGoing(true)} />}
             more={[
               ...(offer ? [{ label: "Buy again", icon: "refresh" as const, onSelect: () => setAgain(true) }] : []),

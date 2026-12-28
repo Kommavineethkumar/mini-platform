@@ -38,7 +38,7 @@ import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork
 import { useBoardSurface } from "./BoardSurface";
 import { SURFACE_WRITER } from "./surface";
 import { runPersonalTask, stopPersonalTask } from "./bots";
-import { agentHandoff, runBlockedReason, sharedHandoffReason } from "./handoff";
+import { agentHandoff, mayHandOff, runBlockedReason, sharedHandoffReason } from "./handoff";
 import type { HandoffContext } from "./handoff";
 import { adjustProgress, agentGate, applyMilestone, blockedGate, canApproveRuns, dayLabel, isDay, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones, shortDay } from "./plan";
 import type { AgentGate, TimelineGroup } from "./plan";
@@ -1288,6 +1288,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const timelineMs = effMs === "none" ? [] : msSel ? [msSel] : milestones;
   const mePerson = people.find((x) => x.id === meId);
   const canApprove = !personal && canApproveRuns(can, mePerson);
+  const handsTo = useCallback((t: Task) => mayHandOff(t, { personal, canWrite: can.write, meId }), [personal, can.write, meId]);
   const canConfigure = !!data && (can.columns || !!can.levels?.org || !!can.levels?.workspace || !!can.levels?.project);
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
   // The tasks before and after the open one, in the order they are drawn in: its column, its table or its timeline.
@@ -1445,7 +1446,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (why) { handoffRead.current = undefined; setOpenId(t.id); mini.ui.toast(why); return; } // the sheet is where approval is asked for
     const handoff = (card: Task) => {
       const ms = milestones.find((m) => m.id === card.milestoneId) ?? null;
-      runWithAgent(card, data?.board, { milestone: ms, progress: ms ? (msProgress.get(ms.id) ?? milestoneProgress(ms, tasks, doneColumn)) : null, links: links.get(card.id), names });
+      runWithAgent(card, data?.board, { milestone: ms, progress: ms ? (msProgress.get(ms.id) ?? milestoneProgress(ms, tasks, doneColumn)) : null, links: links.get(card.id), names, lookOnly: !personal && !can.write });
     };
     if (personal) { handoff(t); return; }
     const navigation = openEpoch.current;
@@ -2859,7 +2860,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && !empty && notices.length === 0 && <TodayLine list={todays} onOpen={() => labs.show("plan")} />}
       {/* The calendar and the week show the days themselves. */}
       {data && !empty && ((view !== "week" && view !== "calendar" && view !== "insights") || due.only) && <DueStrip due={due} part={filteringBy} quiet={todays.length > 0 || rounds.asking} />}
-      {data && !empty && <div ref={viewArea} class="tb-view"><WaitingHere.Provider value={without.marked}><NewBy.Provider value={reads}><FollowBy.Provider value={follows.mine}><RequestBy.Provider value={asked.marks}><GoingBy.Provider value={going}>
+      {data && !empty && <div ref={viewArea} class="tb-view"><HandsTo.Provider value={handsTo}><WaitingHere.Provider value={without.marked}><NewBy.Provider value={reads}><FollowBy.Provider value={follows.mine}><RequestBy.Provider value={asked.marks}><GoingBy.Provider value={going}>
       {view === "table" && (
         <TableView noMatches={noMatches} doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
           view={shownBy} filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} since={sinceOnly} several={several} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
@@ -2933,7 +2934,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           adding={adding} onAdd={(day) => startAdding(addTo(day))} leaveAdd={leaveAdd} onProposing={setProposing} hasUndo={takesBack(undo) || !!several.result?.undo} clearUndo={() => setUndo(null)} covered={kb.current.blocked} say={say}
           addForm={(day) => <QuickAdd already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={dayLabel(day, { weekday: "long" })} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v, d, said) => quickAdd(firstAddColumn, t, v, d ?? day, said)} onLines={(l, v) => quickAddLines(firstAddColumn, l, v, day)} onClose={() => setAdding(null)} />} />
       </OpenBy.Provider>}
-      </GoingBy.Provider></RequestBy.Provider></FollowBy.Provider></NewBy.Provider></WaitingHere.Provider></div>}
+      </GoingBy.Provider></RequestBy.Provider></FollowBy.Provider></NewBy.Provider></WaitingHere.Provider></HandsTo.Provider></div>}
 
       {data && labs.view === "walk" && (
         <GoingBy.Provider value={going}><WalkBoard tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} personal={personal} where={personal ? "Personal board" : subtitle} filtering={filtering}
@@ -3020,7 +3021,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             if (reason) { mini.ui.toast(reason); return; }
             setOpenId(null);
             void applyMove(open.id, column, undefined);
-          }} onOpenTask={(id) => { setStepped(0); setOpenId(id); }} onDuplicate={(t) => void duplicateTask(t)} onCopyTo={copyTo.offer ? copyTo.ask : undefined} comesRound={round} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
+          }} onOpenTask={(id) => { setStepped(0); setOpenId(id); }} onDuplicate={(t) => void duplicateTask(t)} onCopyTo={copyTo.offer ? copyTo.ask : undefined} comesRound={round} {...(handsTo(open) ? { onRunWithAgent: onRun } : {})} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
           onDeleted={(_id, was, no) => { setOpenId(null); tookOff(open, was, no); }} />
       )}
       {data && open && linkingTo === open.id && (
@@ -3253,6 +3254,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
 /** How the cards look now (cardLook.ts): what is left off, and the colour of each. */
 interface LookOf { look: CardLook; off: (part: CardPart) => boolean; color: (t: Task) => CardColor | null; /** The cards stand in rows. */ rows: boolean }
+/** Whether a card's Agent button leads anywhere for this person. */
+const HandsTo = createContext<(t: Task) => boolean>(() => true);
 const LookNow = createContext<LookOf>({ look: PLAIN_LOOK, off: () => false, color: () => null, rows: false });
 
 /** The name of a column and how many tasks it has: at the top of a column, and over all the rows. */
@@ -3509,6 +3512,7 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
   task: Task; completed: boolean; alsoOn?: string; linked: number; from: Origin | undefined; quietDays: number | undefined; since: string | undefined; several: Several; cardDefs: FieldDef[]; people: Person[]; today: string; milestone: string | null; personal: boolean; selected: boolean; dragging: boolean; canWrite: boolean;
   onOpen: (t: Task) => void; onMenu: (id: string, by: Element) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
+  const useful = useContext(HandsTo);
   const { look, off, color, rows } = useContext(LookNow), full = look.size === "detailed", tint = color(task);
   const due = completed || off("due") || (week && !week.due) ? null : dueInfo(task.due, today);
   const targetDate = !week && completed && isDay(task.due) && !off("due") ? task.due : null;
@@ -3577,7 +3581,7 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
     {quietDays !== undefined && <AskQuiet task={task} />}
     {week ? week.canMove && <button type="button" class="t-run" aria-haspopup="menu" aria-expanded={week.menuOpen} aria-label={`Move ${task.title} to another day`} title="Move to another day" onClick={week.onMenu}>
       <Icon name="cal" size={13} />
-    </button> : <button type="button" class="t-run" aria-label={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : "Approval needed before running with Agent"} aria-describedby={titleId}
+    </button> : useful(task) && <button type="button" class="t-run" aria-label={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : "Approval needed before running with Agent"} aria-describedby={titleId}
       title={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : gate === "pending" ? "Approval pending" : "Needs approval before an agent runs it"} onClick={() => onRun(task)}>
       <Icon name={gate === "open" ? "agent" : "shield"} size={14} />
     </button>}

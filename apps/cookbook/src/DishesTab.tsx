@@ -1,6 +1,7 @@
 // The Dishes tab. In a team workspace there are two cookbooks: the person's own, and one that everyone there adds dishes to. One's
 // own dishes stay on this device until they are shared, and a shared one is a copy: one's own keeps its notes and its tags.
-import { Avatar, BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, KindTile, SearchField, ListRow, Skeleton, useAutoChunk, useListMotion, Waiting } from "@mini/kit";
+import { AskForAccess, Avatar, BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, KindTile, SearchField, ListRow, Skeleton, useAutoChunk, useListMotion, Waiting } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { aboutRow } from "./answers";
@@ -48,6 +49,7 @@ export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShar
   const onShared = !!shared && side === "shared", ready = onShared && !!shared.dishes;
   // Mini draws who else has it open around the shared dishes. Nothing of one's own has a name for anyone else.
   useOnShow("dishes", ready ? "Dishes" : null);
+  const looks = onShared && !shared.offline && !!shared.dishes && !shared.mayWrite;
   const note = onShared ? notice(shared) : "";
   return (
     <>
@@ -57,7 +59,7 @@ export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShar
           ? <EmptyPanel size="compact" icon="users" announce title="Mini cannot reach your team just now" body="The shared dishes show here once it can. Your own are under Yours." />
           : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={24} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></Waiting>)
         : <>
-          {note && <p class="muted" role="status">{note}</p>}
+          {note && <p class="muted" role="status">{note}{looks && <>{" "}<AskForAccess collab={mini.collab} /></>}</p>}
           {rows.length > 0 ? <TeamList look={look} rows={rows} mayWrite={shared.mayWrite} acts={acts} onShare={own > 0 ? onShare : undefined} />
             : <EmptyPanel size="compact" icon="users" title="A cookbook for all of you" body={!shared.mayWrite ? "Nothing is in it yet." : own ? `Share the dishes you cook. Everyone in ${shared.place} can cook them, plan them and say which they would like.` : "Add a dish of your own first. Then you can share it here."}
               {...(shared.mayWrite ? { action: own ? { label: "Share your dishes", onClick: onShare } : { label: "Go to your dishes", onClick: () => onSide("yours") } } : {})} />}

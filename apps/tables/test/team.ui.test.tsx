@@ -309,8 +309,11 @@ describe("one table, several people", () => {
   });
 
   it("lets a viewer look, copy and nothing else", async () => {
+    const who = vi.fn(); Object.assign(team.collab, { who });
     lunch(); await mount("viewer"); await open();
     expect(line()).toContain("You can look at this table but not change it.");
+    await press("Ask for access…");
+    expect(who).toHaveBeenCalledWith({ ask: true });
     expect(button("Add a row")).toBeUndefined();
     await act(async () => grid().focus()); await key("Enter");
     expect(document.querySelector(".tb-field.open")).toBeNull();

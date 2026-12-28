@@ -3,7 +3,7 @@
 
 /** What this needs of an app's `mini`. The kit never imports @mini/sdk. */
 export interface PlaceHost {
-  readonly collab?: { teamScope?(): { role?: string; capabilities: { canWrite: boolean } } | undefined } | undefined;
+  readonly collab?: { teamScope?(): { role?: string; guest?: boolean; capabilities: { canWrite: boolean } } | undefined } | undefined;
 }
 
 /**
@@ -16,8 +16,8 @@ export function mayWriteHere(host: PlaceHost): boolean {
 
 /**
  * Whether the person in front may give the team a page or a read-only copy ("Share snapshot", "Publish to your organisation…").
- * Somebody whose access here is view only may; a guest of the organisation may not. True wherever Mini cannot tell.
+ * Somebody whose access here is view only may; a guest of the organisation may not, whatever their role in the place is called. True wherever Mini cannot tell.
  */
 export function mayShareHere(host: PlaceHost): boolean {
-  try { return host.collab?.teamScope?.()?.role !== "guest"; } catch { return true; /* not hosted yet */ }
+  try { const at = host.collab?.teamScope?.(); return at?.role !== "guest" && !at?.guest; } catch { return true; /* not hosted yet */ }
 }
