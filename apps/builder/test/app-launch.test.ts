@@ -41,6 +41,8 @@ function worker(kv: Map<string, unknown>, d = draft(), room?: Room) {
     if (op === "getMany") return { values: Object.fromEntries(args.keys.filter((k: string) => kv.has(k)).map((k: string) => [k, copy(kv.get(k))])) };
     if (op === "set") kv.set(args.key, copy(args.value));
     if (op === "delete") kv.delete(args.key);
+    if (op === "deleteMany") for (const k of args.keys) kv.delete(k);
+    if (op === "setMany") for (const [k, v] of Object.entries(args.entries)) kv.set(k, copy(v));
     return { ok: true };
   };
   const run = (id: string, input: unknown = {}, kind?: string) => {
@@ -292,30 +294,11 @@ describe("adding from the words that were typed (core/app/quickWords.ts)", () =>
     const go = it[0]?.actions?.[0] as { action: string; input: object };
     expect(go.action).toBe("com.acme.shop.customers.add.v1");
     const done = await w.run("customers.add", go.input, "user");
-    expect(done).toMatchObject({ item: { name: "Ana Ruiz", stage: "Regular", vip: true, notes: "likes tea" }, message: "Added Ana Ruiz to Shop.", undo: { action: "com.acme.shop.launcher.undo.v1", input: { table: "customers", id: done.item.id } } });
+    expect(done).toMatchObject({ item: { name: "Ana Ruiz", stage: "Regular", vip: true, notes: "likes tea" }, message: "Added Ana Ruiz to Shop.", undo: { action: "com.acme.shop.records.undo.v1", input: { change: expect.any(String) }, title: "Take Ana Ruiz out again" } });
     expect(manifest().actions.find((a) => a.id === done.undo.action)).toMatchObject({ sideEffect: "local", handler: "worker" });
-    expect(await w.run("launcher.undo", done.undo.input, "user")).toEqual({ message: "Took Ana Ruiz out of Shop again." });
+    expect(await w.run("records.undo", done.undo.input, "user")).toEqual({ restored: 1, leftCount: 0, message: "Took Ana Ruiz out of Shop again." });
     expect(kv.size).toBe(before);
-    await expect(w.run("launcher.undo", done.undo.input, "user")).rejects.toThrow("no longer in Shop");
-  });
-
-  it("the undo is the person's only, for a while, and never takes what was changed or is used since", async () => {
-    const kv = lately(), w = worker(kv);
-    const add = async () => (await w.run("customers.add", { name: "Ana" }, "user")).item.id as string;
-    // The Agent and other apps hear of no undo, and cannot call it to get around the question before removing.
-    expect(await w.run("customers.add", { name: "Bea" }, "agent")).toEqual({ item: expect.anything() });
-    expect(await w.run("customers.add", { name: "Bea" })).toEqual({ item: expect.anything() });
-    const id = await add(), input = { table: "customers", id };
-    for (const kind of ["agent", "app", "external", undefined]) await expect(w.run("launcher.undo", input, kind)).rejects.toThrow("Only the person");
-    await w.run("orders.add", { what: "Roses", customer: id });
-    await expect(w.run("launcher.undo", input, "user")).rejects.toThrow("Some orders belong to this customer now");
-    const other = await add(), key = `tb:customers:${other}`;
-    kv.set(key, { ...(kv.get(key) as object), updatedAt: Date.now() + 5 });
-    await expect(w.run("launcher.undo", { table: "customers", id: other }, "user")).rejects.toThrow("was changed since");
-    await expect(w.run("launcher.undo", { table: "customers", id: "c1" }, "user")).rejects.toThrow(/changed since|a while ago/);
-    await expect(w.run("launcher.undo", { table: "customers", id: "../ls:x" }, "user")).rejects.toThrow("no longer in Shop");
-    await expect(w.run("launcher.undo", { table: "nothing", id: "c1" }, "user")).rejects.toThrow("no longer in Shop");
-    expect(kv.has(key) && kv.has(`tb:customers:${id}`)).toBe(true);
+    await expect(w.run("records.undo", done.undo.input, "user")).rejects.toThrow("cannot be taken back any more");
   });
 
   it("stands aside unless the line names the app or its records, or the app is in use and the pieces fit", async () => {

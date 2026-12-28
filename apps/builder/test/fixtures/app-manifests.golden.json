@@ -670,10 +670,64 @@
       {
         "id": "com.acme.tasks.customers.list.v1",
         "title": "List customers in Tasks",
-        "description": "The customers kept in Tasks, with name, email, since, stage. Narrow them with the filters; \"total\" says how many match. When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.",
+        "description": "The customers kept in Tasks, with name, email, since, stage. Narrow them with the filters; \"total\" says how many match. For how many, how much or which most, ask with groupBy: it adds up all of them. When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.",
         "input": {
           "type": "object",
           "properties": {
+            "missing": {
+              "type": "string",
+              "enum": [
+                "name",
+                "email",
+                "since",
+                "stage"
+              ],
+              "description": "Only those with nothing in this field"
+            },
+            "createdFrom": {
+              "type": "string",
+              "description": "Added on or after, YYYY-MM-DD"
+            },
+            "createdTo": {
+              "type": "string",
+              "description": "Added on or before, YYYY-MM-DD"
+            },
+            "changedFrom": {
+              "type": "string",
+              "description": "Last changed on or after, YYYY-MM-DD"
+            },
+            "changedTo": {
+              "type": "string",
+              "description": "Last changed on or before, YYYY-MM-DD"
+            },
+            "addedBy": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Only those this teammate added, by name. For shared ones"
+            },
+            "groupBy": {
+              "type": "string",
+              "enum": [
+                "name",
+                "email",
+                "since",
+                "stage",
+                "createdAt",
+                "updatedAt",
+                "addedBy"
+              ],
+              "description": "Count them per value of this, as \"groups\", instead of listing them"
+            },
+            "per": {
+              "type": "string",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ],
+              "description": "For a groupBy that is a date. Without it: month"
+            },
             "find": {
               "type": "string",
               "maxLength": 200,
@@ -783,7 +837,25 @@
             },
             "note": {
               "type": "string",
-              "description": "Said when the records are shared with the workspace, and whether they may be older ones"
+              "description": "Said when the records are shared with the workspace: whether they may be older ones, and what this person may not change"
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  },
+                  "records": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "moreGroups": {
+              "type": "integer",
+              "description": "Groups left out of a long answer"
             }
           }
         },
@@ -858,6 +930,20 @@
                   ]
                 },
                 "stage": {
+                  "type": "string"
+                }
+              }
+            },
+            "undo": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                },
+                "title": {
                   "type": "string"
                 }
               }
@@ -944,6 +1030,20 @@
                   "type": "string"
                 }
               }
+            },
+            "undo": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
             }
           }
         },
@@ -1000,6 +1100,20 @@
                   "type": "string"
                 }
               }
+            },
+            "undo": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
             }
           }
         },
@@ -1009,7 +1123,7 @@
       {
         "id": "com.acme.tasks.customers.import.v1",
         "title": "Bring many customers into Tasks",
-        "description": "Keeps up to 500 customers in one call: for a list or a spreadsheet, instead of adding them one by one. A record that does not fit is left out and said in \"problems\", with its place in the list.",
+        "description": "Keeps up to 500 customers in one call, for a list or a spreadsheet. With an id a record changes that customer instead: use it to change many at once. One that does not fit is left out and said in \"problems\", with its place in the list.",
         "input": {
           "type": "object",
           "properties": {
@@ -1020,6 +1134,11 @@
               "items": {
                 "type": "object",
                 "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Its id from com.acme.tasks.customers.list.v1, to change that one. Give only the fields that change"
+                  },
                   "name": {
                     "description": "Name (needed)"
                   },
@@ -1084,6 +1203,20 @@
                   }
                 }
               }
+            },
+            "undo": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
             }
           }
         },
@@ -1093,10 +1226,68 @@
       {
         "id": "com.acme.tasks.orders.list.v1",
         "title": "List orders in Tasks",
-        "description": "The orders kept in Tasks, with what, customer, price. Narrow them with the filters; \"total\" says how many match. When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.",
+        "description": "The orders kept in Tasks, with what, customer, price. Narrow them with the filters; \"total\" says how many match. For how many, how much or which most, ask with groupBy or totalOf: it adds up all of them. When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.",
         "input": {
           "type": "object",
           "properties": {
+            "missing": {
+              "type": "string",
+              "enum": [
+                "what",
+                "customer",
+                "price"
+              ],
+              "description": "Only those with nothing in this field"
+            },
+            "createdFrom": {
+              "type": "string",
+              "description": "Added on or after, YYYY-MM-DD"
+            },
+            "createdTo": {
+              "type": "string",
+              "description": "Added on or before, YYYY-MM-DD"
+            },
+            "changedFrom": {
+              "type": "string",
+              "description": "Last changed on or after, YYYY-MM-DD"
+            },
+            "changedTo": {
+              "type": "string",
+              "description": "Last changed on or before, YYYY-MM-DD"
+            },
+            "addedBy": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Only those this teammate added, by name. For shared ones"
+            },
+            "groupBy": {
+              "type": "string",
+              "enum": [
+                "what",
+                "customer",
+                "createdAt",
+                "updatedAt",
+                "addedBy"
+              ],
+              "description": "Count them per value of this, as \"groups\", instead of listing them"
+            },
+            "per": {
+              "type": "string",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ],
+              "description": "For a groupBy that is a date. Without it: month"
+            },
+            "totalOf": {
+              "type": "string",
+              "enum": [
+                "price"
+              ],
+              "description": "Add this number up, over all that match and per group"
+            },
             "find": {
               "type": "string",
               "maxLength": 200,
@@ -1203,7 +1394,61 @@
             },
             "note": {
               "type": "string",
-              "description": "Said when the records are shared with the workspace, and whether they may be older ones"
+              "description": "Said when the records are shared with the workspace: whether they may be older ones, and what this person may not change"
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  },
+                  "records": {
+                    "type": "integer"
+                  },
+                  "count": {
+                    "type": "integer"
+                  },
+                  "sum": {
+                    "type": "number"
+                  },
+                  "average": {
+                    "type": "number"
+                  },
+                  "smallest": {
+                    "type": "number"
+                  },
+                  "largest": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "moreGroups": {
+              "type": "integer",
+              "description": "Groups left out of a long answer"
+            },
+            "numbers": {
+              "type": "object",
+              "description": "Of totalOf, over all that match. \"count\" is how many have the number",
+              "properties": {
+                "count": {
+                  "type": "integer"
+                },
+                "sum": {
+                  "type": "number"
+                },
+                "average": {
+                  "type": "number"
+                },
+                "smallest": {
+                  "type": "number"
+                },
+                "largest": {
+                  "type": "number"
+                }
+              }
             }
           }
         },
@@ -1269,6 +1514,20 @@
                     "number",
                     "null"
                   ]
+                }
+              }
+            },
+            "undo": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                },
+                "title": {
+                  "type": "string"
                 }
               }
             }
@@ -1347,6 +1606,20 @@
                   ]
                 }
               }
+            },
+            "undo": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
             }
           }
         },
@@ -1406,6 +1679,20 @@
                   ]
                 }
               }
+            },
+            "undo": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
             }
           }
         },
@@ -1415,7 +1702,7 @@
       {
         "id": "com.acme.tasks.orders.import.v1",
         "title": "Bring many orders into Tasks",
-        "description": "Keeps up to 500 orders in one call: for a list or a spreadsheet, instead of adding them one by one. A record that does not fit is left out and said in \"problems\", with its place in the list.",
+        "description": "Keeps up to 500 orders in one call, for a list or a spreadsheet. With an id a record changes that order instead: use it to change many at once. One that does not fit is left out and said in \"problems\", with its place in the list.",
         "input": {
           "type": "object",
           "properties": {
@@ -1426,6 +1713,11 @@
               "items": {
                 "type": "object",
                 "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Its id from com.acme.tasks.orders.list.v1, to change that one. Give only the fields that change"
+                  },
                   "what": {
                     "description": "What"
                   },
@@ -1486,6 +1778,57 @@
                   }
                 }
               }
+            },
+            "undo": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.records.undo.v1",
+        "title": "Undo a change to the records of Tasks",
+        "description": "Use this when the person wants a change taken back that was just made to the records of Tasks. The add, change, remove and bring-in actions answer with the input, as \"undo\". For a day, and never over a later change.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "pattern": "^[a-z0-9]{8,40}$",
+              "description": "Which change, from the \"undo\" of its answer"
+            }
+          },
+          "required": [
+            "change"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "restored": {
+              "type": "integer",
+              "description": "Records that are as they were before"
+            },
+            "leftCount": {
+              "type": "integer",
+              "description": "Records left alone, because they were changed since"
+            },
+            "message": {
+              "type": "string"
             }
           }
         },
@@ -1566,6 +1909,99 @@
                 "stage": {
                   "type": "string"
                 }
+              }
+            },
+            "before": {
+              "type": "object",
+              "description": "Its id and how the changed fields were. To put it back when the person asks, change it to this again"
+            }
+          }
+        },
+        "sideEffect": "external",
+        "handler": "ui",
+        "view": "main"
+      },
+      {
+        "id": "com.acme.tasks.customers.change-many-shared.v1",
+        "title": "Add or change many customers shared in Tasks",
+        "description": "Use this for two or more customers at once, while they are shared with the workspace, so the person is asked once. Everyone in it sees the changes. One that does not fit, or that this person may not change, is left out and said in \"problems\".",
+        "input": {
+          "type": "object",
+          "properties": {
+            "records": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Its id from com.acme.tasks.customers.list.v1, to change that one. Give only the fields that change"
+                  },
+                  "name": {
+                    "description": "Name (needed)"
+                  },
+                  "email": {
+                    "description": "Email: an email address"
+                  },
+                  "since": {
+                    "description": "Since: a date, YYYY-MM-DD"
+                  },
+                  "stage": {
+                    "description": "Stage: one of New, Regular"
+                  }
+                }
+              },
+              "description": "The customers"
+            }
+          },
+          "required": [
+            "records"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "x-shared": "k3y9k3y9",
+          "properties": {
+            "changed": {
+              "type": "integer"
+            },
+            "added": {
+              "type": "integer"
+            },
+            "leftCount": {
+              "type": "integer",
+              "description": "Left as they were"
+            },
+            "problems": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "row": {
+                    "type": "integer",
+                    "description": "Its place in the list, from 1"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "before": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "description": "Its id and how the changed fields were. To put it back when the person asks, change it to this again"
+              }
+            },
+            "addedIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
               }
             }
           }
@@ -1698,6 +2134,96 @@
                     "null"
                   ]
                 }
+              }
+            },
+            "before": {
+              "type": "object",
+              "description": "Its id and how the changed fields were. To put it back when the person asks, change it to this again"
+            }
+          }
+        },
+        "sideEffect": "external",
+        "handler": "ui",
+        "view": "main"
+      },
+      {
+        "id": "com.acme.tasks.orders.change-many-shared.v1",
+        "title": "Add or change many orders shared in Tasks",
+        "description": "Use this for two or more orders at once, while they are shared with the workspace, so the person is asked once. Everyone in it sees the changes. One that does not fit, or that this person may not change, is left out and said in \"problems\".",
+        "input": {
+          "type": "object",
+          "properties": {
+            "records": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Its id from com.acme.tasks.orders.list.v1, to change that one. Give only the fields that change"
+                  },
+                  "what": {
+                    "description": "What"
+                  },
+                  "customer": {
+                    "description": "Customer: the exact name of a customer, or its id"
+                  },
+                  "price": {
+                    "description": "Price: a number"
+                  }
+                }
+              },
+              "description": "The orders"
+            }
+          },
+          "required": [
+            "records"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "x-shared": "k3y9k3y9",
+          "properties": {
+            "changed": {
+              "type": "integer"
+            },
+            "added": {
+              "type": "integer"
+            },
+            "leftCount": {
+              "type": "integer",
+              "description": "Left as they were"
+            },
+            "problems": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "row": {
+                    "type": "integer",
+                    "description": "Its place in the list, from 1"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "before": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "description": "Its id and how the changed fields were. To put it back when the person asks, change it to this again"
+              }
+            },
+            "addedIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
               }
             }
           }
@@ -1901,40 +2427,6 @@
           "type": "object"
         },
         "sideEffect": "none",
-        "handler": "worker"
-      },
-      {
-        "id": "com.acme.tasks.launcher.undo.v1",
-        "title": "Undo adding to Tasks",
-        "description": "Takes out again what the person just added to Tasks from Mini. Only for the person, for ten minutes, and only while it is as it was added. Mini's Undo fills this in. To remove anything else, use the remove actions.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "table": {
-              "type": "string",
-              "enum": [
-                "customers",
-                "orders"
-              ],
-              "description": "What it is"
-            },
-            "id": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200,
-              "description": "Its id, as the add action gave it"
-            }
-          },
-          "required": [
-            "table",
-            "id"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object"
-        },
-        "sideEffect": "local",
         "handler": "worker"
       }
     ],

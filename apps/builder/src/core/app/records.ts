@@ -22,8 +22,8 @@ import type { SaveQueue } from "./saving";
 import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES_PLAN_TEXT, hasFiles } from "./files";
 import { fileViewer } from "./fileView";
 import { DRAFT_LIMITS, DRAFT_PREFIX, draftKeeper } from "./drafts";
-import { launcherUndoId } from "./launch";
 import { type FieldRules, mustGive, readRules, startsItself } from "./fieldRules";
+import { askedInput, askedOutput, type recordSums, type recordUndo, recordUndoId, sumFields, UNDO_PREFIX, undoManifestAction, undoOutput } from "./asked";
 import { BROUGHT_IN } from "./broughtIn";
 import { JOINED_FROM } from "./joined";
 import { MADE_LINKS_BUILD_TEXT } from "./madeLinks";
@@ -1164,6 +1164,8 @@ export interface RecordStore {
   /** The app was opened at a record that is not here. True: it may be in the records a teammate shares, and Mini's line above the app offers those. */
   missing?(on: { table: string; id: string }): boolean;
   changeShared?(table: string, id: string, record: AppRecord | null): Promise<void>;
+  /** Whether the records are shared, once that is known: a page Mini opened just now has still to ask. */
+  sharedNow?(): Promise<boolean>;
   /** The files kept on this computer: those of records that are shared go along. */
   ownFiles?: ReturnType<typeof fileKeeper>["own"];
   /** The file of a shared record that is not on this computer. Null while the records are private. */
@@ -1273,7 +1275,8 @@ type CapHost = {
 } | null;
 
 /** Reads a table the workspace shares. `live()`: everything read so far came from the workspace itself, not from the copy on this device. */
-export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean };
+/** `can()`: how far this person goes with them, as the workspace said last ("none", "view", "add", "edit", "manage"); null where it said nothing. */
+export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; can(): Promise<string | null> };
 
 /**
  * Records in the app's own storage, one key each. With `team`, the app's key, shared ones are read from the workspace. Serialised into the page and the worker. `queue` is how a page saves (saving.ts);
@@ -1309,22 +1312,31 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
       const at = typeof mark === "string" ? mark : "";
       if (!at && !(always && team)) return null;
       let copies = 0;
+      let said: string | null = null;
+      const can = async (): Promise<string | null> => {
+        if (said !== null) return said;
+        // What the app's page kept of it (sdk/js/src/teamRecords.ts `memoryKey`).
+        const [, scope, key] = /^collab\/v1\/t\/(.+)\/([^/]+)\.t-$/.exec(at) ?? [];
+        const kept = key ? (((await call("get", { key: `team/v1/${key}/${scope}` })) as { value?: { can?: unknown; seen?: unknown; canWrite?: unknown } | null } | null)?.value ?? null) : null;
+        return kept ? (typeof kept.can === "string" ? kept.can : kept.seen === true && kept.canWrite === false ? "view" : null) : null;
+      };
       const read = async (table: string): Promise<unknown[]> => {
         // The copy stands in only while the workspace cannot be asked.
-        const room = team ? ((await host?.cap("collab.room", "read", { room: `${team}.t-${table}`, scope: "workspace" }).catch((e: { code?: unknown } | null) => (e?.code === "forbidden" || e?.code === "not_found" ? { live: true, entries: [] } : null))) as { live?: unknown; entries?: unknown } | null | undefined) : null;
+        const room = team ? ((await host?.cap("collab.room", "read", { room: `${team}.t-${table}`, scope: "workspace" }).catch((e: { code?: unknown } | null) => (e?.code === "forbidden" || e?.code === "not_found" ? { live: true, entries: [], made: { can: "none" } } : null))) as { live?: unknown; entries?: unknown; role?: unknown; made?: { can?: unknown } | null } | null | undefined) : null;
+        if (room?.live === true) said = typeof room.made?.can === "string" ? room.made.can : room.role === "viewer" ? "view" : said;
         if (room?.live === true && Array.isArray(room.entries)) {
           return (room.entries as Array<{ id?: unknown; value?: unknown; at?: unknown } | null>).flatMap((e) =>
             e && typeof e.id === "string" && e.value && typeof e.value === "object" && !Array.isArray(e.value) ? [{ ...here(e.value as Record<string, unknown>), id: e.id, updatedAt: typeof e.at === "number" ? e.at : 0 }] : []);
         }
         copies += 1;
-        if (!at) return [];
+        if (!at || (await can()) === "none") return [];
         const start = `${at}${table}/e/`;
         return (await rows(start)).flatMap(([k, e]) => {
           const kept = e as { value?: unknown; tomb?: true; at?: number } | null;
           return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...here(kept.value as Record<string, unknown>), id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
         });
       };
-      return Object.assign(read, { live: () => copies === 0 });
+      return Object.assign(read, { live: () => copies === 0, can });
     },
     put: (table, record, from) => queue?.put(`${prefix}${table}:${record.id}`, record, from),
     drop: (table, id) => queue?.drop(`${prefix}${table}:${id}`),
@@ -1404,6 +1416,8 @@ interface RecordBootConfig {
   shelf: string;
   /** Where the person's choice of the page the app starts with is kept. */
   start: string;
+  /** Records of one asked change to shared ones. */
+  together: number;
 }
 type LocalShim = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini: () => { records?(kind: string): Partial<OthersKnown> }) => Record<string, unknown>;
@@ -1416,7 +1430,7 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
-  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start" };
+  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER };
   return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource()});${more}})(${recordToolsSource(tables)});`;
 }
 
@@ -2198,7 +2212,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       // The Agent's changes to shared records (`recordManifestActions`). Mini asked the person before this is called, and
       // they go out as that person's own: what the person's role does not allow is refused.
       host?.onCommand?.(async (name, args) => {
-        const [, table, what] = /\.([a-z0-9_]+)\.(change|remove)-shared\.v1$/.exec(name) ?? [];
+        const [, table, what] = /\.([a-z0-9_]+)\.(change|change-many|remove)-shared\.v1$/.exec(name) ?? [];
         const t = cfg.tables.find((x) => x.name === table);
         if (!t || !store?.changeShared) throw new Error("These records are not shared.");
         const rowsOf = (n: string) => tools.over(rows.get(n) ?? new Map<string, AppRecord>());
@@ -2212,6 +2226,56 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           await store.changeShared(t.name, gone.id, null);
           return { removed: tools.copy(gone, t) };
         }
+        const alike = (a: unknown, b: unknown) => (tools.blank(a) && tools.blank(b)) || JSON.stringify(a) === JSON.stringify(b);
+        /** How a record was, only what changed: in the shape that puts it back when it is sent again. */
+        const before = (from: AppRecord, to: AppRecord) => Object.fromEntries([["id", from.id], ...t.fields.filter((f) => !f.works && !alike(from[f.name], to[f.name])).map((f) => [f.name, from[f.name] ?? null])]);
+        if (what === "change-many") {
+          const list = given.records;
+          if (!Array.isArray(list) || list.length === 0) throw new Error(`Give the ${t.many} to change, as a list.`);
+          if (list.length > cfg.together) throw new Error(`Change at most ${cfg.together} shared ${t.many} at a time.`);
+          if (!store.saveAll || (store.sharedNow && !(await store.sharedNow()))) throw new Error("These records are not shared.");
+          const next = new Map(rows.get(t.name) ?? []);
+          const over = (n: string) => (n === t.name ? tools.over(next) : rowsOf(n));
+          const taken = tools.holder(t, () => next);
+          const moves = new Map<string, Move>();
+          const problems: { row: number; message: string }[] = [];
+          for (const [i, one] of list.entries()) {
+            try {
+              const { id: which, ...values } = (one && typeof one === "object" && !Array.isArray(one) ? one : {}) as Record<string, unknown>;
+              const from = tools.blank(which) ? null : tools.pick(t, tools.over(next), which);
+              // Said here for each record. The workspace holds everybody to it, whatever this page thinks.
+              if (!(store.may?.(from ? "edit" : "add", t.name, from?.id) ?? true)) throw new Error(from && store.may?.("add", t.name) ? "Someone else added it, and you may only change the ones you added." : "You can look at these records but not change them.");
+              for (const k of Object.keys(values)) tools.settable(t, k);
+              const fields = tools.rules(t, tools.make(cfg.tables, t, from ? values : tools.start(t, values), from, over, false, taken.find), from);
+              const item = (from ? { ...from, ...fields, updatedAt: now } : { ...fields, id: tools.id(), createdAt: now + i, updatedAt: now }) as AppRecord;
+              const got: Rolled<AppRecord> = from ? rolled(t, from, item, over) : { to: item };
+              for (const r of [got.to, ...(got.next ? [got.next] : [])]) {
+                moves.set(r.id, { table: t.name, from: moves.has(r.id) ? (moves.get(r.id)?.from ?? null) : (next.get(r.id) ?? null), to: r });
+                next.set(r.id, r);
+                taken.note(r);
+              }
+              const drop = got.drop && next.get(got.drop);
+              if (drop) {
+                next.delete(drop.id);
+                moves.set(drop.id, { table: t.name, from: drop, to: null });
+              }
+            } catch (err) {
+              problems.push({ row: i + 1, message: err instanceof Error ? err.message : String(err) });
+            }
+          }
+          const all = Array.from(moves.values());
+          const changed = all.filter((m) => m.from && m.to && !t.fields.every((f) => alike(m.from?.[f.name], m.to?.[f.name])));
+          const added = all.filter((m) => !m.from && m.to);
+          const go = [...changed, ...added, ...all.filter((m) => m.from && !m.to)];
+          if (go.length === 0 && problems.length === list.length) throw new Error(problems.length === 1 || problems.every((p) => p.message === problems[0]?.message) ? (problems[0]?.message ?? "") : `Nothing was changed. ${problems.slice(0, 5).map((p) => `${p.row}: ${p.message}`).join(" ")}`);
+          let saved = 0;
+          if (go.length)
+            await store.saveAll(go, (part, sure) => void (saved += sure === false ? 0 : part.length)).catch((err) => {
+              const why = err instanceof Error ? err.message : String(err);
+              throw new Error(saved === 0 ? why : `Only ${saved} of ${go.length} ${t.many} were saved. ${why}`);
+            });
+          return { changed: changed.length, added: added.length, leftCount: problems.length, problems, before: changed.map((m) => before(m.from as AppRecord, m.to as AppRecord)), addedIds: added.map((m) => m.to?.id) };
+        }
         const from = id === undefined || id === "" ? null : tools.pick(t, own, id);
         const fields = tools.rules(t, tools.make(cfg.tables, t, from ? given : tools.start(t, given), from, rowsOf, false, held.get(t.name)?.find), from);
         const item = (from ? { ...from, ...fields, updatedAt: now } : { ...fields, id: tools.id(), createdAt: now, updatedAt: now }) as AppRecord;
@@ -2219,7 +2283,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         if (next) await store.follow?.(t.name, next);
         await store.changeShared(t.name, to.id, to);
         if (drop) await store.changeShared(t.name, drop, null);
-        return { item: tools.copy(to, t), ...(next ? { next: tools.copy(next, t) } : {}) };
+        return { item: tools.copy(to, t), ...(next ? { next: tools.copy(next, t) } : {}), ...(from ? { before: before(from, to) } : {}) };
       });
     },
   );
@@ -2227,6 +2291,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
 
 // ---- the manifest ------------------------------------------------------------------------------------
 
+/** Shared records the Agent changes at one go: each has a line of its own in what the person is asked. */
+const SHARED_TOGETHER = 50;
 const VERBS = ["list", "add", "update", "remove", "import"] as const;
 /** The ids of one table's actions, under the app's own namespace (surfaces.ts `surfaceActionIds`). */
 export function recordActionIds(ns: string, table: string): Record<(typeof VERBS)[number], string> {
@@ -2281,6 +2347,9 @@ function fieldHint(tables: readonly TableSpec[], f: TableField): string {
   return `${String(s.description)}${kind ? `: ${kind}` : ""}${f.required ? " (needed)" : ""}`;
 }
 
+/** One record of a list of them: with its id it is changed, without one it is added. */
+const manyFields = (tables: readonly TableSpec[], t: TableSpec, list: string) => ({ id: { type: "string", maxLength: 200, description: `Its id from ${list}, to change that one. Give only the fields that change` }, ...Object.fromEntries(given(t).map((f) => [f.name, { description: fieldHint(tables, f) }])) });
+
 /** The fields an action can set: a file is picked by the person, in the app, and some work themselves out. */
 const given = (t: TableSpec) => t.fields.filter((f) => f.type !== "file" && !f.works);
 
@@ -2318,7 +2387,7 @@ function earlierNames(t: TableSpec): { moved?: Record<string, string[]> } {
 }
 
 /** The filters a list takes: words, then what each kind of field can be narrowed by. */
-function listInput(tables: readonly TableSpec[], t: TableSpec): Record<string, unknown> {
+function listInput(tables: readonly TableSpec[], t: TableSpec, shares: boolean): Record<string, unknown> {
   const properties: Record<string, unknown> = { find: { type: "string", maxLength: 200, description: `Words to look for in any field` } };
   for (const f of t.fields) {
     const name = capital(named(f));
@@ -2337,12 +2406,12 @@ function listInput(tables: readonly TableSpec[], t: TableSpec): Record<string, u
   properties.descending = { type: "boolean", description: "Largest or latest first" };
   properties.limit = { type: "integer", minimum: 1, maximum: RECORD_LIMITS.pageMax, description: `How many to return. Without it: ${RECORD_LIMITS.page}` };
   properties.skip = { type: "integer", minimum: 0, description: "How many to pass over, to read the next page" };
-  return { type: "object", properties, additionalProperties: false };
+  return { type: "object", properties: { ...askedInput(t, shares), ...properties }, additionalProperties: false };
 }
 
 /** The actions the tables of an app add to its manifest: `ActionDef` in crates/mini-contract/src/lib.rs. */
 export function recordManifestActions(ns: string, app: string, tables: readonly TableSpec[], team?: string): Record<string, unknown>[] {
-  return tables.flatMap((t) => {
+  return [...tables.flatMap((t) => {
     const ids = recordActionIds(ns, t.name);
     const fields = Object.fromEntries(given(t).map((f) => [f.name, fieldSchema(tables, f)]));
     const required = t.fields.filter(mustGive).map((f) => f.name);
@@ -2354,9 +2423,9 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
       {
         id: ids.list,
         title: `List ${t.many} in ${app}`,
-        description: `The ${t.many} kept in ${app}, with ${t.fields.map(named).join(", ")}. Narrow them with the filters; "total" says how many match.${team ? ` When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.` : ""}`,
-        input: listInput(tables, t),
-        output: { type: "object", "x-record": recordWords(t, team), properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace, and whether they may be older ones" } } },
+        description: `The ${t.many} kept in ${app}, with ${t.fields.map(named).join(", ")}. Narrow them with the filters; "total" says how many match. For how many, how much or which most, ask with groupBy${sumFields(t).length ? " or totalOf" : ""}: it adds up all of them.${team ? ` When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.` : ""}`,
+        input: listInput(tables, t, !!team),
+        output: { type: "object", "x-record": recordWords(t, team), properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace: whether they may be older ones, and what this person may not change" }, ...askedOutput(t) } },
         sideEffect: "none",
         handler: "worker",
       },
@@ -2365,7 +2434,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         title: `Add ${an(t.one)} to ${app}`,
         description: `Keeps a new ${t.one} in ${app}. It shows there at once.${instead}`,
         input: { type: "object", properties: fields, ...(required.length ? { required } : {}), additionalProperties: false, "x-order": Object.keys(fields) },
-        output: { type: "object", properties: { item: record } },
+        output: { type: "object", properties: { item: record, undo: undoOutput } },
         // It writes to the app's own storage: the person is not asked for their own call, an agent is (developer/actions-and-agents.md).
         sideEffect: "local",
         handler: "worker",
@@ -2375,7 +2444,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         title: `Change ${an(t.one)} in ${app}`,
         description: `Changes the fields given and leaves the rest of the ${t.one} as it is.${instead}`,
         input: { type: "object", properties: { id: which, ...fields }, required: ["id"], additionalProperties: false, "x-order": Object.keys(fields) },
-        output: { type: "object", properties: { item: record } },
+        output: { type: "object", properties: { item: record, undo: undoOutput } },
         sideEffect: "local",
         handler: "worker",
       },
@@ -2384,31 +2453,31 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         title: `Remove ${an(t.one)} from ${app}`,
         description: `Deletes one ${t.one} from ${app}. The answer holds what was removed.${keptBy(tables, t)}`,
         input: { type: "object", properties: { id: which }, required: ["id"], additionalProperties: false },
-        output: { type: "object", properties: { removed: record } },
+        output: { type: "object", properties: { removed: record, undo: undoOutput } },
         sideEffect: "destructive",
         handler: "worker",
       },
       {
         id: ids.import,
         title: `Bring many ${t.many} into ${app}`,
-        description: `Keeps up to ${IMPORT_ROWS} ${t.many} in one call: for a list or a spreadsheet, instead of adding them one by one. A record that does not fit is left out and said in "problems", with its place in the list.`,
+        description: `Keeps up to ${IMPORT_ROWS} ${t.many} in one call, for a list or a spreadsheet. With an id a record changes that ${t.one} instead: use it to change many at once. One that does not fit is left out and said in "problems", with its place in the list.`,
         input: {
           type: "object",
           properties: {
             // The worker checks every record and says which do not fit, so one wrong value does not refuse the whole list here.
-            records: { type: "array", minItems: 1, maxItems: IMPORT_ROWS, items: { type: "object", properties: Object.fromEntries(given(t).map((f) => [f.name, { description: fieldHint(tables, f) }])) }, description: `The ${t.many}` },
+            records: { type: "array", minItems: 1, maxItems: IMPORT_ROWS, items: { type: "object", properties: manyFields(tables, t, ids.list) }, description: `The ${t.many}` },
             match: { type: "string", enum: given(t).filter((f) => f.type !== "list" && f.type !== "long").map((f) => f.name), description: `The field that says a ${t.one} is here already. Such a one is changed, not added again. Without it, all are added` },
             once: { type: "string", pattern: "^[A-Za-z0-9_-]{8,60}$", description: "A name for this list. The same list sent again under it is not added twice" },
           },
           required: ["records"],
           additionalProperties: false,
         },
-        output: { type: "object", properties: { added: { type: "integer" }, updated: { type: "integer" }, skipped: { type: "integer", description: "Already here with the same values" }, problems: { type: "array", items: { type: "object", properties: { row: { type: "integer", description: "Its place in the list, from 1" }, message: { type: "string" } } } } } },
+        output: { type: "object", properties: { added: { type: "integer" }, updated: { type: "integer" }, skipped: { type: "integer", description: "Already here with the same values" }, problems: { type: "array", items: { type: "object", properties: { row: { type: "integer", description: "Its place in the list, from 1" }, message: { type: "string" } } } }, undo: undoOutput } },
         sideEffect: "local",
         handler: "worker",
       },
     ];
-  });
+  }), ...(tables.length ? [undoManifestAction(ns, app)] : [])];
 }
 
 /**
@@ -2416,6 +2485,8 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
  * actions above make: the Agent is asked about it in every mode. The open page answers, or one Mini opens out of sight,
  * because only a page has the way to the workspace, and it has it as the person using it (docs/design/builder-team-data.md).
  */
+const beforeOutput = { type: "object", description: "Its id and how the changed fields were. To put it back when the person asks, change it to this again" };
+
 export function sharedManifestActions(ns: string, app: string, tables: readonly TableSpec[], key: string): Record<string, unknown>[] {
   return tables.flatMap((t) => {
     const ids = recordActionIds(ns, t.name);
@@ -2429,7 +2500,22 @@ export function sharedManifestActions(ns: string, app: string, tables: readonly 
         description: `Only while the ${t.many} are shared with the workspace. Everyone in it sees the change. With an id it changes the fields given; without one it adds a new ${t.one}.`,
         input: { type: "object", properties: { id: which, ...fields }, additionalProperties: false, "x-order": Object.keys(fields) },
         // `x-shared`: the key of the app's shared rooms. Mini's own views over several apps find its records by it (CONTRACT § 5).
-        output: { type: "object", "x-shared": key, properties: { item: record } },
+        output: { type: "object", "x-shared": key, properties: { item: record, before: beforeOutput } },
+        sideEffect: "external",
+        handler: "ui",
+        view: "main",
+      },
+      {
+        id: `${ns}.${t.name}.change-many-shared.v1`,
+        title: `Add or change many ${t.many} shared in ${app}`,
+        description: `Use this for two or more ${t.many} at once, while they are shared with the workspace, so the person is asked once. Everyone in it sees the changes. One that does not fit, or that this person may not change, is left out and said in "problems".`,
+        input: {
+          type: "object",
+          properties: { records: { type: "array", minItems: 1, maxItems: SHARED_TOGETHER, items: { type: "object", properties: manyFields(tables, t, ids.list) }, description: `The ${t.many}` } },
+          required: ["records"],
+          additionalProperties: false,
+        },
+        output: { type: "object", "x-shared": key, properties: { changed: { type: "integer" }, added: { type: "integer" }, leftCount: { type: "integer", description: "Left as they were" }, problems: { type: "array", items: { type: "object", properties: { row: { type: "integer", description: "Its place in the list, from 1" }, message: { type: "string" } } } }, before: { type: "array", items: beforeOutput }, addedIds: { type: "array", items: { type: "string" } } } },
         sideEffect: "external",
         handler: "ui",
         view: "main",
@@ -2473,8 +2559,9 @@ export interface RecordWorkerConfig {
   others: string;
   /** The app's name, for what a refusal says. */
   app: string;
-  /** The action that takes back what the person just added (launch.ts). */
+  /** The action that takes a change back, and the kv prefix of what it needs for that (asked.ts). */
   undo: string;
+  undone: string;
   /** The key its shared records are kept under (team.ts). Absent for an app that cannot share. */
   team?: string;
 }
@@ -2492,7 +2579,8 @@ export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app
     once: "tb-once:",
     others: OTHERS_PREFIX,
     app,
-    undo: launcherUndoId(ns),
+    undo: recordUndoId(ns),
+    undone: UNDO_PREFIX,
     ...(team ? { team } : {}),
   };
 }
@@ -2505,8 +2593,9 @@ interface WorkerCtx {
 type Handler = (input: unknown, ctx: WorkerCtx) => Promise<unknown>;
 
 /** The worker's side of the tables: list, add, update, remove and import over the same keys the page uses. Serialised into worker.js. */
-export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, takeRows: typeof rowTaker): Record<string, Handler> {
+export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, takeRows: typeof rowTaker, asked: { sums: ReturnType<typeof recordSums>; undo: ReturnType<typeof recordUndo> }): Record<string, Handler> {
   const table: Record<string, Handler> = {};
+  if (cfg.tables.length > 0) table[cfg.undo] = (input, ctx) => asked.undo.run(input, ctx);
   const storeOf = (ctx: WorkerCtx) => makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix, undefined, cfg.team);
   const mayChange = async (ctx: WorkerCtx, t: TableSpec, verb: "change" | "remove") => {
     if (await storeOf(ctx).shared()) throw new Error(`These ${t.many} are shared with the workspace. Open ${cfg.app} to add or change them. The Agent does it with ${String(cfg.ids[t.name]?.list).replace(/list\.v1$/, `${verb}-shared.v1`)}.`);
@@ -2575,6 +2664,14 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
     const whole = async (name: string): Promise<AppRecord[]> => ((await load(name, (saved) => tools.read(spec(name), saved))) as Array<AppRecord | null>).filter((r): r is AppRecord => r !== null).sort(tools.order);
     return { linked, whole };
   };
+  /** What a change comes to where records come back: the next one with it, or that one gone again, unless something belongs to it by now. */
+  const turned = async (rows: ReturnType<typeof reader>, t: TableSpec, from: AppRecord, to: AppRecord, own: readonly AppRecord[]): Promise<{ to: AppRecord; next?: AppRecord; drop?: AppRecord }> => {
+    const got = tools.roll(t, from, to, (id) => own.find((x) => x.id === id));
+    if (!got.drop) return { to: got.to, next: got.next };
+    const pointing = new Map<string, readonly AppRecord[]>([[t.name, own]]);
+    for (const o of cfg.tables) if (o.name !== t.name && o.fields.some((f) => f.type === "link" && f.table === t.name)) pointing.set(o.name, await rows.whole(o.name));
+    return tools.linked(cfg.tables, t, got.drop, (name) => pointing.get(name) ?? []) ? { to: got.stays ?? to } : { to: got.to, next: got.next, drop: own.find((x) => x.id === got.drop) };
+  };
   for (const t of cfg.tables) {
     const ids = cfg.ids[t.name];
     if (!ids) continue;
@@ -2614,7 +2711,8 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const rows = reader(ctx, shared);
       const linked = await rows.linked(linkedTo);
       const own = (await rows.whole(t.name)).map((r) => tools.work(t, r));
-      const fresh = shared ? { note: `These ${t.many} are shared with the workspace.${shared.live() ? "" : ` This is how they were the last time ${cfg.app} was open on this computer.`}` } : {};
+      const may = shared ? await shared.can() : null;
+      const fresh = shared ? { note: `These ${t.many} are shared with the workspace.${shared.live() ? "" : ` This is how they were the last time ${cfg.app} was open on this computer.`}${may === "none" ? ` They are not shared with this person any more.` : may === "view" ? " This person can look at them but not change them." : may === "add" ? " This person can add to them and change the ones they added, not other people's." : ""}` } : {};
       const rowsOf = (name: string) => tools.over(linked.get(name) ?? none);
       if (q.id !== undefined && q.id !== "") return { items: [show(tools.pick(t, own, q.id), linked, true)], total: 1, ...fresh };
       const find = tools.text(q.find ?? "", 200, false).toLowerCase().split(" ").filter(Boolean);
@@ -2646,6 +2744,20 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
           if (typeof max === "number") tests.push((r) => typeof r[f.name] === "number" && (r[f.name] as number) <= max);
         }
       }
+      // What is asked beside the filters (asked.ts). A field of the app's own, or its filter, keeps the name.
+      const names = new Set(t.fields.flatMap((f) => [f.name, `${f.name}From`, `${f.name}To`, `${f.name}Min`, `${f.name}Max`]));
+      const ask = (name: string) => (names.has(name) || tools.blank(q[name]) ? undefined : q[name]);
+      const missing = t.fields.find((f) => f.name === ask("missing"));
+      if (missing) tests.push((r) => tools.blank(r[missing.name]));
+      for (const [name, at] of [["created", "createdAt"], ["changed", "updatedAt"]] as const) {
+        const day = (d: unknown) => tools.value(cfg.tables, { name: at === "createdAt" ? "day it was added" : "day it was changed", type: "date", required: false }, d, rowsOf) as string;
+        const from = ask(`${name}From`) === undefined ? "" : day(ask(`${name}From`));
+        const to = ask(`${name}To`) === undefined ? "" : day(ask(`${name}To`));
+        if (from) tests.push((r) => asked.sums.dayOf(r[at]) >= from);
+        if (to) tests.push((r) => r[at] > 0 && asked.sums.dayOf(r[at]) <= to);
+      }
+      const who = tools.text(ask("addedBy") ?? "", 200, false).toLowerCase();
+      if (who) tests.push((r) => typeof r.addedBy === "string" && ` ${r.addedBy.toLowerCase()} `.includes(` ${who} `));
       let out = own.filter((r) => tests.every((test) => test(r)));
       if (find.length > 0)
         out = out.filter((r) => {
@@ -2655,6 +2767,17 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
           const said = Object.values(words).map((v) => [v].flat().map((x) => (x && typeof x === "object" ? String((x as { name?: unknown }).name ?? "") : String(x ?? ""))).join(" ")).join(" ").toLowerCase();
           return find.every((w) => said.includes(w));
         });
+      const total = t.fields.find((f) => f.type === "number" && f.name === ask("totalOf"))?.name ?? "";
+      const group = ask("groupBy");
+      if (total || group !== undefined) {
+        const says = {
+          ...(total ? { numbers: asked.sums.numbersOf(out, total) } : {}),
+          ...(group === undefined ? {} : asked.sums.groupsOf(t, out, String(group), ask("per"), total, (f, id) => { const to = cfg.tables.find((o) => o.name === f.table), r = linked.get(String(f.table))?.get(id); return to && r ? tools.title(to, r) : ""; })),
+        };
+        // The sums are the answer: the records themselves only when they are asked for too.
+        if (q.limit === undefined) return { items: [], total: out.length, ...says, ...fresh };
+        Object.assign(fresh, says);
+      }
       const by = typeof q.sort === "string" && (q.sort === "createdAt" || q.sort === "updatedAt" || t.fields.some((f) => f.name === q.sort)) ? q.sort : "";
       const field = t.fields.find((f) => f.name === by);
       if (by)
@@ -2683,6 +2806,9 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       if (extra.length > 0) throw new Error(`There is no "${tools.text(extra[0], 40, false)}" on the ${t.many}. A field you can set is one of ${tools.or(settable.map((f) => f.name))}.`);
     };
 
+    /** A record in a sentence: by its name, where it is named in words. */
+    const nameOf = (r: AppRecord) => (t.fields.some((f) => f.name === t.title && (f.type === "text" || f.type === "long" || f.type === "record")) && tools.text(tools.title(t, r), 60, false)) || `the ${t.one}`;
+
     table[ids.add] = async (input, ctx) => {
       const q = given(input);
       known(q, []);
@@ -2696,11 +2822,10 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const r = { ...fields, id: tools.id(), createdAt: now, updatedAt: now } as AppRecord;
       await ctx.cap("storage.kv", "set", { key: key(r.id), value: r });
       const item = show(r, linked, true);
-      if (ctx.actor?.kind !== "user") return { item };
-      // The person's own call, from Mini's launcher: what Mini says about it, with Undo (CONTRACT "Undo from the bar", launch.ts).
-      const worded = t.fields.some((f) => f.name === t.title && (f.type === "text" || f.type === "long" || f.type === "record"));
-      const name = (worded && tools.text(tools.title(t, r), 80, false)) || `the ${t.one}`;
-      return { item, message: `Added ${name} to ${cfg.app}.`, undo: { action: cfg.undo, input: { table: t.name, id: r.id }, title: `Take ${name} out again` } };
+      const named = nameOf(r);
+      const way = await asked.undo.keep(ctx, t.name, [{ id: r.id, was: null, now }], `Take ${named} out again`);
+      // The person's own call, from Mini's launcher: what Mini says about it, with Undo (CONTRACT "Undo from the bar").
+      return { item, ...(ctx.actor?.kind === "user" ? { message: `Added ${named} to ${cfg.app}.` } : {}), ...way };
     };
 
     table[ids.update] = async (input, ctx) => {
@@ -2715,17 +2840,13 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const { id: _id, ...patch } = q;
       await linkOthers(ctx, t, [patch], true, from);
       const to = { ...from, ...tools.rules(t, tools.make(cfg.tables, t, patch, from, (name) => (name === t.name ? own : tools.over(linked.get(name) ?? none))), from), updatedAt: Date.now() } as AppRecord;
-      let { to: r, next, drop, stays } = tools.roll(t, from, to, (id) => own.find((x) => x.id === id));
+      const { to: r, next, drop } = await turned(rows, t, from, to, own);
       if (next && own.length >= cfg.rows) throw new Error(`This app can keep ${cfg.rows} ${t.many}, and there is no room for the next one. Remove some first.`);
-      if (drop) {
-        const pointing = new Map<string, AppRecord[]>([[t.name, own]]);
-        for (const o of cfg.tables) if (o.name !== t.name && o.fields.some((f) => f.type === "link" && f.table === t.name)) pointing.set(o.name, await rows.whole(o.name));
-        if (tools.linked(cfg.tables, t, drop, (name) => pointing.get(name) ?? [])) [r, drop] = [stays ?? to, undefined];
-      }
       if (next) await ctx.cap("storage.kv", "setMany", { entries: { [key(next.id)]: next, [key(r.id)]: r } });
       else await ctx.cap("storage.kv", "set", { key: key(r.id), value: r });
-      if (drop) await ctx.cap("storage.kv", "delete", { key: key(drop) });
-      return { item: show(r, linked, true), ...(next ? { next: show(next, linked, true) } : {}) };
+      if (drop) await ctx.cap("storage.kv", "delete", { key: key(drop.id) });
+      const way = await asked.undo.keep(ctx, t.name, [{ id: r.id, was: from, now: r.updatedAt }, ...(next ? [{ id: next.id, was: null, now: next.updatedAt }] : []), ...(drop ? [{ id: drop.id, was: drop, now: null }] : [])], `Change ${nameOf(r)} back`);
+      return { item: show(r, linked, true), ...(next ? { next: show(next, linked, true) } : {}), ...way };
     };
 
     table[ids.remove] = async (input, ctx) => {
@@ -2737,7 +2858,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const why = tools.needed(cfg.tables, t, r, (name) => tools.over(linked.get(name) ?? none));
       if (why) throw new Error(why);
       await ctx.cap("storage.kv", "delete", { key: key(r.id) });
-      return { removed: show(r, linked, true) };
+      return { removed: show(r, linked, true), ...(await asked.undo.keep(ctx, t.name, [{ id: r.id, was: r, now: null }], `Put ${nameOf(r)} back`)) };
     };
 
     table[ids.import] = async (input, ctx) => {
@@ -2758,7 +2879,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       await linkOthers(ctx, t, list as Record<string, unknown>[], false);
       // With "once" a row always gets the same id: a call that broke off halfway writes over what it had written.
       let row = 0;
-      const taker = takeRows(once ? { ...tools, id: () => `${once}-${row}` } : tools, cfg.tables, t, (name) => (name === t.name ? own : Array.from((linked.get(name) ?? none).values())), { limit: cfg.rows, each: true, ...(q.match === undefined ? {} : { match: String(q.match) }) });
+      const taker = takeRows(once ? { ...tools, id: () => `${once}-${row}` } : tools, cfg.tables, t, (name) => (name === t.name ? own : Array.from((linked.get(name) ?? none).values())), { limit: cfg.rows, each: true, ids: true, ...(q.match === undefined ? {} : { match: String(q.match) }) });
       list.forEach((item, i) => {
         row = i + 1;
         taker.take(row, item);
@@ -2782,7 +2903,8 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
         }
       }
       if (once) await ctx.cap("storage.kv", "set", { key: seen, value: Date.now() });
-      return { added: added.length, updated: updated.length, skipped, problems };
+      const parts = [...updated.map((u) => ({ id: u.to.id, was: u.from, now: u.to.updatedAt })), ...[...added, ...after].map((r) => ({ id: r.id, was: null, now: r.updatedAt }))];
+      return { added: added.length, updated: updated.length, skipped, problems, ...(await asked.undo.keep(ctx, t.name, parts, `Take back ${parts.length} ${parts.length === 1 ? t.one : t.many}`)) };
     };
   }
   return table;
