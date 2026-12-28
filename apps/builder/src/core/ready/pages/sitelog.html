@@ -65,8 +65,8 @@
 <!--together-->
 <script type="application/json" data-mini-tables>
 {"sites":{"one":"site","many":"sites","title":"site","fields":{"site":"text!","lead":"text","ends":"date","about":"long","done":"yesno"},"labels":{"lead":"who runs it","ends":"to be finished by","about":"what is built there","done":"finished"}},
- "entries":{"one":"diary entry","many":"diary entries","title":"crew","fields":{"site":"link!: sites","day":"text!","crew":"text!","people":"number","hours":"number","did":"long","photos":"files","held":"choice: Nothing held us up | Weather | Late delivery | Another crew | Machine or tool | Change to the plan | Something else","lost":"number","weather":"choice: Dry | Rain | Wind | Frost or snow | Heat","who":"text"},"labels":{"crew":"which crew or firm","people":"how many people","hours":"hours for each","did":"what was done","held":"what held you up","lost":"hours lost for each","who":"who wrote it"}},
- "needs":{"one":"material","many":"materials","title":"what","fields":{"site":"link!: sites","what":"text!","amount":"text","by":"date","who":"text","from":"text","state":"choice: Needed | Ordered | On site","came":"text","note":"long"},"labels":{"amount":"how much","by":"needed by","who":"who sees to it","from":"where it comes from"}}}
+ "entries":{"one":"diary entry","many":"diary entries","title":"crew","fields":{"site":"link!: sites","day":"text!","crew":"text!","people":"number","hours":"number","did":"long","photos":"files","held":"choice: Nothing held us up | Weather | Late delivery | Another crew | Machine or tool | Change to the plan | Something else","lost":"number","weather":"choice: Dry | Rain | Wind | Frost or snow | Heat","who":"text"},"labels":{"crew":"which crew or firm","people":"people","hours":"hours for each","did":"what was done","held":"what held you up","lost":"hours lost for each","who":"who wrote it"}},
+ "needs":{"one":"material","many":"materials","title":"what","fields":{"site":"link!: sites","what":"text!","amount":"text","by":"date","who":"text","from":"text","state":"choice: Needed | Ordered | Arrived","came":"text","note":"long"},"labels":{"amount":"how much","by":"needed by","who":"who sees to it","from":"where it comes from"}}}
 </script>
 <script>
 // ---- What this app keeps ----
@@ -77,7 +77,7 @@ const WHO = { sites: ["lead"], entries: ["who"], needs: ["who"] };
 const QUIET = { needs: ["came"] };
 const MOMENTS = { entries: { day: "date" } };
 const HOLDS = { sites: "lead", needs: "who" };
-const STATES = ["Needed", "Ordered", "On site"];
+const STATES = ["Needed", "Ordered", "Arrived"];
 const NOTHING = "Nothing held us up";
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 const CHECK = {
@@ -128,8 +128,8 @@ function write(site, day = today()) {
 const see = (id) => { save("site", id); show("diary"); scrollTo(0, 0); };
 
 // ---- Sites ----
-const isLate = (n) => n.state !== "On site" && !!n.by && n.by < today();
-const waiting = (site) => partsOf("needs", "site", site).filter((n) => n.state !== "On site").sort((a, b) => (a.by || "9").localeCompare(b.by || "9"));
+const isLate = (n) => n.state !== "Arrived" && !!n.by && n.by < today();
+const waiting = (site) => partsOf("needs", "site", site).filter((n) => n.state !== "Arrived").sort((a, b) => (a.by || "9").localeCompare(b.by || "9"));
 function siteCard(s) {
   const on = entriesOn(s.id, today()), needs = waiting(s.id), late = needs.filter(isLate), next = needs.find((n) => n.by && !isLate(n)), held = on.filter(isHeld), plan = planned(s);
   const last = on.length ? "" : partsOf("entries", "site", s.id).map((e) => e.day).filter((d) => d < today()).sort().pop();
@@ -142,7 +142,7 @@ function siteCard(s) {
       ...held.map((e) => fact("", make("span", "held", line(e.held, e.crew, e.lost && `${tell(e.lost)} h each`)))),
       late.length > 0 && fact("bad", `Late: ${late.map((n) => n.what).join(", ")}`),
       next && fact("sub", `Needed ${nearly(next.by)}: ${next.what}${next.state === "Ordered" ? ", ordered" : ""}`)),
-    make("div", "toolbar", adder(on.length ? "Write another" : "Write today", "", "entries", () => write(s.id), `write ${s.id}`), button(count(needs.length, "material"), "quiet", () => { save("site", s.id); show("needs"); }, `needs ${s.id}`)));
+    make("div", "toolbar", adder(on.length ? "Write another" : "Write today", "", "entries", () => write(s.id), `write ${s.id}`), button(needs.length ? count(needs.length, "material") : "Materials", "quiet", () => { save("site", s.id); show("needs"); }, `needs ${s.id}`)));
 }
 function drawSites() {
   const all = open(), past = rows("sites").filter((s) => s.done);
@@ -174,14 +174,14 @@ function entryRow(e) {
     again.has(e.id) && make("p", "bad", "This crew is here twice. The hours of the first one count: remove the wrong one."),
     e.did && make("p", "words", e.did), isHeld(e) && make("span", "held", line(`Held up: ${e.held.toLowerCase()}`, e.lost && `${tell(e.lost)} h each`)), e.photos?.length > 0 && miniFile(e.photos)), ...talk("entries", e));
 }
-const cameOn = (site, date) => partsOf("needs", "site", site).filter((n) => n.state === "On site" && (n.came || dayOf(new Date(n.updatedAt))) === date);
+const cameOn = (site, date) => partsOf("needs", "site", site).filter((n) => n.state === "Arrived" && (n.came || dayOf(new Date(n.updatedAt))) === date);
 function dayPanel(s, date) {
   const on = entriesOn(s.id, date), came = cameOn(s.id, date), missing = isMissing(s, date), lost = lostOf(on);
   return make("section", "panel", make("div", "head", make("h2", "grow", nearWords(date)), make("span", "sub", line(force(on), [...new Set(on.map((e) => e.weather).filter(Boolean))].join(", "), lost && `${tell(lost)} h lost`)), !s.done && adder(on.length ? "Add to it" : "Write it", "quiet", "entries", () => write(s.id, date), `add ${date}`)),
     missing && make("p", "sub", date === today() ? "Nothing yet today." : "Nothing was written for this day."), on.length > 0 && make("ul", "list", on.map(entryRow)), came.length > 0 && make("p", "sub", `Came: ${came.map((n) => line(n.what, n.amount)).join("; ")}`));
 }
 /** The days with something in them, and the working days of the last two weeks that are missing. */
-const daysOf = (s) => [...new Set([...partsOf("entries", "site", s.id).map((e) => e.day), ...partsOf("needs", "site", s.id).filter((n) => n.state === "On site").map((n) => n.came || dayOf(new Date(n.updatedAt))), ...(s.done ? [] : [...Array(14)].map((_, n) => inDays(-n)).filter((d) => isMissing(s, d)))])].sort().reverse();
+const daysOf = (s) => [...new Set([...partsOf("entries", "site", s.id).map((e) => e.day), ...partsOf("needs", "site", s.id).filter((n) => n.state === "Arrived").map((n) => n.came || dayOf(new Date(n.updatedAt))), ...(s.done ? [] : [...Array(14)].map((_, n) => inDays(-n)).filter((d) => isMissing(s, d)))])].sort().reverse();
 function drawDiary() {
   const s = here(), all = [...open(), ...rows("sites").filter((x) => x.done)], days = s ? daysOf(s) : [];
   $("site").replaceChildren(...all.map((x) => new Option(x.done ? `${x.site} (finished)` : x.site, x.id)));
@@ -197,18 +197,18 @@ function drawDiary() {
 const stateOf = (n) => (STATES.includes(n.state) ? n.state : STATES[0]);
 function step(n) {
   const to = STATES[STATES.indexOf(stateOf(n)) + 1];
-  return to && changer(to === "Ordered" ? "It is ordered" : "It is here", "", "needs", n.id, () => changeAll("needs", [[n.id, { state: to, ...(to === "On site" ? { came: today() } : {}), ...(n.who || !me() ? {} : { who: me() }) }]], `${to}: ${short(n.what)}`), `step ${n.id}`);
+  return to && changer(to === "Ordered" ? "It is ordered" : "It is here", "", "needs", n.id, () => changeAll("needs", [[n.id, { state: to, ...(to === "Arrived" ? { came: today() } : {}), ...(n.who || !me() ? {} : { who: me() }) }]], `${to}: ${short(n.what)}`), `step ${n.id}`);
 }
-const needRow = (n) => make("li", "item", make("div", "grow", nameOf("needs", n, line(n.what, n.amount)), make("p", "sub", line(siteName(n.site), n.from && `From ${n.from}`, stateOf(n) === "On site" ? `Came ${nearly(n.came || dayOf(new Date(n.updatedAt)))}` : n.by && `Needed ${isLate(n) ? "since" : "by"} ${nearly(n.by)}`)), n.note && make("p", "words", n.note)),
-  make("span", `state ${stateOf(n) === "On site" ? "good" : isLate(n) ? "bad" : stateOf(n) === "Ordered" ? "" : "none"}`, stateOf(n)), taker("needs", n.id, n.who, n.what, () => changeAll("needs", [[n.id, { who: me() }]], `Yours: ${short(n.what)}`), "I see to it"), step(n), ...talk("needs", n));
+const needRow = (n) => make("li", "item", make("div", "grow", nameOf("needs", n, line(n.what, n.amount)), make("p", "sub", line(siteName(n.site), n.from && `From ${n.from}`, stateOf(n) === "Arrived" ? `Came ${nearly(n.came || dayOf(new Date(n.updatedAt)))}` : n.by && `Needed ${isLate(n) ? "since" : "by"} ${nearly(n.by)}`)), n.note && make("p", "words", n.note)),
+  make("span", `state ${stateOf(n) === "Arrived" ? "good" : isLate(n) ? "bad" : stateOf(n) === "Ordered" ? "" : "none"}`, stateOf(n)), taker("needs", n.id, n.who, n.what, () => changeAll("needs", [[n.id, { who: me() }]], `Yours: ${short(n.what)}`), "I see to it"), step(n), ...talk("needs", n));
 function drawNeeds() {
   drawWhose($("whose"));
-  const ids = new Set(open().map((s) => s.id)), all = rows("needs").filter((n) => ids.has(n.site)).sort((a, b) => (a.by || "9").localeCompare(b.by || "9") || a.createdAt - b.createdAt), mineOnly = all.filter((n) => forMe(n.who)), left = all.filter((n) => n.state !== "On site"), week = inDays(7);
+  const ids = new Set(open().map((s) => s.id)), all = rows("needs").filter((n) => ids.has(n.site)).sort((a, b) => (a.by || "9").localeCompare(b.by || "9") || a.createdAt - b.createdAt), mineOnly = all.filter((n) => forMe(n.who)), left = all.filter((n) => n.state !== "Arrived"), week = inDays(7);
   const late = all.filter(isLate).length;
   document.querySelector('[data-view="needs"]').textContent = left.length ? `Materials (${left.length})` : "Materials";
   $("needs-name").textContent = left.length ? `${left.length} to come${late ? `, ${late} late` : ""}` : "Nothing to come";
   $("add-need").hidden = !ids.size;
-  const parts = [["Late", (n) => isLate(n)], ["In the next 7 days", (n) => stateOf(n) !== "On site" && n.by >= today() && n.by <= week], ["Later", (n) => stateOf(n) !== "On site" && n.by > week], ["Without a date", (n) => stateOf(n) !== "On site" && !n.by], ["Came in the last 14 days", (n) => stateOf(n) === "On site" && (n.came || dayOf(new Date(n.updatedAt))) >= inDays(-14)]];
+  const parts = [["Late", (n) => isLate(n)], ["In the next 7 days", (n) => stateOf(n) !== "Arrived" && n.by >= today() && n.by <= week], ["Later", (n) => stateOf(n) !== "Arrived" && n.by > week], ["Without a date", (n) => stateOf(n) !== "Arrived" && !n.by], ["Came in the last 14 days", (n) => stateOf(n) === "Arrived" && (n.came || dayOf(new Date(n.updatedAt))) >= inDays(-14)]];
   const drawn = parts.map(([words, fits]) => [words, mineOnly.filter(fits)]).filter(([, x]) => x.length);
   $("needs").replaceChildren(...drawn.map(([words, x]) => make("section", "panel", make("h2", "", words), make("ul", "list", upTo(words, x, needRow)))));
   $("needs-none").hidden = drawn.length > 0;
@@ -267,7 +267,7 @@ const widget = (own) => {
 /** Whoever runs a site hears at half past four that its day is not written yet, and whoever sees to materials the morning before they are needed. */
 const reminders = (own) => [
   ...own("sites").filter((s) => !s.done && isMe(s.lead)).flatMap((s) => [0, 1, 2, 3, 4, 5, 6].map(inDays).filter((d) => asDate(d).getDay() % 6 && !entriesOn(s.id, d).length).map((d) => ({ at: +new Date(`${d}T16:30`), text: `Nobody wrote today for ${s.site} yet` }))),
-  ...own("needs").filter((n) => n.by && isMe(n.who) && n.state !== "On site").map((n) => ({ at: +new Date(`${addDays(n.by, -1)}T09:00`), text: `${n.what} is needed at ${siteName(n.site)} tomorrow` })),
+  ...own("needs").filter((n) => n.by && isMe(n.who) && n.state !== "Arrived").map((n) => ({ at: +new Date(`${addDays(n.by, -1)}T09:00`), text: `${n.what} is needed at ${siteName(n.site)} tomorrow` })),
 ];
 function draw() {
   readTwice();
@@ -292,7 +292,7 @@ TABLES.sites.examples([{ id: "s1", site: "Mill Lane 12", lead: "Ana Costa", abou
     { id: "n1", site: "s1", what: "Facing bricks", amount: "4 pallets", by: inDays(2), who: "Ana Costa", from: "Brickyard", state: "Ordered" },
     { id: "n2", site: "s1", what: "Roof trusses", amount: "18", by: inDays(12), state: "Needed", note: "Measure again before ordering." },
     { id: "n3", site: "s2", what: "Lead flashing", amount: "12 m", by: inDays(-1), who: "Tom Reed", state: "Ordered" },
-    { id: "n4", site: "s2", what: "Roof tiles", amount: "900", by: inDays(-5), who: "Tom Reed", state: "On site", came: inDays(-4) },
+    { id: "n4", site: "s2", what: "Roof tiles", amount: "900", by: inDays(-5), who: "Tom Reed", state: "Arrived", came: inDays(-4) },
   ]);
 }
 redraw();

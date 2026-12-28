@@ -146,7 +146,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; sixteen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; seventeen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -167,6 +167,8 @@ answered, and after it is signed the last day to cancel and what was promised), 
 "Suppliers and contracts" (`trade.ts`) stays for whoever only wants a list of what is paid for and when it renews.
 The thirteenth is **Front desk** (what is done every day at opening, during the day and at closing, messages with who has read them, and what was
 left out in the last seven days), for a reception, a practice, a library or volunteers who take turns.
+The fourteenth is **Site diary** (which crews were on each building site, what they did with photos, what held them up, and the materials a
+site still needs), for a small construction firm. Faults to put right stay in Site visits, and crews are planned in Branch shifts.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together
@@ -231,6 +233,8 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   who tick the same job at once count once, and somebody who was offline adds to the day instead of replacing it. Who is at the desk is read from the
   app that plans the shifts (`mini.records("shift")`) after one question; Front desk plans none itself. A message says who has read it, and the
   page says that everybody can read all of them, so nothing about a visitor's health or papers belongs there.
+- **A crew has one entry a day on a site.** In Site diary the form says who already wrote it. When two people wrote it at once, or offline, both
+  stay to read, the hours of the first count, and it says so. A working day without an entry shows as a gap once the diary has begun.
 - **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
