@@ -20,6 +20,8 @@ what Mini's apps know of a record (`sdk/types/recordLinks.ts`): `task:<table>:<i
 `board.work`, as for anything else a task was made of. Everyone who may change the records may write these, so each reader checks an entry
 as someone else's word.
 
+`<key>.forms` and `<key>.requests` belong to request forms ([request-forms.md](request-forms.md)).
+
 `<key>` and what a table keeps come from the app's own list action (`x-record`, read by `sdk/js/src/madeRecords.ts`).
 
 ## Dates on the team's Schedule

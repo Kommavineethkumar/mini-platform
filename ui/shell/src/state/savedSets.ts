@@ -2,8 +2,8 @@
 // `starters`, beside the entry that says who started the workspace itself. Anybody who may add to the workspace may save a set there
 // and take one out. What is kept of a project is shapeOf.ts.
 import type { CollabScope } from "@mini/types";
-import { collabScopeKey } from "@mini/types/collab";
 import { HostError, api, explain, req } from "../api/client";
+import { workspaceOf } from "./collabScope";
 import { readCoreRoom, teamRoomPath, writeCoreRoom } from "./coreRooms";
 import { parseList } from "./firstSteps";
 import { SETS_MAX, parseSaved, savedValue, shapeOf, type SavedSet, type Shape } from "./shapeOf";
@@ -21,10 +21,7 @@ export const newSetId = (): string => `${PREFIX}${randomWord(12)}`;
 /** Why it did not go through, in words. */
 export class NotSaved extends Error {}
 
-/** The workspace a project is in; a workspace is its own. */
-export const workspaceOf = (s: CollabScope): CollabScope => (s.kind !== "project" ? s : {
-  ...s, kind: "workspace", projectId: undefined, sharedFrom: undefined, key: collabScopeKey("workspace", s), label: { workspace: s.label.workspace, ...(s.label.org ? { org: s.label.org } : {}) },
-});
+export { workspaceOf };
 
 /** The team's sets, the newest first. */
 export async function savedSets(scope: CollabScope): Promise<SavedSet[]> {

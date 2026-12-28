@@ -66,3 +66,54 @@ form that is changed or removed changes no task that was made with it.
 - If a request reaches another board but following it fails, the last screen says so and where to follow it by hand.
 - A link to a form that is gone says so. A link pressed while a form is being filled in leaves that one open, with what was typed.
 - Two people who change one form at once: the second is told, and nothing is written over.
+
+## Forms of an app made in Builder
+
+An app made in Builder that shares its records with a workspace can have request forms too. Each answer becomes a record in the app. The person who fills
+one in does not need the app, and follows what they asked for from Mini itself. It is one kind of form with the Board's: what every form is (a name, the
+questions, how it is checked, its links) stands in `sdk/types/requestForm.ts`, and the dialog lists the open board's forms under the apps'.
+
+It stands in the shell, so every made app has it at once, also one that was made before.
+
+### What a person does
+
+1. **"Request forms…"** is in Mini's search and in the app's View options. It lists the forms of every made app of the workspace, by app, and "Your requests"
+   on top.
+2. **Making a form** takes the app on this computer. A question is a field of the table the form fills. The first is the field that names a record. What the
+   team fills in itself (how far it is, who has it, who asked) is not asked; files, sums and links to another app's records can't be. A field that every record
+   needs always needs an answer.
+3. **Filling one in** says first which app it goes to and that everyone who can see its records sees the answers and the name.
+4. **After sending** the record is in the app, as if it was made there: the first status, the person's name where the app keeps who asked, and `addedBy`.
+5. **Following.** "Your requests" says how each one stands, who has it, and what an answer to "please approve" was. Opening one shows its fields and its
+   comments, and the asker can write one. While Mini is open they are told when it moves, changes hands, is written on or is removed, not of what they did
+   themselves. The newest 30 are followed on each computer they were sent from.
+6. **"Copy link"** gives a link that opens the form for anyone in the workspace, with or without the app: pressed in Mini, or put into Mini's search.
+7. A form's menu changes it, stops it for a while or removes it for everyone, with Undo. The records stay.
+
+### Who can do what
+
+The Portal decides, by the app's own rooms and by what the team chose in "Who can do what". Mini reads and writes as the person.
+
+- Whoever can add to the workspace and to that table can send a request. Somebody the app lets only look reads that before they
+  write anything. Whoever can add makes forms too and changes the ones they made; the others are for who can change everything.
+- Guests and view-only people can read a form where they can read the app's records, and can't send one.
+- An app whose records a person may not see is not named to them, and neither are its forms.
+- When the app stops sharing its records, its forms are not shown any more.
+
+### What is kept, and where
+
+In the app's own shared place in the workspace, beside its records (`ui/shell/src/state/madeFormsModel.ts`):
+
+- `<key>.forms`: one entry for each form, at most 30, with what its table keeps, so that it can be drawn without the app. `table.<table>` stays when a form is
+  removed: whoever asked for something with it still sees how it goes.
+- `<key>.requests`: for each record made with a form, who asked and with which form. An entry counts only when the person it names wrote it.
+- The record itself in `<key>.t-<table>`. Its id is made before it is sent, so sending again after an answer that was lost adds no second one.
+
+`core/forms` is Mini's own list for the workspace: the ids of the apps that have forms and no names, so that a form is found without the app.
+
+### Limits
+
+- The app's own page is not running when a form is sent, so a check that only its page makes is not made. What the table says every record needs is asked for.
+- A team rule that starts with a new record runs in the Mini of the person who added it, when that one has the app.
+- A link pressed outside Mini doesn't open the form. Put into Mini's search, it does.
+- A form from before the app was changed is brought up to date by "Change this form". Until then it asks what it was saved with.
