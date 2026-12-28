@@ -3,6 +3,8 @@
 //   * Summary rows list quickly without downloading every starter's HTML page; a page is fetched on demand when opened,
 //     used, or frozen for Workshop review.
 //   * Offline fallback: the last fetched list for an organisation is cached in `storage.kv` so browsing works offline.
+//     What was kept goes once the Portal says a starter, or the feed, is not this person's to open.
+//   * A starter goes out without its build plan, which stays with the person's own copy.
 //   * Pure over the injected `request`, `where`, and optional `kv`.
 import type { AppHeader } from "./app/format";
 import { commit, reviveHeader, withApp } from "./app/history";
@@ -61,7 +63,7 @@ export interface TeamStarterBook {
   available(): boolean;
   /** Lists the organisation's shared starters (falling back to cached rows if offline). */
   feed(): Promise<TeamStarterFeed>;
-  /** Reads the full starter (html, header, plan) from the Portal, sanitised on arrival. */
+  /** Reads the full starter (html, header) from the Portal, sanitised on arrival. It has no build plan. */
   read(id: string): Promise<StarterKept & { row: TeamStarterRow }>;
   /** Shares a starter with the organisation, or updates an existing one by id. */
   publish(kept: StarterKept, meta: { id?: string; name?: string; about: string; appId?: string }): Promise<TeamStarterRow>;
@@ -162,6 +164,9 @@ export async function draftFromStarterKept(
   return withApp(base, app);
 }
 
+/** The Portal answered, and the answer is no: not a lost connection, so nothing kept here stands in for it. */
+const refused = (e: unknown): boolean => [401, 403, 404].includes((e as { status?: number } | null)?.status ?? 0);
+
 const mapError = (e: unknown, fallback: string): Error => {
   if (e instanceof Error && e.message) return e;
   const err = e as { status?: number; message?: string } | null;
@@ -173,6 +178,16 @@ const mapError = (e: unknown, fallback: string): Error => {
 
 export function openTeamStarters(host: TeamStarterHost): TeamStarterBook {
   const basePath = (at: OrgStarterWhere) => `/api/v1/portal/${enc(at.account)}/orgs/${enc(at.org)}/builder-starters`;
+  const keptRows = async (at: OrgStarterWhere): Promise<TeamStarterRow[]> => {
+    const cached = host.kv ? await host.kv.get(cacheKey(at)).catch(() => null) : null;
+    return Array.isArray(cached) ? cached.flatMap((r) => readTeamStarterRow(r) ?? []) : [];
+  };
+  /** Keeps the list for offline, and lets go of the page of each starter that is no longer in it. */
+  const keepRows = async (at: OrgStarterWhere, starters: readonly TeamStarterRow[]) => {
+    if (!host.kv) return;
+    const gone = (await keptRows(at)).filter((was) => !starters.some((r) => r.id === was.id));
+    await Promise.all([host.kv.set(cacheKey(at), starters), ...gone.map((r) => host.kv?.set(pageCacheKey(at, r.id), null))]).catch(() => {});
+  };
 
   return {
     orgLabel: () => host.where()?.label || "your team",
@@ -191,12 +206,14 @@ export function openTeamStarters(host: TeamStarterHost): TeamStarterBook {
           canPublish: raw.canPublish === true,
           canManage: raw.canManage === true,
         };
-        if (host.kv) void host.kv.set(cacheKey(at), starters).catch(() => {});
+        await keepRows(at, starters);
         return result;
-      } catch {
-        const cached = host.kv ? await host.kv.get(cacheKey(at)).catch(() => null) : null;
-        const starters = Array.isArray(cached) ? cached.flatMap((r) => readTeamStarterRow(r) ?? []) : [];
-        return { starters, canPublish: false, canManage: false, stale: true };
+      } catch (e) {
+        if (refused(e)) {
+          await keepRows(at, []);
+          return { starters: [], canPublish: false, canManage: false };
+        }
+        return { starters: await keptRows(at), canPublish: false, canManage: false, stale: true };
       }
     },
 
@@ -214,15 +231,19 @@ export function openTeamStarters(host: TeamStarterHost): TeamStarterBook {
           row,
           html: sanitize(s.html).html,
           header,
-          plan: typeof s.plan === "string" ? s.plan : "",
+          plan: "",
         };
       };
       try {
         const raw = await host.request("GET", `${basePath(at)}/${enc(id)}`);
         const parsed = parseOne(raw);
-        if (host.kv) void host.kv.set(pageCacheKey(at, id), { starter: { ...parsed.row, html: parsed.html, header: parsed.header, plan: parsed.plan } }).catch(() => {});
+        if (host.kv) void host.kv.set(pageCacheKey(at, id), { starter: { ...parsed.row, html: parsed.html, header: parsed.header } }).catch(() => {});
         return parsed;
       } catch (e) {
+        if (refused(e)) {
+          if (host.kv) await host.kv.set(pageCacheKey(at, id), null).catch(() => {});
+          throw mapError(e, "This shared starter could not be opened.");
+        }
         const cached = host.kv ? await host.kv.get(pageCacheKey(at, id)).catch(() => null) : null;
         if (cached) {
           try { return parseOne(cached); } catch { /* fall through */ }
@@ -245,7 +266,6 @@ export function openTeamStarters(host: TeamStarterHost): TeamStarterBook {
         has: hasOf(cleanHtml),
         header: { ...kept.header, name },
         html: cleanHtml,
-        plan: kept.plan.slice(0, 8000),
         ...(meta.appId ? { appId: meta.appId } : {}),
       };
       try {
