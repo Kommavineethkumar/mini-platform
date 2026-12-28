@@ -2,7 +2,7 @@
 // Mini's viewer of a record's file (core/app/fileView.ts): what is shown for each kind of file, the way from one to the next, and
 // that nothing in a file is ever treated as part of the page.
 import { Window } from "happy-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fileViewer } from "../src/core/app/fileView";
 import type { KeptFile } from "../src/core/app/files";
 
@@ -109,6 +109,28 @@ describe("mini.viewFile", () => {
     await settle();
     expect(v.text()).toContain("There is no preview for this kind of file");
     expect(v.q("a.save").hidden).toBe(false);
+  });
+
+  it("opens a file by itself once it can be had, and stops asking when it is closed", async () => {
+    vi.useFakeTimers();
+    try {
+      const files: Record<string, string | Error> = { a: new Error("You are offline.") };
+      const v = setup(files);
+      v.view(file("a", "a.png", "image/png"));
+      await vi.advanceTimersByTimeAsync(4100);
+      expect(v.text()).toContain("You are offline.");
+      expect(v.asked).toHaveLength(2);
+      files.a = data("image/png", "a");
+      await vi.advanceTimersByTimeAsync(4100);
+      expect(v.q("img").alt).toBe("a.png");
+      files.a = new Error("Gone.");
+      v.view(file("a", "a.png", "image/png"));
+      await vi.advanceTimersByTimeAsync(10);
+      v.press("Close");
+      const asked = v.asked.length;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(v.asked).toHaveLength(asked);
+    } finally { vi.useRealTimers(); }
   });
 
   it("does not show a file that arrives after the person went on or closed it", async () => {

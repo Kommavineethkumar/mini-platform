@@ -250,6 +250,9 @@ export function fileViewer(doc: Document, address: (file: KeptFile) => Promise<s
       if (mine !== turn) return;
       const again = el("button", "", "Try again");
       again.addEventListener("click", () => { name.focus(); void draw(); });
+      // It opens by itself once it can: the person is back online, or the file has come from the person who added it.
+      const look = () => setTimeout(() => { if (mine === turn && holder.isConnected) address(f).then(() => { if (mine === turn && holder.isConnected) { if (root.activeElement === again) name.focus(); void draw(); } }, look); }, 4000);
+      look();
       return say(err instanceof Error && err.message ? err.message : "This file could not be opened.", icon(ICONS.file, 32), again);
     }
     clearTimeout(slow);
