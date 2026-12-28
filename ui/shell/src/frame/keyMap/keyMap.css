@@ -17,7 +17,7 @@
 .km-row { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-md); }
 .km-row > dt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .km-row:hover, .km-row:focus-within { background: var(--hover); }
-.km-row[data-top] { background: var(--accent-wash); }
+.km-row[data-top] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .km-row[data-recording] { flex-wrap: wrap; padding-block: var(--sp-15); background: var(--wash); }
 .km-run { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
 /* The whole row runs it; the two buttons at its end stand above. */

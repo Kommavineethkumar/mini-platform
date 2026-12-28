@@ -255,8 +255,8 @@ export const HELPER_SIGNATURES = [
   "Finished, tested blocks. Use them instead of writing your own form fields, board, calendar, chart or filter; give each its own empty <div>, call it again to redraw, and never name a variable or function of yours like one:",
   'const form = fields(div, "leads", record or {}) -> the labelled inputs alone, for a form that is no dialog; leads.add(form.read()) or leads.update(id, form.read(), opened) in try/catch with form.error(err.message); form.focus(), form.dirty(). Call it when the form opens, not at each redraw',
   ...EVERYDAY_SIGNATURES,
-  'board(div, { columns: ["New", "Won"], records, by: "stage", title: (r) => r.company, sub: (r) => r.owner, onMove: (id, column) => leads.update(id, { stage: column }), onOpen: (id) => editor("leads", leads.get(id)) }): drag, keys and a Move menu',
-  'month(div, { records, date: "due", end: "until" (optional), title: (r) => r.name, at: "2026-12", onOpen: (id) => ..., onDay: ("2026-12-24") => ..., onMonth: ("2027-01") => ... })',
+  'board(div, { columns: ["New", "Won"], records, by: "stage", title: (r) => r.company, sub: (r) => r.owner, onMove: (id, column) => leads.update(id, { stage: column }), onOpen: (id) => editor("leads", leads.get(id)) }): drag, keys and a Move menu, with Undo',
+  'month(div, { records, date: "due", end: "until" (optional), title: (r) => r.name, at: "2026-12", onMove: (id, values) => leads.update(id, values), onOpen: (id) => ..., onDay: ("2026-12-24") => ..., onMonth: ("2027-01") => ... }): with onMove a record is dragged to another day, or moved with keys, and Undo comes by itself',
   'chart(div, { rows: [{ label, value }], kind: "bars", "line" or "split" (shares of a total), format: (v) => money(v), label: "Spending per day" })',
   'picker(div, { options: ["All", "Open"], value, onPick: (v) => ..., label: "Show" }): a filter; undoToast("Lead removed", () => leads.restore(removed))',
 ].join("\n");

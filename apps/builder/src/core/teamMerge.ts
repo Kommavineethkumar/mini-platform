@@ -3,7 +3,7 @@
 // same lines, or both added something under one name, there is no version with both, and the person chooses. Pure.
 import { checkApp } from "./app/check";
 import type { AppHeader, AppPermission } from "./app/format";
-import type { TeamPage } from "./teamApps";
+import type { TeamPage } from "./teamPages";
 import type { AppDraft } from "./types";
 
 /** Lines `from` up to `to` of the older text have become `lines`. */
@@ -32,21 +32,49 @@ function changes(a: readonly string[], b: readonly string[]): Change[] {
   }
   return out;
 }
-const same = (x: Change, y: Change) => x.from === y.from && x.to === y.to && x.lines.length === y.lines.length && x.lines.every((l, i) => l === y.lines[i]);
+/** A place that both changed in different ways: the lines that were there, and what each made of them. `at` is its first line in the older text. */
+export interface Place { at: number; was: string[]; mine: string[]; theirs: string[] }
+export type Side = "mine" | "theirs" | "both";
+/** The text with everything that goes together, and the places that do not, in order. */
+type Met = (string[] | Place)[];
+
+/** `text` lines `from` up to `to`, with those changes made. */
+const made = (text: readonly string[], list: readonly Change[], from: number, to: number): string[] => {
+  const out: string[] = [];
+  let at = from;
+  for (const c of list) { out.push(...text.slice(at, c.from), ...c.lines); at = c.to; }
+  return [...out, ...text.slice(at, to)];
+};
+const alike = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((l, i) => l === b[i]);
+
+/** Where the changes of both touch, by the same line or lines beside each other, they are one place. It is settled where both made the same of it. */
+function meet(base: string, mine: string, theirs: string): Met {
+  const from = base.split("\n"), all = [changes(from, mine.split("\n")), changes(from, theirs.split("\n"))].flatMap((list, by) => list.map((c) => ({ c, by }))).sort((x, y) => x.c.from - y.c.from || x.c.to - y.c.to);
+  const out: Met = [];
+  let at = 0;
+  for (let i = 0; i < all.length;) {
+    const here = [all[i]];
+    let to = all[i].c.to;
+    for (i++; i < all.length && all[i].c.from <= to; i++) { here.push(all[i]); to = Math.max(to, all[i].c.to); }
+    const start = here[0].c.from, of = (by: number) => here.filter((x) => x.by === by).map((x) => x.c), a = of(0), b = of(1);
+    const m = made(from, a, start, to), t = made(from, b, start, to);
+    out.push(from.slice(at, start), !b.length || alike(m, t) ? m : !a.length ? t : { at: start, was: from.slice(start, to), mine: m, theirs: t });
+    at = to;
+  }
+  return [...out, from.slice(at)];
+}
+const isPlace = (x: string[] | Place): x is Place => !Array.isArray(x);
+/** Both can stand one after the other only where both added something and neither changed what was there. */
+export const fitsBoth = (p: Place): boolean => p.was.length === 0;
+const settled = (met: Met, sides: readonly Side[]): string => {
+  let n = 0;
+  return met.flatMap((x) => { if (!isPlace(x)) return x; const s = sides[n++] ?? "theirs"; return s === "mine" ? x.mine : s === "both" && fitsBoth(x) ? [...x.mine, ...x.theirs] : x.theirs; }).join("\n");
+};
 
 /** Both sets of changes in one text; null where they changed the same lines, or lines beside each other, in different ways. */
 export function mergeText(base: string, mine: string, theirs: string): string | null {
-  const from = base.split("\n"), a = changes(from, mine.split("\n")), b = changes(from, theirs.split("\n"));
-  const all: Change[] = [...a];
-  for (const c of b) {
-    const near = a.filter((x) => x.from <= c.to && c.from <= x.to);
-    if (!near.length) all.push(c);
-    else if (near.length !== 1 || !same(near[0], c)) return null;
-  }
-  const out: string[] = [];
-  let at = 0;
-  for (const c of all.sort((x, y) => x.from - y.from)) { out.push(...from.slice(at, c.from), ...c.lines); at = c.to; }
-  return [...out, ...from.slice(at)].join("\n");
+  const met = meet(base, mine, theirs);
+  return met.some(isPlace) ? null : settled(met, []);
 }
 
 /** How often each name is given in a page: an element's id, or something its script declares. */
@@ -82,15 +110,51 @@ const mergeHeader = (base: AppHeader, mine: AppHeader, theirs: AppHeader): AppHe
 /** `page` has both people's changes. "same": they changed the same part. "gone": the version that they both started from is not kept. */
 export type Together = { page: TeamPage } | "same" | "gone";
 
+const wrong = (p: TeamPage) => checkApp(p.html, p.header).filter((x) => x.severity === "error").length;
+
+/** Two pages made from one, put together as far as they go. */
+export interface Meeting {
+  /** What both changed in different ways, for the person to say whose it is. None: they go together as they are. */
+  places: Place[];
+  /** The page with these choices, one for each place; undefined where they do not work together. */
+  put(sides: readonly Side[]): TeamPage | undefined;
+}
+/** `base` is the page that both started from. What it asked for is not always known: then nothing that either asks for is left out. */
+export function meeting(base: { html: string; header?: AppHeader | undefined }, mine: TeamPage, theirs: TeamPage): Meeting {
+  const header = mergeHeader(base.header ?? { ...mine.header, permissions: [], uses: [] }, mine.header, theirs.header), most = Math.max(wrong(mine), wrong(theirs));
+  const withMet = (met: Met): Meeting => ({
+    places: met.filter(isPlace),
+    put(sides) {
+      const html = settled(met, sides);
+      if (html === mine.html) return mine;
+      if (html === theirs.html) return { html, header };
+      // Together they may be what neither is alone, such as too big: then there is no such version either.
+      return twice(base.html, mine.html, theirs.html, html) || wrong({ html, header }) > most ? undefined : { html, header };
+    },
+  });
+  const met = withMet(meet(base.html, mine.html, theirs.html));
+  // Apart in the page and still not working together, such as one name for two things: then the whole app is the one place to choose for.
+  if (met.put(met.places.map(() => "theirs"))) return met;
+  return withMet([{ at: 0, was: base.html.split("\n"), mine: mine.html.split("\n"), theirs: theirs.html.split("\n") }]);
+}
+
+/** What a place is about, for someone who reads no code: the words that show there, or else how the app looks or works. */
+export function placeOf(base: string, p: Place): { about: "words" | "look" | "works" | "all"; mine: string; theirs: string } {
+  const lines = base.split("\n");
+  if (p.at === 0 && p.was.length === lines.length) return { about: "all", mine: "", theirs: "" };
+  const before = lines.slice(0, p.at).join("\n"), inside = (tag: string) => before.lastIndexOf(`<${tag}`) > before.lastIndexOf(`</${tag}`);
+  if (inside("style")) return { about: "look", mine: "", theirs: "" };
+  if (inside("script")) return { about: "works", mine: "", theirs: "" };
+  const said = (l: string[]) => { const t = l.join(" ").replace(/<(style|script)\b[\s\S]*?<\/\1>/g, " ").replace(/<[^>]*>?/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim(); return t.length > 90 ? `${t.slice(0, 89).trimEnd()}…` : t; };
+  const mine = said(p.mine), theirs = said(p.theirs);
+  return mine === theirs ? { about: "look", mine: "", theirs: "" } : { about: "words", mine, theirs };
+}
+
 /** The app as it is here and a teammate's page, both made from version `since` of the app. `kept` is that version's page where it is not
  *  among the app's own: what it asked for is not known then, so nothing that either asks for is left out. */
 export function together(app: AppDraft, since: string, theirs: TeamPage, kept?: string): Together {
   const turn = app.turns.find((t) => t.sha === since), base = app.snapshots[since] ?? kept;
   if (base === undefined) return "gone";
-  const html = mergeText(base, app.html, theirs.html);
-  if (html === null || twice(base, app.html, theirs.html, html)) return "same";
-  const page = { header: mergeHeader(turn ? turn.header ?? app.header : { ...app.header, permissions: [], uses: [] }, app.header, theirs.header), html };
-  // Together they may be what neither is alone, such as too big: then there is no such version either.
-  const wrong = (p: TeamPage) => checkApp(p.html, p.header).filter((x) => x.severity === "error").length;
-  return wrong(page) > Math.max(wrong(app), wrong(theirs)) ? "same" : { page };
+  const met = meeting({ html: base, header: turn ? turn.header ?? app.header : undefined }, app, theirs), page = met.places.length ? undefined : met.put([]);
+  return page ? { page: { header: page.header, html: page.html } } : "same";
 }

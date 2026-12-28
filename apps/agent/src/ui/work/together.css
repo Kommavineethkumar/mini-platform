@@ -3,7 +3,7 @@
 .tg-card { box-sizing: border-box; min-width: 0; padding: var(--sp-35, 14px); display: flex; flex-direction: column; gap: var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--raised); box-shadow: var(--canvas-shadow); }
 .tg-card p { margin: 0; overflow-wrap: anywhere; }
 /* What waits stands out by its frame as well as by its words, as its station does on the canvas (deck/deck.css). */
-.tg-card[data-stands="asks"] { box-shadow: 0 0 0 1.5px var(--agent), var(--canvas-shadow); }
+.tg-card[data-stands="asks"] { box-shadow: 0 0 0 var(--bw-md) var(--agent), var(--canvas-shadow); }
 .tg-top { flex-wrap: nowrap; }
 .tg-top > b { font-weight: var(--fw-semibold); }
 .tg-foot.tg-foot { align-items: center; flex-wrap: nowrap; margin-top: auto; }
@@ -16,19 +16,19 @@
 .tg-no { color: var(--danger-ink); font-size: var(--fs-sm); }
 .tg-by { margin-top: calc(-1 * var(--sp-2)); }
 .tg-q { font-weight: var(--fw-semibold); }
-.tg-pieces { display: flex; gap: 3px; margin-bottom: var(--sp-1); }
+.tg-pieces { display: flex; gap: var(--sp-05); margin-bottom: var(--sp-1); }
 .tg-pieces > i { flex: 1; height: 5px; border-radius: var(--r-pill); background: var(--fill2); }
 .tg-pieces > i[data-state="done"] { background: var(--agent-line); }
 .tg-pieces > i:is([data-state="now"], [data-state="asks"], [data-state="held"]) { background: var(--agent); }
 .tg-at { color: var(--ink); font-weight: var(--fw-semibold); }
 .tg-big { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); }
 .tg-reads { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--sp-2); }
-.tg-reads > b { font-size: 1.5rem; line-height: 1.25; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.tg-reads > b { font-size: calc(var(--fs-head) * 1.2); line-height: 1.25; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .tg-to { flex: 1 0 100%; margin: 0; }
 .tg-target { align-items: center; font-size: var(--fs-sm); }
 .tg-signs { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
 .tg-sign { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
-.tg-sign > i { width: 7px; height: 7px; border-radius: 2px; background: var(--warn); }
+.tg-sign > i { width: 7px; height: 7px; border-radius: var(--r-2xs); background: var(--warn); }
 .tg-sign[data-tone="bad"] > i { background: var(--danger); }
 .tg-way { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); font-size: var(--fs-sm); }
 .tg-way > li { display: flex; align-items: center; padding: 1px var(--sp-15); border-radius: var(--r-md); background: var(--fill2); }

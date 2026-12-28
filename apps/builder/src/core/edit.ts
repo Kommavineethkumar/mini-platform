@@ -6,7 +6,7 @@ import { reviveVisual } from "./visual";
 import { isTeamKey } from "./app/team";
 import { reviveApp } from "./app/history";
 import { reviveSent } from "./published";
-import { readOrigin } from "./teamBase";
+import { readBuild, readOrigin } from "./teamBase";
 import { readCarried } from "./carried";
 import { blueprint, draftOf, tailoredFiles } from "./blueprints";
 import { newCapability } from "./capabilities";
@@ -69,7 +69,7 @@ export function revive(raw: unknown, fallback: string): Draft {
   const icon = reviveIcon(r.icon);
   const drawn = r.drawn === undefined ? undefined : readIcon(r.drawn);
   const sent = reviveSent(r.sent);
-  const fromTeam = readOrigin(r.fromTeam);
+  const fromTeam = readOrigin(r.fromTeam), build = readBuild(r.build);
   const carried = readCarried(r.carried);
   // A draft is an html app, a Mini add-on, or a visual project, never more than one.
   const app = reviveApp(r.app);
@@ -80,6 +80,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(typeof r.projectId === "string" ? { projectId: r.projectId } : {}),
     ...(typeof r.copyOf === "string" && r.copyOf ? { copyOf: r.copyOf } : {}),
     ...(fromTeam ? { fromTeam } : {}),
+    ...(build ? { build } : {}),
     ...(carried ? { carried } : {}),
     ...(visual ? { visual } : {}),
     ...(app ? { app } : {}),

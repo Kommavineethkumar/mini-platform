@@ -8,9 +8,6 @@
       "radius": 1,
       "shadow": 1
     },
-    "apps/agent/src/ui/Chat.tsx": {
-      "zIndex": 1
-    },
     "apps/agent/src/ui/Composer.tsx": {
       "zIndex": 2
     },
@@ -24,25 +21,21 @@
       "spacing": 2
     },
     "apps/agent/src/ui/PlanReviewCards.tsx": {
-      "spacing": 5
-    },
-    "apps/agent/src/ui/Playbooks.tsx": {
-      "spacing": 4
+      "spacing": 1
     },
     "apps/agent/src/ui/RunView.tsx": {
       "spacing": 2
     },
     "apps/agent/src/ui/agent.css": {
       "color": 32,
-      "fontSize": 50,
+      "fontSize": 15,
       "radius": 8,
-      "spacing": 65,
-      "shadow": 25,
+      "spacing": 64,
+      "shadow": 22,
       "zIndex": 16,
-      "duration": 10
+      "duration": 9
     },
     "apps/agent/src/ui/bots/bot-studio.css": {
-      "fontSize": 1,
       "spacing": 3
     },
     "apps/agent/src/ui/ditherArt.ts": {
@@ -52,17 +45,15 @@
       "color": 2
     },
     "apps/agent/src/ui/markdown.tsx": {
-      "spacing": 3
+      "spacing": 1
     },
     "apps/agent/src/ui/parts.tsx": {
       "spacing": 2
     },
     "apps/browser-chromium/src/runtime.css": {
-      "fontSize": 2,
       "spacing": 3
     },
     "apps/browser-chromium/src/styles.css": {
-      "fontSize": 5,
       "spacing": 2
     },
     "apps/browser/src/core/closed.ts": {
@@ -92,22 +83,15 @@
     "apps/browser/src/thumbs.ts": {
       "color": 2
     },
-    "apps/browser/src/ui/PacketDialog.tsx": {
-      "spacing": 1
-    },
     "apps/browser/src/ui/Prompts.tsx": {
       "spacing": 1
     },
-    "apps/browser/src/ui/Reader.tsx": {
-      "color": 3,
-      "fontSize": 1
-    },
     "apps/browser/src/ui/styles.css": {
-      "color": 10,
-      "fontSize": 12,
+      "color": 8,
+      "fontSize": 2,
       "radius": 4,
-      "spacing": 23,
-      "shadow": 9,
+      "spacing": 22,
+      "shadow": 6,
       "zIndex": 6,
       "duration": 7
     },
@@ -141,55 +125,47 @@
       "zIndex": 3
     },
     "apps/capital/src/styles.css": {
-      "fontSize": 10,
       "spacing": 13
     },
     "apps/checkin/src/styles.css": {
-      "fontSize": 2,
       "spacing": 3
     },
     "apps/dashboard/src/styles.css": {
-      "color": 6,
-      "fontSize": 37,
+      "color": 1,
+      "fontSize": 1,
       "radius": 9,
       "spacing": 21,
-      "shadow": 15,
+      "shadow": 9,
       "zIndex": 10,
       "duration": 3
     },
     "apps/editor/src/cm.ts": {
-      "color": 1,
-      "fontSize": 7,
-      "radius": 4,
-      "spacing": 10,
-      "shadow": 1
+      "fontSize": 1,
+      "radius": 1,
+      "spacing": 1
     },
     "apps/editor/src/styles.css": {
-      "fontSize": 18,
-      "radius": 1,
-      "spacing": 17,
+      "fontSize": 1,
+      "spacing": 16,
       "zIndex": 5
     },
     "apps/files/src/styles.css": {
-      "fontSize": 9,
       "radius": 1,
-      "spacing": 14,
-      "shadow": 2,
+      "spacing": 12,
       "duration": 1
     },
     "apps/focus/src/styles.css": {
-      "fontSize": 10,
+      "fontSize": 1,
       "spacing": 10,
-      "shadow": 1,
-      "duration": 3
+      "duration": 2
     },
     "apps/island/src/styles.css": {
       "color": 42,
-      "fontSize": 24,
+      "fontSize": 2,
       "radius": 7,
       "spacing": 32,
       "shadow": 5,
-      "duration": 10
+      "duration": 9
     },
     "apps/island/src/ui/draw.ts": {
       "color": 1
@@ -201,15 +177,13 @@
       "color": 1
     },
     "apps/moldable/src/styles.css": {
-      "fontSize": 1,
       "spacing": 2,
       "zIndex": 1
     },
     "apps/notes/src/styles.css": {
-      "fontSize": 14,
-      "radius": 3,
-      "spacing": 13,
-      "shadow": 2
+      "radius": 2,
+      "spacing": 11,
+      "shadow": 1
     },
     "apps/portal/src/app.tsx": {
       "color": 2,
@@ -217,7 +191,7 @@
       "spacing": 3
     },
     "apps/portal/src/avatar.ts": {
-      "color": 9
+      "color": 1
     },
     "apps/portal/src/kitx.tsx": {
       "spacing": 3,
@@ -229,8 +203,8 @@
     "apps/portal/src/portal.css": {
       "color": 2,
       "radius": 4,
-      "spacing": 18,
-      "shadow": 10,
+      "spacing": 17,
+      "shadow": 9,
       "zIndex": 5,
       "duration": 5
     },
@@ -239,11 +213,11 @@
     },
     "apps/portal/src/sections/AppSettings.tsx": {
       "color": 1,
-      "spacing": 8,
+      "spacing": 4,
       "shadow": 2
     },
     "apps/portal/src/sections/Approvals.tsx": {
-      "spacing": 2
+      "spacing": 1
     },
     "apps/portal/src/sections/Audit.tsx": {
       "spacing": 1
@@ -251,35 +225,27 @@
     "apps/portal/src/sections/Compute.tsx": {
       "spacing": 1
     },
-    "apps/portal/src/sections/Devices.tsx": {
-      "spacing": 1
-    },
     "apps/portal/src/sections/Gateway.tsx": {
-      "spacing": 1,
-      "shadow": 1
-    },
-    "apps/portal/src/sections/Groups.tsx": {
       "spacing": 1
     },
     "apps/portal/src/sections/Home.tsx": {
-      "spacing": 4
+      "spacing": 2
     },
     "apps/portal/src/sections/Knowledge.tsx": {
       "spacing": 3
     },
     "apps/portal/src/sections/Members.tsx": {
-      "spacing": 3,
-      "shadow": 1
+      "spacing": 3
     },
     "apps/portal/src/sections/NetworkPanel.tsx": {
       "radius": 4,
       "spacing": 21
     },
     "apps/portal/src/sections/Organisation.tsx": {
-      "color": 10,
+      "color": 9,
       "radius": 1,
       "spacing": 3,
-      "shadow": 2
+      "shadow": 1
     },
     "apps/portal/src/sections/Overview.tsx": {
       "color": 5,
@@ -290,11 +256,7 @@
       "spacing": 1
     },
     "apps/portal/src/sections/Policies.tsx": {
-      "spacing": 3,
-      "shadow": 1
-    },
-    "apps/portal/src/sections/PolicyImpact.tsx": {
-      "spacing": 4
+      "spacing": 1
     },
     "apps/portal/src/sections/ProjectAccess.tsx": {
       "spacing": 1
@@ -309,7 +271,6 @@
       "radius": 1
     },
     "apps/portal/src/sections/Projects.tsx": {
-      "radius": 1,
       "spacing": 1
     },
     "apps/portal/src/sections/Shared.tsx": {
@@ -333,23 +294,22 @@
     },
     "apps/reader/src/styles.css": {
       "color": 62,
-      "fontSize": 19,
+      "fontSize": 5,
       "radius": 4,
       "spacing": 29,
-      "shadow": 7,
+      "shadow": 6,
       "zIndex": 15,
-      "duration": 5
+      "duration": 2
     },
     "apps/recipes/src/ui/styles.css": {
-      "fontSize": 12,
-      "spacing": 7
+      "spacing": 6
     },
     "apps/remote/src/styles.css": {
-      "color": 9,
+      "color": 7,
       "fontSize": 2,
       "radius": 3,
       "spacing": 11,
-      "shadow": 6,
+      "shadow": 5,
       "zIndex": 4,
       "duration": 2
     },
@@ -363,7 +323,6 @@
     },
     "apps/sysmon/src/styles.css": {
       "color": 12,
-      "fontSize": 1,
       "radius": 3,
       "spacing": 10,
       "zIndex": 1
@@ -379,10 +338,9 @@
     },
     "apps/teamboard/src/styles.css": {
       "color": 1,
-      "fontSize": 24,
-      "radius": 4,
-      "spacing": 42,
-      "shadow": 15,
+      "radius": 3,
+      "spacing": 41,
+      "shadow": 10,
       "zIndex": 8,
       "duration": 5
     },
@@ -390,32 +348,26 @@
       "zIndex": 2
     },
     "apps/terminal/src/live.ts": {
-      "color": 1,
-      "fontSize": 1,
-      "spacing": 1
+      "color": 1
     },
     "apps/terminal/src/settings.ts": {
       "fontSize": 1
     },
     "apps/terminal/src/styles.css": {
-      "fontSize": 13,
       "spacing": 8,
       "shadow": 2,
       "zIndex": 3,
-      "duration": 3
+      "duration": 1
     },
     "apps/terminal/src/theme.ts": {
       "color": 71
     },
     "apps/vault/src/styles.css": {
-      "fontSize": 13,
       "radius": 2,
-      "spacing": 9,
-      "shadow": 2
+      "spacing": 9
     },
     "apps/voice/src/styles.css": {
       "color": 14,
-      "fontSize": 11,
       "radius": 1,
       "spacing": 1,
       "shadow": 2,
@@ -424,8 +376,7 @@
     "ui/kit/src/components.tsx": {
       "color": 12,
       "radius": 2,
-      "spacing": 7,
-      "shadow": 1
+      "spacing": 7
     },
     "ui/kit/src/doorway.css": {
       "duration": 5
@@ -450,11 +401,9 @@
       "radius": 1
     },
     "ui/kit/src/widgets.css": {
-      "color": 2,
+      "color": 1,
       "fontSize": 27,
-      "radius": 3,
       "spacing": 20,
-      "shadow": 5,
       "zIndex": 2,
       "duration": 1
     },
@@ -470,7 +419,7 @@
       "duration": 1
     },
     "ui/shell/src/frame/KitDialogs.tsx": {
-      "spacing": 4
+      "spacing": 2
     },
     "ui/shell/src/frame/LockScreen.tsx": {
       "zIndex": 1
@@ -484,24 +433,16 @@
     "ui/shell/src/frame/QuickStyle.tsx": {
       "color": 11
     },
-    "ui/shell/src/frame/Sidebar.tsx": {
-      "spacing": 2
-    },
     "ui/shell/src/frame/ThisAppLook.tsx": {
       "color": 8
     },
     "ui/shell/src/frame/browserBand.css": {
-      "fontSize": 1,
       "spacing": 2,
       "shadow": 2,
       "zIndex": 1,
       "duration": 1
     },
-    "ui/shell/src/frame/deskHour.css": {
-      "duration": 2
-    },
     "ui/shell/src/frame/frames/dial/dial.css": {
-      "fontSize": 5,
       "radius": 2,
       "spacing": 2,
       "zIndex": 3,
@@ -511,7 +452,6 @@
       "zIndex": 2
     },
     "ui/shell/src/frame/frames/island/island.css": {
-      "fontSize": 8,
       "radius": 5,
       "spacing": 7,
       "shadow": 4,
@@ -519,7 +459,6 @@
       "duration": 7
     },
     "ui/shell/src/frame/frames/lamp/lamp.css": {
-      "fontSize": 1,
       "radius": 1,
       "spacing": 5,
       "shadow": 1,
@@ -527,19 +466,17 @@
       "duration": 8
     },
     "ui/shell/src/frame/frames/leaf/leaf.css": {
-      "fontSize": 6,
       "spacing": 1,
       "zIndex": 4,
       "duration": 7
     },
     "ui/shell/src/frame/frames/poster/poster.css": {
-      "fontSize": 10,
       "spacing": 4,
       "zIndex": 2,
       "duration": 7
     },
     "ui/shell/src/frame/frames/ruler/ruler.css": {
-      "fontSize": 7,
+      "fontSize": 1,
       "radius": 1,
       "spacing": 2,
       "shadow": 3,
@@ -548,7 +485,6 @@
     },
     "ui/shell/src/frame/frames/sheet/sheet.css": {
       "color": 38,
-      "fontSize": 7,
       "radius": 6,
       "spacing": 5,
       "shadow": 3,
@@ -557,7 +493,6 @@
     },
     "ui/shell/src/frame/frames/tint/tint.css": {
       "color": 66,
-      "fontSize": 1,
       "radius": 1,
       "spacing": 9,
       "shadow": 4,
@@ -578,8 +513,6 @@
       "shadow": 1
     },
     "ui/shell/src/frame/intents.css": {
-      "fontSize": 1,
-      "radius": 1,
       "spacing": 1
     },
     "ui/shell/src/frame/lasso.css": {
@@ -592,7 +525,6 @@
       "zIndex": 1
     },
     "ui/shell/src/frame/launcher.css": {
-      "fontSize": 2,
       "radius": 1,
       "spacing": 3,
       "zIndex": 3
@@ -601,8 +533,7 @@
       "duration": 1
     },
     "ui/shell/src/frame/layoutEdit/layoutEdit.css": {
-      "color": 19,
-      "fontSize": 20,
+      "color": 17,
       "radius": 18,
       "spacing": 22,
       "shadow": 12,
@@ -617,11 +548,10 @@
       "shadow": 3
     },
     "ui/shell/src/frame/lockWidgets.css": {
-      "fontSize": 2,
       "spacing": 1
     },
     "ui/shell/src/frame/magnet.css": {
-      "fontSize": 3,
+      "fontSize": 1,
       "radius": 3,
       "spacing": 5,
       "shadow": 9,
@@ -642,7 +572,6 @@
       "duration": 1
     },
     "ui/shell/src/frame/pop.css": {
-      "fontSize": 1,
       "spacing": 1
     },
     "ui/shell/src/frame/quickStyle.css": {
@@ -656,12 +585,10 @@
       "duration": 4
     },
     "ui/shell/src/frame/seam.css": {
-      "duration": 4
+      "duration": 3
     },
     "ui/shell/src/frame/shareLayout.css": {
-      "color": 1,
-      "spacing": 1,
-      "shadow": 1
+      "spacing": 1
     },
     "ui/shell/src/frame/sidebar/Arc.tsx": {
       "color": 12
@@ -673,17 +600,14 @@
       "color": 9
     },
     "ui/shell/src/frame/sidebar/inbox-sites.css": {
-      "fontSize": 1,
       "spacing": 4
     },
     "ui/shell/src/frame/sidebar/thread.css": {
-      "radius": 1,
       "spacing": 8,
       "shadow": 6,
       "duration": 1
     },
     "ui/shell/src/frame/sidebarStatus.css": {
-      "radius": 1,
       "spacing": 2
     },
     "ui/shell/src/frame/tabDrop.css": {
@@ -691,20 +615,16 @@
       "zIndex": 1
     },
     "ui/shell/src/frame/topbarActions.css": {
-      "fontSize": 1,
       "spacing": 3
     },
     "ui/shell/src/frame/voice/geometry.ts": {
       "spacing": 1
     },
     "ui/shell/src/frame/voice/voice.css": {
-      "spacing": 2,
       "zIndex": 5
     },
     "ui/shell/src/frame/widgetView.css": {
-      "fontSize": 6,
-      "radius": 6,
-      "spacing": 6,
+      "spacing": 5,
       "shadow": 2
     },
     "ui/shell/src/pages/LayoutLab.tsx": {
@@ -714,16 +634,13 @@
       "color": 1
     },
     "ui/shell/src/pages/island/island.css": {
-      "color": 11,
+      "color": 10,
       "radius": 8,
       "spacing": 6,
       "duration": 1
     },
-    "ui/shell/src/pages/library/AppDetail.tsx": {
-      "spacing": 1
-    },
     "ui/shell/src/pages/library/AppSettings.tsx": {
-      "spacing": 4
+      "spacing": 2
     },
     "ui/shell/src/pages/library/InstallFlow.tsx": {
       "spacing": 2
@@ -732,9 +649,7 @@
       "duration": 1
     },
     "ui/shell/src/pages/map/index.tsx": {
-      "radius": 1,
-      "spacing": 5,
-      "shadow": 1
+      "spacing": 2
     },
     "ui/shell/src/pages/menubar/menubar.css": {
       "spacing": 5
@@ -746,12 +661,11 @@
       "spacing": 1
     },
     "ui/shell/src/pages/onboarding/index.tsx": {
-      "spacing": 2
+      "spacing": 1
     },
     "ui/shell/src/pages/onboarding/onboarding.css": {
-      "radius": 1,
       "spacing": 5,
-      "shadow": 4,
+      "shadow": 3,
       "duration": 1
     },
     "ui/shell/src/pages/onboarding/recovery.css": {
@@ -765,13 +679,13 @@
       "spacing": 1
     },
     "ui/shell/src/pages/settings/Accounts.tsx": {
-      "spacing": 2
+      "spacing": 1
     },
     "ui/shell/src/pages/settings/Developer.tsx": {
       "spacing": 1
     },
     "ui/shell/src/pages/settings/Lasso.tsx": {
-      "spacing": 2
+      "spacing": 1
     },
     "ui/shell/src/pages/settings/LiquidGlass.tsx": {
       "spacing": 1
@@ -788,9 +702,6 @@
     "ui/shell/src/pages/settings/Vault.tsx": {
       "spacing": 1
     },
-    "ui/shell/src/pages/settings/agentIds.css": {
-      "duration": 2
-    },
     "ui/shell/src/pages/settings/engine.tsx": {
       "radius": 2,
       "spacing": 5
@@ -802,19 +713,16 @@
     },
     "ui/shell/src/pages/themes/themes.css": {
       "color": 13,
-      "fontSize": 7,
       "spacing": 3,
       "shadow": 1,
-      "zIndex": 1,
-      "duration": 2
+      "zIndex": 1
     },
     "ui/shell/src/pages/widgets/suggested.css": {
-      "fontSize": 2,
       "spacing": 1
     },
     "ui/shell/src/sidebar.css": {
-      "radius": 7,
-      "spacing": 29,
+      "radius": 6,
+      "spacing": 27,
       "shadow": 8,
       "zIndex": 9,
       "duration": 6
@@ -829,11 +737,10 @@
       "color": 21
     },
     "ui/shell/src/styles.css": {
-      "color": 41,
-      "fontSize": 9,
-      "radius": 2,
+      "color": 38,
+      "radius": 1,
       "spacing": 18,
-      "shadow": 10,
+      "shadow": 5,
       "zIndex": 16,
       "duration": 2
     }
