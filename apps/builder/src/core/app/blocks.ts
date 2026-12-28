@@ -49,6 +49,11 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
   to.focus({ preventScroll: true });
   if (typeof at === "number") try { to.setSelectionRange(at, at); } catch {}
 }`,
+  // How often a record comes back is kept in English, as everything that goes by it needs it, and shown in the app's language (words.ts).
+  miniOften: r`function miniOften(v) {
+  const at = "${REPEAT_OPTIONS.join("|")}".split("|").indexOf(v);
+  return at < 0 ? String(v) : [${REPEAT_OPTIONS.map((o) => JSON.stringify(o)).join(", ")}][at];
+}`,
   miniDay: r`function miniDay(v) {
   if (typeof v === "string" && /^\d{4}-\d\d-\d\d(T[\d:.]*)?$/.test(v)) return v.slice(0, 10);
   const d = new Date(v);
@@ -187,7 +192,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     // The one a record is called by stays, unless the app fills it in itself.
     if ((out || (t.hidden && t.hidden.includes(name))) && (name !== t.title || (out && !/!/.test(String(t.fields[name]))))) continue;
     const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1").replace(/^repeat\b[\s\S]*/i, "choice: ${REPEAT_OPTIONS.join("|")}")) || [];
-    const word = String(m[1]).toLowerCase(), many = word === "files", type = many ? "file" : word, more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link", far = type === "record" && host && host.records ? host.records(more) : null;
+    const often = /^repeat\b/i.test(String(t.fields[name]).trim()), word = String(m[1]).toLowerCase(), many = word === "files", type = many ? "file" : word, more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link", far = type === "record" && host && host.records ? host.records(more) : null;
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
     if (type === "worked" || (type === "file" && !(host && host.keepFile))) continue;
     fields.count = (fields.count || 0) + 1;
@@ -196,7 +201,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const input = f.input = far && far.pick ? miniEl("button", "field mk-far", null, { id, type: "button", "data-k": "f:" + name, "aria-haspopup": "dialog", "aria-describedby": id + "-e" }) : miniEl(pick ? "select" : type === "long" ? "textarea" : "input", type === "yesno" ? "" : "field", null, { id, name, type: pick || type === "long" ? null : kind, step: type === "number" ? "any" : null, min: rule.min, max: rule.max, "data-k": "f:" + name, "aria-required": need ? "true" : null, "aria-describedby": id + "-e", placeholder: type === "list" ? "Separate with commas" : null, autocomplete: "off" });
     let value = had === null || had === undefined ? "" : Array.isArray(had) ? had.join(", ") : type === "record" ? had.name : String(had);
     if (pick) {
-      let list = more.split("|").map((o) => o.trim()).filter(Boolean).map((o) => [o, o]);
+      let list = more.split("|").map((o) => o.trim()).filter(Boolean).map((o) => [o, often ? miniOften(o) : o]);
       if (type === "link") {
         const to = find(more) || { fields: {} }, title = to.fields[to.title] ? to.title : Object.keys(to.fields)[0], rows = host ? host.table(more).all() : [];
         list = rows.map((x) => [String(x.id), String(x[title] || "Untitled")]).sort((a, b) => a[1].localeCompare(b[1]));
@@ -988,6 +993,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     if (k === "datetime") return new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
     if (k === "worked" && typeof v === "number" && !plain) return v.toLocaleString(undefined, { maximumFractionDigits: 20 });
     if (k === "link") return say.name(after(f)[0], v);
+    if (k === "repeat") return miniOften(v);
     if (k === "list") return v.join(", ");
     if (k === "file" || k === "files") {
       const kept = [].concat(v), beside = Object.keys(t.fields).filter((x) => /^files?$/.test(kind(x))).flatMap((x) => r[x] || []);
@@ -1022,12 +1028,12 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   miniCss: ["miniEl"],
   miniWide: ["miniText"],
   miniFile: ["miniEl", "miniCss"],
-  fields: ["miniEl", "miniCss", "miniKeep", "miniFile"],
+  fields: ["miniEl", "miniCss", "miniKeep", "miniFile", "miniOften"],
   miniMoved: ["undoToast"],
   board: ["miniEl", "miniCss", "miniKeep", "miniDrag", "miniMoved"],
   month: ["miniEl", "miniCss", "miniKeep", "miniDay", "miniWide", "miniDrag", "miniMoved"],
   chart: ["miniEl", "miniCss", "miniKeep", "miniWide"],
-  tableFields: ["miniEl", "miniFile"],
+  tableFields: ["miniEl", "miniFile", "miniOften"],
   savedViews: VIEWS_NEEDS,
   shareBar: ["miniEl"],
   inParts: ["miniEl"],

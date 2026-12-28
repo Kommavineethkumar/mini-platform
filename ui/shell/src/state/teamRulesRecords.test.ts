@@ -14,7 +14,7 @@ const table = vi.hoisted(() => (app: string, name: string, one: string, many: st
     output: { type: "object", "x-record": { one, many, title: "name", ...(team ? { team } : {}), fields }, properties: { items: { type: "array", items: { type: "object", properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } } },
   { id: `${app}.${name}.add.v1`, appId: app, sideEffect: "write", input: { type: "object", properties: {}, required } },
 ]);
-const APPS = vi.hoisted(() => ({ on: true, /** The names that fields of the leads had before. */ moved: undefined as Record<string, string[]> | undefined }));
+const APPS = vi.hoisted(() => ({ on: true, /** The names that fields of the leads had before. */ moved: undefined as Record<string, string[]> | undefined, /** What the visits say of their fields. */ says: undefined as object | undefined, leads: undefined as object | undefined }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const down = () => { if (portal.down) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never); };
@@ -55,9 +55,9 @@ vi.mock("../api/client", async (orig) => {
     return { task: structuredClone(t), comments: [], standing: { done: t.column === "done", columnName: NAMES[t.column] } };
   };
   const actions = async () => (APPS.on ? [
-    ...table("local.pipeline", "leads", "Lead", "Leads", "k3y9k3y9", { name: "text", stage: "choice", source: "choice", paid: "yesno", call: "date", owner: "text" }, { stage: ["New", "Talking", "Won", "Lost"], source: ["Website", "Friend"] }).map((a) => (APPS.moved && a.output ? { ...a, output: { ...a.output, "x-record": { ...a.output["x-record"], moved: APPS.moved } } } : a)),
+    ...table("local.pipeline", "leads", "Lead", "Leads", "k3y9k3y9", { name: "text", stage: "choice", source: "choice", paid: "yesno", call: "date", owner: "text" }, { stage: ["New", "Talking", "Won", "Lost"], source: ["Website", "Friend"] }).map((a) => (APPS.moved && a.output ? { ...a, output: { ...a.output, "x-record": { ...a.output["x-record"], moved: APPS.moved, ...(APPS.leads ? { says: APPS.leads } : {}) } } } : a)),
     ...table("local.pipeline", "notes", "Note", "Notes", "k3y9k3y9", { name: "long", lead: "link" }, {}, ["name", "lead"], { lead: "lead" }),
-    ...table("local.visits", "visits", "Visit", "Visits", "v1s1ts00", { name: "text", day: "date", host: "text", state: "choice" }, { state: ["Planned", "Done"] }, ["name", "day"]),
+    ...table("local.visits", "visits", "Visit", "Visits", "v1s1ts00", { name: "text", day: "date", host: "text", state: "choice" }, { state: ["Planned", "Done"] }, ["name", "day"]).map((a) => (APPS.says && a.output ? { ...a, output: { ...a.output, "x-record": { ...a.output["x-record"], says: APPS.says } } } : a)),
     ...table("local.mine", "things", "Thing", "Things", null, { name: "text" }, {}),
   ] : []);
   return { ...m, req, api: { ...m.api, portal: call, actions } };
@@ -104,7 +104,7 @@ effect(() => { for (const t of toasts.value) if (!told.includes(t.text)) told.pu
 const anew = () => { resetRulesForTests(); resetRecordRulesForTests(); };
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: new Date("2027-03-01T09:00:00") }); linksSettle.ms = 10; localStorage.clear(); anew(); APPS.on = true; APPS.moved = undefined;
+  vi.useFakeTimers({ now: new Date("2027-03-01T09:00:00") }); linksSettle.ms = 10; localStorage.clear(); anew(); APPS.on = true; APPS.moved = undefined; APPS.says = undefined; APPS.leads = undefined;
   for (const tap of eventTaps) tap({ type: "apps.changed" } as never);
   Object.assign(portal, { rooms: {}, tasks: {}, seq: 0, me: "u_ben", viewer: false, down: false, bodies: [], short: false });
   // The window's two ears, as main.tsx wires them.
@@ -258,6 +258,19 @@ describe("what a rule does in an app", () => {
     rule("won", { when: WON.when, does: [{ do: "record", app: LEAD.app, table: "notes", one: "note", title: "Call them", fields: [] }] }); await win();
     expect(Object.values(room("local.pipeline", "k3y9k3y9.t-notes")).map((e) => e.value)).toEqual([expect.objectContaining({ name: "Call them: Acme", lead: "r1" })]);
     expect(await addRecord(here(), "local.pipeline", "notes", { name: "Loose" })).toMatchObject({ ok: false });
+  });
+  it("starts a new record as the app's own form does, and says what the app would not keep", async () => {
+    APPS.says = { host: { start: "The desk" }, state: { start: "Done" }, day: { checks: [{ op: ">=", to: { now: true } }] } }; for (const tap of eventTaps) tap({ type: "apps.changed" } as never);
+    const step = { do: "record" as const, ...VISIT, title: "Hand over", fields: [{ field: "day", words: "day", value: { days: 3 } }] };
+    rule("won", { when: WON.when, does: [step] }); await win();
+    expect(visits().map(([, e]) => e.value)).toEqual([expect.objectContaining({ name: "Hand over: Acme", day: "2027-03-04", host: "The desk", state: "Done" })]);
+    expect(await addRecord(here(), "local.visits", "visits", { name: "Late", day: "2027-02-01" })).toEqual({ ok: false, why: "The day cannot be before today." });
+  });
+  it("goes on when the app calls a field or an option something else since", async () => {
+    rule("won", { ...VISITS_TOO, when: { ...WON.when, field: "phase", words: "phase", value: "Signed" } as never });
+    APPS.moved = { stage: ["phase"], call: ["ring"] }; APPS.leads = { stage: { was: { Signed: "Won" } } }; for (const tap of eventTaps) tap({ type: "apps.changed" } as never);
+    await win();
+    expect(visits()).toHaveLength(1); expect(said("r1")).toMatchObject({ call: "2027-03-08" });
   });
   it("leaves what somebody has changed since, or written about", async () => {
     rule("won", VISITS_TOO); await win();

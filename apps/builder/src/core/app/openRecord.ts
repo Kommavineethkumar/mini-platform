@@ -85,8 +85,8 @@ export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWo
     /** What the numbers of these records come to, in words: "Hours: 12.5". The one that is worked out before the others, two at most. */
     totals: (t: TableSpec, list: AppRecord[]): string[] =>
       [...t.fields].filter((f) => tools.adding(t, f) === "sum").sort((a, b) => Number(!!b.works) - Number(!!a.works)).flatMap((f) => {
-        const got = tools.total(f.name, list);
-        return got.count > 0 ? [`${cap(tools.say(f))}: ${own ? got.sum?.toLocaleString(here || undefined, { maximumFractionDigits: 10 }) ?? "–" : tools.totalWords(f, got)}`] : [];
+        const got = tools.total(f.name, list), each = tools.apart(t, f, list, undefined, own ? here || undefined : undefined);
+        return got.count > 0 ? [`${cap(tools.say(f))}: ${own && each.length > 0 ? each.join(", ") : own ? got.sum?.toLocaleString(here || undefined, { maximumFractionDigits: 10 }) ?? "–" : tools.totalWords(f, got, each)}`] : [];
       }).slice(0, 2),
     /** One field: "" when it holds nothing. `linked` gives the name of a record of another table. */
     said: (f: TableField, r: Record<string, unknown>, linked: (table: string, id: string) => string): string => {
@@ -94,6 +94,7 @@ export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWo
       if (v === null || v === undefined || v === "") return "";
       if (f.type === "yesno") return own?.words[v === true ? "Yes" : "No"] ?? (v === true ? "Yes" : "No");
       if (f.type === "link") return linked(String(f.table), String(v));
+      if (f.repeat) return own?.words[String(v)] ?? String(v);
       if (f.type === "date" || f.type === "datetime") return day(String(v));
       if (Array.isArray(v)) return v.map((x) => (x && typeof x === "object" ? String((x as { name?: unknown }).name ?? "") : String(x))).join(", ");
       if (typeof v === "object") return String((v as { name?: unknown }).name ?? "");
@@ -555,7 +556,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (f.type === "choice" || f.type === "link") {
         const pick = doc.createElement("select");
         const to = tables.find((o) => o.name === f.table);
-        const options = f.type === "choice" ? (f.options ?? []).map((o) => [o, o]) : to ? mini().table(to.name).all().map((o) => [o.id, nameOf(to.name, o.id)]).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
+        const options = f.type === "choice" ? (f.options ?? []).map((o) => [o, f.repeat ? say(o) : o]) : to ? mini().table(to.name).all().map((o) => [o.id, nameOf(to.name, o.id)]).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
         if (f.type === "link" && (!f.required || !v)) options.unshift(["", say("None")]);
         // A link to a record that is gone stays what it was until something else is picked.
         if (f.type === "link" && v && !options.some((o) => o[0] === v)) options.unshift([String(v), say("One that was deleted")]);

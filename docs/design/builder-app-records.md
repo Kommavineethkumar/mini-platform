@@ -129,7 +129,7 @@ to "Every year" (`sdk/types/recordRepeat.ts`). The app puts it in its form like 
 - `mini.table("visits").next(id)` gives the page the record that came after, for a line such as "Back on 5 January".
 
 It needs a date and a choice with a finished answer among its options. Where one is missing, the check `app.tables` says which. A person can hide or
-rename the fields in Fields; the eight answers keep their words. The Data window in Builder's preview changes a record as it is, without a next one.
+rename the fields in Fields; the eight answers keep their words in the record, and an app in another language shows them in that language. The Data window in Builder's preview changes a record as it is, without a next one.
 
 ## Not here yet
 

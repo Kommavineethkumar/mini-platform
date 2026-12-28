@@ -244,9 +244,9 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         if (!kind) return el("div", { role: "gridcell" });
         const got = tools.total(f.name, list);
         const mean = how === 1 || (how === 0 && kind === "average");
-        const v = mean ? got.average : how === 0 ? got.sum : how === 2 ? got.lowest : got.highest;
+        const figure = (g: typeof got) => (mean ? g.average : how === 0 ? g.sum : how === 2 ? g.lowest : g.highest), v = figure(got), each = tools.apart(t, f, list, figure);
         const lacks = got.missing > 0 ? `${num(got.missing)} empty` : "";
-        const text = got.count === 0 ? "" : v === null ? "Too large" : bulk.show(f, v);
+        const text = got.count === 0 ? "" : each.length > 0 ? each.join(", ") : v === null ? "Too large" : bulk.show(f, v);
         return el("div", { class: "n", role: "gridcell" }, el("span", text.length > 12 ? { title: text } : {}, text), (lacks || (mean && how === 0)) && text ? el("span", { class: "sub" }, [mean && how === 0 && "average", lacks].filter(Boolean).join(", ")) : null);
       }));
     };
