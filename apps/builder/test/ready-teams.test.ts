@@ -1693,6 +1693,17 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#everybody")).toMatch(/Kim VuYour interview: Tomorrow/);
       await by.press("Take it: A walk. Nobody has it yet");
       expect(by.text("#talks")).toMatch(/Tom Reed.*Tom Reed/);
+      // An interview takes 45 minutes: one that starts within them is at the same time, also over the hour, and one right after is not.
+      await by.press("New candidate"); await by.fill({ name: "Ada Obi" });
+      for (const [about, at] of [["Early", "10:44"], ["Late", "11:29"]] as const) { await by.press("Add an interview"); await by.fill({ about, who: "tom reed", at: `${day(1)}T${at}` }); }
+      const [early, late] = by.all("#talks > li");
+      expect(early).toMatch(/At the same time as (Selling|A walk) with Kim Vu/);
+      expect(late).not.toMatch(/At the same time/);
+      // What is changed in one view stands in the others once they are opened.
+      await by.press("To do");
+      expect(by.text("#todo")).toMatch(/Late with Ada Obi/);
+      await by.press("Jobs");
+      expect(by.text("#jobs")).toMatch(/1 ready to decide . 2 in interviews/);
     }, { "app:me": JSON.stringify("Tom Reed") });
   });
   /** A question with two people who said the same and one who said something else, not sorted yet. */
@@ -2155,6 +2166,17 @@ describe("the ready-made apps for a team", () => {
       expect(cells()).toMatch(/^10818/);
       await by.press("History");
       expect(by.all("#past li")[0]).toContain("2 fewer than written down");
+      // What runs low, with who can spare some, or whom to order it from.
+      await by.press("Stock");
+      await entry("Count", "South", "", "3");
+      await by.press("Running low");
+      expect(by.text("#low-name")).toBe("1 thing running low");
+      expect(by.text("#low")).toMatch(/South.*Tea.*North has 10.*3 left/);
+      expect((by.win.document.querySelector("#order") as unknown as HTMLElement).hidden).toBe(true);
+      await entry("Count", "North", "", "2");
+      expect(by.text("#low-name")).toBe("2 things running low");
+      await by.press("Copy what to order");
+      expect((by.win.document.querySelector("#copy-text") as unknown as HTMLTextAreaElement).value).toBe("No supplier yet\n- Tea, for North (2 left)\n- Tea, for South (3 left)");
     });
   });
   it("keeps the supplies of one place, and says what to use first", { timeout: 60_000 }, async () => {
