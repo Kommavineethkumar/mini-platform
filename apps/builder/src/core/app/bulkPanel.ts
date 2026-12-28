@@ -114,7 +114,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
   const ticked = new Set<string>();
   let words = "";
   let by: { f: TableField; down: boolean } | null = null;
-  let form: "" | "change" | "delete" = "";
+  let form: "" | "change" | "hand" | "delete" = "";
   /** Opened from the app's own list (`mini.several`): these records in that order, until all of the table are asked for. */
   let picked: { ids: string[]; all: boolean } | null = null;
   const table = (word = "", bad = false) => {
@@ -212,6 +212,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       bar.replaceChildren(el("p", { role: "status", class: ticked.size === 0 ? "sub" : "" }, say),
         ...(ticked.size === 0 ? [] : problem ? [el("p", { class: "sub" }, problem)] : [
           change > 0 && button("Change a field", () => open("change"), "", { "aria-expanded": String(form === "change") }),
+          change > 0 && (io.handTo?.() ?? []).length > 0 && button("Hand over", () => open("hand"), "", { "aria-expanded": String(form === "hand") }),
           go > 0 && button("Delete", () => open("delete"), "", { "aria-expanded": String(form === "delete") }),
         ].filter((b) => b !== false)),
         ...(total < all ? [button(`Show all ${num(all)}`, () => { if (picked) picked.all = true; fresh(); sheet.focus(); })] : []),
@@ -317,7 +318,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
     // ---- acts
 
     /** Saves with the table still up: the bar says it is at work. */
-    const run = async (doing: string, words: string, moves: Move[]) => {
+    const run = async (doing: string, words: string, moves: Move[], more = false) => {
       work(true, sheet, bar);
       act.hidden = true;
       bar.replaceChildren(el("p", { role: "status" }, doing));
@@ -331,6 +332,11 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       work(false, sheet, bar);
       form = "";
       bulk.changed();
+      // Something comes after it: that says what went wrong.
+      if (more && problem) {
+        table(problem, true);
+        throw new Error(problem);
+      }
       if (problem || (!io.any(t.name) && !picked)) return table(problem, true);
       fresh();
       say();
@@ -367,6 +373,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
           }, "stop")] : []), button("Cancel", () => { open(""); sheet.focus(); }));
         return;
       }
+      if (form === "hand") return handing(ids);
       const many = ids.length > 1;
       const open_ = fields.filter((f) => bulk.canSet(f) && !(many && f.unique));
       const only = many ? fields.filter((f) => bulk.canSet(f) && f.unique) : [];
@@ -410,6 +417,45 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
           ...(only.length > 0 ? [el("p", { class: "all sub" }, `No two ${t.many} have the same ${tools.or(only.map((o) => tools.say(o)))}, so change that one by one.`)] : []));
       }
       words_();
+    };
+    /** Whom they are handed to. The field that says who does something takes the name too, so that the list says it as well. */
+    let give: { to: string; f: TableField | null } | null = null;
+    const handing = (ids: string[]) => {
+      const names = io.handTo?.() ?? [];
+      if (names.length === 0) return void open("");
+      const who = fields.filter((f) => f.type === "text" && !f.unique && bulk.canSet(f) && (io.names?.(t.name, f.name) ?? []).length > 0);
+      // Not a field for what somebody did already ("Asked by").
+      const theirs = who.find((f) => /^(who|owner|assigne.*|responsible|lead|reviewer|approver|host|teammate|taken ?by|handled ?by)$/i.test(f.name.replace(/[_-]/g, " "))) ?? null;
+      if (!give || !names.includes(give.to) || (give.f && !who.includes(give.f))) give = { to: names[0] as string, f: theirs };
+      const now = give;
+      const mark = `hand:${ids.length}:${names.join()}`;
+      if (drawn === mark) return;
+      drawn = mark;
+      const problem = el("p", { class: "all bad", role: "alert", hidden: true });
+      const go = async () => {
+        const ids = mine("edit");
+        // In the order they stand in here: Mini's form opens on the first.
+        const order = [...shown.filter((r) => ids.includes(r.id)).map((r) => r.id), ...ids.filter((id) => !shown.some((r) => r.id === id))];
+        const { to, f } = now;
+        try {
+          const plan = f ? bulk.change(t, ids, f, to) : null;
+          if (plan && plan.left.length > 0) throw new Error(plan.left[0]?.message);
+          if (f && plan && plan.moves.length > 0) {
+            const n = plan.moves.filter((m) => m.from).length;
+            await run(`Putting ${to} on ${count(n, t)}`, `${label(f)} is now ${to} in ${count(n, t)}.`, plan.moves, true);
+          }
+        } catch (err) {
+          problem.textContent = ui.said(err);
+          problem.hidden = false;
+          return;
+        }
+        ui.close();
+        io.handOver?.(t.name, order, to);
+      };
+      act.replaceChildren(el("span", {}, "Hand to"), choose("Teammate", names.map((n) => ({ label: n, value: n })), names.indexOf(now.to), (v) => { now.to = v; }),
+        ...(who.length > 0 ? [el("span", {}, "and put their name in"), choose("Field for their name", [...who.map((f) => ({ label: label(f), value: f as TableField | null })), { label: "No field", value: null }], now.f ? who.indexOf(now.f) : who.length, (v) => { now.f = v; })] : []),
+        button(`Hand over ${count(ids.length, t)}…`, go, "go", { "data-go": "" }), button("Cancel", () => { open(""); sheet.focus(); }), problem,
+        el("p", { class: "all sub" }, "You can add a note before it is sent."));
     };
     /** The button says how many, and that an empty value empties them. */
     const words_ = () => {

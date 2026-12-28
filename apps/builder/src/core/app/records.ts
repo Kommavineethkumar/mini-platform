@@ -902,6 +902,10 @@ export interface RecordStore {
   people?(): { name: string; me: boolean }[];
   /** The teammates' names to choose from in this field, when it is one that says who does something. */
   names?(table: string, field: string): string[];
+  /** The teammates whom shared records can be handed to from here, by name. None while they are the person's own, or not to be changed now. */
+  handTo?(): string[];
+  /** Opens Mini's form to hand these over together. Nothing is sent before the person presses there. */
+  handOver?(table: string, ids: readonly string[], to: string): void;
   /** What teammates said about one shared record: how much, and a way to Mini's own comments on it. Null where there are none to have. */
   comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null;
   /** This person handed a shared record on, by the teammate's name, or took it back (null). */
@@ -983,6 +987,9 @@ export interface RecordsIo {
   may(what: May, table: string, id?: string): boolean;
   /** The teammates' names to choose from in this field; none where it is not for a person, or the records are not shared. */
   names?(table: string, field: string): string[];
+  /** The teammates whom records can be handed to, by name, and what opens Mini's form for it. */
+  handTo?(): string[];
+  handOver?(table: string, ids: readonly string[], to: string): void;
   /** All of it or nothing: what was saved before something went wrong is taken back. The app redraws once. */
   apply(moves: Move[]): Promise<void>;
   /** The kept files, for an app that has some. */
@@ -1629,6 +1636,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           sharing: () => store?.sharing?.() ?? null,
           may: (what, name, id) => store?.may?.(what, name, id) ?? true,
           names: (name, field) => store?.names?.(name, field) ?? [],
+          handTo: () => store?.handTo?.() ?? [],
+          handOver: (name, ids, to) => store?.handOver?.(name, ids, to),
           apply,
           ...(host ? { note: { get: async () => ((await host.cap("storage.kv", "get", { key: cfg.notes })) as { value?: unknown } | null)?.value, set: (value) => host.cap("storage.kv", "set", { key: cfg.notes, value }) } } : {}),
           reports: { own: ownReports, shared: () => store?.reports?.() ?? null },

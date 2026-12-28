@@ -391,6 +391,39 @@ describe("while a workspace shares the records", () => {
     expect(v.text()).not.toContain("Change a field");
   });
 
+  it("hands them over together: the name goes in the field for it, and Mini's form opens on the first with a note", async () => {
+    const o = office(draft), sam = o.person("Sam"), kim = o.person("Kim");
+    const says = (p: Person, words: string) => wait(() => expect(p.bar()).toContain(words));
+    await says(sam, "Only you"); sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await says(kim, "Shared with");
+    sam.add("One"); sam.add("Two"); sam.add("Three");
+    await wait(() => expect(kim.list()).toBe("One:New,Two:New,Three:New"));
+    const h = hand(sam);
+    await h.open();
+    h.tick("One"); h.tick("Three");
+    await h.press("Hand over");
+    const box = (name: string) => [...h.dialog().querySelectorAll("select")].find((x) => x.getAttribute("aria-label") === name) as HTMLSelectElement;
+    expect([...box("Teammate").options].map((x) => x.textContent)).toEqual(["Kim"]);
+    expect(box("Field for their name").selectedOptions[0]?.textContent).toBe("Owner");
+    await h.press("Hand over 2 deals…");
+    await wait(() => expect(h.dialog().open).toBe(false));
+    await wait(() => expect(hand(kim).api().deals.all().map((d) => d.owner)).toEqual(["Kim", "", "Kim"]));
+    const item = () => sam.toShell.filter((m) => m.type === "shared.show").at(-1)?.item as { key: string; title: string } | undefined;
+    await wait(() => expect(item()?.title).toContain("One"));
+    sam.send({ type: "shared.info", key: item()?.key, available: true });
+    await wait(() => expect(sam.toShell.filter((m) => m.type === "shared.ask")).toEqual([expect.objectContaining({ act: "handOver", to: { id: "Kim", name: "Kim" }, note: "Also yours now: Three." })]));
+    // The change of the field can be taken back; Mini's form is Mini's.
+    sam.el("#name").focus();
+    await h.open();
+    await h.press("Undo");
+    await wait(() => expect(hand(kim).api().deals.all().map((d) => d.owner)).toEqual(["", "", ""]));
+    // The person's own records go to nobody.
+    const h2 = await alone([deal("a", "Acme")]);
+    h2.h.key("a", { ctrlKey: true });
+    await h2.h.says("Change a field");
+    expect(h2.h.text()).not.toContain("Hand over");
+  }, 15_000);
+
   it("lets a person who may only add change and delete their own among the ticked ones, and says how many stay", async () => {
     const o = office(draft, { levels: true }), sam = o.person("Sam"), kim = o.person("Kim");
     const says = (p: Person, words: string) => wait(() => expect(p.bar()).toContain(words));

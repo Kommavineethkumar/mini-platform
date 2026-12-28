@@ -25,12 +25,16 @@ It opens the same table with just what the list shows, in the list's order, so t
 
 - **The table.** One table at a time, a search over every field (as shown and as kept, without accents, words in any order), a press on
   a column to sort. A row is ticked by a press, a run with Shift, all that match in the head; by keyboard with the arrows, Space, Shift
-  and ⌘A. What can be done shows only while rows are ticked: **Change a field**, **Delete**. Ticks stay when the search changes, and
+  and ⌘A. What can be done shows only while rows are ticked: **Change a field**, **Hand over**, **Delete**. Ticks stay when the search changes, and
   the line says how many of them are out of sight, because an act is for all of them.
 - **Change a field.** A field, a value, "Change 40 leads". An empty value says "Empty it in 40 leads". Not offered: a file, a kind of
   field this window does not know (it is shown, never written), and a field no two may share while more than one is ticked.
 - **Delete** first says what goes with it: links to them are emptied, and a record that another one must have (`link!`) stays, as with
   Mini's Agent.
+- **Hand over**, while the records are shared and there is a teammate to hand to. The person picks who, and the field their name goes
+  in (one like Owner or Assignee is offered, "No field" is a choice). The name is put in as one act with its Undo; then the window
+  closes and Mini's own "Hand to a teammate" opens on the first record, with a note about the others. Nothing is sent before the person
+  presses there.
 - **Find the same one twice.** The same email address, phone number (its last nine digits) or name, without case, accents and spaces.
   One group at a time, side by side, up to five; the one with most in it is offered. Its empty fields are filled from the others, what
   is lost is crossed out, links to the others point at it, the others go. Nothing is made one without a press. "Leave them" hides a

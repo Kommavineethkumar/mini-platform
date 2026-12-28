@@ -3,7 +3,7 @@
 // a page with no SDK reaches team rooms through the bridge its boot gives it.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TeamLevel } from "../src/teamRoles";
-import { barView, didWords, itemTitle, mountTeamBar, namesOf, personOn, newsRow, saysMe, titleOfAll } from "../src/teamBar";
+import { alsoOn, barView, didWords, itemTitle, mountTeamBar, namesOf, personOn, newsRow, saysMe, titleOfAll } from "../src/teamBar";
 import { pageHost, type PageBridge } from "../src/teamRecordsPage";
 import type { TeamChange, TeamRecords, TeamState } from "../src/teamRecords";
 import { personalScope, teamScope, tick } from "./harness";
@@ -657,6 +657,15 @@ describe("comments on a record", () => {
       for (let i = 0; i < 12; i++) await give(`Deal ${i}`, "Lee Wu");
       await press("Hand them to Lee…");
       expect(f.hand.mock.lastCall?.[2]).toBe("Also yours now: Deal 1, Deal 2, Deal 3, Deal 4, Deal 5, Deal 6, Deal 7, Deal 8 and 3 more.");
+    });
+    it("alsoOn names the others chosen together, counts them where not everyone sees them, and says nothing of one", async () => {
+      const f = await put({}, {}, { owner: "Ben Ode" });
+      f.records.push({ table: "deals", id: "x", value: { name: "Birch" }, at: 5 } as never, { table: "deals", id: "y", value: { name: "Cedar" }, at: 5 } as never);
+      const rest = ["x", "y", "gone"].map((id) => ({ table: "deals", id })), words = { deals: { one: "deal", many: "deals" } };
+      expect(alsoOn(f.team as never, words, rest)).toBe("Also yours now: Birch and Cedar.");
+      Object.assign(f.team, { roles: () => ({ all: "none", owner: "me", people: {} }) });
+      expect(alsoOn(f.team as never, words, rest)).toBe("Also yours now: 2 more deals.");
+      expect(alsoOn(f.team as never, words, [])).toBeUndefined();
     });
     it("personOn is the one teammate on a record, and nobody where there are more", async () => {
       const f = await put({}, {}, { owner: "Ben Ode", team: ["Kim Park"] });
