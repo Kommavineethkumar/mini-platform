@@ -22,6 +22,8 @@ export interface HouseStyle {
   from?: Level;
   /** Mini standard only: each app gets the look that its plan chose for it, all from the same kit. */
   fit?: true;
+  /** Mini standard only: the colour that the team chose for its apps (core/teamHabits.ts), in the place of the plan's own. */
+  tint?: Hex;
 }
 
 export const MAX_STYLES = 12;
@@ -138,12 +140,12 @@ const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
 const NEW = { soft: true } as const;
 
 /**
- * The look of a new app. In Mini standard it is the one its plan chose to fit the app. In any other style the plan chooses the
+ * The look of a new app. In Mini standard it is the one its plan chose to fit the app, in the team's colour where it has one. In any other style the plan chooses the
  * layout for the job and the style everything else, except what the person named in their own words, where the plan's reading
  * of it stands.
  */
 export function styleFor(planned: Style, said: string, house: HouseStyle): Style {
-  if (house.fit) return { ...NEW, ...planned, of: house.id };
+  if (house.fit) return { ...NEW, ...planned, ...(house.tint && !OTHER_SCRIPT.test(said) && !COLOUR.test(said) ? { accent: house.tint } : {}), of: house.id };
   const look = fullLook(house), all = OTHER_SCRIPT.test(said);
   return {
     layout: planned.layout,
