@@ -4,6 +4,7 @@
 // A recap is read by everyone in the place, and an app may be open to some of them only. So a recap holds a mark for each app its writer
 // chose, and nothing else of them: no name, no number. Every reader's own Mini finds the app behind a mark among
 // those that person may open, and works out the week from the records the Portal gives them. A mark it can't place is left alone.
+import { isArchived } from "@mini/types/archivedRecords";
 import { dueFieldsOf } from "@mini/sdk/recordDue";
 import { sha256Hex } from "@mini/sdk/sha256";
 import type { AppField, AppRecordKind } from "@mini/types/appRecords";
@@ -80,14 +81,14 @@ export function madeWeek(of: Declared, entries: readonly CoreEntry[], changes: r
     const fields = fieldsOf(of, e.id, e.value);
     if (!fields || !isObj(e.value)) return [];
     const made = typeof e.value.createdAt === "number" ? e.value.createdAt : 0, over = end?.(fields) ?? null, name = appWords(fields[of.kind.title], 80) || `${/^[aeiou]/i.test(of.kind.one) ? "An" : "A"} ${of.kind.one} without a name`;
-    return [{ item: { id: e.id, name }, made, over, ended: over ? endedAt(e) : null, due: due ? fields[due] : undefined }];
+    return [{ item: { id: e.id, name }, made, over, old: isArchived(e.value), ended: over ? endedAt(e) : null, due: due ? fields[due] : undefined }];
   });
   out.added = found.filter((r) => inWeek(r.made)).sort((a, b) => a.made - b.made).map((r) => r.item);
   out.finished = found.filter((r) => r.over === "done" && r.ended !== null && inWeek(r.ended)).sort((a, b) => (a.ended ?? 0) - (b.ended ?? 0)).map((r) => r.item);
   out.late = found.flatMap((r) => {
     const day = typeof r.due === "string" ? r.due.slice(0, 10) : "";
     // Of a week that is over: what was late as it ended, also when it is finished by now.
-    return dayFromKey(day) && day < today && r.made < stop && (!r.over || (r.ended !== null && r.ended >= stop)) ? [{ ...r.item, due: day }] : [];
+    return dayFromKey(day) && !r.old && day < today && r.made < stop && (!r.over || (r.ended !== null && r.ended >= stop)) ? [{ ...r.item, due: day }] : [];
   }).sort((a, b) => a.due.localeCompare(b.due) || a.name.localeCompare(b.name));
   return out;
 }

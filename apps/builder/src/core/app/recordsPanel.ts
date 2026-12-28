@@ -11,6 +11,7 @@ import { typedAgain } from "@mini/types/plainLong";
 import { columnReader } from "../sheet/columns";
 import { SHEET_LIMITS, sheetReader, type Book, type Sheet } from "../sheet/read";
 import { cellReader, COPY_KIND, type Goes, recordWriter, type RowProblem, rowTaker, type Taken, type WordMeans } from "./bring";
+import { ARCHIVE_AFTER_DAYS } from "./archived";
 import { BROUGHT_IN, type Import, importBook } from "./broughtIn";
 import { recordBulk } from "./bulk";
 import { BULK_CSS, recordsBulkScreens } from "./bulkPanel";
@@ -21,6 +22,7 @@ import { sampleMaker } from "./sampleRecords";
 import { REPORTS_FILE, REPORTS_NAME } from "./reports";
 import { sheetWriter } from "./takeOut";
 import { OUT_CSS, PAPER_CSS, recordsOutScreen } from "./takeOutPanel";
+import { yourRecords } from "./yours";
 import { recordTies, TIES_CSS } from "./tiesPanel";
 
 /** The window's file in the package, beside the page, and the name it puts itself under. */
@@ -129,6 +131,8 @@ interface PanelConfig {
   brought: string;
   /** Where a record says which ones it was joined from, and how many it says (joined.ts). */
   joined: { field: string; most: number };
+  /** Days that finished work stays untouched before it is offered to be archived (archived.ts). */
+  idle: number;
   /** The app's name, for file names and for whose copy it is. */
   app: string;
   css: string;
@@ -146,6 +150,7 @@ interface PanelKit {
   again: typeof typedAgain;
   writer: typeof recordWriter;
   bulk: typeof recordBulk;
+  yours: typeof yourRecords;
   book: typeof importBook;
   screens: typeof recordsBulkScreens;
   sheet: typeof sheetWriter;
@@ -162,8 +167,8 @@ export const recordsWaySource = (): string => `(io)=>(${recordsWay.toString()})(
 
 /** The window, as the text of `PANEL_FILE`. */
 export function recordsPanelSource(app: string): string {
-  const config: PanelConfig = { brought: BROUGHT_IN, joined: { field: JOINED_FROM, most: JOINED_MOST }, app, css: WINDOW_CSS, limits: SHEET_LIMITS, kind: COPY_KIND, paper: PAPER_CSS, ink: PRINT_CSS };
-  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),again:(${typedAgain.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()}),sheet:(${sheetWriter.toString()}),print:(${printer.toString()}),out:(${recordsOutScreen.toString()}),samples:(${sampleMaker.toString()}),ties:(${recordTies.toString()})}`;
+  const config: PanelConfig = { brought: BROUGHT_IN, joined: { field: JOINED_FROM, most: JOINED_MOST }, idle: ARCHIVE_AFTER_DAYS, app, css: WINDOW_CSS, limits: SHEET_LIMITS, kind: COPY_KIND, paper: PAPER_CSS, ink: PRINT_CSS };
+  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),again:(${typedAgain.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),yours:(${yourRecords.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()}),sheet:(${sheetWriter.toString()}),print:(${printer.toString()}),out:(${recordsOutScreen.toString()}),samples:(${sampleMaker.toString()}),ties:(${recordTies.toString()})}`;
   return `// Mini's own: brings records in from a spreadsheet, prints them or saves them as one, keeps a copy, and looks after many at once.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
 }
 
@@ -425,7 +430,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   let last: { words: string; at: string; moves: Move[]; shared: boolean } | null = null;
   const sharedNow = () => io.sharing() !== null;
   const alike = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
-  const same = (t: TableSpec, a: AppRecord | null, b: AppRecord | null) => a === b || (!!a && !!b && t.fields.every((f) => alike(a[f.name], b[f.name])));
+  const same = (t: TableSpec, a: AppRecord | null, b: AppRecord | null) => a === b || (!!a && !!b && !!tools.old(a) === !!tools.old(b) && t.fields.every((f) => alike(a[f.name], b[f.name])));
 
   /** `back`: the screen it was asked from, which hears how it went. */
   const undo = (back: (words: string, bad?: boolean) => void) => {
@@ -451,15 +456,19 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
           // The ones that were joined into it are records of their own again.
           const joined = (r: AppRecord | null) => { const v = (r as Record<string, unknown> | null)?.[cfg.joined.field]; return Array.isArray(v) ? (v as string[]) : []; };
           const apart = here ? joined(to).filter((id) => !joined(from).includes(id) && joined(here).includes(id)) : [];
-          if (here && from && back.length + apart.length > 0) {
-            const as: AppRecord = { ...here, ...tools.along(t, Object.fromEntries(back.map((f) => [f.name, from[f.name]])), here), updatedAt: Date.now() };
+          // One that was archived, or brought back, goes back to where it was, unless somebody has done that already.
+          const moved = !!here && !!from && !!to && !!tools.old(from) !== !!tools.old(to);
+          const again = moved && !!tools.old(here) === !!tools.old(to);
+          if (here && from && (again || back.length + apart.length > 0)) {
+            const stands = again ? tools.shelve(here, tools.old(from)?.by ?? null) : here;
+            const as: AppRecord = { ...stands, ...tools.along(t, Object.fromEntries(back.map((f) => [f.name, from[f.name]])), here), updatedAt: Date.now() };
             if (apart.length > 0) {
               (as as Record<string, unknown>)[cfg.joined.field] = joined(here).filter((id) => !apart.includes(id));
               if (joined(as).length === 0) delete (as as Record<string, unknown>)[cfg.joined.field];
             }
             moves.push({ table: t.name, from: here, to: as });
           }
-          if (back.length < mine.length || mine.length + apart.length === 0) kept++;
+          if (back.length < mine.length || (!moved && mine.length + apart.length === 0)) kept++;
         }
       }
       // What a record that stays points to stays with it.
@@ -512,7 +521,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word),
       note(home),
       with_ && el("p", {}, with_.problem ?? `These records are shared with ${with_.workspace}. ${with_.readers} sees what you bring in.`),
-      full.length > 0 && el("section", {}, el("h3", {}, "Look after many at once"), el("p", { class: "sub" }, "Search, sort, change or delete them in a table, or join the ones that are in here twice."), el("div", { class: "row" }, button("Open the table", () => screens.open(), "go"), full.some((t) => bulk.marks(t).length > 0) && button("Find the same one twice", () => screens.twins()), ties.any() && button("How they are linked", () => ties.open()))),
+      full.length > 0 && el("section", {}, el("h3", {}, "Look after many at once"), el("p", { class: "sub" }, "Search, sort, change, archive or delete them in a table, or join the ones that are in here twice."), el("div", { class: "row" }, button("Open the table", () => screens.open(), "go"), full.some((t) => bulk.marks(t).length > 0) && button("Find the same one twice", () => screens.twins()), ties.any() && button("How they are linked", () => ties.open()))),
+      rest(!!with_?.problem),
       el("section", {}, el("h3", {}, "Bring in"), el("p", { class: "sub" }, "From Excel, Numbers, Google Sheets or a .csv file."), button("Bring in from a spreadsheet", () => bring(), full.length > 0 ? "" : "go", { disabled: !!with_?.problem })),
       past(!!with_?.problem),
       samples === 0 && filler(),
@@ -520,6 +530,26 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       full.length > 0 && el("section", {}, el("h3", {}, "Print or save as a spreadsheet"), el("p", { class: "sub" }, "A clean page for paper or a PDF, or a file for Excel, Numbers or Google Sheets."), el("div", { class: "row" }, ...full.map((t) => button(`${capital(t.many)} (${num(io.rows(t.name).length)})`, () => out.open({ t, back: () => home() }), "", { "aria-label": `Print or save the ${t.many}` })), full.length > 1 && button("Everything", () => out.open({ t: null, back: () => home() })))),
       el("section", {}, el("h3", {}, "Keep a copy"), el("p", { class: "sub" }, `One file with everything this app keeps${files ? ", pictures and files too" : ""}. Save one before a big change.`), el("div", { class: "row" }, full.length > 0 && button("Save a copy of everything", saveCopy), button("Put a copy back", () => pickFile(".json,application/json", restore), "", { disabled: !!with_?.problem }))),
     ]);
+  };
+
+  // ---- finished work
+
+  /** What is out of the way, and what could be. Nothing of it, nothing said: the table has a button for the ticked ones. */
+  const rest = (stop: boolean) => {
+    const ways = io.tables.flatMap((t) => {
+      const put = io.rows(t.name).filter((r) => tools.old(r)).length;
+      const can = stop ? [] : idle(t);
+      return [
+        can.length > 0 && button(`Archive ${num(can.length)} finished ${are(can.length, t.one, t.many)}`, () => during("Archiving", async () => {
+          const { moves } = bulk.archive(t, idle(t).map((r) => r.id), io.sharing()?.me?.name ?? "");
+          const got = await io.apply(moves);
+          move(`${count(got.done.length, t)} ${are(got.done.length, "was", "were")} archived.`, got);
+          return () => home();
+        }, (message) => home(message, true))),
+        put > 0 && button(`Archived ${t.many} (${num(put)})`, () => screens.open({ table: t.name, ids: [] }, undefined, true)),
+      ].filter((b) => b !== false);
+    });
+    return ways.length > 0 && el("section", {}, el("h3", {}, "Finished work"), el("p", { class: "sub" }, `Archived ones are out of the app's lists. A search still finds them, and one press brings them back.${ways.some((b) => b.textContent?.startsWith("Archive ")) ? ` Offered here: what is finished and was not changed for ${num(cfg.idle)} days.` : ""}`), el("div", { class: "row" }, ...ways));
   };
 
   // ---- what came in before
@@ -1052,7 +1082,9 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   };
   const bulk = kit.bulk(tools, io.tables, io.rows, cfg.joined, () => io.sharing()?.me?.name ?? "");
   const out = kit.out(win, io, lent, cfg, kit.sheet(tools, io.tables, io.rows), kit.print(win, cfg.ink), bulk);
-  const screens = kit.screens(win, io, { ...lent, takeOut: out.open }, bulk);
+  const over = kit.yours(tools).over;
+  const idle = (t: TableSpec) => bulk.idle(t, (o, r) => over(o, io.tables, r), cfg.idle).filter((r) => io.may("edit", t.name, r.id));
+  const screens = kit.screens(win, io, { ...lent, takeOut: out.open, idle, days: cfg.idle }, bulk);
   const ties = kit.ties(io, lent, (some) => screens.open(some, () => ties.open()));
 
   // The app's own accent and surfaces: it may set them on its body, which this window is beside.

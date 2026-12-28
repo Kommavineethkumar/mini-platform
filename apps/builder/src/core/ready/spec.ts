@@ -107,6 +107,8 @@ export interface ReadyLinked {
   by: string;
   sort: Js;
   empty?: string;
+  /** What stands under those words, given the record: a way to fill the list with one press. */
+  start?: Js;
   /** One button that changes all of those `keep` picks ("Mark all as invoiced"). */
   every?: { words: string; keep: Js; makes: Js };
   /** Dated notes, written on the page itself. */

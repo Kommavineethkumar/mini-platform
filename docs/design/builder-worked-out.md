@@ -4,6 +4,8 @@
 joined with Last". People
 keep these by hand in a spreadsheet and ask a model for them in an app. In **Edit › Fields** a new field can be of the kind **Worked out**.
 
+A number that names a record (INV-0042) is given, not worked out: see [builder-record-numbers.md](builder-record-numbers.md).
+
 ## In the app
 
 - Under its name: a side, a word, a side, all three picked. A side is a field, `A number` or `Today`; the words are plus, minus, times,

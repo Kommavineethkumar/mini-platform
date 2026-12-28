@@ -97,7 +97,7 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
   const storeOf = (ctx: WorkerCtx) => makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix, undefined, cfg.team);
   type Row = NonNullable<ReturnType<typeof tools.read>>;
   const kept = (t: TableSpec, list: unknown[]) => list.map((v) => tools.read(t, v)).filter((r): r is Row => r !== null && r.demo !== true);
-  const titled = (t: TableSpec, r: Row) => tools.title(t, r) || `${t.one.charAt(0).toUpperCase()}${t.one.slice(1)} without a name`;
+  const titled = (t: TableSpec, r: Row) => tools.called(t, r) || `${t.one.charAt(0).toUpperCase()}${t.one.slice(1)} without a name`;
   /** A loan is called "Ben" and a renewal "Team plan", so outside the app they say of what as well: "Ben, ThinkPad". */
   const ofWhat = async (t: TableSpec, load: (table: string) => Promise<unknown[]>) => {
     const links = t.fields.filter((f) => f.type === "link"), on = links.length === 1 ? cfg.tables.find((o) => o.name === links[0]?.table) : undefined;
@@ -136,6 +136,7 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
         return name(r).slice(0, 120 - which.length) + which;
       };
       for (const r of kept(t, shared ? await shared(t.name) : await store.load(t.name))) {
+        if (tools.old(r)) continue; // finished and out of the way, as on the app's own page
         if (r[cfg.off[t.name] ?? ""] === true) continue;
         for (const f of fields) {
           const ends = f.until ?? f.clock, start = r[f.day], day = dayOf(start), said = f.clock ? String(r[f.clock] ?? "").trim() : "";

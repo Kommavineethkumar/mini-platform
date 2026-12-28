@@ -837,7 +837,7 @@
             },
             "note": {
               "type": "string",
-              "description": "Said when the records are shared with the workspace: whether they may be older ones, and what this person may not change"
+              "description": "Said when the records are shared with the workspace: whether they may be older ones, and what this person may not change. Or that some are archived"
             },
             "groups": {
               "type": "array",
@@ -1422,7 +1422,7 @@
             },
             "note": {
               "type": "string",
-              "description": "Said when the records are shared with the workspace: whether they may be older ones, and what this person may not change"
+              "description": "Said when the records are shared with the workspace: whether they may be older ones, and what this person may not change. Or that some are archived"
             },
             "groups": {
               "type": "array",

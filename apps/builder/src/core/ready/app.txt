@@ -611,7 +611,7 @@ function drawRecord() {
       ticked(l.table, left.map((r) => [TABLES[l.table].get(r.id), change(l.table, r.id, l.every.makes(r))]), count(left.length, words.one, words.many));
     }));
 //#end
-    return make("section", "panel", head, ...(all.length ? firstOf(id + l.table, l.table, all, { from: table }) : [make("p", "sub", l.empty)]));
+    return make("section", "panel", head, ...(all.length ? firstOf(id + l.table, l.table, all, { from: table }) : [make("p", "sub", l.empty)/*#start*/, l.start?.(r)/*#end*/]));
   }));
 //#others
   $("record-lists").append(...othersOf(table, r));
@@ -656,6 +656,7 @@ function edit(table, id, given = {}, then = null) {
   $("editor-name").textContent = `${!opened ? "New" : mine ? "Edit" : "About this"} ${WORDS[table].one}`;
   $("editor-why").textContent = then ? `First ${WORDS[table].a}, then the ${WORDS[then.table].one}.` : "";
   $("editor-remove").hidden = !opened || !mine;
+  mini.archiver?.($("editor-remove"), table, id, undoToast);
   $("editor-save").hidden = $("editor-fields").disabled = !mine;
   $("editor-cancel").textContent = mine ? "Cancel" : "Close";
   form = fields($("editor-fields"), table, opened || { /*#money*/currency: currency(), /*#end*/...FRESH[table]?.(given), ...given }, /*#own*/OWN[table] || /*#end*/null, given);
@@ -720,12 +721,13 @@ function draw() {
 }
 /** The page alone, when no record changed. */
 const redraw = () => whileRead(drawPage);
+const listed = (at) => rows(at.table).some((r) => r.id === at.id);
 function drawPage() {
   const held = document.activeElement?.dataset?.key;
-  if (page && !TABLES[page.table].get(page.id)) {
+  if (page && !listed(page)) {
     wasAt = rows(page.table).length ? null : { page, at: Date.now() };
     page = null;
-  } else if (!page && wasAt && TABLES[wasAt.page.table].get(wasAt.page.id)) {
+  } else if (!page && wasAt && listed(wasAt.page)) {
     if (Date.now() - wasAt.at < 10000) page = wasAt.page;
     wasAt = null;
   }

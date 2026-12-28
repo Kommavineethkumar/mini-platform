@@ -463,6 +463,8 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
     return due !== null && due > last && due <= now ? due : null;
   };
   /** `mini.notify` of a job: kept until the run has saved its work, so "Your summary is ready" is never said of one that was lost. */
+  /** The records of a page's table with the archived ones, which say so again: a copy for the app itself has no such mark. */
+  const pageRows = (page: { all(): AppRecord[]; archived?(): AppRecord[]; archivedAt?(id: string): unknown }): AppRecord[] => [...page.all(), ...(page.archived?.() ?? []).map((r) => ({ ...r, "~:old": page.archivedAt?.(r.id) }) as AppRecord)];
   const noteBox = () => {
     const notes: string[] = [];
     return {
@@ -477,7 +479,7 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
   const asleep = (state: JobState): boolean => state.woken === undefined || (state.runs.find((r) => !r.asked)?.at ?? 0) > state.woken;
   const errorText = (err: unknown): string => clean(err instanceof Error ? err.message : String(err)) || "It did not work.";
   const sharedText = (app: string): string => clean(`Its records are shared with the workspace, so nothing was changed. Open ${app || "the app"} and press Run now.`);
-  return { clean, readState, timed, lastDue, dueSince, storageOver, addRun, noteBox, asleep, errorText, sharedText };
+  return { clean, readState, timed, lastDue, dueSince, storageOver, addRun, noteBox, pageRows, asleep, errorText, sharedText };
 }
 
 /**
@@ -503,10 +505,11 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
     const own = t && rows.get(t.name);
     if (!t || !own) throw new Error(`This app has no table called "${String(name)}".`);
     const copy = (r: AppRecord) => tools.copy(r, t);
-    const all = () => Array.from(own.values()).sort(tools.order).map(copy);
+    const all = () => Array.from(own.values()).filter((r) => !tools.old(r)).sort(tools.order).map(copy);
     return Object.freeze({
       all,
       ...tools.counting(t, all),
+      archived: () => Array.from(own.values()).filter((r) => tools.old(r)).map(copy),
       get: (id: unknown) => {
         const r = own.get(String(id));
         return r ? copy(r) : null;
@@ -897,10 +900,10 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       try {
         const mini = given();
         // The records as the page has them, without the examples it shows until there are real ones.
-        type PageTable = { all(): AppRecord[]; restore(record: unknown): unknown; remove(id: string): unknown };
+        type PageTable = Parameters<typeof kit.pageRows>[0] & { restore(record: unknown): unknown; remove(id: string): unknown };
         const pageTable = (name: string) => (mini.table as (name: string) => PageTable)(name);
         const rows = new Map<string, AppRecord[]>();
-        if (records) for (const t of cfg.tables) rows.set(t.name, pageTable(t.name).all().filter((r) => r.demo !== true));
+        if (records) for (const t of cfg.tables) rows.set(t.name, kit.pageRows(pageTable(t.name)).filter((r) => r.demo !== true));
         const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
         const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use, webRead: mini.webRead, webCall: (mini as { webCall?: unknown }).webCall });
         const text = kit.clean(await body(over.storage, calls));

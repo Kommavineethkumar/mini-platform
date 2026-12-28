@@ -356,10 +356,10 @@ function bootTools(win: Window & { __mb?: unknown; __mbTool?: unknown; __mbRunTo
       if (!tool || !body) throw new Error(`This app has no tool called "${String(id)}".`);
       const mini = given();
       // The records as the page shows them. What the Agent gets has no examples in it; a button on the page may well be tried on them.
-      type PageTable = { all(): AppRecord[]; restore(record: unknown): unknown; remove(id: string): unknown };
+      type PageTable = Parameters<typeof kit.pageRows>[0] & { restore(record: unknown): unknown; remove(id: string): unknown };
       const pageTable = (name: string) => (mini.table as (name: string) => PageTable)(name);
       const rows = new Map<string, AppRecord[]>();
-      if (records && mini.table) for (const t of cfg.tables) rows.set(t.name, pageTable(t.name).all());
+      if (records && mini.table) for (const t of cfg.tables) rows.set(t.name, kit.pageRows(pageTable(t.name)));
       const values = checks.take(tool, cfg.tables, input, (name) => rows.get(name) ?? []);
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const over = kit.storageOver(local, () => Array.from({ length: local.length }, (_, i) => local.key(i) ?? ""));

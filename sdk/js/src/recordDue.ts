@@ -1,7 +1,9 @@
 // When a record of a made app is due, who should hear of it and in which words (docs/design/made-app-due-dates.md). Mini's window
 // tells each person with it (ui/shell/src/state/recordDue.ts), and the app's own page says with it what Mini will do
 // (teamRecordsPage.ts). All of it is read from the table's declaration and the record, which a teammate may have written. Pure.
+import { isArchived } from "@mini/types/archivedRecords";
 import { doneIn, saysDone, saysDropped, saysWhose, statusFieldOf } from "@mini/types/recordLinks";
+import { numberIn } from "./teamNumbers";
 import { saysWho } from "./whoWords";
 
 /** A field as the app declares it. The page knows no options. */
@@ -104,9 +106,9 @@ export function isFinished(t: Pick<DueTable, "fields">, value: Record<string, un
   return t.fields.some((f) => saysDone(split(f.name).replace(/\s+(?:date|day|on|at)$/, "")) && (f.type === "yesno" ? !choice && value[f.name] === true : isDate(f) && typeof value[f.name] === "string" && value[f.name] !== ""));
 }
 
-/** The dates of one record that are still ahead of somebody. Samples (`demo`) are nobody's work. */
+/** The dates of one record that are still ahead of somebody. Samples (`demo`) are nobody's work, and an archived one is out of the way. */
 export function duesOf(t: DueTable, value: unknown): Due[] {
-  if (!isObject(value) || value.demo === true || isFinished(t, value)) return [];
+  if (!isObject(value) || value.demo === true || isArchived(value) || isFinished(t, value)) return [];
   return dueFieldsOf(t).flatMap((f) => {
     const v = value[f.name];
     return typeof v === "string" && (DATE.test(v) || TIME.test(v)) && dayOf(v) ? [{ field: f.name, words: f.words, value: v, sure: f.sure }] : [];
@@ -177,7 +179,7 @@ export function dueLine(t: DueTable, value: unknown, people: readonly Person[], 
   return `${says.charAt(0).toUpperCase()}${says.slice(1)}.${who ? ` Mini reminds ${who} on the day.` : ""}`;
 }
 /** What the record is called, as one short line. */
-export const dueTitle = (t: Pick<DueTable, "one" | "title">, value: unknown): string => line(isObject(value) ? value[t.title] : "", 120) || `${t.one.charAt(0).toUpperCase()}${t.one.slice(1)} without a name`;
+export const dueTitle = (t: Pick<DueTable, "one" | "title">, value: unknown): string => line(isObject(value) ? [numberIn(value), value[t.title]].filter((x) => typeof x === "string" && x).join(" ") : "", 120) || `${t.one.charAt(0).toUpperCase()}${t.one.slice(1)} without a name`;
 
 /** A short name for a text: told apart from the others of one person, and it says nothing of what it stands for. */
 export function markOf(...parts: readonly (string | number)[]): string {

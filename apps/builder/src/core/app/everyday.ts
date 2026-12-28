@@ -93,6 +93,19 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       } catch (err) { form.error(err.message); }
     });
     bar.append(off);
+    if (table.archive) {
+      const was = table.archivedAt(id), away = miniEl("button", "button quiet", was ? "Bring back" : "Archive", { type: "button" });
+      away.addEventListener("click", () => {
+        try {
+          const r = was ? table.unarchive(id) : table.archive(id);
+          d.close();
+          if (!was) undoToast("Archived" + ": " + name(r), () => { table.unarchive(id); if (o.onDone) o.onDone(table.get(id)); });
+          if (!was && o.onRemove) o.onRemove(r);
+          else if (o.onDone) o.onDone(r);
+        } catch (err) { form.error(err.message); }
+      });
+      bar.append(away);
+    }
   }
   bar.append(cancel, save);
   cancel.addEventListener("click", () => leave(false));
@@ -120,13 +133,13 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   const sorts = [["", "Newest first"], [s.title, title.label + ", A to Z"]];
   if (o.skip && o.skip.includes(String(o.sort || "").replace(/^-/, ""))) sorts.unshift([o.sort, "In order"]);
   const dated = (f) => /^date/.test(f.type) || (f.type === "worked" && /(day|month)s (after|before) /.test(f.more));
-  for (const f of s.fields) if (f.shown && f !== title && !(o.skip && o.skip.includes(f.name)) && /^(date|datetime|number|worked)$/.test(f.type)) sorts.push([f.name, f.label + (dated(f) ? ", soonest first" : ", lowest first")], ["-" + f.name, f.label + (dated(f) ? ", latest first" : ", highest first")]);
+  for (const f of s.fields) if (f.shown && f !== title && !(o.skip && o.skip.includes(f.name)) && /^(date|datetime|number|.*ed)$/.test(f.type)) sorts.push([f.name, f.label + (dated(f) ? ", soonest first" : ", lowest first")], ["-" + f.name, f.label + (dated(f) ? ", latest first" : ", highest first")]);
   // An order the app asks for and nobody could pick: text by the alphabet, a choice as its options go.
   const optionsOf = (f) => f.more.split("|").map((x) => x.trim()), first = o.sort || "", asked = known(first.replace(/^-/, ""));
   if (first === "createdAt") sorts.push([first, "Oldest first"]);
   else if (asked && !/^(files?|list|long|yesno)$/.test(asked.type) && !sorts.some((x) => x[0] === first)) {
     const down = first[0] === "-", a = asked.type === "choice" ? optionsOf(asked)[0] : "A", z = asked.type === "choice" ? optionsOf(asked).pop() : "Z";
-    sorts.push([first, asked.label + (dated(asked) ? down ? ", latest first" : ", soonest first" : /^(number|worked)$/.test(asked.type) ? down ? ", highest first" : ", lowest first" : asked.type === "choice" || down ? ": " + (down ? z : a) + " → " + (down ? a : z) : ", A to Z")]);
+    sorts.push([first, asked.label + (dated(asked) ? down ? ", latest first" : ", soonest first" : /^(number|.*ed)$/.test(asked.type) ? down ? ", highest first" : ", lowest first" : asked.type === "choice" || down ? ": " + (down ? z : a) + " → " + (down ? a : z) : ", A to Z")]);
   }
   const hand = mini.hand ? mini.hand(s.key) : null;
   if (hand) {
@@ -155,7 +168,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     p.fill = () => {
       const was = p.want || e.value, to = f.type === "link" ? miniSpec(f.more) : null, list = to ? mini.table(to.key).all().map((x) => [String(x.id), String(miniPlain(x[to.title]) || "")]).sort((a, b) => inOrder.compare(a[1], b[1])) : f.type === "yesno" ? [["true", f.label], ["false", "Not " + f.label.toLowerCase()]] : f.more.split("|").map((x) => x.trim()).filter(Boolean).map((x) => [x, x]);
       const all = [["", f.type === "yesno" ? "All" : f.label + ": all"], ...list];
-      if (p.want && !all.some((x) => x[0] === p.want)) all.push([p.want, f.type === "link" ? f.label + ": not here any more" : p.want]);
+      if (p.want && !all.some((x) => x[0] === p.want)) all.push([p.want, f.type === "link" ? titleOf(f, p.want) || f.label + ": not here any more" : p.want]);
       const key = JSON.stringify(all);
       if (e.miniKey === key) {
         if (p.want) e.value = p.want;
@@ -207,7 +220,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     changed();
     box.focus();
   });
-  line.append(says, views.keys, clear);
+  line.append(says, views.old, views.keys, clear);
   line.hidden = true;
   const sum = o.total ? miniEl("p", "mk-sum") : null;
   box.addEventListener("input", () => {
@@ -234,12 +247,14 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       }
       views.sync();
       names = new Map();
-      const asked = flat(box.value).split(/\s+/).filter(Boolean), out = records.filter((x) => {
+      const asked = flat(box.value).split(/\s+/).filter(Boolean), fits = (x) => {
         if (picks.some((p) => p.e.value && String(x[p.f.name] ?? (p.f.type === "yesno" ? false : "")) !== p.e.value)) return false;
         if (!asked.length) return true;
         const text = flat(s.fields.map((f) => f.type === "link" ? titleOf(f, x[f.name]) : /^(files?|yesno)$/.test(f.type) ? "" : Array.isArray(x[f.name]) ? x[f.name].join(" ") : miniPlain(x[f.name]) ?? "").join(" ") + " " + (o.words ? o.words(x) : ""));
         return asked.every((w) => text.includes(w));
-      });
+      }, out = records.filter(fits);
+      api.active = asked.length > 0 || picks.some((p) => p.e.value !== "");
+      views.away(api.active, fits);
       const down = sort.startsWith("-") ? -1 : 1, f = known(sort.replace(/^-/, "")), options = f && f.type === "choice" ? optionsOf(f) : null;
       if (sort !== "~hand") out.sort((a, b) => {
         if (!sort) return (b.createdAt || 0) - (a.createdAt || 0);
@@ -252,10 +267,9 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
         out.splice(0, out.length, ...miniInOrder(out, hand, sort === "~hand"));
         miniHand(out, { hand, on: sort === "~hand" && out.length > 1, name: (x) => String(miniPlain(x[s.title]) || "") });
       }
-      api.active = asked.length > 0 || picks.some((p) => p.e.value !== "");
       const on = api.active || Boolean(own) && JSON.stringify(own.get() ?? null) !== JSON.stringify(base ?? null), saved = views.look(on);
       views.shown(out);
-      el.hidden = records.length < 2 && !on && !saved;
+      el.hidden = records.length < 2 && !on && !saved && !(table.archived && table.archived().length);
       line.hidden = !on && !saved;
       const text = !api.active ? "" : out.length ? out.length + " of " + records.length : "Nothing matches" + (box.value.trim() ? ' "' + box.value.trim() + '"' : "") + ".";
       if (says.textContent !== text) says.textContent = text;

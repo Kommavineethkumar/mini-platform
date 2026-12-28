@@ -102,6 +102,11 @@ describe("what is on the page", () => {
     expect(read.pins[1]).toMatchObject({ label: "Total cost", value: 35.3 });
     expect(read.apps[0]?.offers.filter((o) => o.on).map((o) => o.label)).toEqual(["Open repairs", "Total cost"]);
   });
+  it("leaves out what is archived", async () => {
+    fill(ROOM, [{ name: "Printer", status: "New", cost: 10 }, { name: "Fan", status: "New", cost: 5, "~:old": { at: 1, by: "Asha" } }]);
+    await add(OPEN); await add(COST);
+    expect((await readPins(frame(), LAUNCH)).pins.map((p) => p.value)).toEqual([1, 10]);
+  });
   it("keeps what to show and nothing from a record", async () => {
     await add(OPEN); await add({ app: DESK, table: "repairs", show: "is", field: "status", choice: "New" });
     const kept = JSON.stringify(h.rooms.get(PINS));

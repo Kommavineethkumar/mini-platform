@@ -3,6 +3,8 @@
 An app Builder made kept its records on one person's Mini. Shared as an app, everyone got a separate, empty copy: a sales
 pipeline or an expense app was of no use to a team. Now the people of one workspace can work on the same records.
 
+Numbers that name shared records (INV-0042), each given once in a team: see [builder-record-numbers.md](builder-record-numbers.md).
+
 ## What a person sees
 
 One line in the app, drawn by Mini and not by the app, says who can see the records:

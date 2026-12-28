@@ -15,6 +15,8 @@ describe("the status of a record", () => {
     expect(saysDone("Not done")).toBe(false);
     expect(saysDone("In_Progress")).toBe(false);
     expect(saysDone("Renewed")).toBe(true);
+    expect(saysDone("Bought")).toBe(true);
+    expect(saysDone("To buy")).toBe(false);
     expect(saysDone("Not renewing")).toBe(false);
   });
   it("follows the task: the same name first, then finished, new and in work", () => {

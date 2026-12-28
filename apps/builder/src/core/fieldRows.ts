@@ -9,8 +9,8 @@ import { readNumber, settleWork, takes, takesNumber, takesToday, type Work, WORK
 /** One word a choice can be. The id stays while the word is typed over, so a new word is known from a renamed one. */
 export interface FieldWord { id: string; word: string }
 
-/** The kinds of a row: those of a field, and one that is worked out from others. */
-export type RowKind = FieldType | "files" | "worked";
+/** The kinds of a row: those of a field, one that is worked out from others, and the number that Mini gives each record. */
+export type RowKind = FieldType | "files" | "worked" | "numbered";
 /** One side of a worked-out field as it is picked. A field goes by the id of its row, so a new name of it changes nothing. */
 export type RowSide = { field: string } | { typed: string } | { today: true } | null;
 export interface RowWork { a: RowSide; op: WorkOp; b: RowSide }
@@ -45,7 +45,7 @@ export const KINDS: readonly { type: RowKind; label: string }[] = [
 ];
 export const WORKED_LABEL = "Worked out";
 /** Kinds an app may have that are not offered here. */
-const OTHER: Partial<Record<RowKind, string>> = { worked: WORKED_LABEL, datetime: "Date and time", list: "Several words", link: "From another list", record: "From another app" };
+const OTHER: Partial<Record<RowKind, string>> = { worked: WORKED_LABEL, numbered: "Given by Mini", datetime: "Date and time", list: "Several words", link: "From another list", record: "From another app" };
 export const kindLabel = (type: RowKind): string => KINDS.find((k) => k.type === type)?.label ?? OTHER[type] ?? "Text";
 
 /** `record`: what it looks for in other apps, "" when its words say nothing that could be a kind (core/app/recordKinds.ts). */
@@ -53,7 +53,7 @@ export const looksFor = (row: FieldRow): string => kindOf(row.kind?.trim() || ro
 export const looksForWords = (row: FieldRow): string => { const kind = looksFor(row); return kind && `Finds ${kindWords(kind).many} in your other apps.`; };
 
 /** What a kind may ask for. A choice and a yes or no always have an answer, and nobody is made to give a file. */
-export const canRequire = (type: RowKind): boolean => type !== "worked" && type !== "choice" && type !== "yesno" && type !== "file" && type !== "files";
+export const canRequire = (type: RowKind): boolean => type !== "worked" && type !== "numbered" && type !== "choice" && type !== "yesno" && type !== "file" && type !== "files";
 export const canBeOnly = (type: RowKind): boolean => type === "text" || type === "number" || type === "date" || type === "email" || type === "url";
 
 export const MAX_LABEL = 60;

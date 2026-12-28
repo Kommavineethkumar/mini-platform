@@ -29,6 +29,8 @@ describe("a record that is still open", () => {
     expect(duesOf(t, { name: "A", status: "Done", due: "2027-01-08" })).toEqual([]);
     expect(duesOf(t, { name: "A", status: "Cancelled", due: "2027-01-08" })).toEqual([]);
     expect(duesOf(t, { name: "A", status: "Waiting", due: "2027-01-08", demo: true })).toEqual([]);
+    // One that was archived is out of the way.
+    expect(duesOf(t, { name: "A", status: "Waiting", due: "2027-01-08", "~:old": { at: 1, by: "Ben" } })).toEqual([]);
   });
   it("has no date when what is there is not one", () => {
     for (const due of ["", null, 5, "soon", "2027-02-31", "2027-1-8", "2027-01-08T25:00"]) expect(duesOf(t, { name: "A", due })).toEqual([]);

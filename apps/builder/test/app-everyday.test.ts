@@ -160,6 +160,21 @@ describe("editor", () => {
     expect(t.kept.Leads?.map((r) => r.id)).toContain("l2");
   });
 
+  it("archives with Undo, and offers to bring back what is archived", async () => {
+    const at: Record<string, string> = {};
+    const plain = t.mini.table;
+    (t.mini as { table: unknown }).table = (n: string) => ({ ...plain(n), archivedAt: (id: string) => at[id] ?? null, archive: (id: string) => { at[id] = "2026-10-01"; return plain(n).get(id); }, unarchive: (id: string) => { delete at[id]; return plain(n).get(id); } });
+    b.editor("leads", { id: "l2" });
+    button("Archive", dialog()).click();
+    expect(at.l2).toBeTruthy();
+    expect(dialog().open).toBe(false);
+    await vi.advanceTimersByTimeAsync(30);
+    expect($("[data-mini-toast]").textContent).toContain("Archived: Atlas");
+    b.editor("leads", { id: "l2" });
+    button("Bring back", dialog()).click();
+    expect(at.l2).toBeUndefined();
+  });
+
   it("gives back what was typed when it was closed without saving", async () => {
     b.editor("leads");
     set(field("company"), "Half typed");

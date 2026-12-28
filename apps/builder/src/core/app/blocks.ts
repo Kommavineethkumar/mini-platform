@@ -204,7 +204,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1").replace(/^repeat\b[\s\S]*/i, "choice: ${REPEAT_OPTIONS.join("|")}")) || [];
     const often = /^repeat\b/i.test(String(t.fields[name]).trim()), word = String(m[1]).toLowerCase(), many = word === "files", type = many ? "file" : word, more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link", far = type === "record" && host && host.records ? host.records(more) : null;
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
-    if (type === "worked" || (type === "file" && !(host && host.keepFile))) continue;
+    if (/ed$/.test(type) || (type === "file" && !(host && host.keepFile))) continue;
     fields.count = (fields.count || 0) + 1;
     const id = "mini-field-" + fields.count, rule = (table.limits && table.limits[name]) || {}, f = { name, label, type, had, only: /\bunique\s*!?$/i.test(String(t.fields[name])), file: many ? [].concat(had || []) : had || null, far: Boolean(far && far.pick) };
     const kind = { number: "number", date: "date", datetime: "datetime-local", yesno: "checkbox", email: "email", url: "url", file: "file" }[type] || "text";
@@ -213,7 +213,9 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     if (pick) {
       let list = more.split("|").map((o) => o.trim()).filter(Boolean).map((o) => [o, often ? miniOften(o) : o]);
       if (type === "link") {
-        const to = find(more) || { fields: {} }, title = to.fields[to.title] ? to.title : Object.keys(to.fields)[0], rows = host ? host.table(more).all() : [];
+        const to = find(more) || { fields: {} }, title = to.fields[to.title] ? to.title : Object.keys(to.fields)[0], rows = host ? host.table(more).all() : [], now = host && value ? host.table(more).get(value) : null;
+        // One that is archived is offered to nobody new, and stays where it is.
+        if (now && !rows.some((x) => x.id === now.id)) rows.push(now);
         list = rows.map((x) => [String(x.id), String(x[title] || "Untitled")]).sort((a, b) => a[1].localeCompare(b[1]));
         list.unshift(["", !rows.length ? "None yet" : need ? "Choose one" : "None"]);
       } else if (!value) value = list.length ? list[0][0] : "";
@@ -1035,7 +1037,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     return k === "url" && !plain ? say.link(v) : String(v);
   };
   // One that cannot be worked out says what is in the way ("Amount is empty"). An older Mini has no words for it.
-  const why = (f, r) => { const at = kind(f) === "worked" && host && host.table(name); return at && at.reason ? at.reason(r, f) : ""; };
+  const why = (f, r) => { const at = /ed$/.test(kind(f)) && host && host.table(name); return at && at.reason ? at.reason(r, f) : ""; };
   return all[name] = {
     has, label, renamed, shown,
     words: (f) => kind(f) === "choice" ? after(f) : null,

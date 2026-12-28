@@ -133,7 +133,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
     const one = parts.length === 1 ? (parts[0] as OutPart) : null;
     let wide = false;
     const single = one && one.records.length === 1 && how !== "list" ? (one.records[0] as AppRecord) : null;
-    const head = el("h1", {}, one && single ? tools.title(one.t, single) : one ? capital(one.t.many) : cfg.app);
+    const head = el("h1", {}, one && single ? tools.called(one.t, single) : one ? capital(one.t.many) : cfg.app);
     const blocks = parts.map((p) => {
       const rows = p.records.slice(0, few).map((r) => tools.work(p.t, r));
       const title = one ? [] : [el("h2", {}, `${capital(p.t.many)} (${num(p.records.length)})`)];

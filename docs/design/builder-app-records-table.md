@@ -25,12 +25,14 @@ It opens the same table with just what the list shows, in the list's order, so t
 
 - **The table.** One table at a time, a search over every field (as shown and as kept, without accents, words in any order), a press on
   a column to sort. A row is ticked by a press, a run with Shift, all that match in the head; by keyboard with the arrows, Space, Shift
-  and ⌘A. What can be done shows only while rows are ticked: **Change a field**, **Hand over**, **Delete**. Ticks stay when the search changes, and
+  and ⌘A. What can be done shows only while rows are ticked: **Change a field**, **Hand over**, **Archive**, **Delete**. Ticks stay when the search changes, and
   the line says how many of them are out of sight, because an act is for all of them.
 - **Change a field.** A field, a value, "Change 40 leads". An empty value says "Empty it in 40 leads". Not offered: a file, a kind of
   field this window does not know (it is shown, never written), and a field no two may share while more than one is ticked.
 - **Delete** first says what it changes elsewhere: which records stay with their link empty, and that a record another one must have
   (`link!`) stays, as with Mini's Agent. [How they are linked](builder-app-ties.md) shows that for the whole app.
+- **Archive** takes them out of the app's lists, and **Archived (12)** shows those apart, to bring back or delete
+  (`builder-app-archive.md`).
 - **Hand over**, while the records are shared and there is a teammate to hand to. The person picks who, and the field their name goes
   in (one like Owner or Assignee is offered, "No field" is a choice). The name is put in as one act with its Undo; then the window
   closes and Mini's own "Hand to a teammate" opens on the first record, with a note about the others. Nothing is sent before the person
