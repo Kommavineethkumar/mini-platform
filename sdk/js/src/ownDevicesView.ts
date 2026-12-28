@@ -68,12 +68,12 @@ export function devicesPanel(d: BarDevices | undefined, mine: number, workspace:
   if (s.at === "asked") return devicesAsked(d, mine);
   if (s.at === "off") return {
     text: "Use this app's records on your other computers?",
-    more: `A copy of ${mine ? `your ${n(mine, "record")}, ` : "your records, "}saved views and layout goes to ${workspace}, where only you can see it.${stay}`,
+    more: `A copy of ${mine ? `your ${n(mine, "record")}, ` : "your records, "}saved views, templates and layout goes to ${workspace}, where only you can see it.${stay}`,
     choices: [{ label: "Use on my other computers", primary: true, run: () => d.own.start() }, { label: "Cancel", go: "none" }],
   };
   return {
-    text: s.busy ? "Bringing your records up to date…" : "Your records, saved views and layout are the same on your computers.",
-    more: `${s.problem ? `${s.problem} ` : ""}${s.large ? `${n(s.large, "record")} ${s.large === 1 ? "is" : "are"} too large to go along and stay${s.large === 1 ? "s" : ""} here. ` : ""}Open this app on another computer to find them there. Only you can see them.${stay}`,
+    text: s.busy ? "Bringing your records up to date…" : "Your records, saved views, templates and layout are the same on your computers.",
+    more: `${s.problem ? `${s.problem} ` : ""}${s.large ? `${n(s.large, "item")} ${s.large === 1 ? "is" : "are"} too large to go along and stay${s.large === 1 ? "s" : ""} here. ` : ""}Open this app on another computer to find them there. Only you can see them.${stay}`,
     choices: [
       { label: "Stop on this computer", run: () => d.own.leave() },
       { label: "Stop everywhere and delete the copy", danger: true, run: () => d.own.stop() },

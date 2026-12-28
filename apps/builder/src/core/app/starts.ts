@@ -50,6 +50,13 @@ export const STARTS_BLOCK = r`function miniStarts(o) {
   const list = () => api.list().map((v) => ({ ...v, set: Object.fromEntries(Object.entries(v.state.set || {}).map(([k, x]) => { const a = about(k); return [a.names[0] || k, typeof x === "string" && Object.hasOwn(a.was, x) ? a.was[x] : x]; })) }));
   let now = "", drawn = "", put = {};
   const one = () => list().find((v) => v.id === now) || null;
+  // The field may be of another kind here than where the template was made: a link to another app's record is a name in a line of text.
+  const turned = (f, x) => {
+    if (f.type === "yesno") return typeof x === "boolean" ? x : undefined;
+    if (dated(f)) return typeof x === "object" && Number.isInteger(x.in) ? day(x.in, f, x.at) : undefined;
+    if (f.far) return typeof x === "string" ? { ref: "", name: x } : x.name ? x : undefined;
+    return typeof x === "string" ? x : /^(text|long|list|choice|record)$/.test(f.type) ? x.name : undefined;
+  };
   const lay = (v) => {
     for (const f of all) if (f.name in put && JSON.stringify(f.raw()) === put[f.name]) f.set(f.was);
     put = {};
@@ -57,9 +64,10 @@ export const STARTS_BLOCK = r`function miniStarts(o) {
     for (const f of v ? some() : []) {
       const x = v.set[f.name], g = given[f.name], had = f.raw();
       if (x === undefined || f.typed || (g !== undefined && g !== null && g !== "")) continue;
-      f.set(typeof x === "object" && x.in !== undefined ? day(x.in, f, x.at) : x);
-      // What it named is gone.
-      if (f.input.tagName === "SELECT" && f.input.value !== x) { f.set(had); continue; }
+      const to = turned(f, x);
+      if (to !== undefined) f.set(to);
+      // What it named is gone, or the field takes something else by now.
+      if (to === undefined || (typeof to === "string" && (f.input.tagName === "SELECT" ? f.input.value !== to : !f.input.value))) { f.set(had); continue; }
       put[f.name] = JSON.stringify(f.raw());
       did.push(cap(f));
     }

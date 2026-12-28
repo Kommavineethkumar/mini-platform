@@ -289,6 +289,39 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
     await until("Ben's view at Asha's", async () => (await a.r.views.list()).length === 2, WAIT);
   }), 240_000);
 
+  // What a new record starts from is kept the same way, in a room beside the views (docs/design/builder-app-starts.md).
+  it.each(VERSIONS)("templates of the team, with a Portal that is %s and a teammate from before: only who may changes them, his records go on, and he has them once he is updated", (portal) => withTeam({ ben: "older", portal }, async (t, opened) => {
+    const a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened), ben = t.of("Ben"), desk = { table: "deals", name: "Desk", state: { set: { stage: "won", note: "Ask for half first", due: { in: 14 } } } };
+    await a.r.share({ copy: false });
+    await a.r.starts.save("s1", desk);
+    await a.r.store("deals").set("acme", row("Acme", "Ask for half first"));
+    await joined(b);
+    expect((b.r as { starts?: unknown }).starts).toBeUndefined();
+    await b.r.store("deals").set("beta", row("Beta"));
+    await b.r.store("deals").set("acme", row("Acme", "Paid"), row("Acme", "Ask for half first"));
+    await same("both deals at both", [a, b], { acme: row("Acme", "Paid"), beta: row("Beta") });
+    // Nothing he does takes one away, a leave and a return included.
+    await b.r.leave();
+    await b.r.join();
+    expect(await a.r.starts.list()).toMatchObject([{ id: "s1", value: desk, mine: true }]);
+    if (portal === "newer") await a.r.setRole({ can: "add" });
+    b.r.close();
+    await ben.update();
+    const again = await sit(t, "Ben", opened);
+    await until("the template at Ben's", async () => again.r.state().using === "team" && !again.r.state().opening && (await again.r.starts.list()).length === 1, WAIT);
+    expect(await again.r.starts.list()).toMatchObject([{ id: "s1", value: desk, mine: false }]);
+    if (portal === "newer") {
+      await until("what Ben may do", () => !again.r.starts.may("s1"), WAIT);
+      await expect(again.r.starts.remove("s1", 1)).rejects.toThrow("not change it");
+    } else expect(again.r.starts.may("s1")).toBe(true);
+    await again.r.starts.save("s2", { ...desk, name: "Mine" });
+    await until("Ben's template at Asha's", async () => (await a.r.starts.list()).length === 2, WAIT);
+    // Asha renames hers while he has it open.
+    await a.r.starts.save("s1", { ...desk, name: "Desk, two weeks" }, 1);
+    await until("the new name at Ben's", async () => (await again.r.starts.list()).some((x) => (x.value as { name: string }).name === "Desk, two weeks"), WAIT);
+    expect([a.lost, b.lost, again.lost]).toEqual([[], [], []]);
+  }), 240_000);
+
   it.each(VERSIONS)("somebody who joins brings the records they had, with a Portal that is %s: what a teammate from before made of the same one stays", (portal) => withTeam({ asha: "older", portal }, async (t, opened) => {
     const soon = Date.now() + 60_000, a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened, undefined, undefined, [{ id: "acme", value: row("Acme", "Ben's own"), at: soon }, { id: "beta", value: row("Beta"), at: soon }]);
     await a.r.share({ copy: false });

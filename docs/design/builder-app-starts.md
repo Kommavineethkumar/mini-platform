@@ -42,6 +42,10 @@ of the values somebody asked for, where the app adds some of its own; left out, 
 - The team's are in one room of the shared records, `<key>.starts`, through `teamKept`. The Portal holds it to the levels of the records:
   who may add makes and changes their own, who may edit changes any. They end with the sharing.
 - A field is kept under its first name and read under today's, like in a view, so a template outlives a new version of the app.
+  Where the field is of another kind by now, or in the version a teammate has, it takes what it can hold: a link to a record of another
+  app is its name in a line of text, and a typed name in a field for such a link. The rest is left empty.
+- One's own go along to [one's other computers](builder-own-devices.md), put together one by one.
+- A teammate whose app is from before templates sees none and takes none away. They are there once the app is updated.
 
 ## Not there
 
