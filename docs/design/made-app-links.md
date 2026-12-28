@@ -179,6 +179,24 @@ are in `inboxAppsLogic.ts`). It is made in one window, opened from a row's "…"
   "read" is kept on the computer. They need no answer, so they never count as waiting.
 - *Nothing*: unread rows wait under Muted at the end of the inbox, uncounted, and come back with another choice. Nothing is deleted, and the sender is not told.
 
+**One record somebody wants to hear about.** "Tell me what is new" on a shared record of an app made in Builder also brings what teammates do to it to the
+person's inbox (`ui/shell/src/state/recordFollows.ts`; the rules are in `recordFollowLogic.ts`). The button is in the record's discussion and under the faces in the
+pane's header; the same words are in the pane's menu, the command bar (also found by "follow" and "watch") and the app's own line of comments (`shared.ask` with
+`follow`). It ends the same ways, from a row's "…" in the inbox, and in Settings > Notifications, which lists the records.
+
+- **What comes.** Which fields a teammate changed and what they hold now ("Status: Won; Due date: 5 Jan 2027"), what is said of the record, that it was removed
+  and that it was put back, from the moment of the choice and for two weeks each. A long text, a file or a link is only named. One's own changes never come.
+  Somebody who types on makes one row; another field makes it new again. The rows need no answer, so they never count as waiting.
+- **Where it is read.** From what the Portal keeps of the record's changes (`…/past?id=`) and the shared comments, as the person: nothing they could not open in the
+  app. A Portal that keeps no changes still says who changed it last, without the fields. A record is read again only when something was written to it.
+- **Who can ask for it.** Everybody who can read the record: guests and viewers, who cannot comment, find it in the pane's menu and the command bar.
+- **It ends by itself** when the Portal closes the record's room to the person, the app stops being shared, or they are no longer in the workspace: the choice
+  and its rows go in every window, and it does not begin again when they are let back in. Being offline or signed out ends nothing. A removed record is let go of after two weeks.
+- **Beside the app's choice.** With *Everything* a comment is told once. With *Nothing* the rows wait under Muted, and the person reads that when they press.
+- **Where it is kept.** The core setting `inbox.follows`, on this computer, at most 50 records: the record's name, its app and what its table holds, so that it
+  works from another workspace too, and the record's number at the Portal then, because a change that began before the choice can go on
+  after it. No value of a record is kept, and nothing of the choice goes to the Portal or to teammates.
+
 A new way for an app to tell somebody asks `appReaches(scope, app)` first, and needs no choice of its own.
 
 Not brought along: what an agent wrote for somebody, and what was written where no Mini with this ran (a phone, an older Mini), though an approval is caught

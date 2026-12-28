@@ -253,6 +253,10 @@ export const isShared = (e: Pick<CatalogEntry, "source" | "scopeKind">): boolean
 export const isSharedByMe = (e: Pick<CatalogEntry, "source" | "scopeKind" | "publisher">, tree: ContextsTree | undefined): boolean =>
   isShared(e) && !!e.publisher && tree?.accounts.find((a) => `portal:${a.id}` === e.source)?.user.name === e.publisher;
 
+/** The reader's own app from a Portal: one they share, or one they keep there for themselves alone. */
+export const isMine = (e: Pick<CatalogEntry, "source" | "scopeKind" | "publisher">, tree: ContextsTree | undefined): boolean =>
+  (e.source !== "local" && e.scopeKind === "user") || isSharedByMe(e, tree);
+
 export function entryByline(e: CatalogEntry, tree: ContextsTree | undefined): string {
   if (isSharedByMe(e, tree)) return "Shared by you";
   if (isShared(e)) return `Shared by ${e.publisher || "someone here"}`;
