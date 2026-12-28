@@ -712,6 +712,7 @@ pub fn router(state: PortalState) -> Router {
             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/ops",
             post(collab_ops).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
         )
+        .route("/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/past", get(collab_past_read).delete(collab_past_forget))
         .route(
             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/notes-brief-initialize-v1",
             post(collab_notes_brief_initialize).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
@@ -3096,6 +3097,24 @@ async fn collab_ops(
         )
         .await?;
     Ok(Json(answer))
+}
+
+async fn collab_past_read(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    Q(q): Q<collab::collab_past::PastQuery>,
+) -> ApiResult {
+    read!(s, c, |tx, u| collab::collab_past::read(tx, u, &p, q))
+}
+
+async fn collab_past_forget(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    Q(q): Q<collab::collab_past::PastQuery>,
+) -> ApiResult {
+    write!(s, c, |tx, u| collab::collab_past::forget(tx, u, &p, q))
 }
 
 async fn collab_notes_brief_initialize(

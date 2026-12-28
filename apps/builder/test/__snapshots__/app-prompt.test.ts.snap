@@ -58,7 +58,7 @@ Then, in the script (not async; Mini saves it):
 - Mini lets the person share the records with their workspace, at the top or in an empty <div data-mini-team></div>. Write no sharing or sign-in, never say only this person sees them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
 - Some teammates may only look, or only add. Put data-mini-needs="add leads" on New and its form, and data-mini-needs="edit leads" data-mini-record="ID" on what changes or deletes that record: Mini hides it where they may not. In code: mini.can("edit", "leads", id).
 - mini.people() -> [{ name, me }], who uses the shared records, or []. For who does something, suggest these (<datalist>), kept as text.
-- mini.comments("leads", id) -> { count, open(), hand? } or null: a record's page has a Comment button calling open() and, with hand, "Hand over" calling hand(). mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
+- mini.comments("leads", id) -> { count, open(), hand?, history? } or null: a record's page has a Comment button calling open() and, with hand, "Hand over" calling hand(), with history, "History" calling history(). mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
 
 EVERYDAY USE (expected of every app that keeps records, seldom asked for)
 - Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button that opens it.
