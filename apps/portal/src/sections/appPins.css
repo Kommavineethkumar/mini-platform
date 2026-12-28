@@ -1,0 +1,37 @@
+/* A list or a number from one of the team's apps, on a project's Home (AppPins.tsx). Numbers sit side by side, lists take the wider cards. */
+.pt-pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); gap: var(--sp-25); margin: 0; padding: 0; list-style: none; }
+.pt-pin { grid-column: span 2; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-25) var(--sp-3); }
+.pt-pin-small { grid-column: span 1; justify-content: space-between; }
+@container (max-width: 420px) { .pt-pins { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.pt-pin-head { display: flex; align-items: flex-start; gap: var(--sp-1); }
+.pt-pin-open, .pt-pin-rows button { font: inherit; color: inherit; text-align: start; background: none; border: 0; cursor: pointer; }
+.pt-pin-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05); border-radius: var(--r-md); }
+.pt-pin-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pt-pin-name > :first-child { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.pt-pin-name > :last-child, .pt-pin-total { font-size: var(--fs-meta); }
+.pt-pin-total { flex: none; align-self: flex-start; padding-block-start: .1em; }
+.pt-pin-open:hover, .pt-pin-rows button:hover { background: var(--hover); }
+:is(.pt-pin-open, .pt-pin-rows button):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.pt-pin-number { margin: 0; padding-inline: var(--sp-05); font-size: 1.75rem; font-weight: var(--fw-semibold); line-height: 1.15; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.pt-pin-none { margin: 0; padding-inline: var(--sp-05); font-size: var(--fs-sm); }
+
+.pt-pin-rows, .pt-pin-stages, .pt-pin-add ul { margin: 0; padding: 0; list-style: none; }
+.pt-pin-rows button { width: 100%; min-height: 28px; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-05); border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.pt-pin-rows button > :first-child { flex: 1; min-width: 0; }
+.pt-pin-at { flex: 0 1 auto; max-width: 35%; font-size: var(--fs-meta); }
+.pt-pin-when { flex: none; font-size: var(--fs-meta); color: var(--muted); }
+.pt-pin-when.late { color: var(--danger-ink); }
+.pt-pin-more { padding-inline: var(--sp-05); font-size: var(--fs-meta); }
+
+.pt-pin-stages { display: grid; grid-template-columns: minmax(0, auto) minmax(3rem, 1fr) auto; gap: var(--sp-15) var(--sp-25); padding-inline: var(--sp-05); font-size: var(--fs-sm); }
+.pt-pin-stages > li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; }
+.pt-pin-bar { height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; }
+.pt-pin-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+
+.pt-pin-add { display: flex; flex-direction: column; gap: var(--sp-3); }
+.pt-pin-add h4 { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.pt-pin-add .portal-rowbtn { width: 100%; justify-content: space-between; font-size: var(--fs-body); }
+.pt-pin-add .portal-rowbtn:disabled { cursor: default; opacity: .7; }
+@media (forced-colors: active) { .pt-pin-bar { border: 1px solid CanvasText; } .pt-pin-bar > i { background: Highlight; } }
