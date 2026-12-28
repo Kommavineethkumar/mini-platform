@@ -254,6 +254,10 @@
       "default": "./src/teamRecordsIife.ts"
     },
     "./team-records.iife": "./dist/team-records.iife.js",
+    "./team-roles": {
+      "types": "./src/teamRoles.ts",
+      "default": "./src/teamRoles.ts"
+    },
     "./runs": {
       "types": "./src/runs.ts",
       "default": "./src/runs.ts"

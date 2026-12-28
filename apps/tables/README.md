@@ -24,6 +24,8 @@ src/words.ts      every sentence about something that did not work
 src/App.tsx, Bar.tsx, Ask.tsx, Start.tsx, rows.ts     the view, and its rows in Mini's sidebar
 src/teamTables.ts   a table the team edits together, as it lies in its rooms: what is checked, how much fits, where a row stands. Pure
 src/useTeamTables.ts, useTeamRows.ts   the list of them, sharing and taking off; the rows of the open one, who is on which cell, every change
+src/appsModel.ts   a view over several apps the team made in Builder: which fields are its status, person and date, the groups. Pure; AppsView.tsx is the
+                   list, AppsViewSetup.tsx its dialog, appsSource.ts and useAppsRecords.ts the records, which stay in their apps (`mini.appRecords`)
 src/ShareTable.tsx, TeamTable.tsx, told.ts   "Share with …", the open table, and what teammates are told: that something was changed, not what
 src/worker.ts, launcherScreen.ts             "Open a table" in the launcher
 src/widget.ts   the names of recent files in the sidebar and on the Dashboard, the ones with changes to save first; never what is in one
