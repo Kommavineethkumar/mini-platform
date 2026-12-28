@@ -49,6 +49,7 @@ impl Can {
 }
 
 const SHARING: &str = "sharing";
+/// What is said about records.
 const COMMENTS: &str = "comments";
 const ROLES: &str = "roles";
 /// One person's level, with their id after it.
@@ -71,6 +72,34 @@ fn parts(p: &RoomPath) -> Option<(&str, &str)> {
 /// A table of shared records, `<key>.t-<table>`: the Portal keeps what they were before (collab_past.rs).
 pub fn is_table(p: &RoomPath) -> bool {
     parts(p).is_some_and(|(_, what)| what.starts_with("t-"))
+}
+
+/// What an app's levels are called among the store's permission versions, by any of the app's rooms.
+pub fn version_key(p: &RoomPath) -> Option<String> {
+    parts(p).map(|(key, _)| level_version(&p.app_id, &format!("{key}.{SHARING}")))
+}
+
+/// The same for a write to a room: none where it changes nobody's level.
+pub fn changed_levels(app_id: &str, room: &str, entry: Option<&str>) -> Option<String> {
+    let control = room.strip_suffix(SHARING).is_some_and(|key| key.ends_with('.'));
+    (control && entry.is_none_or(|e| !e.starts_with(PERSON))).then(|| level_version(app_id, room))
+}
+
+fn level_version(app_id: &str, control: &str) -> String {
+    format!("levels {app_id}/{control}")
+}
+
+/// The room beside a table of shared records in which people talk about them, and what they call the table there.
+pub fn talk(p: &RoomPath) -> Option<(RoomPath, &str)> {
+    let (key, what) = parts(p)?;
+    let table = what.strip_prefix("t-")?;
+    let room = format!("{key}.{COMMENTS}");
+    Some((RoomPath { room, ..p.clone() }, table))
+}
+
+/// Whether a comment is about this record.
+pub fn about(comment: &CollabEntryRow, table: &str, record: &str) -> bool {
+    comment.ns == "e" && !comment.tomb && comment.value["t"] == table && comment.value["r"] == record
 }
 
 /// What the app's `sharing` room says, for one person.
@@ -169,17 +198,21 @@ impl Made {
         if self.what == SHARING && ns == "e" {
             return self.may_say(user, key, was, value, tomb);
         }
-        // What somebody said stands in their own words. Whoever may change the records can still take it away, which is how an app
-        // makes room for more.
-        let theirs = was.is_some_and(|row| row.by_user != user);
-        if self.what == COMMENTS && theirs && !tomb {
-            return false;
+        // What somebody said stays in their words, whatever level the others have. Who manages can take it out.
+        if self.what == COMMENTS && self.can >= Can::Edit {
+            return ns == "e"
+                && ((tomb && self.manages()) || self.adds(user, was, value, tomb));
         }
         match self.can {
             Can::Nothing | Can::View => false,
             Can::Edit | Can::Manage => true,
             Can::Add => ns == "e" && self.adds(user, was, value, tomb),
         }
+    }
+
+    /// Whether this person may clear away what others said about records that are gone.
+    pub fn tidies(&self) -> bool {
+        self.what == COMMENTS && self.can >= Can::Edit
     }
 
     /// Whose a record is, it says itself. One that does not is of whoever wrote it.
@@ -299,6 +332,29 @@ pub fn of(
         return Ok(None);
     }
     Ok(Some(Made::new(what, rows, user, writes, manages)))
+}
+
+/// Whether the record a comment is about is not there any more.
+pub fn left_over(
+    tx: &mut Tx<'_>,
+    key: &CollabRoomKey,
+    p: &RoomPath,
+    comment: &CollabEntryRow,
+) -> MiniResult<bool> {
+    let Some((app, _)) = parts(p) else {
+        return Ok(false);
+    };
+    let (Some(table), Some(record)) = (comment.value["t"].as_str(), comment.value["r"].as_str())
+    else {
+        return Ok(true);
+    };
+    let records = CollabRoomKey {
+        room: format!("{app}.t-{table}"),
+        ..key.clone()
+    };
+    Ok(tx
+        .collab_entry(&records, "e", record)?
+        .is_none_or(|r| r.tomb))
 }
 
 #[cfg(test)]
@@ -488,22 +544,28 @@ mod tests {
     }
 
     #[test]
-    fn what_somebody_said_stays_in_their_own_words() {
-        let (hers, his) = (row(ANA, json!({"text": "Hi"})), row(BEN, json!({"text": "Hi"})));
-        let other = json!({"text": "Bye"});
-        for roles in [None, roles("add"), roles("edit"), roles("manage")] {
-            let talk = at("comments", [sharing(true), roles, None], BEN);
-            assert!(!talk.may(BEN, "e", "c-1", Some(&hers), &other, false));
-            assert!(talk.may(BEN, "e", "c-1", Some(&his), &other, false));
-            assert!(talk.may(BEN, "e", "c-1", None, &other, false));
+    fn what_somebody_said_is_theirs_to_change_and_who_manages_can_take_it_out() {
+        let (bens, anas) = (row(BEN, json!({"text": "Hi"})), row(ANA, json!({"text": "Hi"})));
+        let words = json!({"text": "Hello"});
+        for (level_of_ben, takes_out) in [("add", false), ("edit", false), ("manage", true)] {
+            let talk = at(
+                "comments",
+                [sharing(true), roles("view"), level(level_of_ben)],
+                BEN,
+            );
+            let may = |was: Option<&CollabEntryRow>, tomb| {
+                let value = if tomb { Value::Null } else { words.clone() };
+                talk.may(BEN, "e", "c-1", was, &value, tomb)
+            };
+            assert!(may(None, false) && may(Some(&bens), false) && may(Some(&bens), true));
+            assert!(!may(Some(&anas), false), "{level_of_ben}");
+            assert_eq!(may(Some(&anas), true), takes_out, "{level_of_ben}");
         }
-        // Neither does whoever looks after the app. They can take it away.
-        let talk = at("comments", [sharing(true), None, None], ANA);
-        assert!(!talk.may(ANA, "e", "c-1", Some(&his), &other, false));
-        assert!(talk.may(ANA, "e", "c-1", Some(&his), &Value::Null, true));
-        // A record is the team's, as before.
-        let table = at("t-leads", [sharing(true), None, None], BEN);
-        assert!(table.may(BEN, "e", "r1", Some(&hers), &other, false));
+        // The same without levels.
+        let talk = at("comments", [sharing(true), None, None], BEN);
+        assert!(!talk.may(BEN, "e", "c-1", Some(&anas), &words, false));
+        assert!(!talk.may(BEN, "e", "c-1", Some(&anas), &Value::Null, true));
+        assert!(talk.may(BEN, "e", "c-2", None, &words, false));
     }
 
     #[test]

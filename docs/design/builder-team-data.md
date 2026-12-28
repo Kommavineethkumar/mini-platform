@@ -125,6 +125,7 @@ ones Team board uses, always in the scope of the workspace, also when the app is
 - An app gets a random key once (`Draft.teamKey`), carried in its package, so two apps with one id never meet.
 - Rooms: `<key>.comments` holds what people say about records. `<key>.reports` holds the reports people share (`builder-app-reports.md`). `<key>.sharing` holds who shared, when, and whether it is on. `<key>.t-<table>` holds one table, an entry per record.
 - `<key>.views` holds the views the team shares ([saved views](builder-app-views.md)).
+- `<key>.starts` holds the templates a new record can start from ([templates](builder-app-starts.md)).
 - `<key>.meets` holds where the team's meetings are in the records ([going through them together](builder-app-meetings.md)). What is decided is a comment on the record.
 - `mini.table` is the same for the app either way. A record in a room is the record of `builder-app-records.md` without its
   `id` (the entry's own) and `updatedAt` (the time of the entry).
@@ -239,6 +240,7 @@ another one for single people.
 | `edit` | also change and remove anyone's records |
 | `manage` | also choose who can do what, stop sharing, and take out what others said |
 
+- A comment is changed only by whoever wrote it. `manage` can take it out, and `edit` can once the record it is about is gone.
 - Nothing set means `edit` for everybody, as before there were levels. So does an app shared earlier.
 - Whoever shares keeps `manage`, and so do the workspace's admins and owners. Guests and viewers never get past `view`, whatever is set.
   `manage` is given to a person, never to everybody.
@@ -303,6 +305,7 @@ People see who changed what and when, and take a mistake back without taking a t
   every device, the Agent and other apps. What one person does to one record within three minutes is one change, ten minutes at most.
 - **Who sees it**: whoever sees the records sees what happened to them. Someone who only looks is not told what was removed. Putting
   back needs the level that the change itself needs. **Delete this history…** and **Delete for good…** are for `manage`, and are in the audit log.
+  With a removed record that goes for good, the comments on it go too.
 - **A field that an update gave another name** ([builder-updates.md](builder-updates.md), "When a field changes") is told under the name it
   has now, and goes back with what the record keeps beside it (`also`), so the earlier version shows it too.
 - **Files** are told by name and go back with their record. A file that no record names is kept for a week, and the window says so when it may be gone.
@@ -356,7 +359,7 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
   the change waited. An app published before this joins nothing by itself and drops the later change with a message, until it is published again.
 - An app published before this does not say its version, so nobody is told that someone has that one. Guests and viewers write nothing, so theirs is not known either.
 - An app published before this names no record to Mini, and one opened from a hand-over just opens. It is up to date once it is published again.
-- A comment can be taken back by whoever wrote it, not by an admin; an admin can delete the shared records with all of them.
+- The comments offer **Take back** only to whoever wrote one. An admin can delete the shared records with all of them.
 - A level is for the whole app, not for one table or record: whoever can see the app's records sees all of them, and what is said about them. There is no "only my manager sees this one": do not share salaries this way.
 
 ## Other ways, and what a switch would take

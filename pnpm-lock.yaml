@@ -260,6 +260,9 @@ importers:
       '@mini/types':
         specifier: workspace:*
         version: link:../../sdk/types
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
       preact:
         specifier: 10.29.8
         version: 10.29.8

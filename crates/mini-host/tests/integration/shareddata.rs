@@ -24,6 +24,7 @@ async fn http(method: &str, url: String, token: String, body: Value) -> (u16, Va
         let auth = format!("Bearer {token}");
         let mut r = match method.as_str() {
             "GET" => a.get(&url).header("Authorization", &auth).call().unwrap(),
+            "DELETE" => a.delete(&url).header("Authorization", &auth).call().unwrap(),
             _ => a.post(&url).header("Authorization", &auth).header("Content-Type", "application/json").send(serde_json::to_vec(&body).unwrap()).unwrap(),
         };
         let st = r.status().as_u16();
@@ -185,6 +186,25 @@ async fn an_agent_never_asks_and_learns_nothing_and_a_no_or_a_stop_holds() {
     assert_eq!(t.go("POST", "/api/v1/shared-data/stop", &reader, set()).await.0, 403);
     // The host's own call to the worker is nobody else's to make.
     assert_ne!(t.go("POST", "/api/v1/actions/invoke", &t.shell, json!({ "action": "shared.data.host.v1", "input": { "set": "things" } })).await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_yes_lasts_while_the_app_that_offers_is_installed() {
+    let t = T::start().await;
+    let (q, _) = t.answered("allow_always").await;
+    assert_eq!(q["detail"]["card"]["where"]["sub"], "On this computer, in every workspace you use it in", "{q}");
+    // A new version of the same app goes on with it.
+    t.gives("1.1.0", &["name"]).await;
+    assert_eq!((t.cap("read", set()).await.0, t.asked().await), (200, 0));
+
+    let (st, r) = t.go("DELETE", &format!("/api/v1/apps/{GIVES}"), &t.shell, Value::Null).await;
+    assert_eq!(st, 200, "{r}");
+    let (_, grants) = t.go("GET", "/api/v1/grants", &t.shell, Value::Null).await;
+    assert!(!grants.to_string().contains("shared.data.set"), "{grants}");
+    t.gives("1.0.0", &["name"]).await;
+    assert_eq!(t.cap("list", json!({})).await.1, json!({ "sets": [] }));
+    let (q, (st, r)) = t.answered("allow_once").await;
+    assert_eq!((st, &q["summary"]), (200, &json!("reads wants to read “Things” from gives")), "{r}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

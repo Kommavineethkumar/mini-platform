@@ -24,7 +24,7 @@ mod collab_actors;
 #[path = "collab_unsigned.rs"]
 mod collab_unsigned;
 #[path = "collab_roles.rs"]
-mod collab_roles;
+pub(crate) mod collab_roles;
 #[path = "collab_past.rs"]
 pub mod collab_past;
 pub use collab_unsigned::{is_room as is_creative_room, FEATURE as UNSIGNED_FEATURE};
@@ -596,7 +596,13 @@ fn send_with_limit(
         let original_value = value.clone();
         let previous = tx.collab_entry(&room.key, ns, &key)?;
         if let Some(role) = &role {
-            let refused = if !role.may(&user.id, ns, &key, previous.as_ref().filter(|row| !row.tomb), &value, tomb) { Some("not_yours") }
+            let was = previous.as_ref().filter(|row| !row.tomb);
+            let may = role.may(&user.id, ns, &key, was, &value, tomb)
+                || match was {
+                    Some(row) if ns == "e" && tomb && role.tidies() => collab_roles::left_over(tx, &room.key, p, row)?,
+                    _ => false,
+                };
+            let refused = if !may { Some("not_yours") }
                 else if ns == "e" && !tomb && !role.valid(&key, &value) { Some("invalid") } else { None };
             if let Some(code) = refused {
                 rejected.push(json!({"i": i, "code": code}));
@@ -1161,10 +1167,19 @@ fn build_presence_draft(
     })
 }
 
+/// The room, for somebody who may read it: of an app made in Builder that goes by the person's level there too.
+fn open_for_presence(tx: &mut Tx<'_>, user: &User, p: &RoomPath) -> MiniResult<(Room, perm::Roles)> {
+    let (room, roles) = open(tx, user, p)?;
+    if made(tx, user, p, &room, &roles)?.is_some_and(|made| made.closed()) {
+        return Err(not_shared_with_you());
+    }
+    Ok((room, roles))
+}
+
 /// `POST …/{room}/presence`: a heartbeat for the open streams. Nothing is stored or audited. Who the peer is
 /// (id, name, role) comes from the caller's token, not from the body.
 pub fn presence(tx: &mut Tx<'_>, user: &User, p: &RoomPath, body: Value) -> MiniResult<CollabDraft> {
-    let (room, roles) = open(tx, user, p)?;
+    let (room, roles) = open_for_presence(tx, user, p)?;
     build_presence_draft(
         room.key.org_id,
         room.workspace_id,
@@ -1177,7 +1192,8 @@ pub fn presence(tx: &mut Tx<'_>, user: &User, p: &RoomPath, body: Value) -> Mini
 }
 
 /// Cached zero-SQLite fast path for `POST …/{room}/presence` heartbeats (invalidated instantaneously on any
-/// org/workspace/project permission change for this user).
+/// org/workspace/project permission change for this user). A room of an app made in Builder has an entry of its own, which
+/// also ends when somebody changes who can do what in that app.
 pub async fn presence_fast(
     store: &crate::store::Store,
     user: &User,
@@ -1193,7 +1209,16 @@ pub async fn presence_fast(
     if p.scope_kind == "person" && !p.room.starts_with(PERSON_ROOM) {
         return Err(MiniError::invalid("The name of a room of your own starts with \"own.\"."));
     }
-    if let Some(cached) = store.get_presence_access(&p.org, &p.scope_kind, &p.scope_id, &user.id) {
+    let levels = collab_roles::version_key(p);
+    let level_ver = levels.as_deref().map_or(0, |key| store.conv_perm_version(key));
+    let own_scope = levels.as_ref().map(|key| {
+        // The room that says who can do what is open to everyone in the workspace; the others go by it.
+        let control = p.room.ends_with(".sharing");
+        format!("{} {key}{}", p.scope_id, if control { " control" } else { "" })
+    });
+    let scope_id = own_scope.as_deref().unwrap_or(&p.scope_id);
+    let cached = store.get_presence_access(&p.org, &p.scope_kind, scope_id, &user.id);
+    if let Some(cached) = cached.filter(|c| c.level_ver == level_ver) {
         return build_presence_draft(
             cached.org_id.to_string(),
             cached.workspace_id.to_string(),
@@ -1209,14 +1234,14 @@ pub async fn presence_fast(
     let (u, p_owned) = (user.clone(), p.clone());
     let (org_id, ws_id, proj_id, role) = store
         .read(move |tx| {
-            let (room, roles) = open(tx, &u, &p_owned)?;
+            let (room, roles) = open_for_presence(tx, &u, &p_owned)?;
             Ok((room.key.org_id, room.workspace_id, room.project_id, perm::collab_role(&roles)))
         })
         .await?;
     store.put_presence_access(
         &p.org,
         &p.scope_kind,
-        &p.scope_id,
+        scope_id,
         &user.id,
         crate::store::CachedCollabPresenceAccess {
             org_id: org_id.as_str().into(),
@@ -1225,6 +1250,7 @@ pub async fn presence_fast(
             collab_role: role,
             perm_ver: pver,
             user_perm_ver: uver,
+            level_ver,
         },
     );
     build_presence_draft(org_id, ws_id, proj_id, p, user, role, body)

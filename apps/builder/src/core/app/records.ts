@@ -1250,6 +1250,8 @@ export interface RecordStore {
   may?(what: May, table?: string, id?: string): boolean;
   /** The saved views the workspace shares on what this store holds. Null while it is the person's own. */
   views?(): TeamViews | null;
+  /** What a new record of the team's can start from (starts.ts), kept like the views. */
+  starts?(): TeamViews | null;
   /** The reports the workspace shares on what this store holds. Null while it is the person's own. */
   reports?(): ReportStore | null;
   /** Calls `fn` when a record was changed by anyone, this page included; `record` is null when it is gone. Without `id`: look again at everything. */
@@ -1657,6 +1659,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const other = f.type === "record" ? (out[f.name] as { ref?: string; name?: string } | null) : null;
           const now = other?.ref ? others(f)?.nameOf?.(other.ref) : "";
           if (other && now) other.name = now;
+          // Written with no connection while a teammate joined the one it is for into another: it belongs to the one that stays.
+          if (f.type === "link" && f.table && out[f.name]) out[f.name] = nowId(f.table, out[f.name]);
         }
         return out as AppRecord;
       };
@@ -2221,7 +2225,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         });
       }
 
-      const views = makeViews(win, local, cfg.views, () => store?.views?.() ?? null, () => store?.sharing?.()?.workspace ?? null, (table) => byName(table)?.fields ?? []);
+      const underNames = (word: "view" | "template") => makeViews(win, local, cfg.views, () => (word === "view" ? store?.views?.() : store?.starts?.()) ?? null, () => store?.sharing?.()?.workspace ?? null, (table) => byName(table)?.fields ?? [], word);
+      const views = underNames("view"), templates = underNames("template");
       return {
         table: (name: unknown) => {
           const t = byName(String(name));
@@ -2273,6 +2278,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const t = byName(String(name));
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
           return views(t.name);
+        },
+        // What a new record of a table can start from (starts.ts): the form draws it.
+        starts: (name: unknown) => {
+          const t = byName(String(name));
+          if (!t) throw new Error(`This app has no table called "${String(name)}".`);
+          return templates(t.name);
         },
         can: (what: unknown, name?: unknown, record?: unknown) => {
           const t = name === undefined || name === null ? undefined : byName(String(name));
@@ -2697,6 +2708,8 @@ export interface RecordWorkerConfig {
   page: number;
   pageMax: number;
   preview: number;
+  /** Where a record says which ones it was joined from (joined.ts). */
+  joined: string;
   importRows: number;
   /** kv prefix of the lists that came in with "once". Outside `prefix`: it is no record. */
   once: string;
@@ -2720,6 +2733,7 @@ export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app
     page: RECORD_LIMITS.page,
     pageMax: RECORD_LIMITS.pageMax,
     preview: RECORD_LIMITS.preview,
+    joined: JOINED_FROM,
     importRows: IMPORT_ROWS,
     once: "tb-once:",
     others: OTHERS_PREFIX,
@@ -2800,9 +2814,13 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
         const fields = t.fields.filter((f) => f.name === t.title || f.unique || (f.type === "link" && f.required)).map((f) => f.name);
         const slim = (await load(name, (saved) => {
           const r = tools.read(t, saved);
-          return r && Object.fromEntries([["id", r.id], ...fields.map((f) => [f, r[f]])]);
+          return r && Object.fromEntries([["id", r.id], [cfg.joined, r[cfg.joined]], ...fields.map((f) => [f, r[f]])]);
         })) as Array<AppRecord | null>;
-        map.set(name, new Map(slim.filter((r): r is AppRecord => r !== null).map((r) => [r.id, r] as const)));
+        const all = new Map(slim.filter((r): r is AppRecord => r !== null).map((r) => [r.id, r] as const)), was = new Map<string, AppRecord>();
+        for (const r of all.values()) for (const id of (r[cfg.joined] as string[] | undefined) ?? []) was.set(id, r);
+        // A link to one that was joined into another finds the one that stays, as in the page.
+        if (was.size > 0) all.get = (id) => Map.prototype.get.call(all, id) ?? was.get(id);
+        map.set(name, all);
       }
       return map;
     };

@@ -117,8 +117,8 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
       event: !last,
       status: said.map((f) => f.name),
       turns,
-      // "Paid" is not the end of an order that has a status of its own.
-      ticks: said.length ? [] : t.fields.filter((f) => f.type === "yesno" && OVER.test(split(f.name))).map((f) => f.name),
+      // "Paid" is not the end of an order that has a status of its own. "Done" is, also of an idea that somebody decided to build.
+      ticks: t.fields.filter((f) => f.type === "yesno" && (said.length ? /^(?:done|finished|completed?)$/ : OVER).test(split(f.name))).map((f) => f.name),
       days: said.length ? [] : t.fields.filter((f) => { const n = split(f.name), day = n.replace(/ (?:date|day|on|at)$/, ""); return isDay(f) ? OVER.test(day) : f.type === "text" && (n === "stopped" || (n !== day && (day === "signed" || OVER.test(day)))); }).map((f) => f.name),
     };
     known.set(t, at);

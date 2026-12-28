@@ -188,11 +188,13 @@ pub fn patch_org(tx: &mut Tx<'_>, user: &User, key: &str, p: OrgPatch) -> MiniRe
 
 use super::people::member_json;
 
-/// A member as `user` may see them. A guest gets everybody's name, and an email only for themself.
+/// A member as `user` may see them. A guest gets everybody's name, and an email and when they leave only for themself.
 fn member_seen(m: &OrgMember, u: &User, user: &User, full: bool) -> Value {
     let mut v = member_json(m, u, full);
     if !full && u.id != user.id {
         v["email"] = json!("");
+        v["offboardAt"] = Value::Null;
+        v["transferTo"] = Value::Null;
     }
     v
 }
@@ -249,7 +251,7 @@ pub fn list_members(tx: &mut Tx<'_>, user: &User, key: &str, query: &MembersQuer
     }
     let matches = |(m, u): &(OrgMember, User)| {
         (match status {
-            Some(MemberStatus::Removed) => restore_window(m, now).is_some(),
+            Some(MemberStatus::Removed) => full && restore_window(m, now).is_some(),
             Some(s) => m.status == s,
             None => m.status != MemberStatus::Removed,
         }) && role.map(|r| m.role == r).unwrap_or(true)
@@ -392,6 +394,10 @@ pub fn set_member_role(
         }
     }
     let u = find_user(tx, member_id)?;
+    // An open invite stands while whoever sent it may still send one like it. The operator may in every organization.
+    if role != old && !u.is_operator {
+        close_invites(tx, Some(user), &org.id, |i| i.created_by == u.id && (!role.is_admin() || (role != OrgRole::Owner && i.role == OrgRole::Owner)))?;
+    }
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
@@ -446,8 +452,9 @@ pub fn offboard(
     if at <= now {
         m = finalize_removal(tx, Some(user), m)?;
     } else {
-        // Accepting an invite calls the offboarding off (`accept_invite`), so from here it takes one sent after this.
-        close_invites(tx, Some(user), &org.id, |i| i.email == u.email)?;
+        // Accepting an invite calls the offboarding off (`accept_invite`), so from here it takes one sent after this. The ones they
+        // sent close now too, as in `finalize_removal`: they manage nobody from here on.
+        close_invites(tx, Some(user), &org.id, |i| i.email == u.email || (i.created_by == u.id && !u.is_operator))?;
     }
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
@@ -672,6 +679,9 @@ pub fn finalize_removal(
     m.offboard_at = Some(m.offboard_at.unwrap_or(now).min(now));
     tx.upsert_org_member(&m)?;
     super::app_keeping::owner_left(tx, actor, &m.org_id, &leaver, m.transfer_to.as_deref())?;
+    if !leaver.is_operator {
+        super::project_shares::offerer_left(tx, actor, &m.org_id, &leaver.id)?;
+    }
     for w in tx.workspaces_for_org(&m.org_id)? {
         super::people::drop_stale_leads(tx, actor, &w.id, None)?;
         // Nobody else can open what they kept for themselves, so it goes with them.

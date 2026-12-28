@@ -14,6 +14,8 @@ import { type ImportNews, withImports } from "./teamImports";
 import { clashLine, clashRow, together, connectionWords, waitingRow, type JoinWords } from "./teamJoinView";
 import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamComment, type TeamRecords, type TeamState } from "./teamRecords";
 import { atLeast, everyoneSees, type TeamRoles } from "./teamRoles";
+import { fieldName, fieldValue, short } from "./fieldWords";
+export { fieldName, fieldValue, short };
 
 type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk" | "files" | "waiting" | "clash" | "asks" | "devices" | "devicesClash";
 /** Where the line is: the record whose comments are open and the list they were opened from, and what stands in the box now. */
@@ -50,7 +52,7 @@ export interface BarApp { words?: TableWords; /** The version of the app that is
   /** The meeting that can be started or joined now (teamMeetView.ts), or none. */ meet?(): { label: string; run(): void } | null;
   /** Mini's own window with who changed what: of one record, or of all of them. */ history?(on?: NonNullable<BarAt["on"]>): void;
   /** Whether this person can hand a record to a teammate now, and Mini's own window for it. */ can?(on: NonNullable<BarAt["on"]>): boolean; hand?(on: NonNullable<BarAt["on"]>, to?: SharedTo, note?: string): void;
-  /** Opens the record's task on the Board (or adds one), asks a teammate to approve it, opens where that is answered, or lets this person choose when they hear that it is due. */ ask?(on: NonNullable<BarAt["on"]>, act: "board" | "approve" | "answer" | "remind"): void;
+  /** Opens the record's task on the Board (or adds one), asks a teammate to approve it, opens where that is answered, lets this person choose when they hear that it is due, or brings what is new on it to the inbox. */ ask?(on: NonNullable<BarAt["on"]>, act: "board" | "approve" | "answer" | "remind" | "follow"): void;
   /** The person changed a shared record by hand and the Portal has it: `cb` looks whom they put on it. `was`: none for a new one. */ onKept?(cb: (on: NonNullable<BarAt["on"]>, was: TeamChange["value"] | undefined, now: TeamChange["value"]) => void): void;
   /** Whether there is a meeting to start or join is something else now. */ onMeet?(cb: () => void): void;
   /** The person opened Mini's form to hand a record over, from anywhere in the app: the line's own offer for it is done. */ onHand?(cb: (on: NonNullable<BarAt["on"]>) => void): void;
@@ -90,24 +92,6 @@ export const whenOf = (at: number, now: number): string => {
   const d = new Date(at);
   return d.toDateString() === new Date(now).toDateString() ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
 };
-/** "dueDate" as a person reads it: "Due date". */
-export const fieldName = (name: string): string => { const w = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); };
-export const short = (text: string, most: number): string => { const t = text.replace(/[\p{Cc}\s]+/gu, " ").trim(); return t.length > most ? `${t.slice(0, most - 1)}…` : t; };
-/** A field's value in a few words, or "" where only its name says something: a file, long text, a record of another table. */
-export function fieldValue(v: unknown, type: string): string {
-  if (v === "" || v === null || v === undefined) return "empty";
-  if (typeof v === "boolean") return v ? "yes" : "no";
-  if (typeof v === "number") return Number.isFinite(v) ? v.toLocaleString() : "";
-  // A record of another app stands with the name it had when it was picked.
-  if (type === "record" && typeof v === "object") return "name" in v && typeof v.name === "string" && v.name.trim() ? short(v.name, 40) : "empty";
-  if (typeof v !== "string" || type === "long" || type === "link" || type === "file") return "";
-  if (type === "date" || type === "datetime") {
-    // A day is that day everywhere, not a moment that can fall on the day before.
-    const d = new Date(type === "date" && /^\d{4}-\d\d-\d\d$/.test(v) ? `${v}T00:00` : v);
-    if (!Number.isNaN(d.getTime())) return d.toLocaleString([], { day: "numeric", month: "short", year: "numeric", ...(type === "datetime" ? { hour: "numeric", minute: "2-digit" } : {}) });
-  }
-  return short(v, 40);
-}
 export const plainName = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().toLowerCase() : "");
 /**
  * The fields where someone else has just put this person's name (`mini.people` gives an app the names for that): a task's owner, a
@@ -293,7 +277,12 @@ export function linksLine({ task, approval }: RecordLinks): string {
 const joinWords = (words: TableWords | undefined, now: number, me: () => string, linked: Linked): JoinWords => {
   const type = (table: string, name: string) => words?.[table]?.fields?.find((f) => f.name === name);
   return {
-    title: (table, value) => titleOf(table, value, words), field: fieldName, first: firstName, when: (at) => whenOf(at, now),
+    title: (table, value) => {
+      // "Marks of December" could be anybody's: what the record belongs to is named with it, as in Mini's own places (`itemTitle`).
+      const of = words?.[table]?.fields?.find((f) => f.type === "link" && f.table), up = of?.table && value[of.name] ? linked(of.table, value[of.name]) : "";
+      return `${titleOf(table, value, words)}${up ? ` · ${up}` : ""}`;
+    },
+    field: fieldName, first: firstName, when: (at) => whenOf(at, now),
     changes: (w) => fieldsOf({ table: w.table, id: w.id, by: "", at: w.at, added: false, value: w.value, ...(w.was ? { was: w.was } : {}) }, words?.[w.table], me(), linked),
     long: (table, name) => type(table, name)?.type === "long",
     value: (table, name, v) => {
@@ -498,6 +487,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
           ...(ask && can && approval?.state !== "asked" ? [{ label: approval ? "Ask for approval again…" : "Ask for approval…", leaves: true as const, run: async () => ask(on, "approve") }] : []),
           ...(answer && approval && askedBy(approval, team.me()) && approval.state === "asked" ? [{ label: "Remind who was asked…", leaves: true as const, run: async () => answer() }] : []),
           ...(ask && !s.offline && dueOf(on.table, record.value, app.words).length ? [{ label: "Reminders…", leaves: true as const, run: async () => ask(on, "remind") }] : []),
+          ...(ask && !s.offline ? [{ label: "Tell me what is new", leaves: true as const, run: async () => ask(on, "follow") }] : []),
           ...past(on),
           ...(open && at.from !== "none" ? [{ label: `Open ${title}`, leaves: true as const, run: async () => open(on.table, on.id) }] : []),
           back,
@@ -959,7 +949,8 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
       const naming = field.kind === "say" ? namePicker(made, () => ({ all: team.people(), me: team.me().id }), (text) => write(field.key, text), listen) : null;
       names = naming;
       if (naming) { for (const what of ["input", "click", "keyup"]) listen.call(made, what, (e) => { if ((e as KeyboardEvent).key !== "Escape") naming.look(); }); listen.call(made, "blur", () => naming.hide()); }
-      listen.call(made, "input", () => { drafts.set(field.key, made.value); if (field.kind === "find") { most = ROWS; draw(); } });
+      // "Write your comment first." is answered by the first letter.
+      listen.call(made, "input", () => { if (error && made.value.trim()) { error = ""; bar.querySelector(".mt-error")?.remove(); } drafts.set(field.key, made.value); if (field.kind === "find") { most = ROWS; draw(); } });
       listen.call(made, "keydown", (e) => {
         const k = e as KeyboardEvent;
         // While a word is being composed these keys belong to that.

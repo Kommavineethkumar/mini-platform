@@ -8,11 +8,12 @@ import { inboxItems, inboxOpen, openInboxItem } from "../state/inbox";
 import { chooseApp } from "../state/inboxApps";
 import { appOfRow } from "../state/inboxAppsLogic";
 import { chooseWords } from "../state/inboxAppsWords";
-import { leadsTo, sameWork, type InboxItem } from "../state/inboxLogic";
+import { leadsTo, madeOf, sameWork, type InboxItem } from "../state/inboxLogic";
 import { muteKey, placeOf, thingOf, thingWords, type Mute } from "../state/inboxMuteLogic";
 import { isMuted, mute, unmute } from "../state/inboxMutes";
 import { untilChoices, type Until } from "../state/inboxSnoozeLogic";
 import { snooze } from "../state/inboxSnoozes";
+import { followOf, stopFollowing } from "../state/recordFollows";
 import { noteWords } from "../state/itemDiscussions";
 import { contexts } from "../state/store";
 
@@ -54,6 +55,7 @@ export function MoreChoices({ it, title, follow, back }: { it: InboxItem; title:
   if (!open) return null;
   const done = (act: () => void) => { const next = follow(); closeMore(); act(); next(); };
   const until = (u: Until) => done(() => { void snooze(sameWork(inboxItems.peek(), it.key), title, u.until); });
+  const made = madeOf(it.note), told = made && followOf(it, it.note.workspaceId, made.app, made.key);
   const mutes = mutesOf(it), app = appOfRow(it.note, noteWords), name = (app && noteWords.app?.(app)) || "this app";
   return (
     <fieldset ref={el} class="inbox-more" data-own-escape="" aria-label={`Snooze or mute ${title}`}
@@ -63,6 +65,9 @@ export function MoreChoices({ it, title, follow, back }: { it: InboxItem; title:
       </Line>
       {mutes.length > 0 && <Line name="Mute">
         {mutes.map((c) => <Button key={c.words} size="sm" label={`${c.on ? "Unmute" : "Mute"} ${c.words}`} onClick={() => done(() => { void (c.on ? unmute(muteKey(c.m)) : mute(c.m)); })}>{c.on ? `Unmute ${c.words}` : `${c.words[0].toUpperCase()}${c.words.slice(1)}`}</Button>)}
+      </Line>}
+      {told && <Line name="Record">
+        <Button size="sm" label={`Stop telling me what is new in ${told.name}`} onClick={() => done(() => { void stopFollowing(told); })}>Stop telling me what is new</Button>
       </Line>}
       {app && <Line name="App">
         <Button size="sm" onClick={() => { closeMore(); inboxOpen.value = false; chooseApp({ account: it.account, org: it.org, app, name }); }}>{chooseWords(name)}</Button>

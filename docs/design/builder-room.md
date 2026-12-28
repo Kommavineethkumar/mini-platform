@@ -1,4 +1,4 @@
-# Made apps in a small window and with larger text (Builder)
+# Made apps in a small and a wide window, and with larger text (Builder)
 
 An app made in Builder opens in windows of every width, in a side pane, and for people who set Settings, General, Text size to
 Large or Largest. All of this works for apps made at any time. The app's stored source does not change.
@@ -29,6 +29,28 @@ it. A made app writes its sizes in px, so before this the setting changed nothin
 The app's own styles come after the kit, so an app can still say otherwise. An app from before styles keeps its look: it gets
 larger text and not these rules.
 
+## A wide window
+
+`wideRoom.ts` does two things. Nothing changes in a page up to 1199 px, and a record needs about 1160 px to stand beside it
+(more with larger text).
+
+- **The page takes more of the window** when it has something to put there: a list with its open record, four lanes or more, a table
+  of seven columns or more, a drawing. That is up to 1440 px, or 1720 px for six lanes in a page with one view. A page with one
+  column stays as narrow as it was. It goes by `--page-max` on `.page`, so an app that sets its own keeps it.
+- **An open record stands beside the page, not over it.** The block `editor` does this for a record that is there already, and so does
+  Mini's own record window (`openRecord.ts`). A new record still opens over the page.
+  - The list can be used all the while. Another press there shows the next record, and the row of the open one is marked.
+  - Words typed and not saved are kept, or come back with Undo, as when the form is closed.
+  - A form nobody has typed in follows its record when a teammate changes it, and goes when the record goes.
+  - Escape closes it and the keyboard is back on the row. Escape in a search beside it leaves it open.
+  - When the window becomes smaller the same form stands over the page, with what was typed.
+- **A list with its record in the page** (`.panes`): a record longer than the window scrolls by itself, and the next one starts at its top.
+
+A block or an app can use it too: `mini.beside(dialog, id)` answers `false` where there is no room, and then it is `showModal()`.
+
+The ready-made apps have a page for a record. It stands beside a list from 940 px, and beside a board or a month from 1180 px
+(`ready/app.txt`, `beside`). That part is in the app's own source, so it comes with an app that is added from now on.
+
 ## Builder checks it
 
 The final screen check looks at the app at 390 px, and then once more with the largest text. A new finding,
@@ -38,6 +60,7 @@ The final screen check looks at the app at 390 px, and then once more with the l
 
 - `apps/builder/src/core/app/textRoom.ts`: `sizesByText`, `pageByText`, `bootTextRoom`.
 - `apps/builder/src/core/app/kitRoom.ts`: the rules for a small window.
-- `apps/builder/src/core/preview.ts`, `package.ts`: put both in the page. `src/ui/usePreview.ts` hands the preview the text size.
+- `apps/builder/src/core/app/wideRoom.ts`: the rules for a wide window, and `bootBeside`, which is `mini.beside`.
+- `apps/builder/src/core/preview.ts`, `package.ts`: put them in the page. `src/ui/usePreview.ts` hands the preview the text size.
 - `apps/builder/src/core/app/smoke.ts`: the second look.
-- Tests: `apps/builder/test/app-room.test.ts`, `app-smoke.test.ts`, `app-kit.test.ts`.
+- Tests: `apps/builder/test/app-room.test.ts`, `app-wide.test.ts`, `app-smoke.test.ts`, `app-kit.test.ts`.

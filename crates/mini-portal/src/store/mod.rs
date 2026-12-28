@@ -237,6 +237,8 @@ pub struct CachedCollabPresenceAccess {
     pub collab_role: &'static str,
     pub(crate) perm_ver: u64,
     pub(crate) user_perm_ver: u64,
+    /// The version of the levels of an app made in Builder, for its rooms.
+    pub(crate) level_ver: u64,
 }
 
 #[derive(Clone)]

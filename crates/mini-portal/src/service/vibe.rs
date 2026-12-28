@@ -647,10 +647,11 @@ fn bot_may_not(tx: &mut Tx<'_>, l: &Listing, owner: &User, rule: &CheckRule) -> 
     if reviewed && asker.id == owner.id {
         return Ok(Some("own"));
     }
-    let decides = perm::can(tx, &asker, Perm::Approve, &scope)? && !reviewed;
+    // Whoever may let apps in is still asked about here when the organisation wants somebody else to look.
+    let decides = !reviewed && perm::can(tx, &asker, Perm::Approve, &scope)?;
     let id = l.scope_id.as_deref().unwrap_or_default();
     let not_refused = app_sharing::own_and_not_refused(tx, &asker, &l.package_id, l.scope_kind, id)?;
-    if decides || (perm::may_share_alone(tx, &asker, l.scope_kind, id)? && not_refused) {
+    if decides || (!reviewed && not_refused && perm::may_share_alone(tx, &asker, l.scope_kind, id)?) {
         return Ok(None);
     }
     if app_sharing::was_refused(tx, &asker.id, &l.package_id, l.scope_kind, id)? {

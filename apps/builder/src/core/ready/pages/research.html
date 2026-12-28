@@ -26,6 +26,7 @@
 .ask .label { width: 100%; }
 .ask textarea { min-height: 64px; }
 h3 { font-size: 16px; overflow-wrap: anywhere; }
+.sub + .heard { margin-top: 10px; }
 .heard > li { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--border); }
 .heard > li > :first-child { flex: 1 1 260px; }
 .heard select.field { min-height: 34px; font-size: 13px; }
@@ -34,9 +35,10 @@ h3 { font-size: 16px; overflow-wrap: anywhere; }
 .finding .meter-bar { max-width: 320px; }
 .said-by { display: grid; gap: 10px; }
 .said-by > li { padding-inline-start: 14px; border-inline-start: 3px solid var(--accent-soft); }
+.said-by .press { color: var(--muted); font-size: 13px; }
 .ideas > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .ideas > li > .grow { flex: 1 1 220px; min-width: 0; }
-.group h2 { padding: 14px 0 2px; font-size: 13px; }
+.group h2 { padding: 14px 0 8px; font-size: 13px; }
 .group:first-child h2 { padding-top: 0; }
 .votes { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 #say textarea { min-height: 72px; }
@@ -92,7 +94,7 @@ h3 { font-size: 16px; overflow-wrap: anywhere; }
 </form></dialog>
 <script type="application/json" data-mini-tables>
 {"studies":{"one":"question","many":"questions","title":"ask","fields":{"ask":"text!","lead":"text","people":"number","by":"date","guide":"long","closed":"yesno"},"labels":{"ask":"what do you want to find out?","lead":"who looks after it","people":"how many people to talk to","by":"answer by","guide":"what to ask everybody","closed":"it is answered"}},
- "talks":{"one":"interview","many":"interviews","title":"who","fields":{"who":"text!","study":"link!: studies","kind":"text","by":"text","at":"datetime","place":"text","note":"long"},"labels":{"who":"who do you talk to?","kind":"who they are to you","by":"who asks","at":"when","place":"where, or how","note":"good to know"}},
+ "talks":{"one":"interview","many":"interviews","title":"who","fields":{"who":"text!","study":"link!: studies","kind":"text","by":"text","at":"datetime","place":"text","note":"long"},"labels":{"who":"who do you talk to?","kind":"who they are to you","by":"who talks to them","at":"when","place":"where, or how","note":"good to know"}},
  "notes":{"one":"thing said","many":"things said","title":"said","fields":{"said":"long!","talk":"link!: talks","finding":"link: findings","by":"text"},"labels":{"said":"what they said or did","by":"written down by"}},
  "findings":{"one":"finding","many":"findings","title":"what","fields":{"what":"text!","study":"link!: studies","more":"long"},"labels":{"what":"what did you learn?","more":"what is behind it"}},
  "ideas":{"one":"idea","many":"ideas","title":"idea","fields":{"idea":"text!","finding":"link!: findings","size":"choice: Not known | Small | Medium | Large","who":"text","decision":"choice: Open | Build it | Later | Not now","why":"long","decidedBy":"text","decidedOn":"text","done":"yesno","told":"yesno"},"labels":{"idea":"what could you build?","size":"how much work","who":"who builds it","done":"it is out","told":"the people who said it know"}},
@@ -230,7 +232,7 @@ function drawFindings() {
     bar.setAttribute("role", "img");
     bar.style.setProperty("--v", heard ? people / heard : 0);
     return make("section", "panel finding", make("div", "head", make("h3", "grow", nameOf("findings", f, f.what)), ...talk("findings", f)), f.more && make("p", "note", f.more), make("div", "", make("p", "sub", people ? ofAll(f) : "Nobody said it yet"), bar),
-      make("ul", "said-by", ...few.map((n) => make("li", "", make("p", "", n.said), button(TABLES.talks.get(n.talk).who, "press sub", () => openTalk(TABLES.talks.get(n.talk)), `from ${n.id}`)))),
+      make("ul", "said-by", ...few.map((n) => make("li", "", make("p", "", n.said), button(TABLES.talks.get(n.talk).who, "press", () => openTalk(TABLES.talks.get(n.talk)), `from ${n.id}`)))),
       quotes.length > few.length && button(`Show all ${quotes.length}`, "quiet", () => { wide.add(f.id); redraw(); }, `all ${f.id}`),
       make("ul", "ideas", ...ideasOf(f).map((i) => make("li", "", make("span", "grow", nameOf("ideas", i, i.idea)), stateOf(i)))),
       make("div", "toolbar", adder("Add an idea", "", "ideas", () => newIdea(f), `idea ${f.id}`)));
