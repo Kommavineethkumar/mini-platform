@@ -1,12 +1,15 @@
 // Linked items (docs/design/item-links.md): what the item a view shows is linked to in other apps, so that a bill, its note and its
 // event lead to each other. An app says which item its view shows (`shared.linkable`); Platform tools keeps which two belong together
 // and asks each app what its item is called. These links are this person's own: nothing here goes to a teammate.
-import { effect, signal, untracked } from "@preact/signals";
+import { computed, effect, signal, untracked } from "@preact/signals";
 import type { Context, MiniEvent } from "@mini/types";
 import { ITEMS_FIND, ITEMS_LINK, ITEMS_LINKED, ITEMS_UNLINK, LINKS_APP, parseLinkedRows, type LinkedRow } from "@mini/types/linkedItem";
 import type { SharedItem } from "@mini/types/sharedItem";
 import { api, explain } from "../api/client";
-import { openShared } from "./sharedItems";
+import { recordOfKey } from "@mini/types/recordLinks";
+import { NOTES_APP } from "@mini/types/recordMentions";
+import { besidesLinked, hasNotes, loadRecordNotes, notesOf, type RecordNote, wireRecordNotes } from "./recordNotes";
+import { openShared, type SharedView, sharedViews, viewsOnShow } from "./sharedItems";
 import { appById, eventTaps, toast } from "./store";
 
 /** An item that can be linked, as the view that shows it named it. */
@@ -21,9 +24,25 @@ export function linkableSaid(itemId: string, item: Linkable | null): void {
   if (item) next.set(itemId, item); else next.delete(itemId);
   said.value = next;
 }
+/** A shared record of an app the team made can be linked too: its app told Mini which one is open, by the name everyone there may see. */
+function recordOf(v: SharedView | undefined): Linkable | null {
+  if (!v || !recordOfKey(v.key) || !v.scope.account || !v.scope.workspaceId) return null;
+  const { account, orgId, workspaceId, projectId } = v.scope;
+  return { appId: v.appId, key: v.key, title: v.title, context: { account, ...(orgId ? { org: orgId } : {}), workspace: workspaceId, ...(projectId ? { project: projectId } : {}) } };
+}
+const recordsOnShow = computed((): Linkable[] => viewsOnShow.value.flatMap((v) => (said.value.has(v.itemId) ? [] : (recordOf(v) ?? []))));
 /** What the view shows, when it can be linked here: the app that keeps the links must be on. */
 export function linkableOf(itemId: string | undefined): Linkable | null {
-  return (itemId !== undefined && appById.value.get(LINKS_APP)?.enabled && said.value.get(itemId)) || null;
+  return (itemId !== undefined && appById.value.get(LINKS_APP)?.enabled && (said.value.get(itemId) ?? recordOf(sharedViews.value.get(itemId)))) || null;
+}
+/** Everything that is looked up now: what the views show, and what the sheet is open for. */
+const lookedUp = (): Linkable[] => [...said.peek().values(), ...recordsOnShow.peek(), ...(linkedSheet.peek() ? [linkedSheet.peek() as Linkable] : [])];
+
+/** The notes that mention a record, without those that are linked to it as well; null for any other item. `undefined`: not looked for yet. */
+export function linkedNotes(v: Linkable): { notes: RecordNote[]; behind?: true; failed?: string } | null | undefined {
+  if (!hasNotes(v)) return null;
+  const n = notesOf(v);
+  return n && { ...n, notes: besidesLinked(n.notes, linkedOf(v)?.rows ?? []) };
 }
 
 const refOf = (v: Linkable): string => JSON.stringify([v.context?.account, v.context?.org, v.context?.workspace, v.context?.project, v.appId, v.key]);
@@ -51,7 +70,7 @@ export async function loadLinked(v: Linkable): Promise<void> {
   // Only the newest look counts, and only for an item that is still on screen or in the sheet.
   if (reading.get(ref) !== mine) return;
   reading.delete(ref);
-  const keep = new Set([...said.peek().values(), ...(linkedSheet.peek() ? [linkedSheet.peek() as Linkable] : [])].map(refOf));
+  const keep = new Set(lookedUp().map(refOf));
   states.value = new Map([...states.peek(), [ref, next] as const].filter(([k]) => keep.has(k)));
 }
 
@@ -106,12 +125,15 @@ export async function unlink(v: Linkable, row: LinkedRow): Promise<void> {
 /** Opens a linked item in its own app, which gets the key and nothing else. */
 export const openLinked = (v: Linkable, row: LinkedRow): boolean => !!row.key && openShared(row.app, row.key, undefined, v.context) !== null;
 
+/** Opens a note that mentions a record, in the place that note is in. */
+export const openNote = (n: Pick<RecordNote, "key" | "context">): boolean => openShared(NOTES_APP, n.key, undefined, n.context) !== null || !!n.context;
+
 /** The item whose linked items are on show, in the sheet at the window's edge (frame/LinkedItems.tsx). */
 export const linkedSheet = signal<Linkable | null>(null);
 /** Whether the sheet opens on the search. */
 export const linkedAdding = signal(false);
 /** `add`: go straight to the search for one more. */
-export function openLinkedSheet(v: Linkable, add = false): void { linkedAdding.value = add; linkedSheet.value = v; void loadLinked(v); }
+export function openLinkedSheet(v: Linkable, add = false): void { linkedAdding.value = add; linkedSheet.value = v; void loadLinked(v); void loadRecordNotes(v); }
 export const closeLinkedSheet = (): void => { linkedSheet.value = null; };
 
 /** An agent, another window or this one linked something, or took a link away. */
@@ -133,9 +155,10 @@ let wired = false;
 export function wireLinkedItems(): void {
   if (wired) return;
   wired = true;
+  wireRecordNotes(() => (appById.value.get(LINKS_APP)?.enabled ? [...recordsOnShow.value, ...(linkedSheet.value ? [linkedSheet.value] : [])] : []));
   effect(() => {
     if (!appById.value.get(LINKS_APP)?.enabled) return;
-    const shown = [...said.value.values()];
+    const shown = [...said.value.values(), ...recordsOnShow.value];
     untracked(() => { for (const v of shown) if (!states.peek().has(refOf(v)) && !reading.has(refOf(v))) void loadLinked(v); });
   });
   let soon: ReturnType<typeof setTimeout> | undefined, renamed: ReturnType<typeof setTimeout> | undefined;
@@ -146,7 +169,7 @@ export function wireLinkedItems(): void {
     }
     if (!linksChanged(ev)) return;
     clearTimeout(soon);
-    soon = setTimeout(() => { for (const v of new Map([...said.peek().values(), ...(linkedSheet.peek() ? [linkedSheet.peek() as Linkable] : [])].map((x) => [refOf(x), x])).values()) void loadLinked(v); }, 150);
+    soon = setTimeout(() => { for (const v of new Map(lookedUp().map((x) => [refOf(x), x])).values()) void loadLinked(v); }, 150);
   });
 }
 export function resetLinkedForTests(): void { said.value = new Map(); states.value = new Map(); reading.clear(); linkedSheet.value = null; linkedAdding.value = false; }

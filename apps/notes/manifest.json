@@ -2956,6 +2956,44 @@
       "handler": "worker"
     },
     {
+      "id": "notes.record.mentions.v1",
+      "title": "List the records your notes mention",
+      "description": "For the notes Mini shows with a record of an app your team made: the notes that link to such records, and which records. Your own notes, and in a team workspace or project the team's. Only Mini's own window asks; anyone else is refused, agents and apps too. Changes nothing; notes in Trash are left out.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "array",
+            "description": "The team's notes as Mini's window just read them",
+            "maxItems": 1000,
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "notes"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.page.links.v1",
       "title": "List the pages your notes link to",
       "description": "For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. In a team workspace or project also the team's notes, as this device last had them. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.",

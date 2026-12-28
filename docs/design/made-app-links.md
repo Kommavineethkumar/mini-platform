@@ -10,6 +10,7 @@ A team makes an app in Builder, shares its records, and works on them from Mini'
 | Board | A record becomes a task. Its status and the task's column say the same | Mini, for whoever changed one of them |
 | Schedule | A record's dates stand on the calendar, and are moved there | Schedule asks Mini to set the record |
 | Canvas, Notes | A card that shows the record as it is now, and sets its status | Nothing to keep the same: the card is read each time, and its status is set through Mini |
+| Notes | A note names a record in a sentence, and the record lists the notes that mention it | Nothing to keep the same: the link is in the note's text, and the list is made when somebody looks |
 | Inbox | A comment that names someone, a record handed over and an ask for approval are answered there | Mini writes the answer beside the record |
 | Team rules, Agent | A rule starts with a record or changes one; the Agent reads what everyone reads | The person whose work set the rule off |
 
@@ -84,6 +85,22 @@ permission for it, and a teammate who may not read a record is told only that.
 - **Notes** (`apps/notes/src/teamrecords/`) draws a line that is only a link to a record as its card, in Preview. The text stays a link, so an
   export, a print and an older Notes have an ordinary one. This needs no switch, since looking writes nothing. "Record from a team app" in
   the "/" menu comes with that menu (`labsQuickInsert`), in a team's workspace.
+
+## A record in a sentence, and the notes that mention it
+
+**In the note.** After "[[" the menu lists the team's records under the notes, and the chosen one goes in as an ordinary named link right there.
+Preview draws a link among other words as a small button with the name the record has now, read as the reader (`shared.look`, as for a card).
+Someone who may not see it reads the words of the link: its name, or "A record in Sales" where not everyone may see it.
+
+**Beside the record.** "Linked items" in the record's top bar has "Notes that mention it": the person's own notes and the team's, and the project's
+when the record is looked at from one. "Write a note about it" starts a note of their own with the link in it.
+
+- **Who reads what.** Mini's window reads the team's notes as the person, each time (`ui/shell/src/state/recordNotes.ts`), and hands Notes the name and
+  the links of each (`mentionEntry` in `sdk/types/recordMentions.ts`). `notes.record.mentions.v1` adds the person's own and answers Mini's window alone. A note they
+  may not open is not counted either.
+- **The made app hears nothing of it**: not a name, not how many. Nothing is written to its rooms, so taking a link out of a note is all it takes.
+- **When the notes can't be read** the list has what this computer had, and says that some may be missing.
+- **Not here:** records nobody else shares (they have no address), and notes of a project other than the one the record is looked at from.
 
 ## Asked and answered in the inbox
 

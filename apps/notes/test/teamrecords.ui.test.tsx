@@ -37,10 +37,10 @@ const mount = async (text: string, preview = true) => {
 };
 
 const CHOICES = ["New", "Talking", "Won"].map((v) => ({ label: v, value: v, done: v === "Won" }));
-let is: string, value: string | null, may: boolean, tell: (c: object) => void, set: ReturnType<typeof vi.fn>, look: ReturnType<typeof vi.fn>, openItem: ReturnType<typeof vi.fn>;
-const lead = () => ({ app: APP, key: KEY, appName: "Sales", title: "Acme", kind: "Lead", dates: [], status: { field: "stage", value, label: value ?? "", done: value === "Won", choices: may ? CHOICES : [] } });
+let limited: boolean, is: string, value: string | null, may: boolean, tell: (c: object) => void, set: ReturnType<typeof vi.fn>, look: ReturnType<typeof vi.fn>, openItem: ReturnType<typeof vi.fn>;
+const lead = () => ({ ...(limited ? { limited: true } : {}), app: APP, key: KEY, appName: "Sales", title: "Acme", kind: "Lead", dates: [], status: { field: "stage", value, label: value ?? "", done: value === "Won", choices: may ? CHOICES : [] } });
 beforeEach(() => {
-  vi.clearAllMocks(); sdk.settings = {}; is = "here"; value = "New"; may = true; tell = () => {};
+  vi.clearAllMocks(); sdk.settings = {}; limited = false; is = "here"; value = "New"; may = true; tell = () => {};
   set = vi.fn(async (o: { fields: { stage: string | null }; expect: { stage: string | null } }) => { if (o.expect.stage !== value) return { ok: false, why: "Somebody has changed this lead since.", moved: true }; const was = { stage: value }; value = o.fields.stage; return { ok: true, was }; });
   look = vi.fn(async (items: object[]) => items.map((i) => ({ ...i, is, ...(is === "here" ? { record: lead() } : {}) })));
   openItem = vi.fn(() => true);
@@ -114,6 +114,31 @@ describe("a record in a note's Preview", () => {
   });
 });
 
+describe("a record named in a sentence", () => {
+  const chip = () => host.querySelector<HTMLElement>(".record-mention");
+  it("has the name it has now, and opens in its app", async () => {
+    await mount(`Plan\n\nWe met [Acme before](${LINK}) today.`);
+    expect([card(), chip()?.tagName, chip()?.textContent, chip()?.title]).toEqual([null, "BUTTON", "Acme", "Sales · New"]);
+    expect(chip()?.closest("p")?.textContent).toBe("We met Acme today.");
+    await press(button(/^Open Acme in Sales$/));
+    expect(openItem).toHaveBeenCalledWith({ app: APP, key: KEY });
+    expect(api.update).not.toHaveBeenCalled();
+  });
+  it("shows whoever may not see it, or can't now, the words as they were written", async () => {
+    is = "closed";
+    await mount(`Plan\n\nWe met [A record in Sales](${LINK}) today.`);
+    expect([chip()?.textContent, chip()?.title]).toEqual(["A record in Sales", "Not shared with you now"]);
+    is = "gone"; tell({}); await tick(400);
+    expect([chip()?.textContent, chip()?.classList.contains("gone")]).toEqual(["A record in Sales", true]);
+    is = "noApp"; tell({}); await tick(400);
+    expect([chip()?.tagName, chip()?.title]).toEqual(["SPAN", "Sales is off or not installed"]);
+  });
+  it("is an ordinary link for another workspace", async () => {
+    await mount(`Plan\n\nWe met [Acme](${LINK.replace("ws_1", "ws_2")}) today.`);
+    expect([chip(), button(/^Acme$/, host).className]).toEqual([null, "md-wiki"]);
+  });
+});
+
 describe("Record from a team app, in the menu", () => {
   const type = async (chars: string) => {
     const ta = host.querySelector<HTMLTextAreaElement>("textarea.body") as HTMLTextAreaElement;
@@ -136,6 +161,36 @@ describe("Record from a team app, in the menu", () => {
     await tick();
     expect(ta.value).toBe(`Plan\n\n[Acme](${LINK})\n`);
     expect(document.querySelector(".record-picker")).toBeNull();
+  });
+  it("is offered after [[ too, under the notes and with no switch, and is named right there in the sentence", async () => {
+    await mount("Plan\nCall", false);
+    const ta = await type(" [[ac");
+    await tick(200);
+    expect(rows().map((r) => r.textContent)).toEqual(["AcmeSales"]);
+    expect(document.querySelector('.insert-menu [role="listbox"]')?.getAttribute("aria-label")).toBe("Notes and records to link to");
+    await press(rows()[0] as HTMLElement);
+    expect(ta.value).toBe(`Plan\nCall [Acme](${LINK})`);
+    expect([ta.selectionStart, rows()]).toEqual([ta.value.length, []]);
+  });
+  it("is named by its app alone where not everyone may see it", async () => {
+    limited = true;
+    await mount("Plan\nCall", false);
+    const ta = await type(" [[ac");
+    await tick(200);
+    await press(rows()[0] as HTMLElement);
+    expect(ta.value).toBe(`Plan\nCall [A record in Sales](${LINK})`);
+  });
+  it("is not offered to show a note's text, nor after [[ where Mini can't list them", async () => {
+    await mount("Plan\n", false);
+    await type("![[ac");
+    await tick(200);
+    expect(rows()).toEqual([]);
+    render(null, host);
+    sdk.shared = undefined;
+    await mount("Plan\n", false);
+    await type("[[ac");
+    await tick(200);
+    expect(rows()).toEqual([]);
   });
   it("is not offered where Mini can't list them", async () => {
     sdk.settings = { labsQuickInsert: true }; sdk.shared = undefined;
