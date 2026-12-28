@@ -63,6 +63,7 @@ const TABLES = { shifts: mini.table("shifts"), points: mini.table("points") };
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = {};
 const WHO = { shifts: ["who"], points: ["who"] };
+const HOLDS = { shifts: "who", points: "who" };
 // The end is kept as text, so that Schedule shows a shift once.
 const MOMENTS = { shifts: { end: "datetime-local" } };
 const QUIET = { shifts: ["note", "taken"], points: ["done"] };
@@ -121,15 +122,15 @@ function drawNow() {
   const acts = [
     turn && changer(`Take over from ${first(before(turn).who)}`, "primary", "shifts", turn.id, () => takeOver(turn), "over"),
     own && changer(own.note ? "Change what you hand over" : "Write what you hand over", "", "shifts", own.id, () => handOver(own), "note"),
-    !on.length && adder("I am on call now", "", "shifts", () => addShifts(me()), "on"),
-    ...(on[0] ? talk("shifts", on[0]) : [])].filter(Boolean);
+    !on.length && adder("I am on call now", "", "shifts", () => addShifts(me()), "on")].filter(Boolean);
   mini.viewing?.(on[0] ? "shifts" : undefined, on[0]?.id);
   $("duty").replaceChildren(...[
     make("div", "who", on.map((s) => face(s.who)), make("div", "grow", make("p", on.length ? "state good" : "state bad", on.length ? "On call now" : "Nobody is on call now"), make("h2", "", on.length ? both(on.map((s) => s.who)) : next ? `${next.who} is next` : "Who can be told?"),
       make("p", "sub", on.length ? line(`Until ${whenIn(until)}`, then) : next ? `From ${whenIn(next.start)}` : "Add who is on call, so that everybody knows who to tell."), late && make("p", "bad", `${late.who} has not taken over yet`))),
     on.length && make("div", "gone", make("i")), acts.length && make("div", "toolbar", acts)].filter(Boolean));
   if (on.length) $("duty").querySelector("i").style.width = `${Math.round((100 * (Date.now() - ms(from))) / (ms(until) - ms(from)))}%`;
-  const last = on.map(before).find((s) => s?.note);
+  // Whoever is next reads it before taking over.
+  const last = [turn, ...on].map((s) => s && before(s)).find((s) => s?.note);
   $("handed").hidden = !last;
   $("handed-by").textContent = last ? `What ${first(last.who)} handed over` : "";
   $("handed-note").textContent = last?.note || "";
