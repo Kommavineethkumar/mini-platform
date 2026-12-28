@@ -7,7 +7,6 @@ export const FindInTabs = laterPart(() => import("./ui/FindInTabs").then((m) => 
 export const BookmarkDialog = laterPart(() => import("./ui/BookmarkDialog").then((m) => m.BookmarkDialog), { soon: true });
 export const BookmarksPage = laterPart(() => import("./ui/Pages").then((m) => m.BookmarksPage), { soon: true });
 export const HistoryPage = laterPart(() => import("./ui/Pages").then((m) => m.HistoryPage), { soon: true });
-export const XraySection = laterPart(() => import("./ui/XraySection").then((m) => m.XraySection));
 export const AgentStorageView = laterPart(() => import("./ui/AgentStorageView").then((m) => m.AgentStorageView));
 export const CutQuick = laterPart(() => import("./ui/CutQuick").then((m) => m.CutQuick));
 export const LoginOfferPanel = laterPart(() => import("./ui/LoginOffer").then((m) => m.LoginOfferPanel));
@@ -22,4 +21,4 @@ export const HandsLayer = laterPart(() => import("./ui/HandsLayer").then((m) => 
 
 // Tests draw these and look at once; read one by one, since some lead to each other. One that a test cannot read says so when it is
 // drawn. Left out of the build.
-if (import.meta.env.MODE === "test") for (const part of [FindInTabs, BookmarkDialog, BookmarksPage, HistoryPage, XraySection, AgentStorageView, CutQuick, AuthDialog, PageDialog, FailedNote, LoginOfferPanel, EngineItems, LookAgainLinksPanel, PageContextMenu, HandsLayer, RenameTabDialog]) await part.ready().catch(() => {});
+if (import.meta.env.MODE === "test") for (const part of [FindInTabs, BookmarkDialog, BookmarksPage, HistoryPage, AgentStorageView, CutQuick, AuthDialog, PageDialog, FailedNote, LoginOfferPanel, EngineItems, LookAgainLinksPanel, PageContextMenu, HandsLayer, RenameTabDialog]) await part.ready().catch(() => {});

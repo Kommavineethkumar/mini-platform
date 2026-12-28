@@ -26,7 +26,7 @@ import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
 import { UnreadReply } from "./UnreadReply";
 import { useChatZoom } from "./Zoom";
 import { BotWorking } from "./bots/Working";
-import { LookSheet, LookPanel, SideChat, FindInChat, CheckpointPicker, ReplayBranchPeek, ReplayScrubber } from "../later";
+import { LookSheet, LookPanel, SideChat, FindInChat, CheckpointPicker, ReplayBranchPeek } from "../later";
 import { LookOffer, LookThread, useBotLooks } from "./bots/Looks";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { type ChecklistHelp, inShell, openView, PlanHelp, toast } from "./common";

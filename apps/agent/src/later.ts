@@ -11,10 +11,9 @@ export const LookSheet = laterPart(() => import("./ui/bots/Looks").then((m) => m
 export const LookPanel = laterPart(() => import("./ui/LookPanel").then((m) => m.LookPanel));
 export const CheckpointPicker = laterPart(() => import("./ui/Checkpoints").then((m) => m.CheckpointPicker));
 export const ReplayBranchPeek = laterPart(() => import("./ui/ReplayBranchPeek").then((m) => m.ReplayBranchPeek));
-export const ReplayScrubber = laterPart(() => import("./ui/ReplayScrubber").then((m) => m.ReplayScrubber));
 export const DeleteConfirm = laterPart(() => import("./ui/DeleteConfirm").then((m) => m.DeleteConfirm));
 export const CompareSheet = laterPart(() => import("./ui/CompareOffer").then((m) => m.CompareSheet));
 
 // Tests draw these and look at once; read one by one, since some lead to each other. One that a test cannot read says so when it is
 // drawn. Left out of the build.
-if (import.meta.env.MODE === "test") for (const part of [LookSheet, LookPanel, SideChat, FindInChat, CheckpointPicker, ReplayBranchPeek, ReplayScrubber, DeleteConfirm, MemoryPop, CompareSheet]) await part.ready().catch(() => {});
+if (import.meta.env.MODE === "test") for (const part of [LookSheet, LookPanel, SideChat, FindInChat, CheckpointPicker, ReplayBranchPeek, DeleteConfirm, MemoryPop, CompareSheet]) await part.ready().catch(() => {});

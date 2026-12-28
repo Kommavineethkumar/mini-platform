@@ -73,7 +73,7 @@ import { piecesOn } from "../pieces/piece";
 import { pieceMoving, pieces, piecesLabOn } from "../pieces/piecesLab";
 import { cardEditAsked, cardPartsAsked, cardShown, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
 import { findTabs } from "../findInTabs";
-import { FindInTabs, BookmarkDialog, BookmarksPage, HistoryPage, XraySection, AgentStorageView, CutQuick, AuthDialog, PageDialog, FailedNote, LoginOfferPanel, EngineItems, LookAgainLinksPanel, PageContextMenu, HandsLayer } from "../later";
+import { FindInTabs, BookmarkDialog, BookmarksPage, HistoryPage, AgentStorageView, CutQuick, AuthDialog, PageDialog, FailedNote, LoginOfferPanel, EngineItems, LookAgainLinksPanel, PageContextMenu, HandsLayer } from "../later";
 import type { TabHit } from "./FindInTabs";
 import { tellBookmarked } from "../tellRoutines";
 import { bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
