@@ -247,7 +247,7 @@ describe("what a rule does in an app", () => {
     await settle(); expect(runs()).toHaveLength(1);
   });
   it("links a new record to the one it is about, where that belongs to one, and says what is missing where it cannot", async () => {
-    rule("won", { when: WON.when, does: [{ do: "record", app: LEAD.app, table: "notes", one: "note", many: "notes", title: "Call them", fields: [] }] }); await win();
+    rule("won", { when: WON.when, does: [{ do: "record", app: LEAD.app, table: "notes", one: "note", title: "Call them", fields: [] }] }); await win();
     expect(Object.values(room("local.pipeline", "k3y9k3y9.t-notes")).map((e) => e.value)).toEqual([expect.objectContaining({ name: "Call them: Acme", lead: "r1" })]);
     expect(await addRecord(here(), "local.pipeline", "notes", { name: "Loose" })).toMatchObject({ ok: false });
   });

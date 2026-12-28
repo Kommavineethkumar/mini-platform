@@ -79,6 +79,13 @@ describe("what is in the package", () => {
     expect(leads?.fields.find((f) => f.name === "stage")?.options).toEqual(["New", "Talking", "Won"]);
     expect(leads && recordName(leads, { company: " Acme " })).toBe("Acme");
   });
+  it("a field that holds a record of another app reads as its name, and only the app chooses another", () => {
+    const list = (draftToManifest(draft({ deals: { one: "deal", title: "name", fields: { name: "text!", customer: "record: customer" } } })) as { actions: object[] }).actions.map((a) => ({ ...a, appId: ID, appName: "Crm" }));
+    const deals = madeTables(list as never).find((t) => t.table === "deals");
+    expect(deals?.fields.map((f) => [f.name, f.type, f.fixed])).toEqual([["name", "text", undefined], ["customer", "text", true]]);
+    expect(deals && changesFor(deals, { customer: "Birch" })).toBeNull();
+    expect(deals && changesFor(deals, { name: "Birch" })).toEqual({ name: "Birch" });
+  });
   it("a link says what it leads to, and a record named by its long text can be given one line", () => {
     const more = draftToManifest(draft({ requests: { one: "request", title: "what", fields: { what: "text!" } }, notes: { one: "note", title: "text", fields: { text: "long!", request: "link!: requests", more: "long" } } })) as { actions: object[] };
     const notes = madeTables(more.actions.map((a) => ({ ...a, appId: ID, appName: "Desk" })) as never).find((t) => t.table === "notes");
