@@ -5,13 +5,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { ContextsTree } from "@mini/types";
 import { Avatar, Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, LinkButton, Radio, Select, useMakesRoom, VibeLines } from "@mini/kit";
 import { explain } from "../../api/client";
-import { runMadeCommand } from "../../frame/madeCommands";
-import { builderInstalled, fixVibeInBuilder, tellBuilderSent } from "../../state/builderHook";
+import { openMadeApp, runMadeCommand } from "../../frame/madeCommands";
+import { builderInstalled, fixVibeInBuilder, hasLocalHome, renameToShare, tellBuilderSent } from "../../state/builderHook";
 import { appById, openView } from "../../state/store";
+import { fold } from "../../state/toldApart";
 import { focusIsLost, useKeepPlaceInDialog } from "../common/keepPlace";
 import { SaidWhenSettled } from "../common/said";
 import { Loading } from "../common/ui";
-import { audience, canChoosePeople, fileName, fingerprint, keepsRecords, names, ownPlaces, peopleIn, readShare, shareApp, sharePlaces, stopKeeping, stopSharing, takeBack, type Member, type SharedPackage, type SharePlace, type ShareState } from "./shareModel";
+import { audience, canChoosePeople, fileName, fingerprint, keepsRecords, names, nameTaken, ownPlaces, peopleIn, readShare, shareApp, sharePlaces, stopKeeping, stopSharing, takeBack, type Member, type NameTaken, type SharedPackage, type SharePlace, type ShareState } from "./shareModel";
 import type { VibeResult } from "@mini/types/vibe";
 import { openKeep } from "./KeepLine";
 import { keepingOf, type Keeping } from "./keepModel";
@@ -52,7 +53,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onMine, on
   pkg: SharedPackage; tree: ContextsTree | null | undefined; place: SharePlace; places: SharePlace[]; onPlace: (key: string) => void;
   stopping: boolean; show: (s: Shown) => void; onMine?: () => void; onClose: () => void; toast: (text: string) => void;
 }) {
-  const [read, setRead] = useState<{ state: ShareState; people: Member[]; choose: boolean; alone: boolean; asks: PlaceAsks; keeping?: Keeping } | undefined>();
+  const [read, setRead] = useState<{ state: ShareState; people: Member[]; choose: boolean; alone: boolean; asks: PlaceAsks; keeping?: Keeping; taken?: NameTaken } | undefined>();
   // The vibe check, where the place asks for one: what it found, or null while the app is read.
   const [vibe, setVibe] = useState<VibeResult | null | undefined>();
   const [note, setNote] = useState("");
@@ -78,9 +79,9 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onMine, on
   const load = async () => {
     setError(undefined);
     try {
-      const [state, { people, alone }, choose, asks, keeping] = await Promise.all([readShare(pkg.appId, place), peopleIn(place), canChoosePeople(place), placeAsks(place), keepingOf(keptAt)]);
+      const [state, { people, alone }, choose, asks, keeping, taken] = await Promise.all([readShare(pkg.appId, place), peopleIn(place), canChoosePeople(place), placeAsks(place), keepingOf(keptAt), nameTaken(pkg, place)]);
       if (!live.current) return;
-      setRead({ state, people, choose, alone, asks, keeping });
+      setRead({ state, people, choose, alone, asks, keeping, taken });
       // A version that people here have already had its check, so it is not read again.
       if (people.length && state.live?.version !== pkg.version && myWord(asks)) void look();
       if (state.live) tellBuilderSent(pkg.appId, state.live.version, "shared");
@@ -178,6 +179,13 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onMine, on
   const fix = () => { if (fixVibeInBuilder(pkg.appId)) onClose(); };
   const primary = busy ? (alone ? "Sharing…" : "Asking…") : !alone ? (out || waiting ? "Ask again" : "Ask to share") : off && !others && !must ? "Share anyway" : !out ? "Share" : audienceSame ? "Send this version" : "Change who has it";
 
+  // Asked for under this name already: the person knew then.
+  const twice = waiting?.version === pkg.version ? undefined : read.taken;
+  const minis = !twice && !out && !waiting && [...appById.value.values()].some((a) => a.firstParty && a.id !== pkg.appId && fold(a.manifest.name) === fold(pkg.name));
+  const onScreen = tree?.active?.workspace === place.workspace;
+  const rename = () => { if (renameToShare(pkg.appId)) onClose(); };
+  const seeTaken = () => { onClose(); if (twice?.count === 1) openMadeApp(twice.id); else runMadeCommand("made.all"); };
+
   const share = () => run(async () => {
     const sha256 = pkg.sha256 ?? await fingerprint(pkg.base64);
     const came = await shareApp({ ...pkg, sha256 }, place, wanted, state, checked && vibe ? { result: vibe, confirmed: true, ...(off && note.trim() ? { note: note.trim() } : {}) } : undefined);
@@ -193,7 +201,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onMine, on
       openView({ appId: pkg.appId, params: { shareRecords: Date.now() } });
       return;
     }
-    show({ kind: "done", title: came === "asked" ? (others && asks.check.mode === "bot" ? `Waiting for ${asks.check.botName || "the bot"}` : "Waiting for an admin") : out && audienceSame ? "New version sent" : `Shared with ${audience(who, place)}`, line, all: came !== "asked" && tree?.active?.workspace === place.workspace });
+    show({ kind: "done", title: came === "asked" ? (others && asks.check.mode === "bot" ? `Waiting for ${asks.check.botName || "the bot"}` : "Waiting for an admin") : out && audienceSame ? "New version sent" : `Shared with ${audience(who, place)}`, line, all: came !== "asked" && onScreen });
   });
 
   const q = query.trim().toLowerCase();
@@ -221,6 +229,14 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onMine, on
       {sentBack && !waiting && <Banner tone="warn" role="status" title={sentBack.failed ? `${sentBack.botName || "The vibe check"} sent it back` : "An admin said no"}>{sentBack.note ? `“${sentBack.note}”` : "They gave no reason."} You can change the app and ask again.</Banner>}
       {places.length > 1 && <Select label="Where" value={place.key} onChange={onPlace}
         options={places.map((p) => ({ value: p.key, label: p.kind === "project" ? `${p.name} (project in ${p.workspaceName})` : `${p.name} (${p.orgName})` }))} />}
+      {(twice || minis) && people.length > 0 && <Banner tone="warn" role="status" class="sha-taken"
+        title={!twice ? `Mini has its own app called ${pkg.name}` : twice.count > 1 ? `${twice.count} apps here are already called ${pkg.name}` : twice.mine ? `You already share another app called ${pkg.name} here` : `${twice.by} already shares an app called ${pkg.name} here`}
+        action={<>
+          {builderInstalled() && hasLocalHome(pkg.appId) && <Button size="sm" disabled={busy} onClick={rename}>Change the name</Button>}
+          {twice && onScreen && <Button size="sm" kind="ghost" disabled={busy} onClick={seeTaken}>{twice.count > 1 ? "See them" : "See that app"}</Button>}
+        </>}>
+        {twice?.count === 1 && twice.about ? `“${twice.about}” ` : ""}You can still share yours, but people may mix them up.
+      </Banner>}
       {people.length === 0 ? <EmptyPanel size="compact" icon="users" title={`You are the only one in ${place.name}`} body="Invite people to the workspace first, or send the app as a file." /> : <>
         {/* No fieldset: WebKit counts a legend twice when it first measures one in a dialog, which left a gap above the buttons that went at the first press and moved them from under the pointer. */}
         <div ref={audienceBox} class="sha-part" role="radiogroup" aria-labelledby="sha-who"><div class="sha-ask" id="sha-who">Who gets it</div>

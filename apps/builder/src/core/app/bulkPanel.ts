@@ -132,7 +132,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
   let by: { f: TableField; down: boolean } | null = null;
   let form: "" | "change" | "hand" | "delete" = "";
   /** Opened from the app's own list (`mini.several`): these records in that order, until all of the table are asked for. */
-  let picked: { ids: string[]; all: boolean } | null = null;
+  let picked: { ids: string[]; all: boolean; /** The screen of this window that asked for them. */ back?: () => void } | null = null;
   /** What the line under the numbers says: 0 adds them up. */
   let how = 0;
   /** The archived ones are on the screen, not the ones in use (docs/design/builder-app-archive.md). */
@@ -195,10 +195,10 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       return el("div", { class: `line${n === at ? " at" : ""}`, role: "row", id: `r${n}`, "data-n": n, "aria-rowindex": n + 2, "aria-selected": String(on), style: `${cols};top:${n * high}px` },
         el("div", { class: "t", role: "gridcell" }, el("input", { type: "checkbox", tabindex: "-1", "aria-hidden": "true", checked: on })),
         ...fields.map((f) => {
-          const said = bulk.show(f, bulk.value(t, r, f)).slice(0, 200);
+          // On one line, a long text is its words.
+          const shown = bulk.show(f, bulk.value(t, r, f)), said = (f.type === "long" ? tools.plain(shown.slice(0, 1000)) : shown).slice(0, 200);
           // One that cannot be worked out says what is in the way.
-          // On one line, a heading of a long text is its words.
-          const text = (f.type === "long" ? said.replace(/^ {0,3}#{1,3}[ \t]+/gm, "") : said) || (f.works ? tools.unworked(t, r, f.name) : "");
+          const text = said || (f.works ? tools.unworked(t, r, f.name) : "");
           return el("div", { role: "gridcell", class: `${f.name === t.title ? "f" : ""}${f.type === "number" ? " n" : ""}` }, el("span", { ...(text.length > 14 ? { title: text } : {}), ...(said ? {} : { class: "sub" }) }, text));
         }),
         old && el("div", { class: "sub", role: "gridcell" }, el("span", {}, when(r))));
@@ -285,7 +285,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       const match = rest.length > 0 && words.trim() ? bulk.search(t, rest.map(whole), words).length : rest.length;
       const idle = old || picked || ticked.size > 0 || words.trim() || io.sharing()?.problem ? [] : ui.idle(t);
       const problem = io.sharing()?.problem ?? (change + go === 0 ? `You can change the ${t.many} you added. ${ticked.size === 1 ? "The ticked one is not yours" : "None of the ticked ones is yours"}.` : undefined);
-      const say = ticked.size === 0 ? (words.trim() ? `${num(shown.length)} of ${num(total)} ${total === 1 ? (old ? `archived ${t.one}` : t.one) : kinds}` : `${old ? `${num(total)} ${total === 1 ? `archived ${t.one}` : kinds}` : count(total, t)}${total < all ? ", as in the app" : ""}`) : `${num(ticked.size)} ticked${away > 0 ? `, ${num(away)} of them not in this search` : ""}`;
+      const say = ticked.size === 0 ? (words.trim() ? `${num(shown.length)} of ${num(total)} ${total === 1 ? (old ? `archived ${t.one}` : t.one) : kinds}` : `${old ? `${num(total)} ${total === 1 ? `archived ${t.one}` : kinds}` : count(total, t)}${total < all && !picked?.back ? ", as in the app" : ""}`) : `${num(ticked.size)} ticked${away > 0 ? `, ${num(away)} of them not in this search` : ""}`;
       bar.replaceChildren(el("p", { role: "status", class: ticked.size === 0 ? "sub" : "" }, say),
         ...(ticked.size === 0 ? [] : problem ? [el("p", { class: "sub" }, problem)] : [
           old && change > 0 && button("Bring back", () => shelve(mine("edit"), false), "go"),
@@ -448,7 +448,12 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         const plan = bulk.remove(t, ids, may);
         const n = ids.length - plan.left.length;
         const more = [
-          plan.links > 0 && `${num(plan.links)} ${are(plan.links, "link to them is", "links to them are")} emptied.`,
+          // Which records those are, and what of them is empty then.
+          ...io.tables.flatMap((o) => o.fields.map((f) => {
+            const n = f.type === "link" && f.table === t.name ? plan.moves.filter((m) => m.table === o.name && m.from?.[f.name] && m.to && !m.to[f.name]).length : 0;
+            return n > 0 && `${count(n, o)} ${are(n, "stays", "stay")}, with “${label(f)}” empty.`;
+          })),
+          !!plan.still && `${num(plan.still)} ${are(plan.still, "link to them is", "links to them are")} not yours to change and ${are(plan.still, "stays", "stay")}.`,
           plan.left.length > 0 && `${count(plan.left.length, t)} ${are(plan.left.length, "stays", "stay")}, because ${tools.or([...new Set(plan.left.map((l) => l.message))]).replace(" or ", " and ")} must have one.`,
           io.sharing() && `${io.sharing()?.readers} loses them.`,
         ].filter(Boolean).join(" ");
@@ -602,7 +607,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         find,
         bulk.marks(t).length > 0 && !picked && !old && button(`Find the same ${t.one} twice`, () => { first = false; twice(); })),
       bar, act, sheet,
-    ], [old ? button("Back", () => turn(false)) : picked ? button("Done", () => ui.close()) : button("Back", () => {
+    ], [picked?.back && button("Back", picked.back), old ? button("Back", () => turn(false)) : picked ? button("Done", () => ui.close()) : button("Back", () => {
       onChange = null;
       ui.home();
     })], true);
@@ -800,8 +805,8 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
   };
 
   return {
-    /** `some`: the app's own list as it stands, with what it searches and how it sorts. */
-    open: (some?: SomeRecords, archived = false) => {
+    /** `some`: the app's own list as it stands, with what it searches and how it sorts. `back`: another screen of this window asks. `archived`: the archived ones. */
+    open: (some?: SomeRecords, back?: () => void, archived = false) => {
       // As it was left, but with nothing ticked from before, and with nothing left over from another way in.
       const spec = some && io.tables.find((o) => o.name === some.table);
       if (spec) t = spec;
@@ -810,7 +815,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         words = "";
         by = null;
       }
-      picked = spec && !archived ? { ids: some.ids, all: false } : null;
+      picked = spec && !archived ? { ids: some.ids, all: false, ...(back ? { back } : {}) } : null;
       ticked.clear();
       form = "";
       pair = [];

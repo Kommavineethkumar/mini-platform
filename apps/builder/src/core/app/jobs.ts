@@ -21,6 +21,7 @@
 import { attrsOf } from "./look";
 import type { PageSaving } from "./runtime";
 import { type AppRecord, type kvRecordStore, recordStoreSource, RECORD_LIMITS, RECORD_PREFIX, type recordTools, recordToolsSource, TABLE_USE, type TableSpec, tablesOf } from "./records";
+import { workWords } from "./workWords";
 
 /** The `type` of a job's script block. */
 export const JOB_TYPE = "text/mini-job";
@@ -584,8 +585,8 @@ export interface TableKit {
   store: typeof kvRecordStore;
 }
 const tablesFor = (jobs: readonly AppJob[], html: string): TableSpec[] => (jobs.some((j) => TABLE_USE.test(j.body)) ? tablesOf(html) : []);
-export const tableKitSource = (tables: readonly TableSpec[]): string =>
-  tables.length === 0 ? "null" : `{tools:${recordToolsSource(tables)},over:(${jobTables.toString()}),store:${recordStoreSource()}}`;
+export const tableKitSource = (tables: readonly TableSpec[], html: string): string =>
+  tables.length === 0 ? "null" : `{tools:${recordToolsSource(tables, workWords(html))},over:(${jobTables.toString()}),store:${recordStoreSource()}}`;
 
 export interface WorkerCtx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -599,7 +600,7 @@ export function jobWorkerSource(ns: string, name: string, html: string, ls: stri
   const tables = tablesFor(jobs, html);
   const config: JobWorkerConfig = { tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, name, ls, prefix: JOB_PREFIX, offPrefix: JOB_OFF_PREFIX, atPrefix: JOB_AT_PREFIX, sites, tell: jobs.some((j) => uses(j.body, "notify")), jobs: jobs.map((j) => ({ id: j.id, title: j.title, action: jobActionId(ns, j.id), when: j.when })) };
   const bodies = jobs.map((j) => `${JSON.stringify(j.id)}:${jobFunction(j.body)}`).join(",\n");
-  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables)},(${mini}))`;
+  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables, html)},(${mini}))`;
 }
 
 /**
@@ -772,7 +773,7 @@ export function jobBootSource(html: string): string {
     stuckMs: JOB_LIMITS.slowMs + 30_000,
     jobs: jobs.map((j) => ({ id: j.id, title: j.title, when: j.when, words: jobWords(j.when) })),
   };
-  return `\n(${bootJobs.toString()})(window,${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${tableKitSource(tables)});`;
+  return `\n(${bootJobs.toString()})(window,${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${tableKitSource(tables, html)});`;
 }
 
 /**

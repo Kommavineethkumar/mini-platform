@@ -17,6 +17,7 @@ import { PREVIEW } from "./packPreview";
 import { ALONE_MAX, applyPeople, followFront, followNext, followSays, idleWait, liveOf, peopleIn, prunePeople, reachedIn, refOf, shownAs, startFollowing, wasLed, type Following, type Front, type Live, type PeopleBook, type Person } from "./peopleHereLogic";
 import { mayName, wireOpenRecords } from "./openRecords";
 import { openShared, sharedViews } from "./sharedItems";
+import { __resetEarlyPeopleForTests, tapPeople } from "./earlyPeople";
 import { appById, connection, contexts, eventTaps, failToast, focused, readSetting } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import { ALONE_MS, aloneFrom, followersIn, type Follower } from "./withYouLogic";
@@ -342,7 +343,7 @@ export function wirePeopleHere(): void {
   now.value = Date.now();
   seen();
   void loadShowOpen();
-  eventTaps.add(tap);
+  tapPeople(tap);
   document.addEventListener("visibilitychange", seen);
   window.addEventListener("blur", blurred);
   window.addEventListener("focus", front);
@@ -352,7 +353,8 @@ export function wirePeopleHere(): void {
   stops = [
     effect(changed),
     // Another organisation or account: nobody from the last one is kept. Within one, `peopleIn` shows only the place in front.
-    effect(() => { if (orgKey.value !== org) { org = orgKey.value; book.value = new Map(); } }),
+    // As Mini opens, the host may say who is here before this window knows where it is: they stay.
+    effect(() => { if (orgKey.value !== org) { const known = org; org = orgKey.value; if (known) book.value = new Map(); } }),
     effect(() => { if (!orgKey.value) peopleOpen.value = false; }),
     ...wireFollowing(),
     wireOpenRecords(),
@@ -366,6 +368,7 @@ export function wirePeopleHere(): void {
 export function __resetPeopleHereForTests(): void {
   for (const stop of stops ?? []) stop();
   stops = null;
+  __resetEarlyPeopleForTests();
   clearTimeout(changeTimer); clearTimeout(idleTimer); changeTimer = idleTimer = undefined;
   sent = null; quick = []; refused.value = null; place = ""; said = ""; lastInputAt = 0; lastTalkAt = 0; waiting = { ref: "", since: 0 }; since = Date.now(); alone = { ids: [], until: 0 };
   batch(() => { book.value = new Map(); following.value = null; peopleOpen.value = false; showOpen.value = null; windowShown.value = false; now.value = Date.now(); });

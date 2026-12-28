@@ -24,6 +24,7 @@ import { placesCountLine, readStainPlaces, rereadStainPlaces } from "../state/st
 import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
 import { askSentence, askerOf } from "../state/askWords";
+import { mayAddHere, openAdd } from "../state/addOpen";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate, topbarVoiceButton } from "../state/store";
 import { labTide, labTideSnooze } from "../state/labSignals";
 import { expiryText, snoozeLabel, snoozeRequest } from "../state/requestSnooze";
@@ -268,6 +269,7 @@ function Card() {
         {settled.map((l) => <SettledRow key={l.id} l={l} short={shields(glanceAudience.value)} page={settledPage} />)}
         {more > 0 && <button type="button" class="btn ghost sm" onClick={openRequests} style={{ alignSelf: "flex-start", color: "var(--muted)" }}>{more} more waiting. Open requests</button>}
         <button type="button" class="btn ghost sm isl-all" onClick={() => { islandOpen.value = false; navigate("progress"); }}>See everything in progress</button>
+        {mayAddHere.value && <button type="button" class="btn ghost sm isl-all" onClick={() => { islandOpen.value = false; openAdd(); }}>Add to an app</button>}
         {labIslandControls.value && (
           // One island as a controller (labs.islandcc): the visible way in, beside the hint that a press and hold opens it too.
           <div class="isl-cc-foot" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>

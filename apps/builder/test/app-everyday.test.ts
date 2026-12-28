@@ -61,7 +61,12 @@ function tables() {
       },
     };
   };
-  return { kept, updates, mini: { table: api } };
+  // What Mini says before it goes is tried out in app-ties.test.ts.
+  const removeRecord = (name: string, id: string, done: (undo: () => void, gone: unknown) => void) => {
+    const gone = api(name).remove(id) as Row;
+    done(() => api(name).restore(gone), gone);
+  };
+  return { kept, updates, mini: { table: api, removeRecord } };
 }
 
 let t: ReturnType<typeof tables>;
