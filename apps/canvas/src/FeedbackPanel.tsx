@@ -4,7 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Avatar, Button, Chip, Dialog, EmptyState, ErrorNote, frameHidden, IconButton, Pill, Spinner, useListMotion, LinkButton, type CollabRoomState } from "@mini/kit";
+import { Avatar, Button, Chip, Dialog, EmptyState, ErrorNote, frameHidden, Icon, IconButton, Pill, Spinner, useListMotion, LinkButton, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
   MAX_COMMENT, isThreadId, newReply, newThread, noteId, resolution, roomHas, textProblem,
@@ -23,6 +23,8 @@ import { ASKED_BY, QuestionFrom, useQuestionArrival } from "./AskedMark";
 import { isBotAuthor, isMyBot, statusLine, type BoardBot, type TagStatus } from "./boardBots";
 import type { BoardBotsView } from "./useBoardBots";
 import type { Asks } from "./useAsks";
+import type { ThreadTasks } from "./MakeTask";
+import { TaskStand } from "./TaskMark";
 export { useFeedbackRoom, type FeedbackRoom };
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -74,6 +76,8 @@ export interface FeedbackProps {
   stands?: ComponentChildren;
   /** Asking a teammate to look (useAsks.ts); null where there is nobody to ask. */
   asks?: Asks | null;
+  /** Tasks made from comments (MakeTask.tsx); null where a comment cannot become one. */
+  tasks?: ThreadTasks | null;
   /** Review round (Labs): names the shape a thread is pinned to, while it is on the canvas. */
   pinnedName?(id: ShapeId): string | null;
 }
@@ -463,7 +467,7 @@ export function FeedbackPanel(p: FeedbackProps) {
               <ThreadItem key={v.id} view={v} readVisit={readVisit} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} roomFull={roomFull} replying={replying?.thread === v.id}
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
                 resolutionPending={resolutionPending(v)}
-                {...(p.asks ? { asks: p.asks } : {})} {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id)?.length ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
+                {...(p.asks ? { asks: p.asks } : {})} {...(p.tasks ? { tasks: p.tasks } : {})} {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id)?.length ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
                 {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
                 canCheckReply={canReadCurrent}
@@ -719,7 +723,7 @@ function ThreadItem(p: {
   view: ThreadView; readVisit: object; overview: boolean; frameName(id: ShapeId): string; me: Author; readOnly: boolean; roomFull: boolean; replying: boolean;
   localReply?: { room: FeedbackRoom; storage: { kv: Kv; workspace: string } };
   resolutionPending: boolean; resolutionReady: boolean;
-  asks?: Asks; tags?: readonly BoardBot[]; tagStatus?: readonly TagStatus[]; pinned?: string | null;
+  asks?: Asks; tasks?: ThreadTasks; tags?: readonly BoardBot[]; tagStatus?: readonly TagStatus[]; pinned?: string | null;
   localDraft: { text: string } | undefined;
   localSend: ReplySend | undefined;
   onLocalDraft(text: string): void;
@@ -795,6 +799,9 @@ function ThreadItem(p: {
   // Ask the board (Trail, Labs; AskedMark.tsx): a question from Builder has no author; its header says so instead of a name.
   const name = (a: Author | undefined) => (!a ? ASKED_BY : a.id === p.me.id ? "You" : a.name || "Someone");
   const asked = useQuestionArrival(v.value.fromApp);
+  const task = p.tasks?.of(v.id) ?? null, make = !v.value.resolved && !v.pending && !task ? p.tasks?.make : null;
+  // The work the comment asked for is finished, so resolving is what is left to do with it.
+  const done = task?.is === "made" && task.standing.is === "known" && task.standing.state.done && !v.value.resolved;
   const who = (a: Author) => <><Avatar name={a.name || "?"} size={22} /><span class="chat-who">{name(a)}{isBotAuthor(a) && <> <Pill kind="neutral">{isMyBot(a, p.me) ? "Your bot" : "Bot"}</Pill></>}</span></>;
   return (
     <li ref={row} tabIndex={-1} data-flip-key={v.id} class="fb-thread" {...asked} data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
@@ -821,14 +828,20 @@ function ThreadItem(p: {
         </ol>
       )}
       {p.asks && <AskLine asks={p.asks} view={v} readOnly={p.readOnly} />}
+      {task && <div class="fb-task">
+        <Icon name="kanban" size={13} />
+        {task.is === "making" ? <span>{task.name === "You" ? "You are" : `${task.name} is`} making a task from this</span>
+          : <><span>{done ? <span class="fb-task-done">Task done</span> : <TaskStand standing={task.standing} was="Task" />}</span><Button size="sm" kind="ghost" label={`Open the task made from ${name(v.value.author) === "You" ? "your" : `${name(v.value.author)}’s`} comment`} onClick={task.open}>Open</Button></>}
+      </div>}
       {p.tagStatus?.map((s) => <p key={s.key} class="fb-tagstatus" role="status" data-kind={s.kind}>{statusLine(s)}</p>)}
       {p.resolutionPending ? <p class="fb-resolved" role="status">Waiting for Canvas to confirm this thread.</p>
         : v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {v.value.resolved.by.id === p.me.id ? "you" : name(v.value.resolved.by)}</Pill></p>}
       {(!p.readOnly || offerCheck) && (
         <div class="fb-actions">
           {!p.readOnly && !v.value.resolved && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="flush fb-reply-trigger" disabled={p.resolutionPending || p.roomFull} onClick={() => p.onReplying(true)}>Reply</Button>}
+          {!p.readOnly && make && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="fb-quiet" onClick={() => make(v)}>Make a task…</Button>}
           {/* Reply is the row's one visible action; Resolve shows on hover or focus. Reopen, on a resolved thread, is always shown. */}
-          {!p.readOnly && <Button size="sm" kind="ghost" class={v.value.resolved ? "fb-resolve" : "fb-resolve fb-quiet"} disabled={!p.resolutionReady || p.resolutionPending} onClick={event => void p.onResolve(!v.value.resolved, event.currentTarget)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>}
+          {!p.readOnly && <Button size="sm" kind="ghost" class={v.value.resolved || done ? "fb-resolve" : "fb-resolve fb-quiet"} disabled={!p.resolutionReady || p.resolutionPending} onClick={event => void p.onResolve(!v.value.resolved, event.currentTarget)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>}
           {offerCheck && <Button size="sm" kind="ghost" class="flush fb-check-reply" aria-expanded={checkingCopy} onClick={() => {
             if (checkingCopy) setChecked(undefined);
             else if (p.canCheckReply() && editorKey && p.localReply) setChecked({ room: p.localReply.room, key: editorKey });

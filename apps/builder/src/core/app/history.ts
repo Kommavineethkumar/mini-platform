@@ -9,6 +9,7 @@
 // MAX_SNAPSHOTS sources and APP_BUDGET_BYTES of JSON as it is stored (core/app/pack.ts), and a single source over MAX_SOURCE_BYTES is
 // refused before it is ever stored. The first and the current sources are never pruned.
 // Pure apart from `commit`, which hashes with Web Crypto (in the worker, which has none, by itself). No DOM, no Preact.
+import { type JobTally, readTally } from "./jobTests";
 import { type Leftover, readLeftovers } from "./leftover";
 import { sha256Hex } from "@mini/sdk/sha256";
 import { readIcon } from "@mini/draw";
@@ -18,7 +19,7 @@ import { readTook } from "../carried";
 import { carryMoved } from "./moved";
 import { packApp, pageOrder, unpackPages } from "./pack";
 import { isTeamKey, newTeamKey } from "./team";
-import type { AppDraft, Draft, PastTurn, Turn, TurnStatus } from "../types";
+import type { AppDraft, Draft, PastTurn, Said, Turn, TurnStatus } from "../types";
 import { reviveUses } from "./uses";
 
 /** Most distinct sources kept. */
@@ -56,6 +57,8 @@ export interface TurnInput {
   added?: readonly string[];
   /** What Builder found not to work by using the app, and could not put right. */
   left?: readonly Leftover[];
+  /** How the app's own tests came out. */
+  tests?: JobTally;
   /** The model's raw reply, kept as `lastReply`. */
   reply?: string;
   /** Plan first: the brief (first turn) or the change plan (a large change) this turn was made from. Kept on the turn. */
@@ -68,6 +71,8 @@ export interface TurnInput {
   mine?: boolean;
   /** What the change took away that its ask did not name (`Turn.gone`). */
   gone?: readonly string[];
+  /** What the change means for the people who use the app (`Turn.said`). */
+  said?: Said;
   at?: number;
 }
 
@@ -127,11 +132,13 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
     fixes: input.fixes ?? 0,
     added: [...(input.added ?? [])],
     ...(input.left?.length ? { left: [...input.left] } : {}),
+    ...(input.tests ? { tests: input.tests } : {}),
     ...(input.plan?.trim() ? { plan: planOf(input.plan, kept.length === 0) } : {}),
     ...(input.naming ? { naming: input.naming } : {}),
     ...(input.took ? { took: input.took.from } : {}),
     ...(input.mine && (kept.length === 0 || kept[kept.length - 1]?.mine) ? { mine: true as const } : {}),
     ...(input.gone?.length ? { gone: [...input.gone] } : {}),
+    ...(input.said ? { said: input.said } : {}),
   };
   const turns = [...kept, turn];
   const reply = input.reply ?? app?.lastReply;
@@ -275,9 +282,15 @@ function reviveNaming(raw: unknown): Turn["naming"] {
   return from && to ? { from, to } : undefined;
 }
 
+function reviveSaid(raw: unknown): Said | undefined {
+  if (!isRecord(raw) || !isString(raw.records) || !raw.records.trim()) return undefined;
+  const people = Array.isArray(raw.people) ? raw.people.filter(isString).slice(0, 4).map((p) => p.slice(0, 300)) : [];
+  return { people, records: raw.records.slice(0, 600), ...(raw.goes === true ? { goes: true as const } : {}) };
+}
+
 function reviveTurn(raw: unknown, index: number): Turn | undefined {
   if (!isRecord(raw) || !isString(raw.id) || !isString(raw.ask) || !isString(raw.sha) || !isString(raw.status) || !STATUSES.has(raw.status)) return undefined;
-  const naming = reviveNaming(raw.naming), took = readTook(raw.took), called = calledOf(raw.called), left = readLeftovers(raw.left);
+  const naming = reviveNaming(raw.naming), took = readTook(raw.took), called = calledOf(raw.called), left = readLeftovers(raw.left), said = reviveSaid(raw.said), tests = readTally(raw.tests);
   return {
     id: raw.id,
     at: typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : 0,
@@ -290,12 +303,14 @@ function reviveTurn(raw: unknown, index: number): Turn | undefined {
     fixes: typeof raw.fixes === "number" && Number.isInteger(raw.fixes) && raw.fixes >= 0 ? raw.fixes : 0,
     added: Array.isArray(raw.added) ? raw.added.filter(isString) : [],
     ...(left.length ? { left } : {}),
+    ...(tests ? { tests } : {}),
     ...(isString(raw.plan) && raw.plan.trim() ? { plan: planOf(raw.plan, index === 0) } : {}),
     ...(naming ? { naming } : {}),
     ...(took ? { took } : {}),
     ...(raw.mine === true ? { mine: true as const } : {}),
     ...(called ? { called } : {}),
     ...(Array.isArray(raw.gone) && raw.gone.some(isString) ? { gone: raw.gone.filter(isString).slice(0, 8).map((g) => g.slice(0, 200)) } : {}),
+    ...(said ? { said } : {}),
   };
 }
 

@@ -7,7 +7,7 @@ import type { OrgTask, SnapshotMeta } from "./types";
 
 import { setAccount } from "./portal";
 import { ToastHost } from "./kitx";
-import { ProjectHome } from "./sections/ProjectHome";
+import { LinkedWork, ProjectHome } from "./sections/ProjectHome";
 import { rollupProjects } from "./projects";
 
 const must = <T>(value: T | null | undefined, what: string): T => {
@@ -36,10 +36,17 @@ beforeEach(() => {
 });
 vi.mock("./sections/DocumentReviews", () => ({ DocumentReviews: () => null }));
 // What the team is working from, and what changed, have reads of their own (team-items.ui.test.tsx, project-changes.ui.test.tsx).
-vi.mock("./sections/TeamItems", () => ({ ProjectItems: () => null }));
+vi.mock("./sections/TeamItems", () => ({ ProjectItems: () => null, NotChecked: () => null }));
 // So has "Open in" (project-apps.ui.test.tsx).
 vi.mock("./sections/ProjectApps", () => ({ ProjectApps: () => null }));
 vi.mock("./sections/ProjectChanges", () => ({ ProjectChanges: () => null }));
+// And how it stands, requests, what is ahead, decisions, people and shared apps (project-page.ui.test.tsx, coming-up.ui.test.tsx).
+vi.mock("./sections/HowItStands", () => ({ HowItStands: () => null }));
+vi.mock("./sections/ProjectRequests", () => ({ ProjectRequests: () => null }));
+vi.mock("./sections/ComingUp", () => ({ ProjectComingUp: () => null }));
+vi.mock("./sections/ProjectDecided", () => ({ ProjectDecided: () => null }));
+vi.mock("./sections/ProjectPeople", () => ({ ProjectPeople: () => null }));
+vi.mock("./sections/MadeApps", () => ({ MadeApps: () => null }));
 vi.mock("./sections/Projects", () => ({ openBoard: vi.fn() }));
 
 const TODAY = "2026-11-21";
@@ -351,7 +358,7 @@ it("shows already confirmed linked work and retries using the same bounded, unca
     return { ...fixtureLink(id, "Unrelated"), projects: [] };
   });
   try {
-    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY, onTab: () => {} }), root));
+    await act(() => render(h(LinkedWork, { row }), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Already visible link"));
     expect(root.textContent).toContain("Some linked work could not be checked.");
     expect(root.textContent).toContain("This view checks at most the first 8 portfolios.");
@@ -388,7 +395,7 @@ it("keeps the first failed linked work check visible while retrying it", async (
   });
   const find = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry linked work");
   try {
-    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY, onTab: () => {} }), root));
+    await act(() => render(h(LinkedWork, { row }), root));
     const retry = await vi.waitFor(() => {
       const button = find();
       if (!button) throw new Error("Missing linked work Retry");
@@ -424,7 +431,7 @@ it.each(["list", "detail"] as const)("drops a benign held %s read across a revie
     if (path === listed && stage === "detail") return { portfolios: [{ id: "held" }] };
     return new Promise(resolve => { complete = resolve; });
   });
-  const draw = () => render(h(ProjectHome, { row, tasks: [], today: TODAY, onTab: () => {} }), root);
+  const draw = () => render(h(LinkedWork, { row }), root);
   try {
     await act(draw);
     await vi.waitFor(() => expect(complete).toBeDefined());
@@ -452,13 +459,15 @@ it.each([false, true])("does not describe a cached empty evidence read as curren
   const refreshed = snap({ id: "newly-pinned", title: "Teammate evidence", authorName: "Fixture teammate", pinnedAt: 4 });
   read.mockReset().mockResolvedValueOnce(shared ? [snap({})] : []).mockReturnValueOnce(held).mockResolvedValueOnce([refreshed]);
   const section = () => [...root.querySelectorAll("section")].find(el => el.querySelector("h3")?.textContent === "Pinned evidence");
-  const empty = shared ? "Nothing pinned yet" : "Nothing has been shared";
+  // With nothing shared there is nothing to pin either, so the section waits until there is, or until that cannot be told.
+  const empty = "Nothing pinned yet";
   try {
     await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY, onTab: () => {} }), root));
-    await vi.waitFor(() => expect(section()?.textContent).toContain(empty));
+    if (shared) await vi.waitFor(() => expect(section()?.textContent).toContain(empty));
+    else { await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1)); await act(async () => {}); expect(section()).toBeUndefined(); }
     await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
-    expect(section()?.querySelector('[role="status"]')?.textContent).toBe("Checking pinned evidence…");
-    expect(section()?.textContent).not.toContain(empty);
+    if (shared) expect(section()?.querySelector('[role="status"]')?.textContent).toBe("Checking pinned evidence…");
+    expect(root.textContent).not.toContain(empty);
     await act(async () => { fail(new Error("Fixture evidence read failed")); await held.catch(() => undefined); });
     expect(section()?.textContent).toContain("Fixture evidence read failed");
     expect(section()?.textContent).not.toContain(empty);
@@ -494,7 +503,7 @@ it("reveals loaded cross-project dependencies past six without expanding the por
   const rows = () => [...root.querySelectorAll('ul[aria-label="Work in other projects linked to Project"] > li')];
   const button = () => [...root.querySelectorAll("button")].find(b => /^Show (?:first |\d+ more linked)/.test(b.textContent?.trim() ?? ""));
   try {
-    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY, onTab: () => {} }), root));
+    await act(() => render(h(LinkedWork, { row }), root));
     await vi.waitFor(() => expect(rows()).toHaveLength(6));
     expect(root.textContent).toContain("6 of 13 loaded");
     const more = must(button(), "reveal linked items");

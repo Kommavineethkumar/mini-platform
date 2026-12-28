@@ -47,3 +47,7 @@
   .home-card, .home-none { border: var(--bw) solid ButtonText; }
   .home-card::before, .home-changed::before { background: ButtonText; }
 }
+
+/* The team's project the window is in, under the greeting */
+.home-inproject { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; margin: var(--sp-2) 0 0; font-size: var(--fs-body); color: var(--muted); }
+.home-inproject > b { max-width: 100%; overflow: hidden; color: var(--ink); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }

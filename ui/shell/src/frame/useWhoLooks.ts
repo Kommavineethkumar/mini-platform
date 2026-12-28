@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { CollabScope } from "@mini/types";
 import { namesOf, whoSees } from "../state/whoCanSee";
 import { readLists } from "../state/whoCanSeeStore";
+import { readReach } from "../state/appRolesStore";
 
 const NOBODY: ReadonlySet<string> = new Set();
 const listed = new Intl.ListFormat("en");
@@ -18,6 +19,19 @@ export function useWhoLooks(scope: CollabScope, on = true): ReadonlySet<string> 
     return () => { up = false; };
   }, [scope.key, on]);
   return ids;
+}
+
+const ALL: { looks: ReadonlySet<string>; blind: ReadonlySet<string> } = { looks: NOBODY, blind: NOBODY };
+/** The same for one record of an app: whoever may only look at that app's shared records too, and whoever does not see them at all. */
+export function useWhoReaches({ scope, appId }: { scope: CollabScope; appId: string }): typeof ALL {
+  const looks = useWhoLooks(scope), [app, setApp] = useState(ALL);
+  useEffect(() => {
+    let up = true;
+    setApp(ALL);
+    readReach(scope, appId).then((r) => { if (up && r) setApp(r); }, () => { /* said without it */ });
+    return () => { up = false; };
+  }, [scope.key, appId]);
+  return app === ALL ? { looks, blind: NOBODY } : { looks: new Set([...looks, ...app.looks]), blind: app.blind };
 }
 
 /** "Vic can only look here, so they cannot answer." Empty when everybody chosen can do what is asked. */

@@ -50,7 +50,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
           <p class="muted" aria-hidden="true"><RollingFigures text={state} /></p><p class="sr-only" aria-live="polite">{state}</p>
           {g.shared && <p class="muted shared"><Icon name="users" size={13} /><span>{sharedLine(g.shared, fixed, !!sharing?.offline)}{fixed && !sharing?.offline && <>{" "}<AskForAccess collab={mini.collab} /></>}</span></p>}
           {/* In a team, a group of teammates' names reads as theirs too. It is not, until it is shared. */}
-          {!g.shared && sharing && <p class="muted shared"><Icon name="lock" size={13} /><span>Only you can see this group.</span></p>}
+          {!g.shared && sharing && <p class="muted shared"><Icon name="lock" size={13} /><span>Only you can see this group.{sharing.canWrite && !g.archived && <>{" "}<LinkButton haspopup="dialog" onClick={() => onAsk("share")}>{`Share with ${sharing.place}…`}</LinkButton></>}</span></p>}
         </div>
         <div class="head-acts">
           {!waiting && g.costs > 0 && <Button class="to-insights" icon="chart" label="Insights" title="See where the money went" onClick={onInsights}><span>Insights</span></Button>}

@@ -58,13 +58,13 @@ describe("a spreadsheet of records", () => {
 // ---- the screen
 
 const SCRIPT = `const d = mini.table("leads"); mini.table("people"); const list = document.getElementById("list"); const draw = () => { list.textContent = d.all().map((x) => x.company).join(","); }; d.examples([{ company: "Example" }]); d.onChange(draw); draw(); document.body.setAttribute("data-started", "");`;
-const app = (): AppDraft => ({ html: `<!doctype html><html><head><title>Sales</title></head><body><main class="page"><ul id="list"></ul><input id="name"><button id="add">Add</button></main>${block(SPEC)}<script>${SCRIPT}</script></body></html>`, header: { name: "Sales", description: "Sales.", icon: "list", permissions: [] }, turns: [], head: -1, snapshots: {} });
-const draft = (): Draft => ({ ...withApp(draftOf("focus"), app()), name: "Sales" });
+const app = (spec: unknown = SPEC): AppDraft => ({ html: `<!doctype html><html><head><title>Sales</title></head><body><main class="page"><ul id="list"></ul><input id="name"><button id="add">Add</button></main>${block(spec)}<script>${SCRIPT}</script></body></html>`, header: { name: "Sales", description: "Sales.", icon: "list", permissions: [] }, turns: [], head: -1, snapshots: {} });
+const draft = (spec?: unknown): Draft => ({ ...withApp(draftOf("focus"), app(spec)), name: "Sales" });
 const wait = <T>(what: () => T) => vi.waitFor(what, { timeout: 4000, interval: 10 });
 const KV = [...PEOPLE.map((r) => [`tb:people:${r.id}`, r]), ...LEADS.map((r) => [`tb:leads:${r.id}`, r]), ["tb:leads:c", kept("c", { company: "Birch", stage: "New" })]] as [string, unknown][];
 
-async function start(kv = KV, first = "Records") {
-  const p = office(draft()).person("Me", "member", { team: false, kv });
+async function start(kv = KV, first = "Records", spec?: unknown) {
+  const p = office(draft(spec)).person("Me", "member", { team: false, kv });
   await wait(() => expect(p.el("[data-started]")).toBeTruthy());
   const printed: { title: string; text: string; heads: string[]; css: string }[] = [];
   (p.win as unknown as { print(): void }).print = () => {
@@ -127,6 +127,22 @@ describe("the screen to print or save", () => {
     await h.press("Save as .csv instead");
     await wait(() => expect(h.p.saved).toHaveLength(1));
     expect(await h.p.saved[0]?.text()).toContain("Company,Stage,Follow up\r\n");
+  });
+  it("shows all the files of a field, and names them in the file", async () => {
+    const spec = { ...SPEC, leads: { ...SPEC.leads, fields: { ...SPEC.leads.fields, photos: "files" } } };
+    const file = (id: string, type = "image/jpeg") => ({ id, name: id, type, size: 10 });
+    const photos = [file("wall.jpg"), file("plan.pdf", "application/pdf"), file("roof.jpg")];
+    const h = await start([["tb:leads:c", kept("c", { company: "Birch", stage: "New", photos })]] as typeof KV, "Records", spec);
+    await h.press("Leads (1)");
+    await h.title("Print or save leads");
+    expect(h.page()).toMatch(/Photoswall\.jpg/);
+    // A picture that is on a teammate's computer leaves its name.
+    await h.press("Print or save as PDF");
+    await wait(() => expect(h.printed).toHaveLength(1));
+    for (const { name } of photos) expect(h.printed[0]?.text).toContain(name);
+    await h.press("Save as .csv instead");
+    await wait(() => expect(h.p.saved).toHaveLength(1));
+    expect(await h.p.saved[0]?.text()).toContain('"wall.jpg; plan.pdf; roof.jpg"');
   });
   it("takes what the table shows: the ticked ones, the ones that match, in their order", async () => {
     const h = await start();

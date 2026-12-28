@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_ASKS, NOTES_MAX, STARTS, answerProblems, askedProblem, askedWith, answersText, blankForm, choicesOf, draftOf, draftProblems, formOf, formProblem, formWords, newAsk, newFormId, readForms, requestKey, requestOf, requestProblem,
-  refusalOf, refusalsByTask, refusedOf, refusedWords, requestTask, requestsByTask, seenBy, tooLong, untouched, type FormAsk, type FormDraft, type FormEntry, type Refusal, type Refusals, type RequestForm,
+  refusalOf, refusalsByTask, refusedOf, requestFor, refusedWords, requestTask, requestsByTask, seenBy, tooLong, untouched, type FormAsk, type FormDraft, type FormEntry, type Refusal, type Refusals, type RequestForm,
 } from "../src/forms";
 
 const BY = { id: "ana", name: "Ana" }, COLUMNS = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }], PEOPLE = [{ id: "ana", name: "Ana" }, { id: "priya", name: "Priya" }];
@@ -39,6 +39,8 @@ describe("what the room holds", () => {
     expect([...read.keys()]).toEqual(["t1"]);
     // A teammate's word about somebody else's task is not said in that person's name.
     expect([askedWith(read, { id: "t1", createdBy: { id: "acct/ana" } }), askedWith(read, { id: "t1", createdBy: { id: "priya" } }), askedWith(read, { id: "t2", createdBy: { id: "ana" } })]).toEqual(["Design request", undefined, undefined]);
+    expect(requestFor(read, { id: "t1", createdBy: { id: "acct/ana" } })?.person).toBe("ana");
+    expect([requestFor(read, { id: "t1", createdBy: { id: "priya" } }), requestFor(read, { id: "t1" })]).toEqual([undefined, undefined]);
   });
 });
 

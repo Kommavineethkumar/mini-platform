@@ -440,6 +440,12 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     const to = open ?? doc.body;
     if (host.parentNode !== to) to.appendChild(host);
   };
+  /** How much of the bottom it takes: an app's own message, with its Undo, stands above it (kit.ts, `.toast`). */
+  const above = () => {
+    const high = drawn && host?.isConnected ? host.getBoundingClientRect().height : 0;
+    if (high) doc.documentElement.style.setProperty("--mini-saves", `${Math.ceil(high) - 12}px`);
+    else doc.documentElement.style.removeProperty("--mini-saves");
+  };
   const button = (label: string, press: () => void, mark?: string) => {
     const b = doc.createElement("button");
     b.type = "button";
@@ -463,6 +469,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     if (!n) {
       host?.remove();
       drawn = "";
+      above();
       hidden = "";
       copied = "";
       return;
@@ -514,6 +521,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
       box.append(text, ...(n.calm ? [] : [row]));
     }
     root.replaceChildren(style, box);
+    above();
     // The pressed button is another one now: a person on the keyboard goes on from the same place.
     if (had) {
       const all = Array.from(root.querySelectorAll("button"));

@@ -5,6 +5,7 @@
 // Taken over: milestones, tasks (title, notes, labels), the description and the board's own columns. People, comments, shared
 // items, check-ins, discussions and access are never read here, so none of them can come along.
 import { unclear } from "@mini/briefs/answer";
+import { withoutAsked } from "@mini/briefs/handover";
 import { isAdminRole } from "./perms";
 import { addDays, isClosed, type ProjectRow } from "./projects";
 import { inTurn } from "./teamItems";
@@ -97,7 +98,7 @@ export function bringFrom(old: { targetDate?: string | null | undefined; descrip
     return [one];
   }).sort((a, b) => by(a).localeCompare(by(b)));
   const works = old.tasks.flatMap((t): Work[] => {
-    const one = { key: t.id, title: line(t.title, MAX.title), notes: unticked(text(t.notes)), labels: labelsOf(t.labels), due: realDay(t.due), milestone: t.milestoneId ?? undefined };
+    const one = { key: t.id, title: line(t.title, MAX.title), notes: unticked(withoutAsked(text(t.notes))), labels: labelsOf(t.labels), due: realDay(t.due), milestone: t.milestoneId ?? undefined };
     if (!one.key || !one.title) return [];
     if ([one.title, ...one.labels].some(holdsSecret)) { held.tasks++; return []; }
     return [one];

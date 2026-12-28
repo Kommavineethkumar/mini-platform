@@ -9,14 +9,16 @@
 //   * a hand-over note and the "assigned you" that came with it are one row: the assignment, which shows the note's words;
 //   * a reminder ("Still waiting for your look.") and what it reminds of are one row: the ask, which says when they were reminded.
 //     Answering the ask reads both, and a reminder about an ask that was only read brings the ask back;
+//   * "Is this what you needed?" and the "Finished" note about the same task are one row, the newest: the answer goes on the task;
 //   * unread direct messages are one row for each conversation; a mention in one of them has its own row, which then says how
 //     many more are unread there;
 //   * a task that is due AND has a notice about it is one row: the notice (it carries the actions), with the due date on it.
-import { isHandoverNote, remindNote, requestNote, type WaitsFor } from "@mini/briefs/handover";
+import { isHandoverNote, outcomeNote, remindNote, requestNote, type WaitsFor } from "@mini/briefs/handover";
 import { isOwnNotice, type Address, type Conversation, type OrgNotification } from "@mini/types";
 import { unreadOf } from "@mini/sdk/conversations";
 import { FILTER_LABEL, INBOX_FILTERS, inboxKind, type InboxFilter, type InboxKind } from "./inboxFilter";
 import { dueText, isDueSoon, isMine, isOverdue } from "./projects";
+import { fitTask } from "./noticeLink";
 import type { DocNeed } from "./docNeeds";
 import type { RunHandoff } from "./runHandoffs";
 import type { OrgTask } from "./types";
@@ -33,7 +35,7 @@ export type NeedItem =
   | { type: "doc"; key: string; doc: DocNeed; due?: NeedDue }
   /** A run a teammate offers, or (`answered`) the answer to one this person offered. */
   | { type: "offer"; key: string; offer: RunHandoff; answered: boolean }
-  | { type: "notice"; key: string; notice: OrgNotification; kind: InboxKind; /** Unread copies of the same notice, marked read with it. */ also: string[]; due?: NeedDue; /** Other unread messages in the same direct messages. */ more?: number; /** When they were last reminded of it. */ remindedAt?: number };
+  | { type: "notice"; key: string; notice: OrgNotification; kind: InboxKind; /** Unread copies of the same notice, marked read with it. */ also: string[]; due?: NeedDue; /** Other unread messages in the same direct messages. */ more?: number; /** When they were last reminded of it. */ remindedAt?: number; /** The finished task this person asked for, and the message that asks whether it is what they needed. */ fit?: { task: string; ask: string } };
 
 export interface NeedsInput {
   tasks: readonly OrgTask[];
@@ -146,6 +148,32 @@ function joinReminders(list: Notice[], meId: string): Notice[] {
   return rows;
 }
 
+/**
+ * Board asks whoever wanted a task whether it is what they needed, in a message, and whoever finished it may have written what was done
+ * on the task: one row for a task, the newest of them. It keeps the key of the message when the note comes after it.
+ */
+function joinFits(list: Notice[], meId: string): Notice[] {
+  const me = bare(meId), asks = new Map<string, Notice[]>(), gone = new Set<Notice>();
+  for (const n of list) { const task = fitTask(n.notice, me); if (task) asks.set(task, [...(asks.get(task) ?? []), n]); }
+  const newest = (a: Notice, b: Notice) => b.notice.createdAt - a.notice.createdAt;
+  for (const [task, rows] of asks) {
+    const told = list.filter((n) => n.notice.kind === "task" && taskOf(n.notice) === task && outcomeNote(n.notice.body, me)?.came === "finished");
+    const [row, ...older] = [...rows, ...told].sort(newest), ask = [...rows].sort(newest)[0];
+    if (!row || !ask) continue;
+    for (const n of older) {
+      // A note of an earlier round that was read is history.
+      if (n.notice.readAt && !rows.includes(n)) continue;
+      gone.add(n);
+      if (n.notice.readAt) continue;
+      row.also.push(n.notice.id, ...n.also);
+      if (row.notice.readAt) row.notice = { ...row.notice, readAt: null };
+    }
+    row.key = ask.key;
+    row.fit = { task, ask: ask.notice.id };
+  }
+  return list.filter((n) => !gone.has(n));
+}
+
 /** Unread direct messages: a conversation with an unread mention is told by that mention's row, the newest when there are several. */
 function joinTalks(list: Notice[], talks: readonly TalkRow[]): NeedItem[] {
   return talks.flatMap((talk): NeedItem[] => {
@@ -183,7 +211,7 @@ const things = (i: NeedItem): number => (i.type === "approvals" ? i.count : i.ty
  * notices (newest first), work due this week (earliest first), then what was already read.
  */
 export function whatNeedsMe(input: NeedsInput): { items: NeedItem[]; waiting: number } {
-  const notices = joinReminders(joinHandovers(uniqueNotices(input.notifications)), input.meId);
+  const notices = joinFits(joinReminders(joinHandovers(uniqueNotices(input.notifications)), input.meId), input.meId);
   const items: NeedItem[] = [];
   if (input.approvals && input.approvals > 0) items.push({ type: "approvals", key: "approvals", count: input.approvals });
   // A mention is a row of its own, so its conversation is not counted a second time.

@@ -127,6 +127,8 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
   since the words beside them say the same.
 - **People and things can be cards** (`cards` on a view), a week can show who is on each day (`weekStrip`), and a summary can show the parts of a
   whole (`mixBar`).
+- **A line is ticked off** with `tick`. `tickOn` keeps the box to one view, where the line isn't struck through either: guests are ticked off
+  under "At the door" of Guest list, and people who are here aren't done with.
 - **A wide window keeps the list** and opens a record beside it. A narrow one opens it in place of the list, with a way back.
 - **An empty screen** has a picture, one line on what goes there, and the button that adds the first one.
 - A person's own list, made from a sheet or in words (`own.ts`), gets the same: colours for the words of its choices, and a picture from its fields.
@@ -135,10 +137,11 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; ten are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; thirteen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads, what is known, and what to do
-after), **Event day** (the plan minute by minute, with what is on now and one press to move the rest) and **Access desk** (who asks for a system,
+after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move the rest, and
+what went wrong and well) and **Access desk** (who asks for a system,
 who says yes, who sets it up, everything to take away when somebody leaves, and a review where each owner says what stays). Access desk only
 keeps the record: it gives and takes nothing by itself and says so with "To do by hand". The sixth is **Interviews** (who talks to each
 candidate, what everybody thinks, and what is decided and why). The seventh is **Support** (who asks for help and who answers, everything that
@@ -148,6 +151,10 @@ a few people plan and many come now and then. The ninth is **Purchases** (who as
 budget has left, and the list that closes the month). It pays and orders nothing: somebody orders it where they usually do and says here what it cost.
 The tenth is **Sign-offs** (what each client asked for, what they have seen, what they want changed, and who signed off what), for a studio, an
 agency or somebody who works alone.
+
+Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
+what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together
+with what is still to enter) and **Branch shifts** (who works where and when, who cannot come, who can step in, and a swap of two shifts).
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
   sharing from the line at the top, who added what, comments, handing over, mentions, the Agent and search.
@@ -166,6 +173,10 @@ agency or somebody who works alone.
 - **One goes on where another stops.** New starters asks once whether it may look at the candidates of an app that keeps them
   (`mini.records("candidate")`, [made-app-records](made-app-records.md)). Whoever is hired there and is not on the list yet is offered at the
   top, and one press opens the form with the name and the job. It only reads: Interviews and the Hiring tracker stay as they are.
+  Event day does the same with guests (`mini.records("guest")`): how many come stands with the event that is next, how many are here on its day,
+  and that number can be written down in the look back.
+- **What is over helps the next one.** A new event in Event day starts with the plan, the list and the suppliers of the last one, each on its new
+  date and to be asked again, and shows what went wrong until somebody puts it on the list or leaves it. What is due after the day stands under After.
 - **They look soft, like the icons of apps.** White cards with round corners and a gentle shadow on Mini's own page, one pale shade where the
   eye should go first, bars and rings a little lighter than their colour, and a pale colour for each person that stays the same everywhere.
   Words keep their contrast: a shade behind them is pale and the words on it are darker.
@@ -176,6 +187,8 @@ agency or somebody who works alone.
 - **Two people can do the same thing at once.** In Support, whoever writes a reply hears that somebody else has the request, or replied first.
   What a record says of itself can be older than what stands with it (a teammate was offline, a task was moved on the Board), so where it
   matters the app goes by what stands with it: nobody waits for somebody whose words came last.
+- **Several people mark one list.** In the Class register each person has one record a month, a line for each day, so leaders who mark
+  different people never write over each other. A record a day for each person would reach the limit of a shared table within a term.
 - **Many people sign up at once.** In Helpers everybody adds a line of their own and nobody changes a line of somebody else, so people who
   may only add can sign up and say that they can't come, also when an organiser wrote their name down. The last word of a person counts. Who
   signed up first has the places and the rest are in reserve, in that order, and move up by themselves when a place comes free. That is worked
@@ -186,6 +199,11 @@ agency or somebody who works alone.
   sends nothing. The page says that whoever can open the app sees every client in it and each round before it is sent, so it stays with the team, and
   "Copy where it stands" gives one client's work without a word about another. Each change
   the client wants is a record of its own, so two people can tick them off at once. Removing a client takes the pieces, their rounds and their changes along, and Undo brings all of it back.
+- **What people say is a record, so two at once both count.** In Branch stock nobody writes how many there are: what came in, went out, was
+  sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
+  take it" are answers of their own, so somebody who may only add can say them, and whoever plans gives the shift. A swap changes both
+  shifts or none, and nobody is given two at once, in whatever branch the other one is.
+- **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
 ## What every one does

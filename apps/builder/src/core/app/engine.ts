@@ -14,7 +14,7 @@ import type { ModelChunk } from "@mini/sdk";
 import { faceOf } from "../appIcon";
 import { namingOf, renameInPage, withNaming } from "../naming";
 import type { Minded } from "../appnotes";
-import type { AppDraft, CapDraft, Draft, Turn, TurnStatus } from "../types";
+import type { AppDraft, CapDraft, Draft, Said, Turn, TurnStatus } from "../types";
 import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
 import { beforeText, KEEP_MAX_TOKENS, keepText, lostText } from "./keepPrompt";
@@ -40,7 +40,9 @@ import {
 } from "./plan";
 import { type HouseStyle, restyled, STANDARD, styleFor } from "../vibe/styles";
 import { BARE_QUESTIONS, howMuchItSays, type PlanQuestion } from "./questions";
-import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines, withoutNext } from "./planread";
+import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines, withoutNext, withoutSaid } from "./planread";
+import { carryMoved } from "./moved";
+import { LOOKS_SAID, onlyLooks, SAY_MAX_TOKENS, saidAfter, saidByCode, saidIn, sayMessages } from "./sayFirst";
 import { armTries } from "./tries";
 import type { EaseFinding, EaseReport } from "./ease";
 import { isClear } from "./clear";
@@ -76,6 +78,7 @@ import {
   repairMessages,
   sourceLimit,
   reviewTrace,
+  stripThinking,
   SMALL_MEMORY_NOTE,
   SMALL_MEMORY_SOURCE_BYTES,
   type Thinking,
@@ -86,6 +89,7 @@ import { approvalAsks } from "./reach";
 import { sanitize } from "./sanitize";
 import { sendProblems, sendsText } from "./sends";
 import { EVERYDAY_CODES } from "./flows";
+import { isTestCode, JOB_LIMITS, type JobResult, type JobTally, type JobTest, readTests, tallyOf, TESTS_ASK_NEW, testCode, testsAskChange, testsGone, testsHeld, withTests } from "./jobTests";
 import { fixText, knownFaultsText, type Leftover, leftovers } from "./leftover";
 import { agentSetupText } from "./agentSetup";
 import { showProblems, showsText } from "./shows";
@@ -123,7 +127,7 @@ export interface TurnRequest {
   emit: (line: string) => void;
   /** Runs the app in a hidden frame (§1.10). Absent: no smoke run. `aside`: the version before this change is run, to compare with.
    *  With `seen`, the first screen as measured, a new app gets a design review. */
-  smoke?: (html: string, signal: AbortSignal, aside?: boolean) => Promise<readonly SmokeProblem[] | { problems: readonly SmokeProblem[]; seen?: SeenScreens; ease?: EaseReport }>;
+  smoke?: (html: string, signal: AbortSignal, aside?: boolean) => Promise<readonly SmokeProblem[] | { problems: readonly SmokeProblem[]; seen?: SeenScreens; ease?: EaseReport; tests?: readonly JobResult[] }>;
   /**
    * Asked when an edit gives the app a capability it did not have (§1.7), and when a new app or an edit
    * reaches the internet (one `net.fetch:<site>` per new website), uses the AI model (which Mini does
@@ -184,6 +188,12 @@ export interface TurnRequest {
   onDone?: (line: string) => void;
   /** Called once with the plan this turn was made from (the brief, or a large change's plan), as soon as it is known. */
   onPlan?: (plan: string) => void;
+  /**
+   * Other people use the app (core/published.ts `peopleUse`): what the change means for them and for what they put in, told once
+   * before anything is written. The change waits for the answer when there is one to wait for; false drops the turn. Absent: nothing
+   * is worked out, and the turn makes no request more than it did.
+   */
+  sayFirst?: (said: Said) => void | Promise<boolean>;
   /**
    * Cross-app data (core/app/crossApp.ts): the read-only actions of other apps on this Mini. The planner is shown them,
    * and an app may `mini.use` only these. Absent: every `mini.use` is a problem the model is asked to take out.
@@ -272,6 +282,7 @@ export const PROGRESS = {
   reading: "Reading your request…",
   planning: "Reading your request and planning the app…",
   planningChange: "Reading your request and planning the change…",
+  saying: "Working out what changes for the people using it…",
   reviewing: "Checking the app against the plan…",
   reviewFix: "Fixing what the plan asked for…",
   keeping: "Putting back what the change left out…",
@@ -436,6 +447,9 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // The plan the app is built from (a new app) or already has (a change), and the plan of this change when it is large.
     let brief: string | undefined;
     let changePlan: string | undefined;
+    // What a change means for the people who use the app, and whether it is about this change or only true of every one.
+    let said: Said | undefined;
+    let known = true;
     // A turn that was cut off is gone on with: what it had is not made again.
     const from = small ? undefined : request.resume && keepable(request.resume);
     let work: KeptWork = from ?? {};
@@ -448,7 +462,16 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       brief = planned.brief;
     } else if (app && !small) {
       brief = storedBrief(app);
-      if (planning && brief && isLargeChange(splitPointed(ask).said, current)) changePlan = await planChange(request, brief);
+      if (planning && brief && isLargeChange(splitPointed(ask).said, current)) ({ plan: changePlan, said } = await planChange(request, brief));
+    }
+    if (app && request.sayFirst) {
+      if (!said) said = onlyLooks(ask, current) ? LOOKS_SAID : small ? undefined : await sayWhat(request, app);
+      if (!said) {
+        known = false;
+        said = saidByCode(ask, current);
+      }
+      if ((await request.sayFirst(said)) === false) return unchanged("stopped");
+      check(signal);
     }
     // The style: a new app takes the layout its brief picked, and the rest from the style it is made in, unless the person named
     // a colour, a size or a typeface themselves (in the ask or in their notes). An edit keeps the style its app was
@@ -483,6 +506,8 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
           ...(small ? {} : { keep: [keepText(current, previous ? style : undefined), beforeText(ask, earlierPages(app), app.html)].filter(Boolean).join("\n\n") }),
         })
       : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE, others, request.background, materialFor(request));
+    // The tests of its main jobs are written in the same reply as the app, and go with it from then on (jobTests.ts).
+    if (request.smoke && !small) sent = withAsk(sent, app ? testsAskChange(app.html) : TESTS_ASK_NEW);
     // Steps made for each build: the writing reply plans its own steps. Its lines are stripped from every reply of this turn.
     const strip = Boolean(request.steps);
     if (request.steps && !small) sent = withAsk(sent, app ? STEPS_ASK_CHANGE : STEPS_ASK_NEW);
@@ -605,14 +630,18 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
 
     // Used the way a person uses it: what does not work then is put right, and tried again, before the looks are tidied. On a change
     // only what the change broke counts, and what an earlier turn left; a fault the app always had is not this change's to mend.
-    let left: RepairProblem[] = [];
+    let left: RepairProblem[] = [], tests: JobTally | undefined;
     if (request.smoke && problems.length === 0) {
       const mended = await mendEveryday(request, candidate, brief, notes, style, small);
       candidate = mended.candidate;
       left = mended.left;
+      tests = mended.tests;
       fixes += mended.fixes;
       if (mended.fixes > 0) did(DONE.mended);
     }
+
+    /** The tests as they stand now: what only tidies the app from here on has no say in them. */
+    const settledTests = readTests(candidate.html);
 
     // The design review: one bounded turn that looks at the measured first screen of a new app that works.
     if (!app && request.review && plan && !small && problems.length === 0) {
@@ -649,7 +678,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
         // (a severe layout warning, a worked example that now fails) may appear.
         const kept = sameCore(candidate, tried);
         // Polish starts only with no review finding left, so any review finding after it is new.
-        const worse = after.review.length > 0 || after.polish.some((p) => weight(p) >= 3 && !state.polish.some((q) => q.code === p.code));
+        const worse = after.review.length > 0 || after.everyday.some((p) => !state.everyday.some((q) => q.code === p.code)) || after.polish.some((p) => weight(p) >= 3 && !state.polish.some((q) => q.code === p.code));
         if (shrunk || !kept || worse || after.errors.length > 0 || polishScore(after.polish) >= polishScore(state.polish)) break;
         candidate = tried;
         state = after;
@@ -704,10 +733,11 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // A new name or icon: the page's own title and heading follow the name, and the step carries both, so Undo takes them back.
     const naming = app && newNaming(draft, app.header, candidate.header, candidate.symbol);
     const page = app && naming && naming.to.name !== naming.from.name ? renameInPage(candidate.html, [app.header.name, draft.app?.header.name ?? ""], naming.to.name) : candidate.html;
+    const tested = withTests(page, settledTests);
     try {
       next = await commit(app, {
         // What the person changed by hand stays, also when the model wrote the page again without it (core/hand.ts).
-        html: callsInto(await withRecipes(request, app ? carryHand(app.html, page) : page), callsOf(request)),
+        html: callsInto(await withRecipes(request, app ? carryHand(app.html, tested) : tested), callsOf(request)),
         header: withUses({ ...candidate.header, permissions: caps.caps }, declared),
         ask,
         ...(candidate.say ? { say: candidate.say } : {}),
@@ -715,11 +745,14 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
         fixes,
         added: [...caps.added, ...newUses],
         ...(left.length ? { left: leftovers(left) } : {}),
+        ...(tests ? { tests } : {}),
         reply: strip ? stripSteps(reply) : reply,
         ...(plan ? { plan } : {}),
         ...(naming ? { naming } : {}),
         ...(request.mine ? { mine: true } : {}),
-        gone: lostForPeople(lostIn(candidate.html), settled),
+        // With people using it, what they put in is told by `said`, once.
+        gone: lostForPeople(lostIn(candidate.html).filter((l) => !(said && l.kind === "saved")), settled),
+        ...(app && said ? { said: saidAfter(said, known, app.html, carryMoved(app.html, page)) } : {}),
       });
     } catch (e) {
       return unchanged("failed", [...problems, { code: "html.size", message: (e as Error).message }]);
@@ -833,11 +866,24 @@ async function planBrief(request: TurnRequest): Promise<{ brief?: string; questi
  * The planning turn before a large change: a short plan that fits the change into the app's brief. Bounded and skippable
  * like `planBrief`: a failure or an empty reply gives undefined, and the change is made from the person's words alone.
  */
-async function planChange(request: TurnRequest, brief: string): Promise<string | undefined> {
+async function planChange(request: TurnRequest, brief: string): Promise<{ plan?: string; said?: Said }> {
   request.emit(PROGRESS.planningChange);
   try {
-    const reply = await stream(request, changePlanMessages(brief, request.ask, request.appNotes, otherApps(request), appNow(request.draft.app?.html ?? "")), "", { limit: CHANGE_PLAN_MAX_TOKENS, thinking: PLANNING_THINKING });
-    return cleanChangePlan(reply) ?? undefined;
+    const reply = await stream(request, changePlanMessages(brief, request.ask, request.appNotes, otherApps(request), appNow(request.draft.app?.html ?? ""), request.sayFirst !== undefined), "", { limit: CHANGE_PLAN_MAX_TOKENS, thinking: PLANNING_THINKING });
+    const said = request.sayFirst ? saidIn(reply) : null, plan = cleanChangePlan(request.sayFirst ? withoutSaid(stripThinking(reply)) : reply);
+    return { ...(plan ? { plan } : {}), ...(said ? { said } : {}) };
+  } catch (e) {
+    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted || triesMade(e)) throw e;
+    return {};
+  }
+}
+
+/** One short request for what a change means for the people who use the app, when no plan said it. Undefined when it does not come out. */
+async function sayWhat(request: TurnRequest, app: AppDraft): Promise<Said | undefined> {
+  request.emit(PROGRESS.saying);
+  try {
+    const messages = sayMessages({ name: app.header.name, about: app.header.description, html: app.html }, request.ask, request.appNotes);
+    return saidIn(await stream(request, messages, "", { limit: SAY_MAX_TOKENS })) ?? undefined;
   } catch (e) {
     if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted || triesMade(e)) throw e;
     return undefined;
@@ -960,7 +1006,7 @@ async function faultsBefore(request: TurnRequest, known: readonly Leftover[]): P
   const ran = await request.smoke(page, request.signal, true);
   check(request.signal);
   if ("problems" in ran && ran.ease) knowEase(page, ran.ease.findings);
-  return new Set(("problems" in ran ? ran.problems : ran).map((p) => p.code).filter((code) => EVERYDAY_CODES.has(code) && !known.some((k) => k.code === code)));
+  return new Set(("problems" in ran ? ran.problems : ran).map((p) => p.code).filter((code) => ofUse(code) && !known.some((k) => k.code === code)));
 }
 
 /**
@@ -968,10 +1014,12 @@ async function faultsBefore(request: TurnRequest, known: readonly Leftover[]): P
  * checked and used again. A fix is kept only when fewer faults are left than before and nothing else broke. Gives what is still
  * wrong, so the person is told instead of finding out. A small-memory model has no room for these turns; its faults are only told.
  */
-async function mendEveryday(request: TurnRequest, candidate: Candidate, brief: string | undefined, notes: string[], style: Style | undefined, small: boolean): Promise<{ candidate: Candidate; left: RepairProblem[]; fixes: number }> {
+async function mendEveryday(request: TurnRequest, candidate: Candidate, brief: string | undefined, notes: string[], style: Style | undefined, small: boolean): Promise<{ candidate: Candidate; left: RepairProblem[]; fixes: number; tests?: JobTally }> {
+  const was = request.draft.app, known = was?.turns[was.head]?.left ?? [], had = was ? readTests(was.html) : [];
+  candidate = await withOldTests(request, candidate, had);
   let state = await inspect(request, candidate);
-  if (state.everyday.length === 0) return { candidate, left: [], fixes: 0 };
-  const was = request.draft.app, known = was?.turns[was.head]?.left ?? [];
+  const tally = () => (state.tests?.length ? { tests: tallyOf(state.tests) } : {});
+  if (state.everyday.length === 0) return { candidate, left: [], fixes: 0, ...tally() };
   const before = state.everyday.every((p) => known.some((k) => k.code === p.code)) ? new Set<string>() : await faultsBefore(request, known);
   const ours = (s: Inspection) => s.everyday.filter((p) => !before.has(p.code));
   let left = ours(state), fixes = 0, failed = false;
@@ -984,7 +1032,9 @@ async function mendEveryday(request: TurnRequest, candidate: Candidate, brief: s
       failed = true;
       if (!next.ok) continue;
       const found: string[] = [];
-      const tried = clean({ ...next.candidate, say: candidate.say ?? next.candidate.say }, found, style);
+      // A repair mends the app and not its tests, but for one that is new with this change: that may be what is wrong.
+      const now = readTests(candidate.html), open = new Set(now.filter((t) => left.some((p) => p.code === testCode(t.job)) && testsGone([t], had).length > 0).map((t) => t.job));
+      const tried = clean({ ...next.candidate, html: withTests(next.candidate.html, testsHeld(now, readTests(next.candidate.html), open)), say: candidate.say ?? next.candidate.say }, found, style);
       const after = await inspect(request, tried), still = ours(after);
       const broke = after.errors.length > 0 || after.review.some((p) => !state.review.some((q) => q.code === p.code)) || still.some((p) => !left.some((q) => q.code === p.code));
       if (broke || still.length >= left.length) continue;
@@ -1000,8 +1050,26 @@ async function mendEveryday(request: TurnRequest, candidate: Candidate, brief: s
       break;
     }
   }
-  return { candidate, left, fixes };
+  return { candidate, left, fixes, ...tally() };
 }
+
+/**
+ * A change keeps the tests the app had: one that it left out is put back. One of those that now fails, where the change wrote the
+ * other tests on purpose, was for something the change took away, and goes with it.
+ */
+async function withOldTests(request: TurnRequest, candidate: Candidate, had: readonly JobTest[]): Promise<Candidate> {
+  const now = readTests(candidate.html), gone = testsGone(had, now).slice(0, JOB_LIMITS.tests - now.length);
+  if (gone.length === 0) return candidate;
+  const whole = { ...candidate, html: withTests(candidate.html, [...now, ...gone]) };
+  const state = await inspect(request, whole), over = now.length === 0 ? [] : gone.filter((t) => state.everyday.some((p) => p.code === testCode(t.job)));
+  if (over.length === 0) return whole;
+  const kept = { ...candidate, html: withTests(candidate.html, [...now, ...gone.filter((t) => !over.includes(t))]) };
+  const isOver = (job: string) => over.some((t) => t.job === job);
+  inspected.set(kept, { ...state, everyday: state.everyday.filter((p) => !over.some((t) => p.code === testCode(t.job))), ...(state.tests ? { tests: state.tests.filter((r) => !isOver(r.job)) } : {}) });
+  return kept;
+}
+/** A fault found by using the app, by the everyday run or by one of the app's own tests. */
+const ofUse = (code: string): boolean => EVERYDAY_CODES.has(code) || isTestCode(code);
 
 /**
  * The design review (designReview.ts): the first screen as measured, read against the brief's LOOK and a short rubric, and answered
@@ -1380,6 +1448,8 @@ interface Inspection {
   ease?: readonly EaseFinding[];
   /** What did not work when the app was used the way a person does (flows.ts). */
   everyday: RepairProblem[];
+  /** What came of the app's own tests. */
+  tests?: readonly JobResult[];
   /** Whether it passed the checks and was started. */
   ran: boolean;
 }
@@ -1429,7 +1499,7 @@ async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<
     disarm();
   }
   check(request.signal);
-  const { problems: smoked, seen, ease } = "problems" in ran ? ran : { problems: ran, seen: undefined, ease: undefined };
+  const { problems: smoked, seen, ease, tests } = "problems" in ran ? ran : { problems: ran, seen: undefined, ease: undefined, tests: undefined };
   if (ease) knowEase(page, ease.findings);
   const warned = (keep: (code: string) => boolean) =>
     smoked.filter((problem) => problem.severity === "warn" && keep(problem.code)).map(({ severity: _severity, ...problem }) => problem);
@@ -1440,7 +1510,8 @@ async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<
     tried: warned((code) => code.startsWith("try.")),
     ...(seen ? { seen } : {}),
     ...(ease ? { ease: ease.findings } : {}),
-    everyday: warned((code) => EVERYDAY_CODES.has(code)),
+    everyday: warned(ofUse),
+    ...(tests ? { tests } : {}),
     ran: !smoked.some((p) => p.code === "js.syntax"),
   };
 }

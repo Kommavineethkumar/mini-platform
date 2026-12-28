@@ -3,7 +3,7 @@
 // changed in it since the person was last here is state/homeVisit.ts; frame/Home.tsx puts these between the question and the apps. A
 // row does what the project's row in the sidebar does, and what is started here goes in it.
 import { useRef, useState } from "preact/hooks";
-import { AppIcon, Button, ago, agoInline } from "@mini/kit";
+import { AppIcon, Button, Icon, LinkButton, ago, agoInline } from "@mini/kit";
 import { api } from "../api/client";
 import { useMoreRows } from "../pages/common/hooks";
 import { heldTitle, heldWhen, projectCards, type ProjectCard } from "../state/homeProject";
@@ -11,6 +11,7 @@ import { visit } from "../state/homeProjectsNewsStore";
 import { newsCount, newsOf } from "../state/homeVisit";
 import { BROWSER_APP, NOTES_APP } from "../state/labs";
 import { insideWords, itemKey, type Held, type Project } from "../state/projects";
+import { openProjectPage, projectHere } from "../state/projectPage";
 import { expectMade, leaveProject, openKept } from "../state/projectsStore";
 import { appName, entries, now } from "../state/sidebar";
 import type { SbEntry } from "../state/sidebarModel";
@@ -33,9 +34,22 @@ export function ProjectHello({ p }: { p: Project }) {
       <div class="home-hello">
         <h2 class="home-hi">{p.name}</h2>
         {line && <p class="home-date home-about" title={line}>{line}</p>}
+        {projectHere.value && <LinkButton size="inline" onClick={openProjectPage}>Open the project page</LinkButton>}
       </div>
       <Button size="sm" kind="ghost" onClick={leaveProject}>Show everything</Button>
     </header>
+  );
+}
+
+/** Under the greeting while the window is in a team's project: which one, and the way to its page. */
+export function ProjectPageLine() {
+  const p = projectHere.value;
+  if (!p) return null;
+  return (
+    <p class="home-inproject">
+      <Icon name="flag" size={14} /><b title={p.name}>{p.name}</b>
+      <LinkButton size="inline" onClick={openProjectPage}>Open the project page</LinkButton>
+    </p>
   );
 }
 

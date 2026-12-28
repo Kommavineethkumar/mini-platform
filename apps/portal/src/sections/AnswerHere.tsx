@@ -45,6 +45,9 @@ export interface RowProps {
 export function AnswerHere(p: RowProps): ComponentChildren {
   const s = useSession(), n = p.it.notice, me = meOf(s);
   const mine = n.kind === "task_assigned" && addressParts(n.assignee)?.kind === "user";
+  // Work this person asked for with a form: the answer goes on the task, not to the channel in which the Board tells them.
+  if (p.it.fit && n.kind === "message" && mayWriteTasks(me, n.workspaceId, n.projectId))
+    return <LookOver it={p.it} n={n} mark={p.mark} keep={p.keep} reply={children => children({})}>{p.children}</LookOver>;
   if (n.kind === "task" && mayWriteTasks(me, n.workspaceId, n.projectId)) {
     if (asksHow(n.body) === bare(s.me.user.id)) return <SayHow {...p} n={n} s={s} />;
     const reply = (children: Draw) => <CommentReply {...p} n={n} s={s}>{children}</CommentReply>;

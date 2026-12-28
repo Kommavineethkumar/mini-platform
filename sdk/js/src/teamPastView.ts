@@ -15,6 +15,7 @@ const PAGE = 40;
 const FIELDS = 6;
 /** Several things often happen at once: they are read together. */
 const CALM_MS = 300;
+const holdsFile = (v: unknown) => (Array.isArray(v) ? v.length > 0 : !!v);
 /** A file that no record names stays in the workspace for this long (teamFiles.ts). */
 const FILE_MS = 7 * 24 * 60 * 60_000, OLD_FILE = "A file is kept for a week after it is taken off its record, so this one may not open any more.";
 
@@ -22,7 +23,7 @@ const FILE_MS = 7 * 24 * 60 * 60_000, OLD_FILE = "A file is kept for a week afte
 export function pastValue(v: unknown, f: PastField, linked: (table: string, id: unknown) => string): string {
   if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return "empty";
   if (f.type === "link") return (f.table && linked(f.table, v)) || "one that was removed";
-  if (Array.isArray(v)) return short(v.map(String).join(", "), 160);
+  if (Array.isArray(v)) return short(v.map((x) => (f.type === "file" ? pastValue(x, f, linked) : String(x))).join(", "), f.type === "file" ? 600 : 160);
   if (typeof v === "object") { const { name } = v as { name?: unknown }; return typeof name === "string" && name ? short(name, 80) : f.type === "record" ? "a record" : "a file"; }
   if (f.type === "long") return short(String(v), 600);
   return (typeof v === "string" && !/^date/.test(f.type) ? short(v, 160) : fieldValue(v, f.type)) || String(v);
@@ -160,7 +161,7 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
   const move = (f: PastField, from: unknown, to: unknown, wide = true): HTMLElement => {
     const line = el("div", "", wide ? "f wide" : "f"), [a, was] = apart(pastValue(from, f, linked), pastValue(to, f, linked));
     // Two photos are often called the same.
-    const b = (f.type === "file" || f.type === "record") && a === was && a !== "empty" ? `another ${f.type} with that name` : was;
+    const b = (f.type === "file" || f.type === "record") && a === was && a !== "empty" ? (Array.isArray(to) && to.length > 1 ? "other files with those names" : `another ${f.type} with that name`) : was;
     const arrow = el("span", "→", "arrow");
     arrow.setAttribute("aria-hidden", "true");
     line.append(el("span", `${fieldName(f.name)}: `, "k"), el("span", "was ", "sr"), el("span", a, a === "empty" ? "k" : "was"), arrow, el("span", ", now ", "sr"), el("span", b));
@@ -188,7 +189,7 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
     if (!mayPut(c)) return row;
     const key = keyOf(c);
     if (!now) {
-      if (c.kind === "gone" && !later.length && c.before) { if (Date.now() - c.at > FILE_MS && fields(c.table).some((f) => f.type === "file" && c.before?.[f.name])) row.append(el("div", OLD_FILE, "note wide")); const d = el("div", "", "do wide"); d.append(button("Put it back", `put ${key}`, () => void put(c.table, [c], whole), "main")); row.append(d); }
+      if (c.kind === "gone" && !later.length && c.before) { if (Date.now() - c.at > FILE_MS && fields(c.table).some((f) => f.type === "file" && holdsFile(c.before?.[f.name]))) row.append(el("div", OLD_FILE, "note wide")); const d = el("div", "", "do wide"); d.append(button("Put it back", `put ${key}`, () => void put(c.table, [c], whole), "main")); row.append(d); }
       return row;
     }
     if (!c.before) return row;
@@ -210,7 +211,7 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
       listen.call(tick, "change", () => { at.ticks.set(p.field.name, tick.checked); draw(); });
       label.append(tick, move(p.field, p.now, p.was, false));
       if (p.since) label.append(el("span", `${p.since.mine ? "You" : p.since.name} changed it since${ticked(p) ? "." : ", so it stays as it is now."}`, "note"));
-      if (p.field.type === "file" && p.was && Date.now() - c.at > FILE_MS) label.append(el("span", OLD_FILE, "note"));
+      if (p.field.type === "file" && holdsFile(p.was) && Date.now() - c.at > FILE_MS) label.append(el("span", OLD_FILE, "note"));
       box.append(label);
     });
     const d = el("div", "", "do"), names = shown.filter(ticked).map((p) => p.field), kept = keptNow(c.table, c.id) ?? now;

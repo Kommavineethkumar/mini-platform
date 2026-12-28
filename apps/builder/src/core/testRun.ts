@@ -4,6 +4,7 @@
 import type { MadeFill } from "./testData";
 import { problemWords } from "./app/problemWords";
 import type { SmokeProblem } from "./app/engine";
+import { isTestCode, testFailWords } from "./app/jobTests";
 import type { SeenKind } from "./testFrame";
 
 export type SizeId = "phone" | "tablet" | "wide" | "own";
@@ -38,7 +39,7 @@ export function fitScale(room: { w: number; h: number }, sizes: readonly { px: n
   return s > 0 && Number.isFinite(s) ? s : 0;
 }
 
-export type Kind = SeenKind | "vanish" | "error" | "start" | "check" | "chart" | "example";
+export type Kind = SeenKind | "vanish" | "error" | "start" | "check" | "chart" | "example" | "job";
 export type Severity = "broken" | "hard" | "minor";
 export const SEVERITY_WORD: Record<Severity, string> = { broken: "Doesn't work", hard: "Hard to use", minor: "Could be better" };
 
@@ -276,6 +277,7 @@ export function problemFindings(problems: readonly SmokeProblem[]): Finding[] {
       const [says, means, severity] = ease, part = /^[^"]*"([^"]+)"/.exec(p.message)?.[1];
       return [{ ...base, key: `${p.code}|${part ?? p.message}`, kind: "check", severity, title: /^(?:A|The) /.test(says) ? says : !part ? `A part ${says}` : `“${part}” ${says}`, means, exact }];
     }
+    if (isTestCode(p.code)) return [{ ...base, key: p.code, kind: "job", severity: "broken", title: testFailWords(p.code), means: "This is one of the things the app is for, and it does not come out right.", exact }];
     if (p.severity === "warn" || p.code.startsWith("layout.") || p.code.startsWith("try.") || p.code.startsWith("data.")) return [];
     return [{ ...base, key: `check|${p.code}|${p.message}`, kind: "check", severity: "broken", title: problemWords(p).replace(/\.$/, ""), means: "This part does not work for the people who use the app.", exact }];
   });

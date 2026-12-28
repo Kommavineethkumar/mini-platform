@@ -6,6 +6,7 @@
 // What: the title, and the notes, steps and date the person leaves ticked. Nothing else is ever read into a copy.
 import { capabilitiesFor, effectiveRole, rolesInPlace } from "@mini/types";
 import type { Context } from "@mini/types";
+import { withoutAsked } from "@mini/briefs/handover";
 import { taskLinkTitle } from "@mini/sdk/taskLink";
 import { bare, inOrganisation, isEmptyValue } from "./core";
 import type { BoardData, Ctx, Task } from "./core";
@@ -79,9 +80,10 @@ export const seenBy = (t: Target, from: Ctx): string => `Everyone in ${t.name}${
 
 // ---------------------------------------------------------------- what goes
 
-/** Notes taken apart: the words, and the steps with what stands under each. */
+/** Notes taken apart: the words, and the steps with what stands under each. That it was asked for with a form stays with the first one. */
 export interface Parts { words: string; steps: string; count: number; done: number }
-export function partsOf(notes: string): Parts {
+export function partsOf(all: string): Parts {
+  const notes = withoutAsked(all);
   const steps = stepsOf(notes), blocks: string[] = [];
   let words = "", at = 0;
   for (const s of steps) {
@@ -101,8 +103,8 @@ export const firstPicks = (task: Pick<Task, "due">, today: string): Picks => ({ 
 
 /** The task to make. Steps keep their ticks: this is the same work somewhere else, not a new round of it. */
 export function copyFor(task: Pick<Task, "title" | "notes" | "due">, picks: Picks): NewTask {
-  const p = partsOf(task.notes);
-  const notes = picks.notes && picks.steps ? (task.notes.trim() ? task.notes : "") : picks.notes ? p.words : picks.steps ? p.steps : "";
+  const p = partsOf(task.notes), whole = withoutAsked(task.notes);
+  const notes = picks.notes && picks.steps ? (whole.trim() ? whole : "") : picks.notes ? p.words : picks.steps ? p.steps : "";
   return { title: task.title, ...(notes ? { notes } : {}), ...(picks.due && task.due ? { due: task.due } : {}) };
 }
 

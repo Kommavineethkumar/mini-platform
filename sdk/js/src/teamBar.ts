@@ -4,7 +4,7 @@
 // thing on the page. Plain DOM: this runs inside a page that has no framework.
 import type { SharedTo } from "@mini/types/sharedItem";
 import { namePicker, type NamePicker } from "./atNames";
-import { sameData } from "./protocol";
+import { isRecord, sameData } from "./protocol";
 import { type ImportNews, withImports } from "./teamImports";
 import { clashLine, clashRow, together, connectionWords, waitingRow, type JoinWords } from "./teamJoinView";
 import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
@@ -138,6 +138,11 @@ function alsoOf(rows: readonly (Given & { title: string })[], words: TableWords 
   const w = rows.every((r) => r.on.table === first.on.table) ? words?.[first.on.table] : undefined;
   return `Also yours now: ${rows.length} more ${rows.length === 1 ? w?.one || "record" : w?.many || `${w?.one || "record"}s`}.`;
 }
+/** The same for records the person chose together in the app (`handOver` of the page's store). */
+export function alsoOn(team: Pick<TeamRecords, "records" | "roles">, words: TableWords | undefined, rest: readonly Given["on"][]): string | undefined {
+  const all = new Map(team.records().map((r) => [`${r.table}/${r.id}`, r.value]));
+  return alsoOf(rest.flatMap((on) => { const value = all.get(`${on.table}/${on.id}`); return value ? [{ on, to: [], title: titleOf(on.table, value, words) }] : []; }), words, everyoneSees(team.roles()));
+}
 /** The one teammate whose name is on this record: undefined where it is nobody, or more than one. */
 export function personOn(team: Pick<TeamRecords, "people" | "me" | "records">, words: TableWords | undefined, on: { table: string; id: string }): SharedTo | undefined {
   const r = team.records().find((x) => x.table === on.table && x.id === on.id), all = r ? peopleOn(team, words?.[on.table], r.value) : [];
@@ -255,7 +260,10 @@ const joinWords = (words: TableWords | undefined, now: number, me: () => string,
     value: (table, name, v) => {
       const f = type(table, name);
       if (f?.type === "link" && f.table) return linked(f.table, v) || (v ? "another record" : "empty");
-      if (f?.type === "file") return v && (!Array.isArray(v) || v.length) ? "a file" : "empty";
+      if (f?.type === "file") {
+        const names = [v].flat().flatMap((k) => (isRecord(k) ? [String(k.name || "a file")] : []));
+        return names.length ? short(names.join(", "), 120) : "empty";
+      }
       if (Array.isArray(v)) return v.length ? short(v.map(String).join(", "), 120) : "empty";
       return fieldValue(v, f?.type ?? "text") || (typeof v === "string" ? short(v, 200) : "something else");
     },
@@ -420,7 +428,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
   };
   if (s.shared && s.undecided) return {
     icon: "team", text: `${s.sharedBy ?? "Someone"} shares this app's records with ${some}${s.workspace}.`,
-    more: mine ? `Your own ${n(mine, "record")} stay${mine === 1 ? "s" : ""} on this device, and only you can see ${mine === 1 ? "it" : "them"}.` : atLeast(s.there, "add") ? (who.see.startsWith("Everyone") ? "What you add there, everyone in the workspace can see, with your name." : "What you add there, everyone who sees these records can see too, with your name.") : "You can look at them but not change them.",
+    more: mine ? `Your own ${n(mine, "record")} stay${mine === 1 ? "s" : ""} on this device, and only you can see ${mine === 1 ? "it" : "them"}.` : `You don't see them yet. ${atLeast(s.there, "add") ? (who.see.startsWith("Everyone") ? "What you add there, everyone in the workspace can see, with your name." : "What you add there, everyone who sees these records can see too, with your name.") : "You can look at them but not change them."}`,
     choices: [{ label: "Open the shared records", primary: true, run: () => team.join() }, { label: "Keep using mine", run: () => team.leave() }],
   };
   if (panel === "share" && s.canShare) return {

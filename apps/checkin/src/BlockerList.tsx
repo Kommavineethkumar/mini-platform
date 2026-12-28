@@ -17,7 +17,8 @@ import { explain } from "./core";
 import { useFocusNext } from "./keepFocus";
 import { helpWords, inCleared, isLong, shortText, taskOf, type OpenBlocker } from "./openBlockers";
 import { quotedShort, SCHEDULE, toRaise, whenWords, whereWords, type Brought, type Meeting } from "./meet";
-import { MeetPick, useSchedule } from "./MeetPick";
+import { MeetPick } from "./later";
+import { useSchedule } from "./MeetPick";
 import { Needs } from "./Needs";
 import { PeoplePick } from "./PeoplePick";
 import { timeAgo } from "./recent";
@@ -82,7 +83,10 @@ export function BlockerList({ way, away, needs, above, talk, onGone }: { way: Wa
     setProblem(null); setMeeting(null);
     focusOn(`[data-row="${b.key}"] .meet-open`);
     const failed = await way.bring(b, m);
-    if (failed) { donePicking(b); setProblem(failed); }
+    if (failed) { donePicking(b); setProblem(failed); return; }
+    // The row says the meeting already, and keeps its way to add the words when this did not.
+    const not = await way.toList(b, m);
+    if (not) setProblem(not);
   };
   const takeBack = async (b: OpenBlocker) => { setProblem(null); focusOn(row(b)); setProblem(await way.bring(b, null)); };
   const still = async (b: OpenBlocker, m: Meeting) => { setProblem(null); focusOn(row(b)); setProblem(await way.still(b, m)); };
@@ -127,10 +131,12 @@ export function BlockerList({ way, away, needs, above, talk, onGone }: { way: Wa
       /** Someone they suggested, while they can still be asked. */
       const next = (a: Asked) => a.said?.say === "no" && a.said.instead ? left?.find(p => p.id === (a.said?.say === "no" && a.said.instead?.id)) : undefined;
       const { ahead, over } = way.where(b), picking = meeting === b.key && canWrite && schedule && (b.mine || mine), now = Date.now(), ended = canWrite && b.mine && !picking && !above.has(b.key) ? over : undefined;
+      /** Not on the meeting's list yet, so the words go along. */
+      const toAdd = (m: Brought) => m.mine && canWrite && !m.point;
       const whereRow = (m: Brought) => <li key={`${m.event} ${m.by.id}`} class="way-said">
         <span>{m.mine ? "To talk about in" : <><bdi>{m.by.name}</bdi> brings it to</>} <bdi>{m.title}</bdi>, <time dateTime={new Date(m.start).toISOString()} title={new Date(m.start).toLocaleString()}>{whenWords(m, now)}</time></span>
-        {schedule && <LinkButton class="meet-open" title={m.mine && canWrite ? "It stands under What to talk about in Schedule until you add it there" : "Open it in Schedule"} label={m.mine && canWrite ? `Open ${m.title} with “${words}”` : `Open ${m.title}: “${words}”`}
-          onClick={once(() => openMeeting(m, m.mine && canWrite ? toRaise(b) : undefined))}>{m.mine && canWrite ? "Open it with the words" : "Open it"}</LinkButton>}
+        {schedule && <LinkButton class="meet-open" title={toAdd(m) ? "It stands under What to talk about in Schedule until you add it there" : "Open it in Schedule"} label={toAdd(m) ? `Open ${m.title} with “${words}”` : `Open ${m.title}: “${words}”`}
+          onClick={once(() => openMeeting(m, toAdd(m) ? toRaise(b) : undefined))}>{toAdd(m) ? "Open it with the words" : "Open it"}</LinkButton>}
         {canWrite && m.mine && <LinkButton tone="muted" class={schedule ? undefined : "meet-open"} label={`Take back that ${quotedShort(b)} is talked about in ${m.title}`} onClick={once(() => void takeBack(b))}>Take it back</LinkButton>}
       </li>;
       return <li key={b.key} class="way-row" data-row={b.key} data-flip-key={b.key}>

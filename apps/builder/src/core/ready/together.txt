@@ -255,7 +255,9 @@ function redraw() {
   const held = document.activeElement?.dataset?.key;
   for (const tab of TABS) { const on = tab.dataset.view === view; tab.setAttribute("aria-selected", String(on)); tab.tabIndex = on ? 0 : -1; }
   for (const part of document.querySelectorAll("[data-tab]")) part.hidden = part.dataset.tab !== view;
-  $("examples").hidden = !Object.keys(TABLES).some((t) => rows(t).some((r) => r.demo));
+  const eg = $("examples");
+  eg.hidden = !Object.keys(TABLES).some((t) => rows(t).some((r) => r.demo));
+  eg.textContent = Object.keys(TABLES).some((t) => may("add", t)) ? (eg.dataset.own ??= eg.textContent) : "These are examples. What your team adds shows here.";
   $("people").replaceChildren(...everyone().map((n) => new Option(n, n)));
   draw();
   untell();

@@ -144,11 +144,14 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
     /** A record is saved: its files go to storage, before it does. */
     saved: (t: TableSpec, r: AppRecord) => {
       for (const f of t.fields) {
-        const id = f.type === "file" ? (r[f.name] as { id?: unknown } | null)?.id : undefined;
-        const address = typeof id === "string" ? waiting.get(id) : undefined;
-        if (typeof id !== "string" || address === undefined) continue;
-        waiting.delete(id);
-        write(id, address);
+        const v = f.type === "file" ? r[f.name] : null;
+        for (const k of Array.isArray(v) ? v : [v]) {
+          const id = (k as { id?: unknown } | null)?.id;
+          const address = typeof id === "string" ? waiting.get(id) : undefined;
+          if (typeof id !== "string" || address === undefined) continue;
+          waiting.delete(id);
+          write(id, address);
+        }
       }
     },
     /** Takes away the files no record names. Never while the workspace shares the records, or ever did: some are not here to ask. */
@@ -160,7 +163,7 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
       if (kept.some((k) => !tables.some((t) => k.startsWith(`tb:${t.name}:`)))) return;
       const named = new Set<string>();
       for (const t of tables)
-        for (const r of rowsOf(t.name)) for (const v of Object.values(r)) if (v && typeof v === "object" && "id" in v) named.add(String(v.id));
+        for (const r of rowsOf(t.name)) for (const v of Object.values(r)) for (const k of Array.isArray(v) ? v : [v]) if (k && typeof k === "object" && "id" in k) named.add(String(k.id));
       // An id starts with the moment it was made (records.ts `id`): eight letters and digits until the year 2059.
       const gone = keys.filter((k) => {
         const id = k.slice(prefix.length).split(":")[0] ?? "";
@@ -173,10 +176,10 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
 }
 
 /** The planner's words (records.ts `RECORDS_PLAN_TEXT`). */
-export const FILES_PLAN_TEXT = `A file field keeps a picture or a document with its record (a receipt, a photo of the item, a signed form): the person picks or drops it, the app shows a picture small and anything else as its name, and a click opens it large in Mini's own viewer, with Save. Up to 2 MB each, large photos are made smaller by themselves; when the records are shared, teammates see and open the files too.`;
+export const FILES_PLAN_TEXT = `A file field keeps a picture or a document with its record (a receipt, a signed form), a files field up to 12 (the photos of a visit): picked or dropped, shown small (a document as its name), and a click opens it large in Mini's viewer, with Save. Up to 2 MB each. In shared records teammates open them too.`;
 
 /** How the builder writes them (records.ts `RECORDS_BUILD_TEXT`). */
-export const FILES_BUILD_TEXT = `- Pictures and documents: a "file" field, null or { id, name, type, size }. const kept = await mini.keepFile(input.files[0]) from a file input or a drop, in try/catch (its message is for the person), then claims.add({ ..., receipt: kept }). const src = await mini.fileUrl(claim.receipt), in try/catch, is for img.src when type starts with "image/", else show its name. A press on either calls mini.viewFile(claim.receipt), Mini's own large view with Save; give the files beside it as a second argument, an array, and it steps through them. null takes it away. Never require one or put its content anywhere else.`;
+export const FILES_BUILD_TEXT = `- Pictures and documents: a "file" field, null or { id, name, type, size }. In try/catch (its message is for the person): const kept = await mini.keepFile(input.files[0]), from a file input or a drop, then claims.add({ ..., receipt: kept }); img.src = await mini.fileUrl(claim.receipt) when its type starts with "image/", else show its name. A press on either calls mini.viewFile(claim.receipt, [the files beside it]), Mini's own large view with Save. null takes it away. A "files" field holds up to 12: an array, [] when empty, saved as a new array; <input type="file" multiple>, each shown and removable. Never require one or put its content anywhere else.`;
 
 /** `mini.keepFile`, `mini.fileUrl` or `mini.viewFile` in a script. */
 export const FILE_USE = /(?<![\w$.])mini\s*\.\s*(?:keepFile|fileUrl|viewFile)(?![\w$])/;
