@@ -1153,6 +1153,39 @@ describe("asking for a look", () => {
   const LOOK_BODY = "@{user:u_priya} @{user:u_dev} Does this look good? For Friday\n1. Looks good\n2. Needs changes";
   const asks = (c: Conv, from: string, body = LOOK_BODY) => say(c, from, body, { subject: "question" }) as { id: string; seq: number; conversation: string };
 
+  it("offers whoever covers in place of somebody away, for a look, a question and a comment, and never swaps by itself", async () => {
+    const until = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 3).getTime(), said = (id: string, cover: object) => ({ [`status:${id}`]: { value: { v: 1, text: "Away", at: 1, until, cover }, seq: 1, by: id, at: 1 } });
+    portal.status = { ...said("u_priya", { id: "u_dev", name: "Dev" }) };
+    talk("launch", ["Hi"]);
+    await show(); await act(async () => { wireStatus(); }); await open();
+    const DEV = "Ask Dev, who covers for Priya", asked = () => (portal.convs[0].messages.at(-1) as { body: string }).body;
+    await fromAsk("Ask for a look…"); await flush(200);
+    await tick("Priya");
+    expect(must(sheet().querySelector(".idisc-says")).textContent).toMatch(/^Priya says: Away, until .+\. Dev covers$/);
+    expect(must(button(DEV, sheet())).textContent).toBe("Choose Dev instead");
+    expect(names()).toContain("Priya");
+    await click(button(DEV, sheet()));
+    expect(button(DEV, sheet())).toBeUndefined();
+    expect(document.activeElement).toBe(sheet().querySelector('input[type="search"]'));
+    await click(button("Ask", sheet()));
+    expect(asked()).toMatch(/^@\{user:u_dev\} Does this look good\?/);
+
+    await fromAsk("Ask with answers…"); await flush(50);
+    const q = () => must(sheet().querySelector<HTMLTextAreaElement>('textarea[aria-label="Question"]'));
+    await type(q(), "Red or blue, @pri"); await flush(200); await press(q(), "Tab");
+    await click(button(DEV, sheet()));
+    expect([q().value.trim(), document.activeElement]).toEqual(["Red or blue, @Dev", q()]);
+    await click(button("Cancel", sheet()));
+
+    // The words are a comment again, and there somebody who covers is offered as well, unless both are named.
+    await type(box(), "Over to @pri"); await flush(200); await press(box(), "Tab");
+    await click(button("Write to Dev, who covers for Priya", sheet()));
+    expect(box().value.trim()).toBe("Over to @Dev");
+    await type(box(), "@Dev and @pri"); await flush(200); await press(box(), "Tab");
+    expect(button("Write to Dev, who covers for Priya", sheet())).toBeUndefined();
+    await type(box(), "");
+  });
+
   it("asks the people picked in one message, and says at the top who has looked and who has not", async () => {
     talk("launch", ["Hi"]);
     await show(); await open();

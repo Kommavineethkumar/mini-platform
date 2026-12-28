@@ -220,6 +220,14 @@ export function AwayThen({ all, people, me, span, now }: { all: readonly Away[];
 const blank = (now: number): AwayDraft => ({ from: dayKey(now), to: dayKey(now), cover: "", words: "" });
 const draftOf = (a: Away): AwayDraft => ({ from: a.from, to: a.to, cover: a.cover?.name ?? "", words: a.words });
 
+/** What Mini's own "Going away" begins with (`mini.collab.away`): these days are said once. */
+export interface AwayAsk { from: string; to: string; words?: string; cover?: Person }
+/** The button that opens it. Somebody typed by name only is chosen there. */
+export const askLabel = (a: AwayAsk): string => (a.cover ? `Ask ${a.cover.name} to cover…` : "Ask somebody to cover…");
+/** What was shared, for that dialog; nothing while the days have not begun, are over, or still wait to be sent. */
+export const askOf = (v: AwayValue, today: string, waits: boolean): AwayAsk | undefined => (waits || v.from > today || v.to < today ? undefined
+  : { from: v.from, to: v.to, ...(v.words ? { words: v.words } : {}), ...(v.cover && !v.cover.id.startsWith("name:") ? { cover: { id: v.cover.id, name: v.cover.name } } : {}) });
+
 export interface AwayDialogProps {
   away: AwayDays;
   me: Person; known: Person[];
@@ -230,8 +238,8 @@ export interface AwayDialogProps {
   /** The days to begin the form with, when it was opened for some. */
   days?: Pick<Away, "from" | "to"> | undefined;
   now: number;
-  /** What was shared, in one sentence. */
-  onShared: (said: string) => void;
+  /** What was shared, in one sentence. `ask`: the days have begun, so whoever covers can be asked now. */
+  onShared: (said: string, ask?: AwayAsk) => void;
   onClose: () => void;
 }
 
@@ -276,9 +284,9 @@ export function AwayDialog({ away, me, known, place, change, days, now, onShared
     setTried(true);
     if (!form || Object.keys(problems).length > 0 || away.offline) { wanted.current = '.away-form [aria-invalid="true"]'; return; }
     const team = await away.team.ask();
-    const waits = await away.save(awayValue(form.draft, { name: me.name, cover, team, me: me.id }), form.of && { id: form.of.id, seq: form.seq });
-    const days = spanSaid(form.draft, now);
-    onShared(form.draft.to < today ? `Saved. You were away ${days}.` : `${waits ? `Once you are back online, everyone in ${place}` : `Everyone in ${place}`} can see that you are away ${days}.`);
+    const value = awayValue(form.draft, { name: me.name, cover, team, me: me.id }), waits = await away.save(value, form.of && { id: form.of.id, seq: form.seq });
+    const days = spanSaid(form.draft, now), later = cover && !cover.id.startsWith("name:") && form.draft.from > today ? ` On the first day, Mini offers to ask ${cover.name} to cover.` : "";
+    onShared(form.draft.to < today ? `Saved. You were away ${days}.` : `${waits ? `Once you are back online, everyone in ${place}` : `Everyone in ${place}`} can see that you are away ${days}.${later}`, askOf(value, today, waits));
   }, form?.of ? "Your change was not saved." : "This was not shared.");
   const remove = (a: Away, at: number) => void run(async () => {
     const back = await away.remove(a);
@@ -310,7 +318,7 @@ export function AwayDialog({ away, me, known, place, change, days, now, onShared
               <Field label="Last day" type="date" value={form.draft.to} disabled={working} error={wrong("to")} onInput={(to) => patch({ to })} />
             </div>
             <Field label="Who covers for you (optional)" value={form.draft.cover} disabled={working} placeholder="A name" error={wrong("cover")}
-              hint={coverOut ? <bdi>{coverOut.person.name} is away {spanSaid(coverOut, now)}.</bdi> : form.of?.coverLeft && !form.draft.cover ? <><bdi>{form.of.coverLeft}</bdi> is no longer here.</> : "Ask them yourself: Schedule does not tell them."} onInput={(v) => patch({ cover: v })} />
+              hint={coverOut ? <bdi>{coverOut.person.name} is away {spanSaid(coverOut, now)}.</bdi> : form.of?.coverLeft && !form.draft.cover ? <><bdi>{form.of.coverLeft}</bdi> is no longer here.</> : form.draft.from > today ? "They are not told yet. Mini offers to ask them on your first day." : "They are not told yet. You can ask them once this is shared."} onInput={(v) => patch({ cover: v })} />
             <Field label="A few words (optional)" value={form.draft.words} disabled={working} placeholder="Back on Monday" error={wrong("words")} onInput={(words) => patch({ words })} />
             <p class="which-say" data-tells>{away.readOnly ? "Your role can no longer share anything here." : away.offline ? "You are offline. You can share this when you are back online." : `Everyone in ${place} sees your name and all of this, on the schedule, until you delete it. Nobody is notified.`}</p>
             {/* Enter in a field shares, as the button does. */}

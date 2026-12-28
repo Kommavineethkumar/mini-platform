@@ -7,6 +7,8 @@ import * as client from "../api/client";
 import { api, type ShellApp } from "../api/client";
 import { resetCollab, setAppCollabMode } from "../state/collabScope";
 import { apps, connection, contexts, layout, winW } from "../state/store";
+import { awaySheet, closeAway } from "../state/coverStore";
+import { dayAfter } from "../state/teamStatusLogic";
 import { closeWhoSees, openWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { parseAppMessage } from "../state/bridgeMsg";
 import { AppFrame } from "./AppFrame";
@@ -33,7 +35,7 @@ beforeEach(() => {
   win.postMessage.mockClear();
 });
 afterEach(() => {
-  act(() => { render(null, root); }); root.remove(); closeWhoSees(); resetCollab(); localStorage.clear();
+  act(() => { render(null, root); }); root.remove(); closeWhoSees(); closeAway(); resetCollab(); localStorage.clear();
   contexts.value = null; apps.value = []; layout.value = { mode: 1, items: [] }; vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 
@@ -60,4 +62,15 @@ it("opens nothing for a view that is not on show", async () => {
   await open(true);
   await says({ type: "collab.who" });
   expect(seeSheet.value).toBeNull();
+});
+it("opens Going away with the days an app was told, answers nothing, and not from a view that is not on show", async () => {
+  const days = { from: dayAfter(Date.now(), 0), to: dayAfter(Date.now(), 2), words: "Trip", cover: { id: "ben", name: "Ben" } };
+  await open();
+  await says({ type: "collab.away", ...days });
+  expect(awaySheet.value).toMatchObject({ scope: { workspaceId: "acc/ws" }, days: { back: dayAfter(Date.now(), 3), words: "Trip", cover: { id: "ben" } } });
+  expect(win.postMessage).not.toHaveBeenCalled();
+  act(() => { closeAway(); render(null, root); });
+  await open(true);
+  await says({ type: "collab.away", ...days });
+  expect(awaySheet.value).toBeNull();
 });
