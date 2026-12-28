@@ -1,0 +1,215 @@
+// @vitest-environment happy-dom
+// The ready-made apps made for a team, used as their plans say under DONE WHEN, and what holds for all four.
+import type { Window } from "happy-dom";
+import { describe, expect, it } from "vitest";
+import { findReady, makeReady, READY } from "../src/core/ready";
+import { composePage } from "../src/core/ready/made";
+import incident from "../src/core/ready/pages/incident";
+import launch from "../src/core/ready/pages/launch";
+import runsheet from "../src/core/ready/pages/runsheet";
+import starters from "../src/core/ready/pages/starters";
+import { TEAMS } from "../src/core/ready/teams";
+import { openApp } from "./smokeRun";
+
+const day = (n: number) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv"); };
+/** Runs a page and hands it over; what `as` finds wrong fails the test. The run that presses everything (smokeRun.ts) stays out of it. */
+async function use(page: Parameters<typeof composePage>[0], as: (by: ReturnType<typeof hands>) => Promise<void>, seed: Record<string, string> = {}) {
+  // `mini.can` is asked of the window here, so that a test can say what somebody may do.
+  const { win, close } = await openApp(composePage(page).html.replace("mini.can?.(", "window.can?.("), seed);
+  try { await as(hands(win)); } finally { await close(); }
+}
+/** A page draws again a moment after its records changed. */
+const drawn = () => new Promise((r) => setTimeout(r, 20));
+const hands = (win: Window) => {
+  const shown = (el: Element) => !el.closest("[hidden]") && (!el.closest("dialog") || (el.closest("dialog") as HTMLDialogElement).open);
+  const every = (at: string) => [...win.document.querySelectorAll(at)] as unknown as HTMLInputElement[];
+  const tell = (el: HTMLElement, type: string) => (el as unknown as { dispatchEvent(e: unknown): void }).dispatchEvent(new win.Event(type, { bubbles: true, cancelable: true }));
+  const all = (at: string) => every(at).filter(shown).map((el) => (el.textContent ?? "").trim());
+  /** Presses what is on the screen by its words, or by the name it has for a screen reader. */
+  const press = async (words: string) => {
+    const el = every("button, input[type=checkbox]").find((b) => shown(b) && (b.textContent?.trim() === words || b.getAttribute("aria-label") === words));
+    if (!el) throw new Error(`Nothing to press: ${words}`);
+    el.click();
+    await drawn();
+  };
+  const type = (name: string, value: string) => {
+    const el = every(`[name="${name}"], #${name}`).find(shown);
+    if (!el) throw new Error(`Nothing to type in: ${name}`);
+    el.value = value; tell(el, "input"); tell(el, "change");
+  };
+  return {
+    win, all, press, type, text: (at: string) => all(at).join("|"),
+    /** Fills in the open form and sends it. */
+    async fill(values: Record<string, string>) { for (const [k, v] of Object.entries(values)) type(k, v); const f = every("dialog form").find(shown); if (f) tell(f, "submit"); await drawn(); },
+    async send(at: string) { tell(every(at)[0] as HTMLElement, "submit"); await drawn(); },
+  };
+};
+
+describe("the ready-made apps for a team", () => {
+  it("are found by the words people use for them", () => {
+    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
+    expect(READY.filter((r) => TEAMS.includes(r))).toHaveLength(TEAMS.length);
+  });
+  it.each(TEAMS.map((t) => t.id))("%s keeps its records in tables a team can share, with a place for who uses it", async (id) => {
+    const { html } = await makeReady(id);
+    expect(html).toContain("data-mini-tables");
+    expect(html).toContain("data-mini-team");
+    expect(html).not.toMatch(/\/\*together\*\/|<!--together-->|^\/\/together$/m);
+  });
+
+  it("asks every area, and wants a reason for a go that is not ready", { timeout: 60_000 }, async () => {
+    await use(launch, async (by) => {
+      await by.press("New launch");
+      await by.fill({ name: "New website", day: day(10) });
+      expect(by.text("#launch-name")).toBe("New website");
+      expect(by.text("#examples")).toBe("");
+      expect(by.text("#verdict")).toBe("0 of 7 ready");
+      expect(by.text("#days-number")).toBe("10");
+      await by.press("Ready: Price and terms");
+      await by.press("Not ready: The announcement");
+      await by.fill({ "say-text": "" });
+      expect(by.text("#say-error")).toMatch(/Write what is missing/);
+      await by.fill({ "say-text": "The picture is missing", "say-who": "Tom Reed" });
+      expect(by.text("#verdict")).toBe("1 of 7 ready");
+      expect(by.text(".missing")).toBe("The picture is missing");
+      await by.press("Go");
+      expect(by.text("#say-hint")).toMatch(/^6 areas are not ready/);
+      await by.fill({ "say-text": "We go with the old picture" });
+      expect(by.text("#verdict")).toBe("Go");
+      expect(by.text("#why")).toMatch(/Decided by Tom Reed.*We go with the old picture/);
+      await by.press("New launch");
+      expect(by.text("#editor-why")).toBe("It starts with the areas of New website.");
+    });
+  });
+
+  it("gives somebody new the usual steps, and moves them with the first day", { timeout: 60_000 }, async () => {
+    await use(starters, async (by) => {
+      await by.press("Somebody new");
+      await by.fill({ name: "Sam Lee", start: day(7), buddy: "Tom Reed" });
+      expect(by.text("#one-name")).toBe("Sam Lee");
+      expect(by.all("#everybody strong")).toEqual(["Sam Lee"]);
+      expect(by.all("#path .step")).toHaveLength(12);
+      const lunch = () => by.all("#path .step").find((x) => x.includes("Lunch with the team")) ?? "";
+      expect(lunch()).toContain("Tom Reed");
+      const first = lunch();
+      await by.press("Done: Tell the team who is coming");
+      await by.press("Change");
+      await by.fill({ start: day(9), buddy: "Ana Costa" });
+      expect(lunch()).not.toBe(first);
+      expect(lunch()).toContain("Ana Costa");
+      expect(by.text("#one-day")).toBe("Starts in 9 days");
+      await by.press("To do");
+      expect(by.text("#todo-name")).toBe("11 steps to do");
+      await by.press("The usual list");
+      expect(by.all("#usual .step")).toHaveLength(12);
+    });
+  });
+  it("lets somebody take what nobody has with one press", { timeout: 60_000 }, async () => {
+    const seed = { "app:me": JSON.stringify("Tom Reed") };
+    await use(starters, async (by) => {
+      await by.press("Somebody new");
+      await by.fill({ name: "Mina Park", start: day(5) });
+      // The laptop is for two weeks before the first day: that is today for somebody who comes in five days, and not late.
+      expect(by.text("#everybody")).toMatch(/Mina ParkStarts in 5 days$/);
+      expect(by.all("#path .bad")).toEqual([]);
+      await by.press("Take it: Order the laptop and what goes with it. Nobody has it yet");
+      expect(by.text("#path")).toMatch(/Order the laptop and what goes with itTRTom ReedToday/);
+      await by.press("Be the buddy: Mina Park. Nobody has it yet");
+      expect(by.text("#one-pair")).toMatch(/Tom Reed, buddy/);
+      expect(by.text("#path")).not.toMatch(/No buddy yet/);
+      await by.press("Undo");
+      expect(by.text("#one-pair")).toMatch(/Be the buddy/);
+    }, seed);
+    await use(launch, async (by) => {
+      await by.press("New launch");
+      await by.fill({ name: "New website", day: day(10) });
+      await by.press("Take it: Price and terms. Nobody has it yet");
+      await by.press("Only mine");
+      expect(by.all("#areas h3")).toEqual(["Price and terms"]);
+    }, seed);
+  });
+  it("offers nothing to change to somebody who may only look", { timeout: 60_000 }, async () => {
+    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [runsheet, ["All events", "The day"]]] as const) {
+      await use(page, async (by) => {
+        (by.win as unknown as { can: unknown }).can = (what: string, table: string) => { expect(["add", "edit"]).toContain(what); expect(composePage(page).html).toContain(`"${table}":{"one"`); return false; };
+        for (const tab of tabs) await by.press(tab);
+        const left = [...by.win.document.querySelectorAll("main button, main input")].filter((el) => !el.closest("[hidden], [data-mini-needs]") && !(el as unknown as HTMLButtonElement).disabled).map((el) => (el.getAttribute("aria-label") || el.textContent || "").trim());
+        expect(left.filter((x) => /^(Change|Take|Be the|Done|Ready|Not ready|Go$|No go|Add|New|Move|\d+ min)/.test(x))).toEqual([]);
+      }, { "app:me": JSON.stringify("Tom Reed") });
+    }
+  });
+  it("keeps the usual list as it was changed, also before anybody was added", { timeout: 60_000 }, async () => {
+    await use(starters, async (by) => {
+      await by.press("The usual list");
+      await by.press("Change Lunch with the team");
+      await by.fill({ step: "Breakfast with the team" });
+      await by.press("Add a step");
+      await by.fill({ step: "A key for the door", by: "Somebody else", days: "0" });
+      expect(by.text(".form-error")).toMatch(/Write the name of somebody else/);
+      await by.fill({ who: "Jonas Berg" });
+      expect(by.all("#usual .step")).toHaveLength(13);
+      expect(by.text("#usual")).toContain("Breakfast with the team");
+      await by.press("Arriving");
+      expect(by.text("#none h2")).toBe("Nobody is arriving yet");
+    });
+  });
+
+  it("takes an incident from the first word to over, and keeps it", { timeout: 60_000 }, async () => {
+    await use(incident, async (by) => {
+      await by.press("Something is wrong");
+      await by.fill({ title: "The phones are silent", lead: "Ana Costa" });
+      expect(by.text("#one-name")).toBe("The phones are silent");
+      expect(by.text("#lasting")).toBe("0 min");
+      by.type("post-text", "The provider is told"); await by.send("#post");
+      expect(by.all("#line .said")).toEqual(["The provider is told"]);
+      await by.press("Fix is in place");
+      await by.press("Copy for customers");
+      expect(by.text("#copy-name")).toBe("For customers");
+      await by.press("Close");
+      await by.press("Add something to do");
+      await by.fill({ text: "Ask for a second line", who: "Tom Reed" });
+      await by.press("Over");
+      expect(by.text("#one-level")).toMatch(/^Over since today/);
+      expect(by.text("#facts")).toContain("It took");
+      await by.press("Past");
+      expect(by.text("#past")).toContain("The phones are silent");
+      await by.press("To do after");
+      expect(by.text("#after")).toContain("Ask for a second line");
+      await by.press("Now");
+      await by.press("Back to now");
+      expect(by.text("#calm h2")).toBe("Everything is working");
+    });
+  });
+  it("tries an example out without making the others go", { timeout: 60_000 }, async () => {
+    await use(incident, async (by) => {
+      const n = by.all("#line li").length;
+      by.type("post-text", "All machines have it now"); await by.send("#post");
+      expect(by.all("#line li")).toHaveLength(n + 1);
+      expect(by.text("#examples")).toMatch(/These are examples/);
+    });
+  });
+
+  it("moves what is still to come when it runs late, and takes the plan to another day", { timeout: 60_000 }, async () => {
+    await use(runsheet, async (by) => {
+      await by.press("New event");
+      await by.fill({ name: "Spring fair", day: day(1) });
+      expect(by.text("#plan-none")).toMatch(/Nothing is planned yet/);
+      for (const [what, at] of [["Tables", "09:00"], ["Doors open", "09:30"]] as const) { await by.press("Add to the plan"); await by.fill({ what, at: `${day(1)}T${at}` }); }
+      expect(by.text("#two h2")).toBe("Tables");
+      const was = by.all("#plan time");
+      await by.press("10 minutes later");
+      expect(by.all("#plan time")).not.toEqual(was);
+      expect(by.all("#plan .was")).toEqual(was.map((t) => `was ${t}`));
+      await by.press("Undo");
+      expect(by.all("#plan time")).toEqual(was);
+      expect(by.all("#plan .was")).toEqual([]);
+      await by.press("Change");
+      await by.fill({ day: day(3) });
+      expect(by.all("#plan time")).toEqual(was);
+      expect(by.all("#plan .row")).toHaveLength(2);
+      await by.press("New event");
+      await by.fill({ name: "Autumn fair", day: day(30) });
+      expect(by.all("#plan time")).toEqual(was);
+    });
+  });
+});

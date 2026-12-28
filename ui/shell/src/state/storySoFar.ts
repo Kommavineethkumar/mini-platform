@@ -4,7 +4,7 @@
 import { titleOf } from "../../../../apps/notes/src/core";
 import { eventProblem, expandEvents, type Occurrence, type ScheduleEvent } from "../../../../apps/schedule/src/model";
 import { CREATIVE_APP, sessionId } from "../../../../apps/schedule/src/sessionId";
-import { parseBoard } from "./newHere";
+import { begun, parseBoard } from "./newHere";
 import { STARTER_APPS } from "./starterApps";
 import { dayFromKey, dayKey } from "./starterSets";
 import { oneLine } from "@mini/types/oneLine";
@@ -14,7 +14,7 @@ const DAY = 864e5;
 export const AHEAD_MS = 21 * DAY;
 /** Nothing older than this is told: about a year. */
 export const BACK_WEEKS = 52;
-const TITLE = 160, BODY = 600, NEXT_MAX = 6;
+const TITLE = 160, BODY = 600, NEXT_MAX = 6, UNDER_MAX = 5;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const list = (v: unknown, key: string): Record<string, unknown>[] => { const l = isObj(v) ? v[key] : null; return Array.isArray(l) ? l.filter(isObj) : []; };
@@ -38,7 +38,7 @@ export interface Next { key: string; kind: "task" | "meeting" | "milestone"; day
 export interface Stands { title: string; body: string; health: Health | null; by: string; at: number }
 export type Health = "on_track" | "at_risk" | "off_track";
 export const HEALTH_WORDS: Record<Health, string> = { on_track: "On track", at_risk: "At risk", off_track: "Off track" };
-export interface Story { stands: Stands | null; done: number; open: number; next: Next[]; /** How many more there are of what is next. */ moreNext: number; weeks: Week[] }
+export interface Story { stands: Stands | null; done: number; open: number; /** Begun and not finished, what was touched last first. */ under: Next[]; moreUnder: number; next: Next[]; /** How many more there are of what is next. */ moreNext: number; weeks: Week[] }
 
 // ------------------------------------------------------------------ days
 
@@ -122,7 +122,8 @@ function sessionsOfEvents(times: readonly Occurrence[], sessions: ReadonlyMap<st
 
 /** Everything that can be told, the newest week first and in it the newest first. */
 export function storyOf(s: Sources, now: number): Story {
-  const board = parseBoard(s.board), said = new Map(list(s.board, "tasks").map((t) => [t.id, t] as const)), moments: Moment[] = [], next: Next[] = [];
+  const board = parseBoard(s.board), said = new Map(list(s.board, "tasks").map((t) => [t.id, t] as const)), moments: Moment[] = [], next: Next[] = [], under: (Next & { at: number })[] = [];
+  const columns = new Map(list(isObj(s.board) ? s.board.board : null, "columns").map((c) => [c.id, oneLine(c.name, 60)] as const));
   const who = (id: unknown): string => (typeof id === "string" ? oneLine(s.names.get(id), 60) : ""), day = (at: number) => dayWords(new Date(at), now);
   const add = (m: Moment) => { if (m.at <= now) moments.push(m); };
   const today = dayKey(now), ahead = dayKey(now + AHEAD_MS);
@@ -136,7 +137,9 @@ export function storyOf(s: Sources, now: number): Story {
       done++;
       const at = time(raw?.updatedAt);
       if (at) add({ key: `task:${t.id}`, kind: "task", at, title, sub: `${has ? `${has}, finished` : "Finished"}, last changed ${lower(day(at))}`, goes });
-    } else if (t.due && dayFromKey(t.due) && t.due <= ahead) next.push({ key: `task:${t.id}`, kind: "task", day: t.due, title, sub: has || "Nobody has this yet", late: t.due < today, goes });
+    } else if (begun(board, t)) under.push({ key: `task:${t.id}`, kind: "task", day: t.due && dayFromKey(t.due) ? t.due : "", title, sub: [has || "Nobody has this", columns.get(t.column)].filter(Boolean).join(", "), late: !!t.due && t.due < today, goes, at: time(raw?.updatedAt) ?? 0 });
+    // What is under way is said there, with its day.
+    else if (t.due && dayFromKey(t.due) && t.due <= ahead) next.push({ key: `task:${t.id}`, kind: "task", day: t.due, title, sub: has || "Nobody has this yet", late: t.due < today, goes });
   }
 
   for (const m of list(s.milestones, "milestones")) {
@@ -209,6 +212,7 @@ export function storyOf(s: Sources, now: number): Story {
   const { id: _id, ...stands } = updates[0] ?? { id: "" };
   return {
     stands: updates.length ? (stands as Stands) : null, done, open: board.tasks.length - done,
+    under: under.sort((a, b) => b.at - a.at).slice(0, UNDER_MAX).map(({ at: _at, ...n }) => n), moreUnder: Math.max(0, under.length - UNDER_MAX),
     next: next.filter((n) => shown.has(n)), moreNext: next.length - shown.size,
     weeks: [...weeks].sort(([a], [b]) => b - a).map(([start, ms]) => ({ start, name: weekName(start, now), said: weekSaid(ms), moments: ms.sort((a, b) => b.at - a.at || a.title.localeCompare(b.title)) })),
   };

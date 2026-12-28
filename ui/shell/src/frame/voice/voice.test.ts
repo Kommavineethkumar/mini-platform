@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { criticallyDamped as sdkCurve } from "../../../../../sdk/js/src/island";
 import { MIC_CHIP } from "../../state/island";
 import { criticallyDamped, sampleCurve } from "./curve";
-import { barClip, barRadius, centredRoom, clipInsets, clipPath, clipRadius, dockRect, geometry, LIQUID_FLOAT, pillShift, stageClip, titleTaken } from "./geometry";
+import { barClip, barRadius, centredRoom, clipInsets, clipPath, clipRadius, dockRect, geometry, LIQUID_FLOAT, PILL_READS, pillRoom, pillShift, stageClip, titleTaken } from "./geometry";
 import { ModeController, type Box, type ModeEnv } from "./modeController";
 import { firstTimeHere, globalShortcut, markRegistered, NO_SYSTEM_KEYS_TOLD, refusedWords, shortcut, watchShortcut } from "./hostState";
 import { DEFAULT_SHORTCUT } from "./shortcut";
@@ -57,6 +57,20 @@ describe("geometry", () => {
     expect(centredRoom({ left: 0, width: 390 }, { left: 108, right: 272 })).toBe(146);
     expect(centredRoom({ left: 252, width: 1188 }, { left: 420, right: 1130 })).toBe(560);
     expect(centredRoom({ left: 0, width: 390 }, { left: 220, right: 272 })).toBe(0);
+  });
+  it("gives the pill the room beside a view's buttons when the middle leaves it too little to say anything", () => {
+    // Board at 1280 px with the sidebar open: 90 px in the middle, over 400 px before the buttons.
+    const band = { left: 274, width: 1003 }, free = { left: 380, right: 824 };
+    expect(centredRoom(band, free)).toBeLessThan(100);
+    expect(pillRoom(band, free)).toBe(PILL_READS);
+    const mid = band.left + band.width / 2, x = mid + pillShift(mid, free, PILL_READS);
+    expect(x + PILL_READS / 2).toBeLessThanOrEqual(free.right - 8);
+    expect(x - PILL_READS / 2).toBeGreaterThanOrEqual(free.left + 8);
+    // An open note's name keeps its own share.
+    expect(pillRoom(band, free, 250)).toBe(178);
+    // A roomy middle stays as it is, and a tight band gives no more than it has.
+    expect(pillRoom({ left: 252, width: 1188 }, { left: 420, right: 1130 })).toBe(560);
+    expect(pillRoom({ left: 0, width: 390 }, { left: 108, right: 272 })).toBe(148);
   });
   it("moves the pill beside an app's buttons when they stand in the middle, and nowhere else", () => {
     expect(pillShift(776, { left: 510, right: 1100 }, 97)).toBe(0);

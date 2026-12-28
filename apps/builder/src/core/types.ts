@@ -141,6 +141,8 @@ export interface Turn {
   fixes: number;
   /** Capabilities this turn added. */
   added: string[];
+  /** What does not work yet, though the app runs: faults Builder found by using it (core/app/flows.ts) and could not put right. */
+  left?: import("./app/leftover").Leftover[];
   /**
    * Plan first: what was planned for this turn. On the first turn it is the build brief the app was written from; on a
    * later, large change it is that change's short plan. The brief sent with every change is read from these up to `head`
@@ -157,6 +159,8 @@ export interface Turn {
   mine?: true;
   /** What the person calls this version in History (core/versionHistory.ts). A named one is the last to go when space runs short. */
   called?: string;
+  /** What went with this change though its ask did not name it, in a few words each (core/app/kept.ts). Said under the change. */
+  gone?: string[];
 }
 
 /** A version that a new change took the place of, after an undo. `n` is the number it had. */

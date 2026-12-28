@@ -1,6 +1,6 @@
 // The chores of the team in front: the same list as one's own, with whose turn each is and who did it last.
 import { mini } from "@mini/sdk";
-import { Button, EmptyPanel, IconButton, MenuItem, Popover, Skeleton } from "@mini/kit";
+import { AskForAccess, Button, EmptyPanel, IconButton, MenuItem, Popover, Skeleton } from "@mini/kit";
 import { formIn, LeftForm } from "@mini/kit/src/keptForm";
 import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
@@ -156,7 +156,8 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
 
   const next = nextRow(rows), after = next ? `Next: ${next.name}, ${next.when}` : "", openMenu = mayWrite ? setMenu : () => {};
   // One line at a time, the one that explains most.
-  const stuck = shared.offline ? "You are offline. What you change is sent when you are back." : list && !mayWrite ? "You can look at these chores but not change them." : "";
+  const looks = !shared.offline && !!list && !mayWrite;
+  const stuck = shared.offline ? "You are offline. What you change is sent when you are back." : looks ? "You can look at these chores but not change them." : "";
   const absent = !stuck && shared.takesTurns ? away : undefined;
   const notice = !absent ? stuck : absent.from > today ? `You are away from ${dateText(absent.from, today)} until ${dateText(absent.until, today)}. Your turns go to the others.` : `You are away until ${dateText(absent.until, today)}. Your turns go to the others.`;
   const page = open && <SharedPage key={open.chore.id} c={open} shared={shared} today={today} onDone={() => done(listed(open, me.id, today))} onDoneOn={() => setDialog({ kind: "done-on", id: open.chore.id })} onAskHand={() => setDialog({ kind: "ask-hand", id: open.chore.id })} onNote={() => setDialog({ kind: "note", id: open.chore.id })} onOnIt={(what) => ask(what, open.row)} onResume={() => resume(open.row)} onMenu={openMenu} onEntry={(entry) => setDialog({ kind: "entry", id: open.chore.id, entry })} onTell={tell} onTick={(part, yes) => tick(open, part, yes)} />;
@@ -180,7 +181,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
           ? <EmptyPanel size="compact" icon="users" announce title="Mini cannot reach your team just now" body="The shared chores show here once it can. Your own are under Yours." />
           : <div aria-hidden="true" class="ch-wait"><Skeleton width="40%" height={24} /><Skeleton height={48} radius={10} /><Skeleton height={48} radius={10} /></div>)
         : <>
-          <div class={absent ? "ch-notice ch-away" : notice ? "ch-notice" : "sr-only"}><p role="status">{notice}</p>
+          <div class={absent ? "ch-notice ch-away" : notice ? "ch-notice" : "sr-only"}><p role="status">{notice}{looks && <>{" "}<AskForAccess collab={mini.collab} /></>}</p>
             {absent && (absent.from > today ? <Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "away" })}>Change</Button> : <Button size="sm" onClick={() => void attempt(() => iAmBack(shared.setAway(null)))}>I’m back</Button>)}</div>
           {mayWrite && <LeftForm key={shared.listKey} host={mini} list={shared.listKey} what="a chore" busy={!!dialog} nameOf={(id) => find(id)?.chore.name}
             onGoOn={(id) => { const was = id && find(id); setDialog(was ? { kind: "edit", id: was.chore.id, was } : { kind: "add" }); }}

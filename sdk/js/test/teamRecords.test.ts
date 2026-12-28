@@ -981,6 +981,7 @@ describe("turning it off", () => {
     await sam.share({ copy: false });
     await settle();
     expect(kim.state()).toMatchObject({ shared: true, using: "mine", undecided: true });
+    expect(kim.state().notice).toBeUndefined();
     expect(await rowsOf(sam)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
   });
 
@@ -1184,6 +1185,38 @@ describe("who can do what", () => {
     await a.setRole({ can: "add" });
     ben.host.hostEmit("portal.resync", { orgId: "org_1" });
     await vi.waitFor(() => expect(lost).toEqual([["a1", "Ben was here", `${OWN} What you changed while offline was not saved.`]]), { timeout: 5000 });
+  });
+
+  it("a change that waits when the records are taken from somebody is told with its words, and goes out when they are back", async () => {
+    const { o, ben, a, b } = await shop();
+    const lost: unknown[] = [];
+    b.onLost((_t, id, value, why) => lost.push([id, value.name, why]));
+    o.state.up = false;
+    await b.store("deals").set("b2", { name: "From the train", addedById: "ben" });
+    await settle();
+    o.state.up = true;
+    await a.setRole({ can: "none", person: { id: "ben", name: "Ben" } });
+    ben.host.hostEmit("portal.resync", { orgId: "org_1" });
+    await vi.waitFor(() => expect(lost).toEqual([["b2", "From the train", expect.stringContaining("your change was not sent")]]), { timeout: 5000 });
+    expect([b.state().barred, await rowsOf(b), o.room("t-deals")?.entries.b2]).toEqual([true, [], undefined]);
+    await a.setRole({ can: "edit", person: { id: "ben", name: "Ben" } });
+    await vi.waitFor(() => expect(o.room("t-deals")?.entries.b2?.value).toMatchObject({ name: "From the train" }), { timeout: 5000 });
+    expect((await rowsOf(b)).map((r) => r.id)).toEqual(["a1", "b1", "b2"]);
+  });
+
+  it("somebody taken out of the workspace is told by Mini's window, with their own words and not a teammate's", async () => {
+    const { o, ben, a, b } = await shop();
+    const lost = vi.fn();
+    b.onLost(lost);
+    o.state.up = false;
+    await b.store("deals").set("b2", { name: "From the train", addedById: "ben" });
+    await b.store("deals").set("a1", { name: "Ana's", addedById: "ana", stage: "Won" });
+    await settle();
+    o.state.up = true; o.state.removed.add("ben");
+    ben.host.hostEmit("portal.resync", { orgId: "org_1" });
+    await vi.waitFor(() => expect(b.state().removed).toBe(true), { timeout: 5000 });
+    expect(ben.host.posts.filter((p) => p.type === "toast")).toEqual([{ type: "toast", payload: { tone: "error", text: expect.stringContaining("your change was not sent"), copy: "From the train" } }]);
+    expect([lost.mock.calls.length, await rowsOf(b), (await rowsOf(a)).map((r) => r.id)]).toEqual([0, [], ["a1", "b1"]]);
   });
 
   it("who can do what may be said before anybody sees a record, and goes with the records", async () => {

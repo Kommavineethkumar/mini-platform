@@ -2,7 +2,7 @@
 // touched, and taken back in one go without losing what was changed since.
 import { describe, expect, it } from "vitest";
 import { PERSONAL_COLUMNS, personalApi, type ProjectMade } from "../src/personal";
-import { PLAN_DAYS, PROJECT_KINDS, dayProblem, onlySamples, planProject, untouchedSample, type ProjectKind } from "../src/projectPlan";
+import { PLAN_DAYS, PROJECT_KINDS, dayProblem, offersTemplate, onlySamples, planProject, untouchedSample, type ProjectKind } from "../src/projectPlan";
 
 const TODAY = "2026-12-24";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
@@ -79,4 +79,13 @@ describe("on the personal board", () => {
     expect(await tasks(api)).toHaveLength(4);
     expect(await api.milestones()).toHaveLength(1);
   });
+});
+
+it("offers a template while a team's board is still new, and not above work in its columns", () => {
+  const tasks = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}` }));
+  expect(offersTemplate({ onboarded: false }, tasks(0))).toBe(true);
+  expect(offersTemplate({ onboarded: false }, tasks(4))).toBe(true);
+  expect(offersTemplate({ onboarded: false }, tasks(5))).toBe(false);
+  expect(offersTemplate({ onboarded: true }, tasks(0))).toBe(false);
+  expect(offersTemplate({}, tasks(0))).toBe(false);
 });

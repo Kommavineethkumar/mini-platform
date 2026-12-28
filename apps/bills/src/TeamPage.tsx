@@ -59,7 +59,7 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
         {can && <div class="bi-acts">{wantsKeeper(row, me) && <Button size="sm" onClick={() => onLookAfter(row)}>I'll look after it</Button>}
           {mayEndOffer(row, me) && <Button size="sm" kind={wantsKeeper(row, me) ? "ghost" : undefined} onClick={() => onEndOffer(row)}>Stop asking</Button>}</div>}
       </section>}
-      {!mine && !row.offer && where === "decide" && <p class="hint">{`${sub.owner.name} decides. Say below whether you use it.`}</p>}
+      {!mine && !row.offer && where === "decide" && <p class="hint">{`${sub.owner.name} decides.${can ? " Say below whether you use it." : ""}`}</p>}
       {(!over || row.users.length > 0) && <Uses users={row.users} me={me} can={can && !over} ask={ask} ago={(u) => agoText(u, row, today)} onUse={(uses) => onUse(row, uses)} seats={over ? "" : spareText(row)}
         asked={question && <p class="hint bi-ask">{askedText(row, me, today)}{can && mine && <>{" "}<LinkButton size="inline" onClick={() => onAsk(row, false)}>Stop asking</LinkButton></>}</p>}
         {...(can && mayAsk(row, me, today) ? { onAsk: () => onAsk(row, true) } : {})} />}

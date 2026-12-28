@@ -2,6 +2,7 @@
 // your bots), filters by that, and notices a new mention that arrives while it is open. Pure; the section only renders it.
 import { notificationWords, type OrgNotification } from "@mini/types";
 import { conversationPhrase } from "@mini/types/itemDiscussion";
+import { QUESTION_SUBJECT, parseQuestion, withoutPeople } from "@mini/types/itemQuestion";
 
 export type InboxKind = "mention" | "handoff" | "review" | "work";
 export type InboxFilter = "all" | InboxKind;
@@ -63,6 +64,19 @@ export function newMentions<T extends Pick<OrgNotification, "id" | "kind" | "rea
 export const noticeTitle = (r: Told, item?: string | null): string | null =>
   (r.kind === "message" ? item || conversationPhrase(r.title) : null) ?? r.title ?? (r.why === "unsent" ? "a conversation" : r.why ? "a message" : null);
 type Told = { kind?: OrgNotification["kind"]; title: string | null; why?: Extract<OrgNotification, { kind: "message" }>["why"] };
+
+const NAMED = /^(?:@\{[^{}\s]+\}[,:]?\s*)+/;
+/**
+ * What somebody wrote, for a row that already says "mentioned you": without the people it starts with, the reader among them, and with
+ * the answers of a question on a line of their own, as its discussion lists them. Anything else is as it was written.
+ */
+export function rowWords(n: Pick<OrgNotification, "kind"> & { question?: true }, body: string, me: string): { text: string; answers: string[] } {
+  const q = n.kind === "message" && n.question ? parseQuestion({ from: "user:-", subject: QUESTION_SUBJECT, body }) : null;
+  const said = q?.text ?? body;
+  const named = NAMED.exec(said)?.[0] ?? "";
+  const text = named.includes(`{user:${me}}`) || named.includes(`{${me}}`) ? withoutPeople(said).replace(/^\p{Ll}/u, (c) => c.toUpperCase()) : said;
+  return { text, answers: q?.answers ?? [] };
+}
 
 /** "Marcus Lee mentioned you in #atlas-release". */
 export const mentionToast = (r: Told & { sender: string }, item?: string | null): string => {

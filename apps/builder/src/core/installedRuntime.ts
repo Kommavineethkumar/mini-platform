@@ -444,7 +444,8 @@ export function installedHost(): InstalledHost {
           if (!r.ok && r.status !== "cancelled") throw Error(r.status === "none" ? "Builder is not on in this Mini, so there is nowhere to write it." : r.message ?? "Builder did not open. Try again.");
         },
         post: (type, payload) => {
-          if (["collab.local", "collab.status", "events.sub", "shared.did", "shared.show", "shared.ask"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
+          // The team script's own; its "toast" gives back words that were not sent, also when Mini has left this app's workspace.
+          if (["collab.local", "collab.status", "events.sub", "shared.did", "shared.show", "shared.ask", "toast"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
         },
         raw: async (method, path, body) => {
           if (!init || !/^\/api\/v1\/collab\/workspace\/[^/?#]+\/[^/?#]+(?:\/ops|\/presence)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");

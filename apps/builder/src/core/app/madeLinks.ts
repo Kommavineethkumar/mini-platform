@@ -5,7 +5,7 @@
 // Both only read. A shared record is changed by Mini's window as the person using it, never from here.
 // `linkAnswers` is serialised into the worker with `toString()`: it may reference nothing outside its own body.
 // Pure: no DOM, no Preact.
-import { type StatusField, saysDone, statusFieldOf } from "@mini/types/recordLinks";
+import { type StatusField, saysDone, statusFieldOf, whoFieldOf } from "@mini/types/recordLinks";
 import type { kvRecordStore, recordTools, TableSpec } from "./records";
 
 /** The builder's lines (prompt.ts, below the other lines about records). Kept short: everything else here needs no code. */
@@ -40,6 +40,8 @@ export interface LinkWorkerConfig {
   dated: Record<string, DateFields[]>;
   /** What says how far a record's work is, and the value for "finished". */
   status: Record<string, StatusField & { done: string | true }>;
+  /** What says whose a shared record is, by table. */
+  who?: Record<string, string>;
 }
 
 export function linkWorkerConfig(ns: string, tables: readonly TableSpec[], prefix: string, team?: string): LinkWorkerConfig | null {
@@ -49,8 +51,12 @@ export function linkWorkerConfig(ns: string, tables: readonly TableSpec[], prefi
     const f = statusFieldOf(t.fields.filter((x) => !x.works));
     return f ? [[t.name, { ...f, done: f.kind === "yesno" ? (true as const) : (f.options.find(saysDone) ?? "") }]] : [];
   }));
+  const who = Object.fromEntries(team ? tables.flatMap((t) => {
+    const f = whoFieldOf(t.fields.filter((x) => !x.works).map((x) => ({ name: x.name, type: x.type, words: x.label ?? wordsOf(x.name) })), t.title);
+    return f ? [[t.name, f.name]] : [];
+  }) : []);
   const dates = Object.keys(dated).length ? `${ns}.dates.list.v1` : undefined, linked = team ? `${ns}.linked.items.v1` : undefined;
-  return dates || linked ? { tables: [...tables], prefix, dated, status, ...(team ? { team } : {}), ...(dates ? { dates } : {}), ...(linked ? { linked } : {}) } : null;
+  return dates || linked ? { tables: [...tables], prefix, dated, status, ...(team ? { team, who } : {}), ...(dates ? { dates } : {}), ...(linked ? { linked } : {}) } : null;
 }
 
 /** The two actions, as the manifest declares them. */
@@ -58,7 +64,7 @@ export function linkManifestActions(ns: string, app: string, tables: readonly Ta
   const cfg = linkWorkerConfig(ns, tables, "", team), out: Record<string, unknown>[] = [];
   if (cfg?.dates) out.push({
     id: cfg.dates, title: `Dates in ${app}`, description: `The dates in what ${app} keeps, for the person's Schedule.`,
-    input: { type: "object", properties: { from: { type: "string", description: "The first day, YYYY-MM-DD" }, to: { type: "string", description: "The last day, YYYY-MM-DD" }, ...(team ? { shared: { type: "boolean", description: "The records the workspace shares, also for someone who has not opened the app since" } } : {}) }, required: ["from", "to"], additionalProperties: false },
+    input: { type: "object", properties: { from: { type: "string", description: "The first day, YYYY-MM-DD" }, to: { type: "string", description: "The last day, YYYY-MM-DD" }, ...(team ? { shared: { type: "boolean", description: "The records the workspace shares, also for someone who has not opened the app since" }, me: { type: "object", description: "Who asks, so that a shared record that is theirs says so", properties: { id: { type: "string", maxLength: 200 }, name: { type: "string", maxLength: 80 } }, additionalProperties: false } } : {}) }, required: ["from", "to"], additionalProperties: false },
     output: { type: "object", properties: { dates: { type: "array", items: { type: "object" } } } }, sideEffect: "none", handler: "worker",
   });
   if (cfg?.linked) out.push({
@@ -94,10 +100,13 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
   if (cfg.dates) out[cfg.dates] = async (input, ctx) => {
     // Only the person and their Schedule: another app, or an assistant, reads what the app's own lists give it.
     if ((typeof ctx.task === "string" && ctx.task) || !(ctx.actor?.kind === "user" || (ctx.actor?.kind === "app" && ctx.actor.appId === "dev.mini.schedule"))) throw no("These dates are only for the person and their Schedule.", "forbidden");
-    const q = (input && typeof input === "object" ? input : {}) as { from?: unknown; to?: unknown; shared?: unknown };
+    const q = (input && typeof input === "object" ? input : {}) as { from?: unknown; to?: unknown; shared?: unknown; me?: { id?: unknown; name?: unknown } };
     const from = dayOf(q.from), to = dayOf(q.to), long = (Date.parse(to) - Date.parse(from)) / 86_400_000;
     if (!from || !to || !(long >= 0 && long < 400)) throw no("Give from and to as days (YYYY-MM-DD), at most 400 days in all.", "invalid_input");
     const store = storeOf(ctx), shared = await store.shared(q.shared === true), dates: Record<string, unknown>[] = [];
+    const plain = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().toLowerCase() : ""), me = plain(q.me?.name), self = typeof q.me?.id === "string" ? q.me.id : "";
+    // Whose it is: the name in the field for it, and where the table has none, whoever added it.
+    const yours = (t: TableSpec, r: Row) => { const f = cfg.who?.[t.name]; return f ? me !== "" && plain(r[f]) === me : self !== "" && (r as Record<string, unknown>).addedById === self; };
     for (const t of cfg.tables) {
       const fields = cfg.dated[t.name];
       if (!fields) continue;
@@ -115,6 +124,7 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
             ...(span ? { until: last } : time ? { time, ...(minutes ? { minutes } : {}) } : {}),
             detail: [f.label, how?.label].filter(Boolean).join(", ").slice(0, 120),
             open: { view: "main", params: shared ? { sharedItem: key } : { table: t.name, record: r.id } },
+            ...(shared && yours(t, r) ? { yours: true } : {}),
             // What ends at a time on another day, or before it starts, is moved in the app itself.
             ...(f.timed && f.until && end && !minutes ? {} : { move: { ...by, day: f.day, ...(f.until && end ? { until: f.until } : {}), ...(f.timed ? { timed: true } : {}) } }),
             ...(s && how && !how.done && s.done ? { done: { label: "Mark done", said: "Marked done", ...(shared ? { record: key, set: { [s.name]: s.done } } : { action: `${String(cfg.dates).replace(/dates\.list\.v1$/, t.name)}.update.v1`, input: { id: r.id, [s.name]: s.done } }) } } : {}),

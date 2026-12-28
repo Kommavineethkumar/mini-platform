@@ -6,7 +6,7 @@
 export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   // sorted:begin
   a11ypreview: ["Accessibility that previews"],
-  acrossday: ["Events in all my workspaces"],
+  acrossday: ["Today across your workspaces", "Events in all my workspaces", "My tasks in all workspaces"],
   actionitems: ["Action items to Tasks", "Make it an action", "Who does it and by when", "Send to Tasks"],
   activity: ["What's happening in a session", "Who is writing", "Activity in a session", "Kenji is writing", "Live now in Creative", "Who is in a session right now"],
   addonperf: ["Add-on performance warning", "Too many add-ons", "Add-on load"],

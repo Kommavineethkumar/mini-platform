@@ -12,10 +12,13 @@
 //     before the app's styles (`miniCss`), so an app can still restyle them;
 // Pure: no DOM at module level, no Preact.
 
+import { EVERYDAY_BLOCKS, EVERYDAY_NEEDS, EVERYDAY_PARTS } from "./everyday";
+
 const r = String.raw;
 
 /** Small pieces the blocks share. Never taught to the model; their names are ones an app would not pick. */
 export const BLOCK_PARTS: Readonly<Record<string, string>> = {
+  ...EVERYDAY_PARTS,
   miniEl: r`function miniEl(tag, cls, text, attrs) {
   const e = tag === "svg" || cls === null ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
   if (cls) e.setAttribute("class", cls);
@@ -67,7 +70,7 @@ const css = {
 };
 
 export const BLOCKS: Readonly<Record<string, string>> = {
-  fields: r`function fields(el, tableName, values) {
+  fields: r`function fields(el, tableName, values, skip) {
   miniCss("fields", ${css.fields});
   const host = typeof mini === "undefined" ? null : mini, from = values || {}, all = [];
   const said = document.querySelector("script[data-mini-tables]"), spec = said ? JSON.parse(said.textContent) : {};
@@ -86,7 +89,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     if (message) f.input.setAttribute("aria-invalid", "true"); else f.input.removeAttribute("aria-invalid");
   };
   for (const name of Object.keys(t.fields)) {
-    if (t.hidden && t.hidden.includes(name) && name !== t.title) continue;
+    if (((t.hidden && t.hidden.includes(name)) || (skip && skip.includes(name))) && name !== t.title) continue;
     const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1")) || [];
     const type = String(m[1]).toLowerCase(), more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link";
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
@@ -548,6 +551,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   el.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
   wait();
 }`,
+  ...EVERYDAY_BLOCKS,
 };
 
 /**
@@ -611,4 +615,5 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   tableFields: ["miniEl"],
   picker: ["miniEl", "miniCss", "miniKeep"],
   undoToast: ["miniEl"],
+  ...EVERYDAY_NEEDS,
 };
