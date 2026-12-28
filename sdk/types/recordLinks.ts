@@ -40,9 +40,9 @@ export interface RecordTask {
 /** What was asked and answered about a record: whether it is approved. */
 export interface RecordApproval {
   state: "asked" | "approved" | "changes";
-  /** Who asked, or who answered. */
+  /** Who asked, or who answered last. */
   by: string;
-  /** Who was asked, by name. */
+  /** Asked: who has not answered yet. Approved: everyone who said so. By name. */
   to?: string[];
   /** What they wrote with it. */
   note?: string;
