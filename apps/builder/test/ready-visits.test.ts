@@ -2,11 +2,10 @@
 // The ready-made Site visits used by one person and by a team: a visit that is planned, what was found there, and what somebody fixed
 // and somebody else looks at.
 import { describe, expect, it, vi } from "vitest";
-import type { AppDraft } from "../src/core/app/engine";
 import { withApp } from "../src/core/app/history";
 import { draftOf } from "../src/core/blueprints";
 import { makeReady } from "../src/core/ready";
-import type { Draft } from "../src/core/types";
+import type { AppDraft, Draft } from "../src/core/types";
 import { office } from "./office";
 
 const wait = (what: () => void) => vi.waitFor(what, { timeout: 6000, interval: 10 });
@@ -74,6 +73,17 @@ describe("Site visits for one person", { timeout: 30_000 }, () => {
     await h.press("Edit"); await h.press("Remove");
     await h.press("To fix");
     await wait(() => expect(h.text()).toMatch(/1 to fix.*Fasten the rail.*Harbour House/));
+  });
+  it("calls a place fine again only when all that was found there is done, also after a later visit", async () => {
+    const h = await alone();
+    await place(h);
+    await h.press("Harbour House"); await h.press("Add visit"); h.fill({ result: "Not safe" });
+    await h.press("Harbour House, "); await h.press("Add repair"); h.fill({ what: "Fasten the rail" });
+    await h.press("Visits"); await h.press("New visit"); h.fill({ place: "Harbour House", result: "All fine" });
+    await h.press("Places");
+    await wait(() => expect(h.text()).toMatch(/1 to fix.*Not safe/));
+    await h.press("To fix"); h.tick(); await h.press("Places");
+    await wait(() => expect(h.text()).toMatch(/Harbour HouseLast visit.*All fine/));
   });
   it("needs nobody to look at it when nobody else is there", async () => {
     const h = await alone();
