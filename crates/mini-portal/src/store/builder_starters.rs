@@ -1,4 +1,4 @@
-//! Storage rows for organisation-shared Builder starters: an app page, header and plan shared across an
+//! Storage rows for organisation-shared Builder starters: an app page and header shared across an
 //! organisation so teammates can start new apps from it in Builder's gallery and Workshop.
 //! The SQLite implementation lives in `sqlite/builder_starters.rs`.
 
@@ -16,8 +16,6 @@ pub struct BuilderStarterRow {
     pub header_json: String,
     /// The sanitised HTML document of the starter.
     pub html: String,
-    /// The starter's build plan text, for subsequent changes in Builder.
-    pub plan: String,
     /// Optional reverse-domain app id suggested when authoring from this starter in Workshop.
     pub app_id: Option<String>,
     pub version: i64,

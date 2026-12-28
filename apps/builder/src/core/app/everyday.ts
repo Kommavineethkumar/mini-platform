@@ -26,8 +26,9 @@ export const EVERYDAY_PARTS: Readonly<Record<string, string>> = {
 };
 
 const css = {
+  // Save stays in sight under a form that is taller than the window.
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  editor: JSON.stringify(".mk-edit form{display:grid;gap:16px}.mk-edit .mk-end{justify-content:flex-end}.mk-edit .mk-end>.danger{margin-inline-end:auto}"),
+  editor: JSON.stringify(".mk-edit form{display:grid;gap:16px}.mk-edit{scroll-padding-bottom:84px}.mk-edit .mk-end{justify-content:flex-end;position:sticky;bottom:-24px;z-index:1;margin-bottom:-24px;padding-bottom:24px;background:var(--card)}.mk-edit .mk-end::before{content:'';position:absolute;inset:-16px 0 100%;background:linear-gradient(transparent,var(--card));pointer-events:none}.mk-edit .mk-end>.danger{margin-inline-end:auto}"),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:999 1 180px;width:auto;min-width:0}.mk-find>select{flex:1 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-find>.mk-sum{flex:1 0 100%;margin:0;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.mk-find>.mk-sum[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}.mk-found.none{gap:8px 12px;padding:8px 0;color:var(--text);font-size:14px}.mk-found.none .button{padding:0 12px;font-size:14px}"),
 };
@@ -35,19 +36,36 @@ const css = {
 export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   editor: r`function editor(tableName, record, options) {
   miniCss("editor", ${css.editor});
-  const s = miniSpec(tableName), o = options || {}, table = mini.table(s.key), id = record && record.id, opened = id ? table.get(id) : null;
+  const s = miniSpec(tableName), o = options || {}, table = mini.table(s.key), id = record && record.id;
+  let opened = id ? table.get(id) : null;
   if (id && !opened) return null;
+  const had = id && document.querySelector("dialog[data-mini-editor][data-mini-beside][open]");
+  if (had && had.miniId === s.key + "/" + id) { had.querySelector("input, select, textarea, button").focus(); return had; }
   const d = miniEl("dialog", "dialog mk-edit", null, { "data-mini-editor": "", "aria-labelledby": "mini-editor-title" }), f = miniEl("form"), body = miniEl("div"), bar = miniEl("div", "toolbar mk-end");
   const cap = s.one.charAt(0).toUpperCase() + s.one.slice(1), name = (x) => String((x && miniPlain(x[s.title])) || cap);
   const cancel = miniEl("button", "button quiet", "Cancel", { type: "button" }), save = miniEl("button", "button primary", "Save", { type: "submit" });
   f.append(miniEl("h2", "", o.title || (opened ? "Edit " : "New ") + s.one, { id: "mini-editor-title" }), body, bar);
   d.append(f);
   document.body.append(d);
-  const form = fields(body, s.key, opened || record || {}, o.skip);
+  let form = fields(body, s.key, opened || record || {}, o.skip);
   const show = () => {
-    for (const x of document.querySelectorAll("dialog[data-mini-editor]")) if (x !== d) x.remove();
     if (!d.isConnected) document.body.append(d);
-    d.showModal();
+    // Beside the list a person can go on there, so a form they have not typed in follows its record.
+    const by = id && mini.beside && mini.beside(d, String(id));
+    for (const x of document.querySelectorAll("dialog[data-mini-editor]")) if (x !== d) {
+      if (x.open) x.dispatchEvent(new Event("cancel", { cancelable: true }));
+      x.remove();
+    }
+    if (by) {
+      d.miniId = s.key + "/" + id;
+      const off = table.onChange(() => {
+        if (!d.open || !d.isConnected) return off();
+        if (form.dirty()) return;
+        const now = table.get(id);
+        if (!now) return d.close();
+        if (JSON.stringify(now) !== JSON.stringify(opened)) form = fields(body, s.key, opened = now, o.skip);
+      });
+    } else d.showModal();
     form.focus();
   };
   const leave = (keep) => {
@@ -266,7 +284,9 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   };
   s.say = () => {
     const left = s.records.length - s.most;
+    // An older app's page has no rule for hidden, so its .button class would show this one all the same.
     s.more.hidden = left <= 0;
+    s.more.style.display = left > 0 ? "" : "none";
     s.more.textContent = "Show " + Math.min(left, 100) + " more of " + left;
   };
   s.records = records;
@@ -304,10 +324,10 @@ export const EVERYDAY_SIGNATURES: readonly string[] = [
 ];
 
 /** What every app that keeps records does, whether or not the person asked. Goes in the build prompt under RECORDS. */
-export const EVERYDAY_TEXT = `EVERYDAY USE (of every app that keeps records, seldom asked for)
-- Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
-- A list that can pass ten records has a finder and longList(), its filters and first sort chosen for the job: due, open or largest first.
-- Records with a stage or a day: recordViews beside their list, not a second view.
-- What one press changes (done, next stage) changes in place, shows at once and can be pressed back.
-- Work that is not a table (a text, a drawing) saves with save() after each change and has its own Undo button.
-- Opened again, the app is as it was left: every record, setting and the open view.`;
+export const EVERYDAY_TEXT = `EVERYDAY USE (of every app with records, seldom asked for)
+- Every record can be added, changed, removed: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
+- A list that can pass ten has a finder and longList(), its filters and first sort for the job: due, open or largest first.
+- Records with a stage or a day: recordViews beside the list, no second view.
+- In an English app, end each row, card and record with li.append(mini.quick("leads", lead)): next stage, done, take it, tomorrow, Undo. Any other press can be pressed back.
+- Work not in a table (a text, a drawing): save() after each change, with its own Undo.
+- Opened again, the app is as it was left: records, settings, view.`;

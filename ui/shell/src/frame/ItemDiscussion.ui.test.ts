@@ -1169,7 +1169,8 @@ describe("somebody who may only look", () => {
     expect(must(button("Hand over", sheet())).disabled).toBe(true);
     expect(row("radio", "Omar").textContent).toContain("Can only look here");
     expect(row("radio", "Dev").querySelector("input")?.disabled).toBe(false);
-    await act(async () => { must(button("Cancel", sheet())).click(); }); await flush(); await open();
+    await act(async () => { must(button("Cancel", sheet())).click(); }); await flush(); await open(); await flush(200);
+    expect(sheet().textContent).toContain("can read what is said here, also those who do not see this record.");
     await fromAsk("Ask for a look…"); await flush(200);
     expect(row("check", "Priya").textContent).toBe("PriyaCannot see this, so cannot be asked");
     expect(row("check", "Priya").querySelector("input")?.disabled).toBe(true);
@@ -1332,6 +1333,36 @@ describe("asking for a look", () => {
     expect(tell()).toBeUndefined();
     expect([sheet().querySelector(".idisc-told")?.textContent, document.activeElement]).toEqual(["Written on the task “Launch page”. Dev is told.", sheet().querySelector(".idisc-told")]);
     invoke.mockRestore();
+  });
+
+  it("one yes is enough only where more than one is asked, and then nobody else is waited for", async () => {
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    await fromAsk("Ask for a look…"); await flush(200);
+    const any = () => [...sheet().querySelectorAll<HTMLElement>(".mini-check")].find((x) => x.textContent?.startsWith("One yes is enough"));
+    await tick("Priya"); expect(any()).toBeUndefined();
+    await tick("Dev"); await click(must(any()).querySelector("input") as HTMLElement);
+    await click(button("Ask", sheet()));
+    const m = must(portal.convs[0].messages.at(-1)) as { id: string; seq: number; conversation: string };
+    expect(m).toMatchObject({ body: "@{user:u_priya} @{user:u_dev} Does this look good? One yes is enough.\n1. Looks good\n2. Needs changes" });
+    expect(top()).toEqual(["Waiting for Priya and Dev. One yes is enough."]);
+    await wrote("u_priya", pickId(m.id, "u_priya"), pickValue(m, [1]));
+    await wrote("u_dev", pickId(m.id, "u_dev"), pickValue(m, [0]));
+    expect(top()[0]).toContain("Looks good to Dev"); expect(top()[0]).not.toContain("Waiting");
+  });
+
+  it("opened to answer it goes to what is asked, and opened to ask again it has the same people", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c, "user:u_me");
+    note("launch", { conversation: c.id, count: 2, lastSeq: 2 });
+    portal.picks.set(askId(q.id), { value: askValue(q as never), seq: ++portal.picksHead, by: "u_me", at: Date.now() });
+    await show(); await open();
+    const s = must(discussionSheet.value) as Extract<NonNullable<typeof discussionSheet.value>, { mode: "item" }>;
+    await act(async () => { discussionSheet.value = { mode: "item", item: s.item, answer: true }; }); await flush(200); await flush();
+    expect(sheet().querySelector("h3")).toBeNull();
+    expect(document.activeElement?.closest("[data-id], li, article")?.textContent).toContain("Does this look good?");
+    await act(async () => { discussionSheet.value = { mode: "item", item: s.item, look: true }; }); await flush(200); await flush();
+    expect(sheet().querySelector("h3")?.textContent).toBe("Ask for another look");
+    expect([...sheet().querySelectorAll<HTMLInputElement>(".idisc-pick input")].filter((x) => x.checked).map((x) => x.closest(".mini-check")?.textContent)).toEqual(["Priya", "Dev"]);
   });
 
   it("opens from the command bar, and a viewer reads how it stands with nothing to press", async () => {

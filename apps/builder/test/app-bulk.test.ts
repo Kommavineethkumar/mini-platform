@@ -121,6 +121,13 @@ describe("the same one twice", () => {
     expect(found.map((g) => [g.ids.join(""), g.by.map((f) => f.name).join()])).toEqual([["abd", "name,email,mobile"], ["ef", "name"]]);
     expect(kept({ deals: [rec("deals", "a", { name: "" }), rec("deals", "b", { name: "" })] }).bulk.twins(spec("deals"))).toEqual([]);
   });
+  it("takes the same words under two different records for two", () => {
+    const own = tablesOf('<script type="application/json" data-mini-tables>{"customers":{"one":"customer","title":"name","fields":{"name":"text!"}},"plans":{"one":"plan","title":"what","fields":{"what":"text!","customer":"link!: customers"}}}</script>');
+    const plans = own[1] as TableSpec, plan = (id: string, what: string, customer: string) => ({ id, what, customer, createdAt: 1, updatedAt: 1 }) as AppRecord;
+    const near = (rows: AppRecord[]) => kept({ plans: rows }, own).bulk.twins(plans).map((g) => g.ids.join(""));
+    expect(near([plan("a", "Team plan", "c1"), plan("b", "Team plan", "c2"), plan("c", "Team plans", "c3"), plan("d", "Plan team", "c4")])).toEqual([]);
+    expect(near([plan("a", "Team plan", "c1"), plan("b", "team plan", "c1"), plan("c", "Starter plan", "c2"), plan("d", "Starters plan", "c2")])).toEqual(["ab", "cd"]);
+  });
   it("keeps one: its empty fields are filled, what it has stays, and every link to the others points at it", () => {
     const { bulk, put, get, rows } = kept({ people: people(), deals: [rec("deals", "x", { name: "X", who: "d" }), rec("deals", "y", { name: "Y", who: "c" })], bills: [rec("bills", "z", { no: "1", payer: "b" })] });
     const plan = bulk.join(spec("people"), "a", ["a", "b", "d"]);
@@ -588,6 +595,31 @@ describe("while a workspace shares the records", () => {
     await wait(() => expect(k.api().people.all()).toHaveLength(2));
     await wait(() => expect(k.api().deals.get(work.id)?.who).toBe(other.id));
   });
+});
+
+describe("while somebody has no connection", () => {
+  it("what they write for the one that went belongs to the one that stays, for everybody", async () => {
+    const o = office(draft), sam = o.person("Sam"), kim = o.person("Kim"), s = hand(sam), k = hand(kim);
+    const says = (p: Person, words: string) => wait(() => expect(p.bar()).toContain(words));
+    await says(sam, "Only you"); sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await says(kim, "Shared with");
+    const ann = s.api().people.add({ name: "Ann Lee" }), other = s.api().people.add({ name: "Ann Lee", email: "ann@x.com" });
+    await wait(() => expect(k.api().people.all()).toHaveLength(2));
+    kim.portal = "down";
+    const work = k.api().deals.add({ name: "Roof", who: other.id });
+    await s.open();
+    await s.press("Find the same person twice");
+    (s.dialog().querySelectorAll("input[name=keep]")[0] as HTMLInputElement).click();
+    await s.press("Join into one");
+    await s.says('"Ann Lee" is one person now, joined from 2.');
+    expect(k.api().deals.get(work.id)?.who).toBe(other.id);
+    kim.portal = "up";
+    kim.win.dispatchEvent(new kim.win.Event("online"));
+    for (const p of [s, k]) await vi.waitFor(() => expect(p.api().deals.all().map((d) => d.who)).toEqual([ann.id]), { timeout: 12_000, interval: 50 });
+    // Apart again, it is with the one it was written for.
+    await s.press("Undo");
+    for (const p of [s, k]) await wait(() => expect(p.api().deals.get(work.id)?.who).toBe(other.id));
+  }, 20_000);
 });
 
 describe("from the app's own list", () => {

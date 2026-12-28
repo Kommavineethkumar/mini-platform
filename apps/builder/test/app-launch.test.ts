@@ -221,6 +221,24 @@ describe("the screen of one table", () => {
   });
 });
 
+describe("what people do most with a record, right after opening it (core/app/quickActs.ts)", () => {
+  const TASKS = { tasks: { one: "task", title: "title", fields: { title: "text!", who: "text", status: "choice: Open | Doing | Done", due: "date" } } };
+  const late = () => new Map<string, unknown>([["tb:tasks:t1", rec("t1", { title: "Chairs", status: "Open", due: "2020-01-02" })]]);
+  it("is one press, saves that and nothing else, and is not offered twice", async () => {
+    const kv = late(), w = worker(kv, draft(page(TASKS, 'const tasks = mini.table("tasks");')));
+    const { items } = await w.screen({ table: "tasks" }), got = titles(byTitle(items, "Chairs")) ?? [];
+    expect(got.slice(0, 4)).toEqual(["Open task", "Mark as Doing", "Mark as done", "Move to tomorrow"]);
+    expect(new Set(got).size).toBe(got.length);
+    const act = byTitle(items, "Chairs")?.actions?.[1] as unknown as { action: string; input: object };
+    await w.run(act.action.replace(/^com\.acme\.shop\.|\.v1$/g, ""), act.input);
+    expect(kv.get("tb:tasks:t1")).toMatchObject({ title: "Chairs", status: "Doing", due: "2020-01-02" });
+  });
+  it("is left out of an app in another language", async () => {
+    const { items } = await worker(late(), draft(page(TASKS, 'const tasks = mini.table("tasks");').replace("<html>", '<html lang="de">'))).screen({ table: "tasks" });
+    expect(titles(byTitle(items, "Chairs"))).not.toContain("Move to tomorrow");
+  });
+});
+
 describe("every table at once: what Mini's search asks", () => {
   it("one section for each table with something, the rest counted, and forms to add when nothing is typed", async () => {
     const kv = seed();

@@ -16,8 +16,8 @@ import { announce } from "../state/announce";
 import { decidedIn, decidedPlaces, loadDecided, openDecided, type DecidedPlace } from "../state/decidedStore";
 import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, yoursIn, type DiscussionSheet } from "../state/itemDiscussions";
 import { decidedRows, doneWords, listRows, unreadIn, withWords, type DecidedRow, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, type TaskFrom, resolvedWords } from "../state/itemDiscussionsLogic";
-import { parseQuestion } from "../state/itemQuestionLogic";
-import { askDraft, followPicks, keepAsk, questionsIn } from "../state/itemQuestions";
+import { askedOf, parseQuestion } from "../state/itemQuestionLogic";
+import { askDraft, followPicks, keepAsk, lookOn, lookToAnswer, picks, questionsIn } from "../state/itemQuestions";
 import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, newClientId, openThread, reach, refOf, sendComment, thread, type Draft, type Thread } from "../state/itemThread";
 import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withInstead, withLinks, withMention } from "../state/itemThreadLogic";
 import { CORE } from "../state/layout";
@@ -27,7 +27,7 @@ import { appById, connection, toast } from "../state/store";
 import { agoWords } from "../state/teamActivityLogic";
 import "./teamSheet.css";
 import { ItemLinkChip } from "./ItemLinkChip";
-import { CommentMenu, DecidedList, Decisions, TaskForm, TasksMade, commentName } from "./ItemOutcomes";
+import { CommentMenu, DecidedList, Decisions, TaskForm, TasksMade, commentName, placeOf } from "./ItemOutcomes";
 import { AskMenu, LookForm, LookLine, type LookAsk } from "./ItemLook";
 import { AskForm, QuestionCard, WaitingQuestion } from "./ItemQuestion";
 import { useFirstNew } from "../pages/common/firstNew";
@@ -35,7 +35,7 @@ import { STOPS_FROM, useRowStops } from "../pages/common/rowStops";
 import { LookOnly } from "./LookOnly";
 import { useMentions, usePeople } from "./MentionList";
 import { CoverInstead, StatusHint } from "./StatusHint";
-import { useWhoReaches } from "./useWhoLooks";
+import { useSomeBlind, useWhoReaches } from "./useWhoLooks";
 import { TellMe } from "./TellMe";
 import { WaitingComments } from "./WaitingComments";
 import { nobodyIn } from "../state/teamSize";
@@ -112,7 +112,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
   const [put, setPut] = useState(0);
   useEffect(() => {
     setHand(!!s.hand);
-    if (s.hand || s.mention || s.look) { setTask(null); setAsking(s.look ? { people: [] } : null); }
+    if (s.hand || s.mention || s.look || s.answer) { setTask(null); setAsking(s.look ? { people: [] } : null); }
     if (s.mention) write([{ address: `user:${s.mention.id}`, name: s.mention.name }]);
   }, [s]);
   /** Back to the composer, with these people in the comment being written. Nothing goes before Send. `words`: for a comment with nothing in it yet. */
@@ -142,6 +142,16 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
     setFailed(null);
     if (await reach(ref, d)) setLit({ id: d.id }); else setFailed("Mini could not go back to that comment. Check the connection and press it again.");
   };
+  // Opened to answer, or to ask again: both begin with the look there is, once it is known. Once for each time it was asked.
+  const begun = useRef<typeof s | null>(null), on = t?.status === "ready" && begun.current !== s && (s.answer || s.look) ? t : null;
+  const toAnswer = on && s.answer ? lookToAnswer(on, Date.now()) : null, before = on && s.look && picks.value?.scope.key === item.scope.key && picks.value.status !== "loading" ? { look: lookOn(on, Date.now()) } : null;
+  useEffect(() => { if (toAnswer) { begun.current = s; void goTo(toAnswer); } }, [toAnswer?.id, s]);
+  useEffect(() => {
+    if (!before || !t) return;
+    begun.current = s;
+    const { look } = before;
+    if (look?.m.from === `user:${me}`) setAsking({ people: askedOf(look.m).map((id) => ({ address: `user:${id}`, name: nameOf(t, `user:${id}`) })), instead: look });
+  }, [!before, s]);
   const closeTask = () => {
     const id = task?.id;
     toComment.current = true;
@@ -350,7 +360,7 @@ function Composer({ t, item, still, put, asks, onAsk, onLook }: { t: Thread; ite
   const [failed, setFailed] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const change = (d: Draft) => { setDraft(d); keepDraft(t.ref, d); };
-  const at = useMentions({ t, item, field, words: draft, change });
+  const at = useMentions({ t, item, field, words: draft, change }), blind = useSomeBlind(item);
 
   // The box comes once the discussion has loaded: the keyboard goes to it from wherever the opening sheet had to put it, never
   // out of the app beside it.
@@ -403,6 +413,7 @@ function Composer({ t, item, still, put, asks, onAsk, onLook }: { t: Thread; ite
       </div>
       <StatusHint scope={item.scope} item={item} people={at.named.map((p) => ({ id: p.address.slice(5), name: p.name }))} />
       <CoverInstead scope={item.scope} people={at.named} does="Write to" disabled={sending} onChoose={(cover, was) => { change(withInstead(draft, was, cover)); field.current?.focus(); }} />
+      {blind && <p class="idisc-quiet">{`Everyone in ${placeOf(t)} can read what is said here, also those who do not see this record.`}</p>}
       <div class="idisc-send">
         {asks && !nobodyIn(item.scope) && <AskMenu disabled={sending} onLook={onLook} onQuestion={toQuestion} />}
         <Button type="submit" kind="primary" size="sm" busy={sending} disabled={sending || !draft.text.trim()}>Send</Button>

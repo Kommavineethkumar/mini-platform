@@ -148,6 +148,7 @@ readable by pointer, arrow keys and screen reader), `picker` (a filter) and `und
 in `look.ts`; the `board` and `dashboard` structures show where each goes.
 
 `finder`, which searches, filters and sorts a table, also keeps what it shows under a name: [saved views](builder-app-views.md).
+`fields`, and with it `editor`, also keeps what a new record can start from: [templates](builder-app-starts.md).
 
 - **Where they are.** Not in the app's html. `preview.ts` `appPage` adds the ones the script calls after the script's own
   lines, for the preview, the smoke run and the installed page alike. So they cost none of the app's size, are never sent back
@@ -217,7 +218,9 @@ element are put in by Mini, so none of those bytes count against the app.
 - An app made before the kit that leaves a kit class name unstyled but uses it in its markup would pick up the kit's
   rule for it. That needs an app that used, say, `class="tag"` without styling it.
 - The kit is inlined in every installed page (it is not served from `/shared/v1/`), so a later change to it reaches an
-  installed app only when it is installed again.
+  installed app only when it is installed again. The same holds for the code that keeps, shares and shows its records. An app goes to
+  Minis of other versions, and an older one has no such file to serve, so each app brings its own. Its package is deflated
+  (`core/zip.ts`), which makes it about a third of what it holds. `node tools/performance/made-app-size.mjs` shows both sizes.
 
 ## Code
 

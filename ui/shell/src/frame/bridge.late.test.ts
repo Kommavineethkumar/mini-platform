@@ -52,6 +52,20 @@ it("tells Mini's own apps that asked which app's shared records changed, and not
   expect(made.postMessage).not.toHaveBeenCalled();
 });
 
+it("tells the Dashboard which widget was read again, and no app that is not Mini's own", () => {
+  const add = (appId: string, itemId: string, asked: string) => {
+    const win = fakeWin(), r = registerFrame({ itemId, appId, win, hostOrigin: HOST, handler: vi.fn() });
+    regs.push(r); markReady(r.ctx); r.ctx.eventSubs.add(asked);
+    return win;
+  };
+  const dash = add("dev.mini.dashboard", "d", "widget.changed"), quiet = add("dev.mini.notes", "n2", "visibility"), made = add("local.other", "o2", "widget.changed");
+  forwardHostEvent({ type: "widget.changed", at: 7, appId: "local.desk", widget: "live", key: "local.desk/live/{\"show\":\"open\"}" });
+  forwardHostEvent({ type: "widget.changed", at: 8 });
+  expect(dash.postMessage.mock.calls.map(([m]) => m)).toEqual([{ mini: 1, type: "host.event", event: { type: "widget.changed", at: 7, app: "local.desk", widget: "live" } }]);
+  expect(quiet.postMessage).not.toHaveBeenCalled();
+  expect(made.postMessage).not.toHaveBeenCalled();
+});
+
 it("tracks Remote interest across subscriptions, reloads and frame removal", () => {
   const send = vi.spyOn(hostEvents, "setRemoteEventInterest");
   const remoteFrame = (itemId: string) => {

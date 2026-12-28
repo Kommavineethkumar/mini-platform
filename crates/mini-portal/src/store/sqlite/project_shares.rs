@@ -97,6 +97,13 @@ impl SqliteTx<'_> {
             row,
         )
     }
+    pub fn project_share_offers_by(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<ProjectShare>> {
+        self.many(
+            &format!("SELECT {COLS} FROM project_shares WHERE org_id = ?1 AND offered_by = ?2 AND status = 'offered' ORDER BY created_at, id"),
+            [org_id, user_id],
+            row,
+        )
+    }
     pub fn project_shares_active_in_org(&mut self, org_id: &str) -> MiniResult<Vec<ProjectShare>> {
         self.many(
             &format!("SELECT {COLS} FROM project_shares WHERE org_id = ?1 AND status = 'active' ORDER BY created_at, id"),

@@ -35,6 +35,7 @@ of the app, and it comes back when the app draws its page again. A preview, the 
    rows that bring nothing. Nothing is saved before this. When a teammate changed something in the meantime, the import stops at this step
    again with what would happen now.
 4. **Undo** takes the whole import back until the app is closed. A field that was changed again since stays, and it says how many.
+   What a teammate changes in the very moment of the import or the Undo stays too; the rest is done, and the line says how many stayed.
    After that it stands in the window under **Brought in before**: how many, by whom and when, with **Take back…**, which first says what
    goes and what stays.
 
@@ -56,6 +57,8 @@ adds what is missing or replaces everything; both can be undone. Every value in 
 
 - The same checks as `mini.table`: one key a record, 20,000 in a table, no two with the same value in a `unique` field (the rows of a
   spreadsheet are compared with each other too), examples end with the first real record.
+- A row is about a record that is here already when it has its name and, where the table has a needed link (`link!`), stands under the same record: two
+  customers on the "Team plan" stay two. A row that does not say whose it is means the only one of that name.
 - All or nothing. It goes out through the page's one save queue (`builder-saves.md`) as a `batch`: behind what waited, in parts Mini
   keeps whole, and never tried again by itself. When Mini stops halfway, what was saved, or may have been, is taken out again; if
   that fails too, it says how many are there.

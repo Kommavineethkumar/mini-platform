@@ -25,6 +25,8 @@ import { copyItemLink, linkOf } from "../state/itemLinks";
 import { keepForTeam, keptEntry, takeOffShelf } from "../state/teamShelf";
 import { openWhoSees } from "../state/whoCanSeeStore";
 import { keepable } from "./shelfCommands";
+import { follow, followable, followed } from "../state/recordFollows";
+import { followWords } from "./TellMe";
 import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
 import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
@@ -87,13 +89,17 @@ export function PaneMenu({ item, x, y, from, onClose }: { item: ViewItem; x: num
   const linkable = linkableOf(item.id);
   const linkRow = linkable ? [<MenuItem key="linked" icon="link" onClick={run(() => openLinkedSheet(linkable))}>{LINKED_ITEMS}</MenuItem>] : [];
   const formRow = sharing.value.has(item.appId) && formsScope()?.self ? [<MenuItem key="forms" icon="hand" onClick={run(() => openForms({ app: item.appId }))}>Request forms…</MenuItem>] : [];
+  // Hearing what is new on a record is reading it: also for someone who may only look.
+  const seen = shareable(item.id);
+  const followRow = seen && followable(seen) ? [<MenuItem key="follow" icon="bell" onClick={run(() => { void follow(seen, !followed(seen)); })}>{followWords(followed(seen))}</MenuItem>] : [];
   const talkRows = [...linkRow, ...formRow, ...(talk ? [
     ...(talkable(item.id) ? [<MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>] : []),
     ...(handable(item.id) ? [<MenuItem key="hand" icon="users" onClick={run(() => openDiscussion(talk, { hand: true }))}>Hand to a teammate…</MenuItem>] : []),
+    ...followRow,
     ...(keepable(item.id) ? [<MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>] : []),
     ...(copy ? [copy] : []),
     ...(sees ? [sees] : []),
-  ] : [])];
+  ] : followRow)];
   // Someone who may only look has nothing to discuss yet, but can still pass the item on.
   const lone = talk ? [] : [copy, sees].filter((r) => r !== null);
   const talkShown = Math.min(talkRows.length, Math.max(0, MENU_BUDGET - 1 - fixed));

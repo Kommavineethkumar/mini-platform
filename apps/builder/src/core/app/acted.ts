@@ -48,7 +48,9 @@ export function actedLine(doc: Document, words: Words, acts: RuleTools) {
 
   let host: HTMLElement | null = null;
   let line: HTMLElement | null = null;
-  let on: { t: TableSpec; id: string; text: string; nameOf: NameOf } | null = null;
+  let on: { t: TableSpec; id: string; text: string; since: unknown; nameOf: NameOf } | null = null;
+  /** When the record last did something by itself: the line is about that time only. */
+  const since = (r: AppRecord) => (r._auto as { at?: unknown } | null | undefined)?.at;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const stop = () => {
     if (timer) clearTimeout(timer);
@@ -74,7 +76,7 @@ export function actedLine(doc: Document, words: Words, acts: RuleTools) {
     const to = Array.from(doc.querySelectorAll("dialog[open]")).pop() ?? doc.body;
     if (host.parentNode !== to) to.appendChild(host);
     const tall = doc.defaultView?.innerHeight ?? 0;
-    const tops = Array.from(doc.querySelectorAll<HTMLElement>(".toast[data-shown],.toast[data-open],[data-mini-toast],[data-mini-saves]"))
+    const tops = Array.from(doc.querySelectorAll<HTMLElement>(".toast[data-shown],.toast[data-open],[data-mini-toast],[data-mini-quick-said],[data-mini-saves]"))
       .map((e) => (e.shadowRoot?.querySelector("section") ?? e).getBoundingClientRect())
       .filter((b) => b.height > 0 && b.bottom > tall - 160)
       .map((b) => tall - b.top);
@@ -135,15 +137,20 @@ export function actedLine(doc: Document, words: Words, acts: RuleTools) {
       if (JSON.stringify(from?._auto ?? null) === JSON.stringify(r._auto ?? null)) return;
       const text = said(t, r, nameOf);
       if (!text) return;
-      on = { t, id: r.id, text, nameOf };
+      on = { t, id: r.id, text, since: since(r), nameOf };
       draw(text, undo);
     },
-    /** After any change: a line whose record is no longer so goes. */
+    /**
+     * After any change: a line whose record is no longer so goes. Where a teammate changed one of the fields, it says what is left and its
+     * Undo stays, for that is all it puts back.
+     */
     look(one: (table: string, id: string) => AppRecord | undefined) {
       if (!on) return;
-      const r = one(on.t.name, on.id);
-      if (!r || said(on.t, r, on.nameOf) !== on.text) away();
-      else place();
+      const r = one(on.t.name, on.id), text = r ? said(on.t, r, on.nameOf) : "";
+      if (!r || !text || since(r) !== on.since) return away();
+      const words = line?.firstElementChild;
+      if (text !== on.text && words) words.textContent = on.text = text;
+      place();
     },
   };
 }

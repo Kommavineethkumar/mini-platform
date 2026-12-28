@@ -7,6 +7,7 @@ import { checkApp } from "../src/core/app/check";
 import { readCatalog } from "../src/core/app/crossApp";
 import { deriveCaps } from "../src/core/app/permissions";
 import { FILE_LIMITS } from "../src/core/app/files";
+import { JOINED_FROM } from "../src/core/app/joined";
 import { launcherNote } from "../src/core/app/launch";
 import { readTables, RECORD_LIMITS, recordManifestActions, recordNotes, sharedManifestActions, tableProblems, tablesOf } from "../src/core/app/records";
 import { appBootSource } from "../src/core/app/runtime";
@@ -340,6 +341,7 @@ describe("the actions the Agent and other apps call", () => {
       ["com.acme.pipeline.leads.import.v1", "local"],
       ["com.acme.pipeline.records.undo.v1", "local"],
       ["com.acme.pipeline.dates.list.v1", "none"],
+      ["com.acme.pipeline.live.v1", "none"],
       ["com.acme.pipeline.launcher.records.v1", "none"],
     ]);
     expect(m.actions[6]?.title).toBe("Add a lead to Pipeline");
@@ -347,8 +349,14 @@ describe("the actions the Agent and other apps call", () => {
     expect(m.actions[6]?.input.properties.stage.enum).toEqual(["New", "Talking", "Won"]);
     expect(m.entry).toMatchObject({ worker: "worker.js" });
     expect(manifestProblems(m as never)).toEqual([]);
-    expect(surfaceNotes({ html: APP })).toEqual([...recordNotes(tablesOf(APP)), ...launcherNote(tablesOf(APP)), "Your other apps can use its contacts and leads. Mini asks you about each app first.", "It can open websites in your browser when you press a link."]);
-    expect(surfaceNotes({ html: APP })[0]).toBe("The Agent and your other apps can look up its contacts and leads. The Agent can also add, change and remove them, and asks you first.");
+    expect(surfaceNotes({ html: APP })).toEqual([
+      "It can show its contacts on your Dashboard, on Home or in the sidebar, kept up to date while it is closed.",
+      ...recordNotes(tablesOf(APP)),
+      ...launcherNote(tablesOf(APP)),
+      "Your other apps can use its contacts and leads. Mini asks you about each app first.",
+      "It can open websites in your browser when you press a link.",
+    ]);
+    expect(surfaceNotes({ html: APP })[1]).toBe("The Agent and your other apps can look up its contacts and leads. The Agent can also add, change and remove them, and asks you first.");
   });
 
   it("list: filters, words, sorting, pages, and the name of what a record links to", async () => {
@@ -506,6 +514,12 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
     expect(all.total).toBe(1);
     expect(all.note).toMatch(/shared with the workspace.*last time Pipeline was open/);
     expect((await run("leads.list", { id: "S" })).note).toBe(all.note);
+  });
+  it("a link to one that was joined into another has the name of the one that stays", async () => {
+    const was = { value: { name: "Priya", createdAt: 5, [JOINED_FROM]: ["P"] }, seq: 1, at: 9, by: "kim" };
+    const run = worker(shared({ "collab/v1/t/w:a/o/ws/k3y9.t-contacts/e/P": { tomb: true, seq: 2, at: 9, by: "kim" }, "collab/v1/t/w:a/o/ws/k3y9.t-contacts/e/Q": was }));
+    expect((await run("leads.list")).items).toMatchObject([{ id: "S", contactName: "Priya" }]);
+    expect((await run("contacts.list")).total).toBe(1);
   });
 
   it("a look-up reads what the workspace has now, and a word that is no choice is refused", async () => {

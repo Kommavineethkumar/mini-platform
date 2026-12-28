@@ -2,7 +2,7 @@
 // self-contained script (dist/team-records.iife.js, not committed), exported as `@mini/sdk/team-records.iife`. Builder puts
 // it in the page of an app that keeps records. It holds no credential: the page's own boot hands it a bridge.
 import { parseCollabScope, personalCollabScope, type CollabScope, type Context, type MiniEvent } from "@mini/types";
-import type { RecordApproval } from "@mini/types/recordLinks";
+import { pageApproval, waitsFor, type PageApproval } from "./approvalView";
 import { makeKv, type CapCaller } from "./caps";
 import type { CollabHost } from "./collab";
 import { errorFrom } from "./http";
@@ -136,11 +136,13 @@ export interface PageStore {
   listing?(list: Listing): void;
   /** The app was opened at a record that this page does not have. True: it may be in the shared ones, and the line above the app offers those. */
   missing?(on: { table: string; id: string }): boolean;
-  /** Many changes at once, settled when all are kept; `saved` hears of each part as it is (records.ts `RecordStore`). */
-  saveAll?(moves: PageMove[], saved: (part: PageMove[], sure?: boolean) => void): Promise<void>;
+  /** Many changes at once, settled when all are kept; `saved` hears of each part as it is, and the answer is what somebody else was first with (records.ts `RecordStore`). */
+  saveAll?(moves: PageMove[], saved: (part: PageMove[], sure?: boolean) => void): Promise<PageMove[] | void>;
   /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
   /** The saved views the workspace shares on these records. Null while they are private or still opening. */
   views?(): TeamKept | null;
+  /** What a new record can start from, on the same terms. */
+  starts?(): TeamKept | null;
   sharing?(): { workspace: string; /** Who sees them, where that is not everyone in it. */ readers?: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them; `manage`: say who can do what. Private records: always. */
   may?(what: "add" | "edit" | "remove" | "manage", table?: string, id?: string): boolean;
@@ -152,8 +154,8 @@ export interface PageStore {
   /** The file of a shared record that is not on this device. Missing while the records are private. */
   teamFile?(note: unknown): Promise<string> | null;
 }
-/** `board` brings up its task, or adds one; `approve` asks a teammate. Missing where this person cannot. */
-export interface PageLinks { task: { title: string; column: string; done: boolean; who?: string } | null; approval: RecordApproval | null; board?(): void; approve?(): void }
+/** `board` brings up its task, or adds one; `approve` asks a teammate; `answer` opens Mini's own window where this person says what they were asked. Missing where they cannot. */
+export interface PageLinks { task: { title: string; column: string; done: boolean; who?: string } | null; approval: PageApproval | null; board?(): void; approve?(): void; answer?(): void }
 /** `line` says when, and whom Mini reminds; empty for a date that says only when something is. `remind` lets the person choose when they hear. */
 export interface PageDue { line: string; remind?(): void }
 export interface PageMove { table: string; from: PageRecord | null; to: PageRecord | null }
@@ -208,9 +210,11 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     return "addedById" in was && !("addedById" in value) ? { ...value, addedBy: was.addedBy, addedById: was.addedById } : value;
   };
   let tell: Parameters<PageStore["watch"]>[0] = () => {};
+  const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  const there = (t: string, id: string) => team.records().some((r) => r.table === t && r.id === id);
   /** The page already shows the change: say why it did not hold, and have the page read what is there. */
   const undo = (e: unknown, t?: string, record?: PageRecord) => {
-    const why = e instanceof Error ? e.message : String(e);
+    const why = said(e);
     // Said once: by the page where it can give the words back, and else in the line above it.
     if (record && t && own.lost) { own.lost(t, record, why); if (team.state().notice === why) team.dismiss(); } else team.say(why);
     tell();
@@ -229,7 +233,12 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       if (!shared()) { own.put(t, record, from); mineNow(); return; }
       const base = seen(t).get(record.id), value = outgoing(t, record), hand = byHand();
       seen(t).set(record.id, value);
-      team.store(t).set(record.id, value, base).then(() => { if (hand && team.sent(t, record.id) && !(base && sameData(base, value))) { did(base ? "changed" : "added", t); kept({ table: t, id: record.id }, base, value); } }, (e) => undo(e, t, record));
+      team.store(t).set(record.id, value, base).then(() => { if (hand && team.sent(t, record.id) && !(base && sameData(base, value))) { did(base ? "changed" : "added", t); kept({ table: t, id: record.id }, base, value); } }, (e) => {
+        // Put back, or added, by two people at once: it is there, as the first one has it.
+        if (base || !there(t, record.id)) return undo(e, t, record);
+        if (team.state().notice === said(e)) team.dismiss();
+        tell();
+      });
     },
     drop(t, id) {
       if (!shared()) { own.drop(t, id); mineNow(); return; }
@@ -243,7 +252,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       seen(t).set(record.id, value);
       try { await team.store(t).set(record.id, value); } catch (e) {
         // Two people finished the same record: the first one's next is everybody's.
-        if (!team.records().some((r) => r.table === t && r.id === record.id)) { undo(e); throw e; }
+        if (!there(t, record.id)) { undo(e); throw e; }
         tell();
       }
     },
@@ -254,16 +263,24 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
         if (!own.saveAll) throw new Error("Mini could not save them.");
         return own.saveAll(moves, saved);
       }
-      const hand = byHand();
+      const hand = byHand(), beaten: PageMove[] = [];
+      // What the act started from, before any of it is sent: the page may be given somebody's newer change while it is.
+      const all = moves.map((m) => { const id = (m.to ?? m.from)?.id ?? "", base = seen(m.table).get(id); return { m, id, base, value: m.to ? outgoing(m.table, m.to) : null }; });
+      for (const { m, id, value } of all) if (value) seen(m.table).set(id, value); else seen(m.table).delete(id);
       for (const t of tables) {
-        const part = moves.filter((m) => m.table === t), held: Record<DidWhat, number> = { ...NONE };
+        const part = all.filter(({ m }) => m.table === t), held: Record<DidWhat, number> = { ...NONE };
         if (!part.length) continue;
         const told = () => { if (hand) for (const what of ["removed", "changed", "added"] as const) if (held[what]) did(what, t, held[what]); };
-        await team.many(t, part.map((m) => {
-          const id = (m.to ?? m.from)?.id ?? "", base = seen(t).get(id);
-          return m.to ? { id, value: outgoing(t, m.to), ...(base ? { base } : {}) } : { id, value: null };
-        }), (i) => { const m = part[i]; if (!m) return; held[!m.to ? "removed" : m.from ? "changed" : "added"]++; if (m.to) { const value = outgoing(t, m.to), was = m.from ? seen(t).get(m.to.id) : undefined; seen(t).set(m.to.id, value); if (hand && was) kept({ table: t, id: m.to.id }, was, value); } else seen(t).delete(m.from?.id ?? ""); saved([m]); }).finally(told);
+        const first = await team.many(t, part.map(({ id, value, base }) => ({ id, value, ...(base ? { base } : {}) })), (i) => {
+          const p = part[i];
+          if (!p) return;
+          held[!p.value ? "removed" : p.m.from ? "changed" : "added"]++;
+          if (p.value && p.base && hand) kept({ table: t, id: p.id }, p.base, p.value);
+          saved([p.m]);
+        }).finally(told);
+        for (const i of first) { const p = part[i]; if (p) beaten.push(p.m); }
       }
+      return beaten;
     },
     sharing() {
       const s = team.state();
@@ -272,6 +289,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       return { workspace: s.workspace, ...(everyoneSees(team.roles()) ? {} : { readers: "Everyone who can see these records" }), rows: team.room, me: team.me(), ...(problem ? { problem } : {}) };
     },
     views: () => (shared() && !team.state().opening ? team.views : null),
+    starts: () => (shared() && !team.state().opening ? team.starts : null),
     may: (what, t, id) => team.may(what, t, id),
     reports: () => (shared() ? team.reports : null),
     /** Whoever may only look is not among the names others can choose. The page still knows who they are, to say what is theirs. */
@@ -287,11 +305,12 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     },
     links(t, id) {
       const s = team.state(), on = { table: t, id };
-      if (s.using !== "team" || !team.records().some((r) => r.table === t && r.id === id)) return null;
-      const { task, approval } = team.links(t, id), can = !!shown?.can(on) && team.may("add", t);
+      const r = s.using === "team" ? team.records().find((x) => x.table === t && x.id === id) : undefined;
+      if (!r) return null;
+      const { task, approval } = team.links(t, id), may = !!shown?.can(on) && team.may("add", t);
       return {
-        task: task && { title: task.title, column: task.column, done: task.done, ...(task.who ? { who: task.who } : {}) }, approval,
-        ...(shown && (can || task) ? { board: () => shown.ask(on, "board") } : {}), ...(shown && can ? { approve: () => shown.ask(on, "approve") } : {}),
+        task: task && { title: task.title, column: task.column, done: task.done, ...(task.who ? { who: task.who } : {}) }, approval: approval && pageApproval(approval, team.me(), r.value),
+        ...(shown && (may || task) ? { board: () => shown.ask(on, "board") } : {}), ...(shown && may ? { approve: () => shown.ask(on, "approve") } : {}), ...(shown && waitsFor(approval, team.me()) ? { answer: () => shown.ask(on, "answer") } : {}),
       };
     },
     ...(shown ? { handed: (fn) => shown.onHanded((on, to) => {
@@ -369,6 +388,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   const shown: TeamShown = { ...told, hand: (on, to, note) => { told.hand(on, to ?? personOn(team, o.words, on), note); handed?.(on); } };
   let kept: Parameters<NonNullable<BarApp["onKept"]>>[0] | undefined;
   let counts: (() => void) | undefined;
+  let turned: Parameters<NonNullable<BarApp["onOpened"]>>[0] | undefined;
   let missing: Parameters<NonNullable<BarApp["onMissing"]>>[0] | undefined;
   team.onState(() => shown.look());
   for (const t of o.tables) team.store(t).subscribe(() => shown.look());
@@ -386,13 +406,13 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   let drawLine = () => {};
   const meet = mountMeetings(team, o.doc ?? document, { ...(o.words ? { words: o.words } : {}), tables: o.tables, ...(o.open ? { open: o.open } : {}), did: (table) => did("commented on", table) }, () => drawLine());
   for (const t of o.tables) team.store(t).subscribe(() => meet.again());
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, onMeet: (cb) => { drawLine = cb; }, ...(own ? { devices: { own, files: Object.values(fields).some((f) => f.length > 0) } } : {}), ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, onOpened: (cb) => { turned = cb; }, onMeet: (cb) => { drawLine = cb; }, ...(own ? { devices: { own, files: Object.values(fields).some((f) => f.length > 0) } } : {}), ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
     onShow: (on) => shown.at("line", on ?? null), meet: () => meet.offer(), can: shown.can, hand: shown.hand, ask: shown.ask, history: (on) => past.open(on), ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
   const words = o.words;
   const others = () => team.people().filter((p) => p.id !== team.me().id);
-  return { ...store, listing: (list) => meet.listing(list), showing: (on, by) => { store.showing?.(on, by); meet.showing(on, by); },
+  return { ...store, listing: (list) => meet.listing(list), showing: (on, by) => { store.showing?.(on, by); meet.showing(on, by); turned?.(on, by); },
     handTo: () => { const s = team.state(); return s.using !== "team" || s.readOnly || s.offline || s.opening ? [] : [...new Set(others().map((p) => p.name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); },
     handOver(t, ids, to) {
       const [first, ...rest] = ids.map((id) => ({ table: t, id })).filter(shown.can);

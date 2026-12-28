@@ -61,6 +61,27 @@ describe("a newer version of an app one has", () => {
   });
 });
 
+describe("its live view", () => {
+  const live = (o: object = {}) => { const a = app("com.me.trips", "Trip log"); return { ...a, ...o, manifest: { ...a.manifest, widgets: [{ id: "live", title: "Trip log", description: "What is in it now", action: "com.me.trips.live.v1", sizes: ["s", "m", "l"], defaultSize: "m", placements: ["dashboard", "sidebar"], refreshSec: 60 }] } }; };
+  it("can be put where one looks each day, by somebody who has the app", async () => {
+    apps.value = [live()] as never;
+    await open({ made: "com.me.trips" });
+    expect(root.querySelector('[aria-labelledby="made-glance-h"]')?.textContent).toContain("A small live view shows what is in it now.");
+    await press("Add Trip log");
+    expect(button("Add to sidebar")).toBeTruthy();
+  });
+  it("is not spoken of when the app has none, is off, or is not added", async () => {
+    await open({ made: "com.me.trips" });
+    expect(root.querySelector("#made-glance-h")).toBeNull();
+    apps.value = [live({ enabled: false })] as never;
+    await open({ made: "com.me.trips" });
+    expect(root.querySelector("#made-glance-h")).toBeNull();
+    apps.value = [];
+    await open({ made: "com.asha.lunch" });
+    expect(root.querySelector("#made-glance-h")).toBeNull();
+  });
+});
+
 describe("the list", () => {
   it("has every app shared here, one's own and added ones too, and then those in the making", async () => {
     await open({ made: "all" });

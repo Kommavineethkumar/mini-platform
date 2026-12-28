@@ -2959,8 +2959,8 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         // list by reloading it, through the same permission its read endpoint checks, and says only what kind of change
         // it was and where (`data` is empty: no names, emails, roles, titles or decision text). A reader refetches.
         "member.role" | "member.remove" | "member.offboard" | "member.restore" | "member.auto_join" => {
-            // the org's people list (`GET /orgs/{org}/members`: `ReadOrg`), which shows a guest too each person's role,
-            // status and leaving date. A removed member is no longer in it, so the removal itself does not reach them;
+            // the org's people list (`GET /orgs/{org}/members`: `ReadOrg`), which shows a guest too each person's role
+            // and status. A removed member is no longer in it, so the removal itself does not reach them;
             // their open stream ends at its next re-check.
             one(org, kind, Audience::Org, None, None, json!({}))
         }

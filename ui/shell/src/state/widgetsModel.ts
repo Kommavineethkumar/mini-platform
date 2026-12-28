@@ -75,11 +75,7 @@ export function galleryWidgets(apps: ShellApp[], listed: WidgetInfo[], catalog: 
       const key = `${a.id}/${w.id}`;
       if (have.has(key) || a.enabled) continue;
       have.add(key);
-      out.push({
-        key, appId: a.id, appName: a.manifest.name, icon: a.manifest.icon, widget: w.id, title: w.title, description: w.description ?? "",
-        sizes: sizesOf(w.sizes), defaultSize: w.defaultSize ?? "m", placements: placementsOf(w), preview: w.preview ?? null,
-        availability: "disabled", needsInput: requiresInput(w.input), privacy: w.privacy,
-      });
+      out.push(fromApp(a, w, "disabled"));
     }
   }
   for (const e of catalog) {
@@ -92,6 +88,17 @@ export function galleryWidgets(apps: ShellApp[], listed: WidgetInfo[], catalog: 
     }
   }
   return out.sort((a, b) => a.appName.localeCompare(b.appName) || a.title.localeCompare(b.title));
+}
+
+const fromApp = (a: ShellApp, w: NonNullable<ShellApp["manifest"]["widgets"]>[number], availability: GalleryWidget["availability"]): GalleryWidget => ({
+  key: `${a.id}/${w.id}`, appId: a.id, appName: a.manifest.name, icon: a.manifest.icon, widget: w.id, title: w.title, description: w.description ?? "",
+  sizes: sizesOf(w.sizes), defaultSize: w.defaultSize ?? "m", placements: placementsOf(w), preview: w.preview ?? null, availability, needsInput: requiresInput(w.input), privacy: w.privacy,
+});
+
+/** One widget of an app that is on, from what the shell already knows of the app: nothing is asked for. */
+export function widgetOfApp(a: ShellApp | undefined, widget: string): GalleryWidget | undefined {
+  const w = a?.enabled ? a.manifest.widgets?.find((x) => x.id === widget) : undefined;
+  return a && w ? fromApp(a, w, "installed") : undefined;
 }
 
 function fromCatalog(e: CatalogEntry, w: CatalogWidget): GalleryWidget {

@@ -5,6 +5,7 @@
 // Two functions, serialised into the page with `toString()` (records.ts `recordBootSource`): neither may reference anything outside
 // its own body. `yourRecords` decides what is whose and when it is due, from the tables' declaration; `yourPage` draws it.
 // Pure: no DOM at module level, no Preact.
+import { QUICK_CSS } from "./quickActs";
 import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
 
 /** One record that is this person's, or that they asked for. */
@@ -34,6 +35,8 @@ export interface YoursIo {
   /** Opens one as Mini's search does: where the app shows it, else in Mini's own window. */
   open(table: string, id: string): void;
   onChange(fn: () => void): void;
+  /** What one press does with a record, as buttons (quickActs.ts). */
+  quick(t: TableSpec, r: AppRecord): HTMLElement;
   /** Kept with the app's settings on this device: "all" for who starts with everyone's. */
   start: { get(): string | null; set(v: string): void };
 }
@@ -109,20 +112,22 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
       due: due?.name ?? "",
       event: !last,
       status: said.map((f) => f.name),
-      // "Paid" is not the end of an order that has a status of its own.
-      ticks: said.length ? [] : t.fields.filter((f) => f.type === "yesno" && OVER.test(split(f.name))).map((f) => f.name),
+      // "Paid" is not the end of an order that has a status of its own. "Done" is, also of an idea that somebody decided to build.
+      ticks: t.fields.filter((f) => f.type === "yesno" && (said.length ? /^(?:done|finished|completed?)$/ : OVER).test(split(f.name))).map((f) => f.name),
       days: said.length ? [] : t.fields.filter((f) => { const n = split(f.name), day = n.replace(/ (?:date|day|on|at)$/, ""); return isDay(f) ? OVER.test(day) : f.type === "text" && (n === "stopped" || (n !== day && (day === "signed" || OVER.test(day)))); }).map((f) => f.name),
     };
     known.set(t, at);
     return at;
   };
   const options = (t: TableSpec, f: string) => (t.fields.find((x) => x.name === f)?.options ?? []).map(split);
+  /** Whether a word of a choice ends it. */
+  const ends = (word: string, all: readonly string[]): boolean => {
+    const v = split(word), words = all.map(split);
+    return OVER.test(v) && !(YES.test(v) && words.slice(words.indexOf(v) + 1).some((o) => END.test(o)));
+  };
   const finished = (t: TableSpec, k: Means, r: AppRecord): boolean => {
     if (t.repeats && t.repeats.done.includes(r[t.repeats.status] as string)) return true;
-    return k.ticks.some((f) => r[f] === true) || k.days.some((f) => !!r[f]) || k.status.some((f) => {
-      const v = split(String(r[f] ?? "")), all = options(t, f);
-      return OVER.test(v) && !(YES.test(v) && all.slice(all.indexOf(v) + 1).some((o) => END.test(o)));
-    });
+    return k.ticks.some((f) => r[f] === true) || k.days.some((f) => !!r[f]) || k.status.some((f) => ends(String(r[f] ?? ""), t.fields.find((x) => x.name === f)?.options ?? []));
   };
   /** Nobody has said yes or no to it yet. */
   const open = (t: TableSpec, k: Means, r: AppRecord): boolean => k.status.some((f) => {
@@ -225,7 +230,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
   };
   /** Whether a record says of itself that it is over: what the Records window offers to archive (docs/design/builder-app-archive.md). */
   const over = (t: TableSpec, all: TableSpec[], r: AppRecord): boolean => finished(t, of(t, all), r);
-  return { list, when, away, of, over };
+  return { list, when, away, of, over, split, says: { ends, YES, NO, STAYS } };
 }
 
 const CSS = [
@@ -252,9 +257,10 @@ const CSS = [
   "h2{display:flex;align-items:baseline;gap:var(--sp-2,8px);margin:0;font-size:inherit;font-weight:650;outline:none}",
   "h2 span,.sub{color:var(--muted,inherit);font-weight:400}",
   "ul{display:grid;margin:0;padding:0;list-style:none}",
+  "li{display:flex;align-items:center;gap:var(--sp-3,12px);min-width:0}",
   "li+li{border-top:1px solid var(--border,transparent)}",
   // style-ok: drawn inside the made app, in the kit's own sizes (kit.ts)
-  ".row{display:flex;align-items:center;gap:var(--sp-3,12px);width:calc(100% + 16px);min-height:52px;margin:0 -8px;padding:8px;border:0;border-radius:10px;background:none;text-align:start}",
+  ".row{display:flex;align-items:center;gap:var(--sp-3,12px);flex:1;min-width:0;min-height:52px;margin-inline:-8px;padding:8px;border:0;border-radius:10px;background:none;text-align:start}",
   ".row:hover{background:var(--accent-soft,color-mix(in srgb,currentColor 5%,transparent))}",
   ".what{flex:1;display:grid;min-width:0}",
   ".what b{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
@@ -263,6 +269,7 @@ const CSS = [
   ".when[data-late]{color:var(--danger,inherit);font-weight:600}",
   ".when[data-now]{color:var(--text,inherit);font-weight:600}",
   ".row svg{flex:none;width:16px;height:16px;color:var(--muted,inherit)}",
+  "li:has(>.mini-quick:not([hidden])) .row svg{display:none}",
   // style-ok: drawn inside the made app, in the kit's own sizes (kit.ts)
   ".more{justify-self:start;min-height:32px;margin-inline-start:-8px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--accent-deep,var(--accent,inherit));font-weight:550}",
   ".more:hover,.start:hover{text-decoration:underline}",
@@ -270,7 +277,7 @@ const CSS = [
   ".none b{font-weight:650}",
   ".start{justify-self:start;min-height:28px;padding:0;border:0;background:none;color:var(--muted,inherit);font-size:var(--fs-sm,calc(13px*var(--text-scale,1)))}",
   // The name keeps its own line, whole; what is known of it goes below.
-  "@media (max-width:440px){.row{flex-wrap:wrap;gap:0 var(--sp-3,12px)}.what{flex:1 1 calc(100% - 32px)}.what b{white-space:normal;overflow-wrap:anywhere}.row svg{order:1}.when{order:2;flex-basis:100%}}",
+  "@media (max-width:440px){li{flex-wrap:wrap;gap:0}li>.row{flex-basis:100%}li>.mini-quick{padding-bottom:var(--sp-3,12px)}.row{flex-wrap:wrap;gap:0 var(--sp-3,12px)}.what{flex:1 1 calc(100% - 32px)}.what b{white-space:normal;overflow-wrap:anywhere}.row svg{order:1}.when{order:2;flex-basis:100%}}",
   "@media (pointer:coarse){.pick button,.more,.start{min-height:44px}}",
 ].join("");
 /**
@@ -280,7 +287,7 @@ const CSS = [
 const PAGE_CSS = "[data-mini-yours=mine]~:not(script,style,dialog,[popover],[role=dialog],[role=status],[role=alert],[aria-live],[data-mini-toast],[data-mini-team],[data-mini-team-bar],[data-mini-samples]){display:none!important}";
 
 /** What draws the page, as an expression for `recordBootSource`: `(io) => YoursPage`. */
-export const yoursSource = (): string => `(io)=>(${yourPage.toString()})(window,io,(${yourRecords.toString()})(io.tools),${JSON.stringify({ own: CSS, page: PAGE_CSS }).replace(/</g, "\\u003c")})`;
+export const yoursSource = (): string => `(io)=>(${yourPage.toString()})(window,io,(${yourRecords.toString()})(io.tools),${JSON.stringify({ own: CSS + QUICK_CSS, page: PAGE_CSS }).replace(/</g, "\\u003c")})`;
 
 export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yourRecords>, css: { own: string; page: string }): YoursPage {
   const doc = win.document;
@@ -363,7 +370,7 @@ export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yo
     return el("li", "", button("row", key, () => {
       pressed = { key, seen: false };
       io.open(y.table.name, y.r.id);
-    }, el("span", "what", el("b", "", y.title), ...(sub ? [el("span", "sub", sub)] : [])), ...(y.due ? [when] : []), arrow));
+    }, el("span", "what", el("b", "", y.title), ...(sub ? [el("span", "sub", sub)] : [])), ...(y.due ? [when] : []), arrow), ...(io.asks(y.table.name, y.r.id) ? [] : [io.quick(y.table, y.r)]));
   };
   const draw = () => {
     if (!host) return;
