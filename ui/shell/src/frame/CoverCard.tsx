@@ -15,7 +15,7 @@ import { teamPlace } from "../state/homeTeamStore";
 import { STARTER_APPS } from "../state/starterApps";
 import { dayFromKey } from "../state/starterSets";
 import { connection } from "../state/store";
-import { amAway, canSay, statusClock, statusScope } from "../state/teamStatus";
+import { amAway, canSay, statusClock, statusFailed, statusScope } from "../state/teamStatus";
 import { statusWords, untilWords } from "../state/teamStatusLogic";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { canWriteTo, writeTo } from "../state/whoToAskStore";
@@ -31,7 +31,7 @@ export function CoverCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", mine = awayNow.value, written = backs.value, all = covering.value, came = returned.value;
   useHomeTaps(place, coverCame);
   const whom = all.map((a) => `${a.id}@${a.status.day}`).join();
-  useEffect(() => { void lookCover(); }, [place, online, whom, amAway.value]);
+  useEffect(() => { void lookCover(); }, [place, online, whom, amAway.value, statusFailed.value]);
   // What came of the tasks and what the same person wrote is one card.
   const note = came ? written?.backs.find((b) => b.by.id === came.cover.id) ?? null : null, said = written && { ...written, backs: written.backs.filter((b) => b !== note) };
   // A note that is being written stays up when the other is back meanwhile, or names somebody else: it can still be kept for them.

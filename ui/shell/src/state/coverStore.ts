@@ -5,10 +5,10 @@ import type { CollabScope, Context, MiniEvent } from "@mini/types";
 import { dashboard } from "@mini/types/appIds";
 import { api } from "../api/client";
 import type { Days } from "./awayDays";
-import { roomClosed, startersIn, writeCoreRoom } from "./coreRooms";
+import { roomClosed, startersIn, writeCoreRoom, type CoreEntry } from "./coreRooms";
 import { BACK_MAX, backId, backValue, cameOfTasks, LEFT_MAX, cleanLines, dueBefore, leftId, leftValue, parseBack, parseLeft, parseYes, standsOf, yesId, yesValue, type Back, type Cover, type DueTask, type Left, type Stands, type Yes } from "./cover";
 import type { Came } from "./awayHandedLogic";
-import { inOrder, openExtra, readExtra, type Extra, type Thing } from "./coverThings";
+import { inOrder, openExtra, placesOf, readExtra, type Extra, type Thing } from "./coverThings";
 import { mayTake } from "./firstDay";
 import { peopleOf } from "./firstDayStore";
 import { NotKept, whyNotKept } from "./firstStepsStore";
@@ -18,8 +18,8 @@ import { CORE } from "./layout";
 import { openTaskItem } from "./sharedItems";
 import { randomWord } from "./starterValues";
 import { STARTER_APPS } from "./starterApps";
-import { apps, connection, contexts, goHome, openView, toast } from "./store";
-import { amAway, canSay, clearStatus, coveringFor, myStatus, sayStatus, statusScope, type Away } from "./teamStatus";
+import { apps, connection, contexts, eventTaps, goHome, openView, toast } from "./store";
+import { amAway, canSay, clearStatus, coveringFor, myStatus, sayStatus, statusFailed, statusScope, type Away } from "./teamStatus";
 import { untilWords, type End } from "./teamStatusLogic";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -45,18 +45,22 @@ export async function readCoverers(scope: CollabScope): Promise<{ id: string; na
 /** Say it to the workspace. Null when it went through, else why not. */
 export async function goAway(scope: CollabScope, words: string, end: End, cover: Cover | null): Promise<string | null> {
   if (statusScope.peek()?.key !== scope.key) return "Another workspace is in front now. Close this and open it again there.";
-  const already = !!amAway.peek(), why = await sayStatus(words, end, cover);
-  if (!why) await keepLeft(scope, end.day, cover, already);
+  const before = awayNow.peek(), why = await sayStatus(words, end, cover);
+  if (!why) { await keepLeft(scope, end.day, cover, before && { day: before.day, cover: before.cover.id }); void lookRoom(); }
   return why;
 }
-/** What is due until then is kept by id, so that any computer can say what came of it. They are away either way, so nobody is stopped when it fails. */
-async function keepLeft(scope: CollabScope, back: string | undefined, cover: Cover | null, already: boolean): Promise<void> {
+/**
+ * What is due until then is kept by id, so that any computer can say what came of it. They are away either way, so nobody is stopped when
+ * it fails. `before`: the covered absence that was said until now. The same one, changed, keeps what was finished meanwhile in the count;
+ * what is still kept of an older one is not this one's.
+ */
+async function keepLeft(scope: CollabScope, back: string | undefined, cover: Cover | null, before: { day: string | undefined; cover: string } | null): Promise<void> {
   const me = scope.self?.id;
   if (!me || !back) return;
   try {
     const was = (await startersIn(scope)).flatMap((e) => (e.by === me ? parseLeft(e) ?? [] : []))[0];
-    // The same absence, changed: what was finished meanwhile stays in the count.
-    const due = cover ? await readMyDue(scope, back) : [], tasks = [...(already && was ? was.tasks : []), ...due.map((t) => t.id)];
+    const same = !!before && was?.day === before.day && was?.cover?.id === before.cover;
+    const due = cover ? await readMyDue(scope, back) : [], tasks = [...(same && was ? was.tasks : []), ...due.map((t) => t.id)];
     await writeCoreRoom(scope, "starters", session, [{ op: "set", id: leftId(me), value: leftValue(back, cover, tasks) }]);
   } catch { /* the list on return is a help, not a promise */ }
 }
@@ -75,7 +79,8 @@ function stored(key: string, held: string[] = []): string[] { try { const v: unk
 const storeList = (key: string, list: readonly string[]): void => { try { ls?.setItem(key, JSON.stringify(list)); } catch { /* kept for this window */ } };
 
 const placeOf = (s: CollabScope | null): string | null => (s?.self && s.account ? JSON.stringify([s.account, s.self.id, s.key]) : null);
-const read = signal<{ place: string; scope: CollabScope; /** Written for this person. */ backs: Back[]; /** Written by them, by whom it is for. */ mine: ReadonlyMap<string, Back>; due: ReadonlyMap<string, DueTask[]>; extra: ReadonlyMap<string, readonly Extra[]>; yes: readonly Yes[]; came: Returned | null } | null>(null);
+const read = signal<{ place: string; scope: CollabScope; /** They were not away when it was read. */ back: boolean; /** The room `starters`. */ room: readonly CoreEntry[]; /** Written for this person. */ backs: Back[]; /** Written by them, by whom it is for. */ mine: ReadonlyMap<string, Back>; /** By whom it is and until when (`absence`). */ due: ReadonlyMap<string, DueTask[]>; extra: ReadonlyMap<string, readonly Extra[]>; yes: readonly Yes[]; /** Where each task of `came` stands; null for one that cannot be opened any more. */ stands: ReadonlyMap<string, Stands | null>; came: Returned | null } | null>(null);
+const absence = (a: Away): string => `${a.id}@${a.status.day}`;
 /** What came of the tasks that were due while they were away: read once they are back, until they say "Got it". `yes`: what the one who covered saw besides. */
 export interface Returned { left: Left; cover: { id: string; name: string }; came: Came[] }
 const here = computed(() => { const r = read.value; return r && r.place === placeOf(statusScope.value) ? r : null; });
@@ -93,61 +98,109 @@ export const saidYes = computed(() => { const s = awayNow.value, me = statusScop
 export interface Covering extends Away { due: DueTask[]; things: Thing[]; said: Back | null; yes: boolean }
 /** Whom this person covers for, and what cannot wait. */
 export const covering = computed<Covering[]>(() => { const h = here.value; return coveringFor.value.map((a) => {
-  const due = h?.due.get(a.id) ?? [];
-  return { ...a, due, things: inOrder(due, h?.extra.get(a.id) ?? []), said: h?.mine.get(a.id) ?? null, yes: !!h?.yes.some((y) => y.to === a.id && y.by === h.scope.self?.id && y.day === a.status.day) };
+  const due = h?.due.get(absence(a)) ?? [];
+  return { ...a, due, things: inOrder(due, h?.extra.get(absence(a)) ?? []), said: h?.mine.get(a.id) ?? null, yes: !!h?.yes.some((y) => y.to === a.id && y.by === h.scope.self?.id && y.day === a.status.day) };
 }); });
 
 /** What this person keeps for somebody now, also when they do not cover for them any more. */
 export const saidFor = (id: string): Back | null => here.peek()?.mine.get(id) ?? null;
 
-let askedAt = 0, turn = 0, askedFor = "";
-const AGAIN_MS = 10 * 60_000;
-/** What came of the tasks of an absence that is over. A task that cannot be opened any more is left out. */
-async function readCame(scope: CollabScope, left: Left, yes: readonly Yes[]): Promise<Returned | null> {
-  const me = scope.self?.id ?? "", { cover } = left;
-  if (!cover || !left.tasks.length) return null;
-  const seen = yes.find((y) => y.to === me && y.by === cover.id && y.day === left.day), all = [...new Set([...left.tasks, ...(seen?.tasks ?? [])])].slice(0, LEFT_MAX), out: Stands[] = [];
-  for (let i = 0; i < all.length; i += AT_ONCE) {
-    out.push(...(await Promise.all(all.slice(i, i + AT_ONCE).map((id) => api.portal<unknown>(scope.account ?? "", "GET", `tasks/${encodeURIComponent(id)}`)
-      .then(standsOf, (e: unknown) => { if (roomClosed(e)) return null; throw e; })))).flatMap((t) => t ?? []));
-  }
-  return out.length ? { left, cover, came: cameOfTasks(out, me, cover, STARTER_APPS.task.id) } : null;
-}
-const AT_ONCE = 6;
+/** What changed since it was read, or could not be read. The rest stays as it was read. */
+interface Stale { all: boolean; room: boolean; due: boolean; extra: boolean; tasks: ReadonlySet<string> }
+const nothing = (): Stale => ({ all: false, room: false, due: false, extra: false, tasks: new Set() });
+const both = (a: Stale, b: Partial<Stale>): Stale => ({ all: a.all || !!b.all, room: a.room || !!b.room, due: a.due || !!b.due, extra: a.extra || !!b.extra, tasks: new Set([...a.tasks, ...(b.tasks ?? [])]) });
+const anyOf = (s: Stale): boolean => s.all || s.room || s.due || s.extra || s.tasks.size > 0;
+/** `heard`: since the last look began. `owed`: what a look set out to read, until one has come through. */
+let heard = nothing(), owed = nothing();
+let askedAt = 0, wholeAt = 0, turn = 0, askedFor = "", looking = 0;
+const AGAIN_MS = 10 * 60_000, AT_ONCE = 6;
 
-/** Read it when Home comes up. `again`: something changed; "tasks" when it was only tasks, which leaves the meetings and duties as they were read. */
-export async function lookCover(again: boolean | "tasks" = false): Promise<void> {
-  const scope = statusScope.peek(), place = placeOf(scope), who = coveringFor.peek().filter((a) => a.status.day), back = amAway.peek() === false, what = `${back} ${who.map((a) => `${a.id}@${a.status.day}`).join()}`;
-  if (!scope?.self || !place || connection.peek() !== "online" || (!again && read.peek()?.place === place && askedFor === what && Date.now() - askedAt < AGAIN_MS)) return;
-  const mine = ++turn, me = scope.self.id;
-  const had = read.peek(), was = had?.place === place ? had : null, keep = again === "tasks" && askedFor === what;
-  askedFor = what;
-  try {
-    const [room, due, extra] = await Promise.all([startersIn(scope),
-      Promise.all(who.map((a) => readDue(scope, a.id, a.status.day ?? "").catch(() => was?.due.get(a.id) ?? []))),
-      Promise.all(who.map((a) => { const old = was?.extra.get(a.id); return keep && old ? old : readExtra(scope, a.id, a.status.day ?? "").catch(() => old ?? []); }))]);
-    const all = room.flatMap((e) => parseBack(e) ?? []), yes = room.flatMap((e) => parseYes(e) ?? []), left = back ? room.flatMap((e) => (e.by === me ? parseLeft(e) ?? [] : []))[0] : undefined;
-    const came = left ? await readCame(scope, left, yes).catch(() => was?.came ?? null) : null;
-    if (mine !== turn) return;
-    read.value = { place, scope, yes, came, extra: new Map(who.map((a, i) => [a.id, extra[i]])), backs: all.filter((b) => b.to === me).sort((a, b) => b.at - a.at), mine: new Map(all.filter((b) => b.by.id === me).map((b) => [b.to, b])), due: new Map(who.map((a, i) => [a.id, due[i]])) };
-    askedAt = Date.now();
-  } catch { /* asked again the next time Home comes up */ }
+/** The tasks of an absence that is over: those that were due, and those the one who covered saw besides. */
+const listOf = (left: Left, yes: readonly Yes[], me: string): string[] => (left.cover && left.tasks.length ? [...new Set([...left.tasks, ...(yes.find((y) => y.to === me && y.by === left.cover?.id && y.day === left.day)?.tasks ?? [])])].slice(0, LEFT_MAX) : []);
+/** Where the tasks stand: those in `had` as they were read, unless they are `again`. One that could not be read is `missed`, and stays as it was. */
+async function readStands(scope: CollabScope, ids: readonly string[], had: ReadonlyMap<string, Stands | null> | undefined, again: (id: string) => boolean, missed: (id: string) => void): Promise<Map<string, Stands | null>> {
+  const out = new Map(ids.flatMap((id) => { const was = had?.get(id); return was === undefined ? [] : [[id, was] as const]; })), ask = ids.filter((id) => !out.has(id) || again(id));
+  for (let i = 0; i < ask.length; i += AT_ONCE) {
+    await Promise.all(ask.slice(i, i + AT_ONCE).map(async (id) => {
+      try { out.set(id, standsOf(await api.portal<unknown>(scope.account ?? "", "GET", `tasks/${encodeURIComponent(id)}`))); } catch (e) { if (roomClosed(e)) out.set(id, null); else missed(id); }
+    }));
+  }
+  return out;
 }
-/** Somebody wrote something down, or a task changed, while Home is up. */
-export function coverCame(ev: MiniEvent): void {
+
+/** Read it when Home comes up, and what changed since. `again`: all of it. */
+export async function lookCover(again = false): Promise<void> {
+  if (again) heard = both(heard, { all: true });
+  const scope = statusScope.peek(), place = placeOf(scope);
+  // Not before it is known whether they are away themselves: what is read goes by that, and then it is read once.
+  if (!scope?.self || !place || connection.peek() !== "online" || (amAway.peek() === undefined && !statusFailed.peek())) return;
+  const who = coveringFor.peek().filter((a) => a.status.day), back = amAway.peek() === false, what = `${place} ${back} ${who.map(absence).join()}`;
+  if (!anyOf(heard) && askedFor === what && Date.now() - askedAt < AGAIN_MS) return;
+  const mine = ++turn, me = scope.self.id, had = read.peek(), was = had?.place === place ? had : null, todo = both(owed, heard), whole = !was || todo.all || Date.now() - wholeAt >= AGAIN_MS;
+  let missed = nothing();
+  owed = todo; heard = nothing(); askedFor = what; askedAt = Date.now(); looking++;
+  /** One part of what falls to them, for each they cover for. */
+  const each = async <T>(old: ReadonlyMap<string, T> | undefined, anew: boolean, part: "due" | "extra", ask: (a: Away) => Promise<T>): Promise<Map<string, T>> => {
+    const out = new Map<string, T>();
+    await Promise.all(who.map(async (a) => {
+      const id = absence(a), kept = old?.get(id);
+      if (kept !== undefined) out.set(id, kept);
+      if (kept === undefined || anew) try { out.set(id, await ask(a)); } catch { missed = both(missed, { [part]: true }); }
+    }));
+    return out;
+  };
+  try {
+    const [room, due, extra] = await Promise.all([was && !whole && !todo.room && was.back === back ? was.room : startersIn(scope),
+      each(was?.due, whole || todo.due, "due", (a) => readDue(scope, a.id, a.status.day ?? "")),
+      each(was?.extra, whole || todo.extra, "extra", (a) => readExtra(scope, a.id, a.status.day ?? ""))]);
+    const all = room.flatMap((e) => parseBack(e) ?? []), yes = room.flatMap((e) => parseYes(e) ?? []), left = back ? room.flatMap((e) => (e.by === me ? parseLeft(e) ?? [] : []))[0] : undefined;
+    const ids = left ? listOf(left, yes, me) : [], stands = await readStands(scope, ids, was?.stands, (id) => whole || todo.tasks.has(id), (id) => { missed = both(missed, { tasks: new Set([id]) }); });
+    if (mine !== turn) return;
+    // A task that cannot be opened any more is left out.
+    const cover = left?.cover, now = ids.flatMap((id) => stands.get(id) ?? []), came = !left || !cover ? null : ids.some((id) => !stands.has(id)) ? was?.came ?? null : now.length ? { left, cover, came: cameOfTasks(now, me, cover, STARTER_APPS.task.id) } : null;
+    read.value = { place, scope, back, room, yes, stands, came, extra, due, backs: all.filter((b) => b.to === me).sort((a, b) => b.at - a.at), mine: new Map(all.filter((b) => b.by.id === me).map((b) => [b.to, b])) };
+    if (whole) wholeAt = Date.now();
+    owed = missed;
+    if (anyOf(missed)) askedFor = "";
+  } catch { if (mine === turn) askedFor = ""; /* asked again the next time Home comes up */ } finally { looking--; }
+}
+/** Something was written in the room, by this window. */
+const lookRoom = (): Promise<void> => { heard = both(heard, { room: true }); return lookCover(); };
+
+/** A task that is on none of the lists: whether it can be on somebody's now. A list is read again only for that. */
+function mayJoin(action: string, detail: unknown): boolean {
+  if (/^task\.(delet|forget|review|approval|dependency|work|dispatch)/.test(action)) return false;
+  const d = isObj(detail) ? detail : {};
+  if ("assignee" in d) return coveringFor.peek().some((a) => d.assignee === `user:${a.id}`);
+  return !Array.isArray(d.fields) || d.fields.some((f) => f === "due" || f === "assignee" || f === "column");
+}
+/** What the Portal says has changed, also while Home is away: only what is about something read here is read again. */
+function hear(ev: MiniEvent): void {
   const scope = statusScope.peek(), e = ev as unknown as Record<string, unknown>;
   if (!scope) return;
+  if (ev.type === "events.lagged" || ev.type === "portal.resync") { if (!e.account || e.account === scope.account) heard = both(heard, { all: true }); return; }
   if (ev.type === "portal.collab.ops") {
-    if (!isObj(ev.target)) return;
-    if (ev.target.id === `${CORE}/starters` && eventIn(ev, scope)) void lookCover(true);
-    else if (coveringFor.peek().length && e.account === scope.account && (ev.target.id === `${STARTER_APPS.event.id}/schedule` || ev.target.id === `${dashboard}/duties`)) lookSoon(true);
+    const id = isObj(ev.target) ? ev.target.id : "";
+    if (id === `${CORE}/starters`) { if (eventIn(ev, scope)) heard = both(heard, { room: true }); return; }
+    if (coveringFor.peek().length && (id === `${dashboard}/duties` ? eventIn(ev, scope) : id === `${STARTER_APPS.event.id}/schedule` && placesOf(scope).some((p) => eventIn(ev, p.scope)))) heard = both(heard, { extra: true });
     return;
   }
-  if (ev.type === "portal.event" && e.account === scope.account && typeof e.action === "string" && e.action.startsWith("task.") && (coveringFor.peek().length || here.peek()?.came)) lookSoon(false);
+  if (ev.type !== "portal.event" || e.account !== scope.account || typeof e.action !== "string" || !e.action.startsWith("task.") || /^task\.(comment|react)/.test(e.action)) return;
+  const id = typeof e.targetId === "string" ? bare(e.targetId) : "", h = read.peek();
+  // While they are being read it is not known yet which they are.
+  if (looking || h?.stands.has(id)) heard = both(heard, { tasks: new Set([id]) });
+  if (!coveringFor.peek().length) return;
+  const listed = !!h && [...h.due.values()].some((l) => l.some((t) => t.id === id)), inIt = typeof e.workspaceId !== "string" || bare(e.workspaceId) === bare(scope.workspaceId ?? "");
+  if (listed || (inIt && mayJoin(e.action, e.detail))) heard = both(heard, { due: true });
 }
-/** A board that is being tidied sends many of these at once. `all`: more than tasks changed. */
-let soon: ReturnType<typeof setTimeout> | undefined, soonAll = false;
-const lookSoon = (all: boolean): void => { soonAll ||= all; soon ??= setTimeout(() => { const whole = soonAll; soon = undefined; soonAll = false; void lookCover(whole || "tasks"); }, 1500); };
+eventTaps.add(hear);
+
+/** Something that is shown changed while Home is up. A board that is being tidied sends many of these at once. */
+export function coverCame(): void {
+  if (heard.all || heard.room) void lookCover();
+  else if (anyOf(heard)) soon ??= setTimeout(() => { soon = undefined; void lookCover(); }, 1500);
+}
+let soon: ReturnType<typeof setTimeout> | undefined;
 /** Bring up one of the things. True when it opened. */
 export const openThing = (t: Thing): boolean => (t.kind === "task" ? openDue(t.task) : openExtra(t));
 /** Bring up a task, in the project it is in. True when it opened. */
@@ -167,7 +220,7 @@ export async function keepBack(to: string, words: string, was: Back | null): Pro
   try {
     const r = await writeCoreRoom(scope, "starters", session, [clean ? { op: "set", id, value: backValue(clean, me.name || "A teammate"), ifSeq: was?.seq ?? 0 } : { op: "del", id, ifSeq: was?.seq ?? 0 }]);
     if (!r?.applied.length) throw new NotKept("It was changed in another window a moment ago. Your words are still here, so you can try again.");
-  } catch (e) { throw whyNotKept(e, scope); } finally { await lookCover(true); }
+  } catch (e) { throw whyNotKept(e, scope); } finally { await lookRoom(); }
 }
 /** The lines a note got since it stood as `was` that are not among `words`: an agent adds to it while the person writes. */
 export const addedSince = (was: Back | null, now: Back | null, words: string): string => {
@@ -178,7 +231,7 @@ export const addedSince = (was: Back | null, now: Back | null, words: string): s
 export async function gotBack(scope: CollabScope, b: Back): Promise<boolean> {
   try {
     const r = await writeCoreRoom(scope, "starters", session, [{ op: "del", id: b.id, ifSeq: b.seq }]);
-    await lookCover(true);
+    await lookRoom();
     if (r?.rejected.some((x) => x.code === "not_yours")) { readHere.value = [...readHere.peek(), readKey(b)].slice(-KEPT); storeList(HAD, readHere.peek()); return true; }
     // More was written since this was read: that is shown first.
     return !!r?.applied.length;
@@ -192,8 +245,8 @@ export async function sayYes(a: Covering): Promise<boolean> {
   const id = yesId(a.id, me);
   try {
     await writeCoreRoom(scope, "starters", session, [{ op: "set", id, value: yesValue(a.status.day, a.due.map((t) => t.id)) }]);
-    toast(`${a.name} sees that you cover`, { icon: "check", action: "Undo", undo: true, onAction: () => { void writeCoreRoom(scope, "starters", session, [{ op: "del", id }]).then(() => lookCover(true), (e: unknown) => { toast(whyNotKept(e, scope).message, { icon: "warn" }); }); } });
-    await lookCover(true);
+    toast(`${a.name} sees that you cover`, { icon: "check", action: "Undo", undo: true, onAction: () => { void writeCoreRoom(scope, "starters", session, [{ op: "del", id }]).then(lookRoom, (e: unknown) => { toast(whyNotKept(e, scope).message, { icon: "warn" }); }); } });
+    await lookRoom();
     return true;
   } catch (e) { toast(whyNotKept(e, scope).message, { icon: "warn" }); return false; }
 }
@@ -202,7 +255,7 @@ export async function gotCame(scope: CollabScope, r: Returned, note: Back | null
   if (note && !(await gotBack(scope, note))) return false;
   try {
     await writeCoreRoom(scope, "starters", session, [{ op: "set", id: r.left.id, value: leftValue(r.left.day, r.cover, []), ifSeq: r.left.seq }, { op: "del", id: yesId(scope.self?.id ?? "", r.cover.id) }]);
-    await lookCover(true);
+    await lookRoom();
     return true;
   } catch (e) { toast(whyNotKept(e, scope).message, { icon: "warn" }); return false; }
 }
@@ -225,7 +278,7 @@ export function wireCover(): () => void {
       held = [...known, ...fresh.map((f) => f.key)].slice(-KEPT);
       storeList(KEY, held);
       for (const { a } of fresh) toast(coverTitle(a, Date.now()), { icon: "users", action: "Show", onAction: () => { goHome(); }, ttl: 10_000 });
-      void lookCover(true);
+      void lookCover();
     });
   });
 }
@@ -233,4 +286,4 @@ export function wireCover(): () => void {
 export const coverTitle = (a: Away, now: number): string => ["You cover for", a.name, untilWords({ ...a.status, text: "" }, now)].filter(Boolean).join(" ");
 
 /** For tests: forget everything this window holds. */
-export function resetCoverForTests(): void { awaySheet.value = null; read.value = null; held = []; readHere.value = []; askedAt = 0; askedFor = ""; turn++; clearTimeout(soon); soon = undefined; soonAll = false; }
+export function resetCoverForTests(): void { awaySheet.value = null; read.value = null; held = []; readHere.value = []; heard = nothing(); owed = nothing(); askedAt = 0; wholeAt = 0; askedFor = ""; turn++; clearTimeout(soon); soon = undefined; }
