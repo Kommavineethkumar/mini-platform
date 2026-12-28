@@ -30,6 +30,17 @@ describe("working a report out", () => {
     expect(said(about.result(part({ by: "firm", look: "bars" }), "all", rows([visit("a"), visit("b"), visit("c", { firm: "f1" }), visit("d", { firm: "gone" })], firms), NOW))).toEqual([["Harbor", 1], ["No firm", 3]]);
   });
 
+  it("goes by the name of a record kept in another app", () => {
+    const own = tablesOf('<script type="application/json" data-mini-tables>{"jobs":{"one":"job","title":"what","fields":{"what":"text!","customer":"record: customer"}}}</script><script>mini.table("jobs")</script>');
+    const jobs = reportTools(tools, REPORT_LIMITS, own);
+    const job = (id: string, customer: unknown) => ({ id, createdAt: 1, updatedAt: 1, what: id, customer }) as AppRecord;
+    const list = [job("a", { ref: "mini://1", name: "Harbor" }), job("b", { ref: "mini://1", name: "Harbor" }), job("c", { name: "Pine" }), job("d", null)];
+    const split = { table: "jobs", by: "customer", look: "bars" } as const;
+    expect(said(jobs.result(split, "all", () => list, NOW))).toEqual([["Harbor", 2], ["Pine", 1], ["No customer", 1]]);
+    expect(jobs.starting(() => list, false).parts).toContainEqual(split);
+    expect(jobs.result({ table: "jobs", look: "figure", only: { field: "customer", is: "harbor" } }, "all", () => list, NOW)).toMatchObject({ title: "Jobs, Harbor", total: 2 });
+  });
+
   it("takes the same word in other letters as one, and counts a record with several in each", () => {
     const r = about.result(part({ by: "tags", look: "bars" }), "all", rows([visit("a", { tags: ["Urgent", "home"] }), visit("b", { tags: ["urgent"] })]), NOW);
     expect(said(r)).toEqual([["Urgent", 2], ["home", 1]]);

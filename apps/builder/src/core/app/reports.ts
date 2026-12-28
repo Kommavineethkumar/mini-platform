@@ -104,7 +104,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
   const byName = (name: unknown) => tables.find((t) => t.name === String(name).toLowerCase());
   const fieldOf = (t: TableSpec, name: unknown): TableField | undefined => t.fields.find((f) => f.name === name);
   const isDay = (t: TableSpec, by: string | undefined) => by === ADDED || (!!by && ["date", "datetime"].includes(fieldOf(t, by)?.type ?? ""));
-  const groupable = (f: TableField) => !f.works && ["choice", "list", "yesno", "link", "text"].includes(f.type);
+  const groupable = (f: TableField) => !f.works && ["choice", "list", "yesno", "link", "record", "text"].includes(f.type);
 
   /** The day a record is about: its own first date, unless that is when something is to happen, else the day it was added. */
   const ownDay = (t: TableSpec) => t.fields.find((f) => ["date", "datetime"].includes(f.type) && !/due|deadline|until|^end|expire|expiry|next|remind|return|review|renew/i.test(f.name))?.name ?? ADDED;
@@ -200,7 +200,9 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     return {
       none,
       of: (r: AppRecord): { key: string; label: string }[] => {
-        const v = by === WHO ? (r as Record<string, unknown>).addedBy : (r as Record<string, unknown>)[by];
+        let v = by === WHO ? (r as Record<string, unknown>).addedBy : (r as Record<string, unknown>)[by];
+        // A record of another app goes by the name kept with it: the app it is in may not be here.
+        if (f?.type === "record") v = (v as { name?: unknown } | null)?.name;
         if (f?.type === "yesno") return [{ key: v === true ? "yes" : "no", label: v === true ? "Yes" : "No" }];
         const list = (Array.isArray(v) ? [...new Set(v.map(String))] : [v === null || v === undefined ? "" : String(v)]).map((s) => s.trim()).filter((s, _i, all) => s || all.length === 1);
         if (list.length === 0) list.push("");
@@ -391,7 +393,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       const kinds = t.fields.filter((f) => f.type === "choice");
       const kind = kinds.find((f) => /status|stage|state/i.test(f.name)) ?? kinds[0];
       const other = kinds.find((f) => f !== kind) ?? (kind ? undefined : t.fields.find((f) => ["yesno", "list"].includes(f.type)));
-      const link = t.fields.find((f) => f.type === "link" && rows.some((r) => r[f.name]));
+      const link = t.fields.find((f) => ["link", "record"].includes(f.type) && rows.some((r) => r[f.name]));
       const day = ownDay(t);
       const days = new Set(rows.map((r) => dayIn(r as unknown as AppRecord, day)).filter(Boolean));
       if (days.size > 2) charts.push({ table, ...(main_ && !mean(main_) ? sum : {}), by: day, look: "line" });
