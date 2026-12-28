@@ -21,7 +21,8 @@
 // Pure: no DOM, no Preact.
 
 import { BLOCK_NEEDS, BLOCK_PARTS, BLOCKS, COMPOSED } from "./blocks";
-import { LOOK_CLASSES, LOOK_CSS, LOOK_PARTS_CSS, TONE_VARS_CSS } from "./kitLook";
+import { STILL_CSS } from "./calm";
+import { LOOK_CLASSES, LOOK_CSS, LOOK_PARTS_CSS, SELECT_CSS, TONE_VARS_CSS } from "./kitLook";
 import { ROOM_CSS } from "./kitRoom";
 import { languageCss, pageLanguage } from "./language";
 import { attrsOf, readStyle, styleElements } from "./look";
@@ -69,7 +70,6 @@ const BASE_CSS = [
   // The browser's own placeholder grey is under 3:1 on a card.
   "::placeholder{color:var(--muted)}",
   "[hidden]{display:none!important}",
-  "@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;scroll-behavior:auto!important}}",
 ];
 
 /** The fill of the chosen row: neutral, as Mini's own lists have it. */
@@ -386,9 +386,9 @@ export function ownedByApp(html: string): { classes: string[]; base: boolean } {
  */
 export function appKitCss(html?: string): string {
   const room = ROOM_CSS.join("\n");
-  if (html === undefined) return `${APP_KIT_CSS}\n${room}`;
+  if (html === undefined) return `${APP_KIT_CSS}\n${SELECT_CSS}\n${room}`;
   const style = readStyle(html);
-  if (style) return style.soft ? `${APP_KIT_CSS}\n${LOOK_CSS.join("\n")}\n${room}` : `${APP_KIT_CSS}\n${room}`;
+  if (style) return style.soft ? `${APP_KIT_CSS}\n${LOOK_CSS.join("\n")}\n${room}` : `${APP_KIT_CSS}\n${SELECT_CSS}\n${room}`;
   const own = ownedByApp(html);
   const gone = (name: string) => own.classes.includes(name) || own.classes.includes(LEGACY_NEEDS[name] ?? "");
   return [...VARS_CSS, ...(own.base ? [] : LEGACY_BASE_CSS), ...LEGACY_CLASS_CSS.flatMap(([owner, rules]) => (gone(owner) ? [] : rules))].join("\n");
@@ -397,7 +397,8 @@ export function appKitCss(html?: string): string {
 /** The kit as the <style> element the preview and the installed page put before the app's own styles (`html`: that app's page). */
 export function appKitStyle(html?: string): string {
   const room = html === undefined ? "" : languageCss(pageLanguage(html));
-  return `<style ${APP_KIT_ATTR}>\n${sizesByText(`${appKitCss(html)}${room ? `\n${room}` : ""}`)}\n</style>`;
+  // What stops motion is no part of a style: it is for every app, also one made before styles.
+  return `<style ${APP_KIT_ATTR}>\n${sizesByText(`${appKitCss(html)}${room ? `\n${room}` : ""}\n${STILL_CSS.join("\n")}`)}\n</style>`;
 }
 
 // ---- helpers for the app's script -----------------------------------------------------------------

@@ -55,6 +55,8 @@ describe("which apps can share", () => {
 
 const see = (what: () => unknown, want: unknown) => vi.waitFor(() => expect(what()).toEqual(want), { timeout: 3000 });
 const says = (p: { bar(): string }, text: string) => vi.waitFor(() => expect(p.bar()).toContain(text), { timeout: 3000 });
+/** Who said what in the comments that are open. */
+const talk = (p: { win: unknown }) => [...(p.win as Window).document.querySelectorAll("[data-mini-team-bar] li.mt-c")].map((x) => `${x.querySelector(".mt-field")?.textContent}: ${x.querySelector(".mt-say")?.textContent}`);
 
 describe("two people and one app", () => {
   it("records are private until one shares and the other joins; then both see and change the same ones", async () => {
@@ -204,12 +206,12 @@ describe("two people and one app", () => {
     sam.press("Comment"); await says(sam, "Everyone in Sales can read these.");
     sam.press("Acme"); await says(sam, "Comments on Acme");
     type(sam, "@Kim, who calls them?"); sam.press("Comment");
-    await says(sam, "@Kim, who calls them?You");
+    await see(() => talk(sam), ["You: @Kim, who calls them?"]);
     await says(kim, "1 new comment, with your name");
     kim.press("1 new comment, with your name"); await says(kim, "Sam commented on Acme");
-    kim.press("Sam commented on Acme"); await says(kim, "@Kim, who calls them?Sam");
+    kim.press("Sam commented on Acme"); await see(() => talk(kim), ["Sam: @Kim, who calls them?"]);
     type(kim, "I do, today."); kim.press("Comment");
-    await says(sam, "I do, today.Kim");
+    await see(() => talk(sam), ["You: @Kim, who calls them?", "Kim: I do, today."]);
     // The records are what they were: nothing said about one is in it.
     expect(kim.list()).toBe("Acme:New");
     kim.press("Back"); await says(kim, "New since you were last here"); kim.press("Got it"); await says(kim, "2 comments");
@@ -238,7 +240,7 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     const box = sam.el("[data-mini-team-bar] .mt-box"); box.value = "Who calls them?"; box.dispatchEvent(new sam.win.Event("input", { bubbles: true }) as unknown as Event);
     sam.press("Comment");
     for (const p of [sam, kim, vi1]) await see(() => p.el("#talk").textContent, "1 comments");
-    kim.el("#talk").click(); await says(kim, "Who calls them?Sam");
+    kim.el("#talk").click(); await see(() => talk(kim), ["Sam: Who calls them?"]);
     // The app learns how many there are and no word of them.
     expect((kim.win as unknown as { keys(): string[] }).keys()).toEqual(["count", "open", "hand"]);
     expect((kim.win as unknown as { other(): string }).other()).toBe('This app has no table called "people".');
@@ -425,7 +427,81 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     // Mini's own window says it, once the record had time to arrive.
     await vi.waitFor(() => expect(kim.win.document.querySelector("mini-record")).not.toBeNull(), { timeout: 6000 });
     expect(page(kim)).toBeNull();
+    // When sharing stops, Mini lets go of what it kept of them for the team.
+    sam.press("Manage"); await says(sam, "Stop sharing for everyone"); sam.press("Stop sharing for everyone"); await says(sam, "Stop sharing for everyone?"); sam.press("Stop sharing");
+    await see(() => sam.toShell.filter((m) => m.type === "shared.gone"), [{ mini: 1, type: "shared.gone", under: "record:" }]);
   }, 20_000);
+
+  it("who was asked to approve a record says so in Mini's own window, and the app and everyone in it see who has answered", async () => {
+    const HERE = `${SCRIPT} window.stands = () => { const l = mini.links("deals", deals.all()[0].id), a = l && l.approval; return a && { state: a.state, lines: a.lines, yours: !!a.yours, changed: !!a.changed, answer: !!l.answer, keys: Object.keys(a).sort().join() }; }; window.answer = () => mini.links("deals", deals.all()[0].id).answer();`;
+    const o = office(draft(html(TABLES, HERE))), sam = o.person("Sam");
+    await says(sam, "Only you"); sam.add("Acme"); await see(sam.list, "Acme:New");
+    sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim"), vi1 = o.person("Vi", "viewer");
+    for (const p of [kim, vi1]) { await says(p, "Sam shares"); p.press("Open the shared records"); await see(p.list, "Acme:New"); }
+    const w = (p: typeof sam) => p.win as unknown as { stands(): { lines?: string[] } | null; first(): string; answer(): void }, id = w(sam).first(), key = `record:deals:${id}`;
+    const asked = (p: typeof sam) => p.toShell.filter((m) => m.type === "shared.ask").map((m) => m.act), info = (p: typeof sam) => p.send({ type: "shared.info", key, available: true, comments: 0, unread: 0, resolved: false, asks: ["approve", "board", "answer"] });
+    expect(w(kim).stands()).toBeNull();
+    // As the Mini of whoever asked writes it, and then the Mini of whoever answered.
+    const links = [...o.rooms.keys()].find((n) => n.endsWith(".comments"))?.replace(/comments$/, "links") ?? "";
+    const says2 = (who: string, value: object) => o.write(who, links, `approval:deals:${id}`, { v: 1, by: "Sam", from: "Sam", ask: "m1", but: ["stage"], ...value });
+    const lee = { id: "lee", name: "Lee Wu", said: "good", at: Date.now(), mark: "old" };
+    says2("Sam", { state: "asked", note: "Is it final?", people: [lee, { id: "Kim", name: "Kim" }] });
+    await see(() => w(kim).stands(), { state: "asked", lines: ["Sam asked for approval: Is it final?", "Lee approved it: It was changed since.", "It waits for your answer"], yours: true, changed: true, answer: true, keys: "by,changed,lines,note,people,state,yours" });
+    expect(w(sam).stands()?.lines).toEqual(["You asked for approval: Is it final?", "Lee approved it: It was changed since.", "Kim has not answered yet"]);
+    expect(w(vi1).stands()).toMatchObject({ yours: false, answer: false });
+    await says(kim, "1 to approve"); await says(sam, "1 approval open"); expect(vi1.bar()).not.toContain("approv");
+    kim.press("1 to approve"); await says(kim, "Sam asked for approval: Is it final?");
+    kim.press("Answer…"); info(kim); await see(() => asked(kim), ["answer"]);
+    w(kim).answer(); info(kim); await see(() => asked(kim), ["answer", "answer"]);
+    says2("Kim", { state: "approved", to: ["Lee Wu", "Kim"], people: [lee, { id: "Kim", name: "Kim", said: "good", at: Date.now() }] });
+    await see(() => w(sam).stands()?.lines, ["Lee approved it: It was changed since.", "Kim approved it"]);
+    await vi.waitFor(() => { for (const p of [sam, kim]) expect(p.bar()).not.toMatch(/to approve|approval open/); }, { timeout: 3000 });
+  }, 20_000);
+
+  it("Mini's window of a record says who has answered in the app's own language", async () => {
+    const o = office(draft(html(TABLES, `${SCRIPT} window.first = () => deals.all()[0].id;`).replace("<html>", '<html lang="de">'))), sam = o.person("Sam");
+    await says(sam, "Only you"); sam.add("Acme"); await see(sam.list, "Acme:New");
+    sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim"); await says(kim, "Sam shares"); kim.press("Open the shared records"); await see(kim.list, "Acme:New");
+    const id = (sam.win as unknown as { first(): string }).first(), key = `record:deals:${id}`, links = [...o.rooms.keys()].find((n) => n.endsWith(".comments"))?.replace(/comments$/, "links") ?? "";
+    o.write("Sam", links, `approval:deals:${id}`, { v: 1, by: "Sam", from: "Sam", ask: "m1", but: [], state: "asked", note: "Final?", people: [{ id: "lee", name: "Lee Wu", said: "changes", note: "Zu teuer", at: Date.now() }, { id: "Kim", name: "Kim" }] });
+    let root: ShadowRoot | null = null;
+    const proto = kim.win.Element.prototype as unknown as { attachShadow(i: object): ShadowRoot }, was = proto.attachShadow;
+    proto.attachShadow = function (this: object, i: object) { const r = was.call(this, i); if ((this as Element).tagName === "MINI-RECORD") root = r; return r; };
+    kim.send({ type: "command", id: "h1", name: "view.params", args: { sharedItem: key } });
+    const words = () => root?.textContent ?? "";
+    await vi.waitFor(() => expect(words()).toContain("Lee Wu möchte Änderungen: Zu teuer"), { timeout: 6000 });
+    for (const text of ["Kim hat noch nicht geantwortet", ": Final?", "Antworten…"]) expect(words()).toContain(text);
+    expect(words()).not.toMatch(/answered|asked for|Answer…/);
+  }, 20_000);
+
+  it("the open comments go along with the record's page, and a record a teammate sent opens with its own", async () => {
+    const spec = SPECS.find((s) => s.id === "customers");
+    if (!spec) throw new Error("no ready-made app");
+    const row = (id: string, name: string): [string, unknown] => [`tb:customers:${id}`, { id, createdAt: 1, updatedAt: 1, name }];
+    const o = office(draft(composeApp(spec).html)), sam = o.person("Sam", "member", { kv: [row("c1", "Bo Lind"), row("c2", "Ada Berg")] });
+    const page = () => (sam.el("#record").hidden ? null : sam.el("#record-name").textContent);
+    const about = () => /Comments on (Bo Lind|Ada Berg)/.exec(sam.bar())?.[1] ?? null;
+    const box = () => sam.el("[data-mini-team-bar] .mt-box");
+    const write = (text: string) => { box().value = text; box().dispatchEvent(new sam.win.Event("input", { bubbles: true }) as unknown as Event); };
+    const search = (record: string) => sam.send({ type: "command", name: "view.params", args: { table: "customers", record } });
+    await says(sam, "Only you can see these records");
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 2 records"); await says(sam, "Shared with Sales");
+    search("c1"); await see(page, "Bo Lind");
+    await see(() => sam.el("#record-open").hidden, false);
+    sam.el("#record-open").click(); await see(about, "Bo Lind");
+    write("Who calls them?");
+    // Back to the list: nothing is open, so there is nothing to talk about. What was begun is there with the record.
+    sam.el("#back").focus(); sam.el("#back").click(); await see(about, null);
+    search("c1"); await see(page, "Bo Lind");
+    sam.el("#record-open").click(); await see(about, "Bo Lind"); expect(box().value).toBe("Who calls them?");
+    // "Open" in Mini's inbox, while this person stands in the box: they asked for the other one.
+    sam.send({ type: "command", id: "h1", name: "view.params", args: { sharedItem: "record:customers:c2" } });
+    await see(page, "Ada Berg"); expect([about(), box().value]).toEqual(["Ada Berg", ""]);
+    sam.send({ type: "command", id: "h2", name: "view.params", args: { sharedItem: "record:customers:c1" } });
+    await see(page, "Bo Lind"); expect([about(), box().value]).toEqual(["Bo Lind", "Who calls them?"]);
+  }, 15_000);
 
   it("a viewer who tries to change a shared record is told, and sees what is really there", async () => {
     const o = office(draft()), sam = o.person("Sam");

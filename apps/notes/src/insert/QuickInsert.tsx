@@ -11,7 +11,10 @@ import { KindMark } from "../rich/RichViews";
 import type { Ref } from "../ui/types";
 import type { Mate } from "../who/model";
 import { partsToPick } from "../liveparts/model";
-import { ADD_CHOICES, MORE_CHOICES, asked, askedPart, askedWho, editFor, matchChoices, matchParts, matchPeople, matchTitles, pasteFor, showPart, showsNote, type AddChoice, type Asked } from "./rules";
+import { ADD_CHOICES, MORE_CHOICES, asked, askedPart, askedWho, editFor, matchChoices, matchParts, matchPeople, matchTitles, NOTE_ROWS, pasteFor, showPart, showsNote, type AddChoice, type Asked } from "./rules";
+import type { RecordCard } from "@mini/types/recordCard";
+import { MENTION_ROWS, refKey } from "../teamrecords/model";
+import type { RecordMentions } from "../teamrecords/useTeamRecords";
 import { applyEdit } from "./textEdit";
 import "./insert.css";
 
@@ -24,7 +27,7 @@ const EDGE = 8;
 /** Titles after "[[" are for everybody; "/" needs its switch. */
 const askedHere = (text: string, caret: number, adds: boolean): Asked | null => { const now = asked(text, caret); return adds || now?.kind === "note" ? now : null; };
 
-type Row = { key: string; label: string; choice?: AddChoice; who?: Mate; /** Steps in from the left, for a part of a note; `whole`: all of the note. */ depth?: number; whole?: true; /** Brings in the choices that wait. */ more?: true };
+type Row = { key: string; label: string; choice?: AddChoice; who?: Mate; /** Steps in from the left, for a part of a note; `whole`: all of the note. */ depth?: number; whole?: true; /** Brings in the choices that wait. */ more?: true; /** A record of an app the team made, named among the words. */ record?: RecordCard };
 /** A note and the parts of it are asked for one after the other, at the same "[[". */
 const kin = (a: Asked["kind"], b: Asked["kind"]) => a === b || (a === "note" && b === "part") || (a === "part" && b === "note");
 type Place = { left: number; top: number; up: boolean; max: number };
@@ -46,13 +49,15 @@ export interface QuickInsertProps {
   onRecord?: (() => void) | undefined;
   /** Choose a record of an app the team made, for the caret (teamrecords/). Absent: not offered. */
   onTeamRecord?: (() => void) | undefined;
+  /** Records of the apps the team made, offered after "[[" under the notes (teamrecords/). Absent: notes alone. */
+  records?: RecordMentions | undefined;
   /** Whether "/" and pastes are listened for (labs). Note titles after "[[" are always offered. */
   adds: boolean;
   /** The team, for names after "@" in a to-do. Absent: not offered. */
   mates?: readonly Mate[];
 }
 
-export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, onRecord, onTeamRecord, adds, mates }: QuickInsertProps) {
+export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, onRecord, onTeamRecord, records, adds, mates }: QuickInsertProps) {
   const [open, setOpen] = useState<Asked | null>(null);
   const [index, setIndex] = useState(0);
   /** "More…" was pressed. */
@@ -69,6 +74,8 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, o
   // Titles are read only once "[[" is typed, and again only when the library changes.
   const titles = useMemo(() => (kind === "note" && notes
     ? [...notes].filter((n) => n.id !== noteId && n.text.trim()).sort((a, b) => b.updatedAt - a.updatedAt).map((n) => titleOf(n.text)) : []), [kind, notes, noteId]);
+  const showing = !!open && showsNote(taRef.current?.value ?? "", open.at), wanted = records && kind === "note" && !showing ? (open?.query.trim() ?? "") : null;
+  const named = useFound(records, wanted);
   const rows = useMemo((): Row[] => {
     if (!open) return [];
     // The person who writes comes last: Enter right after "@" gives the to-do to a teammate.
@@ -77,13 +84,16 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, o
       const all = partsToPick(noteCalled(open.title ?? "")?.text ?? ""), whole: Row = { key: "", label: "The whole note", whole: true };
       return [...(open.query.trim() ? [] : [whole]), ...matchParts(open.query, all).map((p): Row => ({ key: p.heading, label: p.heading, depth: open.query.trim() ? 0 : p.depth }))];
     }
-    if (open.kind === "note") return matchTitles(open.query, titles).map((t) => ({ key: t, label: t }));
+    if (open.kind === "note") return [
+      ...matchTitles(open.query, titles, named.length ? NOTE_ROWS - MENTION_ROWS + 2 : NOTE_ROWS).map((t): Row => ({ key: t, label: t })),
+      ...named.map((record): Row => ({ key: `record ${refKey(record)}`, label: record.title, record })),
+    ];
     const found = matchChoices(open.query, [...ADD_CHOICES, ...(open.query ? MORE_CHOICES : [])].filter((c) => (c.id === "note" || c.id === "part" ? notes?.some((n) => n.id !== noteId) : c.id === "source" ? onSource : c.id === "recording" ? onRecord : c.id === "record" ? onTeamRecord : c.id !== "drawing" || onDraw))).map((c): Row => ({ key: c.id, label: c.label, choice: c }));
     if (open.query) return found;
     // The ones used most first; the rest open in place, under them.
     const first = found.filter((r) => !r.choice?.later), rest = found.filter((r) => r.choice?.later);
     return [...first, ...(all || !rest.length ? rest : [{ key: "more", label: "More…", more: true as const }])];
-  }, [open, all, titles, notes, noteId, !!onSource, !!onDraw, !!onRecord, !!onTeamRecord, mates]);
+  }, [open, all, titles, notes, noteId, !!onSource, !!onDraw, !!onRecord, !!onTeamRecord, mates, named]);
   const shown = open !== null && rows.length > 0 && !blocked;
   const active = Math.min(index, rows.length - 1);
   useEffect(() => { if (!open) setAll(false); }, [!open]);
@@ -102,6 +112,14 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, o
       const spaced = /^[ \t]/.test(ta.value.slice(caret)), insert = `@${row.label}${spaced ? "" : " "}`, to = now.at + insert.length + (spaced ? 1 : 0);
       applyEdit(ta, { from: now.at, to: caret, insert, selFrom: to, selTo: to });
       setSaid(row.who.me ? "This one is yours." : `Given to ${row.label}.`);
+      return;
+    }
+    if (row.record) {
+      const link = records?.link(row.record);
+      if (!link) return;
+      live.current.open = null;
+      applyEdit(ta, { from: now.at, to: caret, insert: link, selFrom: now.at + link.length, selTo: now.at + link.length });
+      setSaid(`Linked to ${row.label}.`);
       return;
     }
     const shows = showsNote(ta.value, now.at);
@@ -219,7 +237,14 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, o
       document.removeEventListener("selectionchange", onSelection);
     };
   }, [taRef]);
-  useEffect(() => { setOpen(null); }, [noteId, blocked, adds]);
+  const wasNote = useRef(noteId);
+  useEffect(() => {
+    // A new note that has just been kept gets its id while the person types in it: the menu they have open is still theirs.
+    const kept = wasNote.current === null && noteId !== null, ta = taRef.current, was = live.current.open;
+    wasNote.current = noteId;
+    if (kept && was && ta && !blocked && look(ta.value, ta.selectionStart)?.at === was.at) return;
+    setOpen(null);
+  }, [noteId, blocked, adds]);
 
   // The text box says which list it works and which row it is on, while the menu is up.
   useLayoutEffect(() => {
@@ -234,7 +259,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, o
   useEffect(() => {
     // How the menu is worked is said once, as it opens; after that only how many rows a word leaves.
     if (!shown) { setSaid((s) => (s === counted.current ? "" : s)); return; }
-    counted.current = `${rows.length} ${COUNTED[kind ?? "add"][rows.length === 1 ? 0 : 1]}.${open?.query ? "" : " Arrow keys to move, Enter to add, Escape to close."}`;
+    counted.current = `${rows.length} ${COUNTED[kind === "note" && named.length ? "add" : kind ?? "add"][rows.length === 1 ? 0 : 1]}.${open?.query ? "" : " Arrow keys to move, Enter to add, Escape to close."}`;
     setSaid(counted.current);
   }, [shown, rows, kind]);
 
@@ -267,14 +292,15 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, o
       {shown && open && (
         <Portal>
           <div ref={menu} class={`mini-menu insert-menu${place?.up ? " up" : ""}`} data-keys="" style={{ left: place?.left ?? 0, top: place?.top ?? 0, width: `calc(${WIDTH[open.kind]}px * var(--text-scale))`, maxHeight: place?.max, visibility: place ? undefined : "hidden" }}>
-            <div class="mini-menu-rows" id={LIST} role="listbox" aria-label={LABEL[open.kind]}>
+            <div class="mini-menu-rows" id={LIST} role="listbox" aria-label={named.length ? "Notes and records to link to" : LABEL[open.kind]}>
               {rows.map((row, i) => (
                 // biome-ignore lint/a11y/useFocusableInteractive: the keyboard stays in the text box, which names the row it is on (aria-activedescendant)
                 // biome-ignore lint/a11y/useKeyWithClickEvents: the text box's Enter picks the row it is on
                 <div key={row.key} id={`${LIST}-${i}`} class="mi" role="option" aria-selected={i === active} data-add={row.choice?.id}
                   onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onMouseMove={(e) => point(e, i)} onClick={() => live.current.pick(row)}>
-                  <span class="mi-ic" aria-hidden="true">{row.choice && /^box(-|$)/.test(row.choice.id) ? <KindMark look={row.choice.id.slice(4) || "note"} size={14} /> : row.who ? <Avatar name={row.label} size={16} /> : row.choice?.glyph ? <span class="insert-glyph">{row.choice.glyph}</span> : row.depth === undefined ? <Icon name={row.more ? "more" : row.choice?.icon ?? "note"} size={14} /> : null}</span>
-                  <span class="t" title={row.choice || row.whole ? undefined : row.label} style={row.depth ? { paddingInlineStart: `${row.depth * 12}px` } : undefined}>{row.label}</span>
+                  <span class="mi-ic" aria-hidden="true">{row.choice && /^box(-|$)/.test(row.choice.id) ? <KindMark look={row.choice.id.slice(4) || "note"} size={14} /> : row.who ? <Avatar name={row.label} size={16} /> : row.choice?.glyph ? <span class="insert-glyph">{row.choice.glyph}</span> : row.depth === undefined ? <Icon name={row.more ? "more" : row.record ? "grid" : row.choice?.icon ?? "note"} size={14} /> : null}</span>
+                  <span class="t" title={row.choice || row.whole ? undefined : row.record ? `${row.label} in ${row.record.appName}` : row.label} style={row.depth ? { paddingInlineStart: `${row.depth * 12}px` } : undefined}>{row.label}</span>
+                  {row.record && <span class="mi-sub">{row.record.appName}</span>}
                   {row.who?.me && <span class="mi-sub">You</span>}
                   {row.choice?.id === "date" ? <span class="mi-sub">{todayWords("short")}</span> : row.choice?.hint && <span class="mi-k" aria-hidden="true">{row.choice.hint}</span>}
                 </div>
@@ -286,6 +312,19 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, o
       )}
     </>
   );
+}
+
+const NO_RECORDS: RecordCard[] = [], REST_MS = 150;
+/** The records a word finds once it rests, null for no question. Those of the word before stay while the next ones come, so the menu keeps still. */
+function useFound(records: RecordMentions | undefined, query: string | null): RecordCard[] {
+  const [found, setFound] = useState<RecordCard[]>(NO_RECORDS);
+  useEffect(() => {
+    if (!records || query === null) { setFound(NO_RECORDS); return; }
+    let live = true;
+    const timer = setTimeout(() => { void records.find(query).then((r) => { if (live) setFound(r.length ? r : NO_RECORDS); }, () => {}); }, query ? REST_MS : 0);
+    return () => { live = false; clearTimeout(timer); };
+  }, [records, query]);
+  return found;
 }
 
 /** The whole menu's height, rows that scroll out of it included. */

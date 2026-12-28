@@ -89,6 +89,7 @@ describe("a record on a card", () => {
   });
   it("changes its status from the card", async () => {
     await open([CARD]);
+    fx.look.mockResolvedValue(seen(lead({ status: { field: "stage", ...WON, choices: [NEW, WON] } })));
     await act(async () => button("change the status")?.click());
     await act(async () => [...document.querySelectorAll<HTMLElement>("[role=menuitem], [role=menuitemradio], [role=menuitemcheckbox]")].find((m) => m.textContent?.includes("Won"))?.click());
     await settle();

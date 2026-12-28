@@ -51,6 +51,10 @@ const LISTS: readonly ReadyApp[] = [
   { id: "customers", name: "Customer list", group: "Customers and sales", find: "clients contacts sales leads crm people", icon: "users", text: brief("Customer list"),
     has: ["A list with search, and a board by stage", "Dated notes and papers on a page for each customer", "Who to contact this week, with reminders"],
     next: ["Add the value of each customer and a total by stage", "Show the customers I have not spoken to for a month", "Add birthdays"] },
+  { id: "accounts", name: "Customer accounts", group: "Customers and sales", find: "success renewals renew health churn risk clients account managers meetings follow-ups cs", icon: "growth",
+    text: "For a team that looks after its customers. Keep each account with who looks after it, its health (good, watch, at risk) and why, who to call, what they buy with the day it renews and its worth a year, meetings with what was said, and follow-ups with who and by when. Show accounts at risk first, what renews next, late follow-ups first, and who nobody spoke to for 30 days.",
+    has: ["Accounts at risk first, with why and when you last spoke", "Meetings with what was agreed, who does it and by when", "What renews next and its worth, back by itself a year later"],
+    next: ["Add a score for how happy each customer is, with a chart", "Show the renewals of each month and their worth", "Add the steps every new customer goes through"] },
   { id: "decisions", name: "Decision log", group: "Work", find: "choices reasons why record", icon: "book", text: brief("Decision log"),
     has: ["Every decision with its reason and papers, newest first", "Search every word, and filter by topic", "A reminder to look at a decision again"],
     next: ["Let me print a decision", "Link a decision to the one it replaces", "Add who agreed and who did not"] },
@@ -194,6 +198,9 @@ const PAGES: Readonly<Record<string, () => Promise<{ default: ReadyPage }>>> = {
   frontdesk: () => import("./pages/frontdesk"),
   jobs: () => import("./pages/jobs"),
   notices: () => import("./pages/notices"),
+  rooms: () => import("./pages/rooms"),
+  research: () => import("./pages/research"),
+  roadmap: () => import("./pages/roadmap"),
   branches: () => import("./pages/branches"), daily: () => import("./pages/daily"), shifts: () => import("./pages/shifts"),
 };
 const pageOf = async (id: string): Promise<ReadyPage> => {

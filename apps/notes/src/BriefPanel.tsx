@@ -3,6 +3,7 @@
 // keyboard-reachable: ↑/↓ choose a section, Enter edits it, Ctrl/⌘+Enter saves, Escape cancels.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, PresenceStack, Spinner, useCollabRoom, formatShortcut } from "@mini/kit";
+import { titleList } from "./titleList";
 import { briefSession, briefShareProblem, diffLines, draftStore, editorsOf, MAX_HEADING, orderedSections, splitSections, BriefShareRefused, type BriefArrangement, type BriefPublisher, type BriefRoom, type BriefSession, type Draft, type DraftKv, type Section } from "./brief";
 
 export interface BriefPanelProps {
@@ -11,7 +12,7 @@ export interface BriefPanelProps {
   /** Device-local storage for drafts (never sent anywhere). */
   kv: DraftKv;
   /** A personal note the person asked to share as the brief: the panel asks them to confirm before anything is sent. */
-  share?: { title: string; text: string } | null;
+  share?: { title: string; text: string; /** Titles of the notes a part of which is shown in this one: their words are in `text` too. */ also?: string[] } | null;
   publishShare?: BriefPublisher;
   onShareDone?: (outcome: "cancelled" | "shared" | "pending" | "unconfirmed") => void;
   onClose?: () => void;
@@ -520,6 +521,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
             <Button kind="primary" disabled={!!shareProblem || busy || room.status !== "live" || readOnly || sections.length > 0} onClick={() => void confirmShare()}>Share with {scopeLabel}</Button>
           </>}>
           <p>“{share.title}” is a personal note: only you can see it. Sharing copies it into the brief, where everyone in {scopeLabel} can read it{readOnly ? "" : " and members can edit it"}. Your personal note stays as it is.</p>
+          {!!share.also?.length && <p>The brief also gets the words shown here from {titleList(share.also)}.</p>}
           {shareProblem && <p role="alert">{shareProblem}</p>}
           {shareRefusal?.review === share && <p role="alert">{shareRefusal.message}</p>}
           {sharing.current && <p role="status">Sharing this note. Wait for the result before closing.</p>}

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { cellReader, COPY_KIND, type TakeOptions, recordWriter, rowTaker } from "../src/core/app/bring";
 import { sheetWriter } from "../src/core/app/takeOut";
 import { type AppRecord, RECORD_LIMITS, recordTools, type TableField, type TableSpec, tablesOf } from "../src/core/app/records";
+import { makeReady } from "../src/core/ready";
 import { inferColumns, readSheetText, sheetTable } from "../src/core/sheet";
 import { columnReader } from "../src/core/sheet/columns";
 
@@ -52,6 +53,23 @@ describe("rows into a table", () => {
     expect(out.added.map((r) => r.company)).toEqual(["New one"]);
     const skip = take([{ company: "acme" }, { company: "twin" }, { company: "Z" }, { company: "Z" }], here, { match: "company", found: "skip" });
     expect([skip.skipped, skip.added.length, skip.problems.length]).toEqual([2, 2, 0]);
+  });
+  it("takes the same words under two different records for two", () => {
+    const [customers, plans] = tablesOf('<script type="application/json" data-mini-tables>{"customers":{"one":"customer","title":"name","fields":{"name":"text!"}},"plans":{"one":"plan","title":"what","fields":{"what":"text!","customer":"link!: customers","seats":"number"}}}</script>') as [(typeof tables)[number], (typeof tables)[number]];
+    const who = [rec("c1", { name: "Lark" }), rec("c2", { name: "Moss" })], here = [rec("p1", { what: "Team plan", customer: "c1", seats: 5 })];
+    const bring = (rows: unknown[], o: Partial<TakeOptions>) => {
+      const t = rowTaker(tools, [customers, plans], plans, (n) => (n === "plans" ? here : who), { limit: 5000, match: "what", each: true, ...o });
+      rows.forEach((r, i) => t.take(i + 1, r));
+      return t.done();
+    };
+    const rows = [{ what: "Team plan", customer: "Lark", seats: 9 }, { what: "Team plan", customer: "Moss", seats: 3 }, { what: "team plan", customer: "Moss", seats: 4 }];
+    const out = bring(rows, {});
+    expect(out.updated.map((u) => [u.to.id, u.to.seats])).toEqual([["p1", 9]]);
+    expect(out.added.map((r) => [r.customer, r.seats])).toEqual([["c2", 4]]);
+    const skip = bring(rows, { found: "skip" });
+    expect([skip.skipped, skip.updated.length, skip.added.map((r) => r.customer)]).toEqual([1, 0, ["c2"]]);
+    // A row that does not say whose it is means the only one of that name.
+    expect(bring([{ what: "Team plan", seats: 7 }], {}).updated.map((u) => u.to.seats)).toEqual([7]);
   });
   it("compares the rows with each other only when asked", () => {
     const out = take([{ company: "Z", value: 1 }, { company: "z", value: 2 }], [], { match: "company", each: true });
@@ -120,6 +138,13 @@ describe("columns to fields", () => {
     const map = cells.guess(contacts, inferColumns([t.headers, ...t.rows], "en-GB"));
     expect(map).toEqual(["name", "name", "email"]);
     expect(cells.cellOf(cells.goes(contacts, map)[0], t.rows[0])).toBe("Jo Park");
+  });
+  it("knows the columns of the list a club or a school keeps", async () => {
+    const [members] = tablesOf((await makeReady("members")).html).filter((x) => x.name === "members") as [TableSpec];
+    const t = sheetTable(readSheetText("First name,Surname,Section,Mobile,E-mail,Mother/Father,Member since,Status\nDina,Holm,Juniors,07700 900123,d@x.co,Eva Holm,14/09/2025,Active\nEmre,Kaya,Seniors,07700 900456,e@x.co,,03/02/2024,Trial\nFinn,Olsen,Juniors,07700 900789,,Per Olsen,21/01/2026,Lapsed"));
+    const map = cells.guess(members, inferColumns([t.headers, ...t.rows], "en-GB"));
+    expect(map).toEqual(["name", "name", "group", "phone", "email", "family", "joined", "state"]);
+    expect(cells.unknown(cells.goes(members, map).find((g) => g.field.name === "state") as never, t.rows, () => false).map((w) => [w.word, w.near])).toEqual([["Active", "Member"], ["Trial", "Trying it out"], ["Lapsed", "Left"]]);
   });
   it("lists the words that are no choice yet, with the closest one", () => {
     const g = cells.goes(leads, ["stage"])[0];

@@ -1131,7 +1131,7 @@ export type BridgeMessage =
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
   // `view.resume`: the params were already applied by an earlier document of this view; `view.handoff`: the id of a
   // pop-out handoff in `params` that no document has completed yet (answer it with `handoff.done` once applied).
-  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; team?: TeamLook; theme: "light" | "dark"; appKeys?: AppKeyMove[]; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; re?: string }
+  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; team?: TeamLook; theme: "light" | "dark"; appKeys?: AppKeyMove[]; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; /** This Mini tells people of due shared records of made apps itself. An older one says nothing here. */ remindsDue?: boolean; re?: string }
   // Shell-multiplexed host events (100+ apps sharing the shell's single `/api/v1/events` WebSocket).
   | { mini: 1; type: "events.sub"; types: string[] }
   | { mini: 1; type: "host.event"; event: MiniEvent }
@@ -1244,7 +1244,7 @@ export type BridgeMessage =
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
-  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. `shared.gone` (app → shell) says the person took back an item of theirs: it is no longer shared. An older shell ignores what an app sends.
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. `shared.gone` (app → shell) says the person took back an item of theirs: it is no longer shared; `under`: so are all its items whose keys start with that. An older shell ignores what an app sends.
   | { mini: 1; type: "shared.show"; item: ShownItem | null }
   | { mini: 1; type: "shared.ask"; act: SharedAsk; to?: SharedTo; /** What the hand-over's note starts with: the person reads and changes it. */ note?: string }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
@@ -1257,6 +1257,7 @@ export type BridgeMessage =
   // app → shell: the person is typing in it, or stopped: an app that was updated waits for that.
   | { mini: 1; type: "typing"; on: boolean }
   | { mini: 1; type: "shared.gone"; key: string }
+  | { mini: 1; type: "shared.gone"; under: string }
   // app → shell, the item this view shows that can be linked to items of other apps (docs/design/item-links.md), or `null`. An older shell ignores it.
   | { mini: 1; type: "shared.linkable"; item: SharedItem | null }
   // `mini.shared.showLinked` (app → shell): open "Linked items" for the item `shared.linkable` named. The app hears nothing back.

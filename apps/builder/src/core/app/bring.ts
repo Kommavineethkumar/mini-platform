@@ -85,6 +85,9 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
     if (all) all.push(r);
     else if (said) matches.set(said, [r]);
   }
+  /** What a record stands under is part of which one it is: two customers can each have a "Team plan". A row that does not name it means any. */
+  const under = t.fields.filter((f) => f.type === "link" && f.required && f !== by);
+  const belongs = (r: AppRecord, values: Record<string, unknown>) => under.every((f) => tools.blank(values[f.name]) || r[f.name] === values[f.name]);
   /** The one a row means. Of a record that came back it is the one with the row's date, and else the newest: null when it is not clear. */
   const meant = (all: AppRecord[], values: Record<string, unknown>): AppRecord | null => {
     if (all.length < 2 || !t.repeats) return all.length === 1 ? (all[0] ?? null) : null;
@@ -101,7 +104,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
   const last = own.reduce((n, r) => Math.max(n, r.createdAt), 0);
   // In the order of the rows, after what is here: a list drawn by age shows them as the spreadsheet does.
   let at = Math.max(now, last < now + 60_000 ? last + 1 : now);
-  const fresh = new Map<string, AppRecord>();
+  const fresh = new Map<string, AppRecord[]>();
   const changed = new Map<string, { from: AppRecord; to: AppRecord }>();
   /** The table as it will be, for the fields no two records may share: a row is compared with the rows before it as well. */
   const next = new Map(own.map((r) => [r.id, r] as const));
@@ -113,6 +116,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
 
   return {
     linked,
+    belongs,
     /** A new record of another table, for a link to point at. */
     link: (spec: TableSpec, values: Record<string, unknown>): AppRecord => {
       const r = { ...tools.make([...tables], spec, values, null, () => []), id: tools.id(), createdAt: now + (made.get(spec.name)?.length ?? 0), updatedAt: now } as AppRecord;
@@ -145,11 +149,12 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
         let from: AppRecord | null = same ?? null;
         if (by && !same) {
           const said = tools.blank(values[by.name]) ? "" : key(tools.value([...tables], by, values[by.name], near));
-          if (said && o.found === "skip" && matches.has(said)) {
+          const there = (matches.get(said) ?? []).filter((r) => belongs(r, values));
+          if (said && o.found === "skip" && there.length > 0) {
             out.skipped++;
             return "skipped";
           }
-          const there = matches.get(said), has = there ? meant(there, values) : fresh.get(said);
+          const has = there.length > 0 ? meant(there, values) : fresh.get(said)?.find((r) => belongs(r, values));
           if (has === null) throw new Error(`Several ${t.many} have the ${tools.say(by)} "${tools.text(values[by.name], 80, false)}", so it is not clear which one is meant.`);
           from = has ?? null;
         }
@@ -168,7 +173,8 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
           const mine = out.added.findIndex((r) => r.id === start.id);
           if (mine >= 0) {
             out.added[mine] = to;
-            if (by) fresh.set(key(to[by.name]), to);
+            const rows = by && fresh.get(key(start[by.name]));
+            if (rows) rows[rows.indexOf(start)] = to;
           } else changed.set(from.id, { from: before?.from ?? from, to });
           return to;
         }
@@ -177,7 +183,9 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
         const r = { ...tools.make([...tables], t, values, null, near, o.whole, held.find), id: tools.id(), createdAt: at++, updatedAt: now } as AppRecord;
         keep(r);
         out.added.push(r);
-        if (by && o.each && key(r[by.name])) fresh.set(key(r[by.name]), r);
+        const said = by && o.each ? key(r[by.name]) : "", rows = fresh.get(said);
+        if (rows) rows.push(r);
+        else if (said) fresh.set(said, [r]);
         return r;
       } catch (err) {
         out.problems.push({ row, message: err instanceof Error ? err.message : String(err) });
@@ -186,7 +194,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
     },
     done: (): Taken => {
       // Finished here like anywhere else. Set back, it is set back alone.
-      for (const [id, u] of t.repeats ? changed : []) {
+      for (const [id, u] of t.repeats || (o.ids && t.rules?.length) ? changed : []) {
         const got = tools.roll(t, u.from, u.to, (k) => next.get(k));
         changed.set(id, { from: u.from, to: got.stays ?? got.to });
         if (got.next) out.after.push(got.next);
@@ -239,8 +247,12 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
     ["ended", "closed", "closed at", "closed on", "date closed", "solved at", "resolved", "resolved at", "resolved on", "completed at", "completed on", "finished", "finished on", "done on", "end"],
     ["status", "state", "stage"],
     ["category", "type", "kind", "group", "topic"],
+    ["group", "section", "class", "team", "squad", "troop", "patrol", "year group", "form", "grade"],
+    ["parent or carer", "parent", "parents", "family", "guardian", "mother", "father", "mum", "mom", "dad", "mother father", "parent guardian", "next of kin", "emergency contact"],
+    ["joined", "joined on", "member since", "since", "date joined", "join date"],
     ["tags", "labels", "keywords"],
-    ["owner", "assignee", "assigned", "assigned to", "responsible", "taken by", "who", "agent", "handled by", "answered by"],
+    ["owner", "assignee", "assigned", "assigned to", "responsible", "taken by", "who", "agent", "handled by", "answered by", "account manager", "csm"],
+    ["yearly value", "annual value", "arr", "acv", "contract value", "annual contract value", "annual recurring revenue"],
     ["priority", "urgency", "importance", "urgent", "important"],
     ["job", "position", "role", "vacancy", "job title"],
     ["source", "found through", "how they found us", "came through", "heard through", "channel"],
@@ -253,10 +265,14 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
     ["in progress", "doing", "started", "working on it", "under way", "active"],
     ["waiting", "pending", "on hold", "hold", "blocked", "awaiting reply", "paused"],
     ["done", "closed", "solved", "resolved", "completed", "complete", "finished", "answered", "over"],
+    ["good", "green", "healthy"], ["watch", "amber", "yellow"], ["at risk", "red", "unhealthy"], ["left", "churned"],
     ["money", "billing", "invoice", "invoices", "payment", "payments", "finance"],
     ["bug", "something broken", "broken", "problem", "incident", "error", "fault", "defect", "issue"],
     ["how to", "question", "questions"],
     ["wish", "feature request", "feature", "idea", "suggestion", "enhancement"],
+    ["member", "active", "current", "full member"],
+    ["trying it out", "trial", "taster", "on trial", "prospect"],
+    ["left", "former", "former member", "ex member", "lapsed", "inactive", "resigned", "cancelled"],
     ...HIGH, ...LOW,
   ];
   const isOf = (list: readonly string[], word: string) => list.includes(word) || list.some((w) => word.startsWith(`${w} `));

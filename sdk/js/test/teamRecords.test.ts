@@ -89,7 +89,7 @@ function office() {
       orgId: "org_1", account: "acc_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { kind: "collab", id: `dev.test.app/${room}` }, data,
     });
   };
-  return { rooms, person, state, room: (n: string) => rooms.get(`${KEY}.${n}`) };
+  return { rooms, person, state, tell: (n: string, data: Record<string, unknown>) => announce(`${KEY}.${n}`, data), room: (n: string) => rooms.get(`${KEY}.${n}`) };
 }
 
 const rowsOf = async (t: TeamRecords, table = "deals") => (await t.store(table).load()).sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -1128,6 +1128,23 @@ describe("what people say about a record", () => {
     await settle(); await kim.join(); await settle();
     return { o, sam, samP, kim, kimP };
   };
+  it("lists what somebody was asked to approve, the last one first, and nothing of a record that is gone", async () => {
+    const { o, sam, kim } = await both(), asked = { v: 1, state: "asked", by: "Sam", from: "sam", people: [{ id: "kim", name: "Kim" }] };
+    await sam.store("deals").set("b", { name: "Beta", createdAt: 2 }); await settle();
+    const write = async (id: string, value: unknown) => {
+      const name = `${KEY}.links`, room = o.rooms.get(name);
+      if (!room) throw new Error("no room");
+      room.entries[id] = { value, seq: ++room.head, by: "sam", at: room.head } as never;
+      o.tell("links", { head: room.head }); await settle();
+    };
+    expect(kim.approvals()).toEqual([]);
+    await write("approval:deals:a", asked); await write("approval:deals:b", asked); await write("approval:deals:gone", asked); await write("approval:deals:x y", asked); await write("task:deals:a", asked);
+    expect(kim.approvals().map((x) => [x.id, x.value.name, x.approval.people?.[0]?.name])).toEqual([["b", "Beta", "Kim"], ["a", "Acme", "Kim"]]);
+    await sam.store("deals").remove("b"); await settle();
+    expect(kim.approvals().map((x) => x.id)).toEqual(["a"]);
+    await kim.leave(); await settle(); expect(kim.approvals()).toEqual([]);
+  });
+
   const lines = (t: TeamRecords, id = "a") => t.comments("deals", id).map((c) => `${c.mine ? "me" : c.by}: ${c.text}`);
 
   it("reaches everyone who uses the records, oldest first, and only its writer can take it back", async () => {
@@ -1150,6 +1167,74 @@ describe("what people say about a record", () => {
     await kim.comment("deals", "a", "I do."); await settle();
     expect(JSON.stringify(o.room("comments")?.entries)).toContain('"by":"Kim"');
     expect(lines(sam)).toEqual(["Kim: I do."]);
+  });
+
+  it("an answer belongs to the talk it answers in, also once the one that began it is taken back", async () => {
+    const { sam, kim } = await both();
+    await sam.comment("deals", "a", "Who calls them?"); await settle();
+    const first = kim.comments()[0]?.key ?? "";
+    await kim.comment("deals", "a", "I do.", first); await settle();
+    // Answering the answer goes on in that talk.
+    await sam.comment("deals", "a", "Thanks", sam.comments()[1]?.key); await settle();
+    expect(sam.comments().map((c) => c.re)).toEqual([undefined, first, first]);
+    await sam.uncomment(first); await settle();
+    await kim.comment("deals", "a", "Done", sam.comments()[0]?.key); await settle();
+    expect(kim.comments().map((c) => [c.text, c.re])).toEqual([["I do.", first], ["Thanks", first], ["Done", first]]);
+  });
+
+  it("only its writer changes the words, and it stands where it was said", async () => {
+    const { sam, kim } = await both();
+    await sam.comment("deals", "a", "Cal them"); await settle();
+    await kim.comment("deals", "a", "OK"); await settle();
+    const [first] = kim.comments(), k = first?.key ?? "";
+    await expect(kim.recomment(k, "Mine now")).rejects.toThrow(/person who said it/);
+    await expect(sam.recomment(k, " ")).rejects.toThrow("Write your comment first.");
+    await sam.recomment(k, "Call them"); await settle();
+    expect(lines(kim)).toEqual(["Sam: Call them", "me: OK"]);
+    expect(kim.comments()[0]).toMatchObject({ changed: true, at: first?.at });
+    await sam.uncomment(k); await settle();
+    await expect(sam.recomment(k, "Again")).rejects.toThrow("This comment was taken back.");
+  });
+
+  it("anyone who may comment resolves a talk for everyone, and an answer opens it again", async () => {
+    const { o, sam, kim } = await both();
+    const done = (t: TeamRecords) => t.comments("deals", "a").map((c) => (c.done ? c.done.mine ? "me" : c.done.by : "open"));
+    await sam.comment("deals", "a", "Who calls them?"); await settle();
+    const k = sam.comments()[0]?.key ?? "";
+    await kim.comment("deals", "a", "I do.", k); await settle();
+    await kim.settle(kim.comments()[1]?.key ?? "", true); await settle();
+    expect([done(sam), done(kim)]).toEqual([["Kim", "Kim"], ["me", "me"]]);
+    await sam.settle(k, false); await settle();
+    expect([done(sam), done(kim)]).toEqual([["open", "open"], ["open", "open"]]);
+    await sam.settle(k, true); await settle();
+    expect(done(kim)).toEqual(["Sam", "Sam"]);
+    await kim.comment("deals", "a", "Wait", k); await settle();
+    expect(done(sam)).toEqual(["open", "open", "open"]);
+    // Each keeps one mark of their own for a talk, and none of them is a comment.
+    await sam.settle(k, true); await settle();
+    expect(Object.entries(o.room("comments")?.entries ?? {}).filter(([id, e]) => id.startsWith("d-") && !e.tomb)).toHaveLength(2);
+    expect(lines(kim)).toEqual(["Sam: Who calls them?", "me: I do.", "me: Wait"]);
+    await expect(sam.settle("nothing", true)).rejects.toThrow("This comment was taken back.");
+  });
+
+  it("whoever asked hears of an answer and that it was resolved, and changed words are not new again", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms), o = office(), sam = await o.person("sam").open(), kim = await o.person("kim").open();
+      await sam.share({ copy: false }); await sam.store("deals").set("a", { name: "Acme", createdAt: 1 }); await pass(10);
+      await kim.join(); await pass(5000);
+      await sam.comment("deals", "a", "Who calls them?"); await pass(10);
+      const k = sam.comments()[0]?.key ?? "";
+      await kim.comment("deals", "a", "I do.", k); await pass(10);
+      expect(sam.news().map((c) => c.said)).toEqual([{ key: kim.comments()[1]?.key, text: "I do.", answer: true }]);
+      await sam.readNews(); await pass(5000);
+      await kim.recomment(kim.comments()[1]?.key ?? "", "I do, today."); await pass(10);
+      expect([sam.comments()[1]?.text, sam.state().news]).toEqual(["I do, today.", 0]);
+      await kim.settle(k, true); await pass(10);
+      expect(sam.news().map((c) => [c.by, c.said?.text, c.said?.settled])).toEqual([["Kim", "Who calls them?", true]]);
+      // One's own doing is no news.
+      expect(kim.news().filter((c) => c.said?.settled)).toEqual([]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("goes out of sight with its record, and comes back with it", async () => {
@@ -1280,6 +1365,8 @@ describe("going through the records together", () => {
     expect(kim.comments("deals", "a")).toMatchObject([{ text: "Call them on Friday", by: "Sam", meet: "m-1" }]);
     await sam.comment("deals", "a", "Done"); await settle();
     expect(kim.comments("deals", "a").map((c) => c.meet)).toEqual(["m-1", undefined]);
+    await sam.recomment(sam.comments("deals", "a")[0]?.key ?? "", "Call them on Monday"); await settle();
+    expect(kim.comments("deals", "a")[0]).toMatchObject({ text: "Call them on Monday", meet: "m-1", changed: true });
     await sam.uncomment(sam.comments("deals", "a")[0]?.key ?? ""); await settle();
     expect(kim.comments("deals", "a").map((c) => c.text)).toEqual(["Done"]);
   });
@@ -1530,6 +1617,22 @@ describe("who can do what", () => {
     await b.setRole({ can: "view" }); await settle();
     expect(b.roles()?.owner.id).toBe("ana");
     await expect(b.setRole({ can: "view", person: { id: "ana", name: "Ana" } })).rejects.toThrow("Ana looks after this app");
+  });
+
+  it("Mini lets go of the records' names when somebody no longer sees them, when sharing stops and when what was kept is deleted", async () => {
+    const { o, ana, ben, a } = await shop(), gone = (p: typeof ana) => p.host.postsOf("shared.gone").map((m) => m.payload);
+    await a.setRole({ can: "view" }); await settle();
+    expect(gone(ana)).toEqual([]);
+    await a.setRole({ can: "none", person: { id: "ben", name: "Ben" } }); await settle();
+    expect(gone(ana)).toEqual([{ under: "record:" }]);
+    // From then on Mini has no names: a second person changes nothing.
+    await a.setRole({ can: "none" }); await settle();
+    expect(gone(ana)).toHaveLength(1);
+    await a.stop({}); await settle();
+    expect(gone(ana)).toHaveLength(2);
+    const bossP = o.person("boss", "admin"), boss = await bossP.open();
+    await boss.deleteKept();
+    expect([gone(bossP), gone(ben)]).toEqual([[{ under: "record:" }], []]);
   });
 
   it("without access the records leave the device, and come back with it", async () => {

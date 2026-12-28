@@ -775,7 +775,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       const c = j.cols[g.columns[0] ?? 0];
       return c?.assumed ? (j.order ?? c.order ?? "day") : (columns.dateOrder(j.read.rows.map((r) => cells.cellOf(g, r)))?.order ?? "day");
     });
-    const names = new Set(by ? rowsOf(t.name).map((r) => String(r[t.title] ?? "").trim().toLowerCase()) : []);
+    const names = new Map<string, AppRecord[]>();
+    for (const r of by ? rowsOf(t.name) : []) { const n = String(r[t.title] ?? "").trim().toLowerCase(), all = names.get(n); if (all) all.push(r); else names.set(n, [r]); }
     let here = 0;
     const rows: Plan["rows"] = new Map();
     const passed: Plan["passed"] = [];
@@ -816,7 +817,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
         }
       });
       if (!fits) continue;
-      if (by && names.has(String(values[t.title] ?? "").trim().toLowerCase())) here++;
+      if (by && names.get(String(values[t.title] ?? "").trim().toLowerCase())?.some((r) => taker.belongs(r, values))) here++;
       const got = taker.take(at, { ...values });
       if (got === "skipped") passed.push({ row: at, values });
       else if (got !== "problem") rows.set(got.id, at);
@@ -837,7 +838,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   /** The records as they will be, the changes in the ones that are here, and the rows that bring nothing. */
   const preview = (j: Job, p: Plan) => {
     const { t } = j;
-    const bulk = kit.bulk(tools, io.tables, io.rows);
+    const bulk = kit.bulk(tools, io.tables, io.rows, cfg.joined, () => io.sharing()?.me?.name ?? "");
     const coming = new Map(p.put.flatMap((x) => x.records.map((r) => [r.id, tools.title(io.tables.find((o) => o.name === x.table) as TableSpec, r)] as const)));
     const says = (f: TableField, v: unknown) => ((f.type === "link" && coming.get(String(v))) || bulk.show(f, v)).slice(0, 200);
     const fields = p.goes.map((g) => g.field).sort((a, b) => Number(b.name === t.title) - Number(a.name === t.title));
@@ -1040,7 +1041,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       }
     },
   };
-  const bulk = kit.bulk(tools, io.tables, io.rows, cfg.joined);
+  const bulk = kit.bulk(tools, io.tables, io.rows, cfg.joined, () => io.sharing()?.me?.name ?? "");
   const out = kit.out(win, io, lent, cfg, kit.sheet(tools, io.tables, io.rows), kit.print(win, cfg.ink), bulk);
   const screens = kit.screens(win, io, { ...lent, takeOut: out.open }, bulk);
 

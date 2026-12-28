@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { keepMe, readCopies, readHere } from "../src/teamCopy";
+import { MiniApiError } from "../src/errors";
+import { keepMe, liveRoomHere, readCopies, readHere } from "../src/teamCopy";
 import type { WorkerCtx } from "../src/worker";
 
 const TODAY = "2026-12-24", WS = "w:acc/org/ws", PROJECT = "p:acc/org/ws/p1";
@@ -43,5 +44,30 @@ describe("what the team shares, as this device last read it", () => {
     const t = await team(); await keepMe(t.ctx().cap, PROJECT, { id: "u2", name: "Spring" }, TODAY);
     t.kv.set(`${at(PROJECT)}/meta`, { head: 1 }); t.kv.set(`${at(PROJECT)}/e/a`, entry("Tent"));
     expect((await t.all()).map((c) => [c.name, c.entries.map((e) => e.value)])).toEqual([["Studio", ["Ladder"]], ["Spring", ["Tent"]]]);
+  });
+});
+
+describe("a room read live, and this device's copy of it", () => {
+  async function asked(e: Error) {
+    const t = await team(), kept = cap(t.kv);
+    const ctx = { ...t.ctx(), cap: async (c: string, op: string, a: Record<string, unknown>) => { if (c === "collab.room") throw e; return kept(c, op, a); } } as unknown as WorkerCtx;
+    return { ...t, room: await liveRoomHere<string>(ctx, "list", problem) };
+  }
+  it("is the copy when the workspace cannot be reached, and with a Mini that cannot read rooms for a worker", async () => {
+    const copy = { live: false, entries: [{ id: "a", value: "Ladder" }] };
+    for (const e of [new MiniApiError("upstream_error", "Could not reach the portal", 502), new MiniApiError("network_error", "Failed to fetch"), new MiniApiError("not_found", "Unknown capability collab.room.", 404), new Error("No such thing here")]) {
+      expect((await asked(e)).room).toMatchObject(copy);
+    }
+  });
+  it("is nothing when the person may not read it, is no longer in the workspace or is signed out", async () => {
+    for (const e of [new MiniApiError("forbidden", "No.", 403), new MiniApiError("not_found", "This workspace or project is not on a connected portal.", 404), new MiniApiError("not_found", "Not found.", 404), new MiniApiError("unauthenticated", "Sign in again.", 401)]) {
+      const t = await asked(e);
+      expect(t.room).toBeNull();
+      expect(await t.here()).toMatchObject({ entries: [{ value: "Ladder" }] });
+    }
+  });
+  it("closes the copy when the Portal says that the person was taken out", async () => {
+    const t = await asked(new MiniApiError("not_found", "Ana removed you from Studio.", 404, { code: "access_removed" }));
+    expect([t.room, await t.here(), await t.all()]).toEqual([null, null, []]);
   });
 });

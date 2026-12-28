@@ -73,7 +73,7 @@ export function installedHost(): InstalledHost {
   const send = fetch.bind(globalThis);
   const Socket = globalThis.WebSocket;
   const encode = globalThis.encodeURIComponent;
-  let init: { hostUrl: string; token: string; context: unknown; app: unknown; collab: unknown } | null = null;
+  let init: { hostUrl: string; token: string; context: unknown; app: unknown; collab: unknown; remindsDue: boolean } | null = null;
   let resolveAnswerer: (fn: (name: string, args: unknown) => Promise<unknown>) => void = () => {};
   const answerer = new Promise<(name: string, args: unknown) => Promise<unknown>>((resolve) => {
     resolveAnswerer = resolve;
@@ -262,6 +262,7 @@ export function installedHost(): InstalledHost {
           context: "context" in data ? data.context : undefined,
           app: "app" in data ? data.app : undefined,
           collab: "collab" in data ? data.collab : undefined,
+          remindsDue: "remindsDue" in data && data.remindsDue === true,
         };
         applyTheme("theme" in data && data.theme === "dark");
         applyLook(data as Record<string, unknown>);
@@ -444,7 +445,7 @@ export function installedHost(): InstalledHost {
       if (!init || !context || typeof context !== "object" || !app || typeof app !== "object" || !("id" in app)) return null;
       const appId = String(app.id), version = "version" in app && typeof app.version === "string" ? app.version : undefined;
       return {
-        init: () => ({ context: init?.context as never, appId, collab: init?.collab, ...(version ? { version } : {}) }),
+        init: () => ({ context: init?.context as never, appId, collab: init?.collab, remindsDue: init?.remindsDue === true, ...(version ? { version } : {}) }),
         on: (type, cb) => void heard[type]?.push(cb),
         onSharePressed: (cb) => {
           onSharePressed = cb;
@@ -466,7 +467,7 @@ export function installedHost(): InstalledHost {
         post: (type, payload) => {
           if (type === "events.sub") return subscribe(Array.isArray(payload?.types) ? payload.types.map(String) : []);
           // The team script's own; its "toast" gives back words that were not sent, also when Mini has left this app's workspace.
-          if (["collab.local", "collab.status", "shared.did", "shared.show", "shared.ask", "shared.roles", "toast"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
+          if (["collab.local", "collab.status", "shared.did", "shared.show", "shared.ask", "shared.roles", "shared.gone", "toast"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
         },
         raw: async (method, path, body) => {
           if (!init || !/^\/api\/v1\/collab\/(?:workspace|person)\/[^/?#]+\/[^/?#]+(?:\/ops|\/presence|\/past)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");

@@ -11,7 +11,7 @@ import { JOINED_FROM } from "./joined";
 import type { kvRecordStore, recordTools, TableSpec } from "./records";
 
 /** The builder's lines (prompt.ts, below the other lines about records). Kept short: everything else here needs no code. */
-export const MADE_LINKS_BUILD_TEXT = `- Give tracked work a choice "status" with one for finished ("Done"), and dated things a date field: the Board and Schedule use both, and Mini reminds the "owner" of a "due".`;
+export const MADE_LINKS_BUILD_TEXT = `- Give tracked work a choice "status" with one for finished ("Done") and dated things a date field: the Board and Schedule use both, and Mini reminds the "owner" of a "due".`;
 
 /** The segments an action of these two interfaces may have (sdk/js/src/dates.ts, linked.ts). */
 const NAMESPACE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
@@ -72,7 +72,7 @@ export function linkManifestActions(ns: string, app: string, tables: readonly Ta
   if (cfg?.linked) out.push({
     id: cfg.linked, title: `What ${app} calls its shared records`, description: `The name of each shared record and how it stands, by its key or by words in its name.`,
     input: { type: "object", properties: { keys: { type: "array", maxItems: 100, items: { type: "string", maxLength: 300 } }, query: { type: "string", maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 20 }, unattended: { type: "boolean" } }, additionalProperties: false },
-    output: { type: "object", properties: { items: { type: "array", items: { type: "object" } }, live: { type: "boolean", description: "The workspace itself was read, not a copy on this device" } } }, sideEffect: "none", handler: "worker",
+    output: { type: "object", properties: { items: { type: "array", items: { type: "object" } }, live: { type: "boolean", description: "The workspace itself was read, not a copy on this device" }, closed: { type: "boolean", description: "The person who asks may not see these records" } } }, sideEffect: "none", handler: "worker",
   });
   return out;
 }
@@ -90,6 +90,12 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
   type Row = NonNullable<ReturnType<typeof tools.read>>;
   const kept = (t: TableSpec, list: unknown[]) => list.map((v) => tools.read(t, v)).filter((r): r is Row => r !== null && r.demo !== true);
   const titled = (t: TableSpec, r: Row) => tools.title(t, r) || `${t.one.charAt(0).toUpperCase()}${t.one.slice(1)} without a name`;
+  /** A loan is called "Ben" and a renewal "Team plan", so outside the app they say of what as well: "Ben, ThinkPad". */
+  const ofWhat = async (t: TableSpec, load: (table: string) => Promise<unknown[]>) => {
+    const links = t.fields.filter((f) => f.type === "link"), on = links.length === 1 ? cfg.tables.find((o) => o.name === links[0]?.table) : undefined;
+    const names = new Map(!on ? [] : kept(on, await load(on.name).catch(() => [])).map((r) => [r.id, tools.title(on, r)] as const));
+    return (r: Row) => { const other = on ? names.get(String(r[links[0]?.name ?? ""])) : ""; return `${titled(t, r)}${other ? `, ${other}` : ""}`; };
+  };
   const stands = (t: TableSpec, r: Row): { label: string; done: boolean } | null => {
     const s = cfg.status[t.name];
     if (!s) return null;
@@ -113,12 +119,11 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
       const fields = cfg.dated[t.name];
       if (!fields) continue;
       const s = cfg.status[t.name];
-      // A loan is called "Ben", so its date says of what as well, and which one it is where a record has several: "Ben, ThinkPad: due back".
-      const links = t.fields.filter((f) => f.type === "link"), on = links.length === 1 ? cfg.tables.find((o) => o.name === links[0]?.table) : undefined;
-      const names = new Map(!on ? [] : kept(on, await (shared ? shared(on.name) : store.load(on.name)).catch(() => [])).map((r) => [r.id, tools.title(on, r)] as const));
+      // And which date it is where a record has several: "Ben, ThinkPad: due back".
+      const name = await ofWhat(t, (n) => (shared ? shared(n) : store.load(n)));
       const called = (r: Row, f: DateFields) => {
-        const other = on ? names.get(String(r[links[0]?.name ?? ""])) : "", which = fields.length > 1 ? `: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}` : "";
-        return `${titled(t, r)}${other ? `, ${other}` : ""}`.slice(0, 120 - which.length) + which;
+        const which = fields.length > 1 ? `: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}` : "";
+        return name(r).slice(0, 120 - which.length) + which;
       };
       for (const r of kept(t, shared ? await shared(t.name) : await store.load(t.name))) {
         for (const f of fields) {
@@ -163,18 +168,21 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
     for (const t of cfg.tables) {
       const start = `record:${t.name}:`;
       if (!read || items.length >= most || (keys && !keys.some((k) => k.startsWith(start)))) continue;
+      const name = await ofWhat(t, (n) => read(n));
       for (const r of kept(t, await read(t.name))) {
         // Asked by the key of one that was made one with it, it answers to that key: a task keeps the one it was given.
         const from = keys && cfg.joined ? (r as Record<string, unknown>)[cfg.joined] : null, named = keys && [r.id, ...(Array.isArray(from) ? from : [])].map((id) => `${start}${String(id)}`).filter((k) => keys.includes(k));
-        const title = titled(t, r).slice(0, 120);
+        const title = name(r).slice(0, 120);
         if (named ? !named.length : !words.every((w) => `${title} ${t.one}`.toLowerCase().includes(w))) continue;
         const how = stands(t, r), facts = (cfg.dated[t.name] ?? []).flatMap((f) => (dayOf(r[f.day]) ? [{ label: f.label.slice(0, 24), value: dayOf(r[f.day]) }] : [])).slice(0, 4);
         for (const key of named ?? [`${start}${r.id}`]) items.push({ key, title, kind: (t.one.charAt(0).toUpperCase() + t.one.slice(1)).slice(0, 24), ...(how ? { state: { label: how.label, tone: how.done ? "ok" : "progress" } } : {}), ...(facts.length ? { facts } : {}), ...(limited ? { limited: true } : {}) });
         if (items.length >= most) break;
       }
     }
-    // Whether that is the workspace's own word: only then is a key that is left out a record that is gone.
-    return { items, live: read?.live() === true };
+    // Whether that is the workspace's own word: only then is a key that is left out a record that is gone. Nor is it gone for someone who
+    // may not see these records: nothing is said of it, but that.
+    const closed = read !== null && (await read.can()) === "none";
+    return { items, live: !closed && read?.live() === true, ...(closed ? { closed: true } : {}) };
   };
   return out;
 }

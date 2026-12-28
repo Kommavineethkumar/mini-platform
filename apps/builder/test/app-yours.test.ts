@@ -8,6 +8,7 @@ import { type Yours, yourRecords } from "../src/core/app/yours";
 import { draftOf } from "../src/core/blueprints";
 import type { AppDraft, Draft } from "../src/core/types";
 import { composePage } from "../src/core/ready/made";
+import helpers from "../src/core/ready/pages/helpers";
 import { office } from "./office";
 
 const iso = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -297,6 +298,14 @@ describe("whose a record is", () => {
       parts: [{ line: "1 valve", job: "jobs0", amount: 1, ...at }],
     })).toEqual(["soon Cold radiator 2027-01-12"]);
   });
+  it("keeps an idea with whoever builds it until it is out, and an interview until it is over", async () => {
+    const { default: research } = await import("../src/core/ready/pages/research");
+    expect(mineIn(tablesOf(composePage(research).html), {
+      ideas: [{ idea: "A tour", who: "Priya Nair", decision: "Build it" }, { idea: "An example", who: "Priya Nair", decision: "Build it", done: true }, { idea: "Colors", who: "Priya Nair", decision: "Not now" }],
+      talks: [{ who: "Noor", by: "Priya Nair", at: "2027-01-12T10:00" }, { who: "Leo", by: "Priya Nair", at: "2027-01-08T10:00" }],
+    })).toEqual(["soon Noor 2027-01-12T10:00", "rest A tour"]);
+    expect(more({ orders: { one: "order", title: "what", fields: { what: "text!", who: "text", state: "choice: Ordered | Delivered", paid: "yesno" } } }, { orders: [{ what: "Lamp", who: "Priya Nair", state: "Ordered", paid: true }] })).toEqual(["rest Lamp"]);
+  });
   it("knows a shift by the person it is linked to, a loan by who has it, and a helper's day by what they help with", () => {
     expect(more({
       people: { one: "person", many: "people", title: "name", fields: { name: "text!" } },
@@ -319,5 +328,14 @@ describe("whose a record is", () => {
     const rows = [{ name: "a", mine: true, requestedBy: "" }, { name: "b", mine: true, requestedBy: "Ben Ode" }, { name: "c", mine: false, requestedBy: "" }];
     expect(read(one({ requestedBy: "text" }), rows)).toEqual(["asked a"]);
     expect(read(one({ owner: "text" }), [{ name: "a", owner: "Ben Ode" }], undefined, true)).toEqual(["answer a"]);
+  });
+});
+
+describe("the ready-made Helpers", () => {
+  it("opens on its own page for who helps, since that says when a job has moved", () => {
+    const tables = tablesOf(composePage(helpers).html), at = `${iso(3)}T11:00`;
+    const mine = (lead: string) => yourRecords(recordTools(RECORD_LIMITS)).list({ tables, people: () => [{ name: "Tom Reed", me: true }], asks: () => false, rows: (t) => [{ createdAt: 0, updatedAt: 0, ...(t === "jobs" ? { id: "j", what: "Cake stall", at, needed: 2, lead } : { id: "n", title: "Cake stall", job: "j", who: "Tom Reed", state: "Coming" }) } as AppRecord] }, new Date()).map((y) => `${y.table.name} ${y.group}`);
+    expect(mine("")).toEqual([]);
+    expect(mine("Tom Reed")).toEqual(["jobs soon"]);
   });
 });

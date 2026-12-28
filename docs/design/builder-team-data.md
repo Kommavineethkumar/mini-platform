@@ -13,7 +13,7 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   whether their own records go along. Where the app is open in a project it says so first: "Everyone in the workspace, not only the people of Hiring, can see…".
 - Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Who already made records of their own,
   and may add here, can also press **Open them with my 3 records**: what is not there yet goes along, nobody else's is written over,
-  and their own copy stays. Somebody with nothing of their own
+  and their own copy stays. Who chose their own records, or goes back to them, keeps that choice in the line, counted as they add to them. Somebody with nothing of their own
   sees the app's examples until then, so the question says "You don't see them yet": a name put on an example would tell nobody. Nobody's private records are
   sent, moved or deleted by someone else's choice.
 - **Manage**: report a problem or ask for a change, use only my own records again, or, for the person who shared and for admins, stop
@@ -50,13 +50,26 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - **Comment** in the line (**4 comments** once there are some) opens the records, the ones people talked about first, with a box to find one by
   name. A press on one shows what was said about it, oldest first, and a box to answer. So the talk about a task stays with the task, in the
   app, whatever the app looks like. A change in the list above has **Comment** beside it too.
+- What an app writes down by itself (a table named as a log, history or activity, whose entries each link to a record) is not in that list,
+  unless somebody said something about it already.
 - The app's own page can lead there: `mini.comments("deals", deal.id)` is `null` where nobody can comment, else `{ count, open(), hand() }`, `hand` only for someone who may hand it over. `open()`
   opens Mini's comments at that record, after a press only, and closing them goes back to what was pressed. The app learns how many there are and no word of
   them, and it can't write one. Ready-made apps have the button on a record's page, and so has the window Mini draws for a record.
 - A comment is new like a change is: **1 new comment, with your name** when it has `@Kim` or Kim's whole name in it. A press on it opens the talk.
+- **Open comments go along with the record that is open.** The page of another record, or Mini's window for one, and they are about that one; leaving a
+  record's page closes the comments on it. A record that a teammate sent opens with its own comments in place of the last one's. What was begun, an answer too, is there
+  again with its record. They stay put while something is sent or somebody writes (a meeting can turn the page for them), and go along with that person's next press in
+  the app. Mini's window makes way for the comments, so its end closes none. The app only says what is on show (`mini.viewing`); `onOpened` in `teamBar.ts` does the rest.
 - **`@` in the box** offers the names of the people who use the shared records; one more letter leaves fewer. The arrow keys and Enter or Tab
   pick one, a press does too, and Escape closes the list alone. Where two people share a first name the whole name is written, and then it is
   new "with your name" only for that one of them.
+- **Reply** under a comment answers it: the answer stands under it, and the talk goes to the end of the list, where new comments are. Whoever is
+  answered reads "Ben answered you on Acme" in the list of what is new, by name or not.
+- **Resolve** puts a talk away for everyone, and whoever asked reads "Ben resolved what you said on Acme". **Show 1 resolved** brings it back in sight, with
+  **Reopen**. Somebody who replies to it opens it again. Whoever may comment may do both.
+- **For you** marks a talk that waits for the reader: somebody named them there, or answered them, since they last said something. Its record stands first in
+  the list, and the line says **4 comments, 1 for you**. Their own reply ends it, and so does Resolve.
+- **Change** puts one's own words in the box to write them anew. The comment stays where it was, says "changed", and is not new again.
 - **Take back** removes one's own comment and puts its words back in the box, to be changed or let go. What was begun and not sent is still
   there when the comments are opened again, until the app is closed. Guests and viewers read.
 - Someone who removes a record takes its comments out of sight. They come back with it.
@@ -166,11 +179,16 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   **Not sent yet**. The room takes 2,000; close to that, those on records that are gone make place. They are deleted with the shared records.
   An app's own code is not given them, and does not write any: the line answers only a person's key or press. The Agent does not read them.
   An app published before this shows no comments until it is published again.
+  A comment that answers one says so by `re`, the id of the comment its talk began with (`sdk/js/src/commentTalk.ts`); that one can be gone. One whose words
+  were changed keeps when it was said in `said`. Resolving writes an entry of one's own beside them, `d-…`, and the last one for a talk counts, unless
+  something was said there since. So nobody writes in anybody else's comment for any of it. An app published before this shows the answers as comments.
 - Who has the app open is the room's presence, sent for one table only. Someone whose app is hidden or closed is gone from it.
 
 **On show.** The app says which record's page is open (`mini.viewing(table, id)`); Mini's own window for a record and the comments say it
 themselves. `sdk/js/src/teamShown.ts` looks the record up in the shared ones and only then sends `shared.show`, with the key
-`record:<table>:<id>` and the record's name. So a private record is never named, whatever the app's code says. Comments come before the
+`record:<table>:<id>` and the record's name. So a private record is never named, whatever the app's code says. When sharing stops, the kept
+records are deleted or a level comes to leave somebody at `none`, the page sends `shared.gone {under: "record:"}`: Mini takes the records' names
+off the team shelf, "What changed" and its list of discussions. Comments come before the
 window, and the window before the page. "Hand to a teammate" shows the record, waits for Mini's `shared.info` about it and then asks for the
 form (`shared.ask`); without an answer in 4 s the line says so. The key that comes back in `sharedItem` is another person's word: the page's boot
 only takes it apart (`installedRuntime.ts`), and the line opens it once the shared records are in use here.

@@ -2,11 +2,12 @@
 // (appRoles.ts has the rules). Any page of Mini may open it with `openWhoCanDo`; an app may ask for it with `shared.roles`.
 import { signal } from "@preact/signals";
 import type { CollabScope } from "@mini/types";
-import type { TeamLevel } from "@mini/sdk/team-roles";
+import { everyoneSees, type TeamLevel } from "@mini/sdk/team-roles";
 import { api, explain } from "../api/client";
 import { bare } from "./inboxLogic";
 import { levelOps, personRows, readAppRoles, roleOps, type AppRoles } from "./appRoles";
 import { membersOf } from "./firstDayStore";
+import { sharedGone } from "./sharedItems";
 import { namesOf } from "./whoCanSee";
 import { readLists } from "./whoCanSeeStore";
 
@@ -41,6 +42,7 @@ export async function readProject({ scope, project }: RolesSheet): Promise<Reado
 
 /** The Portal takes this many changes at a time. */
 const AT_ONCE = 50;
+type Bound = Parameters<typeof sharedGone>[0]["bound"];
 type Me = NonNullable<CollabScope["self"]>;
 async function send(o: RolesSheet, opsOf: (me: Me) => unknown[]): Promise<string | null> {
   const me = o.scope.self;
@@ -56,6 +58,12 @@ async function send(o: RolesSheet, opsOf: (me: Me) => unknown[]): Promise<string
 export const sayRole = (o: RolesSheet, a: AppRoles, can: TeamLevel | null, person: { id: string; name: string } | null) => send(o, (me) => roleOps(a, me, can, person));
 /** The same for everybody and several people in one go. */
 export const sayLevels = (o: RolesSheet, a: AppRoles, all: TeamLevel, people: Parameters<typeof levelOps>[3]) => send(o, (me) => levelOps(a, me, all, people));
+
+/** Once not everybody sees the records any more, Mini lets go of the names it keeps of them for the workspace, as when sharing stops. */
+export function namesGo({ scope, appId }: RolesSheet, was: AppRoles, now: AppRoles | null): void {
+  if (!now?.shared || !everyoneSees(was.roles) || everyoneSees(now.roles)) return;
+  sharedGone({ appId, viewId: "", key: "record:", bound: { account: scope.account ?? "", org: scope.orgId, workspace: scope.workspaceId } as Bound }, true);
+}
 
 /** The people of the workspace who may only look at an app's shared records, and the ones who do not see them, by id. Null where that is not
  *  said: an app of Mini's own, one that shares nothing, and one whose maker nobody asked to keep it to some. */
