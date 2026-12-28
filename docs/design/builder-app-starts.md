@@ -46,6 +46,7 @@ of the values somebody asked for, where the app adds some of its own; left out, 
   app is its name in a line of text, and a typed name in a field for such a link. The rest is left empty.
 - One's own go along to [one's other computers](builder-own-devices.md), put together one by one.
 - A teammate whose app is from before templates sees none and takes none away. They are there once the app is updated.
+- A linked record in a template that was joined into another is the one that stayed. What is kept is not written over, so Undo needs nothing.
 
 ## Not there
 

@@ -45,9 +45,9 @@ export const STARTS_BLOCK = r`function miniStarts(o) {
     return one ? one.textContent : x.length > 80 ? x.slice(0, 80) + "…" : x;
   };
   const cap = (f) => f.label.charAt(0).toUpperCase() + f.label.slice(1);
-  // A field may be called something else today, or in the version a teammate has: kept under its first name, read under today's.
+  // A field may be called something else today, or in the version a teammate has: kept under its first name, read under today's; a linked record that was joined into another is that one.
   const about = (k) => (api.field ? api.field(k) : { names: [], was: {} }), oldest = (k) => about(k).names.filter((n) => about(n).names[0] === k).at(-1) || k;
-  const list = () => api.list().map((v) => ({ ...v, set: Object.fromEntries(Object.entries(v.state.set || {}).map(([k, x]) => { const a = about(k); return [a.names[0] || k, typeof x === "string" && Object.hasOwn(a.was, x) ? a.was[x] : x]; })) }));
+  const list = () => api.list().map((v) => ({ ...v, set: Object.fromEntries(Object.entries(v.state.set || {}).map(([k, x]) => { const a = about(k); const n = a.names[0] || k; return [n, typeof x !== "string" ? x : Object.hasOwn(a.was, x) ? a.was[x] : api.linked ? api.linked(n, x) : x]; })) }));
   let now = "", drawn = "", put = {};
   const one = () => list().find((v) => v.id === now) || null;
   // The field may be of another kind here than where the template was made: a link to another app's record is a name in a line of text.

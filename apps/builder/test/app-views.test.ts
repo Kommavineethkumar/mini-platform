@@ -41,7 +41,7 @@ let keptOf: ViewField[] = [];
 /** Clients that were joined into another (records.ts `nowId`). */
 let goneInto: Record<string, string> = {};
 const quiet = { addEventListener: () => {} };
-const keeper = (o: { store?: ReturnType<typeof local>; team?: () => TeamViews | null } = {}) => viewKeeper(quiet, o.store ?? local(), VIEW_LIMITS, o.team ?? (() => null), () => (o.team?.() ? "Sales" : null), () => keptOf, (_t, f, id) => (f === "client" ? (goneInto[id] ?? id) : id));
+const keeper = (o: { store?: ReturnType<typeof local>; team?: () => TeamViews | null } = {}) => viewKeeper(quiet, o.store ?? local(), VIEW_LIMITS, o.team ?? (() => null), () => (o.team?.() ? "Sales" : null), () => keptOf, "view", (_t, f, id) => (f === "client" ? (goneInto[id] ?? id) : id));
 const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 const names = (v: Views) => v.list().map((x) => `${x.team ? "team" : "own"}:${x.name}`);
 
