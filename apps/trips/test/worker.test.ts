@@ -269,6 +269,11 @@ describe("the packing list", () => {
     await run("trips.packing.add.v1", { items: ["Map"] });
     const again = await run("trips.packing.save.v1", { name: "weekend" });
     expect(again).toMatchObject({ replaced: true, list: { count: 2 } });
+    // Kept once more since: the list of then would be gone.
+    await run("trips.packing.add.v1", { items: ["Torch"] });
+    const third = await run("trips.packing.save.v1", { name: "Weekend" });
+    await expect(undo(again.undo)).rejects.toThrow("The list “Weekend” was changed again since, so it was left as it is.");
+    await undo(third.undo);
     await undo(again.undo);
     const gone = await run("trips.packing.forget.v1", { list: "Weekend" });
     expect((await run("trips.packing.lists.v1", {})).lists).toEqual([]);

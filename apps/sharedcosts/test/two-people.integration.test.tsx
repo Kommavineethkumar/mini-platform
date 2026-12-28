@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Three people in one workspace, each with their own Mini and one Portal between them: tools/e2e/two-people.ts.
 import type { Mini } from "@mini/sdk";
+import { mineKey } from "@mini/sdk/linked";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
@@ -60,7 +61,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the work
     const [a, b, v] = await Promise.all([asha.mini(APP), ben.mini(APP), vic.mini(APP)]);
     const pa = await pageOf(a), pb = await pageOf(b), pv = await pageOf(v);
     await pb.says("Who paid, and who owes whom?");
-    await pa.opens(flat);
+    await pa.opens(mineKey(flat));
     await pa.says("You get back ₹600");
     await pa.press("More");
     await pa.press("Share with Studio…");
@@ -182,7 +183,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("in a project a group is shared with tha
     const id: string = (await asha.action("sharedcosts.group.add.v1", { name: "Offsite", people: ["Ben"], currency: "EUR" })).group.id;
     await asha.action("sharedcosts.cost.add.v1", { group: id, what: "Train", amount: 80, paidBy: "me", note: "Two seats" });
     const pa = await pageOf(a), pb = await pageOf(b);
-    await pa.opens(id);
+    await pa.opens(mineKey(id));
     await pa.press("More");
     await pa.press("Share with the project Launch…");
     await pa.press("Share group");

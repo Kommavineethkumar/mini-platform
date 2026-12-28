@@ -61,7 +61,7 @@ export type Actions = FileActions & {
   "bills.resume.v1": { input: Which; output: Changed };
   "bills.delete.v1": { input: Which; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
   "bills.restore.v1": { input: { id: string; change?: number; again?: boolean }; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
-  "bills.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut; undo: Undo | null } };
+  "bills.currency.set.v1": { input: { currency: string; expected?: Record<string, unknown> }; output: { currency: CurrencyOut; undo: Undo | null } };
   "bills.spending.state.v1": { input: { id?: string }; output: SpendingState };
   "bills.spending.set.v1": { input: Which & { dates?: string[]; there?: boolean }; output: { id: string; dates: string[]; message: string; undo?: Undo } };
   "bills.spending.write.v1": { input: Record<string, never>; output: { written: number; message: string; more: boolean } };
@@ -364,9 +364,10 @@ export default defineWorker<Actions & OffersData>({
     if (!isCurrency(code)) throw problem("currency must be a three-letter code in use today, like INR, EUR or USD.");
     for (let i = 0; i < TRIES; i++) {
       const seen = await values(ctx, [BOOK]), { cash, decided } = sure(readBook(seen[BOOK])), own = currencyOf(code).digits;
+      if (!isStill(input.expected, { currency: cash.code })) throw problem("The currency was changed again since, so it was left as it is.", "conflict");
       // Amounts keep the decimals they have, so nothing is rounded on the way to another currency and back.
       const next = { code, scale: decided ? Math.max(own, cash.scale) : own };
-      if (await swap(ctx, seen, [BOOK], { [BOOK]: writeBook(next) })) return { currency: currencyOut(next, true), undo: cash.code === code ? null : { action: "bills.currency.set.v1", input: { currency: cash.code }, title: `Back to ${currencyOf(cash.code).name}` } };
+      if (await swap(ctx, seen, [BOOK], { [BOOK]: writeBook(next) })) return { currency: currencyOut(next, true), undo: cash.code === code ? null : { action: "bills.currency.set.v1", input: { currency: cash.code, expected: { currency: code } }, title: `Back to ${currencyOf(cash.code).name}` } };
     }
     throw elsewhere();
   },

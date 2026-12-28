@@ -308,7 +308,7 @@ describe("the actions the Agent and other apps call", () => {
     expect(m.actions[6]?.input.properties.stage.enum).toEqual(["New", "Talking", "Won"]);
     expect(m.entry).toMatchObject({ worker: "worker.js" });
     expect(manifestProblems(m as never)).toEqual([]);
-    expect(surfaceNotes({ html: APP })).toEqual([...recordNotes(tablesOf(APP)), ...launcherNote(tablesOf(APP))]);
+    expect(surfaceNotes({ html: APP })).toEqual([...recordNotes(tablesOf(APP)), ...launcherNote(tablesOf(APP)), "Your other apps can use its contacts and leads. Mini asks you about each app first."]);
     expect(surfaceNotes({ html: APP })[0]).toBe("The Agent and your other apps can look up its contacts and leads. The Agent can also add, change and remove them, and asks you first.");
   });
 
@@ -467,6 +467,35 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
     expect(all.total).toBe(1);
     expect(all.note).toMatch(/shared with the workspace.*last time Pipeline was open/);
     expect((await run("leads.list", { id: "S" })).note).toBe(all.note);
+  });
+
+  it("does not read a cached shared table after its confirmed access denial, or fall back to private records", async () => {
+    const marker = "collab/v1/t/w:a/o/ws/k3y9.t-leads/access-removed";
+    const mini = shared({ [marker]: true });
+    const cap = vi.spyOn(mini.host, "cap");
+    const before = JSON.stringify([...mini.kv]);
+    await expect(worker(mini)("leads.list")).rejects.toThrow("These shared records are not available here");
+    expect(cap.mock.calls.some(([, op, args]) => op === "getPrefix" && String(args?.prefix).includes("k3y9.t-leads/e/"))).toBe(false);
+    expect(cap.mock.calls.some(([, op, args]) => op === "getPrefix" && String(args?.prefix).startsWith("tb:"))).toBe(false);
+    expect(JSON.stringify([...mini.kv])).toBe(before);
+  });
+
+  it.each(["denial", "switch", "close"])("does not return a cached shared table when %s arrives during its read", async (change) => {
+    const mini = shared(), original = mini.host.cap;
+    let read = false;
+    const cap = vi.spyOn(mini.host, "cap").mockImplementation(async (capability, op, args = {}) => {
+      const result = await original(capability, op, args);
+      if (op === "getPrefix" && String(args.prefix).includes("k3y9.t-leads/e/")) {
+        read = true;
+        if (change === "denial") mini.kv.set("collab/v1/t/w:a/o/ws/k3y9.t-leads/access-removed", true);
+        else if (change === "switch") mini.kv.set("team/v1/in-use", { at: "collab/v1/t/w:a/o/other/k3y9.t-" });
+        else mini.kv.delete("team/v1/in-use");
+      }
+      return result;
+    });
+    await expect(worker(mini)("leads.list")).rejects.toThrow(change === "denial" ? "These shared records are not available here" : "The shared records changed while being read");
+    expect(read).toBe(true);
+    expect(cap.mock.calls.some(([, op, args]) => op === "getPrefix" && String(args?.prefix).startsWith("tb:"))).toBe(false);
   });
 
   it("a change is refused in words, and touches nothing", async () => {

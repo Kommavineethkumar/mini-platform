@@ -89,8 +89,10 @@ export interface TableSpec {
   hidden?: TableField[];
   /** Who sees the records. Absent: this Mini only. Reserved for shared tables; nothing reads another value yet. */
   share?: string;
-  /** Offers this table as a live `sharedData` set to other Mini apps (`sharedData.ts`). */
-  shareData?: true | { id?: string; title?: string; description?: string; fields?: string[] };
+  /**
+   * How other Mini apps may find this table and ask to read it (`sharedData.ts`). Absent: as Mini offers it by itself. `false`: not at all.
+   */
+  shareData?: boolean | { id?: string; title?: string; description?: string; fields?: string[]; kind?: string };
 }
 
 /** A plain record: its fields, and three values Mini keeps. Times are ms. */
@@ -196,13 +198,14 @@ export function readTables(html: string): TablesRead {
     const share = plain(def.share, 20);
     const rawShareData = def.shareData;
     const shareData =
-      rawShareData === true
-        ? (true as const)
+      typeof rawShareData === "boolean"
+        ? rawShareData
         : isObject(rawShareData)
           ? {
               ...(typeof rawShareData.id === "string" && rawShareData.id.trim() ? { id: rawShareData.id.trim() } : {}),
               ...(typeof rawShareData.title === "string" && rawShareData.title.trim() ? { title: rawShareData.title.trim() } : {}),
               ...(typeof rawShareData.description === "string" && rawShareData.description.trim() ? { description: rawShareData.description.trim() } : {}),
+              ...(typeof rawShareData.kind === "string" && rawShareData.kind.trim() ? { kind: rawShareData.kind.trim() } : {}),
               ...(Array.isArray(rawShareData.fields) ? { fields: rawShareData.fields.filter((x): x is string => typeof x === "string") } : {}),
             }
           : undefined;
@@ -214,7 +217,7 @@ export function readTables(html: string): TablesRead {
       fields,
       ...(hidden.length ? { hidden } : {}),
       ...(share ? { share } : {}),
-      ...(shareData ? { shareData } : {}),
+      ...(shareData !== undefined ? { shareData } : {}),
     });
   }
   for (const t of tables) {
@@ -739,11 +742,22 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue):
      * runs with no page and so has no way to the workspace itself. Mini's own script keeps the mark (sdk/js/src/teamRecords.ts).
      */
     shared: async () => {
-      const at = ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
+      const inUse = async () => ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
+      const at = await inUse();
       if (typeof at !== "string" || !at) return null;
       return async (table) => {
-        const start = `${at}${table}/e/`;
-        return (await rows(start)).flatMap(([k, e]) => {
+        const room = `${at}${table}`, start = `${room}/e/`;
+        // The SDK keeps this marker when a current read has been refused. Headless actions have no room
+        // driver of their own: observe the same denial and do not fall back to another copy of the records.
+        const assertCurrent = async () => {
+          if (await inUse() !== at) throw new Error("The shared records changed while being read. Open the app to check them.");
+          const denied = (await call("get", { key: `${room}/access-removed` })) as { value?: unknown } | null;
+          if (!denied || denied.value === true) throw new Error("These shared records are not available here. Open the app to check access.");
+        };
+        await assertCurrent();
+        const keptRows = await rows(start);
+        await assertCurrent();
+        return keptRows.flatMap(([k, e]) => {
           const kept = e as { value?: unknown; tomb?: true; at?: number } | null;
           return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...kept.value, id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
         });

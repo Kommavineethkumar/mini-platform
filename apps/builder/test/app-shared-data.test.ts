@@ -143,8 +143,8 @@ describe("Builder HTML apps live shared.data", () => {
 
     const res = (await worker["shared.data.host.v1"]!({ set: "upcoming" }, ctx)) as { rows: Record<string, unknown>[] };
     expect(res.rows).toEqual([
-      { name: "Internet", dueDate: "2027-01-05", amount: 49.5, paid: true },
-      { name: "Rent", dueDate: "2027-01-01", amount: 1200, paid: false },
+      { _id: "2", name: "Internet", dueDate: "2027-01-05", amount: 49.5, paid: true },
+      { _id: "1", name: "Rent", dueDate: "2027-01-01", amount: 1200, paid: false },
     ]);
     await expect(worker["shared.data.host.v1"]!({ set: "missing" }, ctx)).rejects.toMatchObject({ code: "not_found" });
   });
@@ -161,7 +161,7 @@ describe("Builder HTML apps live shared.data", () => {
     };
     const res = (await worker["shared.data.host.v1"]!({ set: "latest" }, ctx)) as { rows: Record<string, unknown>[] };
     expect(res.rows).toEqual([{ player: "Ada", points: 42 }]);
-    expect(sharedDataNotes([], OFFER_LS_HTML)).toContain("Offers live data (Latest scores) to other apps once you approve each one.");
+    expect(sharedDataNotes([], OFFER_LS_HTML)).toContain("Your other apps can use its latest scores. Mini asks you about each app first.");
   });
 
   it("derives shared.data capability, packages event bridging, and streams live updates via mini.shared.watch", async () => {
@@ -279,8 +279,44 @@ describe("Builder HTML apps live shared.data", () => {
       },
     };
     const res = (await worker["shared.data.host.v1"]!({ set: "upcoming" }, ctx)) as { rows: Record<string, unknown>[] };
-    expect(res.rows).toEqual([{ name: "Cloud hosting", dueDate: "2026-12-30", amount: 420, paid: false }]);
+    expect(res.rows).toEqual([{ _id: "r1", name: "Cloud hosting", dueDate: "2026-12-30", amount: 420, paid: false }]);
     expect(capCalls[0]?.[0]).toBe("collab.room");
+  });
+
+  it.each(["empty", "only retired", "forbidden", "request_denied"])("team shared data never substitutes private records for %s", async (kind) => {
+    const tables = surfacesOf(OFFER_TABLE_HTML).tables ?? [];
+    const src = sharedDataWorkerSource(tables, OFFER_TABLE_HTML, "ls:", "teamkey1");
+    const worker = new Function(`return ${src};`)() as Record<string, (input: unknown, ctx: unknown) => Promise<unknown>>;
+    const calls: string[] = [];
+    const ctx = {
+      context: { account: "acc_1", org: "org_1", workspace: "acc_1/ws_1" },
+      cap: async (c: string, op: string) => {
+        calls.push(`${c}/${op}`);
+        if (kind === "forbidden" || kind === "request_denied") throw Object.assign(new Error("Not shared with you."), { code: kind, detail: { code: "collab_forbidden" } });
+        if (c === "collab.room") return { live: true, entries: kind === "empty" ? [] : [{ id: "tomb", tomb: true, value: { name: "old" } }, { id: "demo", value: { name: "demo", demo: true } }] };
+        throw new Error("The private copy must not be read.");
+      },
+    };
+    const result = worker["shared.data.host.v1"]!({ set: "upcoming" }, ctx);
+    if (kind === "forbidden" || kind === "request_denied") await expect(result).rejects.toMatchObject({ code: kind });
+    else await expect(result).resolves.toEqual({ rows: [] });
+    expect(calls).toEqual(["collab.room/read"]);
+  });
+
+  it("keeps the ordinary personal-only offered table read", async () => {
+    const tables = surfacesOf(OFFER_TABLE_HTML).tables ?? [];
+    const src = sharedDataWorkerSource(tables, OFFER_TABLE_HTML, "ls:", "teamkey1");
+    const worker = new Function(`return ${src};`)() as Record<string, (input: unknown, ctx: unknown) => Promise<unknown>>;
+    const calls: string[] = [];
+    const ctx = { cap: async (c: string, op: string) => {
+      calls.push(`${c}/${op}`);
+      if (c === "storage.kv" && op === "list") return { keys: ["tb:bills:r1"] };
+      if (c === "storage.kv" && op === "getMany") return { values: { "tb:bills:r1": { name: "Own", amount: 5 } } };
+      throw new Error("Unexpected call.");
+    } };
+    const result = (await worker["shared.data.host.v1"]!({ set: "upcoming" }, ctx)) as { rows: unknown[] };
+    expect(result.rows).toMatchObject([{ _id: "r1", name: "Own", amount: 5 }]);
+    expect(calls).toEqual(["storage.kv/list", "storage.kv/getMany"]);
   });
 
   it("streams live team collab updates through mini.sharedData.watch and tears down via unwatch", async () => {

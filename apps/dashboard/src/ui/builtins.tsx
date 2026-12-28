@@ -333,9 +333,9 @@ function Links({ inst }: { inst: Instance }) {
     <div class="links dash-scroll" ref={scroller}>
       <ul class="lk-all">
       {links.map((l) => (
-        <li class="lk-one"><button type="button" class="lk" onClick={() => openLink(store, l)} title={l.url ?? `${l.app}${l.view ? ` · ${l.view}` : ""}`}>
+        <li class="lk-one"><button type="button" class="lk" onClick={() => openLink(store, l)} title={l.url || undefined}>
           <span class="lk-ic"><Icon name={l.icon && l.icon.length < 20 ? l.icon : l.url ? "globe" : "box"} size={14} /></span>
-          <span class="lk-t">{l.title}</span>
+          <span class="lk-t" data-cut-tip={l.url ? undefined : ""}>{l.title}</span>
         </button></li>
       ))}
       </ul>

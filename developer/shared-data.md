@@ -46,6 +46,19 @@ them, and tells the readers if they are different. It also asks once a minute, f
 | Wrong or missing values | The reader gets `null`. A field that is not in the manifest never leaves |
 | A new field | The person is asked again, because the first yes was not about it |
 
+### Say what the rows are
+
+Another app can only name your set when its maker knew your app. Say what a row is, and any app that works with that kind of thing finds it:
+
+```json
+"record": { "kind": "bill", "one": "bill", "name": "name" }
+```
+
+`kind` is one plain word in the singular (`customer`, `bill`, `project`), `one` is what your app calls it, and `name` is the field that
+names a row. Then give each row its own id as `_id`, so that the reader can tell one from another and come back to it. Mini drops an `_id`
+over 200 characters. A text field that holds a record of another app says so with `"ref": "customer"`; its value is
+`<app id>/<set id>/<record id>`.
+
 Offer little. Leave out notes, addresses and anything the person would not expect another app to show.
 
 ## Read one
@@ -71,6 +84,22 @@ const stop = mini.sharedData.watch(BILLS, (d) => show(d.rows), {        // d.row
 | `watch(set, onRows, { onProblem })` | The rows now and each time they change, while the view is on screen. Answers the function that ends it |
 | `read(set)` | The rows once |
 | `list()` | The sets this app may read |
+| `find()` | The sets that hold records of the `kinds` this app named, allowed or not |
+
+### Find apps by what they keep
+
+Name the kinds you work with in the capability, and `find` tells you which of the person's apps keep them:
+
+```json
+{ "id": "shared.data", "reason": "Show who each visit is for", "kinds": ["customer"] }
+```
+
+```ts
+const sets = await mini.sharedData.find();   // [{ app, appName, set, title, fields, record, allowed }]
+```
+
+It names the apps and their fields, never a row. Let the person choose one, then `watch` it: that is when Mini asks. Asking for one more
+kind in an update is a wider permission.
 
 **Ask from a press.** The first `read` or `watch` shows the person a card, so call it when they choose to see the data, and not when your
 app opens. Later, `list()` says whether you may read it without asking.
@@ -80,3 +109,9 @@ app opens. Later, `list()` says whether you may read it without asking.
 
 A worker reads with `ctx.cap("shared.data", "read", { app, set })`. An agent that works through your app gets what the person allowed your
 app, and can never raise the question.
+
+## In an app made with Builder
+
+Nothing has to be written. Each table is offered as its kind of record, without long texts, files and personal fields such as an email, a
+phone number or pay, unless the table names its own `shareData` (`false` keeps it to the app). A page uses the records of other apps with
+`mini.records("customer")`; see [made-app-records.md](../docs/design/made-app-records.md).
