@@ -7,7 +7,7 @@ import type { CollabHost } from "./collab";
 import { errorFrom } from "./http";
 import { MiniApiError } from "./errors";
 import { isRecord, sameData } from "./protocol";
-import { didWords, mountTeamBar, personOn, titleOf, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
+import { didWords, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
 import type { OwnFiles } from "./teamFiles";
 import { offerNames } from "./teamNames";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
@@ -241,12 +241,17 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       let due = false;
       const look = () => { if (due) return; due = true; queueMicrotask(() => { due = false; fn(); }); };
       for (const t of tables) team.store(t).subscribe(look);
+      // What this person may do is part of what the page draws.
+      let had = team.state().can;
+      team.onState(() => { const { can } = team.state(); if (can !== had) { had = can; look(); } });
     },
   };
 }
 
 /** How long an app whose records are shared waits for them before it starts without. */
 const OPEN_WAIT_MS = 2500;
+/** How long Mini has to open its window for who can do what. */
+const ROLES_WAIT_MS = 3000;
 
 /** Opens the app's shared records, draws the line that says who can see them, and answers with the store its page works over. */
 export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; open?(table: string, id: string): void; doc?: Document }): Promise<PageStore> {
@@ -262,7 +267,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     bridge.post("shared.did", { words: didWords(what, on, o.words, many), item: { key: itemKey(on), title: titleOfAll(on ? [on] : o.tables, o.words) }, whole: true });
   };
   let talk: ((table: string, id: string) => void) | undefined;
-  const told = teamShown(bridge, team, (table, value) => { const t = titleOf(table, value, o.words); return t.charAt(0).toUpperCase() + t.slice(1); });
+  const told = teamShown(bridge, team, (table, value) => itemTitle(team.records(), table, value, o.words));
   // Somebody whose name is on the record is most likely whom it goes to: they are chosen already.
   let handed: Parameters<NonNullable<BarApp["onHand"]>>[0] | undefined;
   const shown: TeamShown = { ...told, hand: (on, to) => { told.hand(on, to ?? personOn(team, o.words, on)); handed?.(on); } };
@@ -270,8 +275,16 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   let counts: (() => void) | undefined;
   team.onState(() => shown.look());
   for (const t of o.tables) team.store(t).subscribe(() => shown.look());
+  /** Mini's window for who can do what. An older Mini has none and does not answer. */
+  let opened: (() => void) | undefined;
+  bridge.on("shared.rolesOpen", () => opened?.());
+  const roles = () => new Promise<void>((done, fail) => {
+    const late = setTimeout(() => { opened = undefined; fail(new Error("Update Mini to choose who can do what.")); }, ROLES_WAIT_MS);
+    opened = () => { opened = undefined; clearTimeout(late); done(); };
+    bridge.post("shared.roles", { key: o.key });
+  });
   const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown, (on, was, now) => kept?.(on, was, now), () => counts?.());
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
     onShow: (on) => shown.at("line", on ?? null), can: shown.can, hand: shown.hand, ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);

@@ -9,6 +9,7 @@
 // Pure: no DOM, no Preact.
 import { DESCRIPTION_MAX } from "../app/format";
 import { MAX_NAME } from "../draftCreate";
+import { kindOf } from "../app/recordKinds";
 import { type FieldType, readField, RECORD_LIMITS } from "../app/records";
 import { type Js, js, type ReadySpec, type ReadyView } from "./spec";
 
@@ -20,6 +21,8 @@ export interface OwnField {
   type: OwnType;
   /** `choice`: its words, in order. The first is what a new one gets. */
   options?: readonly string[];
+  /** `record`: what it finds in other apps (core/app/recordKinds.ts). Absent: what its label says. */
+  kind?: string;
   required?: boolean;
   /** No two have the same: a member number. */
   unique?: boolean;
@@ -137,7 +140,10 @@ export function ownFields(fields: readonly OwnField[]): OwnKey[] {
     const options = type === "choice" ? [...new Map((f.options ?? []).map(ownOption).filter(Boolean).map((o) => [o.toLowerCase(), o])).values()] : undefined;
     // A choice needs something to choose between, and no more than fits.
     if (options && (options.length < 2 || options.length > RECORD_LIMITS.options)) type = "text";
-    return { ...f, label, key, type, ...(type === "choice" ? { options } : { options: undefined }) };
+    // One that says nothing a record could be is kept as words.
+    const kind = type === "record" ? kindOf(f.kind || f.label) : "";
+    if (type === "record" && !kind) type = "text";
+    return { ...f, label, key, type, kind: kind || undefined, ...(type === "choice" ? { options } : { options: undefined }) };
   });
 }
 
@@ -157,6 +163,7 @@ function titleOf(all: OwnKey[], wanted?: string): OwnKey {
 const declared = (f: OwnKey, title: OwnKey) => {
   const must = f.required || (f === title && f.required !== false && f.type !== "choice") ? "!" : "";
   if (f.type === "choice") return `choice: ${(f.options ?? []).join(" | ")}`;
+  if (f.type === "record") return `record${must}: ${f.kind}`;
   return `${f.type}${f.type === "file" || f.type === "files" || f.type === "yesno" ? "" : must}${f.unique && ["text", "number", "date", "datetime", "email", "url"].includes(f.type) ? " unique" : ""}`;
 };
 
@@ -205,13 +212,14 @@ export function ownApp(app: OwnApp): ReadySpec {
   const date = due ?? dates[0];
   const part = choices.find((f) => f !== status) ?? status;
   // What stands under a name in a list: who or where first, then the first other short words.
-  const texts = rest.filter((f) => f.type === "text");
-  const under = [...texts.filter((f) => IS.person.test(f.label)), ...texts.filter((f) => !IS.person.test(f.label))].slice(0, 2);
+  const texts = rest.filter((f) => f.type === "text"), records = rest.filter((f) => f.type === "record");
+  const words = (f: OwnKey) => (f.type === "record" ? `r.${f.key}?.name` : `r.${f.key}`);
+  const under = [...records, ...texts.filter((f) => IS.person.test(f.label)), ...texts.filter((f) => !IS.person.test(f.label))].slice(0, 2);
   const tag = status ?? choices[0];
   const byTitle = js("inOrder");
 
   const day = (f: OwnKey) => (f.type === "datetime" ? `(r.${f.key} || "").slice(0, 10)` : `r.${f.key}`);
-  const search = js(`(r) => [${all.filter((f) => !["number", "yesno", "file", "files"].includes(f.type)).map((f) => (f.type === "list" ? `...r.${f.key}` : f.type === "date" ? `dateWords(r.${f.key})` : `r.${f.key}`)).join(", ")}]`);
+  const search = js(`(r) => [${all.filter((f) => !["number", "yesno", "file", "files"].includes(f.type)).map((f) => (f.type === "list" ? `...r.${f.key}` : f.type === "date" ? `dateWords(r.${f.key})` : words(f))).join(", ")}]`);
   // Up to three filters: the choices, then who has it.
   const picks = [...choices, ...rest.filter((f) => f.type === "text" && IS.hands.test(f.label))].slice(0, 3);
   const filters = Object.fromEntries(picks.map((f) => [f.label, js(`(r) => r.${f.key}`)]));
@@ -227,7 +235,7 @@ export function ownApp(app: OwnApp): ReadySpec {
   };
   if (status) views.board = {
     kind: "board", label: "Board", about: `every ${one} by ${status.label}; drag one to move it`, table, by: status.key, sort: date ? js(`byDate(${J(date.key)})`) : byTitle,
-    sub: js(`(r) => line(${[...under.slice(0, 1).map((f) => `r.${f.key}`), ...(due ? [`soon(r) && nearWords(${day(due)})`] : [])].join(", ") || '""'})`), empty: nothing(first),
+    sub: js(`(r) => line(${[...under.slice(0, 1).map(words), ...(due ? [`soon(r) && nearWords(${day(due)})`] : [])].join(", ") || '""'})`), empty: nothing(first),
   };
   if (due) views.soon = {
     kind: "list", label: "Coming up", about: `${many} with a date under ${due.label} that is near or just past`, table, keep: js("soon"), search, sort: js(`byDate(${J(due.key)})`), group: js(`(r) => dueGroup(${day(due)})`),
@@ -284,7 +292,7 @@ function months() {
     ? js(`(own) => {
   const next = ${own}.filter((r) => ${day(due)}${hasOver ? " && !isOver(r)" : ""} && daysTo(${day(due)}) >= -30).sort(byDate(${J(due.key)}));
   return next.length
-    ? { label: ${J(due.label)}, items: next.slice(0, 6).map((r) => glance(titleOf(MAIN, r), ${under[0] ? `r.${under[0].key}` : '""'}, ${day(due)}, MAIN, r.id)) }
+    ? { label: ${J(due.label)}, items: next.slice(0, 6).map((r) => glance(titleOf(MAIN, r), ${under[0] ? words(under[0]) : '""'}, ${day(due)}, MAIN, r.id)) }
     : { label: ${J(due.label)}, value: "0", caption: "Nothing coming up" };
 }`)
     : views.summary && number
@@ -318,7 +326,7 @@ function months() {
     main: table, views,
     show: {
       [table]: {
-        ...(under.length ? { sub: js(`(r) => line(${under.map((f) => `r.${f.key}`).join(", ")})`) } : {}),
+        ...(under.length ? { sub: js(`(r) => line(${under.map(words).join(", ")})`) } : {}),
         ...(tag ? { tag: js(`(r) => r.${tag.key}`) } : {}),
         ...(due ? { due: js(`(r) => (soon(r) ? ${day(due)} : "")`) } : {}),
         ...(number ? { side: js(`(r) => numberWords(r.${number.key})`) } : {}),

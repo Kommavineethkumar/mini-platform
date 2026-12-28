@@ -52,7 +52,7 @@ export function viewMarkup(name: string, v: ReadyView, first: boolean, many: boo
   return [
     open,
     ...(v.quick ? [
-      '    <form class="toolbar" id="quick-form">',
+      `    <form class="toolbar" id="quick-form" data-mini-needs="add ${v.table}">`,
       `      <input class="field grow" id="quick-text" aria-label="${text(v.quick.label)}" placeholder="${text(v.quick.hint)}" autocomplete="off">`,
       '      <button class="button primary">Add</button>',
       "    </form>",
@@ -89,7 +89,7 @@ const RECORD = `
 //#notes
       <section class="panel" id="notes">
         <h2>Notes</h2>
-        <form id="note-form">
+        <form id="note-form" data-mini-needs="add notes">
           <textarea class="field" id="note-text" rows="2" aria-label="New note" placeholder="What happened, or what to remember"></textarea>
           <button class="button">Add note</button>
         </form>
@@ -105,12 +105,12 @@ const EDITOR = `
 <dialog class="dialog" id="editor" aria-labelledby="editor-name">
   <form id="editor-form">
     <div><h2 id="editor-name"></h2><p class="sub" id="editor-why"></p></div>
-    <div id="editor-fields"></div>
+    <fieldset id="editor-fields"></fieldset>
     <div class="toolbar">
       <button class="button danger" type="button" id="editor-remove">Remove</button>
       <span class="grow"></span>
       <button class="button quiet" type="button" id="editor-cancel">Cancel</button>
-      <button class="button primary">Save</button>
+      <button class="button primary" id="editor-save">Save</button>
     </div>
   </form>
 </dialog>`;

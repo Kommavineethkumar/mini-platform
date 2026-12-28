@@ -228,7 +228,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
     const filled = t.fields.map((f) => ({ f, v: said(f, r, linked) })).filter((x) => x.v !== "");
     const rest = filled.filter((x) => x.f.name !== t.title && !["choice", "yesno", "long", "file"].includes(x.f.type));
     // The second line: what it belongs to first, then what comes first in the declaration. A bare number or day needs its name.
-    const second = [...rest.filter((x) => x.f.type === "link"), ...rest.filter((x) => x.f.type !== "link")]
+    const second = [...rest.filter((x) => x.f.type === "link" || x.f.type === "record"), ...rest.filter((x) => x.f.type !== "link" && x.f.type !== "record")]
       .slice(0, 3)
       .map((x) => one(x.f.type === "number" || x.f.type === "date" || x.f.type === "datetime" ? `${label(x.f)} ${x.v}` : x.v, 90))
       .filter(Boolean)
@@ -253,7 +253,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
         if (v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0)) continue;
         // A link is shown by name where that is enough to find it again.
         const same = f.type === "link" && v ? Array.from(linked.get(String(f.table))?.values() ?? []).filter((o) => fold(said(f, { [f.name]: o.id }, linked)) === fold(said(f, r, linked))).length : 0;
-        now[f.name] = same === 1 && said(f, r, linked) ? said(f, r, linked) : v;
+        now[f.name] = f.type === "record" || (same === 1 && said(f, r, linked)) ? said(f, r, linked) : v;
       }
       actions.push({ do: "form", title: one(`Edit ${t.one}`, 60), icon: "edit", key: "Mod+E", action: use.change, input: now, after: "refresh" });
     }

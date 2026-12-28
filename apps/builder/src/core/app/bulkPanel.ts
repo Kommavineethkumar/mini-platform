@@ -112,7 +112,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
     if (!io.any(t.name)) return ui.home();
     // What names a record first, then the rest as the app has them.
     const fields = [...t.fields.filter((f) => f.name === t.title), ...t.fields.filter((f) => f.name !== t.title)];
-    const wide = (f: TableField) => (f.name === t.title ? 200 : f.type === "yesno" ? 80 : f.type === "number" ? 110 : f.type === "long" ? 220 : f.type === "text" || f.type === "email" || f.type === "link" || f.type === "url" ? 160 : 130);
+    const wide = (f: TableField) => (f.name === t.title ? 200 : f.type === "yesno" ? 80 : f.type === "number" ? 110 : f.type === "long" ? 220 : f.type === "text" || f.type === "email" || f.type === "link" || f.type === "record" || f.type === "url" ? 160 : 130);
     const cols = `grid-template-columns:40px ${fields.map((f) => `minmax(${wide(f)}px,${wide(f)}fr)`).join(" ")}`;
     const least = 40 + fields.reduce((n, f) => n + wide(f), 0);
     const high = win.matchMedia?.("(pointer:coarse)").matches ? 44 : 36;
@@ -184,7 +184,8 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       every.checked = inside > 0 && inside === shown.length;
       every.indeterminate = inside > 0 && inside < shown.length;
       every.setAttribute("aria-label", words.trim() ? `Tick all ${num(shown.length)} that match` : `Tick all ${num(total)}`);
-      const problem = io.sharing()?.problem;
+      const others = [...ticked].filter((id) => !io.may("edit", t.name, id)).length;
+      const problem = io.sharing()?.problem ?? (others > 0 ? `You can change the ${t.many} you added. ${num(others)} of the ticked ones ${are(others, "is", "are")} not yours.` : undefined);
       const say = ticked.size === 0 ? (words.trim() ? `${num(shown.length)} of ${count(total, t)}` : count(total, t)) : `${num(ticked.size)} ticked${away > 0 ? `, ${num(away)} of them not in this search` : ""}`;
       bar.replaceChildren(el("p", { role: "status", class: ticked.size === 0 ? "sub" : "" }, say),
         ...(ticked.size === 0 ? [] : problem ? [el("p", { class: "sub" }, problem)] : [button("Change a field", () => open("change"), "", { "aria-expanded": String(form === "change") }), button("Delete", () => open("delete"), "", { "aria-expanded": String(form === "delete") })]),
@@ -473,7 +474,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
     const others = () => group.filter((r) => r !== kept);
     const added = (r: AppRecord) => (r.createdAt > 0 ? `Added ${new Date(r.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })}` : "");
     const fate = el("p", { class: "sub", role: "status" });
-    const go = button("", () => join(), "go", { disabled: !!io.sharing()?.problem });
+    const go = button("", () => join(), "go", { disabled: !!io.sharing()?.problem || group.some((r) => !io.may("edit", t.name, r.id)) });
     const draw = () => {
       const plan = bulk.join(t, kept.id, group.map((r) => r.id));
       const lines = t.fields.filter((f) => group.some((r) => bulk.show(f, r[f.name]) !== "" && !(f.type === "yesno" && !group.some((o) => o[f.name] === true))));

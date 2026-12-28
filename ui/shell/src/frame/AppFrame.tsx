@@ -60,6 +60,7 @@ import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
 import { takesPages } from "../state/pageTakers";
 import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
 import { openWord, wordsIn } from "../state/teamWordsStore";
+import { openWhoCanDo } from "../state/appRolesStore";
 import { openWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { knownWords } from "@mini/types/wordMarks";
 import { peopleOnItems } from "../state/itemPeople";
@@ -791,6 +792,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "shared.ask": // a hidden view opens nothing
           if (!hid) askShared(it.id, msg.act, msg.to);
           break;
+        case "shared.roles": { // the app says which of its own records; the workspace and the app are the ones this frame is
+          const scope = hid ? null : scopePayload()?.scope;
+          if (scope && openWhoCanDo({ scope, appId: a.id, name: a.manifest.name, key: msg.key })) post(reg.ctx, { type: "shared.rolesOpen", key: msg.key });
+          break;
+        }
         case "shared.open": {
           if (hid) break;
           // Opened as this app: the host checks its `shell.views` grant and that the item's app is in that workspace, picks the

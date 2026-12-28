@@ -47,6 +47,8 @@ export interface TeamFilesWork extends TeamFiles {
   keep(values: readonly { table: string; value: RecordValue }[]): Promise<void>;
   /** Deletes all that was sent. */
   erase(): Promise<void>;
+  /** The records were deleted at `at`, the Portal's time: what was sent by then goes too. An earlier Mini deletes the records alone. */
+  swept(at: number): Promise<void>;
   /** Takes the copies of teammates' files off this device. */
   forget(): Promise<void>;
   /** Another workspace, or the shared records closed. */
@@ -94,7 +96,7 @@ const NOT_OFFLINE = "You are offline, and this file is not on this computer yet.
 const NO_ROOM = "There is no more room for shared files in this app. Remove records with files nobody needs.";
 
 type Said = "go" | "sent" | "own";
-interface Kept { said: Record<string, Said>; /** When the files nobody names were last looked for here. */ tidied?: number }
+interface Kept { said: Record<string, Said>; /** When the files nobody names were last looked for here. */ tidied?: number; /** The deleting that this device saw to the files of (`swept`). */ swept?: number }
 interface Listed { t: string; size: number; /** No record named it any more at this time. */ gone?: number }
 
 export function readFileNote(x: unknown): FileNote | null {
@@ -125,7 +127,7 @@ export function teamFiles(d: TeamFilesDeps): TeamFilesWork {
       const k = place("files"), saved = k ? await d.kv.get(k, d.workspace()).catch(() => null) : null;
       const said: Record<string, Said> = {};
       if (isRecord(saved) && isRecord(saved.said)) for (const [id, v] of Object.entries(saved.said)) if (ID_RE.test(id) && (v === "go" || v === "sent" || v === "own")) said[id] = v;
-      return { said, ...(isRecord(saved) && typeof saved.tidied === "number" ? { tidied: saved.tidied } : {}) };
+      return { said, ...(isRecord(saved) && typeof saved.tidied === "number" ? { tidied: saved.tidied } : {}), ...(isRecord(saved) && typeof saved.swept === "number" ? { swept: saved.swept } : {}) };
     })();
     const read = await reading;
     if (now === turn) { kept ??= read; reading = null; }
@@ -459,6 +461,17 @@ export function teamFiles(d: TeamFilesDeps): TeamFilesWork {
       const k = await recall();
       k.said = {};
       heldIds = []; looked = ""; since.clear();
+      await remember();
+    },
+    async swept(at) {
+      const mine = turn, k = await recall();
+      if (closed || mine !== turn || k.swept === at) return;
+      const ids = Object.entries(await entries(LIST)).filter(([, e]) => typeof e.at !== "number" || e.at <= at).map(([id]) => id);
+      for (let i = 0; i < ids.length && mine === turn; i += 6) await Promise.all(ids.slice(i, i + 6).map((id) => d.request("DELETE", d.path(roomOf(id)))));
+      for (let i = 0; i < ids.length && mine === turn; i += 50) await post(LIST, ids.slice(i, i + 50).map((id) => ({ op: "del", id })));
+      if (mine !== turn) return;
+      for (const id of ids) delete k.said[id];
+      k.swept = at;
       await remember();
     },
     async forget() {

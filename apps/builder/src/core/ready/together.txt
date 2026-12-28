@@ -167,7 +167,7 @@ function edit(table, { id, given = {}, title, why = "", then } = {}) {
   const input = (name) => $("editor-fields").querySelector(`[name="${name}"]`);
   // What the app sets itself is not asked for, and a name is suggested from the people who are here.
   for (const name of QUIET[table] || []) if (input(name)) input(name).closest(".label").hidden = true;
-  if (typeof MOMENTS !== "undefined") for (const name of MOMENTS[table] || []) input(name).type = "datetime-local";
+  if (typeof MOMENTS !== "undefined") for (const [name, type] of Object.entries(MOMENTS[table] || {})) input(name).type = type;
   for (const name of WHO[table] || []) input(name)?.setAttribute("list", "people");
   $("editor").showModal();
   [...$("editor-fields").querySelectorAll(".field")].find((el) => !el.closest("[hidden]"))?.focus();

@@ -2,6 +2,7 @@
 // list", and any other place that asks what should be kept. Only the rows and what can be done to them; what an app does with them
 // is elsewhere. Pure: no DOM, no Preact.
 import type { FieldType } from "./app/records";
+import { kindOf, kindWords } from "./app/recordKinds";
 import { kindFromName } from "./kindFromName";
 import { readNumber, settleWork, takes, type Work, WORK_OPS, type WorkOp } from "./app/worked";
 
@@ -26,6 +27,8 @@ export interface FieldRow {
   unique?: boolean;
   /** The kinds it may be. Absent: any a person can pick. One or none: the kind is shown and cannot be changed. */
   kinds?: readonly RowKind[];
+  /** `record`: what it looks for in other apps, as it was typed. Absent: what the field is called. */
+  kind?: string;
   /** The kind in words, where it needs its own ("One of the projects"). */
   kindWords?: string;
   /** Why it cannot be taken away. Absent: it can. */
@@ -40,8 +43,12 @@ export const KINDS: readonly { type: RowKind; label: string }[] = [
 ];
 export const WORKED_LABEL = "Worked out";
 /** Kinds an app may have that are not offered here. */
-const OTHER: Partial<Record<RowKind, string>> = { worked: WORKED_LABEL, datetime: "Date and time", list: "Several words", link: "From another list" };
+const OTHER: Partial<Record<RowKind, string>> = { worked: WORKED_LABEL, datetime: "Date and time", list: "Several words", link: "From another list", record: "From another app" };
 export const kindLabel = (type: RowKind): string => KINDS.find((k) => k.type === type)?.label ?? OTHER[type] ?? "Text";
+
+/** `record`: what it looks for in other apps, "" when its words say nothing that could be a kind (core/app/recordKinds.ts). */
+export const looksFor = (row: FieldRow): string => kindOf(row.kind?.trim() || row.label);
+export const looksForWords = (row: FieldRow): string => { const kind = looksFor(row); return kind && `Finds ${kindWords(kind).many} in your other apps.`; };
 
 /** What a kind may ask for. A choice and a yes or no always have an answer, and nobody is made to give a file. */
 export const canRequire = (type: RowKind): boolean => type !== "worked" && type !== "choice" && type !== "yesno" && type !== "file" && type !== "files";
@@ -100,6 +107,7 @@ export function rowProblem(row: FieldRow, rows: readonly FieldRow[]): string | u
     if (new Set(words).size < words.length) return "Two of its words are the same.";
     if (words.length < 2) return "Give it at least two words to choose from.";
   }
+  if (row.type === "record" && !looksFor(row)) return "Say what it finds in your other apps, like customer.";
   return row.type === "worked" ? workWrong(row, rows) : undefined;
 }
 

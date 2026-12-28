@@ -17,25 +17,43 @@ describe("suggesting a change to an app that the team uses", () => {
     await ben.ask("A due date on every deal", { app, name: "Sales" });
     const [ask] = asha.asks();
     expect(ask).toMatchObject({ text: "A due date on every deal", by: "Ben", about: { app, name: "Sales" }, makers: [] });
-    expect(ask.doneBy).toBeUndefined();
+    expect(ask.answer).toBeUndefined();
     await chen.want(ask.id, true);
     expect(changesFor(asha.asks(), app).map((a) => a.id)).toEqual([ask.id]);
     expect(changesFor(asha.asks(), "com.acme.other-0a1b2c")).toEqual([]);
     // One's own suggestion is no news to oneself.
     expect(changesFor(ben.asks(), app)).toEqual([]);
-    await asha.changed(ask.id, "P-1");
-    expect(ben.asks()[0]).toMatchObject({ doneBy: "Asha", mine: true });
+    await asha.tell(ask.id, "P-1", { in: true });
+    expect(ben.asks()[0]).toMatchObject({ answer: { is: "in", by: "Asha", mine: false }, mine: true });
     expect(makingLine(ben.asks()[0])).toBe("Asha says that it is in the newest version");
     expect(makingLine(asha.asks()[0])).toBe("You say that it is in the newest version");
     expect(changesFor(asha.asks(), app)).toEqual([]);
     // Nobody waits for an app to be made.
     expect(asha.waitingFor("P-1")).toEqual([]);
   });
+  it("says that it is worked on, or why it will not be for now, and takes the newest word", async () => {
+    const { team, asha, ben, chen } = await three();
+    await ben.ask("A due date on every deal", { app, name: "Sales" });
+    const id = asha.asks()[0].id, line = () => makingLine(ben.asks()[0]);
+    await asha.tell(id, "P-1", { doing: true });
+    expect(line()).toBe("Asha is working on it");
+    expect(changesFor(asha.asks(), app)).toHaveLength(1);
+    await asha.tell(id, "P-1", { no: "After the stock count" });
+    expect(line()).toBe("Asha says not now: After the stock count");
+    expect(changesFor(asha.asks(), app)).toEqual([]);
+    await chen.tell(id, "P-7", { in: true });
+    expect(line()).toBe("Chen says that it is in the newest version");
+    // Ben still sees it go wrong and says so: what was answered before that is over.
+    team.put("team-apps", id, "ub", { v: 1, text: "Still no due date", by: "Ben", about: { app, name: "Sales" }, kind: "problem" });
+    expect(asha.asks()[0]).toMatchObject({ text: "Still no due date", problem: true });
+    expect(asha.asks()[0].answer).toBeUndefined();
+    expect(changesFor(asha.asks(), app)).toHaveLength(1);
+  });
   it("takes an app only by a proper id and name, and a finished change only for a suggestion", async () => {
     const { team, asha, ben } = await three();
     await ben.ask("Bigger", { app: "../x", name: "Sales" });
     expect(asha.asks()[0]).toMatchObject({ text: "Bigger" }); expect(asha.asks()[0].about).toBeUndefined();
-    await asha.changed(asha.asks()[0].id, "P-1");
+    await asha.tell(asha.asks()[0].id, "P-1", { in: true });
     expect(ben.asks()[0].makers).toEqual([]);
     team.put("team-apps", "ask~zz~uc", "uc", { v: 1, text: "Odd", by: "Chen", about: { app, name: { a: 1 } } });
     expect(asha.asks().find((a) => a.text === "Odd")?.about).toBeUndefined();

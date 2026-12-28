@@ -21,7 +21,8 @@
     { "id": "shell.views", "reason": "Open Creative or Canvas when you choose Get feedback in a session or Put on a board, with your app's name and outline, and open the board or session an idea came from. Open the Browser when you make a live card for a website." },
     { "id": "shell.sidebar", "create": "New app", "reason": "List your apps in Mini's sidebar, so you can go from one to another and see which one is building." },
     { "id": "web.data", "reason": "See which website data you saved in the Browser, so an app you make can show it. Builder reads the names and never the data." },
-    { "id": "web.api", "reason": "See which website APIs you made in the Browser, so an app you make can use them. Builder reads the names and calls none." }
+    { "id": "web.api", "reason": "See which website APIs you made in the Browser, so an app you make can use them. Builder reads the names and calls none." },
+    { "id": "shared.data", "reason": "See which kinds of record your other apps keep, such as customers, so an app you make can use them. Builder reads the names and never the records." }
   ],
   "launcher": {
     "search": { "action": "builder.launcher.apps.v1" },

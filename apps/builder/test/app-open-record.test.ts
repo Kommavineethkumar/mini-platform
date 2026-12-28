@@ -183,6 +183,11 @@ describe("what arrives from outside", () => {
     expect(got).toEqual([at, { table: "customers", record: "c2" }]);
     expect(run({ params: at, resume: true }).got).toEqual([]);
     expect(run({}).got).toEqual([]);
+    // Another app opens one of this app's records by the set it read it from.
+    const other = { intent: "show.record", data: { set: "customers", id: "c1" }, from: "com.acme.jobs" };
+    expect(run({ params: other }).got).toEqual([at]);
+    expect(run({ params: { ...other, intent: "show.note" } }).got).toEqual([]);
+    expect(run({ params: { ...other, data: { set: 4, id: "c1" } } }).got).toEqual([]);
   });
 });
 

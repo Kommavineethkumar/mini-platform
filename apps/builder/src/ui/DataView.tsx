@@ -611,7 +611,7 @@ function ChangeMany({ t, n, named, plan, onKeep, onClose }: {
   t: TableSpec; n: number; named: Named; plan: (f: TableField, v: Typed) => { moves: Move[]; left: { id: string; message: string }[]; already: number };
   onKeep: (f: TableField, v: Typed, moves: Move[]) => Promise<void>; onClose: () => void;
 }) {
-  const fields = t.fields.filter((f) => !f.works && f.type !== "file" && !f.unique);
+  const fields = t.fields.filter((f) => !f.works && f.type !== "file" && f.type !== "record" && !f.unique);
   const [field, setField] = useState((fields.find((f) => f.type === "choice") ?? fields.find((f) => f.name !== t.title) ?? fields[0])?.name ?? "");
   const f = fields.find((x) => x.name === field);
   const [value, setValue] = useState<Typed>(() => (f ? typedOf(f, tools.empty(f)) : ""));

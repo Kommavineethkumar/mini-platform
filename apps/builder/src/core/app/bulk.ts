@@ -253,7 +253,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     // The others are deleted in the same act, so what only one may have is free.
     const held = (f: TableField, v: unknown) => rowsOf(t.name).find((r) => r.id !== kept.id && !going.has(r.id) && fold(String(r[f.name] ?? "")) === fold(String(v)));
     for (const f of t.fields) {
-      if ((!canSet(f) && f.type !== "file") || !tools.blank(kept[f.name])) continue;
+      if ((!canSet(f) && f.type !== "file" && f.type !== "record") || !tools.blank(kept[f.name])) continue;
       for (const r of others) {
         const v = r[f.name];
         if (tools.blank(v) || (f.type === "link" && f.table === t.name && (v === kept.id || going.has(String(v))))) continue;

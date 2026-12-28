@@ -11,17 +11,19 @@ export function fits(was: TableField, now: TableField): "all" | "some" | "none" 
   const from = was.type, to = now.type;
   if (from === "file" || to === "file") return from === to ? "all" : "none";
   if (from === "link" || to === "link") return from === to && was.table === now.table ? "all" : "none";
+  if (from === "record" && to === "record") return was.kind === now.kind ? "all" : "none";
+  if (to === "record") return WORDS.includes(from) ? "all" : "none";
   if (from === to || to === "text" || to === "long" || to === "list") return "all";
   const words = WORDS.includes(from);
   if (to === "email" || to === "url") return words ? "all" : "none";
-  if (to === "choice") return "some";
+  if (to === "choice") return from === "record" ? "none" : "some";
   if (to === "number") return words ? "some" : "none";
   if (to === "yesno") return words || from === "number" ? "some" : "none";
   return from === "date" || from === "datetime" ? "all" : words ? "some" : "none";
 }
 
 /** The kind of a field as a declaration writes it, without what it asks for. */
-const kindText = (f: TableField): string => (f.type === "choice" ? `choice: ${(f.options ?? []).join(" | ")}` : f.type === "link" ? `link: ${f.table ?? ""}` : typeWord(f));
+const kindText = (f: TableField): string => (f.type === "choice" ? `choice: ${(f.options ?? []).join(" | ")}` : f.type === "link" ? `link: ${f.table ?? ""}` : f.type === "record" ? `record: ${f.kind ?? ""}` : typeWord(f));
 const oldText = (f: TableField): string => `${f.name}: ${kindText(f)}`;
 
 const BLOCK = new RegExp(`(<script\\b[^>]*\\s${TABLES_ATTR}(?=[\\s=>])[^>]*>)([\\s\\S]*?)(</script\\s*>)`, "i");

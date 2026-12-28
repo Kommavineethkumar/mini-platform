@@ -10,12 +10,12 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - **Only you can see these records**, with **Share**. This is how every app starts.
 - The question also opens when someone chooses "The app and its records" in Mini's Share window (`builder-share.md`).
 - After Share: "Everyone in the workspace can see and change them. Guests and viewers can only look." The person chooses
-  whether their own records go along.
+  whether their own records go along. Where the app is open in a project it says so first: "Everyone in the workspace, not only the people of Hiring, can see…".
 - Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Nobody's private records are
   sent, moved or deleted by someone else's choice.
-- **Manage**: suggest a change to the app, use only my own records again, or, for the person who shared and for admins, stop
-  sharing for everyone. **Suggest a change to this app…** opens Builder with a box for it ([where it goes](builder-team-apps.md)), or
-  the app itself for whoever makes it. The page only asks Mini to open Builder; which app it came from is Mini's word.
+- **Manage**: report a problem or ask for a change, use only my own records again, or, for the person who shared and for admins, stop
+  sharing for everyone. **Report a problem or ask for a change…** opens Mini's own window for it, also for someone who may only look
+  ([where it goes](builder-team-apps.md)). The page only asks Mini to open it; which app it came from is Mini's word.
   Stopping can keep a copy for oneself: where a
   record is there twice, the newer one stays. An owner or admin can also delete the shared records, then or later from Share.
 - Once shared records are open, the line also says who else has the app open ("Asha has it open too."), and, when teammates
@@ -157,7 +157,8 @@ A record holds a short note of its file (`builder-app-records.md`, "Files"). The
 - **Offline.** A device keeps the 60 files that were opened last, up to about 32 MB.
 - **When it ends.** Stopping with a copy brings the files along, and does not go on when one of them cannot be fetched. Deleting the
   shared records deletes the files. A file that no record names is marked, and goes after a week, so putting a record back finds it.
-- **An older Mini** shows the name of a teammate's file, as before.
+- **An older Mini** shows the name of a teammate's file, as before. When it deletes the shared records it does not know their files:
+  those go when an owner or admin next has a newer version of the app open.
 
 ## Who can do what
 
@@ -185,6 +186,21 @@ another one for single people.
 - `sdk/js/src/teamRoles.ts` holds the same rules for the screen, so what would be refused is not offered. In the app's store:
   `team.may("add" | "edit" | "remove" | "manage", table?, id?)`, `team.roles()` and `team.setRole({can, person?})`.
 - A record without the id of who added it (from an older app) belongs to whoever changed it last.
+
+Where people meet it:
+
+- **Mini's window** (`ui/shell/src/frame/AppRolesDialog.tsx`): "Who can do what" lists everybody at once and then each person of the workspace,
+  with the level they have. It opens from **Who can do what…** in the line above the app, for whoever has `manage`, also in the
+  question before sharing, so the level holds from the first record on. A page cannot list the people of a workspace, so the page asks
+  Mini for the window (`shared.roles` with its key, CONTRACT.md § 5) and Mini takes the workspace and the app from the frame that asked.
+  An older Mini does not answer, and after three seconds the line says to update Mini.
+- **The line above the app** says what this person can do where that is less than changing everything, and whether everybody sees the records.
+- **The app's own controls**: `mini.can("add" | "edit" | "remove" | "manage", table?, recordOrId?)` for code, and two marks for the page:
+  `data-mini-needs="add leads"` on New and its form, `data-mini-needs="edit leads" data-mini-record="<id>"` on what changes one record.
+  Mini hides what this person may not do and shows it again when the level changes (`apps/builder/src/core/app/needs.ts`). With records of
+  one's own everything is there. The ready-made apps do this; Builder's instructions tell the model to.
+- **Mini's window for a record and the one for several** (`openRecord.ts`, `bulkPanel.ts`) leave out Edit, or say which ones are not theirs.
+- A change an app tries all the same is refused by the Portal, taken back in the page and said, with the words to copy.
 
 ## The Agent, other apps and scheduled work
 
