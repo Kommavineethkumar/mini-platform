@@ -110,6 +110,17 @@ it("answers an offer with a workspace and the people from it, up to what was off
   expect(fx.reloadMe).toHaveBeenCalled();
 });
 
+it("picks nobody who is not in the workspace, as when an organisation's admin says yes for one", async () => {
+  fx.answers["/orgs/org_1/project-shares"] = { offers: [{ id: "sh1", projectName: "Handover", ownerWorkspaceName: "Design", offeredBy: { id: "ben", name: "Ben Ito" }, role: "member", note: "", createdAt: 1, workspaces: [{ id: "ws2", name: "Support" }] }], takingPart: [] };
+  fx.answers["/workspaces/ws2/project-share-people"] = { people: [ana] };
+  await show(<ProjectOffers />);
+  await press("Take part…");
+  expect((button("Take part") as HTMLButtonElement).disabled).toBe(true);
+  await tick("Ana Diaz");
+  await press("Take part with 1 person");
+  expect(fx.sent).toEqual([["POST", "/project-shares/sh1/accept", { workspaceId: "ws2", people: [{ userId: "ana", role: "member" }] }]]);
+});
+
 it("says no after asking, and offers no way in to somebody without a workspace to take part with", async () => {
   fx.answers["/orgs/org_1/project-shares"] = { offers: [{ id: "sh1", projectName: "Handover", ownerWorkspaceName: "Design", offeredBy: { id: "ben", name: "Ben Ito" }, role: "viewer", note: "", createdAt: 1, workspaces: [] }] };
   await show(<ProjectOffers />);

@@ -272,6 +272,22 @@ pub fn overview(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
     Ok(json!({"offers": offers, "takingPart": taking_part}))
 }
 
+/// The inbox rows of the projects offered to the caller, for `GET /orgs/{org}/notifications?shares=1`: each is there until it is answered.
+pub fn notices(tx: &mut Tx<'_>, user: &User, org: &str) -> MiniResult<Vec<Value>> {
+    let mut out = Vec::new();
+    for s in tx.project_share_offers_to(org, &user.id)? {
+        let (Some(p), Some(by)) = (tx.project_by_id(&s.project_id)?, tx.user_by_id(&s.offered_by)?) else { continue };
+        out.push(json!({"id": s.id, "kind": "project_share", "title": p.name, "body": s.note, "sender": by.name,
+            "workspaceId": null, "projectId": null, "createdAt": s.created_at, "readAt": null}));
+    }
+    Ok(out)
+}
+
+/// Whether an inbox row is one of these.
+pub fn is_notice(id: &str) -> bool {
+    id.starts_with("psh_")
+}
+
 /// `GET /workspaces/{ws}/project-share-people`: who the workspace could bring into another workspace's project, for
 /// those who look after it. Its guests were invited to this workspace alone, so they are not among them.
 pub fn eligible(tx: &mut Tx<'_>, user: &User, ws: &str) -> MiniResult<Value> {

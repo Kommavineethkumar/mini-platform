@@ -1481,7 +1481,9 @@ What somebody wrote stays in the project after they leave. The project's board u
 
 Audit: `project.share_offer`, `project.share_accept`, `project.share_decline`, `project.share_withdraw`, `project.share_level`,
 `project.share_end`, and `project.members` for each person brought in or taken out.
-Apps learn of a change from `org.tree_changed`, which names nothing.
+Apps learn of a change from `org.tree_changed`, which names nothing. An open offer is also a row of the inbox of whoever it was made to, for
+those who ask with `GET /orgs/{org}/notifications?shares=1`: `{kind:"project_share", id, title, body, sender, createdAt}` with the project's
+name and the note. It goes when it is answered or taken back.
 
 ## Project access requests
 

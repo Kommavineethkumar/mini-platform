@@ -97,12 +97,19 @@ fn one_side_offers_and_the_other_chooses_its_own_people() {
     assert_eq!(offer["workspaces"], json!([{"id": t.w.support, "name": "Support"}]));
     assert_eq!(t.mine(&t.nia)["offers"], json!([]));
     assert!(!t.opens(&t.paz), "an offer alone opens nothing");
+    // It waits in their inbox, nobody else's, and only for a Mini that knows what it is. Reading it is not answering it.
+    let inbox = |who: &str, ask: &str| t.p.ok(t.p.get(&format!("/orgs/{}/notifications{ask}", t.w.org), who))["notifications"].as_array().unwrap().iter().filter(|n| n["kind"] == "project_share").cloned().collect::<Vec<_>>();
+    t.p.ok(t.p.post(&format!("/orgs/{}/notifications/{id}/read", t.w.org), &t.paz, json!({})));
+    let row = inbox(&t.paz, "?shares=1");
+    assert_eq!((row.len(), row[0]["title"].as_str(), row[0]["body"].as_str(), row[0]["workspaceId"].is_null()), (1, Some("Mini 1.4"), Some("We need your notes"), true));
+    assert!(inbox(&t.paz, "").is_empty() && inbox(&t.nia, "?shares=1").is_empty() && inbox(&t.priya, "?shares=1").is_empty());
     // Offering says nothing of whom they look after, so the owning side sees a person and no workspace.
     let waiting = t.p.ok(t.p.get(&t.shares(), &t.priya))["shares"][0].clone();
     assert_eq!((waiting["status"].as_str(), waiting["workspaceName"].is_null()), (Some("offered"), true));
 
     let done = t.accept(&id, &[&t.nia_id]);
     assert_eq!(done["share"]["people"][0]["id"], t.nia_id.as_str());
+    assert!(inbox(&t.paz, "?shares=1").is_empty(), "answered, so it waits no more");
     assert!(t.opens(&t.nia));
     assert!(!t.opens(&t.uma), "only the people that were chosen");
     assert!(!t.opens(&t.paz), "the admin chose Nia and not themselves");

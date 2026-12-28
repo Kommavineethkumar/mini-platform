@@ -1,6 +1,6 @@
 // A project two workspaces take part in (../projectShares.ts). On the project's own page: who takes part, and offering it. On Home and
 // on Projects: what another workspace offers this person, and what takes part with their workspace. Nothing shows when there is nothing.
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, ListRow, Pill, Section, Select, TextArea, ago } from "@mini/kit";
 import { toPortalError } from "../host";
 import { Async, MoreMenu, confirmDialog, run, useBusy, useResource } from "../kitx";
@@ -88,6 +88,9 @@ function ChoosePeople({ workspace, most, picks, onPicks, disabled }: { workspace
   const s = useSession();
   const res = useResource(() => api.peopleToChoose(workspace), [s.account, workspace]);
   const [find, setFind] = useState("");
+  const all = res.data;
+  // An organisation's admin looks after workspaces they are not in themselves: nobody is picked who cannot be ticked.
+  useEffect(() => { if (all && [...picks.keys()].some((id) => !all.some((p) => p.userId === id))) onPicks(new Map([...picks].filter(([id]) => all.some((p) => p.userId === id)))); }, [all]);
   const set = (id: string, role: api.ShareLevel | null) => { const next = new Map(picks); if (role) next.set(id, role); else next.delete(id); onPicks(next); };
   const options = api.upTo(most);
   return (
