@@ -15,11 +15,12 @@
 
 import { ZipError, unzipEntry, zipIndex, type Inflate, type ZipEntry } from "./zip";
 
-/** What a window has and a worker does not (headless.ts): how XML is read and how packed bytes are unpacked, and less room for both. */
+/** What a window has and a worker does not (headless.ts, show/officeWorker.ts): how XML is read and how packed bytes are unpacked, and the room for both. */
 export interface OfficeEngine {
   /** Null: it is not XML. */
   xml(text: string): Element | null;
-  inflate: Inflate;
+  /** Left out where there is a `DecompressionStream`. */
+  inflate?: Inflate;
   part: number;
   total: number;
 }

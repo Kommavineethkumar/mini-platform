@@ -1153,6 +1153,23 @@ describe("what people say about a record", () => {
     await kim.leave(); await settle(); expect(kim.approvals()).toEqual([]);
   });
 
+  it("keeps what is asked of a record that was joined into another, once and with that one, and gives it back when that is undone", async () => {
+    const { o, sam, kim } = await both(), of = (who: string, name: string, ask: string) => ({ v: 1, state: "asked", by: "Sam", from: "sam", ask, to: [name], people: [{ id: who, name }] });
+    await sam.store("deals").set("b", { name: "Acme Ltd" }); await settle();
+    const room = o.rooms.get(`${KEY}.links`);
+    if (!room) throw new Error("no room");
+    for (const [id, value] of [["approval:deals:a", of("kim", "Kim", "m1")], ["approval:deals:b", of("lee", "Lee", "m2")]] as const) room.entries[id] = { value, seq: ++room.head, by: "sam", at: room.head } as never;
+    o.tell("links", { head: room.head }); await settle();
+    const asks = (t: TeamRecords) => t.approvals().map((x) => `${x.id}: ${x.approval.ask} ${x.approval.people?.map((p) => p.name).sort().join()}`).sort();
+    expect(asks(kim)).toEqual(["a: m1 Kim", "b: m2 Lee"]);
+    await sam.store("deals").set("b", { name: "Acme Ltd", "~:joined": ["a"] }); await sam.store("deals").remove("a"); await settle();
+    // Kim reads the one that waits for Kim. Sam asked both.
+    expect(asks(kim)).toEqual(["b: m1 Kim,Lee"]); expect(kim.links("deals", "b").approval).toMatchObject({ state: "asked", ask: "m1", to: ["Lee", "Kim"].sort() });
+    expect(asks(sam)).toEqual(["b: m2 Kim,Lee"]);
+    await sam.store("deals").set("a", { name: "Acme", createdAt: 1 }); await sam.store("deals").set("b", { name: "Acme Ltd" }); await settle();
+    expect(asks(kim)).toEqual(["a: m1 Kim", "b: m2 Lee"]);
+  });
+
   const lines = (t: TeamRecords, id = "a") => t.comments("deals", id).map((c) => `${c.mine ? "me" : c.by}: ${c.text}`);
 
   it("reaches everyone who uses the records, oldest first, and only its writer can take it back", async () => {

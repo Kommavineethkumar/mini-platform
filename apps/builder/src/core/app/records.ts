@@ -28,6 +28,7 @@ import { DRAFT_LIMITS, DRAFT_PREFIX, draftKeeper } from "./drafts";
 import { type FieldRules, fieldSays, mustGive, readRules, startsItself } from "./fieldRules";
 import { askedInput, askedOutput, type recordSums, type recordUndo, recordUndoId, sumFields, UNDO_PREFIX, undoManifestAction, undoOutput } from "./asked";
 import { BROUGHT_IN } from "./broughtIn";
+import { type Hand, type HandIo, handKeeper } from "./hand";
 import { JOINED_FROM } from "./joined";
 import { MADE_LINKS_BUILD_TEXT } from "./madeLinks";
 import { kindOf } from "./recordKinds";
@@ -1040,7 +1041,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         continue;
       }
       if (!has || blank(given[f.name])) {
-        if (f.required && f.type !== "choice" && f.type !== "yesno") no(f, new Error(say(f) === t.one ? `Write what the ${t.one} is.` : say(f).endsWith("?") ? `Answer “${say(f).charAt(0).toUpperCase()}${say(f).slice(1)}”` : `Give the ${say(f)} of the ${t.one}.`));
+        if (f.required && f.type !== "choice" && f.type !== "yesno") no(f, new Error(say(f) === t.one ? `Write what the ${t.one} is.` : say(f).endsWith("?") ? `Answer “${say(f).charAt(0).toUpperCase()}${say(f).slice(1)}”` : /^(who|what|when|where|which|why|how)\b/i.test(say(f)) ? `Say ${say(f)}.` : `Give the ${say(f)} of the ${t.one}.`));
         out[f.name] = empty(f);
         continue;
       }
@@ -1599,7 +1600,7 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER, quick: quickPlans(tables) };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource()});${more}})(${recordToolsSource(tables, words)});`;
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource()},(${handKeeper.toString()}));${more}})(${recordToolsSource(tables, words)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */
@@ -1621,7 +1622,7 @@ export interface StepsHere {
   drop(id: string): void;
 }
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
-function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, makeActed: ActedMaker | null, panel: ((io: RecordsIo) => (table: string) => Several | null) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void, makeDrafts: (host: CapHost, queue: SaveQueue) => ReturnType<typeof draftKeeper>, yours: (io: YoursIo) => YoursPage, quickOf: (io: QuickPageIo) => (t: TableSpec, r: AppRecord, o?: QuickAsk) => HTMLElement) {
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, makeActed: ActedMaker | null, panel: ((io: RecordsIo) => (table: string) => Several | null) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void, makeDrafts: (host: CapHost, queue: SaveQueue) => ReturnType<typeof draftKeeper>, yours: (io: YoursIo) => YoursPage, quickOf: (io: QuickPageIo) => (t: TableSpec, r: AppRecord, o?: QuickAsk) => HTMLElement, makeHand: (io: HandIo) => (table: string) => Hand) {
   const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>) => void; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const { queue, read, no, say } = mb.saving;
@@ -2385,6 +2386,20 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         });
       }
 
+      const hand = makeHand({
+        rows: (name) => [...Array.from(live(name).values()), ...(real ? Array.from(samples.of(name).values()) : [])],
+        one,
+        may: (name, id) => may("edit", byName(name), id),
+        who: () => store?.sharing?.()?.workspace ?? "",
+        put: asked((name: string, next: AppRecord, from: AppRecord) => {
+          if (isSample(name, next.id)) samples.put(name, next);
+          else if (real) save(byName(name) as TableSpec, next, from);
+          else {
+            examples.get(name)?.set(next.id, next);
+            tell(name);
+          }
+        }),
+      });
       const underNames = (word: "view" | "template") => makeViews(win, local, cfg.views, () => (word === "view" ? store?.views?.() : store?.starts?.()) ?? null, () => store?.sharing?.()?.workspace ?? null, (table) => byName(table)?.fields ?? [], word);
       const views = underNames("view"), templates = underNames("template");
       return {
@@ -2451,6 +2466,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const t = byName(String(name));
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
           return templates(t.name);
+        },
+        // The order a team gives its records by hand, and what it pinned (hand.ts): Mini's own blocks show and change them.
+        hand: (name: unknown) => {
+          const t = byName(String(name));
+          return t ? hand(t.name) : null;
         },
         can: (what: unknown, name?: unknown, record?: unknown) => {
           const t = name === undefined || name === null ? undefined : byName(String(name));

@@ -26,7 +26,7 @@ function hands(p: Person) {
   const self = {
     text: () => all("main > :not([hidden])").filter((el) => el.tagName !== "NAV").map((el) => (el.id === "record" || el.dataset.tab !== undefined || el.tagName === "HEADER" ? el.textContent : "")).join(" ").replace(/\s+/g, " ").trim(),
     press: (words: string) => wait(() => { const el = buttons().find((b) => b.textContent?.trim().startsWith(words)); if (!el) throw new Error(`Nothing to press: ${words}. There is: ${buttons().map((b) => b.textContent?.trim()).join(" | ")}`); el.click(); }),
-    names: () => all("#record-quick button").map((b) => b.textContent),
+    names: () => all("#record-quick button:not(.mk-pin)").map((b) => b.textContent),
     asks: () => all("dialog [name]").map((x) => x.getAttribute("name")),
     fill: (values: Record<string, string>) => {
       for (const [name, value] of Object.entries(values)) {

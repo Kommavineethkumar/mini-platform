@@ -11,6 +11,7 @@ import { buildAppDoc, buildFixtureDoc, buildPreviewDoc, TRIED_CHARS } from "../c
 import type { PreviewConfig } from "../core/previewRuntime";
 import type { Draft } from "../core/types";
 import type { Fixture } from "../core/workshop";
+import { documentsScript } from "./documents";
 import { motionNow } from "./motion";
 import { drawFrame } from "./repaint";
 
@@ -297,7 +298,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     if (tried.current?.base !== base && !tried.current?.mine) tried.current = null;
     const held = tried.current?.kv ?? kv;
     const html = draft.app
-      ? buildAppDoc(draft.app.html, { theme, textScale: textScaleNow(), motion: motionNow(), tried: true, ...(held ? { kv: held } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.hand ? { hand: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}), ...(pointer?.noted ? { noted: true } : {}) }, channel)
+      ? buildAppDoc(draft.app.html, { theme, textScale: textScaleNow(), motion: motionNow(), tried: true, documents: true, ...(held ? { kv: held } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.hand ? { hand: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}), ...(pointer?.noted ? { noted: true } : {}) }, channel)
       : buildPreviewDoc(draft, { theme, endpointUp }, channel);
     return { channel, html };
   };
@@ -397,6 +398,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     );
     const client = connectPreview(element, doc.channel, ({ type, kind, what, detail, message, title, text, ...rest }) => {
       if (type === "ask") asker.onEvent({ type, ...rest });
+      else if (type === "documents") void documentsScript().then((script) => { try { element.contentWindow?.postMessage({ mini_preview_cmd: 1, channel: doc.channel, type: "documents", script }, "*"); } catch { /* the frame is gone */ } });
       else if (type === "call" && typeof kind === "string" && typeof what === "string") {
         const call = { n: ++seq.current, kind, what, detail };
         setCalls((c) => [...c.slice(-39), call]);

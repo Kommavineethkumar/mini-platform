@@ -139,9 +139,27 @@ export const changedSince = (a: RecordApproval, value: Record<string, unknown>):
 /** What is written in the room. */
 export const keptLink = <T extends RecordTask | RecordApproval>(link: T): T & { v: 1 } => ({ v: 1, ...link });
 
-/** What Mini knows of one record, out of the room's entries. */
-export function linksOf(get: (id: string) => unknown, on: RecordAt): RecordLinks {
-  return { task: readRecordTask(get(taskEntry(on))), approval: readRecordApproval(get(approvalEntry(on))) };
+/**
+ * What was asked about records that are one now (sdk/js/src/joinedRecords.ts), read as one. An ask that is still open comes first, then
+ * one that wants changes, so nobody who was asked is forgotten; of two, the one that waits for `me`, then the one they asked.
+ */
+export function asOne(all: readonly RecordApproval[], me?: string): RecordApproval | null {
+  const nth = (a: RecordApproval) => ["asked", "changes", "approved"].indexOf(a.state) * 4 - (a.people?.some((p) => p.id === me && !p.said) ? 2 : 0) - (me && a.from === me ? 1 : 0);
+  const of = all.filter((a, i) => !a.ask || all.findIndex((x) => x.ask === a.ask) === i).sort((a, b) => nth(a) - nth(b)), first = of[0];
+  if (!first || of.length < 2) return first ?? null;
+  const same = of.filter((a) => a.state === first.state), to = [...new Set(same.flatMap((a) => a.to ?? []))], people = new Map<string, AskedPerson>();
+  // Somebody asked twice still has to answer the one that is open. In one that is settled nobody is waited for.
+  for (const a of of) for (const p of a.people ?? []) {
+    const had = people.get(p.id);
+    if (p.said ? !had || (had.said && (p.at ?? 0) > (had.at ?? 0)) : a.state === "asked") people.set(p.id, p);
+  }
+  const { any, to: _to, people: _people, ...rest } = first;
+  return { ...rest, ...(to.length ? { to } : {}), ...(people.size ? { people: [...people.values()] } : {}), ...(any && same.length < 2 ? { any } : {}) };
+}
+
+/** What Mini knows of one record, out of the room's entries. `was`: the records it was joined from, whose asks go with it. */
+export function linksOf(get: (id: string) => unknown, on: RecordAt, was: readonly string[] = [], me?: string): RecordLinks {
+  return { task: readRecordTask(get(taskEntry(on))), approval: asOne([on.id, ...was].flatMap((id) => readRecordApproval(get(approvalEntry({ table: on.table, id }))) ?? []), me) };
 }
 
 // ---- a record's status and a column of the Board

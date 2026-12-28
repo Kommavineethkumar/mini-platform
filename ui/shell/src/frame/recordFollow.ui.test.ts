@@ -162,3 +162,21 @@ it("puts the choice back when it could not be kept", async () => {
   kept.refuse = true; await click(tellMe()); await settle(100);
   expect(followed(item())).toBe(false);
 });
+
+it("goes on with the record it was joined into, says nothing twice, and is itself again when that is undone", async () => {
+  const r2 = { name: "Bolt", stage: "New", owner: "", createdAt: 1, addedBy: "Ben Ode", addedById: "ben" }, says = () => rows().map((r) => r.textContent ?? "").join(" | ");
+  await start();
+  // Of the other one this was never asked for, so what happened to it before is no news.
+  await lead("priya", "r2", { ...r2, owner: "Priya" }); vi.setSystemTime(Date.now() + 5000);
+  write("ben", APP, LEADS, [{ op: "set", id: "r2", value: { ...r2, owner: "Priya", "~:joined": ["r1"] } }, { op: "del", id: "r1" }]); await tell();
+  expect(says()).toBe("");
+  expect(followed(item())).toBe(true); vi.setSystemTime(Date.now() + 5000);
+  await lead("priya", "r2", { ...r2, owner: "Priya", stage: "Approved", "~:joined": ["r1"] });
+  expect(says()).toMatch(/Priya Shah changed ?Bolt in Leads/); expect(says()).toContain("Stage: Approved"); vi.setSystemTime(Date.now() + 5000);
+  write("ben", APP, `${TEAM}.comments`, [{ op: "set", id: "c1", value: { t: "leads", r: "r2", text: "They called", by: "Ben Ode" } }]); await tell();
+  expect(rows()).toHaveLength(1); expect(says()).toContain("They called"); expect(says()).not.toContain("removed"); expect(says()).not.toContain("Owner");
+  vi.setSystemTime(Date.now() + 5000);
+  write("ben", APP, LEADS, [{ op: "set", id: "r1", value: { ...r2, name: "Acme" } }, { op: "set", id: "r2", value: r2 }]); await tell();
+  await lead("priya", "r2", { ...r2, owner: "Kim" }); await lead("priya", "r1", { owner: "Priya" });
+  expect(says()).toMatch(/Priya Shah changed ?Acme in Leads/); expect(says()).not.toContain("Kim");
+});

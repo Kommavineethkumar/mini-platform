@@ -2,6 +2,7 @@
 // before"). Mini draws it in a window of its own over the app, in the app's colours, so every app has the same one and none has to
 // be made with it. What goes back is said field by field before anything is changed, and a teammate's newer change stays.
 import { changedFields, pastReader, putFields, putValue, rowsOf, type PastChange, type PastField, type PastPut, type PastReader, type PutField } from "./teamPast";
+import { PLACED } from "./teamJoin";
 import { fieldName, fieldValue, listen, readAs, short, titleOf, type TableWords } from "./teamBar";
 import { isOwn } from "./teamRoles";
 import type { RecordValue, TeamRecords } from "./teamRecords";
@@ -19,6 +20,7 @@ const holdsFile = (v: unknown) => (Array.isArray(v) ? v.length > 0 : !!v);
 /** A file that no record names stays in the workspace for this long (teamFiles.ts). */
 const FILE_MS = 7 * 24 * 60 * 60_000, OLD_FILE = "A file is kept for a week after it is taken off its record, so this one may not open any more.";
 
+const WRITTEN_DATE = /^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d(\.\d+)?)?Z?)?$/;
 /** A field's value as a person reads it, whole enough to tell two of them apart. `linked`: what a record of another table is called. */
 export function pastValue(v: unknown, f: PastField, linked: (table: string, id: unknown) => string): string {
   if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return "empty";
@@ -26,7 +28,9 @@ export function pastValue(v: unknown, f: PastField, linked: (table: string, id: 
   if (Array.isArray(v)) return short(v.map((x) => (f.type === "file" ? pastValue(x, f, linked) : String(x))).join(", "), f.type === "file" ? 600 : 160);
   if (typeof v === "object") { const { name } = v as { name?: unknown }; return typeof name === "string" && name ? short(name, 80) : f.type === "record" ? "a record" : "a file"; }
   if (f.type === "long") return short(String(v), 600);
-  return (typeof v === "string" && !/^date/.test(f.type) ? short(v, 160) : fieldValue(v, f.type)) || String(v);
+  // A day or a time that an app keeps as words is still a day or a time.
+  const dated = /^date/.test(f.type) ? f.type : typeof v === "string" && WRITTEN_DATE.test(v) ? (v.length > 10 ? "datetime" : "date") : "";
+  return (typeof v === "string" && !dated ? short(v, 160) : fieldValue(v, dated || f.type)) || String(v);
 }
 /** Two long texts that begin the same are told from a little before where they part. */
 export function apart(was: string, now: string): [string, string] {
@@ -181,13 +185,16 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
   };
   const DID = { add: "added", edit: "changed", gone: "removed", back: "put back" } as const;
 
+  /** A change of its place in the list alone: moved by hand, or pinned. */
+  const placed = (c: PastChange): string => PLACED.filter((k) => JSON.stringify(c.before?.[k] ?? null) !== JSON.stringify(c.after?.[k] ?? null)).map((k) => (k === "~:pin" ? (c.after?.[k] === true ? "Pinned to the top." : "Unpinned.") : "Moved in the order the team gave by hand.")).join(" ");
+
   /** One change to the record that is open. */
   const recordRow = (c: PastChange, later: PastChange[]): HTMLElement => {
     const now = current(c.table, c.id), row = line(c, el("span", `${who(c)} ${c.kind === "back" && c.before ? "put back what it was" : `${DID[c.kind]} it`}`, "who"));
     if (c.before && c.after) {
       const moved = changedFields(c.before, c.after, fields(c.table));
       row.append(...(c.steps ?? []).map((t) => el("div", t, "f wide")));
-      if (moved.length || !c.steps) row.append(...(moved.length ? moved.map((f) => move(f, c.before?.[f.name], c.after?.[f.name])) : [el("div", "Something changed that the app does not show here.", "note wide")]));
+      if (moved.length || placed(c) || !c.steps) row.append(...(moved.length ? moved.map((f) => move(f, c.before?.[f.name], c.after?.[f.name])) : [el("div", placed(c) || "Something changed that the app does not show here.", "note wide")]));
     } else row.append(...facts(c.table, c.after ?? c.before));
     if (!mayPut(c)) return row;
     const key = keyOf(c);
@@ -236,6 +243,7 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
       const moved = changedFields(c.before, c.after, fields(c.table));
       const all = [...(c.steps ?? []).map((t) => el("div", t, "f wide")), ...moved.map((f) => move(f, c.before?.[f.name], c.after?.[f.name]))];
       row.append(...all.slice(0, 2));
+      if (!all.length && placed(c)) row.append(el("div", placed(c), "note wide"));
       if (all.length > 2) row.append(el("div", `and ${all.length - 2} more`, "note wide"));
     }
     if (c.kind === "gone" && !now && heading && mayPut(c)) { const d = el("div", "", "do wide"), b = button("Put it back", `put ${keyOf(c)}`, () => void put(c.table, [c], whole)); b.setAttribute("aria-label", `Put ${title} back`); d.append(b); row.append(d); }

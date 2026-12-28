@@ -12,7 +12,7 @@
 // they can differ for a while. A new date on that record, or new words on that task, is no reason to undo what a teammate said there.
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { type CoreEntry, parseCoreDoc } from "@mini/types/coreRoom";
-import { agree, approvalEntry, columnFor, keptLink, linksRoom, readRecordTask, recordKeyOf, type RecordAt, type RecordTask, type StatusValue, statusFieldOf, statusFor, taskEntry } from "@mini/types/recordLinks";
+import { agree, approvalEntry, columnFor, keptLink, linkEntryOf, linksRoom, readRecordTask, recordKeyOf, type RecordAt, type RecordTask, type StatusValue, statusFieldOf, statusFor, taskEntry } from "@mini/types/recordLinks";
 import { RULE_VIA } from "@mini/types/teamRules";
 import { joinedFrom } from "@mini/sdk/joinedRecords";
 import { recordName } from "@mini/sdk/madeRecords";
@@ -252,8 +252,10 @@ async function recordsHeard(ev: MiniEvent, app: string, team: string, name: stri
   }
   // The task stays: it is the team's work, and says itself that what it was made of is gone.
   for (const id of doc.gone) { const link = task(id); if (link) { await keepTask(scope, table, { table: name, id }, null); await again(link); } }
-  // Nobody is asked about a record that is gone, and nothing says how that stood.
+  // Nobody is asked about a record that is gone, and nothing says how that stood. One that was made one with another is not gone: what
+  // was asked of it stays its own, and is read with that one (`asOne`), so when it is taken back each record has its own again.
   const asked = doc.gone.flatMap((id) => links.find((e) => e.id === approvalEntry({ table: name, id })) ?? []);
+  for (const e of [...asked]) if (await readRecord(scope, table, linkEntryOf(e.id)?.id ?? "")) asked.splice(asked.indexOf(e), 1);
   if (asked.length) await writeTeamRoom(scope, app, linksRoom(team), session, asked.map((e) => ({ op: "del", id: e.id, ifSeq: e.seq })));
 }
 const boardWith = (scope: CollabScope, link: RecordTask): CollabScope =>

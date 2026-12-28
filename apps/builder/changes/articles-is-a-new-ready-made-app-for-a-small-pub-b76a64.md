@@ -1,0 +1,1 @@
+minor: Articles is a new ready-made app for a small publisher: every article from the first idea through writer, editor and last reader, with each changed word marked, and release days that keep the articles in their order.
