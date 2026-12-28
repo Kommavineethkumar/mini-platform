@@ -47,7 +47,7 @@ export function scopeFor(tree: ContextsTree | null | undefined, mode?: CollabMod
   return {
     kind, key: collabScopeKey(kind, ids), account: act.account, ...(act.org ? { orgId: act.org } : {}), workspaceId: act.workspace,
     ...(act.project ? { projectId: act.project } : {}),
-      ...(prj?.sharedFrom ? { sharedFrom: prj.sharedFrom } : {}),
+    ...(prj?.sharedFrom ? { sharedFrom: prj.sharedFrom } : {}),
     label, role, ...(org?.role === "guest" ? { guest: true } : {}), capabilities: { ...capabilitiesFor(role, kind), ...(gone ? { canRead: false } : {}) },
     ...(acct?.user.id ? { self: { id: acct.user.id, name } } : {}),
   };

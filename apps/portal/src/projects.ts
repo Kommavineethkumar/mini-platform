@@ -99,6 +99,8 @@ export function deriveHealth(r: { open: number; overdue: number; targetDate?: st
 
 function roleLabel(projectRole: string | undefined, wsRole: string | undefined, orgAdmin: boolean): string {
   if (projectRole === "manager") return "Project manager";
+  // With no part in the workspace around it, a role that only looks says so.
+  if (projectRole === "viewer" && !wsRole && !orgAdmin) return "Project viewer";
   if (projectRole) return "Project member";
   if (wsRole === "admin") return "Workspace admin";
   if (wsRole) return "Workspace member";
@@ -210,8 +212,9 @@ export const summaryMap = (list: ProjectSummary[]) => new Map(list.filter((x) =>
 
 /** Project managers, workspace admins and org admins edit the project header (PORTAL_API § Project management). */
 export const canEditProject = (r: Pick<ProjectRow, "kind" | "manages">) => r.kind === "project" && r.manages;
-/** Non-guest project members may post a check-in; a manager may too even when not a listed member. */
-export const canPostUpdate = (r: Pick<ProjectRow, "kind" | "member" | "manages">, orgRole: string) => r.kind === "project" && orgRole !== "guest" && (r.member || r.manages);
+/** Non-guest project members may post a check-in; a manager may too even when not a listed member. Somebody a sharing workspace only lets look may not. */
+export const canPostUpdate = (r: Pick<ProjectRow, "kind" | "member" | "manages"> & Partial<Pick<ProjectRow, "sharedFrom" | "role">>, orgRole: string) =>
+  r.kind === "project" && orgRole !== "guest" && (r.manages || (r.member && !(r.sharedFrom && r.role === "viewer")));
 /** The author, a project manager, a workspace admin or an org owner/admin may delete a check-in. */
 export const canDeleteUpdate = (u: Pick<ProjectUpdate, "author" | "authorId">, meId: string, r: Pick<ProjectRow, "manages">) =>
   r.manages || bare(u.author?.id ?? u.authorId ?? "") === bare(meId);

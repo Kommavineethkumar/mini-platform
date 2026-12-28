@@ -22,7 +22,7 @@ const { MembershipEditor } = await import("./sections/Memberships");
 const { ConfirmHost, ToastHost } = await import("./kitx");
 const { clearPortalGetCache, setAccount } = await import("./portal");
 const { PortalError } = await import("./host");
-const { rollupProjects, placeWords } = await import("./projects");
+const { canPostUpdate, rollupProjects, placeWords } = await import("./projects");
 const { outOfReach, normShare, shareChanges, upTo } = await import("./projectShares");
 type Row = ReturnType<typeof rollupProjects>[number];
 
@@ -173,6 +173,9 @@ it("gives a workspace's admin nothing in a project it only takes part in", () =>
     { id: "p1", name: "Handover", role: "viewer", sharedFrom: "Design" }, { id: "p2", name: "Queue", role: "", sharedWith: ["Sales", "Design"] },
   ] }] });
   expect(theirs).toMatchObject({ manages: false, role: "viewer", sharedFrom: "Design" });
+  // Somebody the sharing workspace only lets look is told so, and is not offered a check-in that would be refused.
+  expect(theirs.roleLabel).toBe("Project viewer");
+  expect([canPostUpdate(theirs, "member"), canPostUpdate({ ...theirs, role: "member" }, "member")]).toEqual([false, true]);
   expect(own).toMatchObject({ manages: true });
   expect(placeWords(theirs!)).toBe("Support, shared by Design");
   expect(placeWords(own!)).toBe("Support, shared with Sales and Design");

@@ -92,7 +92,7 @@ nav:has(> .row, > * > .row), .mini-sheet > .db, .mini-dialog > .db { scroll-padd
 .pt-need-presence { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .pt-need-empty { margin: 0; font-size: var(--fs-sm); }
 /* A project somebody offers waits right below (ProjectShares.tsx): then nobody is all caught up. */
-section:has(.pt-need-clear):has(+ section .project-offers) { display: none; }
+div:has(> section > .pt-need-clear):not(:has(.pt-need-presence)):has(+ section .project-offers) { display: none; }
 
 /* Home › Your workspaces and projects: a workspace's projects under its name, on its own left edge. */
 .portal-projectlinks { display: flex; flex-wrap: wrap; gap: 0 var(--sp-15); margin: 0; padding: 0 0 0 calc(var(--sp-8) + var(--sp-1)); list-style: none; min-width: 0; }
