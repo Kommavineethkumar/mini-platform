@@ -1377,6 +1377,13 @@ describe("changes made with no connection", () => {
     expect(bar()?.querySelector("li")).toBeNull();
     expect(bar()?.textContent).toContain("Shared with Design");
   });
+  it("names what the record belongs to, where its own name fits many", async () => {
+    const { team } = fakeTeam({ ...on, clashes: 1 }), w = { people: { one: "person", title: "name" }, months: { one: "month", title: "month", fields: [{ name: "marks", type: "long" }, { name: "person", type: "link", table: "people" }] } };
+    Object.assign(team, { records: () => [{ table: "people", id: "p", value: { name: "Kai" }, at: 1 }], clashes: () => [{ key: "months/a/marks", table: "months", id: "a", kind: "field", field: "marks", mine: "8 Late", theirs: "8 Away", value: { month: "2026-12", person: "p" }, by: "Sam Lee", at: 1 }] });
+    off = mountTeamBar(team, document, undefined, { words: w }); await tick();
+    await press("Choose");
+    expect(bar()?.querySelector("li")?.textContent).toContain("Marks of 2026-12 · Kai");
+  });
   it("names both where it is about a record of another app, and offers no way to keep the two in one", async () => {
     const { team } = fakeTeam({ ...on, clashes: 1 }), w = { deals: { one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "customer", type: "record", was: ["client"] }] } };
     Object.assign(team, { clashes: () => [{ key: "deals/a/customer", table: "deals", id: "a", kind: "field", field: "customer", one: true, mine: { ref: "a/b/2", name: "Birch" }, theirs: { ref: "", name: "Oak" }, value: { name: "Acme" }, by: "Sam Lee", at: 1 }] });
