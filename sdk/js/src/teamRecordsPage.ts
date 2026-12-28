@@ -246,7 +246,11 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     views: () => (shared() && !team.state().opening ? team.views : null),
     may: (what, t, id) => team.may(what, t, id),
     reports: () => (shared() ? team.reports : null),
-    people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
+    /** Whoever may only look is not among the names others can choose. The page still knows who they are, to say what is theirs. */
+    people() {
+      const me = team.me(), all = team.people().map((p) => ({ name: p.name, me: p.id === me.id }));
+      return all.some((p) => p.me) || !me.id || !me.name || !team.state().readOnly || team.state().using !== "team" ? all : [...all, { name: me.name, me: true }];
+    },
     comments(t, id) {
       const s = team.state();
       if (!talk || s.using !== "team" || !s.talk || !team.records().some((r) => r.table === t && r.id === id)) return null;
