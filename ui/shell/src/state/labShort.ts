@@ -6,7 +6,7 @@
 export const LAB_SHORT: Readonly<Record<string, string>> = {
   // sorted:begin
   a11ypreview: "Preview text size, contrast and other accessibility choices before you keep them.",
-  acrossday: "The home page shows today in all your workspaces, and says when two events clash.",
+  acrossday: "The home page shows your events, tasks and requests from all your workspaces in one place.",
   addonperf: "Tells you when an app's add-ons may slow Mini down.",
   afterfail: "After a failure: open the errors, ask the Agent or run it again.",
   afterpull: "After a git pull: see what came in and what to do before the project runs again.",
