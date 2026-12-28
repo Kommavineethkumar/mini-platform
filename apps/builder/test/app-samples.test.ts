@@ -97,7 +97,7 @@ describe("samples in an app", () => {
   });
 
   it("stay samples when they are changed or removed, and clearing asks about the ones the person changed", async () => {
-    const { p, h } = await start([["tb:deals:mine1", MINE]]);
+    const { h } = await start([["tb:deals:mine1", MINE]]);
     await h.fill();
     const { deals, firms } = h.api();
     const [a, b] = deals.all().filter((r) => r.demo && r.firm) as [Rec, Rec];

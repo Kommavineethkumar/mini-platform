@@ -36,6 +36,6 @@ DONE WHEN:
 4. Close and open the app: all is still there.`;
 
 export default {
-  id: "sitelog", name: "Site diary", icon: "tools", html: together(html), plan,
+  id: "sitelog", name: "Site diary", icon: "home", html: together(html), plan,
   description: "Who was on each building site each day, what was done with photos, and what is still needed there.",
 } satisfies ReadyPage;

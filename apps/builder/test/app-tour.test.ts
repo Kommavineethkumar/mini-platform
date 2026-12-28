@@ -177,6 +177,15 @@ describe("the tour on the page", () => {
       expect(root(win)?.querySelector(".note")?.textContent).toBe("To see this again, open the Command bar and type “Show me around”.");
     }
   });
+  it("makes room when the app says something with an Undo in the same place", async () => {
+    const win = page(LEADS);
+    kit(win, { steps: STEPS }).run({ asked: false, end: () => {} });
+    press(win, "Skip");
+    win.document.body.insertAdjacentHTML("beforeend", '<div class="toast"></div>');
+    expect(root(win)?.querySelector(".note")?.textContent).toMatch(/Show me around/);
+    win.document.querySelector(".toast")?.setAttribute("data-open", "");
+    await until("the note to go", () => !win.document.querySelector("mini-tour"));
+  });
   it("goes on to the next step when the app takes the part away, and waits behind the app's own window", async () => {
     const win = page(LEADS);
     kit(win, { steps: STEPS }).run({ asked: false, end: () => {} });

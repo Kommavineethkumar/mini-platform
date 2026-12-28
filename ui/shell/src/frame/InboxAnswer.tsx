@@ -7,6 +7,7 @@ import { answerAt, askedIn, closeAnswer, giveBack, nod, openAnswer, pickAnswer, 
 import { NO_ANSWERS, answersFor, type Answers } from "../state/inboxAnswerLogic";
 import type { InboxItem } from "../state/inboxLogic";
 import { isAppNotification } from "@mini/types";
+import { LOOKS_GOOD, NEEDS_CHANGES } from "@mini/types/itemQuestion";
 import { noteWords } from "../state/itemDiscussions";
 import { pressed } from "../state/itemQuestionLogic";
 import { rolesIn } from "../state/teamWrites";
@@ -68,13 +69,15 @@ export function InboxPicks({ it, who, fresh, says, follow, back }: { it: InboxIt
   if (!at) return null;
   if (a.over) return <p class="inbox-picks inbox-reads">{a.over}</p>;
   const { q, scope } = at, busy = a.phase !== "idle";
+  // Asked for a look: what should change is asked at once, or whoever asked has to ask for it.
+  const why = q.answers.length === 2 && q.answers[0] === LOOKS_GOOD && answerable(it).reply ? q.answers.indexOf(NEEDS_CHANGES) : -1;
   const go = async (picked: readonly number[]) => { choose(picked); const then = follow(); if (await pickAnswer(it.key, picked)) then(); else if (answerAt(it.key).over) back(); };
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset has a frame and a legend of its own
     <div class="inbox-picks" role="group" aria-label={`Answers to ${who}`} aria-describedby={id}>
       {q.answers.map((answer, i) => (
         <Button key={answer} size="sm" disabled={busy} busy={!q.several && a.phase === "picking" && chosen.includes(i)} pressed={q.several ? chosen.includes(i) : undefined}
-          onClick={() => (q.several ? choose(pressed(q, chosen, i)) : void go([i]))}>{answer}</Button>
+          onClick={() => (q.several ? choose(pressed(q, chosen, i)) : i === why ? openAnswer(it.key, i) : void go([i]))}>{i === why ? `${answer}…` : answer}</Button>
       ))}
       {q.several && <Button size="sm" kind="primary" disabled={busy || !chosen.length} busy={a.phase === "picking"} onClick={() => void go(chosen)}>Send</Button>}
       <p class={says || q.several ? "inbox-reads" : "sr-only"} id={id}>{q.several && "Pick one or several. "}<span class={says ? undefined : "sr-only"}>{`Everyone in ${teamOf(scope.label)} sees who picked what.`}</span></p>
@@ -119,7 +122,7 @@ export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; w
 
 /** `ask`: about something the reader gave them; its first words are marked, to be written over or sent as they are. */
 export function Box({ k, who, ask, follow, back }: { k: string; who: string; ask?: boolean; follow: () => () => void; back: () => void }) {
-  const a = answerAt(k), verb = a.missing ? "What is missing?" : a.stuck ? "What is in the way?" : ask ? `Ask ${who}` : `Reply to ${who}`;
+  const a = answerAt(k), changes = a.changes !== undefined, verb = changes ? "What should change? (optional)" : a.missing ? "What is missing?" : a.stuck ? "What is in the way?" : ask ? `Ask ${who}` : `Reply to ${who}`;
   const field = useRef<HTMLTextAreaElement>(null), id = useId();
   const busy = a.phase !== "idle", closed = a.target?.closed;
   if (busy) open.add(k);
@@ -142,7 +145,7 @@ export function Box({ k, who, ask, follow, back }: { k: string; who: string; ask
       <div class="inbox-send">
         {a.notice && !a.target && <Button size="sm" kind="ghost" onClick={() => void readTarget(k)}>Try again</Button>}
         <Button size="sm" kind="ghost" onClick={close}>Cancel</Button>
-        <Button size="sm" kind="primary" type="submit" busy={busy} disabled={busy || !!closed || !a.text.trim()}>Send</Button>
+        <Button size="sm" kind="primary" type="submit" busy={busy} disabled={busy || !!closed || (!changes && !a.text.trim())}>Send</Button>
       </div>
     </form>
   );

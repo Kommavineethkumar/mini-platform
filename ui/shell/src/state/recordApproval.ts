@@ -80,8 +80,10 @@ async function settle(scope: CollabScope, conversation: string, why: Why): Promi
   if (!ask) return;
   if (why === "filled" && (ask === "gone" || ask.m.from !== `user:${me}`)) return;
   if (ask !== "gone") await withNames(scope, r, [ask.m.from, ...ask.m.mentions]);
-  const room = linksRoom(r.table.team), id = approvalEntry({ table: r.table.table, id: r.id });
-  const [entries, record] = await Promise.all([readTeamRoom(scope, r.item.appId, room), readRecord(scope, r.table, r.id)]);
+  const room = linksRoom(r.table.team), [entries, record] = await Promise.all([readTeamRoom(scope, r.item.appId, room), readRecord(scope, r.table, r.id)]);
+  // Made one with another: how it stands is said there, and what that one says of itself changes only with a new answer.
+  const at = record?.id ?? r.id, id = approvalEntry({ table: r.table.table, id: at });
+  if (at !== r.id && why !== "asked" && why !== "answered" && entries.some((e) => e.id === id)) return;
   const was = entries.find((e) => e.id === id), had = readRecordApproval(was?.value);
   let next = !record ? null : ask === "gone" ? (had?.state === "asked" ? null : undefined) : approvalNow(ask.m, ask.q, slots, ask.messages, r.nameOf, Date.now());
   if (next) next = readRecordApproval(keptLink(next));

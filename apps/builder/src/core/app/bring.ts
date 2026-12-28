@@ -37,6 +37,8 @@ export interface TakeOptions {
   found?: "update" | "skip";
   /** Rows are compared with each other too: the second row of the same name changes the first. */
   each?: boolean;
+  /** A row may say which record it changes, by an `id` of its own (the Agent, changing many at once). */
+  ids?: boolean;
   /** Records the table may hold. */
   limit: number;
   /** Words that do not fit are refused rather than cut: a person is there to read it (records.ts `make`). */
@@ -123,6 +125,10 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
       try {
         if (!given || typeof given !== "object" || Array.isArray(given)) throw new Error("This is not a record.");
         const values = { ...given } as Record<string, unknown>;
+        const id = o.ids && !tools.blank(values.id) ? tools.text(values.id, 200, false) : "";
+        if (o.ids) delete values.id;
+        const same = id ? next.get(id) : undefined;
+        if (id && !same) throw new Error(`There is no ${t.one} with the id "${tools.text(id, 60, false)}".`);
         for (const k of Object.keys(values)) tools.settable(t, k);
         const can = t.fields.filter((f) => f.type !== "file" && !f.works);
         const extra = Object.keys(values).find((k) => !can.some((f) => f.name === k));
@@ -136,8 +142,8 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
           found.set(r.id, [r]);
         }
         const near = (name: string) => [...found.values()].flat().filter((r) => indexes.get(name)?.ids.get(r.id) === r);
-        let from: AppRecord | null = null;
-        if (by) {
+        let from: AppRecord | null = same ?? null;
+        if (by && !same) {
           const said = tools.blank(values[by.name]) ? "" : key(tools.value([...tables], by, values[by.name], near));
           if (said && o.found === "skip" && matches.has(said)) {
             out.skipped++;
@@ -149,7 +155,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
         }
         if (from) {
           // It is the same one, however the row writes its name.
-          if (by) delete values[by.name];
+          if (by && !same) delete values[by.name];
           const before = changed.get(from.id);
           const start = before?.to ?? from;
           const fields = tools.make([...tables], t, values, start, near, o.whole, held.find);

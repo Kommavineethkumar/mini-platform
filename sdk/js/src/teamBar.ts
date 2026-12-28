@@ -6,6 +6,7 @@ import type { SharedTo } from "@mini/types/sharedItem";
 import type { RecordLinks } from "@mini/types/recordLinks";
 import { namedIn, namePicker, type NamePicker } from "./atNames";
 import { isRecord, sameData } from "./protocol";
+import { type DueTable, duesOf } from "./recordDue";
 import { type ImportNews, withImports } from "./teamImports";
 import { clashLine, clashRow, together, connectionWords, waitingRow, type JoinWords } from "./teamJoinView";
 import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
@@ -37,7 +38,7 @@ export interface BarApp { words?: TableWords; /** The version of the app that is
   /** The meeting that can be started or joined now (teamMeetView.ts), or none. */ meet?(): { label: string; run(): void } | null;
   /** Mini's own window with who changed what: of one record, or of all of them. */ history?(on?: NonNullable<BarAt["on"]>): void;
   /** Whether this person can hand a record to a teammate now, and Mini's own window for it. */ can?(on: NonNullable<BarAt["on"]>): boolean; hand?(on: NonNullable<BarAt["on"]>, to?: SharedTo, note?: string): void;
-  /** Opens the record's task on the Board (or adds one), or asks a teammate to approve it. */ ask?(on: NonNullable<BarAt["on"]>, act: "board" | "approve"): void;
+  /** Opens the record's task on the Board (or adds one), asks a teammate to approve it, or lets this person choose when they hear that it is due. */ ask?(on: NonNullable<BarAt["on"]>, act: "board" | "approve" | "remind"): void;
   /** The person changed a shared record by hand and the Portal has it: `cb` looks whom they put on it. `was`: none for a new one. */ onKept?(cb: (on: NonNullable<BarAt["on"]>, was: TeamChange["value"] | undefined, now: TeamChange["value"]) => void): void;
   /** Whether there is a meeting to start or join is something else now. */ onMeet?(cb: () => void): void;
   /** The person opened Mini's form to hand a record over, from anywhere in the app: the line's own offer for it is done. */ onHand?(cb: (on: NonNullable<BarAt["on"]>) => void): void;
@@ -300,6 +301,12 @@ const sharesWith = (roles: TeamRoles | null, files = false, project?: string): s
 /** How far this person goes, where that is less than changing everything. */
 const mineOnly = (s: TeamState): string | undefined => (s.can === "add" && !s.readOnly ? "You can add, and change what you added." : undefined);
 
+/** A table as recordDue.ts reads one. */
+export function dueTable(table: string, words: TableWords | undefined): DueTable | null {
+  const w = words?.[table];
+  return w ? { one: w.one, title: w.title, fields: w.fields ?? [] } : null;
+}
+const dueOf = (table: string, value: unknown, words: TableWords | undefined) => { const t = dueTable(table, words); return t ? duesOf(t, value) : []; };
 /** What the line says and offers, as plain data. */
 export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack" | "putAllBack" | "comments" | "comment" | "uncomment" | "records" | "people" | "files" | "roles" | "may" | "waiting" | "takeBack" | "clashes" | "settleClash" | "links">, app: BarApp = {}, now = Date.now(), most = ROWS, at: BarAt = {}): BarView | null {
   const cancel: Choice = { label: "Cancel", go: "none" };
@@ -375,7 +382,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
       const told = [...new Set(namedIn(mine, team.people()).named.map((x) => x.person))].filter((p) => p.id !== team.me().id);
       const away = mine && at.handed !== last?.key ? others.filter((p) => !told.includes(p) && !s.here.includes(p.name) && saysMe(mine, p.name, names.filter((x) => x !== p.name))) : [], one = told.concat(away);
       return {
-        icon: "team", text: `Comments on ${title}`, more: s.notice ? s.notice : s.offline ? "You are offline. You can comment when you are back." : told.length ? `${namesOf(told.map((p) => firstName(p.name)))} ${told.length === 1 ? "has" : "have"} this in the inbox too. An answer there stands here as well.` : away.length ? `${namesOf(away.map((p) => firstName(p.name)))} will see this in the app. Hand it to ${away.length === 1 ? "them" : "one of them"}, and it is in their inbox too.` : `${stands ? `${stands} ` : ""}${everyone}${other && !s.readOnly ? ` Type @ to name someone, and ${can ? "it is in their inbox too" : "it stands first for them"}.` : ""}`,
+        icon: "team", text: `Comments on ${title}`, more: s.notice ? s.notice : s.offline ? "You are offline. You can comment when you are back." : (stands ? `${stands} ` : "") + (told.length ? `${namesOf(told.map((p) => firstName(p.name)))} ${told.length === 1 ? "has" : "have"} this in the inbox too. An answer there stands here as well.` : away.length ? `${namesOf(away.map((p) => firstName(p.name)))} will see this in the app. Hand it to ${away.length === 1 ? "them" : "one of them"}, and it is in their inbox too.` : `${everyone}${other && !s.readOnly ? ` Type @ to name someone, and ${can ? "it is in their inbox too" : "it stands first for them"}.` : ""}`),
         rows: said.slice(-most).map((c) => ({
           key: c.key, text: c.text, more: `${c.meet ? "Decided in a meeting, " : ""}${c.mine ? (c.meet ? "you" : "You") : c.by || "Someone"}`, when: c.waiting ? "Not sent yet" : whenOf(c.at, now),
           ...(c.mine && !s.readOnly && !s.offline ? { act: { label: "Take back", about: short(c.text, 60), run: () => team.uncomment(c.key), puts: c.text } } : {}),
@@ -387,6 +394,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
           ...(can ? [{ label: "Hand to a teammate…", leaves: true as const, run: async () => hand?.(on, one.length === 1 ? sharedTo(one[0]) : undefined) }] : []),
           ...(ask && !s.offline && (can || linked.task) ? [{ label: linked.task ? "Open its task" : "Add to the Board", leaves: true as const, run: async () => ask(on, "board") }] : []),
           ...(ask && can && linked.approval?.state !== "asked" ? [{ label: "Ask for approval…", leaves: true as const, run: async () => ask(on, "approve") }] : []),
+          ...(ask && !s.offline && dueOf(on.table, record.value, app.words).length ? [{ label: "Reminders…", leaves: true as const, run: async () => ask(on, "remind") }] : []),
           ...past(on),
           ...(open && at.from !== "none" ? [{ label: `Open ${title}`, leaves: true as const, run: async () => open(on.table, on.id) }] : []),
           back,

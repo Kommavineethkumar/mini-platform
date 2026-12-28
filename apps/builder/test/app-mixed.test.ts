@@ -32,8 +32,6 @@ const wait = (what: () => void) => vi.waitFor(what, { timeout: 4000, interval: 1
 type Person = ReturnType<ReturnType<typeof office>["person"]>;
 const file = (id: string) => ({ id, name: `${id}.png`, type: "image/png", size: 3 });
 const visit = (id: string, more: object = {}): [string, unknown] => [`tb:visits:${id}`, { id, createdAt: 1, updatedAt: 1, what: id, place: null, due: "2099-01-05", status: "Planned", currency: "EUR", price: 10, amount: 2, photos: [], outcome: "", repeats: "Does not repeat", ...more }];
-const NAMES = Object.keys(FIELDS);
-const bare = (v: Rec) => Object.fromEntries(NAMES.map((k) => [k, v[k]]));
 
 /** One of Mini's own windows in the app, as a person uses it. */
 function hand(p: Person, which: "records" | "reports") {

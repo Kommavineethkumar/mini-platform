@@ -31,6 +31,15 @@ describe("a form to start from", () => {
     expect(askable(t, [t]).map((x) => x.name)).not.toEqual(expect.arrayContaining(["tags"]));
     expect(askable(t, [t]).some((x) => ["pick", "addedBy"].includes(x.name))).toBe(false);
   });
+  it("does not ask for what names a record of another app, and leaves such a question out of an older form", () => {
+    const now = table({ fields: [...table().fields, f("client", "text", { fixed: true })] }), old = table({ fields: [...table().fields, f("client", "text")] });
+    expect(askable(old, [old]).map((x) => x.name)).toContain("client");
+    expect(askable(now, [now]).map((x) => x.name)).not.toContain("client");
+    const form = madeFormOf({ ...blankMadeForm(old, [old]), name: "Ask" }, old, [old], { by: ASHA, at: 1 });
+    expect(form.asks.map((a) => a.id)).toContain("client");
+    expect(draftNow(form, now, [now]).asks.map((a) => a.id)).not.toContain("client");
+    expect([outOfDate(form, [old]), outOfDate(form, [now])]).toEqual([false, true]);
+  });
   it("is not made for a table whose records have no name in words, or that needs what only the app can add", () => {
     expect(noFormFor(table(), [table()])).toBeNull();
     const when = table({ title: "due" }), list = table({ fields: [...table().fields, f("parts", "list")], required: ["parts"] });
