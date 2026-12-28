@@ -4,17 +4,18 @@
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, LinkButton, Pill, Section, ago } from "@mini/kit";
+import { CORE_APP } from "@mini/types/coreRoom";
 import { mayWriteTasks } from "../answerHere";
-import { appsAt, isForbidden, mini } from "../host";
+import { appsAt, mini } from "../host";
 import { appAt, appsIn, openItem, placeId, type AppHere, type Place } from "../itemDiscussions";
 import { useResource } from "../kitx";
 import { useOnScreen } from "../onScreen";
 import { PackageIcon } from "../PackageIcon";
-import * as api from "../portal";
 import { boardContext, isClosed, type ProjectRow } from "../projects";
 import { UnderOfflineLine } from "../reach";
 import { useSession, type Session } from "../session";
 import { TEAM_LIMIT, TEAM_PLACES, appChips, inTurn, isWith, itemAt, itemWords, lately, placesOf, teamItems, type AppChip, type NamedPlace, type TeamItem } from "../teamItems";
+import { forgetRoomReads, roomOnce } from "../teamRoom";
 import { bare } from "../util";
 import { ownFirst } from "../workspaceHome";
 import { meOf } from "./answerParts";
@@ -35,7 +36,7 @@ const KEPT_MAX = 64;
 /** The reads on their way, by the same key. */
 const begun = new Map<string, { at: number; read: Promise<Read> }>();
 /** Test hook: forget what was read. */
-export function forgetTeamItems() { kept.clear(); begun.clear(); }
+export function forgetTeamItems() { kept.clear(); begun.clear(); forgetRoomReads(); }
 
 /** What is installed in a place, or null when it could not be asked. */
 async function readApps(account: string, org: string, place: Place): Promise<Read["apps"]> {
@@ -60,10 +61,7 @@ function readOnce(key: string, start: () => Promise<Read>): Promise<Read> {
 async function readPlace(account: string, org: string, me: string, { place }: NamedPlace, was: Read | undefined): Promise<Read> {
   const scope = { kind: place.kind, id: bare(place.id) };
   // A Portal without these rooms, or a place that is not this person's to read, has nothing to show; that is no failure.
-  const room = async (read: typeof api.shelvedItems) => {
-    try { return await api.orMissing(read(account, org, scope)); } catch (e) { if (isForbidden(e)) return null; throw e; }
-  };
-  const [shelf, items] = await Promise.allSettled([room((...a) => api.shelvedItems(...a)), room((...a) => api.discussedItems(...a))]);
+  const [shelf, items] = await Promise.allSettled([roomOnce(account, org, me, scope, CORE_APP, "shelf"), roomOnce(account, org, me, scope, CORE_APP, "items")]);
   const failed = shelf.status === "rejected" || items.status === "rejected";
   if (failed && was) return { ...was, failed };
   const found = teamItems({ shelf: shelf.status === "fulfilled" ? shelf.value : null, items: items.status === "fulfilled" ? items.value : null }, place, me);

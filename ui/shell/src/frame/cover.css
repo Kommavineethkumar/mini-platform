@@ -2,6 +2,7 @@
    has the look of what a teammate handed over (handWork.css) but nothing waits behind it. */
 .going-away-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; }
 @media (max-width: 560px) { .going-away-two { grid-template-columns: minmax(0, 1fr); } }
+.going-away-again { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .going-away-due { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-body); line-height: 1.4; overflow-wrap: anywhere; }
 .going-away-due :is(p, ul) { margin: 0; }
 .going-away-due ul { padding-inline-start: var(--sp-5); }

@@ -50,7 +50,9 @@ import { projectRowId } from "./inProject";
 import { shownTask } from "./openTasks";
 import { useHandOver } from "./HandOver";
 import { useAway } from "./useAway";
+import { AwayInstead } from "./AwayInstead";
 import { useLookOver } from "./LookOver";
+import { askerIn } from "@mini/briefs/handover";
 import { useHowGoing } from "./AskProgress";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
 import { useInboxSeen } from "./inboxSeen";
@@ -79,7 +81,7 @@ export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string
 /** Said of a comment written offline, for as long as it waits. */
 const WAITS = "Not sent yet. It goes out when you are online.";
 
-export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = null, following = null, onHeard, linked = null, asked, askerHears = false, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose: leave, typed, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, beside, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = null, following = null, onHeard, linked = null, asked, asksKnown = false, askerHears = false, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose: leave, typed, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, beside, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** Which comments are new to this person (NewComments.tsx). */
   reads?: NewComments | undefined;
@@ -94,6 +96,8 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
   /** What made this task, with the way back (AddArrived.tsx). */
   /** The request form it was asked for with, by name. */
   asked?: string | undefined;
+  /** The board's list of requests was read. Until then the task's own notes say whether it is one. */
+  asksKnown?: boolean | undefined;
   /** Whoever made this request can be told of it. */
   askerHears?: boolean | undefined;
   origin?: ComponentChildren;
@@ -556,8 +560,9 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
   const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
   const isDone = task.column === boardDoneColumn(data.board);
+  const assigneeBox = useRef<HTMLDivElement>(null);
   const away = useAway(data.people, meId, today, !data.board.personal && !isDone);
-  const awayNow = away.line((!data.board.personal && !canEdit ? assignedUserId(task) : assignee.match(/^user:(.+)$/)?.[1]) ?? "", displayedDue || null);
+  const chosenId = (!data.board.personal && !canEdit ? assignedUserId(task) : assignee.match(/^user:(.+)$/)?.[1]) ?? "", awayNow = away.line(chosenId, displayedDue || null);
   const planning = usePlanTime({ task: planTask(task, mini.context), due: displayedDue, today, done: isDone });
   const focusing = useFocusTask({ task, done: isDone, shared: !data.board.personal });
   // Notes that are nothing but steps would say every line twice, so their box folds away. It stays as it is once the person is in it.
@@ -740,7 +745,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     onCheck: () => setCommentRefresh((n) => n + 1), onRows,
   });
   const lookOver = useLookOver({
-    task, data, comments: heard, meId, api, isOpen: () => sheet.open, locked: saving || !!discard || hand.open,
+    task, data, comments: heard, meId, api, asker: asked ? bare(task.createdBy.id) : asksKnown ? undefined : askerIn(task), isOpen: () => sheet.open, locked: saving || !!discard || hand.open,
     onRead: (t) => { base.current = { ...base.current, column: t.column }; onSaved(t); },
     onSaid: (c) => { addToList(c); if (!onlyHere(c.id)) onCommented(task.id); },
     onCheck: () => setCommentRefresh((n) => n + 1),
@@ -1317,10 +1322,11 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
               })}
             </select>
             <span class="k">Assignee</span>
-            <div class="stack">
+            <div class="stack" ref={assigneeBox}>
               <Listbox ariaLabel="Assignee" value={!personal && !canEdit ? current : assignee} options={assigneeOptions} disabled={!canEdit || saving} onChange={(value) => editDraft(() => setAssignee(value))} />
               <span class="sr-only" role="status">{awayNow ? `${awayNow}.` : ""}</span>
               <div class="away-line" aria-hidden="true" hidden={!awayNow}>{awayNow && <span>{awayNow}.</span>}</div>
+              {canEdit && <AwayInstead cover={away.cover(chosenId, displayedDue || null)} name={people.find((p) => p.id === chosenId)?.name ?? "them"} disabled={saving} onChoose={(p) => { editDraft(() => setAssignee(userAddress(p.id) ?? "")); assigneeBox.current?.querySelector("button")?.focus(); }} />}
               {!data.board.personal && canEdit && directory?.error && !talk?.offline && <div>
                 <p role="status">Could not load team bots: {directory.error}</p>
                 <Button size="sm" disabled={saving} onClick={() => editDraft(() => setBotReadAttempt(botReadAttempt + 1))}>Retry team bots</Button>

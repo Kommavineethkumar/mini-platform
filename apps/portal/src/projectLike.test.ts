@@ -32,6 +32,9 @@ describe("what to start from", () => {
 });
 
 describe("what comes along", () => {
+  it("takes over no request: nobody asked for the new task with a form", () => {
+    expect(planOf(from({ tasks: [task("t1", { notes: "For the site\n\nAsked with the form “Design request”." })] }), all).tasks[0]?.body.notes).toBe("For the site");
+  });
   it("takes title, notes and labels of a task and nothing else, with its steps not done", () => {
     const b = from({ tasks: [task("t1", { title: "Book\nthe hall", notes: "Call first\n- [x] ask\n1. [X] pay\nnot [x] this\u0007\n", labels: ["Venue", "venue", 7, "x"], done: true, assignee: "user:ben", assigneeLabel: "Ben", fields: { f: 1 }, commentCount: 3, risk: "high" })] });
     expect(planOf(b, all).tasks).toEqual([{ key: "t1", body: { title: "Book the hall", notes: "Call first\n- [ ] ask\n1. [ ] pay\nnot [x] this", labels: ["Venue", "x"] } }]);

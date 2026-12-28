@@ -25,8 +25,8 @@ const DAY = 24 * 60;
 
 export const daysAsked = (today: string): { from: string; to: string; limit: number; ids: true } => ({ from: today, to: addDays(today, ROOM_DAYS - 1), limit: MOST, ids: true });
 
-/** Days away, both included. `cover`: who they said takes over, in Schedule's words for them. */
-export interface AwaySpan { from: string; to: string; cover: string }
+/** Days away, both included. `cover`: who they said takes over, in Schedule's words for them. `coverId`: the same, while they are on this board. */
+export interface AwaySpan { from: string; to: string; cover: string; coverId?: string }
 export interface PersonAhead { away: AwaySpan[]; busy: ReadonlyMap<string, readonly Span[]> }
 /** By user id. `until`: the first day whose meetings are not all known, when there were more than Schedule gives at once.
  *  `asOf`: the day this is from, when Schedule has not been open on this computer for a day or more. */
@@ -86,7 +86,7 @@ export function readAhead(answer: unknown, people: readonly Pick<Person, "id" | 
   for (const s of rows(a.away)) {
     const id = s.yours === true ? meId : whose(s.id, s.person);
     if (!id || typeof s.from !== "string" || typeof s.to !== "string" || !isDay(s.from) || !isDay(s.to) || s.to < s.from) continue;
-    const span = { from: s.from, to: s.to, cover: plain(typeof s.coverId === "string" ? board.get(bare(s.coverId))?.name : "") || plain(s.cover) };
+    const coverId = whose(s.coverId, s.cover), span: AwaySpan = { from: s.from, to: s.to, cover: plain(coverId ? board.get(bare(coverId))?.name : "") || plain(s.cover), ...(coverId && coverId !== id ? { coverId } : {}) };
     away.set(id, [...(away.get(id) ?? []), span]);
     if (s.yours !== true && !s.id) byName.set(id, [...(byName.get(id) ?? []), span]);
   }
@@ -153,9 +153,19 @@ export function awayWhenDue(id: string, due: string | null, ahead: Ahead | null,
   return s ? (on === today ? awayWords(s, today) : "Away when it is due") : awayLine(id, ahead, today);
 }
 
+/** The days away that a task falls in: on the day it is due, or today while it has none. */
+const spanThen = (id: string, due: string | null, ahead: Ahead | null, today: string): AwaySpan | undefined => {
+  const on = due && (daysUntil(due, today) ?? -1) >= 0 ? due : today;
+  return ahead?.by.get(id)?.away.find((x) => x.from <= on && on <= x.to);
+};
+/** Whoever covers for them then, by user id. Nobody when that one is away as well. */
+export function coverThen(id: string, due: string | null, ahead: Ahead | null, today: string): string | null {
+  const to = spanThen(id, due, ahead, today)?.coverId;
+  return to && !spanThen(to, due, ahead, today) ? to : null;
+}
 /** Away on the very day a task is due, or today while it has none, in full and with who covers. "" for anyone who is there. */
 export function awayThen(id: string, due: string | null, ahead: Ahead | null, today: string): string {
-  const on = due && (daysUntil(due, today) ?? -1) >= 0 ? due : today, s = ahead?.by.get(id)?.away.find((x) => x.from <= on && on <= x.to);
+  const s = spanThen(id, due, ahead, today);
   return s ? [awayWords(s, today), coverWords(s)].filter(Boolean).join(". ") : "";
 }
 

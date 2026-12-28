@@ -4,6 +4,7 @@ import { assigneeFromValue, assigneeValue, assignedUserId, fieldsPatch, isBotTas
 import type { BoardData, Milestone, Task } from "./core";
 import type { NewTask } from "./portal";
 import { openSteps } from "./steps";
+import { withoutAsked } from "@mini/briefs/handover";
 
 export interface CopyFrom {
   board: BoardData["board"];
@@ -23,11 +24,12 @@ export function copyOf(task: Task, o: CopyFrom): NewTask {
   const known = !!who && (who === o.meId || o.people.some((p) => p.id === who));
   const assignee = known && !isBotTask(task) ? assigneeFromValue(assigneeValue(task)) : null;
   const fields = fieldsPatch(visibleFields(o.board.fields), {}, task.fields ?? {});
+  const notes = withoutAsked(task.notes ?? "");
   const milestone = o.milestones.find((m) => m.id === task.milestoneId && m.status === "open");
   return {
     title: task.title,
     column: task.column === o.doneColumn ? o.firstColumn : task.column,
-    ...(task.notes ? { notes: openSteps(task.notes) } : {}),
+    ...(notes ? { notes: openSteps(notes) } : {}),
     ...(assignee ? { assignee } : {}),
     ...(task.due && task.due >= o.today ? { due: task.due } : {}),
     ...(task.labels.length ? { labels: [...task.labels] } : {}),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, outcomeNote, readyBody, readyNote, requestNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, finishedRound, lookedOver, looksGoodBody, notYetBody, askedOf, askHowBody, asksHow, goingOf, goingWords, isQuietSince, movedBody, movedWords, progressNote, saidDay, stuckBody, toldBy, trackBody, progressRead, saidLooksGood, canHelpBody, helpOffer, helpingWords, stillStuck, stuckOf, openAsk, remindBody, remindNote, remindedWords, waitWords, type HandoverComment } from "../src/handover";
+import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, outcomeNote, readyBody, readyNote, requestNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, finishedRound, lookedOver, looksGoodBody, notYetBody, askedOf, askHowBody, asksHow, goingOf, goingWords, isQuietSince, movedBody, movedWords, progressNote, saidDay, stuckBody, toldBy, trackBody, progressRead, saidLooksGood, canHelpBody, helpOffer, helpingWords, stillStuck, stuckOf, openAsk, remindBody, remindNote, remindedWords, waitWords, linkedLine, linkedOff, type HandoverComment } from "../src/handover";
 
 const asha = { id: "usr_a", name: "Asha" }, ben = { id: "usr_b", name: "Ben" }, cy = { id: "usr_c", name: "Cy" };
 let at = 0;
@@ -418,5 +418,13 @@ describe("a reminder under an ask nobody answered", () => {
     const given = ago(asha, handoverBody(ben.id, {}), 5), going = (c: HandoverComment[]) => goingWords(goingOf(c, { giver: asha.id, holder: ben.id, changedAt: given.createdAt }), { name: "Ben", due: null, now });
     expect(going([given, ago(asha, remindBody(ben.id, "answer"), 0)])).toEqual({ words: "You asked today. No answer yet", ask: false });
     expect(words([given, ago(asha, askHowBody(ben.id), 0)], "answer")).toEqual({ words: "Ben has not answered yet. Handed over on Saturday. Reminded today", late: true, remind: false });
+  });
+});
+
+describe("what is linked, in a Finished note", () => {
+  it("names three at most, on a line of its own that a list can leave out", () => {
+    expect([linkedLine([]), linkedLine(["Poster"]), linkedLine(["A", "B", "C", "D", "E"])]).toEqual(["", "Linked: Poster", "Linked: A, B, C and 2 more"]);
+    expect([linkedOff("Two sizes.\nLinked: Poster"), linkedOff("Linked: Poster"), linkedOff("Linked: is a word here\nand more")]).toEqual(["Two sizes.", "", "Linked: is a word here\nand more"]);
+    expect(finishedNote(say(ben, finishedBody([asha.id], `Two sizes.\n${linkedLine(["Poster"])}`)))).toContain("Linked: Poster");
   });
 });
