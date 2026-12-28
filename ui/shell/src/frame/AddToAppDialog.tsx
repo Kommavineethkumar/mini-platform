@@ -11,6 +11,7 @@ import { addTo, ownPicks, type Added } from "../state/addPlaces";
 import { addForm, begun, findPlace, keyOf, placeKey, whereLine, type AddPlace } from "../state/addPlacesModel";
 import { dayOf } from "../state/inboxLogic";
 import { takesBack } from "../state/launcherUndo";
+import { unfitting } from "../state/madeFits";
 import { aOne, madeAnswerProblems } from "../state/madeFormsModel";
 import { newRecordId } from "../state/madeRecords";
 import { openShared } from "../state/sharedItems";
@@ -65,7 +66,7 @@ const Opening = () => <div class="mf" role="status" aria-label="Looking where yo
 function Fill({ it, place, name, many, onBack }: { it: AddAt; place: AddPlace; name: string | undefined; many: boolean; onBack: () => void }) {
   const { scope } = it.front, t = place.table, workspace = scope?.label.workspace, team = place.home === "team";
   const [all, setAll] = useState(false), { form, more } = useMemo(() => addForm(place, all), [all]);
-  const start = useRef(begun(place, name)), [answers, setAnswers] = useState<Answers>(start.current), [tried, setTried] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [away, setAway] = useState(false);
+  const start = useRef(begun(place, name, new Date())), [answers, setAnswers] = useState<Answers>(start.current), [tried, setTried] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [away, setAway] = useState(false);
   const box = useRef<HTMLDivElement>(null), live = useRef(true), id = useRef(newRecordId(Date.now()));
   useEffect(() => {
     live.current = true;
@@ -76,7 +77,7 @@ function Fill({ it, place, name, many, onBack }: { it: AddAt; place: AddPlace; n
   }, []);
   const says = useRef<HTMLDivElement>(null);
   useEffect(() => { if (away || error) says.current?.scrollIntoView?.({ block: "nearest" }); }, [away, error]);
-  const wrong = madeAnswerProblems(form, answers, dayOf(Date.now()));
+  const wrong = { ...unfitting(t.fields, answers, new Date()), ...madeAnswerProblems(form, answers, dayOf(Date.now())) };
   const add = async () => {
     if (busy) return;
     setTried(true); setError(""); setAway(false);

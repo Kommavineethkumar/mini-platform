@@ -59,9 +59,9 @@ describe("the form", () => {
     expect(addForm(place, false).form.asks.filter((a) => a.need).map((a) => a.id)).toEqual(["item", "borrower"]);
   });
   it("begins with the name that was typed, and leaves out what is empty", () => {
-    expect(begun(place, "  Projector ")).toEqual({ item: "Projector" }); expect(begun(place, " ")).toEqual({});
+    expect(begun(place, "  Projector ", new Date())).toEqual({ item: "Projector" }); expect(begun(place, " ", new Date())).toEqual({});
     const desk = table("Desk", "asks", [f("what"), f("state", "choice", { options: ["New", "Done"] }), f("kind", "choice", { options: ["A", "B"] })], { required: ["kind"] });
-    expect(begun({ home: "own", table: desk, all: [desk] }, "Key")).toEqual({ what: "Key", state: "New" });
+    expect(begun({ home: "own", table: desk, all: [desk] }, "Key", new Date())).toEqual({ what: "Key", state: "New" });
     expect(addInput(addForm(place, true).form, { item: "Projector", borrower: "Sam", notes: "" }, "Asha")).toEqual({ item: "Projector", borrower: "Sam" });
   });
 });

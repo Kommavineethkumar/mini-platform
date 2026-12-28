@@ -48,7 +48,7 @@ vi.mock("../api/client", async (orig) => {
   const times = { createdAt: { type: "integer" }, updatedAt: { type: "integer" } };
   const actions = async () => [
     { id: "books.books.list.v1", appId: "local.books", appName: "Books", title: "List books", sideEffect: "none", input: { type: "object", properties: {} }, output: { "x-record": { one: "Book", many: "Books", title: "title", fields: { title: "text", pages: "number" } }, properties: { items: { items: { properties: times } } } } },
-    { id: "books.books.add.v1", appId: "local.books", appName: "Books", title: "Add a book", sideEffect: "local", input: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
+    { id: "books.books.add.v1", appId: "local.books", appName: "Books", title: "Add a book", sideEffect: "local", input: { type: "object", properties: { title: { type: "string" }, pages: { type: "number" } }, required: ["title"] } },
     { id: "books.launcher.undo.v1", appId: "local.books", appName: "Books", title: "Undo", sideEffect: "local", input: { type: "object" } },
   ];
   const invoke = async (r: { action: string; input: Record<string, unknown> }) => {
@@ -111,6 +111,26 @@ beforeEach(async () => {
   await act(async () => { render(h(AddToAppDialog, {}), root); });
 });
 afterEach(async () => { await act(async () => { closeAdd(); render(null, root); }); root.remove(); });
+
+describe("what the app says of its fields", () => {
+  const ITEMS = table("items", "item", [f("name", "text"), f("code", "text", { unique: true }), f("rating", "number", { rule: "1 to 5" }), f("stage", "choice", { options: ["New", "Checked"], start: "Checked" }), f("total", "number", { fixed: true }), f("a", "text"), f("b", "text"), f("c", "text"), f("copies", "number", { start: "2" })], { required: ["name"] });
+  const items = () => Object.values(room("t-items")).map((e) => e.value as Record<string, unknown>);
+  it("shows a limit and holds to it, starts a record as the app does, and does not ask for what the app works out", async () => {
+    portal.tables = [ITEMS]; await at("u_asha"); await open({ app: APP, table: "items", name: "Lamp" });
+    expect(words()).toContain("Rating, 1 to 5"); expect(words()).not.toContain("Total");
+    await type("Rating", "9"); await click(button("Add to Equipment"));
+    expect(words()).toContain("The rating must be from 1 to 5."); expect(items()).toEqual([]);
+    await type("Rating", "4"); await click(button("Add to Equipment"));
+    expect(items()).toMatchObject([{ name: "Lamp", rating: 4, stage: "Checked", copies: 2 }]);
+  });
+  it("adds no second record with a value that no two may have, and keeps what was typed", async () => {
+    portal.tables = [ITEMS]; put("t-items", "x", { name: "Desk", code: "AB-1" }, "u_priya"); await at("u_asha"); await open({ app: APP, table: "items", name: "Lamp" });
+    await type("Code", "ab-1"); await click(button("Add to Equipment"));
+    expect(words()).toContain("There is already an item with the code “ab-1”: Desk."); expect(items()).toHaveLength(1);
+    await type("Code", "ab-2"); await click(button("Add to Equipment"));
+    expect(items()).toHaveLength(2);
+  });
+});
 
 describe("where something can be added", () => {
   it("lists the lists a member may add to, with the app and who sees it, and none that only the app can fill", async () => {

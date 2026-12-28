@@ -3,8 +3,9 @@
 // the person's own otherwise; one they may not add to is no place at all. Pure: addPlaces.ts reads and writes.
 import type { CollabScope } from "@mini/types";
 import { oneLine } from "@mini/types/oneLine";
-import type { Answers } from "@mini/types/requestForm";
+import { YES, type Answers } from "@mini/types/requestForm";
 import { upper, type MadeTable } from "@mini/sdk/madeRecords";
+import { ruleWords, startsWith } from "./madeFits";
 import { answerFields, askable, blankMadeForm, isMadeApp, madeFormOf, newAskFor, noFormFor, type MadeForm } from "./madeFormsModel";
 import type { SharedTable } from "./madeRecords";
 
@@ -51,17 +52,26 @@ export const mayHavePlaces = (tables: readonly MadeTable[], scope: CollabScope |
 /** "In Equipment, shared with Studio". Said wherever a place is offered, so nobody has to guess who will see it. */
 export const whereLine = (p: AddPlace, workspace: string | undefined): string => `In ${p.table.app}, ${p.home === "team" ? `shared with ${oneLine(workspace ?? "", 60) || "your workspace"}` : "only you see it"}`;
 
+/** "Rating, 1 to 5". */
+const asLabel = (t: MadeTable, id: string, or: string): string => { const f = t.fields.find((x) => x.name === id), rule = f && ruleWords(f, t.fields); return `${upper(f?.words || or)}${rule ? `, ${rule}` : ""}`; };
 /** The questions for one record: what a record is first, and with `all` every field that can be filled here. */
 export function addForm(p: AddPlace, all: boolean): { form: MadeForm; more: boolean } {
   const { table: t } = p, draft = blankMadeForm(t, p.all), every = askable(t, p.all);
-  const asks = (all ? every.flatMap((f) => newAskFor(t, f.name) ?? []) : draft.asks).map((a) => ({ ...a, label: upper(t.fields.find((f) => f.name === a.id)?.words || a.label) }));
+  const asks = (all ? every.flatMap((f) => newAskFor(t, f.name) ?? []) : draft.asks).map((a) => ({ ...a, label: asLabel(t, a.id, a.label) }));
   const form = madeFormOf({ ...draft, asks }, t, p.all, { by: { id: "", name: "" }, at: 0 });
   return { form: { ...form, id: "add", seq: 0 }, more: draft.asks.length < every.length };
 }
 /** What the app's own add action takes for these answers: a field with nothing in it is left out. `who`: whoever adds it. */
 export const addInput = (form: MadeForm, answers: Answers, who: string): Record<string, unknown> => Object.fromEntries(Object.entries(answerFields(form, answers, who)).filter(([, v]) => v !== ""));
-/** The answers a form begins with: the name that was typed, and for a choice nobody has to make the first one, which the app gives a new record too. */
-export const begun = (p: AddPlace, name: string | undefined): Answers => ({
+/** The answers a form begins with: the name that was typed, what the app starts a record with, and for a choice nobody has to make the
+ *  first one, which the app gives a new record too. */
+export const begun = (p: AddPlace, name: string | undefined, now: Date): Answers => ({
   ...Object.fromEntries(p.table.fields.flatMap((f) => (f.type === "choice" && f.options?.[0] && f.name !== p.table.title && !p.table.required?.includes(f.name) ? [[f.name, f.options[0]]] : []))),
+  ...startsWith(p.table.fields, now),
   ...(name?.trim() ? { [p.table.title]: oneLine(name, 500) } : {}),
 });
+/** What a record starts with in the fields that were not asked for: the app's own form fills them in too. */
+export const unasked = (p: AddPlace, form: MadeForm, now: Date): Record<string, unknown> => {
+  const left = p.table.fields.filter((f) => !form.asks.some((a) => a.id === f.name)), got = startsWith(left, now);
+  return Object.fromEntries(left.flatMap((f) => { const v = got[f.name]; return v === undefined ? [] : [[f.name, f.type === "number" ? Number(v) : f.type === "yesno" ? v === YES : v]]; }));
+};

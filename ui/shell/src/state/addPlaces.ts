@@ -9,9 +9,10 @@ import { besideList, madeTables, recordName, type MadeAction, type MadeTable } f
 import type { Answers } from "@mini/types/requestForm";
 import { HostError, api, explain } from "../api/client";
 import { addFront, mayAddHere, placesHere, placesTurn, type AddFront } from "./addOpen";
-import { addInput, mayHavePlaces, placesOf, type AddPlace, type AddPlaces, type Sharing } from "./addPlacesModel";
+import { addInput, mayHavePlaces, placesOf, unasked, type AddPlace, type AddPlaces, type Sharing } from "./addPlacesModel";
 import { readTeamRoom, roomClosed, writeTeamRoom } from "./coreRooms";
 import { mayAdd, sharingOf, some } from "./madeForms";
+import { twinOf } from "./madeFits";
 import { answerFields, isMadeApp, type MadeAsk, type MadeForm } from "./madeFormsModel";
 import { dropRecord, freshRecord, sharedTables } from "./madeRecords";
 import { randomWord } from "./starterValues";
@@ -86,9 +87,9 @@ const barred = (r: CoreAnswer | null): boolean => !!r?.rejected.some((x) => x.co
 const full = (e: unknown): boolean => e instanceof HostError && isObj(e.detail) && e.detail.code === "collab_too_large";
 const AWAY = "Mini could not reach your team, so nothing was added yet. Try again.";
 /** Add it. `id` names the record, so that trying again after an answer that was lost adds no second one. */
-export const addTo = (p: AddPlace, scope: CollabScope | null, form: MadeForm, answers: Answers, id: string): Promise<Added> => (p.home === "team" ? addShared(scope, form, answers, id) : addOwn(p, scope, form, answers));
+export const addTo = (p: AddPlace, scope: CollabScope | null, form: MadeForm, answers: Answers, id: string): Promise<Added> => (p.home === "team" ? addShared(p, scope, form, answers, id) : addOwn(p, scope, form, answers));
 
-async function addShared(scope: CollabScope | null, form: MadeForm, answers: Answers, id: string): Promise<Added> {
+async function addShared(p: AddPlace, scope: CollabScope | null, form: MadeForm, answers: Answers, id: string): Promise<Added> {
   const { into } = form, me = scope?.self, room = recordsRoom(into.team, into.table), look = `You can look at the ${into.many} in ${into.app} and not add to them.`;
   if (!scope || !me || !scope.capabilities.canWrite) return { ok: false, why: look };
   const done = (name: string, seq: number): Added => { const key = recordKeyOf({ table: into.table, id }); return { ok: true, name, key, back: () => dropRecord(scope, into.appId, key, seq) }; };
@@ -97,7 +98,11 @@ async function addShared(scope: CollabScope | null, form: MadeForm, answers: Ans
     const now = await sharingFor(scope, into.appId, into.team);
     if (!now) return { ok: false, why: look };
     if (!now.on) return { ok: false, why: `${into.app} does not share its ${into.many} any more. Close this and start again, to add it to your own.` };
-    const value = recordTimes().sent(id, freshRecord(into, answerFields(form, answers, me.name), me, Date.now())), name = recordName(into, value);
+    const set = { ...unasked(p, form, new Date()), ...answerFields(form, answers, me.name) }, one = p.table.fields.filter((f) => f.unique && set[f.name] !== undefined);
+    // The app lets no two be the same, and this is not written by the app.
+    const twin = one.length ? twinOf(p.table, one, set, (await readTeamRoom(scope, into.appId, room)).filter((e) => e.id !== id).map((e) => e.value)) : null;
+    if (twin) return { ok: false, why: twin };
+    const value = recordTimes().sent(id, freshRecord(into, set, me, Date.now())), name = recordName(into, value);
     const r = await writeTeamRoom(scope, into.appId, room, session, [{ op: "set", id, value, ifSeq: 0 }]), seq = r?.applied[0]?.seq;
     if (seq !== undefined) return done(name, seq);
     if (barred(r)) return { ok: false, why: `In ${into.app}, you can't add ${into.many}. Whoever manages the app says who can.` };

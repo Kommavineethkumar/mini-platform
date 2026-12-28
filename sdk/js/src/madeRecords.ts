@@ -23,7 +23,8 @@ export { saysWho } from "./whoWords";
 /** An action as the host lists it. */
 export interface MadeAction { id: string; appId?: unknown; appName?: unknown; sideEffect?: unknown; input?: unknown; output?: unknown }
 export type MadeType = "text" | "long" | "number" | "date" | "datetime" | "yesno" | "choice" | "link" | "email" | "url" | "list";
-export interface MadeField { name: string; /** "next contact" */ words: string; type: MadeType; options?: string[]; /** What a link leads to, as its table calls one: "customer". */ to?: string; /** It holds a record of another app, and reads as its name: only the app itself can choose another. */ fixed?: true }
+export interface MadeField { name: string; /** "next contact" */ words: string; type: MadeType; options?: string[]; /** What a link leads to, as its table calls one: "customer". */ to?: string; /** It holds a record of another app, and reads as its name: only the app itself can choose another. Or the app works it out. */ fixed?: true;
+  /** What fits, as its app declared it: "1 to 5", "start or later". */ rule?: string; /** No two records have the same. */ unique?: true; /** What a new one starts with: "today", "Planned", "yes". */ start?: string }
 export interface MadeTable {
   appId: string; app: string; table: string;
   /** "customer", "customers". */
@@ -52,6 +53,8 @@ const LIST = /^([a-z][\w-]*(?:\.[\w-]+)*)\.list\.v1$/;
 const NAME = /^[A-Za-z]\w{0,39}$/;
 /** How an app says what one of its links takes (apps/builder/src/core/app/records.ts `fieldSchema`). */
 const LEADS_TO = /: the exact name of an? ([^:]{1,40}), or its id$/;
+/** And what fits, what no two may share and what a new record starts with, in the same words. */
+const RULE = /\(((?:at |not |up |more |less |from |between |over |under )?[\w.,:-]+(?: [\w.,:-]+){0,5})\)/g, RULES = /\b(?:to|and|or|than|least|most|before|after|over|under)\b/, ALONE = "no two may have the same", STARTS = /\(a new one starts with ([^()]{1,120})\)/;
 const TEAM = /^[a-z0-9]{2,16}$/;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** One short line of an app's own words. */
@@ -64,10 +67,16 @@ export const an = (word: string): string => (/^[aeiou]/i.test(word) ? `an ${word
 /** "nextStep" is "next step"; "contactNext", as some apps write it, "next contact". */
 const wordsOf = (name: string): string => lower(appLine(keyLabel(name))).replace(/^(\w+) next$/, "next $1");
 
+/** What the add action says of a field beside its kind. */
+function holds(take: unknown): Pick<MadeField, "rule" | "unique" | "start"> {
+  const d = isRecord(take) && typeof take.description === "string" ? take.description.slice(0, 600) : "", rule = [...d.matchAll(RULE)].map((m) => m[1] ?? "").find((r) => r !== ALONE && RULES.test(r) && !r.startsWith("a new one")), start = STARTS.exec(d)?.[1]?.trim();
+  return { ...(rule ? { rule } : {}), ...(d.includes(`(${ALONE})`) ? { unique: true } : {}), ...(start ? { start } : {}) };
+}
+
 /** Every table another app can start on or work with, by app name. */
 export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
   const out: MadeTable[] = [];
-  const adds = new Map(actions.filter((a) => a.id.endsWith(".add.v1")).map((a) => [`${String(a.appId)} ${a.id}`, isRecord(a.input) && Array.isArray(a.input.required) ? a.input.required : []]));
+  const adds = new Map(actions.filter((a) => a.id.endsWith(".add.v1")).map((a) => [`${String(a.appId)} ${a.id}`, isRecord(a.input) ? a.input : {}]));
   for (const a of actions) {
     const m = LIST.exec(a.id), schema = a.output;
     if (!m?.[1] || typeof a.appId !== "string" || a.appId.startsWith("dev.mini.") || a.sideEffect !== "none" || !isRecord(schema)) continue;
@@ -76,15 +85,16 @@ export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
     if (!isRecord(said) || !isRecord(said.fields) || !["createdAt", "updatedAt"].every((k) => isRecord(items[k]) && items[k].type === "integer")) continue;
     const one = lower(appLine(said.one)), many = lower(appLine(said.many)), title = appLine(said.title);
     const takes = isRecord(a.input) && isRecord(a.input.properties) ? a.input.properties : {};
+    const add = adds.get(`${a.appId} ${besideList(a.id, "add")}`), given = isRecord(add?.properties) ? add.properties : null;
     const fields = Object.entries(said.fields).flatMap(([name, type]): MadeField[] => {
       // a field with the name of a record's own time hides it, so such a table can't be watched
       if (!NAME.test(name) || typeof type !== "string" || !TYPES.has(type)) return [];
       const choices = type === "choice" && isRecord(takes[name]) && Array.isArray(takes[name].enum) ? takes[name].enum.filter((o): o is string => typeof o === "string").slice(0, 24) : undefined;
       const take = takes[name], to = type === "link" && isRecord(take) && typeof take.description === "string" ? lower(appLine(LEADS_TO.exec(take.description)?.[1])) : "";
-      return [{ name, words: wordsOf(name), type: type as MadeType, ...(choices ? { options: choices } : {}), ...(to ? { to } : {}), ...(Array.isArray(said.elsewhere) && said.elsewhere.includes(name) ? { fixed: true } : {}) }];
+      return [{ name, words: wordsOf(name), type: type as MadeType, ...(choices ? { options: choices } : {}), ...(to ? { to } : {}), ...((Array.isArray(said.elsewhere) && said.elsewhere.includes(name)) || (given && !(name in given)) ? { fixed: true } : {}), ...holds(given?.[name]) }];
     });
     if (!one || !many || !fields.some((f) => f.name === title) || fields.some((f) => f.name === "createdAt" || f.name === "updatedAt")) continue;
-    const needs = (adds.get(`${a.appId} ${besideList(a.id, "add")}`) ?? []).filter((n): n is string => fields.some((f) => f.name === n));
+    const needs = (Array.isArray(add?.required) ? add.required as unknown[] : []).filter((n): n is string => fields.some((f) => f.name === n));
     const earlier = Object.entries(isRecord(said.moved) ? said.moved : {}).flatMap(([f, olds]) => (fields.some((x) => x.name === f) && Array.isArray(olds) ? [[f, olds.filter((o): o is string => typeof o === "string" && NAME.test(o)).slice(0, 8)] as const] : []));
     const repeats = readRepeatPlan(said.repeats, (n) => fields.some((f) => f.name === n));
     const says = readSays(said.says, fields);
