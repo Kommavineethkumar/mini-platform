@@ -48,8 +48,13 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
   if (!v || Number.isNaN(d.getTime())) return "";
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }`,
+  miniText: r`function miniText() {
+  return Number.parseFloat(document.documentElement.style.getPropertyValue("--text-scale")) || 1;
+}`,
   miniWide: r`function miniWide(el, s) {
   if (s.seen || typeof ResizeObserver === "undefined") return;
+  let z = miniText();
+  addEventListener("resize", () => { if (el.isConnected && z !== (z = miniText())) s.draw(); });
   s.seen = new ResizeObserver(() => requestAnimationFrame(() => { if (el.clientWidth && Math.abs(el.clientWidth - s.width) > 1) s.draw(); }));
   s.seen.observe(el);
 }`,
@@ -324,7 +329,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   };
   s.draw = () => miniKeep(el, () => {
     s.width = el.clientWidth;
-    const first = s.at + "-01", now = miniDay(new Date()), slim = s.slim = s.width > 0 && s.width < (s.slim ? 580 : 560), title = say(first, { month: "long", year: "numeric" });
+    const first = s.at + "-01", now = miniDay(new Date()), slim = s.slim = s.width > 0 && s.width < (s.slim ? 580 : 560) * miniText(), title = say(first, { month: "long", year: "numeric" });
     const loc = new Intl.Locale(new Intl.DateTimeFormat().resolvedOptions().locale), week = loc.getWeekInfo ? loc.getWeekInfo() : loc.weekInfo;
     const starts = week ? week.firstDay % 7 : /^(en(?!-(GB|IE|AU|NZ))|ja|ko|he|hi|pt-BR|zh-TW)/.test(String(loc)) ? 0 : 1;
     const from = add(first, -((date(first).getDay() - starts + 7) % 7)), last = add(add(first, 32).slice(0, 7) + "-01", -1), days = new Map();
@@ -421,8 +426,8 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       });
       return s.box.replaceChildren(bar, list);
     }
-    const w = s.box.clientWidth || 640, h = 220, n = rows.length, longest = Math.max(...rows.map((x) => x.label.length));
-    if (!line && n <= 12 && longest * 6.5 + 8 > (w - 48) / n && !real.some((v) => v < 0)) {
+    const w = s.box.clientWidth || 640, h = 220, ch = 6.5 * miniText(), n = rows.length, longest = Math.max(...rows.map((x) => x.label.length));
+    if (!line && n <= 12 && longest * ch + 8 > (w - 48) / n && !real.some((v) => v < 0)) {
       const list = miniEl("ul", "list mk-rows", null, { "aria-label": name }), most = Math.max(...real);
       for (const x of rows) {
         const li = miniEl("li"), track = miniEl("span", "mk-track", null, { "aria-hidden": "true" }), fill = miniEl("i");
@@ -443,11 +448,11 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     while (marks[marks.length - 1] < hi - 1e-9) marks.push(Number((lo + step * marks.length).toFixed(10)));
     if (marks.length < 2) marks.push(lo + step);
     hi = marks[marks.length - 1];
-    const left = Math.max(...marks.map((v) => text(v).length)) * 6.5 + 12, slot = (w - left - 4) / n, x = (i) => left + slot * (i + 0.5), y = (v) => 10 + (hi - v) / (hi - lo) * (h - 36);
+    const left = Math.max(...marks.map((v) => text(v).length)) * ch + 12, slot = (w - left - 4) / n, x = (i) => left + slot * (i + 0.5), y = (v) => 10 + (hi - v) / (hi - lo) * (h - 36);
     const svg = miniEl("svg", "", null, { viewBox: "0 0 " + w + " " + h, role: "img", tabindex: 0, "data-k": "chart", "aria-label": name + ": " + rows.slice(-60).map((v) => v.label + " " + text(v.v)).join(", ") });
     for (const v of marks) svg.append(put("line", "mk-grid", { x1: left, x2: w, y1: y(v), y2: y(v) }), put("text", "", { x: left - 8, y: y(v) + 4, "text-anchor": "end" }, text(v)));
-    const short = (v) => v.length > 14 ? v.slice(0, 13) + "\u2026" : v, size = Math.min(longest, 14) * 6.2, every = Math.ceil((size * 1.5 + 8 - Math.min(size, slot) / 2) / slot);
-    rows.forEach((v, i) => { if ((n - 1 - i) % every === 0) svg.append(put("text", "", { x: Math.max(size / 2, Math.min(w - short(v.label).length * 3.1, x(i))), y: h - 6, "text-anchor": "middle" }, short(v.label))); });
+    const short = (v) => v.length > 14 ? v.slice(0, 13) + "\u2026" : v, size = Math.min(longest, 14) * ch * 0.95, every = Math.ceil((size * 1.5 + 8 - Math.min(size, slot) / 2) / slot);
+    rows.forEach((v, i) => { if ((n - 1 - i) % every === 0) svg.append(put("text", "", { x: Math.max(size / 2, Math.min(w - short(v.label).length * ch * 0.48, x(i))), y: h - 6, "text-anchor": "middle" }, short(v.label))); });
     const bars = [], dot = put("circle", "mk-dot", { r: 4.5 }), rule = put("line", "mk-grid", { y1: 10, y2: h - 26 }), tip = miniEl("div", "mk-tip", null, { role: "status" });
     if (line) {
       let path = "", area = "", from = -1;
@@ -608,6 +613,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
 /** What each block calls. */
 export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   miniCss: ["miniEl"],
+  miniWide: ["miniText"],
   fields: ["miniEl", "miniCss", "miniKeep"],
   board: ["miniEl", "miniCss", "miniKeep"],
   month: ["miniEl", "miniCss", "miniKeep", "miniDay", "miniWide"],

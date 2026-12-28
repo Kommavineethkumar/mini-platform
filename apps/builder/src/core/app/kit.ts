@@ -22,8 +22,10 @@
 
 import { BLOCK_NEEDS, BLOCK_PARTS, BLOCKS, COMPOSED } from "./blocks";
 import { LOOK_CLASSES, LOOK_CSS, LOOK_PARTS_CSS, TONE_VARS_CSS } from "./kitLook";
+import { ROOM_CSS } from "./kitRoom";
 import { attrsOf, readStyle, styleElements } from "./look";
 import { namesIn } from "./scope";
+import { sizesByText } from "./textRoom";
 
 /** Marks the kit's <style>, so it is told apart from the app's own and from the theme bridge. */
 export const APP_KIT_ATTR = "data-mini-app-kit";
@@ -375,9 +377,10 @@ export function ownedByApp(html: string): { classes: string[]; base: boolean } {
  * half-styles never mix and it keeps the look it had. Without `html`: the whole kit.
  */
 export function appKitCss(html?: string): string {
-  if (html === undefined) return APP_KIT_CSS;
+  const room = ROOM_CSS.join("\n");
+  if (html === undefined) return `${APP_KIT_CSS}\n${room}`;
   const style = readStyle(html);
-  if (style) return style.ground ? `${APP_KIT_CSS}\n${LOOK_CSS.join("\n")}` : APP_KIT_CSS;
+  if (style) return style.ground ? `${APP_KIT_CSS}\n${LOOK_CSS.join("\n")}\n${room}` : `${APP_KIT_CSS}\n${room}`;
   const own = ownedByApp(html);
   const gone = (name: string) => own.classes.includes(name) || own.classes.includes(LEGACY_NEEDS[name] ?? "");
   return [...VARS_CSS, ...(own.base ? [] : LEGACY_BASE_CSS), ...LEGACY_CLASS_CSS.flatMap(([owner, rules]) => (gone(owner) ? [] : rules))].join("\n");
@@ -385,7 +388,7 @@ export function appKitCss(html?: string): string {
 
 /** The kit as the <style> element the preview and the installed page put before the app's own styles (`html`: that app's page). */
 export function appKitStyle(html?: string): string {
-  return `<style ${APP_KIT_ATTR}>\n${appKitCss(html)}\n</style>`;
+  return `<style ${APP_KIT_ATTR}>\n${sizesByText(appKitCss(html))}\n</style>`;
 }
 
 // ---- helpers for the app's script -----------------------------------------------------------------
