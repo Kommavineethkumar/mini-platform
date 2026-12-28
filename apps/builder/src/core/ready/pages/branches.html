@@ -100,7 +100,7 @@ const CHECK = {
 //together
 
 // ---- What is where ----
-const said = (n) => (+n.toFixed(2)).toLocaleString();
+const said = (n) => written(+n.toFixed(2));
 const branches = () => once("by age", () => rows("branches").sort((a, b) => a.createdAt - b.createdAt));
 const items = () => once("by kind", () => rows("items").sort((a, b) => a.kind.localeCompare(b.kind) || a.item.localeCompare(b.item)));
 const branchName = (id) => get("branches", id)?.name || "a branch that is gone";
@@ -134,7 +134,9 @@ function work() {
   }
   const way = all.filter(({ r }) => r.what === "Sent" && !arrived.has(r.id)).map(({ r }) => r);
   for (const r of way) put(coming, `${r.item} ${r.to}`, r.amount);
-  return { arrived, off, way, taken, has: (i, b) => has.get(`${i} ${b}`) || 0, coming: (i, b) => coming.get(`${i} ${b}`) || 0, lots: (i, b) => (lots.get(`${i} ${b}`) || []).filter((x) => x.n > 0) };
+  const per = (map, none) => { const by = {}; for (const [at, x] of map) { const [i, b] = at.split(" "); (by[i] ||= {})[b] = x; } return (i, b) => by[i]?.[b] || none; };
+  const some = per(lots, []);
+  return { arrived, off, way, taken, has: per(has, 0), coming: per(coming, 0), lots: (i, b) => some(i, b).filter((x) => x.n > 0) };
 }
 const isLow = (i, b) => i.low !== null && now.has(i.id, b) <= i.low;
 function spare(i, not) {
@@ -148,8 +150,6 @@ const fits = (i) => !!i && `${i.item} ${i.kind} ${i.supplier}`.toLowerCase().inc
 function drawStock() {
   const all = branches(), at = here(), shown = seen(), list = fitting(), any = rows("items").length > 0, one = all.length < 2;
   $("none").hidden = all.length > 0;
-  $("where").hidden = !any && all.length < 2;
-  $("new").hidden = $("count").hidden = !any || !all.length;
   $("add-item").hidden = $("add-branch").hidden = !all.length;
   $("sheet-box").hidden = !list.length;
   $("sheet-none").hidden = list.length > 0 || !all.length;
@@ -166,7 +166,6 @@ function drawStock() {
         return cell("td", el);
       }), ...(one ? [] : [cell("td", said(at ? sum(now.has) - now.has(i.id, at) : sum(now.has))), cell("td", way ? said(way) : make("span", "sub", "\u2013"))]));
   }));
-  document.querySelector('[data-view="way"]').hidden = one && all.length > 0 && !rows("moves").some((r) => r.what === "Sent");
   const soon = ending().filter((x) => fits(x.i));
   $("soon").hidden = !soon.length;
   $("soon-list").replaceChildren(...upTo("soon", soon, ({ i, b, n, best }) => {
@@ -208,13 +207,17 @@ function takeOff(some) {
 
 // ---- Running low ----
 const fitting = () => once("fitting", () => items().filter(fits));
-const lows = () => once("lows", () => seen().flatMap((b) => fitting().filter((i) => isLow(i, b.id)).map((i) => ({ b, i, n: now.has(i.id, b.id), way: now.coming(i.id, b.id), from: spare(i, b.id) }))));
-const toOrder = () => lows().filter((x) => !x.from && x.n + x.way <= x.i.low);
+const lows = () => once("lows", () => {
+  const all = [];
+  for (const b of seen()) for (const i of fitting()) if (isLow(i, b.id)) all.push({ b, i, n: now.has(i.id, b.id), way: now.coming(i.id, b.id) });
+  return all;
+});
+const noneCan = (x) => x.n + x.way <= x.i.low && !spare(x.i, x.b.id);
 function drawLow() {
   const list = lows(), [some, more] = firstOf("low", list);
   $("low-name").textContent = list.length ? `${count(list.length, "thing")} running low` : "Nothing is running low";
-  $("order").hidden = !toOrder().length;
-  $("low").replaceChildren(...[...partsBy(some, (x) => x.b.id).values()].map((some) => make("section", "panel", make("h2", "", some[0].b.name), make("ul", "list", some.map(({ b, i, n, way, from }) => make("li", "item row",
+  $("order").hidden = !list.some(noneCan);
+  $("low").replaceChildren(...[...partsBy(some, (x) => x.b.id).values()].map((some) => make("section", "panel", make("h2", "", some[0].b.name), make("ul", "list", some.map(({ b, i, n, way, from = spare(i, b.id) }) => make("li", "item row",
     make("div", "grow", make("strong", "", i.item), make("p", "sub", line(way ? `${said(way)} on the way` : "", from ? `${from.b.name} has ${said(now.has(i.id, from.b.id))}` : i.supplier && `Order from ${i.supplier}`))),
     make("span", n < 0 ? "bad" : "wait", `${said(n)} left`),
     from && way + n <= i.low && named(adder("Send some", "", "moves", () => open({ kind: "Sent", branch: from.b.id, to: b.id, item: i.id }), `send ${i.id} ${b.id}`), `Send ${i.item} from ${from.b.name} to ${b.name}`)))))), ...more);
@@ -222,11 +225,11 @@ function drawLow() {
 
 // ---- On the way ----
 const words = (r) => `${said(r.amount)} ${itemName(r.item)}`;
-const arrive = (r, amount) => add("arrivals", { line: `Arrived: ${itemName(r.item)} in ${branchName(r.to)}`, move: r.id, amount, who: me(), on: timeOf(new Date()) });
+const arrival = (r) => ({ line: `Arrived: ${itemName(r.item)} in ${branchName(r.to)}`, move: r.id, amount: r.amount, who: me(), on: timeOf(new Date()) });
 const isWrong = (r) => now.arrived.has(r.id) && now.arrived.get(r.id).amount !== r.amount;
 const gap = (r) => { const n = now.arrived.get(r.id).amount - r.amount; return `${said(Math.abs(n))} ${n < 0 ? "missing" : "too many"}`; };
 function takeIn(some) {
-  const done = some.map((r) => arrive(r, r.amount));
+  const done = some.map((r) => add("arrivals", arrival(r)));
   undoToast(`Arrived: ${some.length > 1 ? count(some.length, "item") : short(words(some[0]))}`, () => undo("arrivals", done));
 }
 const ours = (r) => !here() || r.branch === here() || r.to === here();
@@ -240,7 +243,7 @@ function drawWay() {
       named(adder(some.length > 1 ? "All of it is here" : "It is here", "primary", "arrivals", () => takeIn(some), `all ${r.id}`), `${count(some.length, "item")} from ${branchName(r.branch)} arrived in ${branchName(r.to)}`)),
     make("ul", "list", some.map((x) => make("li", "item row", make("strong", "grow", words(x)),
       some.length > 1 && named(adder("Here", "", "arrivals", () => takeIn([x]), `here ${x.id}`), `Arrived: ${words(x)}`),
-      named(adder("Another amount", "quiet", "arrivals", () => edit("arrivals", { title: `${itemName(x.item)} in ${branchName(x.to)}`, why: `${said(x.amount)} were sent.`, given: { line: `Arrived: ${itemName(x.item)} in ${branchName(x.to)}`, move: x.id, amount: x.amount, who: me(), on: timeOf(new Date()) } }), `other ${x.id}`), `Another amount arrived: ${itemName(x.item)}`)))));
+      named(adder("Another amount", "quiet", "arrivals", () => edit("arrivals", { title: `${itemName(x.item)} in ${branchName(x.to)}`, why: `${said(x.amount)} were sent.`, given: arrival(x) }), `other ${x.id}`), `Another amount arrived: ${itemName(x.item)}`)))));
   }), ...(odd.length ? [make("section", "panel", make("h2", "", "Did not arrive as sent"), make("ul", "list", upTo("odd", odd, entryRow)))] : []));
 }
 
@@ -272,9 +275,10 @@ function pick(k) {
   $("to-row").hidden = k !== "Sent";
   tellLines();
 }
+const amountOf = (li) => li.querySelector('[type="number"]');
 function tellLines() {
   for (const li of $("lines").children) {
-    const n = now.has(li.dataset.item, $("from").value), box = li.querySelector('[type="number"]'), over = (kind === "Sent" || kind === "Went out") && Number(box.value) > n;
+    const n = now.has(li.dataset.item, $("from").value), box = amountOf(li), over = (kind === "Sent" || kind === "Went out") && Number(box.value) > n;
     li.querySelector("p").textContent = over ? `Only ${said(n)} here` : `${said(n)} here`;
     li.querySelector("p").className = over ? "wait sub" : "sub";
     box.placeholder = kind === "Counted" ? said(n) : "";
@@ -309,16 +313,16 @@ function open({ kind: k = "Came in", branch = here(), to, item, amount = "" } = 
   entryError("");
   pick(k);
   $("entry").showModal();
-  (item ? $("lines").querySelector('[type="number"]') : $("kinds").querySelector('[aria-pressed="true"]')).focus();
+  (item ? amountOf($("lines")) : $("kinds").querySelector('[aria-pressed="true"]')).focus();
 }
 function entryError(words) { $("entry-error").textContent = words; $("entry-error").hidden = !words; }
 $("from").addEventListener("change", tellLines);
-$("entry-find").addEventListener("input", () => { const w = $("entry-find").value.trim().toLowerCase(); for (const li of $("lines").children) li.hidden = !li.textContent.toLowerCase().includes(w) && !li.querySelector('[type="number"]').value; });
+$("entry-find").addEventListener("input", () => { const w = $("entry-find").value.trim().toLowerCase(); for (const li of $("lines").children) li.hidden = !li.textContent.toLowerCase().includes(w) && !amountOf(li).value; });
 $("entry-form").addEventListener("submit", (e) => {
   e.preventDefault();
   if (!$("lines").firstChild) return;
   const branch = $("from").value, to = kind === "Sent" ? $("to").value : null, who = $("entry-who").value.trim(), note = $("entry-note").value.trim(), on = timeOf(new Date());
-  const filled = [...$("lines").children].map((li) => [li.dataset.item, li.querySelector('[type="number"]'), li.querySelector(".best:not([hidden]) input")]).filter(([, box]) => box.value !== "").map(([item, box, day]) => [item, Number(box.value), day?.value || ""]).filter(([, n]) => n || kind === "Counted");
+  const filled = [...$("lines").children].map((li) => [li.dataset.item, amountOf(li), li.querySelector(".best:not([hidden]) input")]).filter(([, box]) => box.value !== "").map(([item, box, day]) => [item, Number(box.value), day?.value || ""]).filter(([, n]) => n || kind === "Counted");
   if (!filled.length) return entryError("Type how many, next to an item.");
   if (filled.some(([, n]) => !(n >= 0))) return entryError("Give amounts of 0 or more.");
   const bare = kind === "Came in" && filled.find(([item, , best]) => get("items", item).dated && !best);
@@ -347,7 +351,7 @@ $("more").addEventListener("click", () => { most += 100; redraw(); });
 $("add-item").addEventListener("click", () => edit("items", { given: { low: 5 } }));
 for (const id of ["first", "add-branch"]) $(id).addEventListener("click", () => edit("branches"));
 $("order").addEventListener("click", () => {
-  copyText("What to order", () => [...partsBy(toOrder(), (x) => x.i.supplier || "No supplier yet")].map(([who, some]) => [who, ...some.map((x) => `- ${x.i.item}, for ${x.b.name} (${said(x.n)} left)`)].join("\n")).join("\n\n"));
+  copyText("What to order", () => [...partsBy(lows().filter(noneCan), (x) => x.i.supplier || "No supplier yet")].map(([who, some]) => [who, ...some.map((x) => `- ${x.i.item}, for ${x.b.name} (${said(x.n)} left)`)].join("\n")).join("\n\n"));
 });
 function openRecord(table, r) {
   $("find").value = "";
@@ -359,16 +363,19 @@ function openRecord(table, r) {
 const widget = (own) => {
   const list = lows().filter((x) => !x.i.demo && x.n + x.way <= x.i.low);
   return { label: here() ? `Low in ${branchName(here())}` : "Running low", caption: line(list.length ? count(list.length, "thing") : "Nothing is running low", now.way.length && `${now.way.length} on the way`), ...(list.length || !own("items").length ? {} : { value: "0" }),
-    items: list.slice(0, 20).map((x) => ({ title: x.i.item, subtitle: x.from ? `${x.from.b.name} can spare some` : x.i.supplier && `Order from ${x.i.supplier}`, badge: `${said(x.n)} in ${x.b.name}`, table: "items", record: x.i.id })) };
+    items: list.slice(0, 20).map((x) => [x, spare(x.i, x.b.id)]).map(([x, from]) => ({ title: x.i.item, subtitle: from ? `${from.b.name} can spare some` : x.i.supplier && `Order from ${x.i.supplier}`, badge: `${said(x.n)} in ${x.b.name}`, table: "items", record: x.i.id })) };
 };
 const reminders = (own) => [...ending().filter((x) => !x.i.demo && isMe(x.b.lead)).map((x) => ({ at: +new Date(`${addDays(x.best, -7)}T09:00`), text: `Use by ${dateWords(x.best)}: ${said(x.n)} ${x.i.item}, ${x.b.name}` })), ...own("moves").filter((r) => r.what === "Sent" && !now.arrived.has(r.id)).filter((r) => r.to === here() || isMe(r.who)).map((r) => ({ at: +new Date(`${addDays(r.on.slice(0, 10), 2)}T09:00`), text: `Did it arrive? ${words(r)}, ${branchName(r.branch)} to ${branchName(r.to)}` }))];
 function draw() {
   now = work();
-  const all = branches();
+  const all = branches(), any = rows("items").length > 0;
+  $("where").hidden = !any && all.length < 2;
+  $("new").hidden = $("count").hidden = !any || !all.length;
+  document.querySelector('[data-view="way"]').hidden = all.length === 1 && !rows("moves").some((r) => r.what === "Sent");
   $("branch").replaceChildren(new Option("All branches", ""), ...all.map((b) => new Option(b.name, b.id)));
   $("branch").value = here();
   $("branch").hidden = all.length < 2;
-  drawStock(); drawUsed(); drawLow(); drawWay(); drawPast();
+  ({ stock: () => { drawStock(); drawUsed(); }, low: drawLow, way: drawWay, past: drawPast })[view]();
 }
 
 // ---- Examples ----

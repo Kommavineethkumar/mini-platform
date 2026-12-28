@@ -34,7 +34,7 @@ export const PDF_WORDS = {
   page: "This page can't be shown.",
 } as const;
 
-export async function showPdf({ into, el, on, atEnd }: Stage, bytes: Uint8Array, stop: (words: string) => void): Promise<void> {
+export async function showPdf({ into, el, on, atEnd, ready }: Stage, bytes: Uint8Array, stop: (words: string) => void): Promise<void> {
   const url = URL.createObjectURL(new Blob([workerScript(workerSource)], { type: "text/javascript" }));
   atEnd(() => URL.revokeObjectURL(url));
   let port: Worker;
@@ -56,6 +56,7 @@ export async function showPdf({ into, el, on, atEnd }: Stage, bytes: Uint8Array,
   task.onPassword = (answer, reason) => {
     calm();
     if (!on()) return;
+    ready();
     asked?.remove();
     const form = el("form", "ask") as HTMLFormElement, label = el("label", "", "This PDF asks for its password") as HTMLLabelElement;
     const input = el("input") as HTMLInputElement, open = el("button", "", "Open") as HTMLButtonElement, wrong = el("p", "", reason === 2 ? "That password is not right. Try again." : "");
@@ -101,6 +102,7 @@ export async function showPdf({ into, el, on, atEnd }: Stage, bytes: Uint8Array,
   bar.append(where);
   const smaller = press("\u2212", "Smaller", () => size(-1)), whole = press("100%", "Fit to the window", () => size(0)), larger = press("+", "Larger", () => size(1));
   box.append(bar);
+  ready();
   into.append(box);
 
   /** The width of a page at 100%: the room there is, and never so wide that its letters are huge. */

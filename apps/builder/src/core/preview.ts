@@ -3,6 +3,8 @@
 // instead, by `buildAppDoc` (build plan §1.9).
 import type { Home } from "@mini/types/homeBoot";
 import { deriveCaps } from "./app/permissions";
+import { hasFiles } from "./app/files";
+import { readTables } from "./app/records";
 import { languageBoot, pageLanguage, wordsFor } from "./app/language";
 import { translate } from "./app/words";
 import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, PREVIEW_SAMPLE_NOTE, type PreviewReachConfig, previewReach, SLOW_ASK_MESSAGE, SLOW_FETCH_MESSAGE, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
@@ -102,6 +104,9 @@ const previewTokens = tokensCss.replace(/@font-face\s*\{[^}]*\}/g, "");
 
 /** No network, no frames, no forms: the same for both kinds of preview. */
 const CSP_META = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">`;
+
+/** The same for an app that shows documents: their reader works in a worker, which is started from text and has no network either. */
+const CSP_DOCUMENTS = CSP_META.replace("; base-uri", "; worker-src blob:; base-uri");
 
 /** Text that is safe inside a `<script>` or `<style>` element. */
 const inScript = (s: string) => s.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
@@ -222,6 +227,9 @@ export interface AppPreviewOptions {
    * locked first (app/lockPage.ts). `answers` is off then, so nothing the page holds is put to a model. Never in the smoke run.
    */
   real?: boolean;
+  /** Builder hands the page Mini's script that shows a PDF or an Office file when one is opened (ui/documents.ts), as Mini does for an
+   *  installed app. Not for a page with the person's own data, where only the scripts it began with may run. */
+  documents?: boolean;
   /** Builder says beside the app that other apps' data is a sample, so the page does not say it too. */
   noted?: boolean;
   /** Settings, General, Text size, as a multiple of the usual size (app/textRoom.ts). An installed app hears it from Mini. */
@@ -260,7 +268,8 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const real = Boolean(o.real) && !o.smoke;
   const derived = deriveCaps(page, [], []);
   const notify = derived.caps.includes("notify");
-  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, motion: o.motion, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE, tried: o.tried && !o.together && !o.smoke && !real ? TRIED_CHARS : 0 };
+  const documents = Boolean(o.documents) && !o.smoke && !real && hasFiles(readTables(page).tables);
+  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, motion: o.motion, documents, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE, tried: o.tried && !o.together && !o.smoke && !real ? TRIED_CHARS : 0 };
   // The internet and the AI model (app/reach.ts): never the real thing here. The smoke run is offline and the same every time.
   const reachConfig: PreviewReachConfig = {
     channel,
@@ -295,7 +304,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, ...(o.shots === "first" ? { settle: 40, wait: 60 } : { settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS }) })}, ${inScript(screenTabs.toString())});` : "";
   const boot = `${room}\n${inScript(languageBoot(page, (!o.smoke && (globalThis as { miniHome?: Home }).miniHome) || null))}\n${inScript(appBootSource(surfacesOf(page), page, o.kv?.[SAMPLES_KEY] ? samplesAtStartSource() : ""))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${tour}${test}${views}${shots}`;
   // Changed by hand, each part of the page says which tag of it it is (core/hand.ts).
-  const doc = appPage(pointer && o.hand ? markSource(page) : page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
+  const doc = appPage(pointer && o.hand ? markSource(page) : page, `\n${documents ? CSP_DOCUMENTS : CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
   return real ? lockPage(doc, CSP_META) : doc;
 }
 
@@ -336,7 +345,7 @@ const lines = (text: string) => text.split("\n").length - 1;
  * Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. Returns the
  * in-frame store, for `AppPreviewOptions.smoke`.
  */
-function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; motion?: "full" | "reduced"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string; tried?: number }, reach?: unknown, share?: unknown) {
+function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; motion?: "full" | "reduced"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string; tried?: number; documents?: boolean }, reach?: unknown, share?: unknown) {
   const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>, sampleUse?: unknown): { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>; dump(): Record<string, unknown> } };
   const store = mb.memory(cfg.kv, (reach as { sampleUse?: unknown } | undefined)?.sampleUse);
   // What the app holds, after each save that follows a press or a key of the person's. What it fills itself with as it starts is not
@@ -356,6 +365,28 @@ function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" 
   // Builder is the only one this page listens to: a copy of the app in another frame (the one with the person's own data, app/realPreview.ts)
   // cannot hand it anything. The page's messages to itself are its own business.
   win.addEventListener("message", (e) => { if (e.source && e.source !== win.parent && e.source !== win) e.stopImmediatePropagation(); }, true);
+  if (cfg.documents) {
+    // Builder has the script, and this page no network: it is asked for with the first document, and run as text.
+    type Docs = { show(o: unknown): { end(): void } };
+    const page = win as unknown as { miniDocuments?: Docs; miniDocumentsFrom?: () => Promise<Docs> };
+    page.miniDocumentsFrom = () => new Promise<Docs>((ready, no) => {
+      const done = () => { clearTimeout(timer); win.removeEventListener("message", heard); win.removeEventListener("mini-documents", done); if (page.miniDocuments) ready(page.miniDocuments); else no(new Error("There is no such script.")); };
+      const timer = setTimeout(done, 15_000);
+      const heard = (e: MessageEvent) => {
+        const d = e.data;
+        if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel || d.type !== "documents") return;
+        if (typeof d.script !== "string" || !d.script) return done();
+        const script = win.document.createElement("script");
+        script.type = "module";
+        script.textContent = `${d.script}\n;dispatchEvent(new Event("mini-documents"));`;
+        win.document.head.append(script);
+        script.remove();
+      };
+      win.addEventListener("mini-documents", done);
+      win.addEventListener("message", heard);
+      win.parent.postMessage({ miniPreview: 1, channel: cfg.channel, payload: '{"type":"documents"}' }, "*");
+    });
+  }
   const root = win.document.documentElement;
   const setTheme = (theme: "light" | "dark") => {
     root.classList.toggle("dark", theme === "dark");

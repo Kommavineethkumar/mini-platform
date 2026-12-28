@@ -425,6 +425,12 @@ export function wireDiscussions(): void {
       sharedAsked.value = null;
       if (ask.act === "board") { void import("./recordBoard").then((m) => m.recordToBoard(ask.view)); return; }
       if (ask.act === "remind") { remindSheet.value = { scope: ask.view.scope, app: ask.view.appId, key: ask.view.key }; return; }
+      if ((ask.act === "answer" || ask.act === "approve") && !ask.view.appId.startsWith("dev.mini.") && recordOfKey(ask.view.key)) {
+        // Of a record that was joined from others, one of those may be what was asked about. No answer in time: the record's own.
+        const o = ask.act === "answer" ? { answer: true } : { look: true }, late = new Promise<string>((ok) => setTimeout(ok, 1500, ask.view.key));
+        void Promise.race([import("./recordApproval").then((m) => m.askedAt(ask.view)), late]).catch(() => ask.view.key).then((key) => openDiscussion({ ...ask.view, key }, o));
+        return;
+      }
       openDiscussion(ask.view, ask.act === "handOver" ? { hand: true, ...(ask.to ? { to: ask.to } : {}), ...(ask.note ? { note: ask.note } : {}) } : ask.act === "approve" ? { look: true } : ask.act === "answer" ? { answer: true } : {});
     });
   });

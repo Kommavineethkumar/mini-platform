@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // AK15: "Build one" opens the Builder app when it is installed and on; the stand-in dialog only when it is not.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apps, contexts, layout } from "./store";
+import { apps, contexts, layout, toasts } from "./store";
 import { BUILDER_APP, builderCarryRequest, builderInstalled, builderInstallRequest, builderRequest, builderSettleRequest, builderShareRequest, canChangeApp, changeAppInBuilder, closeBuilder, nameAppInBuilder, openBuilder, renameToShare, tellBuilderSent, type BuilderPrefill } from "./builderHook";
 
 const app = (id: string, enabled = true) => ({ id, enabled, scope: { kind: "local" }, manifest: { name: "Builder", category: "developer", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Builder", slots: ["pane"] }] } }) as never;
@@ -134,6 +134,17 @@ describe("an app handed over to be shared", () => {
     // An update of an app that is here: taken out of a project by hand, it stays out.
     post({ ...add, row: "app:1b9d6bcd-bbfd", appId: "dev.mini.builder" }, own);
     expect(builderInstallRequest.value).toEqual({ name: "Team lunch", base64: "UEsDBA==" });
+  });
+  it("an app too big to add is said to be, and only when it came from Builder", () => {
+    apps.value = [app(BUILDER_APP), app("com.other.app")];
+    toasts.value = [];
+    const big = { type: "mini.builder.install", name: "Album", base64: "A".repeat(8 * 1024 * 1024 + 4) };
+    post(big, frameOf("com.other.app").contentWindow);
+    expect(toasts.value).toEqual([]);
+    document.body.innerHTML = "";
+    post(big, frameOf(BUILDER_APP).contentWindow);
+    expect(builderInstallRequest.value).toBeNull();
+    expect(toasts.value.at(-1)?.text).toBe("This app is too big to add to Mini. Use fewer or smaller pictures in it, then try again.");
   });
   it("is not taken from another app, from nowhere, or with fields that are not what they say", () => {
     apps.value = [app(BUILDER_APP), app("com.other.app")];

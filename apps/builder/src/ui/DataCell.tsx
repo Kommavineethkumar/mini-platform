@@ -26,7 +26,7 @@ export function Value({ t, f, r, bulk, whole = false }: { t: TableSpec; f: Table
   }
   if (f.type === "record") return <span class="bd-dv-link"><Icon name={(v as { ref?: string }).ref ? "link" : "edit"} size={11} /><span>{bulk.show(f, v)}</span></span>;
   if (f.type === "file") return <span class="bd-dv-link"><Icon name="file" size={11} /><span>{bulk.show(f, v)}</span></span>;
-  return <span class={f.type === "number" ? "num" : f.type === "date" || f.type === "datetime" ? "num" : f.works ? "muted" : undefined}>{bulk.show(f, v)}</span>;
+  return <span class={f.type === "number" ? "num" : f.type === "date" || f.type === "datetime" ? "num" : f.works ? "muted" : undefined}>{f.type === "long" ? tools.plain(v) : bulk.show(f, v)}</span>;
 }
 
 export const typedOf = (f: TableField, v: unknown): Typed =>

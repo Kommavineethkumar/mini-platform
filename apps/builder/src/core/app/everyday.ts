@@ -44,7 +44,12 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   const d = miniEl("dialog", "dialog mk-edit", null, { "data-mini-editor": "", "aria-labelledby": "mini-editor-title" }), f = miniEl("form"), body = miniEl("div"), bar = miniEl("div", "toolbar mk-end");
   const cap = s.one.charAt(0).toUpperCase() + s.one.slice(1), name = (x) => String((x && miniPlain(x[s.title])) || cap);
   const cancel = miniEl("button", "button quiet", "Cancel", { type: "button" }), save = miniEl("button", "button primary", "Save", { type: "submit" });
-  f.append(miniEl("h2", "", o.title || (opened ? "Edit " : "New ") + s.one, { id: "mini-editor-title" }), body, bar);
+  const head = miniEl("h2", "", o.title || (opened ? "Edit " : "New ") + s.one, { id: "mini-editor-title" }), pin = opened && miniPin(s.key, id, name(opened));
+  if (pin) {
+    const top = miniEl("div", "mk-head");
+    top.append(head, pin);
+    f.append(top, body, bar);
+  } else f.append(head, body, bar);
   d.append(f);
   document.body.append(d);
   let form = fields(body, s.key, opened || record || {}, o.skip);
@@ -123,6 +128,11 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     const [a, z] = asked.type === "choice" ? [optionsOf(asked)[0], optionsOf(asked).pop()] : ["A", "Z"];
     sorts.push([first, asked.label + ", " + (dated(asked) ? ["soonest first", "latest first"] : /^(number|worked)$/.test(asked.type) ? ["lowest first", "highest first"] : [a + " to " + z, z + " to " + a])[+(first[0] === "-")]]);
   }
+  const hand = mini.hand ? mini.hand(s.key) : null;
+  if (hand) {
+    sorts.push(["~hand", "By hand"]);
+    miniPin.used = { ...miniPin.used, [s.key]: true };
+  }
   const inOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   let typing = false, names = null;
   // Looked up once for each redraw: many records link to the same few, and a full table asks for thousands.
@@ -135,11 +145,11 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     return text;
   };
   const kept = () => {
-    let x = o.sort || "";
+    let x = hand && hand.any() ? "~hand" : o.sort || "";
     try { x = JSON.parse(localStorage.getItem(where)) ?? x; } catch {}
     return sorts.some((s) => s[0] === x) ? x : "";
   };
-  let sort = kept();
+  let sort = kept(), chosen = false;
   const picks = by.map((f) => {
     const e = miniEl("select", "field", null, { "aria-label": f.label, "data-k": "by:" + f.name }), p = { f, e, want: "" };
     p.fill = () => {
@@ -163,6 +173,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   order.value = sort;
   order.addEventListener("change", () => {
     sort = order.value;
+    chosen = true;
     if (!views.select.value) try { localStorage.setItem(where, JSON.stringify(sort)); } catch {}
     changed();
   });
@@ -176,6 +187,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       p.e.value = "";
       p.fill();
     }
+    chosen = false;
     sort = order.value = sorts.some((x) => x[0] === s.sort) ? s.sort : kept();
     if (own) own.set(s.also ?? base);
     ways(s.as);
@@ -215,6 +227,11 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     apply: (records) => {
       // A letter typed changes no record, so what there is to pick from is as it was.
       for (const p of picks) if (!typing || !p.e.miniKey) p.fill();
+      // The team got an order of its own just now, or lost it: a list whose order this person did not pick goes along.
+      if (hand && !chosen && !views.select.value && sort !== kept()) {
+        sort = order.value = kept();
+        views.fresh();
+      }
       views.sync();
       names = new Map();
       const asked = flat(box.value).split(/\s+/).filter(Boolean), out = records.filter((x) => {
@@ -224,13 +241,17 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
         return asked.every((w) => text.includes(w));
       });
       const down = sort.startsWith("-") ? -1 : 1, f = known(sort.replace(/^-/, "")), options = f && f.type === "choice" ? optionsOf(f) : null;
-      out.sort((a, b) => {
+      if (sort !== "~hand") out.sort((a, b) => {
         if (!sort) return (b.createdAt || 0) - (a.createdAt || 0);
         const x = value(a, options), y = value(b, options);
         if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
         return down * (typeof x === "number" && typeof y === "number" ? x - y : inOrder.compare(String(x), String(y)));
       });
       names = null;
+      if (hand) {
+        out.splice(0, out.length, ...miniInOrder(out, hand, sort === "~hand"));
+        miniHand(out, { hand, on: sort === "~hand" && out.length > 1, name: (x) => String(miniPlain(x[s.title]) || "") });
+      }
       api.active = asked.length > 0 || picks.some((p) => p.e.value !== "");
       const on = api.active || Boolean(own) && JSON.stringify(own.get() ?? null) !== JSON.stringify(base ?? null), saved = views.look(on);
       views.shown(out);
@@ -268,8 +289,12 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   const can = "button, a[href], input, select, textarea, [tabindex]", held = document.activeElement, at = [...el.children].find((n) => n.contains(held));
   const back = at ? { id: at.miniId, n: at === held ? -1 : [...at.querySelectorAll(can)].indexOf(held) } : null;
   const draw = (x) => { const n = row(x); n.miniId = x.id; return n; };
+  // The pins and the handles of an order by hand, where the finder says so.
+  const dress = (some, more) => { const how = some[0] && miniHand.all && miniHand.all.get(some[0]); if (how) miniDress(el, some.map((x, i) => [el.children[i + (more || 0)], x]), how, s.records, more); };
   s.add = () => {
-    el.append(...s.records.slice(s.most, s.most + 100).map(s.draw));
+    const some = s.records.slice(s.most, s.most + 100), had = el.children.length;
+    el.append(...some.map(s.draw));
+    dress(some, had);
     s.most += 100;
     s.say();
   };
@@ -283,6 +308,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   s.records = records;
   s.draw = draw;
   el.replaceChildren(...records.slice(0, s.most).map(draw));
+  dress(records.slice(0, s.most));
   s.say();
   if (first) {
     s.more.style.marginTop = "12px";
@@ -303,15 +329,15 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
 };
 
 export const EVERYDAY_NEEDS: Readonly<Record<string, readonly string[]>> = {
-  editor: ["miniEl", "miniCss", "miniSpec", "miniPlain", "fields", "undoToast"],
-  finder: ["miniEl", "miniCss", "miniSpec", "miniPlain", "miniWay", "savedViews"],
-  longList: ["miniEl"],
+  editor: ["miniEl", "miniCss", "miniSpec", "miniPlain", "fields", "undoToast", "miniPin"],
+  finder: ["miniEl", "miniCss", "miniSpec", "miniPlain", "miniWay", "savedViews", "miniHand", "miniInOrder", "miniPin"],
+  longList: ["miniEl", "miniHand", "miniDress"],
 };
 
 /** How the model calls them (look.ts `HELPER_SIGNATURES`). */
 export const EVERYDAY_SIGNATURES: readonly string[] = [
   'editor("leads", lead) opens the dialog to change a record; editor("leads") or editor("leads", { stage: "New" }) adds one, with those filled in. It has the form, checks, Save, Cancel and Remove with Undo, and onChange redraws. A third argument: { title: "Log a call", skip: ["position"] for what the app sets itself, check: (values) => "The room is taken then" or "", onDone: (lead) => ... }. Use it for every table and write no such dialog',
-  'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as linked records; skip: ["position"]); each redraw then does longList(ul or tbody, found.apply(leads.all()), (lead) => li), which draws 100 at a time; to join tables, group one into a Map by its link first. It says when nothing matches: hide your empty state while found.active. total: "value" adds a line with its total. It also keeps named views, for one person or the team, and has a button to select several and change or delete them: write neither, and give a filter of your own (only mine) as also: { get: () => who, set: (x) => { who = x || ""; } }',
+  'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as linked records; skip: ["position"]); each redraw then does longList(ul or tbody, found.apply(leads.all()), (lead) => li), which draws 100 at a time; to join tables, group one into a Map by its link first. It says when nothing matches: hide your empty state while found.active. total: "value" adds a line with its total. It also has named views, an order by hand and pins, for one person or the team, and a button to change or delete several: write none, and give a filter of your own (only mine) as also: { get: () => who, set: (x) => { who = x || ""; } }',
 ];
 
 /** What every app that keeps records does, whether or not the person asked. Goes in the build prompt under RECORDS. */

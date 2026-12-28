@@ -1,4 +1,4 @@
-// What the ready-made apps made for a team (launch, starters, incident, runsheet, access, interviews, support, helpers, purchases, signoffs, campaigns, courses, oncall, legal, frontdesk, notices, rooms, research, roadmap, homes, clienttrips, clientwork) share: the look and the script of people, forms,
+// What the ready-made apps made for a team (launch, starters, incident, runsheet, access, interviews, support, helpers, purchases, signoffs, campaigns, courses, oncall, legal, frontdesk, notices, rooms, research, roadmap, homes, clienttrips, sitelog, articles, clientwork) share: the look and the script of people, forms,
 // comments, Undo and the widget. It is written into each page, so the app a person gets is one page like any other.
 // Pure: no DOM, no Preact.
 import look from "./together-look.txt?raw";
@@ -26,6 +26,8 @@ const PIECE = /^(?:\/\*\*.*\*\/\n)?(?:function (\w+)\((?:.*\}|[\s\S]*?\n\})|cons
 function usedBy(page: string): string {
   let all = script.trim();
   if (!copies(page)) all = all.replace(/\/\/ ---- Copying as text ----\n[\s\S]*?(?=\/\/ ---- Drawing)/, "");
+  // Nothing here has a name that a hand-over changes.
+  if (!/\bHOLDS\b/.test(page)) all = all.replace(/\/\*\* Handed over in Mini[\s\S]*?\n\}\);\n/, "");
   for (let was = ""; was !== all; ) {
     was = all;
     all = all.replace(PIECE, (piece, fn?: string, value?: string) => ((page + was).match(new RegExp(`\\b${fn ?? value}\\b`, "g"))?.length === 1 ? "" : piece));

@@ -151,8 +151,8 @@ describe("the block editor", () => {
     };
     const miniEl = (tag: string, cls = "", text: unknown = null, attrs: Record<string, string> = {}) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== null) e.textContent = String(text); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
     const toasts: string[] = [];
-    const editor = new Function("mini", "fields", "miniEl", "miniCss", "miniSpec", "miniPlain", "undoToast", `${EVERYDAY_BLOCKS.editor};return editor`)(
-      { table: () => api, beside }, fields, miniEl, () => undefined, () => ({ key: "leads", one: "lead", title: "name", all: {} }), (x: unknown) => x, (t: string) => void toasts.push(t),
+    const editor = new Function("mini", "fields", "miniEl", "miniCss", "miniSpec", "miniPlain", "undoToast", "miniPin", `${EVERYDAY_BLOCKS.editor};return editor`)(
+      { table: () => api, beside }, fields, miniEl, () => undefined, () => ({ key: "leads", one: "lead", title: "name", all: {} }), (x: unknown) => x, (t: string) => void toasts.push(t), () => null,
     ) as (t: string, r?: unknown) => HTMLDialogElement | null;
     return { api, editor, toasts, value: () => el<HTMLInputElement>("dialog[open] input")?.value };
   };
