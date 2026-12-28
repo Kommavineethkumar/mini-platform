@@ -249,6 +249,16 @@ Where people meet it:
 - **Mini's window for a record and the one for several** (`openRecord.ts`, `bulkPanel.ts`) leave out Edit, or say which ones are not theirs.
 - A change an app tries all the same is refused by the Portal, taken back in the page and said, with the words to copy.
 
+## When somebody leaves
+
+Records hold a person by name, so nothing in the app changes when that person leaves the workspace: a repair stays "taken by Cal", its
+reminder waits for somebody who will not see it, and the next one of what repeats is Cal's again. Mini shows this to whoever may change the
+records, on Home and in **Who can do what**, and a person chooses who gets them. Nothing moves by itself. How it works is in
+[project-starters.md](project-starters.md) under "Records of the apps the team made".
+
+For an app this asks only what makes it readable anyway: a field for who has a record is called what people call it (Owner, Assignee,
+Taken by) and is listed in the action's `output`. Then its records can be handed over with nothing written for it.
+
 ## What a record was before
 
 People see who changed what and when, and take a mistake back without taking a teammate's work with it.
