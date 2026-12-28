@@ -40,6 +40,7 @@ import { type Idea, ideasOn, MAX_IDEAS } from "../core/ideas";
 import { MAX_PASSED, nextIdeas } from "../core/nextIdeas";
 import type { StarterChoices } from "../core/starterChoices";
 import { READY_SAY, READY_SAY_EMPTY, makeReady, readyAsk, readyFrom, readyName } from "../core/ready";
+import type { Renewed } from "../core/ready/renew";
 import { freshFollowUps } from "../core/examples";
 import { noCodeOn, withNoCode } from "../core/noCode";
 import { keptThings, screensOf } from "../core/appDetails";
@@ -185,7 +186,7 @@ import type { SheetPlan, SheetRows } from "../core/fromSheet";
 import type { HeldRows } from "../core/keptRows";
 import { trialStore } from "../core/keptTrial";
 import { type RowsHost, useKeptRows } from "./useKeptRows";
-import { useGained } from "./useGained";
+import { isRenewed, useGained } from "./useGained";
 import { useJobTests, withTestsRun } from "./useJobTests";
 import { type TeamHost, useTeamApps } from "./useTeamApps";
 import { type HeldAsk, useOwnCopy } from "./useOwnCopy";
@@ -223,6 +224,7 @@ const loadSetupTalk = () => import("./SetupTalk");
 const loadSentenceApp = () => import("./SentenceApp");
 const loadRapid = () => import("./Rapid");
 const loadFanOut = () => import("./FanOut");
+const loadRenew = () => import("./RenewDialog");
 const loadTeamShelf = () => import("./TeamShelf");
 const loadTeamAsks = () => import("./TeamAsks");
 const loadTeamSame = () => import("./TeamSame");
@@ -1709,6 +1711,20 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setProblem(e instanceof Error ? e.message : String(e));
     }
   };
+  /** What is new in the ready-made app this one began as, as one step (core/ready/renew.ts). What it may use can change with it. */
+  const renewNow = async ({ html, header }: Renewed, ready: string) => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current || base.app.html === html) return;
+    try {
+      const { renewAsk } = await import("../core/ready/renew");
+      const app = await commit(base.app, { html, header, ask: renewAsk(ready), say: "Done. What people put in, and what you changed in it before, stays.", status: "done", mine: true });
+      if ((currentDraft.current ?? draft) !== base) return;
+      setProblem(undefined);
+      update(withApp(base, app));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    }
+  };
   // Click to edit: what was changed by hand on the stage (ui/HandPanel.tsx), as one step. `from`: the page it was changed on.
   const heldByHand = useRef<HandHeld | null>(null);
   const keepHand = async (from: string, html: string, ask: string, say: string): Promise<boolean> => {
@@ -2789,6 +2805,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const used = useUsedRows(ideasLab && !running, { rows: host.rows, installed: host.installed, onShown: host.onShown }, { project: draft.projectId, id: draft.id, html: appHtml, live: livePage(draft) });
   // An app that began ready-made has asks of its own to go on with (core/ready).
   const gained = useGained(running ? undefined : draft.app, draft.passed);
+  // One that changes the page is looked at first (RenewDialog.tsx), and it closes when the app under it is another.
+  const [renewing, setRenewing] = useState<Renewed | null>(null);
+  const renewMod = useLazy(loadRenew, renewing !== null);
+  const renewOpen = renewing && renewing === gained ? renewing : null;
   const ownIdeas = useMemo(() => {
     const next = freshFollowUps(readyFrom(draft.app?.turns ?? [])?.next ?? [], turnAsks.split("\n"));
     if (!ideasLab) return next.length > 0 ? next.filter((ask) => !draft.passed?.includes(ask)).map((ask) => ({ key: ask, id: "follow-up" as const, ask, why: "" })) : undefined;
@@ -2804,6 +2824,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   /** What needs no model is done at once, as a step of its own; anything else is asked for like a change the person types. */
   const makeIdea = (idea: Idea): boolean => {
     if (!gained || idea.key !== gained.idea.key) return false;
+    if (isRenewed(gained)) { setRenewing(gained); return true; }
     void keepFields(gained.html, idea.ask);
     return true;
   };
@@ -3315,6 +3336,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           <ChangesSheet app={draft.app} index={changesAt} onClose={() => setChangesAt(null)}
             onGoTo={!running && canGoTo(draft.app, changesAt) ? () => goToTurn(changesAt) : undefined}
             {...(anotherLab && !running && canBranch(draft.app, changesAt) ? { onAnother: () => { setAnotherAt(changesAt); setChangesAt(null); } } : {})} />
+        )}
+        {renewOpen && renewMod && appHtml && (
+          <renewMod.RenewDialog key={renewOpen.idea.key} html={appHtml} name={draft.name} ready={readyFrom(draft.app?.turns ?? [])?.name ?? ""} renewed={renewOpen} theme={theme} tryOut={smokeRun}
+            onClose={() => setRenewing(null)} onUpdate={() => { setRenewing(null); void renewNow(renewOpen, readyFrom(draft.app?.turns ?? [])?.name ?? ""); }} />
         )}
         {anotherAt !== null && draft.app?.turns[anotherAt] && (
           <AnotherDialog name={draft.name} busy={Boolean(running)}
