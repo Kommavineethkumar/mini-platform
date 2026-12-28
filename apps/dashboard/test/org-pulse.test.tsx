@@ -124,6 +124,27 @@ describe("Portal refresh", () => {
     watch(true); expect(listeners.size).toBe(2); watch(false);
   });
 
+  it("reads the tiles again every few seconds while a team keeps changing things, seldom for shared lists, and never misses the last change", () => {
+    vi.useFakeTimers();
+    const listeners = new Map<string, (event?: unknown) => void>(), refresh = vi.fn();
+    watchPortal((type, fn) => { listeners.set(type, fn); return () => {}; }, refresh)(true);
+    const say = (action: string, times: number, apart: number) => { for (let i = 0; i < times; i++) { listeners.get("portal.event")!({ action }); vi.advanceTimersByTime(apart); } };
+    say("task.update", 20, 250); // five seconds of changes
+    expect(refresh).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(3_000);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(60_000);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    say("collab.ops", 80, 250); // twenty seconds of a teammate's typing
+    expect(refresh).toHaveBeenCalledTimes(4);
+    say("task.update", 1, 200); // a task does not wait for it
+    expect(refresh).toHaveBeenCalledTimes(5);
+    say("collab.ops", 1, 29_000);
+    expect(refresh).toHaveBeenCalledTimes(5);
+    vi.advanceTimersByTime(1_000);
+    expect(refresh).toHaveBeenCalledTimes(6);
+  });
+
   it("refreshes policies, team layout, requests and summary, and stays quiet while hidden", async () => {
     let items = ["builtin:needs-you", "builtin:summary"];
     const config = vi.fn(async () => ({ values: { layoutMode: "fixed", layout: { items } } }));

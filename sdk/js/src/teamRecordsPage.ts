@@ -11,6 +11,7 @@ import { didWords, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, t
 import type { OwnFiles } from "./teamFiles";
 import { offerNames } from "./teamNames";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
+import type { TeamKept } from "./teamKept";
 import type { TeamReports } from "./teamReports";
 import { teamShown, type RecordAt, type TeamShown } from "./teamShown";
 
@@ -112,6 +113,8 @@ export interface PageStore {
   /** Many changes at once, settled when all are kept; `saved` hears of each part as it is (records.ts `RecordStore`). */
   saveAll?(moves: PageMove[], saved: (part: PageMove[], sure?: boolean) => void): Promise<void>;
   /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
+  /** The saved views the workspace shares on these records. Null while they are private or still opening. */
+  views?(): TeamKept | null;
   sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them; `manage`: say who can do what. Private records: always. */
   may?(what: "add" | "edit" | "remove" | "manage", table?: string, id?: string): boolean;
@@ -235,6 +238,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       const problem = s.opening ? "The shared records are still opening." : s.readOnly ? "You can look at these records but not change them." : s.offline ? "You are offline. Shared records can be changed here when you are connected." : undefined;
       return { workspace: s.workspace, rows: team.room, me: team.me(), ...(problem ? { problem } : {}) };
     },
+    views: () => (shared() && !team.state().opening ? team.views : null),
     may: (what, t, id) => team.may(what, t, id),
     reports: () => (shared() ? team.reports : null),
     people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
