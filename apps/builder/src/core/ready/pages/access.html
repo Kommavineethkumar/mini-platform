@@ -29,7 +29,7 @@
 <main class="page">
 <header class="toolbar"><div class="grow"><h1>Access desk</h1><p class="sub">Who has what, who said yes, and whether it is still right</p></div><button class="button primary" type="button" id="ask" data-mini-needs="add asks">Ask for access</button></header>
 <div data-mini-team></div>
-<p class="examples" id="examples" hidden>These are examples. They go when you add something of your own.</p>
+<p class="examples" id="examples" hidden>These are examples. They go when you add a system of your own.</p>
 <nav class="view-tabs" role="tablist" aria-label="Views">
 <button type="button" role="tab" data-view="asks">Requests</button>
 <button type="button" role="tab" data-view="has">Who has what</button>
@@ -155,11 +155,12 @@ $("say-form").addEventListener("submit", (e) => {
 onPress("say-cancel", () => $("say").close());
 
 // Requests
+// With only the examples, a real request starts at a system of one's own: nobody says yes for an example.
 function withSystem(then) {
-  if (rows("systems").length) return then();
+  if (rows("systems").some((s) => !s.demo)) return then();
   edit("systems", { given: { owner: me() }, title: "First, what is it for?", why: "Add the system, and who says yes to it.", then: (s) => then(s.id) });
 }
-const askFor = (given = {}) => withSystem((system) => edit("asks", { given: { title: "Access", who: me(), askedBy: me(), ...(system && { system }), ...given }, title: "Ask for access", why: "It goes to the one who says yes for that system.", then: titled }));
+const askFor = (given = {}) => (given.system ? (then) => then() : withSystem)((system) => edit("asks", { given: { title: "Access", who: me(), askedBy: me(), ...(system && { system }), ...given }, title: "Ask for access", why: "It goes to the one who says yes for that system.", then: titled }));
 function titled(r) { TABLES.asks.update(r.id, { title: whose(r) }); if (r.state === "Sent back") set("asks", r, { state: "Waiting" }, "Asked again"); if (!r.demo) show("asks"); }
 function approve(r) {
   say("Approve", false, (by) => set("asks", r, { state: "Approved", answeredBy: by, answer: "" }, `Approved: ${short(nameFor(r))}`));

@@ -27,6 +27,7 @@ import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, typ
 import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@mini/types/pageDrop";
 import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type FilesInto } from "@mini/types/fileDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
+import { isPinId, parsePinWhat, type PinWhat } from "@mini/types/appPins";
 import { isAppId, isFieldName, isRecordId, parseAppFields, type AppFieldValue } from "@mini/types/appRecords";
 import { parseWorkAsk, type WorkAsk } from "@mini/types/moveWork";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_NAMED_BYTES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
@@ -281,6 +282,10 @@ export type AppMessage =
   | { type: "appRecords.kinds"; id: string }
   | { type: "appRecords.read"; id: string; app: string; table: string }
   | { type: "appRecords.change"; id: string; app: string; table: string; record: string; fields: Record<string, AppFieldValue>; expect?: Record<string, AppFieldValue> }
+  // A list or a number from one of those apps on the page of the project in `context` (state/projectPins.ts checks the app, the place and
+  // the project). Answered with `appPins.read.result {re, read}` and `appPins.change.result {re, answer}`.
+  | { type: "appPins.read"; id: string; context: Context }
+  | { type: "appPins.change"; id: string; context: Context; add?: PinWhat; remove?: { app: string; id: string } }
   // One thing of the app's own to another workspace (frame/moveWorkFrames.ts checks the app and the frame). Answered with
   // `work.move.result {re, ok}`.
   | ({ type: "work.move"; id: string } & WorkAsk)
@@ -904,6 +909,14 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const fields = parseAppFields(d.fields), expect = d.expect === undefined ? undefined : parseAppFields(d.expect);
       if (!id || !isAppId(d.app) || !isFieldName(d.table) || !isRecordId(d.record) || !fields || expect === null) return null;
       return { type: "appRecords.change", id, app: d.app, table: d.table, record: d.record, fields, ...(expect ? { expect } : {}) };
+    }
+    case "appPins.read": case "appPins.change": {
+      const context = parseOpenContext(d.context);
+      if (!id || !context) return null;
+      if (d.type === "appPins.read") return { type: "appPins.read", id, context };
+      const add = d.add === undefined ? undefined : parsePinWhat(d.add), off = d.remove as { app?: unknown; id?: unknown } | null | undefined;
+      if (add) return off === undefined ? { type: "appPins.change", id, context, add } : null;
+      return add === undefined && off && isAppId(off.app) && isPinId(off.id) ? { type: "appPins.change", id, context, remove: { app: off.app, id: off.id } } : null;
     }
     case "places.count": return id ? { type: "places.count", id } : null; // the answer is `places.count.result {re}`
     case "places.read": // a room name goes into an address and a storage key, so nothing but a plain one passes

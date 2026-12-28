@@ -25,6 +25,12 @@ describe("what a recap holds", () => {
     const long = parseRecap(entry("2026-12-21", { v: 1, words: "x".repeat(5000), done: Array.from({ length: 200 }, (_, i) => `t${i}`), open: "no list", decided: [7, null, "b".repeat(999)] }));
     expect([long?.words.length, long?.lines.done.length, long?.lines.open, long?.lines.decided[0].length]).toEqual([1000, 30, [], 240]);
   });
+  it("keeps marks of the team's apps and nothing else of them, and a recap of only those is one", () => {
+    const mark = "0123456789abcdef", value = recapValue({ words: "", lines: NONE, made: [mark, mark, "Repair desk"] }, "Asha");
+    expect(value.made).toEqual([mark]);
+    expect(parseRecap(entry("2026-12-21", value))).toMatchObject({ made: [mark], words: "" });
+    expect(recapValue({ words: "Hi", lines: NONE }, "Asha")).not.toHaveProperty("made");
+  });
   it("is no recap when it says nothing, stands for no Monday, or is something else", () => {
     for (const e of [entry("2026-12-21", { v: 1, words: " ", done: [] }), entry("2026-12-22", { v: 1, words: "Hi" }), entry("nonsense", { v: 1, words: "Hi" }), entry("2026-12-21", { v: 2, words: "Hi" }), entry("2026-12-21", null), { ...entry("2026-12-21", { v: 1, words: "Hi" }), id: "goal-a" }])
       expect(parseRecap(e)).toBeNull();

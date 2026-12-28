@@ -222,7 +222,7 @@ function nextDate(date: number, from: number): number | null {
 /** The same day `n` months on, or the last day of a month that has no such day. */
 const addMonths = (day: number, n: number): number => { const d = new Date(day), last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0); return new Date(last.getFullYear(), last.getMonth(), Math.min(d.getDate(), last.getDate())).getTime(); };
 /** A date in the line that is none, is over or can be read two ways. */
-const UNREAD = new RegExp(`${BEFORE}(?:\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?(?![\\w/:]|\\s+(?:of|cups?|full|done)\\b)|\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})?(?![\\w.])|20\\d\\d-\\d\\d-\\d\\d|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH})${WORD_END}(?:\\s+20\\d\\d)?)|\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?(?![\\w:.]|\\s*[-–]\\s*\\d)|\\b(?:yesterday|last\\s+(?:${WEEKDAY}))${WORD_END}`, "i");
+export const UNREAD = new RegExp(`${BEFORE}(?:\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?(?![\\w/:]|\\s+(?:of|cups?|full|done)\\b)|\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})?(?![\\w.])|20\\d\\d-\\d\\d-\\d\\d|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH})${WORD_END}(?:\\s+20\\d\\d)?)|\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?(?![\\w:.]|\\s*[-–]\\s*\\d)|\\b(?:yesterday|last\\s+(?:${WEEKDAY}))${WORD_END}`, "i");
 
 const weekdayFrom = (weekday: number, from: number): number => addDays(from, (weekday - new Date(from).getDay() + 7) % 7);
 
@@ -367,6 +367,8 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
 
   // Repeats. A weekday in one ("every Tuesday") is put back for the day to be read from.
   const often = repeat !== "none";
+  /** The weekday of "every Tuesday": where the line says when it starts too, the first of them from there on is its day. */
+  let comesOn: number | null = null;
   cut(`\\bevery\\s+(?:\\d+\\s*)?(?:${HOUR}|${MIN})\\b`, (_, m) => keep(m[0]));
   if (!often && !cut(`\\b(?:(?:every|each)\\s+(?:weekday|workday|working\\s+day)|(?:on\\s+)?weekdays)${WORD_END}`, () => { repeat = "weekdays"; return CUT; })) {
     cut(`\\b(?:every|each)\\s+(?:(other|second|\\d{1,2})(?:nd|rd|th)?\\s+)?(?:(day|week|month|year)s?|(${WEEKDAY})s?)${WORD_END}`, ([n, unit, weekday]) => {
@@ -374,8 +376,9 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
       if (step < 1 || step > LIMITS.every) return null;
       repeat = unit?.toLowerCase() === "day" ? "daily" : unit?.toLowerCase() === "month" ? "monthly" : unit?.toLowerCase() === "year" ? "yearly" : "weekly";
       every = step;
+      if (weekday) comesOn = weekdayOf(weekday);
       return weekday ? `on ${weekday}` : CUT;
-    }) || cut(`\\b(?:on\\s+)?((?:mon|tues|wednes|thurs|fri|satur|sun)day)s${WORD_END}`, ([weekday]) => { repeat = "weekly"; return weekday ?? null; });
+    }) || cut(`\\b(?:on\\s+)?((?:mon|tues|wednes|thurs|fri|satur|sun)day)s${WORD_END}`, ([weekday = ""]) => { repeat = "weekly"; comesOn = weekdayOf(weekday); return weekday; });
   }
 
   const dated = (weekday: string | undefined, date: string | undefined, month: string | undefined, year: string | undefined): DayRef | null => {
@@ -389,8 +392,14 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
   // "5.3." and "5.3.2027" are the day first wherever they are written, and their last point tells them from 14.30. "5/3" goes by the
   // person, unless only one way round is a day; "24/7" and "1/2 day" are no dates.
   const pointed = `${BEFORE}(\\d{1,2})\\.(\\d{1,2})\\.(20\\d\\d\\b)?(?![\\d.])`;
-  const slashed = `${BEFORE}(?!24/7\\b)(\\d{1,2})/(\\d{1,2})(?:/(20\\d\\d))?(?![\\w/])${UNITS}`;
-  const dateOf = (d: string | undefined, m: string | undefined, year: string | undefined): DayRef | null => dated(undefined, d, MONTH_INDEX[Number(m) - 1], year);
+  const slashed = `(?:\\b(${WEEKDAY}),?\\s+)?${BEFORE}(?!24/7\\b)(\\d{1,2})/(\\d{1,2})(?:/(20\\d\\d|[23]\\d))?(?![\\w/])${UNITS}`;
+  const dateOf = (d: string | undefined, m: string | undefined, year: string | undefined, weekday?: string): DayRef | null => dated(weekday, d, MONTH_INDEX[Number(m) - 1], year?.length === 2 ? `20${year}` : year);
+  /** "5/2" one way round or the other: as this person writes it, unless a weekday beside it ("Fri 5/2") is right only for the other. */
+  const slashedDay = (w: string | undefined, a: string | undefined, b: string | undefined, y: string | undefined): DayRef | null => {
+    const ways = [dateOf(a, b, y, w), dateOf(b, a, y, w)].filter((x) => x !== null), [one = null, other] = dayFirst ? ways : ways.reverse();
+    const right = (x: DayRef | null | undefined): boolean => x?.on === "date" && x.weekday === new Date(dateFrom(x, today) ?? 0).getDay();
+    return other && right(other) && !right(one) ? other : one;
+  };
   // "On the 1st", "the 1st of every month": a day with no month. "The 3rd floor" is no day, so what follows has to end it.
   const nth = "(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)", ofMonth = `\\s+of(?:\\s+the\\s+month\\b|\\s*${CUT})`;
   const dayEnds = `(?=\\s*(?:$|[,.;!?${CUT}]|(?:at|for|from|with|in)\\b|@|\\d{1,2}(?:[:.]\\d\\d|\\s*[ap]\\.?m\\b)))`;
@@ -403,7 +412,7 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
       || cut(`${before}${ofDay}`, ([w, d, mo, y]) => day(dated(w, d, mo, y)))
       || cut(`${before}${monthFirst}`, ([w, mo, d, y]) => day(dated(w, d, mo, y)))
       || (dayFirst !== undefined && (cut(`${before}${pointed}`, ([d, m, y]) => day(dateOf(d, m, y)))
-        || cut(`${before}${slashed}`, ([a, b, y]) => day(dayFirst ? dateOf(a, b, y) ?? dateOf(b, a, y) : dateOf(b, a, y) ?? dateOf(a, b, y)))))
+        || cut(`${before}${slashed}`, ([w, a, b, y]) => day(slashedDay(w, a, b, y)))))
       || cut(`${before === ON ? "(?:\\b(?:on|starting|beginning|from)\\s+)+" : before}${nth}(?:${ofMonth})?${dayEnds}`, ([n]) => day(ofAnyMonth(n)))
       || cut(`${before}${nth}${ofMonth}`, ([n]) => day(ofAnyMonth(n)))
       || cut(`${before}(?:\\bthe\\s+)?\\bday\\s+after\\s+tomorrow${WORD_END}${PART}`, ([p]) => word(2, p))
@@ -445,7 +454,9 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
   let soon: number | null = null;
   const setDay = (r: DayRef) => { ref = r; };
   // Beside the weekdays it repeats on, another one is the day only where the line says that it starts then.
-  if (!cutDay(ON, DAY, setDay) && !cutWeekday(often ? "(?:\\b(?:starting|beginning|from)\\s+(?:on\\s+)?)" : ON, DAY, setDay) && !often) {
+  if (cutDay(ON, DAY, setDay)) {
+    if (comesOn !== null) cut(`\\b(?:on\\s+)?(${WEEKDAY})${WORD_END}`, ([word = ""]) => (weekdayOf(word) === comesOn ? CUT : null));
+  } else if (!cutWeekday(often ? "(?:\\b(?:starting|beginning|from)\\s+(?:on\\s+)?)" : ON, DAY, setDay) && !often) {
     // "In 1h30", "in 1 hour 30 min" and "in an hour and a half" are one length.
     cut(`\\bin\\s+(?:(\\d{1,2})h(\\d{2})|(\\d{1,3}(?:\\.\\d{1,2})?|an?|two|three|half\\s+an)\\s*(?:(${HOUR})(?:\\s*(?:and\\s+)?(\\d{1,2})\\s*(?:${MIN})|(\\s+and\\s+a\\s+half))?|(${MIN}|days?|weeks?|months?)))\\b(?!\\s+(?:to|of)\\b)`, ([clockHours, clockMinutes, n = clockHours ?? "", hours, more = clockMinutes, plusHalf, unit = ""]) => {
       const half = /^half/i.test(n), u = unit.toLowerCase();
@@ -560,7 +571,10 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     for (day = Math.max(from, today); !is.includes(String(new Date(day).getDay())) || passed(day);) day = addDays(day, 1);
     // "Every Fri night at 1" is on the days after them.
     if (on && (partSaid === "evening" || partSaid === "night") && start !== null && start < NIGHT_ENDS) { day = addDays(day, 1); on = onOf([...on].map((d) => (Number(d) + 1) % 7)); }
-  } else if (day !== null) day = nightOf(day);
+  } else if (day !== null) {
+    if (comesOn !== null && chosen !== null && chosen.on !== "weekday") while (new Date(day).getDay() !== comesOn) day = addDays(day, 1);
+    day = nightOf(day);
+  }
   const first = day ?? today, last = until as DayRef | null;
   const ending = last === null ? null : last.on === "day" ? last.at : last.on === "date" ? dateFrom(last, first) : last.on === "monthday" ? nextDate(last.date, first) : weekdayFrom(last.weekday, first);
 
