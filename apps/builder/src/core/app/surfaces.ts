@@ -31,7 +31,9 @@ import { opensLink } from "./press";
 import { hasLong, longBootSource } from "./longText";
 import { openRecordBootSource, recordWords } from "./openRecord";
 import { SHOW_RECORD } from "./sharedRecordLinks";
+import { isEnglish, pageLanguage } from "./language";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
+import { quickActs, quickPlans } from "./quickActs";
 import { quickWords } from "./quickWords";
 import { SEND_USE } from "./sends";
 import { pagelessSource } from "./sources";
@@ -702,11 +704,11 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   const base = (more: string) => `(${appWorkerTable.toString()})(${data(config)},(${reminderTools.toString()}),(${widgetDataOf.toString()})${more})`;
   let table = base("");
   if (config.tables) {
-    const launch: LaunchWorkerConfig = { action: launcherActionId(namespaceOf(d.id)), shares: !!teamKeyFor(d, uses), records: config.tables, limits: LAUNCH_LIMITS };
+    const launch: LaunchWorkerConfig = { action: launcherActionId(namespaceOf(d.id)), shares: !!teamKeyFor(d, uses), records: config.tables, limits: LAUNCH_LIMITS, quick: isEnglish(pageLanguage(app.html)) ? quickPlans(config.tables.tables) : {} };
     const links = linkWorkerConfig(namespaceOf(d.id), config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
     const live = liveWorkerConfig(namespaceOf(d.id), d.id, config.name, config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
     // The actions, the launcher's screens and what Mini's own apps ask go by the same checks and read the same store.
-    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()}),{sums:(${recordSums.toString()})(tools,${ASKED_LIMITS.groups}),undo:(${recordUndo.toString()})(${data(config.tables)},tools,store,${data(ASKED_LIMITS)})}`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}${live ? `,(${liveAnswers.toString()})(${data(live)},tools,store)` : ""}))(${recordToolsSource(config.tables.tables)},${recordStoreSource()})`;
+    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()}),{sums:(${recordSums.toString()})(tools,${ASKED_LIMITS.groups}),undo:(${recordUndo.toString()})(${data(config.tables)},tools,store,${data(ASKED_LIMITS)})}`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools),(${quickActs.toString()}))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}${live ? `,(${liveAnswers.toString()})(${data(live)},tools,store)` : ""}))(${recordToolsSource(config.tables.tables)},${recordStoreSource()})`;
   }
   if (extra.length === 0) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
   return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\nexport default Object.assign(${table},\n${extra.join(",\n")});\n`;

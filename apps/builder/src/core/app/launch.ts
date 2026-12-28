@@ -15,6 +15,7 @@
 import { mustGive } from "./fieldRules";
 import type { recordWords } from "./openRecord";
 import type { QuickRead, quickWords } from "./quickWords";
+import type { QuickPlans, quickActs } from "./quickActs";
 import type { AppRecord, kvRecordStore, RecordWorkerConfig, recordTools, SharedReader, TableField, TableSpec } from "./records";
 
 export const LAUNCH_LIMITS = {
@@ -139,11 +140,13 @@ export interface LaunchWorkerConfig {
   shares: boolean;
   records: RecordWorkerConfig;
   limits: typeof LAUNCH_LIMITS;
+  /** What one press does with a record of each table (quickActs.ts). */
+  quick: QuickPlans;
 }
 type WorkerCtx = { actor?: { kind?: string }; cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown> };
 type Row = Record<string, unknown>;
 
-export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, words: ReturnType<typeof recordWords>, read: ReturnType<typeof quickWords>): Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>> {
+export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, words: ReturnType<typeof recordWords>, read: ReturnType<typeof quickWords>, acts: typeof quickActs): Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>> {
   const { tables, app } = cfg.records;
   const { cap, an } = words;
   const label = (f: TableField) => one(words.label(f), 40) || "Field";
@@ -229,6 +232,11 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
     const use = verbs(t, !!shared);
     const actions: Row[] = [{ do: "open", title: one(`Open ${t.one}`, 60), icon: "right", view: "main", params: { table: t.name, record: r.id } }];
     const settable = t.fields.filter((f) => f.type !== "file" && !f.works);
+    // What people do most comes right after opening it: the first of them is Mini's second key. Who is at the keyboard is not known here.
+    const quick = use ? acts(cfg.quick[t.name], r, { now: new Date(), me: "", unsaid: !!shared }) : [];
+    const does = (a: (typeof quick)[number]) => one(a.kind === "later" ? "Move to tomorrow" : `Mark as ${a.words === "Done" ? "done" : a.words}`, 60);
+    if (use) for (const a of quick) if (does(a)) actions.push({ do: "run", title: does(a), icon: a.kind === "later" ? "clock" : a.kind === "next" ? "right" : "check", action: use.change, input: { id: r.id, ...a.values }, after: "refresh" });
+    const offered = (name: string, v: unknown) => quick.some((a) => a.values[name] === v);
     if (use && JSON.stringify(r).length <= cfg.limits.form) {
       const now: Row = { id: r.id };
       for (const f of settable) {
@@ -243,9 +251,9 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
     if (use) {
       const { marks, markWord } = cfg.limits;
       const choice = settable.find((f) => f.type === "choice" && (f.options ?? []).length <= marks && (f.options ?? []).every((o) => o.length <= markWord));
-      for (const o of choice?.options ?? []) if (choice && o !== r[choice.name] && one(o, markWord + 1)) actions.push({ do: "run", title: `Mark as ${one(o, markWord + 1)}`, icon: "check", section: label(choice), action: use.change, input: { id: r.id, [choice.name]: o }, after: "refresh" });
+      for (const o of choice?.options ?? []) if (choice && o !== r[choice.name] && !offered(choice.name, o) && one(o, markWord + 1)) actions.push({ do: "run", title: `Mark as ${one(o, markWord + 1)}`, icon: "check", section: label(choice), action: use.change, input: { id: r.id, [choice.name]: o }, after: "refresh" });
       const yes = settable.find((f) => f.type === "yesno");
-      if (yes) actions.push({ do: "run", title: `Mark as ${r[yes.name] === true ? "not " : ""}${one(tools.say(yes), 40)}`, icon: "check", action: use.change, input: { id: r.id, [yes.name]: r[yes.name] !== true }, after: "refresh" });
+      if (yes && !offered(yes.name, r[yes.name] !== true)) actions.push({ do: "run", title: `Mark as ${r[yes.name] === true ? "not " : ""}${one(tools.say(yes), 40)}`, icon: "check", action: use.change, input: { id: r.id, [yes.name]: r[yes.name] !== true }, after: "refresh" });
     }
     if (name) actions.push({ do: "copy", title: one(`Copy ${tools.say(t.fields.find((f) => f.name === t.title) ?? t.title)}`, 60), icon: "copy", key: "Mod+Shift+C", text: name });
     const mail = filled.find((x) => x.f.type === "email" && x.f.name !== t.title);
