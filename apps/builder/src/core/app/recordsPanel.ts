@@ -294,7 +294,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const doc = win.document;
   const { tools } = io;
   const sheets = kit.sheets(cfg.limits);
-  const columns = kit.columns(win.navigator.language || "en");
+  const columns = kit.columns((win as { miniHome?: { dates?: string } }).miniHome?.dates || win.navigator.language || "en");
   const cells = kit.cells(tools, columns);
   const writer = kit.writer(tools, cfg.kind);
   const book = kit.book(tools, io.tables, cfg.brought);

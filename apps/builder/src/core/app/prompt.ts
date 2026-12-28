@@ -3,6 +3,7 @@
 // change it on purpose or not at all. Only the current file ever goes back to the model, never
 // older turns, which keeps every request inside a small model's memory.
 // Pure: no DOM, no Preact.
+import { currencyIn } from "@mini/types/currencies";
 import { HAND_TEXT, hasHand } from "../hand";
 import { PRINT_BUILD_TEXT } from "./print";
 import { BUILD_DESIGN_TEXT, lookText, PLAN_DESIGN_TEXT, PLAN_LOOK_FORMAT, PLAN_STYLE_FORMAT } from "./design";
@@ -125,7 +126,8 @@ HARD RULES
 - Put user text on the page with textContent, or escape it before innerHTML.
 - Attach events in the script (addEventListener or el.onclick = ...), never with onclick="..." attributes.
 - Never use alert(), confirm() or prompt(): offer Undo, or ask in a <dialog>.
-- Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl (NumberFormat, DateTimeFormat, RelativeTimeFormat).
+- Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl (NumberFormat, DateTimeFormat, RelativeTimeFormat) and undefined as the locale: Mini fills in the app's language and each person's country. An amount is in one named currency for everyone.
+- The app speaks the language of the request: every word on the page, the choices, the examples, the name and the description, with its tag in <html lang>. Names in code stay ASCII, so a table then says its words: "one":"Rechnung","many":"Rechnungen","labels":{"due":"Fällig am"}.
 - Layout from 360px to 1440px wide; never squash inputs or buttons. Nothing overlaps; long text wraps or ends in an ellipsis.
 
 MINI CALLS (only when the request or the brief calls for one; \`mini\` may lack any, so test first: if (typeof mini !== "undefined" && mini.notify) ...; the awaited ones can fail: use try/catch)
@@ -230,7 +232,7 @@ const BRIEF_SYSTEM_PROMPT = `You are a senior product planner for Builder, the n
 
 HOW TO WORK (think briefly, at most about 300 words of planning; then write only the brief)
 1. Understand the use case. Who is this for, and what job are they doing in real life? Name it, even when the request is two words.
-2. Keep what they said. Every feature, name, field, number, colour and word the person gave stays, exactly. Never drop or contradict it. Answer in the language the person wrote in.
+2. Keep what they said. Every feature, name, field, number, colour and word the person gave stays, exactly. Never drop or contradict it. Answer in the language the person wrote in, and plan every word of the app in it.
 3. Work the request out into the whole job, however short it is. Picture the person on the first day (a few entries), after two months (a hundred) and on a bad day (a typo, a wrong delete, something overdue), and plan what each of these needs. A small tool is one view with 3–5 linked actions, finished. Something kept over time is a table with every field the job really has (what it is, how much, when, who, what state it is in, a note), so two words like "shopping list" still give an amount, a shop or aisle and a way to clear what is bought. When the work has several kinds of things, or the person asks for a complete or full app (a CRM, hiring, stock, projects, helpdesk), plan the complete app: a table for each kind, linked; 2 to 5 views, one for each job (an overview of what needs attention, a view per main kind with its detail, a report when totals matter). Say for each list which filters it has and what comes first. Everything you plan must be finished in one file well under ${FILE_LIMIT_KB} KB, so leave out what the job does not need, extra charts, reports and settings first.
    Every app that keeps records already has these, so name them in one line and spend no more words on them: a dialog to add and edit, Remove with Undo, search, filters and sorting over a list, import, export and backup (Mini's Records button), and everything kept when it is closed. When the person needs a file in a shape of its own, plan it as a button; an export includes linked records (a candidate's notes) or says what it leaves out.
 4. Map it onto Mini (below). When a wish needs something Mini does not give, swap in the closest thing Mini can do, and say so.
@@ -300,12 +302,19 @@ export function briefSystemPrompt(): string {
  * `material` is what the person started the app from (core/seed.ts `materialOf`), when another app handed something over.
  */
 export function createMessages(request: string, notes?: Minded, brief?: string, style: Style = DEFAULT_STYLE, others = "", background?: string, material?: string): PromptMessage[] {
-  const asked = fitAsk(request) + notesText(notes) + materialText(material) + (background ? `\n\n${background}` : "") + (others ? `\n\n${others}` : "");
+  const asked = fitAsk(request) + placeText() + notesText(notes) + materialText(material) + (background ? `\n\n${background}` : "") + (others ? `\n\n${others}` : "");
   const page = `\n\n${pageText(style)}`;
   const used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(page) + estimateTokens(`\n\n${BRIEF_INTRO}\n`);
   const fitted = brief ? fitBrief(withoutStyle(brief), used) : "";
   const content = fitted ? `${asked}\n\n${BRIEF_INTRO}\n${fitted}` : asked;
   return [system(), { role: "user", content: content + page }];
+}
+
+/** Where the person is, said beside a request for a new app, so an amount starts in their money. Empty where Mini was not told (@mini/types/region). */
+export function placeText(country = (globalThis as { miniHome?: { country?: string } }).miniHome?.country): string {
+  const money = currencyIn(country);
+  if (!country || !money) return "";
+  return `\n\n(The person is in ${new Intl.DisplayNames("en", { type: "region" }).of(country) ?? country}. Where the request has amounts and names no currency, use ${money}.)`;
 }
 
 const materialText = (material?: string): string => (material ? `\n\n${material}` : "");
@@ -357,7 +366,7 @@ export function briefMessages(request: string, notes?: Minded, ask: BriefAsk = {
       : "You may not ask a question: decide yourself.\n\n";
   return [
     { role: "system", content: BRIEF_SYSTEM_PROMPT },
-    { role: "user", content: `The person's request:\n${fitAsk(request)}${notesText(notes)}${materialText(material)}${others}\n\n${rule}Write the build brief.` },
+    { role: "user", content: `The person's request:\n${fitAsk(request)}${placeText()}${notesText(notes)}${materialText(material)}${others}\n\n${rule}Write the build brief.` },
   ];
 }
 
