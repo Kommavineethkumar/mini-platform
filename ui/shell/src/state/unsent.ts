@@ -1,9 +1,11 @@
 // Team changes that were still waiting to be sent when the last view of their app closed
 // (docs/design/collaborative-sdk-and-accessibility.md, `collab.status`). An app keeps such changes itself and sends them when it is
 // open; this only remembers how many there were, so they are not forgotten. It says so once when the view closes and once when that place's account is back online.
+// An app with an action that ends in `.waiting.send.v1` (Board) is asked to send them then, without being opened.
 //
 // On this device only (localStorage): app id, scope key, room name and a count. No words of a change, and nothing leaves the computer.
 import { effect } from "@preact/signals";
+import { api } from "../api/client";
 import { framesOf } from "../frame/bridge";
 import type { CollabStatusReport } from "./bridgeMsg";
 import { appCollabMode, frameCollabScopes } from "./collabScope";
@@ -53,6 +55,10 @@ export const countOf = (u: Unsent): number => Object.values(u.rooms).reduce((sum
 export const closedWords = (n: number, app: string, messages = false): string => `${changes(n, messages)} in ${app} ${n === 1 ? "is" : "are"} not sent yet. ${n === 1 ? "It goes" : "They go"} out when ${messages ? app : "that work"} is open and you are online.`;
 export const backWords = (n: number, app: string, messages = false): string => `${changes(n, messages)} in ${app} ${n === 1 ? "waits" : "wait"} to be sent. Open ${messages ? app : "that work"} to send ${n === 1 ? "it" : "them"}.`;
 
+/** The app sent them itself. */
+export const sentWords = (n: number, app: string): string => `Back online. ${n === 1 ? "The change you made offline" : `The ${n} changes you made offline`} in ${app} ${n === 1 ? "is" : "are"} sent.`;
+export const refusedWords = (n: number, app: string): string => `${changes(n, false)} you made offline in ${app} ${n === 1 ? "was" : "were"} not taken. Open ${app} to see what you can do.`;
+
 function read(): Unsent[] {
   try { return parseUnsent(JSON.parse(localStorage.getItem(KEY) ?? "[]"), Date.now()); } catch { return []; }
 }
@@ -90,6 +96,21 @@ export function unsentClosed(appId: string, scopeKey: string): void {
   }, SETTLE_MS);
 }
 
+const SENDS = /^[a-z0-9]+\.waiting\.send\.v1$/;
+const sendsBy = (appId: string) => enabledApp(appId)?.manifest.actions?.find((a) => SENDS.test(a.id))?.id;
+/** Has the app send what it holds. True when there is nothing more to say of it. */
+async function sendHeld(appId: string, action: string): Promise<boolean> {
+  const held = heldBy(appId), app = enabledApp(appId), context = contexts.peek()?.active;
+  if (!held || !app || !context) return true;
+  const r = await api.invoke({ action, input: {}, context }).catch(() => null), out = r?.status === "ok" ? r.output as { room?: unknown; sent?: unknown; refused?: unknown; left?: unknown } | null : null;
+  if (typeof out?.room !== "string" || typeof out.left !== "number") return false;
+  noteUnsent(appId, held.scopeKey, { room: `~${out.room}`, status: "live", waiting: out.left });
+  const sent = Number(out.sent) || 0, refused = Number(out.refused) || 0;
+  if (refused) toast(refusedWords(refused, app.manifest.name), { icon: "warn", action: `Open ${app.manifest.name}`, onAction: () => openApp(app), ttl: 12_000 });
+  else if (sent) toast(sentWords(sent, app.manifest.name), { icon: "check", ttl: 5000 });
+  return !heldBy(appId);
+}
+
 let stop: (() => void) | null = null;
 /** Say what still waits when the active place's account comes online (the start of Mini and a switch of place count too), once each time. */
 export function wireUnsent(): () => void {
@@ -105,8 +126,12 @@ export function wireUnsent(): () => void {
     if (!place) return;
     timer = setTimeout(() => {
       for (const appId of new Set(read().map((u) => u.appId))) {
-        const held = heldBy(appId), app = enabledApp(appId);
-        if (held && app) toast(backWords(countOf(held), app.manifest.name, onlyMessages(held)), { icon: "upload", action: `Open ${app.manifest.name}`, onAction: () => openApp(app), ttl: 12_000 });
+        const say = () => {
+          const held = heldBy(appId), app = enabledApp(appId);
+          if (held && app) toast(backWords(countOf(held), app.manifest.name, onlyMessages(held)), { icon: "upload", action: `Open ${app.manifest.name}`, onAction: () => openApp(app), ttl: 12_000 });
+        }, action = sendsBy(appId);
+        // Sent, or the person is somewhere else by then: nothing to say.
+        if (action) void sendHeld(appId, action).then((done) => { if (!done && place === was) say(); }); else say();
       }
     }, BACK_MS);
   });
