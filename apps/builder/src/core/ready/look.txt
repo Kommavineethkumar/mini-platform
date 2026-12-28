@@ -77,6 +77,7 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 #note-form .button { justify-self: end; }
 #editor { width: min(560px, calc(100vw - 32px)); }
 #editor-form { display: grid; gap: 18px; }
+#editor-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
 
 @media (min-width: 761px) { .lanes.mk-lanes .lane { flex-basis: 180px; } }
 /* A small window: names and the search get a line of their own. */

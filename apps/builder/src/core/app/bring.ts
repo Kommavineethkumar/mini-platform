@@ -349,7 +349,7 @@ export function recordWriter(tools: Tools, kind: string) {
     const cell = (v: unknown, f?: TableField): string => {
       let s = v === null || v === undefined ? "" : f?.type === "yesno" ? (v ? "Yes" : "No") : f?.type === "link" ? (names.get(String(f.table))?.get(String(v)) ?? "") : f?.type === "datetime" ? String(v).replace("T", " ") : "";
       if (Array.isArray(v)) s = v.join(v.some((x) => String(x).includes(",")) ? "; " : ", ");
-      else if (f?.type === "file") s = String((v as { name?: unknown } | null)?.name ?? "");
+      else if (f?.type === "file" || f?.type === "record") s = String((v as { name?: unknown } | null)?.name ?? "");
       else if (!s && f?.type !== "link" && v !== null && v !== undefined) s = String(v);
       // A phone number starts with a plus and is no formula.
       if (typeof v !== "number" && /^[=+\-@\t\r]/.test(s) && !/^[+-]?[\d\s().,/-]*$/.test(s)) s = `'${s}`;

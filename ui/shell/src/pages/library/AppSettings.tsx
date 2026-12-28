@@ -27,6 +27,7 @@ import { TurnOnBackground } from "./TurnOnBackground";
 import { KeepBanner, KeeperValue } from "./KeepLine";
 import { keepPlace, useKeeping } from "./keepModel";
 import { HostAddOns } from "./AddOnLoad";
+import { asksLabel, canAskAbout, openAppAsks } from "../../state/appAsksOpen";
 import { canCarryOn, canChangeApp, canCustomiseApp, carryOnInBuilder, changeAppInBuilder, customiseAppInBuilder, hasLocalHome, nameAppInBuilder } from "../../state/builderHook";
 import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
@@ -386,6 +387,7 @@ export function AppSettings(props: {
               {canChangeApp(a) || mine ? "Customise a copy" : "Customise in Builder"}
             </Button>
           )}
+          {canAskAbout(a) && <Button onClick={() => { openAppAsks(a.id); }}>{asksLabel(a.id)}</Button>}
           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
           {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || app.loading || uninstall.busy} onClick={() => {
             if (!installKey || uninstalling.current) return;

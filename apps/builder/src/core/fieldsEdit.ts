@@ -7,7 +7,8 @@
 // Any other page with tables can be shown, but not changed here: its script draws its fields in a way this cannot know, so the same
 // change is written as an ask for the model (`fieldsModelAsk`). Pure: no DOM, no Preact.
 import { type FieldType, readField, readTables, type TableField, type TableSpec, TABLES_ATTR } from "./app/records";
-import { type FieldRow, type FieldWord, kindLabel, KINDS, type RowSide, rowProblem, usedRows, workWords } from "./fieldRows";
+import { tableOffer } from "./app/sharedData";
+import { type FieldRow, type FieldWord, kindLabel, KINDS, looksFor, type RowSide, rowProblem, usedRows, workWords } from "./fieldRows";
 import { type WorkSide, workText } from "./app/worked";
 import { tablesText, WEBSITE } from "./ready/declare";
 
@@ -19,6 +20,8 @@ export interface TableRows {
   rows: readonly FieldRow[];
   /** Fields that were taken away. Each can come back. */
   hidden: readonly FieldRow[];
+  /** Whether the person's other apps can use it, and what they get of it. Absent: there is nothing to switch (`tableOffer`). */
+  offer?: { on: boolean; says: string };
 }
 export interface AppFields {
   tables: readonly TableRows[];
@@ -33,11 +36,11 @@ const DRAWS = [
   'fields($("editor-fields"), table,', "// ---- What this app keeps", "\n// ---- Records ", "\n// ---- Views ",
 ];
 /** Words the shared part of the script uses for something else: a choice's word is changed there only beside its field. */
-export const SHARED_WORDS: ReadonlySet<string> = new Set(["Amounts are in", "Average", "Back", "Choose a name", "Comment", "Currency", "Edit", "Friday", "Late", "Later", "New", "Next 7 days", "No date", "No", "Not set", "Nothing here", "Nothing yet", "This month", "Today", "Tomorrow", "Yes", "Yesterday",
+export const SHARED_WORDS: ReadonlySet<string> = new Set(["About this", "Amounts are in", "Average", "Back", "Cancel", "Choose a name", "Close", "Comment", "Currency", "Edit", "Friday", "Late", "Later", "New", "Next 7 days", "No date", "No", "Not set", "Nothing here", "Nothing yet", "This month", "Today", "Tomorrow", "Yes", "Yesterday",
   // The currencies an app with amounts can show (`money`, core/ready/app.txt).
   ..."USD CAD AUD NZD GBP INR JPY CNY KRW BRL MXN ZAR NGN KES CHF SEK NOK DKK PLN TRY IDR PHP SGD AED EUR".split(" ")]);
 
-type Def = Record<string, unknown> & { fields: Record<string, string>; title?: string; labels?: Record<string, string>; hidden?: string[]; added?: string[]; was?: Record<string, Record<string, string>>; moved?: Record<string, string | string[]> };
+type Def = Record<string, unknown> & { fields: Record<string, string>; title?: string; labels?: Record<string, string>; hidden?: string[]; added?: string[]; was?: Record<string, Record<string, string>>; moved?: Record<string, string | string[]>; shareData?: unknown };
 
 /** The declaration as it is written, by table; null when it cannot be written again safely. */
 function declared(html: string): Record<string, Def> | null {
@@ -70,12 +73,13 @@ function rowOf(html: string, tables: readonly TableSpec[], t: TableSpec, f: Tabl
   const side = (s: WorkSide): RowSide => ("number" in s ? { typed: String(s.number) } : s);
   // What people typed in a field is still there: it never becomes one that is worked out, nor the other way round.
   if (f.works) return { id: f.name, label: f.label ?? plainName(f.name), type: "worked", kinds: ["worked"], work: { a: side(f.works.a), op: f.works.op, b: side(f.works.b) } };
-  const kinds = added && f.type !== "link" ? KINDS.map((k) => k.type) : FITS[f.type] ?? [];
+  const kinds = added && f.type !== "link" && f.type !== "record" ? KINDS.map((k) => k.type) : FITS[f.type] ?? [];
   const stays = staysFor(html, tables, t, f, added);
   return {
     id: f.name, label: f.label ?? plainName(f.name), type: f.type, kinds,
     ...(f.options ? { options: wordsOf(f) } : {}), ...(f.required ? { required: true } : {}), ...(f.unique ? { unique: true } : {}),
     ...(f.type === "link" ? { kindWords: `From ${tables.find((x) => x.name === f.table)?.many ?? "another list"}` } : {}),
+    ...(f.type === "record" ? { kind: f.kind, kindWords: "From another app" } : {}),
     ...(stays ? { stays } : {}),
   };
 }
@@ -90,7 +94,8 @@ export function readFields(html: string): AppFields | null {
     tables: tables.map((t) => {
       const added = new Set(raw[t.name]?.added ?? []);
       const row = (f: TableField) => rowOf(html, tables, t, f, added.has(f.name));
-      return { name: t.name, one: t.one, many: t.many, rows: t.fields.map(row), hidden: (t.hidden ?? []).map(row) };
+      const offer = tableOffer(html, tables, t.name);
+      return { name: t.name, one: t.one, many: t.many, rows: t.fields.map(row), hidden: (t.hidden ?? []).map(row), ...(offer ? { offer } : {}) };
     }),
   };
 }
@@ -115,6 +120,7 @@ function typeText(row: FieldRow, words: readonly string[], was: TableField | und
   if (row.type === "choice") return `choice: ${words.join(" | ")}`;
   const need = row.required && row.type !== "yesno" && row.type !== "file" ? "!" : "";
   if (row.type === "link") return `link${need}: ${was?.table ?? ""}`;
+  if (row.type === "record") return `record${need}: ${was?.kind ?? looksFor(row)}`;
   return `${row.type}${need}${row.unique ? " unique" : ""}`;
 }
 
@@ -184,6 +190,7 @@ export function followWord(html: string, tables: readonly TableSpec[], field: Ta
  */
 export function applyFields(html: string, next: readonly TableRows[], taken: ReadonlySet<string> = new Set()): FieldsResult {
   const now = readFields(html), raw = declared(html), { tables } = readTables(html);
+  if (now && onlyOffers(now.tables, next)) return applyOffers(html, next);
   if (!now?.byHand || !raw) return { problem: "This app draws its fields in a way of its own." };
   let page = html;
   const defs: Record<string, Def> = { ...raw };
@@ -226,14 +233,33 @@ export function applyFields(html: string, next: readonly TableRows[], taken: Rea
     const olds = (v: string | string[]) => [v].flat().filter((o) => { const name = o.split(":")[0]?.trim() ?? ""; return hidden.includes(name) || !(name in fields); });
     const moved = def.moved && Object.fromEntries(Object.entries(def.moved).map(([k, v]) => [k, olds(v)] as const).filter(([, v]) => v.length).map(([k, v]) => [k, v.length === 1 ? v[0] : v]));
     const some = (o: object) => (Object.keys(o).length ? o : undefined);
-    const { fields: _f, labels: _l, hidden: _h, added: _a, was: _w, moved: _m, ...said } = def;
-    defs[t.name] = { ...said, labels: some(labels), hidden: hidden.length ? hidden : undefined, was: some(was), added: added.length ? added : undefined, moved: moved && some(moved), fields } as Def;
+    const { fields: _f, labels: _l, hidden: _h, added: _a, was: _w, moved: _m, shareData, ...said } = def;
+    const kept = offers(to) === offers(now.tables.find((x) => x.name === t.name)) ? shareData : offers(to) ? undefined : false;
+    defs[t.name] = { ...said, shareData: kept, labels: some(labels), hidden: hidden.length ? hidden : undefined, was: some(was), added: added.length ? added : undefined, moved: moved && some(moved), fields } as Def;
   }
   // A first web address needs the button that opens one.
   if (next.some((t) => t.rows.some((r) => r.type === "url")) && !page.includes("function website(")) page = page.replace("\n// ---- Records ", () => `\n${WEBSITE}\n\n// ---- Records `);
   const out = page.replace(BLOCK, (_m, open: string, _b, close: string) => `${open}\n${tablesText(defs)}\n${close}`);
   const wrong = readTables(out).problems[0];
   return wrong ? { problem: wrong } : { html: JSON.stringify(defs) === JSON.stringify(raw) && page === html ? html : out };
+}
+
+const offers = (t: TableRows | undefined): boolean => t?.offer?.on !== false;
+/** Whether what other apps can use is all that changed: that is in the declaration alone, so any page can have it done here. */
+export const onlyOffers = (from: readonly TableRows[], to: readonly TableRows[]): boolean =>
+  fieldsChanged(from, to) && !fieldsChanged(from, to.map((t) => { const was = from.find((x) => x.name === t.name)?.offer; return was ? { ...t, offer: was } : t; }));
+/** The page with each list open to the person's other apps, or not, as `next` has it. The rest of the page stays as it is, letter for letter. */
+export function applyOffers(html: string, next: readonly TableRows[]): FieldsResult {
+  const now = readFields(html), raw = declared(html);
+  if (!now || !raw) return { problem: "What this app keeps cannot be read." };
+  const defs: Record<string, Def> = { ...raw };
+  for (const t of now.tables) {
+    const to = next.find((x) => x.name === t.name), def = raw[t.name];
+    if (!to || !def || offers(to) === offers(t)) continue;
+    const { shareData: _s, ...said } = def;
+    defs[t.name] = offers(to) ? (said as Def) : { ...said, shareData: false } as Def;
+  }
+  return { html: html.replace(BLOCK, (_m, open: string, _b, close: string) => `${open}\n${tablesText(defs)}\n${close}`) };
 }
 
 /** Every field each kept version of an app has or had, for `applyFields`. */
@@ -277,6 +303,7 @@ function changesOf(from: readonly TableRows[], to: readonly TableRows[]): Said[]
     }
     for (const o of was.rows) if (!rows.some((r) => r.id === o.id)) out.push({ short: `hide ${tidy(o.label)}${at}`, whole: `Do not show the field “${tidy(o.label)}” of ${t.many} any more, and keep what people put in it.` });
     const order = (l: readonly FieldRow[]) => l.filter((r) => rows.some((x) => x.id === r.id) && was.rows.some((x) => x.id === r.id)).map((r) => r.id).join();
+    if (offers(t) !== offers(was)) out.push(offers(t) ? { short: `let your other apps use ${t.many}`, whole: `Offer ${t.many} to my other apps.` } : { short: `keep ${t.many} away from your other apps`, whole: `Keep ${t.many} away from my other apps.` });
     if (order(rows) !== order(was.rows)) out.push({ short: `change the order of the fields${at}`, whole: `Show the fields of ${t.many} in this order: ${rows.map((r) => tidy(r.label)).join(", ")}.` });
     return out;
   });
