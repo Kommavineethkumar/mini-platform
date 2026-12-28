@@ -7,10 +7,10 @@
 // If whoever answered could not write it (an older Mini, a phone), the Mini of whoever asked does, a little later.
 import { parseMessage, type CollabScope, type Message, type MiniEvent } from "@mini/types";
 import { parseCoreDoc } from "@mini/types/coreRoom";
-import { LOOKS_GOOD, NEEDS_CHANGES, QUESTION_SUBJECT, askedOf, isLook, parsePickSlot, parseQuestion, withoutPeople, type Question, type Slot } from "@mini/types/itemQuestion";
-import { approvalEntry, approvalValue, keptLink, linksRoom, readRecordApproval, type RecordApproval } from "@mini/types/recordLinks";
+import { LOOKS_GOOD, NEEDS_CHANGES, QUESTION_SUBJECT, askId, askValue, askedOf, isLook, lookSaid, parsePickSlot, parseQuestion, settledLook, tallyOf, withoutPeople, type Question, type Slot } from "@mini/types/itemQuestion";
+import { MOVED_ON, approvalEntry, approvalFieldOf, approvalValue, keptLink, linksRoom, markOf, readRecordApproval, statusFieldOf, type AskedPerson, type RecordApproval } from "@mini/types/recordLinks";
 import { api } from "../api/client";
-import { readCoreRoom, readTeamRoom, writeTeamRoom } from "./coreRooms";
+import { readCoreRoom, readTeamRoom, writeCoreRoom, writeTeamRoom } from "./coreRooms";
 import { plainWords } from "./inboxAnswerLogic";
 import { entryOf, indexOf, loadIndex, orgPath, talkScope } from "./itemDiscussions";
 import { lookOf } from "./itemLook";
@@ -38,21 +38,42 @@ function wordsWith(id: string, ask: Message, picked: number, messages: readonly 
 
 /**
  * Whether the record is approved, from the ask and what people picked: anybody asked who wants changes comes first; it is approved
- * once everybody asked said so, or those who answered did when the ask was closed; else it waits. Null when it was ended with no
- * answer, undefined when that can't be told any more. Only whoever was asked counts.
+ * once everybody asked said so, or those who answered did when the ask was closed; else it waits. Where one yes is enough, the first
+ * one approves it whatever the others say. Null when it was ended with no answer, undefined when that can't be told any more. Only
+ * whoever was asked counts.
  */
 export function approvalNow(m: Message, q: Question, slots: readonly Slot[], messages: readonly Said[], nameOf: TalkedRecord["nameOf"], now: number): RecordApproval | null | undefined {
   const look = lookOf(m, q, slots, [], now), asked = askedOf(m), name = (id: string | undefined) => (id && nameOf(`user:${id}`)) || "A teammate";
   if (!look) return undefined;
+  const { any, note: about } = lookSaid(q.text), enough = settledLook(m, q, look.good), pickOf = (id: string) => slots.find((s) => s.kind === "pick" && s.message === m.id && s.by === id);
   const good = look.good.filter((id) => asked.includes(id)), changes = look.changes.filter((id) => asked.includes(id)), left = asked.filter((id) => !good.includes(id) && !changes.includes(id));
-  if (changes.length) {
-    const by = changes.at(-1) ?? "", at = slots.find((s) => s.kind === "pick" && s.message === m.id && s.by === by)?.at ?? 0, note = wordsWith(by, m, at, messages, nameOf);
-    return { state: "changes", by: name(by), ...(note ? { note } : {}) };
+  const why = new Map(changes.map((id) => [id, wordsWith(id, m, pickOf(id)?.at ?? 0, messages, nameOf)]));
+  const people = asked.map((id): AskedPerson => {
+    const said = good.includes(id) ? "good" as const : changes.includes(id) ? "changes" as const : undefined, note = why.get(id), via = look.via[id], at = said && pickOf(id)?.at;
+    return { id, name: name(id), ...(said ? { said } : {}), ...(note ? { note } : {}), ...(via ? { via } : {}), ...(at ? { at } : {}) };
+  });
+  const all = { people, from: m.from.slice(5), ask: m.id, ...(any && asked.length > 1 ? { any: true as const } : {}) };
+  if (changes.length && !enough) {
+    const by = changes.at(-1) ?? "", note = why.get(by);
+    return { state: "changes", by: name(by), ...(note ? { note } : {}), ...all };
   }
-  if (good.length && (!left.length || !look.open)) return { state: "approved", by: name(good.at(-1)), to: good.map(name) };
+  if (good.length && (enough || !left.length || !look.open)) return { state: "approved", by: name(good.at(-1)), to: good.map(name), ...all };
   if (!look.open) return null;
-  const note = plainWords(withoutPeople(q.text), undefined, (who) => nameOf(`user:${who}`)).replace(/^Does this look good\?\s*/, "");
-  return { state: "asked", by: name(m.from.slice(5)), to: left.map(name), ...(note ? { note } : {}) };
+  const note = plainWords(about, undefined, (who) => nameOf(`user:${who}`));
+  return { state: "asked", by: name(all.from), to: left.map(name), ...(note ? { note } : {}), ...all };
+}
+
+/**
+ * With each yes, what the record said then, so that everyone sees when it was changed since. One that stands is kept as it is. Where
+ * the record was changed before its yes could be written down, what was approved is not known, and it counts as changed.
+ */
+export function withMarks(next: RecordApproval, had: RecordApproval | null, record: { value: Record<string, unknown>; at?: unknown }, but: readonly string[]): RecordApproval {
+  const people = next.people?.map((p): AskedPerson => {
+    if (p.said !== "good") return p;
+    const was = had?.ask === next.ask ? had?.people?.find((x) => x.id === p.id && x.said === "good" && x.at === p.at) : undefined;
+    return { ...p, mark: was?.mark ?? (Number(record.at) > (p.at ?? 0) ? MOVED_ON : markOf(record.value, but)) };
+  });
+  return { ...next, ...(people ? { people } : {}), ...(but.length ? { but: [...but] } : {}) };
 }
 
 // ---------------------------------------------------------------- reading it, and writing what everyone reads
@@ -86,17 +107,25 @@ async function settle(scope: CollabScope, conversation: string, why: Why): Promi
   if (at !== r.id && why !== "asked" && why !== "answered" && entries.some((e) => e.id === id)) return;
   const was = entries.find((e) => e.id === id), had = readRecordApproval(was?.value);
   let next = !record ? null : ask === "gone" ? (had?.state === "asked" ? null : undefined) : approvalNow(ask.m, ask.q, slots, ask.messages, r.nameOf, Date.now());
-  if (next) next = readRecordApproval(keptLink(next));
-  // Whoever may only look has answered all the same: the Mini of whoever asked writes it down.
+  const own = approvalFieldOf(r.table.fields)?.name, status = statusFieldOf(r.table.fields)?.name;
+  if (next && record) next = readRecordApproval(keptLink(withMarks(next, had, record, [...new Set([own, status].flatMap((f) => f ?? []))])));
+  // Whoever may only look, or change only what they added, has answered all the same: the Mini of whoever asked writes it down.
   if (scope.capabilities.canWrite && next !== undefined && JSON.stringify(next) !== JSON.stringify(had) && (next || was)) {
     const w = await writeTeamRoom(scope, r.item.appId, room, session, [next ? { op: "set", id, value: keptLink(next), ifSeq: was?.seq ?? 0 } : { op: "del", id, ifSeq: was?.seq ?? 0 }]);
     // Somebody else's Mini was first with it: theirs also sees to the record's own field.
-    if (w?.applied.length && next && next.state !== "asked" && next.state !== had?.state && why !== "seen") {
-      const own = approvalValue(r.table.fields, next.state);
-      if (own) await setRecord(scope, r.item.appId, r.item.key, { [own.field]: own.value });
+    if (w?.applied.length && next && next.state !== had?.state && why !== "seen") {
+      const to = approvalValue(r.table.fields, next.state, own && record?.value[own]);
+      if (to) await setRecord(scope, r.item.appId, r.item.key, { [to.field]: to.value });
     }
   }
+  if (ask !== "gone" && ask.m.from === `user:${me}` && scope.capabilities.canWrite) await closeSettled(scope, ask, slots);
   if (why === "answered" && ask !== "gone" && record) await tellAsker(scope, r, ask, slots, recordName(r.table, record.value));
+}
+
+/** One yes was enough and somebody gave it: the question closes, so that nobody else is waited for in an older Mini or an inbox either. */
+async function closeSettled(scope: CollabScope, { m, q }: { m: Message; q: Question }, slots: readonly Slot[]): Promise<void> {
+  const t = tallyOf(m, q, slots, Date.now());
+  if (t.open && settledLook(m, q, t.picked[0] ?? [])) await writeCoreRoom(scope, "picks", session, [{ op: "set", id: askId(m.id), value: askValue(m, { people: t.people }, t.until) }]);
 }
 
 /** Whoever asked has the answer in their inbox: the words this person pressed, said to them once for each answer. */

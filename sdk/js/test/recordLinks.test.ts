@@ -1,6 +1,7 @@
 // Which column of the Board and which status of a made app's record say the same, and what is read out of the room of links.
 import { describe, expect, it } from "vitest";
-import { agree, approvalValue, columnFor, keptLink, linkEntryOf, linksOf, readRecordApproval, readRecordTask, recordKeyOf, recordOfKey, saysDone, statusFieldOf, statusFor, taskEntry, type BoardColumns } from "@mini/types/recordLinks";
+import { MOVED_ON, agree, approvalValue, changedSince, columnFor, keptLink, linkEntryOf, linksOf, markOf, readRecordApproval, readRecordTask, recordKeyOf, recordOfKey, saysDone, statusFieldOf, statusFor, taskEntry, type BoardColumns } from "@mini/types/recordLinks";
+import { approvalInShort, approvalLines, askWords, askedBy, pageApproval, waitsFor } from "../src/approvalView";
 
 const board: BoardColumns = { columns: [{ id: "a", name: "To do" }, { id: "b", name: "In progress" }, { id: "c", name: "In review" }, { id: "d", name: "Done" }], done: "d" };
 const status = { name: "status", type: "choice", options: ["New", "Doing", "Waiting", "Fixed"] };
@@ -86,4 +87,50 @@ it("an approval goes to a choice that has the words for it", () => {
   expect(approvalValue(f, "changes")).toEqual({ field: "decision", value: "Needs changes" });
   expect(approvalValue([{ name: "decision", type: "choice", options: ["Waiting", "Approved"] }], "changes")).toBeNull();
   expect(approvalValue([status], "approved")).toBeNull();
+});
+
+it("asked again, a field that says how it was answered waits again", () => {
+  const f = [{ name: "decision", type: "choice", options: ["Draft", "Waiting for approval", "Approved", "Needs changes"] }], none = [{ name: "stage", type: "choice", options: ["New", "Approved"] }];
+  expect(approvalValue(f, "asked", "Draft")).toEqual({ field: "decision", value: "Waiting for approval" });
+  expect(approvalValue(f, "asked", "Waiting for approval")).toBeNull();
+  // Without such an option only an old answer is taken away.
+  expect(approvalValue(none, "asked", "New")).toBeNull();
+  expect(approvalValue(none, "asked", "Approved")).toEqual({ field: "stage", value: "New" });
+});
+
+describe("an approval, person by person", () => {
+  const value = { name: "Acme", total: 3 }, me = { id: "ben" }, sara = { id: "sara" };
+  const kept = { v: 1, state: "asked", by: "Sara Lind", to: ["Ben Ode"], note: "Is the price right?", from: "sara", ask: "m1", people: [{ id: "priya", name: "Priya Shah", said: "good", at: 5, mark: markOf(value) }, { id: "ben", name: "Ben Ode" }] };
+  const a = (over: object = {}) => { const r = readRecordApproval({ ...kept, ...over }); if (!r) throw new Error("not read"); return r; };
+
+  it("is read only in the expected shape, and one of an older Mini as it always was", () => {
+    expect(a()).toEqual({ ...kept, v: undefined });
+    expect(a({ people: [{ id: "a b", name: "x" }, { id: "c", name: "", said: "maybe", note: "n", mark: "m" }, 3], from: 7, any: "yes", but: ["stage", "__proto__ x"] })).toMatchObject({ people: [{ id: "c", name: "A teammate" }], but: ["stage"] });
+    const old = a({ people: undefined, from: undefined, ask: undefined });
+    expect([approvalLines(old, me, value), waitsFor(old, me), askedBy(old, sara), pageApproval(old, me, value)]).toEqual([[], false, false, { state: "asked", by: "Sara Lind", to: ["Ben Ode"], note: "Is the price right?" }]);
+  });
+  it("says who approved it and whom it waits for, to each in their own words", () => {
+    expect(approvalLines(a(), me, value).map((l) => [l.text, l.yours])).toEqual([["Priya approved it", undefined], ["It waits for your answer", true]]);
+    expect(approvalInShort(a(), sara, value)).toBe("Priya approved it. Ben has not answered yet.");
+    expect([askWords(a(), me), askWords(a({ any: true }), sara)]).toEqual(["Sara asked for approval: Is the price right?", "You asked for approval: Is the price right? One yes is enough."]);
+    expect([waitsFor(a(), me), waitsFor(a(), sara), askedBy(a(), sara), askedBy(a(), me)]).toEqual([true, false, true, false]);
+    expect(approvalLines(a({ people: [{ id: "x", name: "Kim Lee" }, { id: "y", name: "Kim Ray", said: "changes", note: "Too high", via: "Helper" }] }), me, value).map((l) => [l.text, l.more])).toEqual([["Kim Lee has not answered yet", undefined], ["Kim Ray asked for changes with Helper", "Too high"]]);
+  });
+  it("once it is settled nobody is waited for", () => {
+    const done = a({ state: "approved" });
+    expect([waitsFor(done, me), approvalInShort(done, me, value)]).toEqual([false, "Priya approved it. You did not answer."]);
+    expect(approvalInShort(a({ state: "approved", any: true }), me, value)).toBe("Priya approved it.");
+  });
+  it("says that the record was changed since, by what it says and not by how it is written down", () => {
+    expect(changedSince(a(), { total: 3, name: "Acme", updatedAt: 9, extra: "" })).toEqual([]);
+    expect(changedSince(a(), { name: "Acme", total: 4 }).map((p) => p.id)).toEqual(["priya"]);
+    expect(changedSince(a({ but: ["stage"] }), { ...value, stage: "Approved" })).toEqual([]);
+    expect(approvalInShort(a(), sara, { name: "Acme", total: 4 })).toBe("Priya approved it. It was changed since. Ben has not answered yet.");
+    expect(changedSince(a({ people: [{ id: "p", name: "P", said: "good", mark: MOVED_ON }] }), value)).toHaveLength(1);
+  });
+  it("gives an app names and words, and nothing of how Mini keeps it", () => {
+    const p = pageApproval(a(), me, { name: "Acme" });
+    expect(p).toEqual({ state: "asked", by: "Sara Lind", to: ["Ben Ode"], note: "Is the price right?", people: [{ name: "Priya Shah", said: "approved" }, { name: "Ben Ode" }], lines: ["Sara asked for approval: Is the price right?", "Priya approved it: It was changed since.", "It waits for your answer"], yours: true, changed: true });
+    expect(JSON.stringify(p)).not.toMatch(/priya"|m1|mark/);
+  });
 });
