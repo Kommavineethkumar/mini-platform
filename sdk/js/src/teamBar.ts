@@ -355,7 +355,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
         ...(app.suggest && !s.offline ? [{ label: "Report a problem or ask for a change…", run: app.suggest }] : []),
         { label: "Use only my own records", run: () => team.leave() },
         ...(s.canStop ? [{ label: "Stop sharing for everyone", go: "stop" as const }] : []),
-        cancel,
+        { label: "Close", go: "none" },
       ],
     };
     const { given } = at, { hand } = app, put = given && hand && app.can?.(given.on) ? team.records().find((r) => r.table === given.on.table && r.id === given.on.id) : undefined;
