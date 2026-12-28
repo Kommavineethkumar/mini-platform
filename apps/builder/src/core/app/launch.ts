@@ -13,6 +13,7 @@
 // `recordScreens` is serialised into worker.js with `toString()`, so it may reference nothing outside its own body. A record's
 // text is the person's, or a file's, or another app's: it is cut and cleaned until Mini takes every row (sdk/types/launcher.ts).
 // Pure: no DOM, no Preact.
+import { mustGive } from "./fieldRules";
 import type { recordWords } from "./openRecord";
 import type { QuickRead, quickWords } from "./quickWords";
 import type { AppRecord, kvRecordStore, RecordWorkerConfig, recordTools, TableField, TableSpec } from "./records";
@@ -59,7 +60,6 @@ const line = (v: string, max: number): string => {
 const an = (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`);
 const words = (name: string) => name.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase();
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const must = (f: TableField) => f.required && f.type !== "choice" && f.type !== "yesno";
 
 /**
  * The tables in the order the app itself works with them: how often its script uses each one's handle
@@ -78,7 +78,7 @@ export function busiestFirst(tables: readonly TableSpec[], html: string): TableS
 /** "Add a customer". A table where nothing must be given has no form of its own accord, so the command asks for what names it. */
 function addCommand(t: TableSpec, action: string): Record<string, unknown> {
   const one = line(t.one, 40) || words(t.name);
-  const asked = t.fields.some(must) ? [] : [t.title, ...t.fields.filter((f) => f.name !== t.title && !f.works && ["text", "number", "email", "url", "date"].includes(f.type)).map((f) => f.name)].slice(0, 3);
+  const asked = t.fields.some(mustGive) ? [] : [t.title, ...t.fields.filter((f) => f.name !== t.title && !f.works && ["text", "number", "email", "url", "date"].includes(f.type)).map((f) => f.name)].slice(0, 3);
   return {
     id: `add-${t.name}`,
     title: `Add ${an(one)}`,

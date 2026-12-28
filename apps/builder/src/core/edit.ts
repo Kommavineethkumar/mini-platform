@@ -4,6 +4,7 @@ import { reviveIcon } from "./appIcon";
 import { readIcon } from "@mini/draw";
 import { reviveVisual } from "./visual";
 import { isTeamKey } from "./app/team";
+import { reviveTour } from "./app/tour";
 import { reviveApp } from "./app/history";
 import { reviveSent } from "./published";
 import { readBuild, readOrigin } from "./teamBase";
@@ -68,7 +69,7 @@ export function revive(raw: unknown, fallback: string): Draft {
   const widgetDesign = reviveWidgetDesign(r.widgetDesign);
   const notes = reviveNotes(r.notes);
   const passed = Array.isArray(r.passed) ? [...new Set(r.passed.filter((k): k is string => typeof k === "string" && k !== "" && k.length <= 200))].slice(-MAX_PASSED) : [];
-  const icon = reviveIcon(r.icon);
+  const icon = reviveIcon(r.icon), tour = reviveTour(r.tour);
   const drawn = r.drawn === undefined ? undefined : readIcon(r.drawn);
   const sent = reviveSent(r.sent);
   const fromTeam = readOrigin(r.fromTeam), build = readBuild(r.build);
@@ -101,6 +102,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(typeof r.style === "string" && /^[a-z0-9-]{1,40}$/.test(r.style) ? { style: r.style } : {}),
     ...(r.noTeamRules === true ? { noTeamRules: true as const } : {}),
     ...(icon ? { icon } : {}),
+    ...(tour ? { tour } : {}),
     ...(drawn?.ok ? { drawn: drawn.art } : {}),
     ...(isTeamKey(r.teamKey) ? { teamKey: r.teamKey } : {}),
     ...(sent.length > 0 ? { sent } : {}),

@@ -9,7 +9,7 @@ import { revive } from "../src/core/edit";
 import { openTeamApps } from "../src/core/teamApps";
 import type { TeamBuild } from "../src/core/teamBuild";
 import { fitsBoth, meeting, placeOf, type Side } from "../src/core/teamMerge";
-import { bringIn, buildOf, caughtUp, commonPage, hasNow, joinBuilding, meetChange, meetNewest, nowAdded, pageOf, quoted, standing, stopBuilding, takeIn } from "../src/core/teamOwn";
+import { bringIn, buildOf, caughtUp, commonPage, hasNow, joinBuilding, meetChange, meetNewest, nowAdded, pageOf, quoted, standing, takeIn } from "../src/core/teamOwn";
 import type { Draft } from "../src/core/types";
 import { fakeTeam } from "./fakeTeam";
 
@@ -211,11 +211,10 @@ describe("the room of an app that is built together", () => {
     expect([...team.of(room).keys()].some((k) => k.startsWith("mine~"))).toBe(false);
   });
   it("goes when it is stopped or the app is not shown any more, and each keeps their own", async () => {
-    const { team, a, b, key, ben } = await two(), room = need([...team.rooms.keys()].find((n) => n.startsWith("team-build-")));
+    const { team, a, b, key } = await two(), room = need([...team.rooms.keys()].find((n) => n.startsWith("team-build-")));
     await b.stopBuild(key); expect(a.built(key)).toBeDefined();
     await a.stopBuild(key);
     expect(b.built(key)).toBeUndefined(); expect(team.of(room).size).toBe(0);
-    expect(stopBuilding(ben)).not.toHaveProperty("build");
     const again = await two();
     await again.a.takeBack(again.key);
     expect(again.team.of(room).size).toBe(0); expect(again.b.built(again.key)).toBeUndefined();

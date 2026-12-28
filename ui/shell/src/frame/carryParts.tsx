@@ -22,8 +22,8 @@ export async function copiesThere(place: CarryPlace, from: string, parcel: Carry
 }
 
 /** The app, as the Builder that takes it wants it: `from` says where it comes from, and `known` what it has of the other one. */
-export const given = ({ project, name, about, icon, header, html, number, version }: CarryParcel, workspace: string, known: object): Record<string, unknown> =>
-  ({ from: { workspace, app: project, number, version }, name, about, ...(icon ? { icon } : {}), header, html, ...known });
+export const given = ({ project, name, about, icon, tour, header, html, number, version }: CarryParcel, workspace: string, known: object): Record<string, unknown> =>
+  ({ from: { workspace, app: project, number, version }, name, about, ...(icon ? { icon } : {}), ...(tour ? { tour } : {}), header, html, ...known });
 
 /** A workspace's Builder keeps the app, and says what it is called there and which version that is. */
 export async function takeWith(place: Pick<CarryPlace, "context">, parcel: CarryParcel, input: Record<string, unknown>): Promise<{ project: string; title: string; number: number; mark?: string }> {

@@ -78,6 +78,9 @@ const heldNow = () => { const id = runIn(join.kv); return id ? boardStatus(join.
 const startRun = (host: ReturnType<typeof fakeCtx>) => worker["agent.ask.v1"]({ prompt: "ship the report" } as never, host.ctx as never) as Promise<{ status: string; runId: string }>;
 const count = (hay: unknown, needle: string) => JSON.stringify(hay).split(needle).length - 1;
 
+/** The task's own steps: not the look it asks Builder for before it draws. */
+const ownStep = (action: string): boolean => action !== "builder.kit.list.v1";
+
 describe("the hold rule, both sides real", () => {
   it.each([
     ["destructive", "files__delete__v1", "files.delete.v1"],
@@ -200,7 +203,7 @@ describe("the hold rule, both sides real", () => {
     const ranAt: Record<string, number> = {};
     const invoke: Invoke = (a, input) => {
       if (a.startsWith("canvas.")) return join.toCanvas(a, input);
-      ranAt[a] = host.models().length;
+      if (ownStep(a)) ranAt[a] = host.models().length;
       return OK;
     };
     let edit = "";
@@ -234,7 +237,7 @@ describe("board edits do not interrupt", () => {
     let edit = "";
     const invoke: Invoke = (a, input) => {
       if (a.startsWith("canvas.")) return join.toCanvas(a, input);
-      ran.push(a);
+      if (ownStep(a)) ran.push(a);
       return OK;
     };
     const respond = async (_args: CapArgs, n: number) => {

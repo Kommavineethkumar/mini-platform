@@ -1,13 +1,13 @@
 // Shared between apps: which sets of data an app here offers, which apps read them and when they last did, and stopping it
 // (crates/mini-host/src/shareddata.rs, developer/shared-data.md). An app asks when the person uses it. Between apps made in Builder the
 // person also chooses here how far each may go (between.tsx).
-import { Button, Chip, Empty, PageHead, ago } from "@mini/kit";
+import { Button, Chip, Empty, PageHead } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { explain, req } from "../../api/client";
 import { useLoad, useNow } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { AppIcon, Body, ErrorState, Loading, Page } from "../common/ui";
-import { type AppPair, Pairs, usePairs } from "./between";
+import { type AppPair, Pairs, since, usePairs } from "./between";
 import "./shared.css";
 
 interface Reader { app: string; name: string; since: number; lastReadAt: number | null; live: boolean }
@@ -28,8 +28,6 @@ export const withoutPairs = (sets: readonly SharedSetRow[], pairs: readonly AppP
 };
 /** An app that offers several sets stands once in "Not shared". */
 export const byApp = (sets: readonly SharedSetRow[]): SharedSetRow[][] => [...new Set(sets.map((s) => s.app))].map((app) => sets.filter((s) => s.app === app));
-/** A time inside a sentence: "just now", "yesterday", "5 min ago". */
-const since = (at: number): string => { const t = ago(at); return /^(Just now|Yesterday)$/.test(t) ? t.toLowerCase() : t; };
 export const lastRead = (r: Pick<Reader, "live" | "lastReadAt">): string => (r.live ? "Showing it now" : r.lastReadAt ? `Last read ${since(r.lastReadAt)}` : "Not read yet");
 
 export function SharedPage(props: PageProps) {

@@ -197,6 +197,8 @@ describe("what a row opens", () => {
     expect(await offered({ role: "admin" })).toEqual(["Apollo", "New Apollo site", "Old Apollo"]);
     expect(await offered({ workspaces: [{ id: "ws_1", name: "Eng", role: "admin", projects: [{ id: "p1", name: "Apollo", role: null }] }] })).toEqual(["Apollo"]);
     expect(await offered({ role: "guest" })).toEqual([]);
+    for (const [ws, project] of [["viewer", "viewer"], ["member", "viewer"], ["viewer", "member"]])
+      expect(await offered({ workspaces: [{ id: "ws_1", name: "Eng", role: ws, projects: [{ id: "p1", name: "Apollo", role: project }] }] }), `${ws}, ${project}`).toEqual([]);
     expect(await offered({ role: { a: 1 }, workspaces: [{ id: "ws_1", name: "Eng", role: ["admin"], projects: [{ id: "p1", name: "Apollo", role: {} }] }] })).toEqual([]);
   });
   it("offers no task for a guest", async () => {
