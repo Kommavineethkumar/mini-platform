@@ -65,7 +65,7 @@ import { EMPTY, addMention, bodyOf, replyTells, type Draft } from "./mentionPick
 import { taskBack, taskFocus, taskShare } from "./sendTo";
 import { dueChoices } from "./cardDays";
 import { UNDO_DELETE_MS } from "./undo";
-import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
+import { RISKS, agentGate, approvalError, approverName, blockedGate, dayLabel, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
 import { WHY_MAX } from "./forms";
 import type { DeletedTask, PersonalHeld } from "./personal";
@@ -597,7 +597,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
   // Who may only read from now on is shown the notes as they are saved. What they had typed stands under them, to copy.
   const readOnlyNotes = !canEdit && !data.board.personal && notes.trim() && notes.trimEnd() !== notesBase.trimEnd() ? notes : null;
   const notesBox = (<>
-    <textarea id="ts-notes" class="inp notes" rows={notesRows(displayedNotes.notes)} aria-label={folded ? "Notes" : undefined} value={displayedNotes.notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details or links" : "No notes"} maxLength={10000}
+    <textarea id="ts-notes" class="inp notes" data-read={canEdit ? undefined : ""} rows={notesRows(displayedNotes.notes)} aria-label={folded ? "Notes" : undefined} value={displayedNotes.notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details or links" : "No notes"} maxLength={10000}
       onFocus={() => setNotesAs((as) => as ?? "box")} onInput={(e) => editDraft(() => setNotes((was) => keepBreaks(was, e.currentTarget.value)))}
       onCompositionStart={() => startTaskComposition("notes")} onCompositionEnd={e => finishTaskComposition("notes", keepBreaks(currentText.current.notes, e.currentTarget.value))} />
     {readOnlyNotes !== null && <><p class="muted" role="status">You can only read this board now, so these notes were not saved. Copy your words if you still need them.</p>
@@ -1234,7 +1234,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
         </Popover>
       )}
       {bringUp.menu}
-      <Sheet label={`Task: ${task.title}`} width={480} onClose={close}
+      <Sheet label={`Task: ${task.title}`} width={480} onClose={close} start={canEdit ? "body" : "footer"}
         title={<span class="sheet-title-box" data-title={title}>
           {/* A long title wraps and stays readable; it is still one line of text, so Enter and pasted line breaks add none. */}
           <textarea class="sheet-title" aria-label="Task title" rows={1} value={title} readOnly={!canEdit || saving} maxLength={200}
@@ -1311,7 +1311,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
               people={data.people} defaultReviewer={data.board.reviewWorkflow?.reviewerId} manage={data.can.levels?.project === true}
               controls={api.reviewCoverage} readTask={api.readTaskReview} receiptStore={coverageReceipt} writable={canEdit && !dirty && !saving} />
           )}
-          <div class="kv">
+          <div class="kv" data-read={canEdit ? undefined : ""}>
             <label for="ts-col">Status</label>
             <select id="ts-col" class="inp" value={!personal && !canEdit ? task.column : column} disabled={!canEdit || saving} onChange={(e) => editDraft(() => setColumn(e.currentTarget.value))}>
               {data.board.columns.map((c) => {
@@ -1372,7 +1372,8 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
             )}
             <span class="k">Due</span>
             <div class="due-cell">
-              <DateOrNone ariaLabel="Due" value={displayedDue} disabled={!canEdit || saving} min="1970-01-01" max="2200-12-31" onInput={(value) => editDraft(() => setDue(value))} />
+              {canEdit ? <DateOrNone ariaLabel="Due" value={displayedDue} disabled={!canEdit || saving} min="1970-01-01" max="2200-12-31" onInput={(value) => editDraft(() => setDue(value))} />
+                : displayedDue ? <time class="due-read" dateTime={displayedDue}>{dayLabel(displayedDue, { weekday: "short", month: "short", day: "numeric", ...(displayedDue.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }) })}</time> : <span class="due-read muted">No date</span>}
               {(canEdit || planning.button || focusing.button) && <div class="due-acts">
                 {/* One without a date, or whose day has passed: the days most tasks go to. */}
                 {canEdit && (!due || (due < today && !isDone)) && dueChoices(today).map((d) =>
@@ -1392,12 +1393,12 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
           </div>
 
           <div class="parts">
-            {shownRows.length > 0 && <div class="kv">{shownRows.map(partRow)}</div>}
+            {shownRows.length > 0 && <div class="kv" data-read={canEdit ? undefined : ""}>{shownRows.map(partRow)}</div>}
             {sight.has("blockers") && blockers}
             <WaitingOnThis task={task} data={data} meId={meId} onOpen={onOpenTask && openBlocker} />
             {places.folded.length > 0 && <details class="set-disc kv-more" open={places.open || undefined}>
               <summary>More details</summary>
-              <div class="kv">{foldedRows.map(partRow)}</div>
+              <div class="kv" data-read={canEdit ? undefined : ""}>{foldedRows.map(partRow)}</div>
               {!sight.has("blockers") && blockers}
             </details>}
           </div>

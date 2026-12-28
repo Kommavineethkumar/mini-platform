@@ -137,6 +137,7 @@
       },
       "model": {},
       "portal.api": {},
+      "shared.data": {},
       "shell.sidebar": {
         "create": "New app"
       },

@@ -105,6 +105,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     if (extra.background) m.background = extra.background;
     if (extra.launcher) m.launcher = extra.launcher;
     if (extra.sharedData?.length) m.sharedData = extra.sharedData;
+    if (extra.intents) m.intents = extra.intents;
   }
   if (!d.app) applyWidgetDesign(m, d);
   const hasView = Array.isArray(m.views) && (m.views as unknown[]).length > 0;
@@ -121,7 +122,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     category: "developer",
     entry: { ...(hasView ? { ui: "ui/index.html" } : {}), ...(d.app && !extra ? {} : { worker: "worker.js" }) },
   };
-  for (const k of ["views", "actions", "widgets", "skills", "background", "topbar", "launcher", "sharedData"]) if (m[k] !== undefined) out[k] = m[k];
+  for (const k of ["views", "actions", "widgets", "skills", "background", "topbar", "launcher", "sharedData", "intents"]) if (m[k] !== undefined) out[k] = m[k];
   out.capabilities = (d.app ? appCapabilities(d.app) : d.capabilities).map(toManifestCapability);
   // An html app's sites come from generated code, so the host holds each to public addresses (`publicOnly`, mini-caps net.rs):
   // a listed name can never reach this computer or the local network, whatever it resolves to.

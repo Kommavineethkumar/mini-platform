@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-// The ready-made apps made for a team, used as their plans say under DONE WHEN, and what holds for all four.
+// The ready-made apps made for a team, used as their plans say under DONE WHEN, and what holds for all of them.
 import type { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import { findReady, makeReady, READY } from "../src/core/ready";
 import { composePage } from "../src/core/ready/made";
+import access from "../src/core/ready/pages/access";
 import incident from "../src/core/ready/pages/incident";
 import launch from "../src/core/ready/pages/launch";
 import runsheet from "../src/core/ready/pages/runsheet";
@@ -47,7 +48,7 @@ const hands = (win: Window) => {
 
 describe("the ready-made apps for a team", () => {
   it("are found by the words people use for them", () => {
-    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
+    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["offboarding", "access"], ["permissions", "access"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
     expect(READY.filter((r) => TEAMS.includes(r))).toHaveLength(TEAMS.length);
   });
   it.each(TEAMS.map((t) => t.id))("%s keeps its records in tables a team can share, with a place for who uses it", async (id) => {
@@ -129,12 +130,12 @@ describe("the ready-made apps for a team", () => {
     }, seed);
   });
   it("offers nothing to change to somebody who may only look", { timeout: 60_000 }, async () => {
-    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [runsheet, ["All events", "The day"]]] as const) {
+    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [runsheet, ["All events", "The day"]], [access, ["Who has what", "Requests"]]] as const) {
       await use(page, async (by) => {
         (by.win as unknown as { can: unknown }).can = (what: string, table: string) => { expect(["add", "edit"]).toContain(what); expect(composePage(page).html).toContain(`"${table}":{"one"`); return false; };
         for (const tab of tabs) await by.press(tab);
         const left = [...by.win.document.querySelectorAll("main button, main input")].filter((el) => !el.closest("[hidden], [data-mini-needs]") && !(el as unknown as HTMLButtonElement).disabled).map((el) => (el.getAttribute("aria-label") || el.textContent || "").trim());
-        expect(left.filter((x) => /^(Change|Take|Be the|Done|Ready|Not ready|Go$|No go|Add|New|Move|\d+ min)/.test(x))).toEqual([]);
+        expect(left.filter((x) => /^(Change|Take|Keep|Approve|Send back|It is|Ask|Be the|Done|Ready|Not ready|Go$|No go|Add|New|Move|\d+ min)/.test(x))).toEqual([]);
       }, { "app:me": JSON.stringify("Tom Reed") });
     }
   });
@@ -250,5 +251,84 @@ describe("the ready-made apps for a team", () => {
       await by.fill({ name: "Autumn fair", day: day(30) });
       expect(by.all("#plan time")).toEqual(was);
     });
+  });
+
+  it("takes a request from the first word to the list of the person, and never by one's own yes", { timeout: 60_000 }, async () => {
+    const saved: Record<string, string> = { "app:me": JSON.stringify("Tom Reed") };
+    await use(access, async (by) => {
+      await by.press("Who has what");
+      await by.press("Add a system");
+      await by.fill({ name: "Payroll", owner: "Tom Reed", how: "Settings, Invite" });
+      expect(by.text("#examples")).toBe("");
+      await by.press("Ask for it");
+      await by.fill({ who: "Tom Reed", why: "End of the year", askedBy: "Tom Reed" });
+      // One's own: no button to approve, and it says that somebody else does.
+      expect(by.text("#waiting")).toContain("Payroll for Tom Reed");
+      expect(by.text("#waiting")).toContain("Anybody but Tom");
+      expect(by.text("#waiting")).not.toMatch(/Approve|Send back/);
+      await by.press("Ask for access");
+      await by.fill({ who: "Mina Park", system: by.win.document.querySelector('[name="system"] option:not([value=""])')?.getAttribute("value") ?? "", why: "New starters", askedBy: "Mina Park", level: "May look" });
+      expect(by.text("#asks-name")).toBe("1 request waits for your yes");
+      await by.press("Send back: Payroll for Mina Park");
+      await by.press("Send it back");
+      expect(by.text("#say-error")).toMatch(/Write a few words/);
+      by.type("say-text", "Say for which month"); await by.send("#say-form");
+      expect(by.text("#over")).toMatch(/Sent back Tom Reed said not yet.*Say for which month/);
+      await by.press("Change Payroll for Mina Park");
+      await by.fill({ why: "New starters in March" });
+      await by.press("Approve: Payroll for Mina Park");
+      expect(by.text("#todo")).toMatch(/Give Mina Park Payroll.*Tom Reed said yes.*Settings, Invite/);
+      await by.press("It is set up: Payroll for Mina Park");
+      await by.press("Undo");
+      expect(by.text("#todo")).toContain("Give Mina Park Payroll");
+      await by.press("It is set up: Payroll for Mina Park");
+      await by.press("Who has what");
+      await by.press("By person");
+      expect(by.text("#one-name")).toBe("Mina Park");
+      expect(by.text("#held")).toMatch(/Payroll.*May look · since/);
+      // Asking again for what somebody has is stopped; asking for more is not.
+      await by.press("Ask for Mina");
+      await by.fill({ system: by.win.document.querySelector('[name="system"] option:not([value=""])')?.getAttribute("value") ?? "", why: "Again", level: "May look" });
+      expect(by.text(".form-error")).toMatch(/Mina Park has this already/);
+      await by.fill({ level: "May change" });
+      await by.press("Who has what");
+      await by.press("Mina is leaving");
+      expect(by.text("#held")).toContain("To take away");
+      await by.press("Requests");
+      expect(by.text("#over")).toContain("Mina Park is leaving.");
+      await by.press("Undo");
+      expect(by.text("#waiting")).toContain("Payroll for Mina Park");
+      expect(by.text("#todo")).toBe("");
+    }, saved);
+  });
+  it("goes through what everybody has in a review, and somebody else says it for one's own line", { timeout: 60_000 }, async () => {
+    await use(access, async (by) => {
+      await by.press("Review");
+      await by.press("Start a review");
+      await by.fill({});
+      // One's own review makes the examples go, so there is nothing to look at until people have something.
+      expect(by.text("#round-left")).toBe("Everything is looked at");
+      await by.press("Who has what");
+      await by.press("Add a system");
+      await by.fill({ name: "Payroll", owner: "Tom Reed" });
+      const system = () => by.win.document.querySelector('dialog [name="system"] option:not([value=""])')?.getAttribute("value") ?? "";
+      for (const [who, since] of [["Tom Reed", day(-30)], ["Mina Park", day(-20)], ["Jonas Berg", day(-9)], ["Ana Costa", day(1)]] as const) { await by.press("Add what somebody has"); await by.fill({ who, since, system: system() }); }
+      await by.press("Review");
+      expect(by.text("#round-left")).toBe("3 of 3 still to look at");
+      expect(by.all("#lines button")).not.toContain("Keep: Payroll, Tom Reed");
+      expect(by.text("#lines")).toContain("Somebody else says it for you");
+      await by.press("Keep: Payroll, Mina Park");
+      await by.press("Take away: Payroll, Jonas Berg");
+      expect(by.text("#round-left")).toBe("1 of 3 still to look at");
+      expect(by.win.document.querySelector<never>("#round-acts button")).toHaveProperty("disabled", true);
+      await by.press("Copy as text");
+      const text = (by.win.document.querySelector("#copy-text") as unknown as HTMLTextAreaElement).value;
+      expect(text).toMatch(/Payroll\n- Jonas Berg: to be taken away \(Tom Reed · .*\n- Mina Park: keeps it .*\n- Tom Reed: nobody has answered yet/);
+      await by.press("Close");
+      await by.press("Requests");
+      expect(by.text("#todo")).toContain("Take Payroll away from Jonas Berg");
+      await by.press("It is taken away: Payroll, Jonas Berg");
+      expect(by.text("#todo")).toBe("");
+    }, { "app:me": JSON.stringify("Tom Reed") });
   });
 });

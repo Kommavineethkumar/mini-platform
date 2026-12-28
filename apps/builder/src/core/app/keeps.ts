@@ -17,7 +17,7 @@ const words = (name: string) => name.replace(/_/g, " ").replace(/([a-z0-9])([A-Z
 
 const KIND: Record<FieldType, string> = {
   text: "words", long: "words", number: "a number", date: "a date", datetime: "a date and time", yesno: "yes or no", choice: "a choice",
-  link: "a link to another list", email: "an email address", url: "a web address", list: "several words", file: "a file",
+  link: "a link to another list", email: "an email address", url: "a web address", list: "several words", file: "a file", record: "a record of another app",
 };
 
 /** Where a value that does not fit the new kind is not read: it stays in the record, and shows in a version of the old kind. */
@@ -53,6 +53,9 @@ function fieldLoss(t: TableSpec, was: TableField, same: TableSpec): Loss | null 
   }
   if (was.type === "link" && now.type === "link" && was.table !== now.table) {
     return { what: `${each}: it now points at another list`, keep: `Keep the field "${was.name}" of "${t.name}" linked to "${was.table ?? ""}", and link to the other list in a new field.` };
+  }
+  if (was.type === "record" && now.type === "record" && was.kind !== now.kind) {
+    return { what: `${each}: it now looks for something else in other apps`, keep: `Keep the field "${was.name}" of "${t.name}" as "record: ${was.kind ?? ""}", and look for the other thing in a new field.` };
   }
   if (was.type === "choice" && now.type === "choice") {
     const has = new Set((now.options ?? []).map((o) => o.trim().toLowerCase()));
