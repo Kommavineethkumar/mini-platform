@@ -323,7 +323,13 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   const first = !el.miniBoard, s = el.miniBoard = el.miniBoard || {}, records = options.records || [];
   const inLane = (x) => String(x[options.by] === null || x[options.by] === undefined ? "" : x[options.by]);
   const name = (x) => String((options.title ? options.title(x) : x.title || x.name) || "Untitled");
-  const columns = (options.columns || []).map(String), lanes = [...new Set([...columns, ...records.map(inLane)])];
+  const columns = (options.columns || []).map(String), byLane = new Map();
+  for (const x of records) {
+    const lane = inLane(x), had = byLane.get(lane);
+    if (had) had.push(x); else byLane.set(lane, [x]);
+  }
+  const lanes = [...new Set([...columns, ...byLane.keys()])];
+  s.most = s.most || {};
   const fixed = (x) => !options.onMove || Boolean(options.fixed && options.fixed(x));
   s.columns = columns;
   s.records = records;
@@ -331,14 +337,18 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const x = records.find((v) => String(v.id) === id), from = x && x[options.by];
     if (!x || fixed(x) || to === undefined || inLane(x) === to) return;
     const stays = () => s.records !== records && s.records.some((v) => String(v.id) === id && inLane(v) !== to);
+    s.moved = id;
     miniMoved(s, { id, key, stays, text: name(x) + " moved to " + to, go: () => options.onMove(x.id, to), undo: () => options.onMove(x.id, from) });
   };
   el.classList.add("lanes", "mk-lanes");
   miniKeep(el, () => el.replaceChildren(...lanes.map((lane) => {
-    const mine = records.filter((x) => inLane(x) === lane), title = lane || "Not set";
+    const mine = byLane.get(lane) || [], title = lane || "Not set";
     const part = miniEl("section", "lane", null, { "aria-label": title + ", " + mine.length, "data-lane": lane }), head = miniEl("header", "mk-top"), list = miniEl("ul", "list");
     head.append(miniEl("h2", "", title), miniEl("span", "tag", mine.length));
-    for (const x of mine) {
+    // A long lane is drawn a part at a time: every card is drawn again at each change.
+    const most = s.most[lane] || 50, moved = mine.length > most ? mine.findIndex((x) => String(x.id) === s.moved) : -1;
+    const some = mine.slice(0, most).concat(moved >= most ? [mine[moved]] : []), left = mine.length - some.length;
+    for (const x of some) {
       const id = String(x.id), moves = !fixed(x), li = miniEl("li", "tile mk-card", null, { "data-id": id, "data-move": moves ? "" : null }), foot = miniEl("div", "mk-foot"), sub = options.sub ? options.sub(x) : "";
       const open = options.onOpen ? miniEl("button", "mk-open", name(x), { type: "button", "data-k": "o:" + id, "aria-keyshortcuts": moves ? "[ ] Alt+ArrowLeft Alt+ArrowRight" : null }) : miniEl("span", "mk-open", name(x));
       if (options.onOpen) open.addEventListener("click", () => options.onOpen(x.id));
@@ -355,6 +365,11 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       list.append(li);
     }
     part.append(head, mine.length ? list : miniEl("p", "sub", options.empty || "Nothing here"));
+    if (left > 0) {
+      const more = miniEl("button", "button quiet", "Show " + Math.min(left, 50) + " more of " + left, { type: "button", "data-k": "more:" + lane });
+      more.addEventListener("click", () => { s.most[lane] = most + 50; board(el, options); });
+      part.append(more);
+    }
     return part;
   })));
   if (!first) return;
@@ -455,10 +470,14 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const from = add(first, -((date(first).getDay() - starts + 7) % 7)), last = add(add(first, 32).slice(0, 7) + "-01", -1), days = s.days = new Map();
     let until = from;
     while (until <= last) until = add(until, 7);
-    for (const x of [...records].sort((a, b) => String(a[field]).localeCompare(String(b[field])))) {
+    const inMonth = records.filter((x) => { const v = x[field]; return v && (!/^\d{4}-\d\d-\d\d/.test(v) || (v < until && (options.end || v >= from))); });
+    for (const x of inMonth.sort((a, b) => String(a[field]).localeCompare(String(b[field])))) {
       const a = miniDay(x[field]), b = options.end ? miniDay(x[options.end]) : "";
       if (!a) continue;
-      for (let k = a < from ? from : a; k < until && k <= (b > a ? b : a); k = add(k, 1)) days.set(k, [...(days.get(k) || []), x]);
+      for (let k = a < from ? from : a; k < until && k <= (b > a ? b : a); k = add(k, 1)) {
+        const had = days.get(k);
+        if (had) had.push(x); else days.set(k, [x]);
+      }
     }
     const bar = miniEl("div", "toolbar mk-bar"), jump = (label, n, path) => {
       const b = miniEl("button", "button icon mk-turn", null, { type: "button", "aria-label": label, "data-k": label }), v = miniEl("svg", "", null, { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": 1.75, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
@@ -749,6 +768,96 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   if (seen[v.id]) show(seen[v.id]); else host.fileUrl(v).then(show, () => undefined);
   return el;
 }`,
+  /** A date or a number as this computer writes it. Each way of writing one is made once: with thousands of records, making it is the slow part. */
+  written: r`function written(value, how) {
+  if (isNaN(value)) return String(value);
+  // The person may pick another language or place while the app is open.
+  if (written.home !== window.miniHome) { written.home = window.miniHome; written.ways = null; }
+  const ways = written.ways = written.ways || {}, key = typeof value + JSON.stringify(how);
+  return (ways[key] = ways[key] || (typeof value === "number" ? new Intl.NumberFormat(undefined, how) : new Intl.DateTimeFormat(undefined, how))).format(value);
+}`,
+  /** What is read while a page is drawn, read once: `whileRead(draw)`, and in it `once(key, read)`. Outside a drawing it is read each time. */
+  readsOnce: r`function readsOnce() {
+  let seen = null;
+  return {
+    once: (key, read) => {
+      if (!seen) return read();
+      if (!seen.has(key)) seen.set(key, read());
+      return seen.get(key);
+    },
+    whileRead: (work) => {
+      seen = new Map();
+      try { work(); } finally { seen = null; }
+    },
+  };
+}`,
+  /** The kinds of money apps offer, and that of where the person is. */
+  placeMoney: r`function placeMoney() {
+  const all = { US: "USD", CA: "CAD", AU: "AUD", NZ: "NZD", GB: "GBP", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", BR: "BRL", MX: "MXN", ZA: "ZAR", NG: "NGN", KE: "KES", CH: "CHF", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", TR: "TRY", ID: "IDR", PH: "PHP", SG: "SGD", AE: "AED", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR", PT: "EUR", AT: "EUR", BE: "EUR", FI: "EUR", GR: "EUR" };
+  return { all: Object.values(all), here: all[window.miniHome?.country || (navigator.language || "").slice(-2)] || "USD" };
+}`,
+  /** Gives an element the colour of a word that has one, or, without `known`, of a name. */
+  tintsBy: r`function tintsBy(hues) {
+  return (el, words, known) => {
+    const has = Object.hasOwn(hues, words);
+    if (known && !has) return el;
+    const hue = has ? hues[words] : ([...String(words)].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 997, 7) % 12) * 30;
+    el.classList.add("tint");
+    el.style.setProperty("--hue", hue ?? 0);
+    if (hue === null) el.style.setProperty("--chroma", 0);
+    return el;
+  };
+}`,
+  /** How far along something is: a share from 0 to 1, drawn as a line. */
+  shareBar: r`function shareBar(share) {
+  const part = Math.round(Math.max(0, Math.min(1, share)) * 100), el = miniEl("span", "bar-track", "", { role: "img", "aria-label": part + "% done" });
+  el.append(miniEl("i"));
+  el.firstChild.style.width = part + "%";
+  return el;
+}`,
+  /** A person's initials in a round mark. Everyone keeps one colour, also when only their first name was typed. */
+  faceOf: r`function faceOf(name, mine) {
+  const words = (name || "").trim().split(/\s+/), el = miniEl("span", "face", name ? words.map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "?", { "aria-hidden": "true" });
+  el.toggleAttribute("data-me", !!mine);
+  el.toggleAttribute("data-none", !name);
+  el.style.setProperty("--hue", [...words[0].toLowerCase()].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 200));
+  return el;
+}`,
+  /** A row of tabs, each with the view it opens in data-view: pressed, or gone through with the arrow keys. */
+  tabsBy: r`function tabsBy(tabs, show) {
+  tabs.forEach((tab, i) => {
+    tab.addEventListener("click", () => show(tab.dataset.view));
+    tab.addEventListener("keydown", (e) => {
+      const step = { ArrowLeft: tabs.length - 1, ArrowRight: 1 }[e.key];
+      if (!step) return;
+      const next = tabs[(i + step) % tabs.length];
+      show(next.dataset.view);
+      next.focus();
+    });
+  });
+}`,
+  /** Long lists drawn a hundred at a time: `const upTo = inParts(redraw)`, then `list.replaceChildren(...upTo("people", all, row))`. The button for more ends the list. */
+  inParts: r`function inParts(again) {
+  const drawn = {};
+  return (key, all, draw) => {
+    const left = all.length - (drawn[key] = drawn[key] || 100), parts = all.slice(0, drawn[key]).flatMap((x) => draw(x));
+    if (left <= 0) return parts;
+    const item = miniEl(parts[0].tagName === "LI" ? "li" : "div"), more = miniEl("button", "button quiet", "Show " + Math.min(left, 100) + " more of " + left, { type: "button", "data-key": "more " + key });
+    more.addEventListener("click", () => { drawn[key] += 100; again(); });
+    item.append(more);
+    return [...parts, item];
+  };
+}`,
+  /** Records by what `of` says of each, in the order they come: a Map from that to its records. */
+  partsBy: r`function partsBy(records, of) {
+  const out = new Map();
+  for (const one of records) {
+    const key = of(one), some = out.get(key);
+    if (some) some.push(one);
+    else out.set(key, [one]);
+  }
+  return out;
+}`,
   tableFields: r`function tableFields(name, say) {
   const all = tableFields.all = tableFields.all || {}, had = all[name];
   if (had) return had;
@@ -811,6 +920,9 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   chart: ["miniEl", "miniCss", "miniKeep", "miniWide"],
   tableFields: ["miniEl", "miniFile"],
   savedViews: VIEWS_NEEDS,
+  shareBar: ["miniEl"],
+  inParts: ["miniEl"],
+  faceOf: ["miniEl"],
   picker: ["miniEl", "miniCss", "miniKeep"],
   undoToast: ["miniEl"],
   ...EVERYDAY_NEEDS,

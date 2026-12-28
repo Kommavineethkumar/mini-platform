@@ -112,7 +112,7 @@
 .notes .card-cover > .look-cover { height: 100%; }
 .notes .card-cover::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--hair-0); }
 .notes .card-top > .look-icon { width: 20px; font-size: 17px; line-height: calc(19px * var(--text-scale)); /* style-ok: an emoji drawn as a picture; model.ts counts 24 for it */ }
-.notes .item.note-card[data-short] .card-top > .look-icon { font-size: 19px; line-height: calc(22px * var(--text-scale)); /* style-ok: as above, beside a title drawn large */ }
+.notes .item.note-card[data-short] .card-top > .look-icon { font-size: 19px; line-height: calc(22px * var(--text-scale)); /* style-ok: an emoji drawn as a picture, beside a title drawn large */ }
 .notes .card-perch { position: relative; align-self: flex-start; height: 30px; margin: -19px 0 -11px var(--sp-3); font-size: 27px; line-height: 30px; filter: drop-shadow(0 1px 1px rgba(0,0,0,.2)); /* style-ok: an emoji half on the cover, lifted off any colour */ }
 .notes .item.note-card[data-perch] .card-in { padding-top: calc(var(--sp-35) + 12px * var(--text-scale)); /* style-ok: SIZE.perch */ }
 .notes :is(.cards, .tboard)[data-size="l"] .card-perch { height: 38px; margin-top: -26px; margin-bottom: -12px; font-size: 35px; line-height: 38px; /* style-ok: an emoji drawn as a picture */ }

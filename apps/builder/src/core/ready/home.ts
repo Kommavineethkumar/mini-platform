@@ -85,7 +85,7 @@ const budget: ReadySpec = {
       const now = spentIn(shownMonth);
       const total = sum(now);
       const limit = rows("categories").reduce((n, c) => n + (c.monthlyLimit || 0), 0);
-      const parts = rows("categories").map((c) => ({ label: c.name, value: sum(now.filter((r) => r.category === c.id)) }));
+      const parts = rows("categories").map((c) => ({ label: c.name, value: spentOn(c) }));
       const loose = sum(now.filter((r) => !nameOf("categories", r.category)));
       return {
         figures: [
@@ -117,8 +117,8 @@ let shownMonth = today().slice(0, 7);
 const sum = (records) => records.reduce((n, r) => n + r.amount, 0);
 const spentIn = (m) => rows("spending").filter((r) => r.date.startsWith(m));
 /** What a category cost in the month shown. */
-const spentOn = (category) => sum(spentIn(shownMonth).filter((r) => r.category === category.id));
-const monthWords = (m) => asDate(\`\${m}-01\`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+const spentOn = (category) => sum(linked("spending", "category", category.id).filter((r) => r.date.startsWith(shownMonth)));
+const monthWords = (m) => written(asDate(\`\${m}-01\`), { month: "long", year: "numeric" });
 
 /** Above the overview: a month back or on. */
 function monthBar() {
@@ -181,7 +181,7 @@ const reading: ReadySpec = {
       const months = Array.from({ length: Number(today().slice(5, 7)) }, (_, i) => \`\${today().slice(0, 4)}-\${String(i + 1).padStart(2, "0")}\`);
       return {
         figures: [["Finished", done.length, "this year"], ["Reading", rows("books").filter((r) => r.shelf === "Reading").length, "right now"], ["Want to read", rows("books").filter((r) => r.shelf === "Want to read").length, "waiting"]],
-        charts: [{ label: "Finished each month", kind: "bars", format: String, empty: "Books you finish this year show here.", rows: months.map((m) => ({ label: asDate(\`\${m}-01\`).toLocaleDateString(undefined, { month: "short" }), value: done.filter((r) => r.finished.startsWith(m)).length })) }],
+        charts: [{ label: "Finished each month", kind: "bars", format: String, empty: "Books you finish this year show here.", rows: months.map((m) => ({ label: written(asDate(\`\${m}-01\`), { month: "short" }), value: done.filter((r) => r.finished.startsWith(m)).length })) }],
         lists: [{ label: "Finished this year", table: "books", records: done, empty: "None yet." }],
       };
     }`) },

@@ -208,6 +208,27 @@ describe("mini.table in the page", () => {
     expect(a.leads.all()[0]?.company).toBe("C");
   });
 
+  it("shows every change at once, though it keeps the order it read a table in", async () => {
+    const mini = fakeMini();
+    const a = await app(mini);
+    const names = () => a.leads.all().map((r) => r.company);
+    const [one, two] = ["A", "B"].map((company) => a.leads.add({ company }));
+    expect(names()).toEqual(["A", "B"]);
+    a.leads.update(one?.id as string, { company: "A2" });
+    expect(names()).toEqual(["A2", "B"]);
+    const gone = a.leads.remove(one?.id as string);
+    expect(names()).toEqual(["B"]);
+    a.leads.restore(gone as Rec);
+    expect(names()).toEqual(["A2", "B"]);
+    // A list taken from it is the app's own: putting it in another order changes nothing here.
+    a.leads.all().reverse().pop();
+    expect(names()).toEqual(["A2", "B"]);
+    await a.flush();
+    await worker(mini)("leads.update", { id: two?.id, company: "B2" });
+    await settle();
+    expect(names()).toEqual(["A2", "B2"]);
+  });
+
   it("refuses what does not fit, in a sentence the app can show", async () => {
     const a = await app(fakeMini());
     expect(() => a.leads.add({ company: " " })).toThrow("Give the company of the lead.");
