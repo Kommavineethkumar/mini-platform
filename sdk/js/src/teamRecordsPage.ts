@@ -271,7 +271,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     bridge.post("shared.did", { words: didWords(what, on, o.words, many), item: { key: itemKey(on), title: titleOfAll(on ? [on] : o.tables, o.words) }, whole: true });
   };
   let talk: ((table: string, id: string) => void) | undefined;
-  const told = teamShown(bridge, team, (table, value) => itemTitle(team.records(), table, value, o.words));
+  const told = teamShown(bridge, team, (table, value) => (value ? itemTitle(team.records(), table, value, o.words) : itemTitle([], table, {}, o.words)));
   // Somebody whose name is on the record is most likely whom it goes to: they are chosen already.
   let handed: Parameters<NonNullable<BarApp["onHand"]>>[0] | undefined;
   const shown: TeamShown = { ...told, hand: (on, to) => { told.hand(on, to ?? personOn(team, o.words, on)); handed?.(on); } };
