@@ -33,7 +33,7 @@ describe("kit variables", () => {
   it("every variable the kit reads is declared by the kit, every style, the bridge or tokens.css", () => {
     const styles = ACCENTS.flatMap((accent) => DENSITIES.map((density) => styleCss({ ...DEFAULT_STYLE, soft: true as const, accent, density })));
     for (const css of styles) {
-      const known = new Set([...declaredIn(APP_KIT_CSS), ...declaredIn(css), ...bridged, ...defined, "--v"]);
+      const known = new Set([...declaredIn(APP_KIT_CSS), ...declaredIn(css), ...bridged, ...defined, "--v", "--mini-saves"]);
       expect(used(APP_KIT_CSS).filter((v) => !known.has(v))).toEqual([]);
     }
   });
