@@ -120,7 +120,7 @@ async function open(code: keyof typeof APPS | "kn", titles: [string, number, num
   let start = "";
   const io: YoursIo = {
     tables: tables({ tasks: { one: of.one, many: of.many, title: "name", fields: { name: "text!", owner: "text", due: "date", status: `choice: ${of.states.join(" | ")}` } } }), tools: recordTools(RECORD_LIMITS), rows: () => rows, shared: () => true, people: () => PEOPLE, asks: () => false,
-    open: () => {}, onChange: (fn) => { changed.push(fn); }, start: { get: () => start, set: (v) => { start = v; } },
+    open: () => {}, quick: () => Object.assign(document.createElement("span"), { hidden: true }), onChange: (fn) => { changed.push(fn); }, start: { get: () => start, set: (v) => { start = v; } },
   };
   (new Function("window", "document", `return ${yoursSource(code === "kn" ? "" : code)}`)(window, document) as (io: YoursIo) => YoursPage)(io);
   await new Promise((r) => setTimeout(r, 20));

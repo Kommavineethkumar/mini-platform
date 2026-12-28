@@ -24,7 +24,6 @@
 // Pure: no DOM at module level, no Preact.
 import type { AppDraft, Draft } from "../types";
 import { agentSetupAction, agentSetupNote, agentSetupOf, agentSetupWorkerSource } from "./agentSetup";
-import { pageLanguage, wordsFor } from "./language";
 import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs";
 import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import { OPEN_USE } from "./links";
@@ -32,7 +31,7 @@ import { opensLink } from "./press";
 import { hasLong, longBootSource } from "./longText";
 import { openRecordBootSource, recordWords } from "./openRecord";
 import { SHOW_RECORD } from "./sharedRecordLinks";
-import { isEnglish, pageLanguage } from "./language";
+import { isEnglish, pageLanguage, wordsFor } from "./language";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
 import { quickActs, quickPlans } from "./quickActs";
 import { quickWords } from "./quickWords";
