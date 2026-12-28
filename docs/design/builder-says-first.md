@@ -13,7 +13,8 @@ shared (`builder-updates.md`), when the work was done.
 
 `peopleUse` (`core/published.ts`): a version of the app was shared with a workspace, a team or people. One that was only added to the maker's
 own Mini, sent as a file or asked for is not, and there `sayFirst` is not passed to the engine: the same requests go to the model as
-before, and none more.
+before, and none more. In one's own of an app that is built together, the others' word counts: whoever shared the app says in the room that
+people use it (`TeamBuild.used`), and nothing about who they are.
 
 ## Where the words come from
 
@@ -49,10 +50,36 @@ every one of those changes has words of its own.
 
 In a narrow window the chat is on show while the words are, and the app comes back when the change is made.
 
+## In a copy of one's own
+
+Two people can have an app that began as one: they [build it together](builder-team-apps.md), or one went on with a copy of what the other
+showed. What either tells Builder changes only their own. The two drift apart where the person who asks does not know that. So it is said
+before the change is made (`core/ownCopy.ts`, `ui/useOwnCopy.ts`, `ui/ApartFirst.tsx`), by code and from what the two Builders know of
+each other already. The model is not asked, and gets no more text.
+
+| How things stand | What Builder does |
+| --- | --- |
+| Built together, and nothing is new | It goes on. One line, once in an app: "This changes only your app. The others can look at it, and get it when you add it." |
+| Somebody added what isn't here yet, or whoever showed the app shows a newer version | It waits, says what is new and by whom, and offers **Bring it in first**. Once that is in, the change is made by itself. **Change mine without it** makes it as things are |
+| What is new sounds like what is asked for | It waits. **Bring it in**, and the words are back in the box, since there may be nothing left to ask for |
+| A teammate made, is making or suggested what sounds like the same | It waits and says whose it is. **See it** shows it, with the words back in the box. **Make mine too** goes on |
+
+- **Not now** changes nothing and puts the words back in the box, as everywhere.
+- The same thing is said once. It is said again when there is more.
+- Where both changed the same part, nothing is chosen for the person: the window with the two opens, and the change is made after they chose.
+- It never waits on the network: offline, or before the team's Builders answered, the change is made. In a session it does not wait either.
+- While the chat asks, the line over the app has no button for the same thing. What stands in line waits behind it.
+- After a change to a copy of a teammate's app, one line says that only the copy has it, with **Suggest it to Asha…**. Nothing is sent before the
+  person sends it. In an app that is built together the bar has **Add mine to the app** for that.
+- Through Mini's Agent the change is made, and its answer says that only this copy has it and how the others get it.
+
+"Sounds like" goes by plain words on the person's own computer, as for [two people who make the same app](builder-team-apps.md). It says
+"which sounds like this", never that it is the same.
+
 ## What it does not do
 
-- A teammate who builds the same app in their own Builder (`builder-team-apps.md`, "Building it together") is told only in the Builder it was shared
-  from. What they add is seen there, and the one who shares it still hears what would go.
+- A copy of an app that is installed (**Customize it**) is an app of its own. It is not told of a newer version of the one it came from.
+- What a person answered in a copy of their own is known while Builder is open. After that the same is said once more.
 - Who uses the app, and how many, is not asked or said.
 
-Tests: `test/say-first.test.ts`, `test/say-first.ui.test.tsx`; as four people in Mini's window, `tools/e2e/builder-update-team.e2e.mjs`.
+Tests: `test/say-first.test.ts`, `test/say-first.ui.test.tsx`, `test/own-copy.test.ts`, `test/own-copy.ui.test.tsx`; as four people in Mini's window, `tools/e2e/builder-update-team.e2e.mjs`.

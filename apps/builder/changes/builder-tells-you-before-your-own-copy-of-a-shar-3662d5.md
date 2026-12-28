@@ -1,0 +1,1 @@
+minor: Builder tells you before your own copy of a shared app goes its own way. When a teammate added something you don't have yet, shows a newer version, or made something that sounds the same, Builder says so before it makes your change, and can bring it in first
