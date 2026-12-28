@@ -533,12 +533,12 @@ function othersOf(table, r) {
   if (["choose", "asks"].includes(info.state)) return load(no, false) ? [] : [make("section", "panel", make("h2", "", o.ask[0].replace("{app}", apps)), make("p", "sub", o.ask[1]), make("div", "toolbar",
     keyed(button("Look there", "", () => o.from.choose()), "look"), button("No, thanks", "quiet", () => { save(no, true); redraw(); })))];
   const all = fromThem(table, r), some = allOthers === r.id ? all : all.slice(0, 5), says = info.says || (all.length ? "" : o.empty);
-  return [make("section", "panel", make("div", "toolbar", make("h2", "grow", capital(o.many)), make("span", "sub", apps)), make("ul", "list", ...some.map((x) => {
-    const open = keyed(button("", "open", async () => { const why = await o.from.open({ ref: x.ref, name: x.name }); if (why) undoToast(why); }), `other ${x.ref}`);
-    open.append(make("span", "name", x.name), make("span", "sub", o.sub(x.values)));
+  return [make("section", "panel", make("div", "toolbar", make("h2", "grow", capital(o.many)), make("span", "sub", apps)), all.length ? make("ul", "list", ...some.map((x) => {
+    const open = keyed(make("button", "open", make("span", "name", x.name), make("span", "sub", o.sub(x.values))), `other ${x.ref}`);
+    open.addEventListener("click", async () => { const why = await o.from.open({ ref: x.ref, name: x.name }); if (why) undoToast(why); });
     open.title = `Open in ${x.appName}`;
     return make("li", `item row${o.over.includes(stateIn(x)) ? " done" : ""}`, open, make("span", "ends", tag(stateIn(x))));
-  })), says && make("p", "sub", says), all.length > some.length && button(`Show all ${all.length}`, "", () => { allOthers = r.id; redraw(); }))];
+  })) : null, says && make("p", "sub", says), all.length > some.length ? button(`Show all ${all.length}`, "", () => { allOthers = r.id; redraw(); }) : null)];
 }
 //#end
 function drawRecord() {
