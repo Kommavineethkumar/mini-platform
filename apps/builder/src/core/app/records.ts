@@ -1334,11 +1334,13 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
     const required = t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno").map((f) => f.name);
     const which = { type: "string", minLength: 1, maxLength: 200, description: `The ${t.one}: its id from ${ids.list}, or its exact ${titleWords(t)} when only one has it` };
     const record = recordSchema(t);
+    // The Agent reads this before it picks: once the records are the workspace's the plain change is refused, and the person's OK to it was for nothing.
+    const instead = team ? ` When the ${t.many} are shared with the workspace, ${ns}.${t.name}.change-shared.v1 does it.` : "";
     return [
       {
         id: ids.list,
         title: `List ${t.many} in ${app}`,
-        description: `The ${t.many} kept in ${app}, with ${t.fields.map(named).join(", ")}. Narrow them with the filters; "total" says how many match.`,
+        description: `The ${t.many} kept in ${app}, with ${t.fields.map(named).join(", ")}. Narrow them with the filters; "total" says how many match.${team ? ` When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.` : ""}`,
         input: listInput(tables, t),
         output: { type: "object", "x-record": recordWords(t, team), properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace, and whether they may be older ones" } } },
         sideEffect: "none",
@@ -1347,7 +1349,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
       {
         id: ids.add,
         title: `Add ${an(t.one)} to ${app}`,
-        description: `Keeps a new ${t.one} in ${app}. It shows there at once.`,
+        description: `Keeps a new ${t.one} in ${app}. It shows there at once.${instead}`,
         input: { type: "object", properties: fields, ...(required.length ? { required } : {}), additionalProperties: false, "x-order": Object.keys(fields) },
         output: { type: "object", properties: { item: record } },
         // It writes to the app's own storage: the person is not asked for their own call, an agent is (developer/actions-and-agents.md).
@@ -1357,7 +1359,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
       {
         id: ids.update,
         title: `Change ${an(t.one)} in ${app}`,
-        description: `Changes the fields given and leaves the rest of the ${t.one} as it is.`,
+        description: `Changes the fields given and leaves the rest of the ${t.one} as it is.${instead}`,
         input: { type: "object", properties: { id: which, ...fields }, required: ["id"], additionalProperties: false, "x-order": Object.keys(fields) },
         output: { type: "object", properties: { item: record } },
         sideEffect: "local",
