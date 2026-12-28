@@ -29,6 +29,7 @@ import roadmap from "../src/core/ready/pages/roadmap";
 import runsheet from "../src/core/ready/pages/runsheet";
 import shifts from "../src/core/ready/pages/shifts";
 import signoffs from "../src/core/ready/pages/signoffs";
+import sitelog from "../src/core/ready/pages/sitelog";
 import starters from "../src/core/ready/pages/starters";
 import support from "../src/core/ready/pages/support";
 import { TEAMS } from "../src/core/ready/teams";
@@ -82,7 +83,7 @@ function askedBy(win: unknown) {
 
 describe("the ready-made apps for a team", () => {
   it("are found by the words people use for them", () => {
-    for (const [words, id] of [["onboarding", "starters"], ["tenant", "homes"], ["landlord", "homes"], ["property manager", "homes"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["event planner", "runsheet"], ["caterer", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["nda", "legal"], ["negotiation", "legal"], ["month end", "purchases"], ["scorecard", "interviews"], ["stocktake", "branches"], ["takings", "daily"], ["swap", "shifts"], ["campaign", "campaigns"], ["training", "courses"], ["workshop sign up", "courses"], ["certification", "courses"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"], ["reception", "frontdesk"], ["clinic", "frontdesk"], ["opening checklist", "frontdesk"], ["technician", "jobs"], ["field service", "jobs"], ["plumber", "jobs"], ["van", "jobs"], ["meeting rooms", "rooms"], ["room booking", "rooms"], ["double booked", "rooms"], ["user interviews", "research"], ["usability", "research"], ["roadmap", "roadmap"], ["what to build", "research"], ["backlog", "roadmap"], ["changelog", "roadmap"], ["product team", "roadmap"], ["travel agency", "clienttrips"], ["passport", "clienttrips"], ["itinerary", "clienttrips"], ["proofread", "articles"], ["magazine", "articles"], ["newsroom", "articles"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
+    for (const [words, id] of [["onboarding", "starters"], ["tenant", "homes"], ["landlord", "homes"], ["property manager", "homes"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["event planner", "runsheet"], ["caterer", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["nda", "legal"], ["negotiation", "legal"], ["month end", "purchases"], ["scorecard", "interviews"], ["stocktake", "branches"], ["takings", "daily"], ["swap", "shifts"], ["campaign", "campaigns"], ["training", "courses"], ["workshop sign up", "courses"], ["certification", "courses"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"], ["reception", "frontdesk"], ["clinic", "frontdesk"], ["opening checklist", "frontdesk"], ["technician", "jobs"], ["field service", "jobs"], ["plumber", "jobs"], ["van", "jobs"], ["meeting rooms", "rooms"], ["room booking", "rooms"], ["double booked", "rooms"], ["user interviews", "research"], ["usability", "research"], ["roadmap", "roadmap"], ["what to build", "research"], ["backlog", "roadmap"], ["changelog", "roadmap"], ["product team", "roadmap"], ["travel agency", "clienttrips"], ["passport", "clienttrips"], ["itinerary", "clienttrips"], ["construction", "sitelog"], ["foreman", "sitelog"], ["landscaping", "sitelog"], ["proofread", "articles"], ["magazine", "articles"], ["newsroom", "articles"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
     expect(READY.filter((r) => TEAMS.includes(r))).toHaveLength(TEAMS.length);
   });
   it.each(TEAMS.map((t) => t.id))("%s keeps its records in tables a team can share, with a place for who uses it", async (id) => {
@@ -313,7 +314,7 @@ describe("the ready-made apps for a team", () => {
     }, seed);
   });
   it("offers nothing to change to somebody who may only look", { timeout: 60_000 }, async () => {
-    for (const [page, tabs] of [[homes, ["Homes", "Inspections", "Requests"]], [launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [oncall, ["Shifts", "Handed over", "Now"]], [jobs, ["Next days", "Left to do", "Finished", "Today"]], [clienttrips, ["Next 7 days", "Trips", "To do"]], [runsheet, ["All events", "Before", "After", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [courses, ["After", "All courses", "People", "Dates"]], [campaigns, ["Calendar", "To do", "Pictures", "Campaigns", "Pieces"]], [legal, ["To do", "Signed", "Under way"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]], [signoffs, ["To do", "Clients", "Work"]], [research, ["Findings", "What to build", "Interviews"]], [branches, ["Running low", "On the way", "History", "Stock"]], [daily, ["One branch", "Last 8 weeks", "Week"]], [shifts, ["Needs somebody (2)", "My shifts", "Week"]], [frontdesk, ["Last 7 days", "Messages (3)", "Today"]], [rooms, ["Week", "To get ready (2)", "Day"]], [roadmap, ["Roadmap", "Releases", "To tell", "Requests"]], [articles, ["Release days", "To do", "Pictures", "Articles"]]] as const) {
+    for (const [page, tabs] of [[homes, ["Homes", "Inspections", "Requests"]], [launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [oncall, ["Shifts", "Handed over", "Now"]], [jobs, ["Next days", "Left to do", "Finished", "Today"]], [clienttrips, ["Next 7 days", "Trips", "To do"]], [runsheet, ["All events", "Before", "After", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [courses, ["After", "All courses", "People", "Dates"]], [campaigns, ["Calendar", "To do", "Pictures", "Campaigns", "Pieces"]], [legal, ["To do", "Signed", "Under way"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]], [signoffs, ["To do", "Clients", "Work"]], [research, ["Findings", "What to build", "Interviews"]], [branches, ["Running low", "On the way", "History", "Stock"]], [daily, ["One branch", "Last 8 weeks", "Week"]], [shifts, ["Needs somebody (2)", "My shifts", "Week"]], [frontdesk, ["Last 7 days", "Messages (3)", "Today"]], [rooms, ["Week", "To get ready (2)", "Day"]], [roadmap, ["Roadmap", "Releases", "To tell", "Requests"]], [sitelog, ["Diary", "Materials (3)", "Hours", "Sites"]], [articles, ["Release days", "To do", "Pictures", "Articles"]]] as const) {
       await use(page, async (by) => {
         (by.win as unknown as { can: unknown }).can = (what: string, table: string) => { expect(["add", "edit"]).toContain(what); expect(composePage(page).html).toContain(`"${table}":{"one"`); return false; };
         for (const tab of tabs) await by.press(tab);
@@ -938,6 +939,7 @@ describe("the ready-made apps for a team", () => {
     for (const page of [branches, daily]) expect(dates(page)).toEqual([]);
     expect(dates(shifts)).toEqual(["shifts.starts"]);
     expect(dates(frontdesk)).toEqual(["notes.day"]);
+    expect(dates(sitelog)).toEqual(["sites.ends", "needs.by"]);
     expect(dates(rooms)).toEqual(["uses.starts"]);
   });
   it("says how long an incident took when its task on the Board was what ended it", async () => {
@@ -2326,6 +2328,36 @@ describe("the ready-made apps for a team", () => {
       expect(at("#own")).not.toContain("Exam");
     });
   });
+  it("gives the shift in return back when somebody else had the shift first, also for a swap made with no connection", { timeout: 60_000 }, async () => {
+    const page = { ...shifts, html: shifts.html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS =") };
+    await use(page, async (by) => {
+      const win = by.win as unknown as { kept: Record<"branches" | "shifts" | "answers", { add(v: object): { id: string }; update(id: string, v: object): void; get(id: string): { who: string } | null }>; Date: DateConstructor; navigator: object; Event: typeof Event; dispatchEvent(e: Event): void };
+      const { branches, shifts: all, answers } = win.kept, now = Date.now;
+      let on = true;
+      Object.defineProperty(win.navigator, "onLine", { get: () => on, configurable: true });
+      const north = branches.add({ name: "North" }).id, shift = (who: string, n: number) => all.add({ what: "Till", branch: north, who, starts: `${day(n)}T09:00`, until: "17:00" }).id;
+      const kims = shift("Kim", 1), lees = shift("Lee", 2);
+      answers.add({ shift: kims, who: "Kim", says: "Cannot come" }); answers.add({ shift: kims, who: "Lee", says: "Can take it", instead: lees });
+      await drawn();
+      on = false;
+      await by.press(by.all('[data-view="open"]')[0]);
+      await by.press("Swap them");
+      expect([all.get(kims)?.who, all.get(lees)?.who]).toEqual(["Lee", "Kim"]);
+      // Long after: the connection is back, and Ana had the shift first.
+      win.Date.now = () => now() + 3_600_000;
+      on = true;
+      win.dispatchEvent(new win.Event("online"));
+      all.update(kims, { who: "Ana" });
+      await drawn();
+      expect([all.get(kims)?.who, all.get(lees)?.who]).toEqual(["Ana", "Lee"]);
+      // Once it is settled, a change is a change.
+      win.Date.now = () => now() + 7_200_000;
+      all.update(lees, { who: "Kim" });
+      await drawn();
+      expect(all.get(lees)?.who).toBe("Kim");
+      win.Date.now = now;
+    });
+  });
   it("says which hours nobody is planned for, and needs no choice with one branch", { timeout: 60_000 }, async () => {
     await use(shifts, async (by) => {
       await by.press("Add a branch"); await by.fill({ name: "Desk", need: "2", opens: "08:00" });
@@ -2406,6 +2438,59 @@ describe("the ready-made apps for a team", () => {
       const shift = (who: string, date: string, starts: string, until: string) => ({ ref: who, values: { what: "Desk", who, branch: "Desk", starts: +new Date(`${date}T${starts}`), until } });
       win.found([shift("Ana Costa", day(1), "08:00", "13:00"), shift("Lee", day(0), "00:00", "23:59")], { state: "ready", sources: [] }); await drawn();
       expect(by.text("#duty")).toMatch(/At the desk now.*Lee.*next is Ana Costa, tomorrow/);
+    });
+  });
+  it("keeps the day of a building site by crew, and what it still needs until it is there", { timeout: 60_000 }, async () => {
+    const seed = { "app:me": JSON.stringify("Kim") };
+    await use(sitelog, async (by) => {
+      await by.press("Add a site"); await by.fill({ site: "Mill Lane", lead: "Lee" });
+      expect(by.text("#examples")).toBe("");
+      await by.press("Write today"); await by.fill({ crew: "Bricklayers", people: "4", hours: "8", did: "Walls up to the sills", held: "Weather", lost: "1" });
+      expect(by.text("#days")).toMatch(/4 people, 32 h.*4 h lost.*Bricklayers.*Written by Kim.*Walls up to the sills.*Held up: weather/);
+      await by.press("Sites");
+      expect(by.text("#sites")).toMatch(/4 people, 32 h/);
+      // The same crew has one entry a day, whatever the capitals.
+      await by.press("Write another"); await by.fill({ crew: "bricklayers ", people: "2", hours: "8" });
+      expect(by.text("dialog form")).toContain("already has today here, from Kim");
+      await by.fill({ crew: "Roofers", people: "2", hours: "" });
+      expect(by.text("dialog form")).toContain("Give both");
+      await by.fill({ crew: "Roofers", people: "2", hours: "7.5" });
+      expect(by.text("#days")).toContain("6 people, 47");
+      await by.press("Hours");
+      expect(by.text("#sheet")).toMatch(/Bricklayers.*32.*Roofers.*15.*47/);
+      await by.press("Materials"); await by.press("Ask for materials"); await by.fill({ what: "Facing bricks", amount: "4 pallets", by: day(-1) });
+      expect(by.text("#needs")).toMatch(/^Late.*Facing bricks.*4 pallets.*Mill Lane.*Needed/);
+      await by.press("It is ordered");
+      expect(by.text("#needs")).toMatch(/Ordered.*Kim/);
+      await by.press("It is here");
+      expect(by.text("#needs")).toMatch(/^Came in the last 14 days.*Arrived/);
+      await by.press("Undo");
+      expect(by.text("#needs")).toMatch(/^Late.*Ordered/);
+      await by.press("It is here"); await by.press("Diary");
+      expect(by.text("#days")).toContain("Facing bricks");
+    }, seed);
+  });
+  it("counts a crew once when two people wrote its day at once, names the days nobody wrote, and reads who is planned", { timeout: 60_000 }, async () => {
+    const page = { ...sitelog, html: sitelog.html.replace('mini.records("shift")', "({ watch(f) { window.found = f; }, choose() { window.looked = true; } })").replace("const STATES =", "window.kept = TABLES;\nconst STATES =") };
+    await use(page, async (by) => {
+      const win = by.win as unknown as { found(all: object[], info: object): void; looked?: boolean; kept: Record<string, { add(v: object): { id: string } }> };
+      const site = win.kept.sites!.add({ site: "Mill Lane" }).id;
+      for (const [crew, hours, who] of [["Roofers", 8, "Ana"], ["roofers", 7, "Lee"]]) win.kept.entries!.add({ site, day: day(0), crew, people: 3, hours, who });
+      win.kept.entries!.add({ site, day: day(-9), crew: "Roofers", people: 1, hours: 8, who: "Ana" });
+      await drawn();
+      expect(by.text("#sites")).toMatch(/3 people, 24 h/);
+      win.found([], { state: "choose", sources: [{ appName: "Branch shifts" }] }); await drawn();
+      expect(by.text("#ask")).toContain("Do you plan the crews in Branch shifts?");
+      await by.press("Look there");
+      expect(win.looked).toBe(true);
+      const shift = (who: string, branch: string, on = day(0)) => ({ ref: who, values: { what: "Roof", who, branch, starts: +new Date(`${on}T07:00`), until: "15:00" } });
+      win.found([shift("Noor", "mill lane"), shift("Tom", "Station Road"), shift("Ben", "Mill Lane", day(1))], { state: "ready", sources: [] }); await drawn();
+      expect(by.text("#sites")).toMatch(/Planned today: Noor(?!, )/);
+      expect(by.text("#sites")).not.toMatch(/Tom|Ben/);
+      await by.press("Diary");
+      expect(by.text("#days")).toContain("This crew is here twice.");
+      // Nine days hold five working days at least, and none of them has an entry.
+      expect(by.text("#days").match(/Nothing was written for this day/g)?.length).toBeGreaterThanOrEqual(5);
     });
   });
   it("books a free room, refuses a second booking at the same time, and repeats one for the next weeks", { timeout: 60_000 }, async () => {

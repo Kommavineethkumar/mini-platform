@@ -2,6 +2,7 @@
 // says of one, which rows the words typed find, and how they stand beside what an app answered itself. Mini's window looks in them here, so
 // what a person types goes to no app they did not choose. Pure; recordFindLive.ts reads them.
 import type { LauncherFact, LauncherItem } from "@mini/types/launcher";
+import { plainLong } from "@mini/types/plainLong";
 import { recordKeyOf } from "@mini/types/recordLinks";
 import { appLine, recordName, upper, type MadeField, type MadeTable } from "@mini/sdk/madeRecords";
 import { titleMatch } from "./rank";
@@ -37,7 +38,7 @@ export function fieldWords(f: MadeField, value: Record<string, unknown>, linked:
     case "number": return typeof v === "number" && Number.isFinite(v) ? v.toLocaleString() : "";
     case "date": case "datetime": return dayWords(v, f.type === "datetime");
     case "list": return Array.isArray(v) ? appLine(v.filter((x) => typeof x === "string").join(", "), 300) : "";
-    case "long": return long(v);
+    case "long": return plainLong(long(v));
     default: return appLine(v, 300);
   }
 }
@@ -57,7 +58,7 @@ export function recordRow(t: MadeTable, r: FoundRecord, home: RecordHome, view: 
   if (home === "copy") facts.push({ label: "Shared", value: `As it was when ${t.app} was last open here` });
   return {
     t, id: r.id, home, at: r.at,
-    words: [title, t.one, ...filled.map(({ f, v }) => (f.type === "yesno" ? f.words : v.slice(0, WORD))), ...filled.flatMap(({ f }) => (f.type === "number" || f.type === "date" ? [String(r.value[f.name])] : []))],
+    words: [title, t.one, ...filled.map(({ f, v }) => (f.type === "yesno" ? f.words : (f.type === "long" ? plainLong(long(r.value[f.name]), true) : v).slice(0, WORD))), ...filled.flatMap(({ f }) => (f.type === "number" || f.type === "date" ? [String(r.value[f.name])] : []))],
     item: {
       id: `${t.table}:${r.id}`.slice(0, 200), title, subtitle: [upper(t.one), ...second].join(" · "), ...(tags.length ? { tags } : {}), detail: { ...(text ? { text } : {}), facts },
       // A shared one is brought up from the workspace also for someone who still keeps records of their own.

@@ -20,7 +20,7 @@ export function FrameUpdate({ id, app }: { id: string; app: ShellApp }) {
   const name = app.manifest.name;
   if (heldUpdates.value.has(id) && !openNow.value.has(id)) {
     return (
-      <FrameSays class="mini-toast frame-fault frame-update" role="status">
+      <FrameSays class="mini-toast frame-fault frame-update frame-held" role="status">
         <span class="ti"><Icon name="update" size={15} /></span>
         <span class="tt"><span class="tl">A newer version of {name} is ready</span><span class="ts">It opens when you finish what you are writing.</span></span>
         <span class="ta"><Button size="sm" title="What you are writing is not kept" onClick={() => setOpenNow(id)}>Open it now</Button></span>

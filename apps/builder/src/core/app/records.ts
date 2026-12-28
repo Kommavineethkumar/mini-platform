@@ -14,6 +14,7 @@
 // Like surfaces.ts this is one plain script on both sides, serialised with `toString()`: none of `recordTools`,
 // `kvRecordStore`, `bootRecords` and `recordActions` may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
+import { plainLong } from "@mini/types/plainLong";
 import { timesHere } from "@mini/types/recordTimes";
 import { REPEAT_OPTIONS, type RepeatPlan, repeatPlanOf, type RepeatRules, repeatRules, type Rolled } from "@mini/types/recordRepeat";
 import { readRules as readActs, type RecordRule, rulesText, type RuleTools, ruleTools } from "@mini/types/recordRules";
@@ -476,7 +477,7 @@ type Held = (f: TableField, value: unknown, but?: string) => AppRecord | undefin
  * What both sides do with a record, so the page and the Agent keep the same rules. Everything that does not fit is an
  * Error whose message is a plain sentence for the person. Serialised into both.
  */
-export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null, acts: RuleTools | null = null) {
+export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null, acts: RuleTools | null = null, plainer: typeof plainLong | null = plainLong, words: readonly string[] | null = null) {
   /** A field as a person reads it: its label, else its name in words. */
   const say = (f: string | Pick<TableField, "name" | "label">) =>
     typeof f !== "string" && f.label ? f.label : (typeof f === "string" ? f : f.name).replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase();
@@ -493,8 +494,10 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   const blank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
   const empty = (f: TableField): unknown =>
     f.type === "choice" ? (f.options?.[0] ?? "") : f.type === "yesno" ? false : f.type === "list" || f.many ? [] : f.type === "number" || f.type === "date" || f.type === "datetime" || f.type === "link" || f.type === "file" || f.type === "record" ? null : "";
+  /** A long text without its marks (sdk/types/plainLong.ts). Nothing in the page makes it plain where no table has one. */
+  const plain = (v: unknown, file?: boolean): string => (plainer ? plainer(String(v ?? ""), file) : String(v ?? ""));
   const title = (t: TableSpec, r: Record<string, unknown>): string => {
-    const v = r[t.title];
+    const v = plainer && typeof r[t.title] === "string" && t.fields.some((f) => f.name === t.title && f.type === "long") ? plain(r[t.title]) : r[t.title];
     // A record named after a record of another app says that one's name.
     return v === null || v === undefined ? "" : text(typeof v === "object" && !Array.isArray(v) ? ((v as { name?: unknown }).name ?? "") : v, 120, false);
   };
@@ -630,6 +633,8 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     if (typeof v !== "number" || Number.isInteger(v) || String(Math.abs(v)).replace(/e.*$/, "").replace(".", "").replace(/^0+/, "").length < 15) return v;
     return Math.abs(v) >= 1 ? Number(v.toFixed(2)) : Number(v.toPrecision(4));
   };
+  /** One of `words`, with the names of fields in it as the app shows them. */
+  const because = (at: number, names: readonly string[]) => (words?.[at] ?? "–").replace("{0}", () => names.map((n) => n.charAt(0).toLocaleUpperCase() + n.slice(1)).join(words?.[6] ?? ", "));
   /**
    * The fields that work themselves out (worked.ts), each with its value and, where it has none, why in a few words ("Price is
    * empty"). The one place where that is done, for the page, the Agent, jobs and what is saved as a spreadsheet. `only`: just that field.
@@ -655,11 +660,13 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     };
     const name = (f: string) => say(t.fields.find((x) => x.name === f) ?? f);
     const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+    // One of `words` (workWords.ts) in an app in another language, else the English text.
+    const told = (at: number, en: string, ...of: string[]) => (words ? because(at, of) : en);
     const side = (s: WorkSide): { v: unknown; why: string; lacks: string[] } => {
       if ("number" in s) return { v: s.number, why: "", lacks: [] };
       if ("today" in s) return { v: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`, why: "", lacks: [] };
       const f = t.fields.find((x) => x.name === s.field);
-      if (!f) return { v: null, why: `${upper(name(s.field))} is not kept here any more`, lacks: [] };
+      if (!f) return { v: null, why: told(1, `${upper(name(s.field))} is not kept here any more`, name(s.field)), lacks: [] };
       return f.works ? of(f.name, f.works) : { v: r[f.name], why: "", lacks: blank(r[f.name]) ? [f.name] : [] };
     };
     const of = (field: string, { a, op, b }: Work): { v: unknown; why: string; lacks: string[] } => {
@@ -678,18 +685,18 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         const from = midnight(y.v);
         if (typeof x.v === "number" && from !== null) {
           v = shift(from, Math.round(op === "days before" ? -x.v : x.v), op === "months after");
-          if (v === null) why = "That date is too far away";
+          if (v === null) why = told(5, "That date is too far away");
         }
       } else if (typeof x.v === "number" && typeof y.v === "number") {
         const most = Math.max(placesOf(x.v), placesOf(y.v));
         const n = op === "plus" ? near(x.v + y.v, most) : op === "minus" ? near(x.v - y.v, most) : op === "times" ? near(x.v * y.v, placesOf(x.v) + placesOf(y.v)) : x.v / y.v;
         if (Number.isFinite(n)) v = n + 0;
-        else why = op === "divided by" && y.v === 0 ? ("field" in b ? `${upper(name(b.field))} is 0, and nothing can be divided by 0` : "Nothing can be divided by 0") : "The answer is too large";
+        else why = op === "divided by" && y.v === 0 ? ("field" in b ? told(2, `${upper(name(b.field))} is 0, and nothing can be divided by 0`, name(b.field)) : told(3, "Nothing can be divided by 0")) : told(4, "The answer is too large");
       }
       const lacks = blank(v) ? [...new Set([...x.lacks, ...y.lacks])] : [];
       if (blank(v) && !why) {
         const empty = lacks.map(name);
-        why = x.why || y.why || (empty.length ? upper(empty.length > 1 ? `${empty.slice(0, -1).join(", ")} and ${empty[empty.length - 1]} are empty` : `${empty[0]} is empty`) : "");
+        why = x.why || y.why || (empty.length ? told(0, upper(empty.length > 1 ? `${empty.slice(0, -1).join(", ")} and ${empty[empty.length - 1]} are empty` : `${empty[0]} is empty`), ...empty) : "");
       }
       const out = { v, why: blank(v) ? why : "", lacks };
       got.set(field, out);
@@ -767,6 +774,8 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     return kinds.size < 2 ? [] : [...kinds.values()].sort((a, b) => b.of.length - a.of.length || (a.name < b.name ? -1 : 1))
       .map((k) => `${figure(total(f.name, k.of))?.toLocaleString(lang, { maximumFractionDigits: 10 }) ?? "–"} ${k.name}`.trim());
   };
+  /** In place of a total that is none, in an app that is not in English: why, or only the sign for it where Mini has no words of its language. */
+  const noTotal = (f: TableField, got: { count: number }): string => (words ? because(got.count > 0 ? 4 : 0, [say(f)]) : "–");
   /** A total in words: "1,240", and how many have none: "1,240 (2 have no price)". */
   const totalWords = (f: TableField, got: { sum: number | null; count: number; missing: number }, each: readonly string[] = []): string => {
     if (got.count === 0) return `No ${say(f)} yet`;
@@ -776,7 +785,8 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   const counting = (t: TableSpec, all: () => AppRecord[]) => {
     // An app in another language gets the number and what is empty, with none of these English words around them (builder-app-languages.md).
     const lang = (globalThis as { document?: { documentElement?: { lang?: string } } }).document?.documentElement?.lang ?? "";
-    const english = !lang || /^en\b/i.test(lang);
+    // A job has no page to ask, so there the words it was given say it.
+    const english = !words && (!lang || /^en\b/i.test(lang));
     return {
       /** What a number field comes to over some of the records, or all of them. */
       total: (field: unknown, list?: unknown) => {
@@ -785,12 +795,12 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         const rows = Array.isArray(list) ? list : all(), got = total(f.name, rows), each = apart(t, f, rows);
         // Euros and rupees are no number together: the words say what each comes to.
         if (each.length > 0) return { ...got, sum: null, average: null, lowest: null, highest: null, text: english ? totalWords(f, got, each) : each.join(", ") };
-        return { ...got, text: english ? totalWords(f, got) : got.count > 0 && got.sum !== null ? got.sum.toLocaleString(undefined, { maximumFractionDigits: 10 }) : "–" };
+        return { ...got, text: english ? totalWords(f, got) : got.count > 0 && got.sum !== null ? got.sum.toLocaleString(undefined, { maximumFractionDigits: 10 }) : noTotal(f, got) };
       },
       /** Why a field that is worked out is empty in this record, or "". */
       reason: (record: unknown, field: unknown) => {
         if (!record || typeof record !== "object") return "";
-        if (english) return unworked(t, record as AppRecord, String(field));
+        if (english || words) return unworked(t, record as AppRecord, String(field));
         const got = sums(t, record as AppRecord, String(field)).get(String(field));
         return !got?.why ? "" : got.lacks.length > 0 ? `${got.lacks.map((n) => say(t.fields.find((f) => f.name === n) ?? n)).join(", ")}: –` : "–";
       },
@@ -1210,12 +1220,20 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, older, start, id, order, read, act, roll, linked, nextId, newest, acts };
+  return { say, text, or, same, plain, title, pick, blank, empty, value, work, unworked, total, noTotal, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, older, start, id, order, read, act, roll, linked, nextId, newest, acts };
 }
 /** `kvRecordStore` for a page or a worker. */
 export const recordStoreSource = (): string => `((h,p,q,t)=>(${kvRecordStore.toString()})(h,p,q,t,(${timesHere.toString()})))`;
-/** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
-export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}${tables.some((t) => t.repeats) ? `,(${repeatRules.toString()})()` : tables.some((t) => t.rules) ? ",null" : ""}${tables.some((t) => t.rules) ? `,(${ruleTools.toString()})()` : ""})`;
+/** What makes their long texts plain, or "null" where they have none. Whoever writes `recordTools` into an app says one of the two: its own default is only for Builder. */
+export const plainSource = (tables: readonly TableSpec[]): string => (tables.some((t) => t.fields.some((f) => f.type === "long")) ? `(${plainLong.toString()})` : "null");
+/**
+ * The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. `words`: why
+ * there is no answer, in the language of the app (workWords.ts); only where something is counted.
+ */
+export const recordToolsSource = (tables: readonly TableSpec[], words: readonly string[] | null = null): string => {
+  const own = words && tables.some((t) => t.fields.some((f) => f.works || f.type === "number")) ? `,${inScript(words)}` : "";
+  return `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)},${tables.some((t) => t.repeats) ? `(${repeatRules.toString()})()` : "null"},${tables.some((t) => t.rules) ? `(${ruleTools.toString()})()` : "null"},${plainSource(tables)}${own})`;
+};
 
 // ---- where records are kept --------------------------------------------------------------------------
 
@@ -1551,14 +1569,14 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini
 /**
  * The source the page runs before the app's script when it declares tables, or "" (runtime.ts `appBootSource` appends it).
  * `more` also gets `tools` (openRecord.ts). `panel` is the source of what draws the way into Mini's own Records window (recordsPanel.ts): an installed app has it, a preview does not.
- * `code` is the language of Mini's own words (language.ts `wordsFor`).
+ * `code` is the language of Mini's own words (language.ts `wordsFor`), `words` its list of why a number is missing (workWords.ts).
  */
-export function recordBootSource(tables: readonly TableSpec[], more = "", panel = "", code = ""): string {
+export function recordBootSource(tables: readonly TableSpec[], more = "", panel = "", code = "", words: readonly string[] | null = null): string {
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER, quick: quickPlans(tables) };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource()});${more}})(${recordToolsSource(tables)});`;
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource()});${more}})(${recordToolsSource(tables, words)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */

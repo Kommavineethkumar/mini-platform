@@ -107,4 +107,8 @@ export const TEAMS: readonly ReadyApp[] = [
     text: "For a team that talks to customers and then decides what to build: a question to answer, an interview with each person, and what they said, one thing at a time. Put what several people say under a finding and show how many said it, add ideas to each finding, give everybody three votes, and decide build it, later or not now with why. Once it is out, say who to tell.",
     has: ["What each person said, in their own words", "How many people said it, the most first", "Three votes each, and a decision with why"],
     next: ["Let me attach a recording to each interview", "Show the findings of all questions together", "Give the ideas a score for effort and value"] },
+  { id: "sitelog", name: "Site diary", group: "Team", find: "construction building builder contractor subcontractor crew crews daily log daily report site log foreman materials delivery delays weather hours timesheet progress photos renovation roofing landscaping", icon: "warehouse",
+    text: "For a small construction firm with several sites: every crew writes its day on a site, with how many people, how many hours, what was done, photos, the weather and what held it up. Show each site today, its diary day by day with the days nobody wrote, the hours of each crew in a week, and the materials each site needs by when, from asking to ordered to arrived.",
+    has: ["Every crew's day, with hours, photos and what held it up", "Materials: needed, ordered, arrived, and what is late", "The hours of each crew, week by week"],
+    next: ["Add the machines each site has on hire", "Show the hours lost to each cause on a chart", "Let me print a site's week for the owner"] },
 ];
