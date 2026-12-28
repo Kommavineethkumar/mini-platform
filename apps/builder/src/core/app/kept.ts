@@ -145,7 +145,7 @@ const isTaken = (asked: readonly Set<string>[], names: readonly string[]): boole
   });
 
 /** Said of how the app looks, so a changed style is what was asked for. */
-const ABOUT_LOOK = /#[0-9a-f]{3,6}\b|\b(?:look(?:s|ing)?|design|redesign|styl\w+|theme|colou?r\w*|palette|fonts?|typeface|bigger|smaller|larger|wider|narrower|taller|shorter|compact|spacious|airy|bold|padding|margin|spac\w+|round\w*|shadow|dark\w*|light\w*|bright\w*|warm\w*|calm\w*|modern|pretty|prettier|nicer|beautiful|clean\w*|tidy|polish\w*|layout|align\w*|cent(?:re|er)\w*|red|rust|orange|amber|yellow|gold(?:en)?|lime|green|olive|mint|teal|turquoise|cyan|blue|navy|indigo|violet|purple|pink|rose|coral|brown|beige|cream|gr[ae]y|silver|black|white)\b/i;
+export const ABOUT_LOOK = /#[0-9a-f]{3,6}\b|\b(?:look(?:s|ing)?|design|redesign|styl\w+|theme|colou?r\w*|palette|fonts?|typeface|bigger|smaller|larger|wider|narrower|taller|shorter|compact|spacious|airy|bold|padding|margin|spac\w+|round\w*|shadow|dark\w*|light\w*|bright\w*|warm\w*|calm\w*|modern|pretty|prettier|nicer|beautiful|clean\w*|tidy|polish\w*|layout|align\w*|cent(?:re|er)\w*|red|rust|orange|amber|yellow|gold(?:en)?|lime|green|olive|mint|teal|turquoise|cyan|blue|navy|indigo|violet|purple|pink|rose|coral|brown|beige|cream|gr[ae]y|silver|black|white)\b/i;
 
 // ---- the app's own styles ---------------------------------------------------------------------------
 

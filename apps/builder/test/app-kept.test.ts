@@ -241,6 +241,8 @@ describe("another look", () => {
       expect(turn?.gone).toBeUndefined();
       expect(calls).toHaveLength(1);
     }
+    // Written there by a change that is about something else, it is code's again.
+    expect(readStyle((await change(draft, "Rename the app", [edit(line, line.replaceAll(accent, "--accent:#2f7a55"))])).app?.html ?? "")).toEqual(was);
     // The layout needs another page, so a line alone does not move it.
     expect(readStyle((await change(draft, "Use green", ["@@STYLE focus #2f7a55 regular sans"])).app?.html ?? "")?.layout).toBe("board");
     const title = /<h1[^>]*>[^<]*<\/h1>/.exec(html)?.[0] ?? "";

@@ -47,14 +47,14 @@ describe("Thread", () => {
     const turns = [turn("a"), turn("b", { gone: ["the “Export” button", "the Past view"] })];
     const { onSend } = show({ turns, head: 1 });
     expect(root.textContent).toContain("This change also took away the “Export” button and the Past view.");
-    await click("Put it back");
+    await click("Put them back");
     expect(box().value).toBe("Put back the “Export” button and the Past view, as before. Keep everything else as it is now.");
     expect(onSend).not.toHaveBeenCalled();
     // Undone, or changed again since: nothing to put back from here.
     show({ turns, head: 0 });
     expect(root.textContent).not.toContain("also took away");
     show({ turns: [...turns, turn("c")], head: 2 });
-    expect(button("Put it back")).toBeUndefined();
+    expect(button("Put them back")).toBeUndefined();
   });
 
   it("does not offer a follow-up the person has already asked for in this thread", () => {

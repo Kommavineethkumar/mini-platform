@@ -1081,7 +1081,7 @@ p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 /* Show where it changed (Labs, docs/design/builder-where.md): a quiet line under the current change, with Show me. */
 .bd-turn-where { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding-left: calc(var(--sp-35) + var(--sp-2)); }
 /* This line is often two rows long, so the button starts a row: its word lines up with the words above. */
-.bd-turn-gone > .btn { margin-inline-start: -9px; }
+.bd-turn-gone > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
 /* Stop is a filled square: an empty one reads as a checkbox. */
 .bd-thread-send[data-running] > .ib svg { fill: currentColor; }
 /* Every fold opens with the same small chevron, not the browser's black triangle. It points at what it opens. */
