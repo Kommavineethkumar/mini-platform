@@ -2,7 +2,7 @@
 // some of today and some from before (tools/e2e/two-people.ts, `mini: "older"`). Whatever the mix, nobody loses what they wrote.
 // Skips itself unless MINI_E2E_BINARY and MINI_E2E_OLDER are both there: docs/dev/TESTING.md, "Old and new Minis together".
 import { timesHere } from "@mini/types/recordTimes";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Window } from "happy-dom";
@@ -15,6 +15,7 @@ import type * as History from "../src/core/app/history";
 import type * as Ready from "../src/core/ready/index";
 import type * as Runtime from "../src/core/app/runtime";
 import type * as Surfaces from "../src/core/app/surfaces";
+import type * as Zip from "../src/core/zip";
 import type * as Teams from "../src/core/teamApps";
 import { fakeTeam } from "./fakeTeam";
 import type { OwnFiles } from "../../../sdk/js/src/teamFiles";
@@ -459,11 +460,21 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
   }), 240_000);
 
   it.each<[Version, Version, Version]>([["newer", "older", "older"], ["newer", "older", "newer"], ["newer", "newer", "older"], ["older", "newer", "newer"]])("an app from a %s Builder, a Portal that is %s and a teammate's Mini that is %s: it arrives, and so does its update", (by, portal, has) => withTeam({ asha: by, ben: has, portal }, async (t) => {
+    let packed: Record<string, string> = {};
     const [asha, ben] = [t.of("Asha"), t.of("Ben")], id = "local.leads", send = async (version: string, html: string, news?: string) => {
       const file = await packOf(by, id, version, html, news);
       const sent = await asha.call("POST", "/packages/publish", { path: file, account: asha.account, scope: { kind: "workspace", id: t.workspace } });
       if (sent.listing?.status === "pending") await t.admin("POST", `/listings/${sent.listing.id}/decide`, { decision: "approve" });
+      // Builder of the teammate's version can make a copy of it, and his Mini keeps every file as it was packed (below).
+      const { indexZip } = await moduleOf<typeof Zip>(has, "apps/builder/src/core/zip.ts"), files: Record<string, string> = {};
+      for (const [path, entry] of indexZip(new Uint8Array(readFileSync(file)))) files[path] = await entry.text();
+      expect(files["builder-source.json"]).toContain("mini-tables");
+      packed = files;
       return until(`${version} in the catalogue`, async () => { const c = await ben.call("GET", `/portal/${ben.account}/catalog?org=${t.org}&workspace=${t.workspace}`); return c.items.find((i: { packageId: string; version: string }) => i.packageId === id && i.version === version); }, WAIT);
+    };
+    const kept = () => {
+      const dir = join(ben.home, "profile", "packages", id), own = readdirSync(dir).map((sha) => join(dir, sha)).find((d) => readFileSync(join(d, "manifest.json"), "utf8") === packed["manifest.json"]);
+      return Object.fromEntries(Object.keys(packed).map((path) => [path, own ? readFileSync(join(own, path), "utf8") : ""]));
     };
     const has1 = async () => (await ben.call("GET", "/apps")).find((a: { id: string }) => a.id === id)?.version;
     await send("1.0.1", WAS);
@@ -472,6 +483,7 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
     await send("1.0.2", by === "newer" ? NOW : WAS, "Leads have a photo now.");
     await ben.add({ kind: "catalog", from: ben.account, packageId: id, version: "1.0.2" });
     expect(await has1()).toBe("1.0.2");
+    expect(kept()).toEqual(packed);
   }), 240_000);
 
   const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==", photo = (id: string) => ({ id, name: `${id}.png`, type: "image/png", size: 16 });
