@@ -113,9 +113,9 @@ const CHECK = {
 // ---- A piece: its drafts, and who said what ----
 const same = (a, b) => { const [x, y] = [a, b].map((n) => (n || "").trim().toLowerCase()); return !!x && !!y && (x === y || x.startsWith(`${y} `) || y.startsWith(`${x} `)); };
 const piecesOf = (c) => partsOf("pieces", "campaign", c.id);
-const campaignOf = (p) => TABLES.campaigns.get(p.campaign);
+const campaignOf = (p) => get("campaigns", p.campaign);
 const draftsOf = (p) => partsOf("drafts", "piece", p.id).sort((a, b) => a.createdAt - b.createdAt);
-const last = (p) => draftsOf(p).pop();
+const last = (p) => once(`last ${p.id}`, () => draftsOf(p).pop());
 /** What a draft holds, as a short word. A yes is for exactly this: once the draft is changed, it is asked for again. */
 const print = (d) => [...JSON.stringify([d.words || "", d.picture || "", d.page || "", (d.files || []).map((f) => f.name)])].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7).toString(36);
 /** What was asked and answered in Mini's inbox. That knows of no version, so the draft keeps what it was asked for. */
@@ -129,7 +129,7 @@ function fromInbox(d) {
 const saidOn = (d) => (d ? [...fromInbox(d), ...partsOf("answers", "draft", d.id).filter((a) => a.seen === print(d)).sort((a, b) => a.createdAt - b.createdAt)].reduce((all, a) => [...all.filter((x) => !same(x.who, a.who)), a], []) : []);
 const ANSWERS = SAID.answers.fields.answer.replace("choice: ", "").split(" | ");
 const no = (a) => a.answer !== ANSWERS[0];
-const asked = (p) => [p.asks, p.also].filter((n) => n?.trim());
+const asked = (p) => [p.asks, p.also].flatMap((n) => (n || "").split(",")).map((n) => n.trim()).filter(Boolean);
 /** Who still has to answer. With nobody named, one yes from anybody will do. */
 const missing = (p) => { const all = saidOn(last(p)); return asked(p).filter((n) => !all.some((a) => same(a.who, n))); };
 const STAGES = ["To change", "To say yes to", "Ready to go out", "To make", "Out"];
@@ -138,7 +138,7 @@ const stageOf = (p) => once(`stage ${p.id}`, () => {
   const d = last(p), all = saidOn(d);
   return !d ? "To make" : all.some(no) ? "To change" : missing(p).length || !all.length ? "To say yes to" : "Ready to go out";
 });
-const pictureOf = (p) => { const d = last(p); return d?.picture ? TABLES.pictures.get(d.picture) : null; };
+const pictureOf = (p) => { const d = last(p); return d?.picture ? get("pictures", d.picture) : null; };
 /** The picture of a piece that may not be used on its day, or any more. */
 const overdue = (p) => { const x = pictureOf(p), day = p.done ? today() : p.day || today(); return x?.until && !p.down && x.until < day ? x : null; };
 const overWords = (p) => { const x = overdue(p); return x && `${x.name} may be used until ${dateWords(x.until)}`; };
@@ -146,7 +146,7 @@ const byDay = (a, b) => (a.day || "9").localeCompare(b.day || "9") || a.createdA
 const goingOn = () => rows("campaigns").filter((c) => !c.done).sort((a, b) => (a.starts || "9").localeCompare(b.starts || "9") || a.campaign.localeCompare(b.campaign));
 const picked = () => TABLES.campaigns.get(load("campaign", "")) || undefined;
 const chosen = () => { const c = picked(); return c ? piecesOf(c) : goingOn().flatMap(piecesOf); };
-const shown = () => chosen().sort((a, b) => STAGES.indexOf(stageOf(a)) - STAGES.indexOf(stageOf(b)) || (a.done ? byDay(b, a) : byDay(a, b)));
+const shown = () => once("shown", () => chosen().sort((a, b) => STAGES.indexOf(stageOf(a)) - STAGES.indexOf(stageOf(b)) || (a.done ? byDay(b, a) : byDay(a, b))));
 const current = () => { const all = shown(); return all.find((p) => p.id === load("open", "")) || all[0]; };
 const late = (p) => !p.done && p.day && daysTo(p.day) < 0;
 const dayWords = (p) => (p.day ? make("span", late(p) ? "bad" : "", `${p.done ? "Went out" : late(p) ? "Should have gone out" : "Goes out"} ${nearly(p.day)}`) : "No day yet");
@@ -180,14 +180,15 @@ function drawWork() {
   $("nothing").hidden = !!p;
   $("one").hidden = !p;
   let part = "";
-  $("everything").replaceChildren(...shown().flatMap((x) => {
+  const [some, more] = firstOf("everything", shown());
+  $("everything").replaceChildren(...some.flatMap((x) => {
     const stage = stageOf(x), head = stage !== part && make("li", "part", stage), el = button("", "", () => openPiece(x), `open ${x.id}`);
     part = stage;
     el.className = "";
     el.append(make("span", "grow", make("strong", "", x.piece), make("span", "sub", between([x.channel, x.day && make("span", late(x) ? "bad" : "", nearWords(x.day)), !at && campaignOf(x)?.campaign]))), face(x.who));
     if (x.id === p.id) el.setAttribute("aria-current", "true");
     return [head, make("li", "", el)].filter(Boolean);
-  }));
+  }), ...more.map((b) => make("li", "", b)));
   if (p) drawOne(p);
 }
 const heard = (a) => [make("span", "", make("strong", "", a.who), no(a) ? " wants a change" : " said yes", a.addedBy && !same(a.addedBy, a.who) && make("span", "sub", `, written down by ${a.addedBy}`)), a.said && make("span", "words", a.said)];
@@ -223,7 +224,7 @@ function drawOne(p) {
   const files = [...(x?.files || []), ...(d?.files || [])];
   $("draft").hidden = !d;
   $("draft").replaceChildren(...(d ? [make("div", "head", make("h3", "grow", nameOf("drafts", d, d.what)), make("span", "sub", countOf(d))), files.length > 0 && miniFile(files), x && make("p", "sub", line(x.name, x.by && `by ${x.by}`)), d.words && make("p", "words", d.words), outside(d), answers.length > 0 && make("ul", "lines", answers.map((a) => make("li", "", heard(a))))].filter(Boolean) : []));
-  $("before").replaceChildren(...all.slice(0, -1).map((o, i) => make("li", "", make("strong", "", `Draft ${i + 1}: ${o.what}`), saidOn(o).map(heard))).reverse());
+  $("before").replaceChildren(...all.slice(0, -1).map((o, i) => make("li", "", make("strong", "", `Draft ${i + 1}: ${o.what}`), saidOn(o).map(heard).map(([who, said]) => make("p", "sub", who, said && ": ", said)))).reverse());
 }
 /** The next draft starts from the one before it. */
 const newDraft = (p) => { const d = last(p); edit("drafts", { given: { piece: p.id, what: d ? "With the changes" : "First draft", words: d?.words, picture: d?.picture, files: d?.files, page: d?.page }, title: `${d ? "New" : "First"} draft: ${short(p.piece)}`, why: asked(p).length ? `${asked(p).join(" and ")} will be asked to say yes to it.` : "" }); };
@@ -271,7 +272,7 @@ function drawMonth() {
   const all = chosen(), none = all.filter((p) => !p.day && !p.done);
   if (view === "month") month($("month"), { records: all.filter((p) => p.day), date: "day", title: (p) => `${p.done ? "\u2713 " : ""}${p.piece}`, fixed: (p) => p.done || !may("edit", "pieces", p.id), onOpen: (id) => openPiece(TABLES.pieces.get(id)), onMove: (id, values) => TABLES.pieces.update(id, values), ...(may("add", "pieces") ? { onDay: (day) => newPiece({ day }) } : {}) });
   $("undated").hidden = !none.length;
-  $("undated").replaceChildren(make("h2", "", "No day yet"), make("ul", "list", none.map((p) => make("li", "item", make("div", "grow", nameOf("pieces", p, p.piece), make("p", "sub", line(p.channel, stageOf(p))))))));
+  $("undated").replaceChildren(make("h2", "", "No day yet"), make("ul", "list", upTo("undated", none, (p) => make("li", "item", make("div", "grow", nameOf("pieces", p, p.piece), make("p", "sub", line(p.channel, stageOf(p))))))));
 }
 
 // ---- To do ----
@@ -288,20 +289,21 @@ function drawTodo() {
   drawWhose($("whose"));
   const list = todo().filter((x) => !mine || x.whose.some(isMe)), now = list.filter((x) => x.at < 6).length;
   $("todo-name").textContent = now ? `${count(now, "thing")} to do` : "Nothing to do";
+  const [first, more] = firstOf("todo", list);
   $("todo").replaceChildren(...(list.length
-    ? GROUPS.map((_, i) => list.filter((x) => x.at === i)).filter((some) => some.length).map((some) => make("section", "group", make("h2", "", GROUPS[some[0].at]), make("ul", "list", some.map(({ p, at, whose }) => make("li", "item todo",
+    ? [...GROUPS.map((_, i) => first.filter((x) => x.at === i)).filter((some) => some.length).map((some) => make("section", "group", make("h2", "", GROUPS[some[0].at]), make("ul", "list", some.map(({ p, at, whose }) => make("li", "item todo",
       make("div", "grow", button(p.piece, "press", () => openPiece(p), `go ${p.id}`), make("p", "sub", between([p.channel, dayWords(p), overWords(p) && make("span", "bad", overWords(p))]))),
-      at === 4 ? makerOf(p) : person(whose.join(" and ").length < 40 ? whose.join(" and ") : "", whose.length > 1 ? "Anybody else" : "Nobody yet"))))))
+      at === 4 ? makerOf(p) : person(whose.join(" and ").length < 40 ? whose.join(" and ") : "", whose.length > 1 ? "Anybody else" : "Nobody yet")))))), ...more]
     : [make("p", "sub", mine ? (me() ? "Nothing waits for you at the moment." : "Type your name to see what is yours.") : "Everything is out.")]));
 }
 
 // ---- Pictures ----
 function drawPictures() {
   const all = rows("pictures").sort((a, b) => b.createdAt - a.createdAt), used = new Map();
-  for (const p of rows("pieces")) { const x = last(p)?.picture; if (x) used.set(x, [...(used.get(x) || []), p]); }
+  for (const p of rows("pieces")) { const x = last(p)?.picture; if (x) used.has(x) ? used.get(x).push(p) : used.set(x, [p]); }
   $("pictures").replaceChildren(...(all.length ? upTo("pictures", all, (x) => make("section", "panel", x.files?.length > 0 && miniFile(x.files), make("h3", "", nameOf("pictures", x, x.name)),
     make("p", "sub", between([x.by && `by ${x.by}`, x.until ? make("span", daysTo(x.until) < 0 ? "bad" : "", `${daysTo(x.until) < 0 ? "Not to be used since" : "Until"} ${dateWords(x.until)}`) : "No end"])), x.rules && make("p", "words", x.rules),
-    used.has(x.id) && make("p", "sub", "Used in ", used.get(x.id).map((p) => button(p.piece, "press", () => openPiece(p), `in ${x.id} ${p.id}`))), make("div", "toolbar", outside(x), ...talk("pictures", x)))) : [make("p", "sub", "Nothing yet. Add a picture once, and everybody can put it in a draft.")]));
+    used.has(x.id) && make("p", "sub", "Used in ", upTo(`in ${x.id}`, used.get(x.id), (p) => button(p.piece, "press", () => openPiece(p), `in ${x.id} ${p.id}`))), make("div", "toolbar", outside(x), ...talk("pictures", x)))) : [make("p", "sub", "Nothing yet. Add a picture once, and everybody can put it in a draft.")]));
 }
 
 // ---- Campaigns ----
@@ -315,12 +317,12 @@ const goalWords = (c) => (c.goal ? `${brought(c).toLocaleString()} of ${c.goal.t
 const spanWords = (c) => [c.starts, c.ends].filter(Boolean).map(dateWords).join(" to ");
 const standing = (c) => [c.campaign, line(spanWords(c), goalWords(c)), "", ...piecesOf(c).sort(byDay).map((p) => `- ${line(p.day ? dateWords(p.day) : "No day yet", p.channel, p.piece, stageOf(p) === "Out" ? "out" : stageOf(p).toLowerCase(), p.who, p.link)}`)].join("\n");
 function drawAll() {
-  $("campaigns").replaceChildren(...rows("campaigns").sort((a, b) => a.done - b.done || (a.starts || "9").localeCompare(b.starts || "9")).map((c) => {
+  $("campaigns").replaceChildren(...upTo("campaigns", rows("campaigns").sort((a, b) => a.done - b.done || (a.starts || "9").localeCompare(b.starts || "9")), (c) => {
     const all = piecesOf(c), bar = c.goal && named(make("div", "meter-bar"), goalWords(c));
     if (bar) { bar.style.setProperty("--v", String(brought(c) / c.goal)); bar.setAttribute("role", "img"); }
     return make("section", "panel", make("h3", "", nameOf("campaigns", c, c.campaign)), leadOf(c), make("p", "sub", line(c.done && "Over", spanWords(c))), bar, c.goal && make("p", "", goalWords(c)), perChannel(c) && make("p", "sub", perChannel(c)), make("p", "", stageCount(all) || "Nothing yet"), c.after && make("p", "note", `Next time: ${c.after}`),
       make("div", "toolbar", named(button("See the pieces", "", () => { save("campaign", c.id); show("work"); }, `see ${c.id}`), `See the pieces of ${c.campaign}`),
-        all.length > 0 && named(button("Copy as text", "quiet", () => copyText(c.campaign, standing(c)), `text ${c.id}`), `Copy ${c.campaign} as text`),
+        all.length > 0 && named(button("Copy as text", "quiet", () => copyText(c.campaign, () => standing(c)), `text ${c.id}`), `Copy ${c.campaign} as text`),
         all.length > 0 && named(adder("Same again", "quiet", "campaigns", () => again(c), `again ${c.id}`), `Same again: ${c.campaign}`),
         named(changer(c.done ? "Not over yet" : "It is over", "quiet", "campaigns", c.id, () => changeAll("campaigns", [[c.id, { done: !c.done }]], `${c.done ? "Going on" : "Over"}: ${short(c.campaign)}`), `over ${c.id}`), `${c.done ? "Not over yet" : "It is over"}: ${c.campaign}`), ...talk("campaigns", c)));
   }));

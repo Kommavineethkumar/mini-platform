@@ -8,12 +8,11 @@ import { pageMarkdown } from "../leave/render";
 import { SourcesChoice, useDetails, type Chosen } from "../leave/SourcesChoice";
 import { hasSources, turnSources } from "../leave/turn";
 import { hasDrawn, hasRich, plainRich } from "../rich/plain";
+import { titleList } from "../titleList";
 import { pageView, publishNote, readPageRecord, takeDownNote, textMark, type PageDeps, type PageRecord } from "../orgPage";
 
 /** `ago` in the middle of a sentence: "just now" and "yesterday" are not names. */
 const when = (at: number): string => agoInline(at);
-
-const listed = (titles: readonly string[]): string => { const all = titles.map((t) => `“${t}”`); return all.length > 3 ? `${all.slice(0, 2).join(", ")} and ${all.length - 2} more notes` : all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}` : all[0] ?? ""; };
 
 export interface PublishTarget { id: string; title: string; text: string; /** Titles of the notes a part of which is shown in this one: their words are on the page too. */ also?: string[] | undefined; org: string; workspace: string | undefined }
 
@@ -76,7 +75,7 @@ export function PublishPage({ note, onClose, announce }: { note: PublishTarget; 
       <p class="publish-says">{was
         ? edited ? `Published ${when(was.at)}. The note has changed since; the page has not.` : changed ? `Published ${when(was.at)}. Publish changes to have the page's sources as chosen here.` : `Published ${when(was.at)}. The page says what this note says.`
         : "Everyone in your organisation will be able to read it. Later changes to this note stay here until you publish them."}</p>
-      {!!note.also?.length && <p class="publish-says">The page also has the words shown here from {listed(note.also)}.</p>}
+      {!!note.also?.length && <p class="publish-says">The page also has the words shown here from {titleList(note.also)}.</p>}
       {how && <SourcesChoice value={how} onChange={(v) => setHow({ ...how, ...v })} disabled={!!busy} />}
       {drawn && <p class="muted">Diagrams and formulas are written out in words on the page.</p>}
       {!was && <p class="muted">Only you or an administrator can change the page or take it down.</p>}

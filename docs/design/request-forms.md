@@ -83,6 +83,7 @@ It stands in the shell, so every made app has it at once, also one that was made
    team fills in itself (how far it is, who has it, who asked) is not asked; files, sums and links to another app's records can't be. A field that every record
    needs always needs an answer.
 3. **Filling one in** says first which app it goes to and that everyone who can see its records sees the answers and the name.
+   It goes by the app's own checks, in the app's words, and a field nobody was asked about gets the start the app gives it (`x-record.says`).
 4. **After sending** the record is in the app, as if it was made there: the first status, the person's name where the app keeps who asked, and `addedBy`.
 5. **Following.** "Your requests" says how each one stands, who has it, and what an answer to "please approve" was. Opening one shows its fields and its
    comments, and the asker can write one. While Mini is open they are told when it moves, changes hands, is written on or is removed, not of what they did

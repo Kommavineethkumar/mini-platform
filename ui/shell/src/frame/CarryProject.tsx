@@ -16,6 +16,7 @@ import { appName } from "../state/sidebar";
 import { activeContext, appById, contexts, sidebarSheet, sidebarShown, toast } from "../state/store";
 import { orderedWorkspaces } from "../state/workspaceStepModel";
 import { askThere, CarryNotes, CarryWhere, CarryWords, copiesThere, takeThere } from "./carryParts";
+import { stayWhy } from "./moveWorkFrames";
 
 const PARCEL = "builder.app.parcel.v1";
 
@@ -71,6 +72,8 @@ function CarryProject({ p }: { p: Project }) {
   const place = places.find((x) => x.context.workspace === picked) ?? (places.length === 1 ? places[0] : undefined);
   const ws = place?.context.workspace;
   const [made, setMade] = useState<Made[] | null>(null);
+  // Why the apps made in Builder may not be taken out of this workspace, asked again at the press. The rest of a project is the person's own.
+  const [held, setHeld] = useState<string | null>(null);
   const [there, setThere] = useState<ShellApp[] | null>(null);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | null>(null);
@@ -86,7 +89,10 @@ function CarryProject({ p }: { p: Project }) {
   useEffect(() => { if (front !== from?.workspace) close(); }, [front]);
   useEffect(() => {
     up.current = true;
-    if (from) void madeHere(from, p).catch(() => []).then((list) => { if (up.current) setMade(list); });
+    if (from) void madeHere(from, p).catch(() => []).then(async (list) => {
+      const why = list.length ? await stayWhy(from.workspace) : null;
+      if (up.current) { setHeld(why); setMade(list); }
+    });
     return () => { up.current = false; close(); };
   }, []);
 
@@ -105,7 +111,7 @@ function CarryProject({ p }: { p: Project }) {
   const twin = shelf?.projects.find((x) => x.name.trim().toLowerCase() === p.name.trim().toLowerCase());
   const into = another ? undefined : twin;
   const on = new Set(there?.filter((a) => a.enabled).map((a) => a.id));
-  const plan = carryPlan(p, { made: (made ?? []).map((m) => m.item), builder: there === null || on.has(BUILDER_APP), on: there ? on : new Set(p.apps), ...(into ? { into } : {}) });
+  const plan = carryPlan(p, { made: (made ?? []).map((m) => m.item), builder: !held && (there === null || on.has(BUILDER_APP)), on: there ? on : new Set(p.apps), ...(into ? { into } : {}) });
   const ticks = { pages: !off.pages, made: !off.made, guide: !off.guide, parts: off.parts === undefined ? !place?.team : !off.parts };
   const goes = { pages: ticks.pages ? plan.pages : [], made: ticks.made ? (made ?? []).filter((m) => plan.made.includes(m.item)) : [], env: plan.guide ? envToCarry(p.env, ticks.guide, plan.parts.length > 0 && ticks.parts) : undefined };
   const cant = !place || !shelf ? "" : shelf.locked ? `The projects in ${place.name} were saved by a newer Mini. Update Mini to copy one there.`
@@ -134,6 +140,9 @@ function CarryProject({ p }: { p: Project }) {
   const run = async () => {
     if (busy !== null || !place || !ready || empty) return;
     setBusy("Copying…"); setError(undefined);
+    const why = goes.made.length && from ? await stayWhy(from.workspace) : null;
+    if (!up.current) return;
+    if (why) { setHeld(why); setBusy(null); setError("Nothing was copied yet. Look at what goes now, then press Copy again."); return; }
     const kept = carryProjectTo(place.context, { name: p.name, color: p.color, ...(p.about ? { about: p.about } : {}), ...(goes.env ? { env: goes.env } : {}), apps: plan.apps, pages: goes.pages }, into?.id);
     if (!kept) { setBusy(null); setError(`The project could not be kept in ${place.name}, so nothing was copied. Try again in a moment.`); return; }
     await finish({ place, project: { id: kept.id, name: kept.name }, pages: goes.pages.length - kept.full, full: kept.full, apps: [] }, goes.made);
@@ -141,6 +150,9 @@ function CarryProject({ p }: { p: Project }) {
   const again = async (d: Done) => {
     if (busy !== null) return;
     setBusy("Copying…");
+    const why = from ? await stayWhy(from.workspace) : null;
+    if (!up.current) return;
+    if (why) { setBusy(null); setDone({ ...d, apps: d.apps.map((a) => (a.how === "failed" ? { ...a, why } : a)) }); return; }
     await finish({ ...d, apps: d.apps.filter((a) => a.how !== "failed") }, d.failed);
   };
 
@@ -171,7 +183,7 @@ function CarryProject({ p }: { p: Project }) {
   const always = alwaysWords(plan, Boolean(into), appName);
   const stays = made ? staysSentence(plan.stays, here, appName) : "";
   const notes = place && there && made ? projectNotes({
-    project: p.name, place, plan, builderOff: on.has(BUILDER_APP) ? 0 : made.length, appName,
+    project: p.name, place, plan, builderOff: held || on.has(BUILDER_APP) ? 0 : made.length, ...(held ? { held: { count: made.length, why: held } } : {}), appName,
     fromTeam: goes.made.flatMap((m) => (m.parcel?.fromTeam ? [m.parcel.name] : [])),
   }) : [];
   const tick = (key: keyof typeof ticks, label: string, sub?: string) => <Checkbox checked={ticks[key]} disabled={working} label={label} {...(sub ? { sub } : {})} onChange={(v) => setOff({ ...off, [key]: !v })} />;

@@ -96,8 +96,15 @@ export function sheetWriter(tools: Tools, tables: readonly TableSpec[], rowsOf: 
     `<cellXfs count="5">${[[0, 0, 0, ""], [0, 1, 2, ""], [14, 0, 0, ""], [22, 0, 0, ""], [0, 0, 0, ' wrapText="1"']].map(([format, font, fill, more]) => `<xf numFmtId="${format}" fontId="${font}" fillId="${fill}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top"${more}/></xf>`).join("")}</cellXfs>` +
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
+  /** A long text's headings (longText.ts) stand out in bold. The text is the one that was typed, so it comes back the same through the import. */
+  const said = (s: string, long: boolean): string => {
+    const t = (text: string) => `<t xml:space="preserve">${esc(text)}</t>`;
+    const runs = long ? s.slice(0, 32_000).split(/^( {0,3}#{1,3}[ \t]+\S.*)$/m) : [];
+    return runs.length < 2 ? t(s) : runs.map((run, i) => (run ? `<r><rPr>${i % 2 ? "<b/>" : ""}<sz val="11"/><rFont val="Calibri"/><family val="2"/></rPr>${t(run)}</r>` : "")).join("");
+  };
+
   const sheet = (part: OutPart, words: ReturnType<typeof wordsOf>, first: boolean): string => {
-    const text = (c: number, r: number, s: string, look: number) => `<c r="${letters(c)}${r}" t="inlineStr"${look ? ` s="${look}"` : ""}><is><t xml:space="preserve">${esc(s)}</t></is></c>`;
+    const text = (c: number, r: number, s: string, look: number) => `<c r="${letters(c)}${r}" t="inlineStr"${look ? ` s="${look}"` : ""}><is>${said(s, look === LONG)}</is></c>`;
     const heads = part.fields.map((f) => capital(tools.say(f)));
     const wide = heads.map((h) => h.length + 3);
     const rows = [`<row r="1">${heads.map((h, c) => text(c, 1, h, HEAD)).join("")}</row>`];

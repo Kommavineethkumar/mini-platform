@@ -8,6 +8,7 @@ import type { CollabScope } from "@mini/types";
 import { closeWhoCanDo, openWhoCanDo, rolesSheet } from "../state/appRolesStore";
 import { connection, contexts, status, toasts } from "../state/store";
 import { statusScope } from "../state/teamStatus";
+import { type GoneItem, goneTaps } from "../state/sharedItems";
 import { AppRolesDialog } from "./AppRolesDialog";
 
 type Entry = { value: unknown; seq: number; tomb?: true };
@@ -85,6 +86,19 @@ describe("who can do what in an app somebody made", () => {
     // Said again over what was taken back.
     await pick("What Cal can do", "Can manage");
     expect(rows()).toContain("Cal: Can manage");
+  });
+  it("lets go of the names of its records once not everybody sees them, and only then", async () => {
+    const gone: GoneItem[] = [], tap = (g: GoneItem) => { gone.push(g); };
+    goneTaps.add(tap);
+    try {
+      await open();
+      await pick("What Cal can do", "Can add");
+      expect(gone).toEqual([]);
+      await pick("What Cal can do", "Cannot see it");
+      expect(gone.map((g) => [g.appId, g.key, g.under, g.scope.key])).toEqual([["local.crm", "record:", true, scopeIn(false).key]]);
+      await pick(ALL, "Can look");
+      expect(gone).toHaveLength(1);
+    } finally { goneTaps.delete(tap); }
   });
   it("says it for everybody, and keeps a viewer to a look", async () => {
     await open();

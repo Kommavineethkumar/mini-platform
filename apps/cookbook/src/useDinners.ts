@@ -6,7 +6,7 @@ import { type DishOut, dishOut } from "./answers";
 import { call, type Done, type WeekPlan } from "./api";
 import { dayInWords } from "./days";
 import {
-  BRING_MAX, bringKey, cookKey, type CookValue, dayFull, dinnerOf, type Dinner, dinnerKey, haveKey, LEFT_MAX, leftKey, leftOvers, type LeftValue, mayThank, thanksKey, thanksLines, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, dishKey, eatKey, type EatValue, GUESTS_MAX, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
+  BRING_MAX, bringKey, cookKey, type CookValue, dayFull, dinnerOf, type Dinner, dinnerKey, haveKey, LEFT_MAX, LEFT_TO_MAX, leftKey, leftOvers, type LeftValue, spokenFor, mayThank, thanksKey, thanksLines, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, dishKey, eatKey, type EatValue, GUESTS_MAX, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
   readDinners, removeOps, roomFor, shoppedKey, stateOf,
 } from "./dinners";
 import { oneLine } from "./dish";
@@ -238,18 +238,24 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
             try { await say(was); } catch (e) { throw plain(undoError(e)); }
           } };
         },
-        async have(m, on) {
-          const d = now(m.id), key = haveKey(m.id, meId), back = backTo([key]), had = d.left?.have.some((p) => p.id === meId);
-          if (on && !had && (!d.left || d.left.have.length >= d.left.portions)) throw problem("Someone else has the last of it.", "conflict");
-          if (on !== !!had) await send([on && d.left ? { op: "set", id: key, value: { name: me.name, said: d.left.said } } : { op: "del", id: key }]);
-          // Two may ask for the last of it in the same moment: whoever was later leaves it to the other.
-          const { left } = now(m.id);
-          if (on && !had && left && left.have.findIndex((p) => p.id === meId) >= left.portions) { await send(back); throw problem("Someone else has the last of it.", "conflict"); }
-          told({ dinners: on ? "has some of what was left over" : "left some of a dinner for others" });
-          return { message: on ? `You have a portion of ${d.name}.` : `The portion of ${d.name} is for someone else.`, undo: async () => {
+        async have(m, n, to) {
+          const d = now(m.id), key = haveKey(m.id, meId), back = backTo([key]), where = oneLine(to ?? ""), had = d.left?.have.find((p) => p.id === meId)?.n ?? 0;
+          if (!Number.isInteger(n) || n < 0 || n > LEFT_MAX) throw problem(`Choose a whole number from 1 to ${LEFT_MAX}.`);
+          if (where.length > LEFT_TO_MAX) throw problem(`Keep it to ${LEFT_TO_MAX} characters.`);
+          /** How many this person can have: what is left after everyone, or after everyone who was first. */
+          const room = (left: Dinner["left"], first = left?.have.length ?? 0): number => (left ? left.portions - spokenFor(left.have.filter((p, i) => p.id !== meId && i < first)) : 0);
+          const short = (free: number): Error => problem(free > 0 ? `Only ${counted(free, "portion is", "portions are")} left.` : "Someone else has the last of it.", "conflict");
+          if (n > had && room(d.left) < n) throw short(room(d.left));
+          await send([n && d.left ? { op: "set", id: key, value: { name: me.name, said: d.left.said, ...(n > 1 ? { n } : {}), ...(where ? { to: where } : {}) } } : { op: "del", id: key }]);
+          // Two may ask for the last of it in the same moment: whoever was later leaves it to the other, and so does whoever only wanted more.
+          const { left } = now(m.id), before = had ? room(left) : room(left, left?.have.findIndex((p) => p.id === meId));
+          if (n > had && left && before < n) { await send(back); throw short(before); }
+          told({ dinners: n ? "has some of what was left over" : "left some of a dinner for others" });
+          const many = n > 1 || where, forWhere = where ? ` for ${where}` : "";
+          return { message: !n ? (had > 1 ? `Your ${had} portions of ${d.name} are for someone else.` : `The portion of ${d.name} is for someone else.`) : many ? `You have ${counted(n, "portion")} of ${d.name}${forWhere}.` : `You have a portion of ${d.name}.`, undo: async () => {
             // Left for others, it may be someone else's by now.
             const l = now(m.id).left;
-            if (!on && had && l && l.have.length >= l.portions) throw problem("Someone else has the last of it.", "conflict");
+            if (had > n && l && room(l) < had) throw short(0);
             await send(back);
           } };
         },

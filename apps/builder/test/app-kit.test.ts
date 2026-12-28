@@ -3,6 +3,7 @@
 // the style element look.ts writes) always gets all of it; an app made before styles keeps the look it had.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { STILL_CSS } from "../src/core/app/calm";
 import { checkApp } from "../src/core/app/check";
 import {
   APP_KIT_ATTR,
@@ -14,7 +15,7 @@ import {
   appKitCss,
   appKitStyle,
   ownedByApp, APP_TONE_VARS } from "../src/core/app/kit";
-import { TONES } from "../src/core/app/kitLook";
+import { SELECT_CSS, TONES } from "../src/core/app/kitLook";
 import { ROOM_CSS } from "../src/core/app/kitRoom";
 import { DEFAULT_STYLE, STYLE_ATTR, type Style, applyStyle, styleCss } from "../src/core/app/look";
 import { systemPrompt } from "../src/core/app/prompt";
@@ -61,7 +62,7 @@ function installed(html: string): string {
 const preview = (html: string, theme: "light" | "dark" = "light") => buildAppDoc(html, { theme });
 
 /** The whole kit with what it does in a small window, and as a page holds it: its text sizes follow the size people chose. */
-const WHOLE_KIT = [APP_KIT_CSS, ...ROOM_CSS].join("\n"), KIT_IN_PAGE = sizesByText(WHOLE_KIT);
+const WHOLE_KIT = [APP_KIT_CSS, SELECT_CSS, ...ROOM_CSS].join("\n"), inPage = (css: string) => sizesByText([css, ...STILL_CSS].join("\n")), KIT_IN_PAGE = inPage(WHOLE_KIT);
 const kitOf = (doc: string) => new RegExp(`<style ${APP_KIT_ATTR}>\\n([\\s\\S]*?)\\n</style>`).exec(doc)?.[1];
 /** Every class name a selector of `css` uses, the theme's own (`:root.dark`, `:not(.light)`) aside. Declarations hold no `.name` that starts with a letter. */
 const classesIn = (css: string) => [...new Set([...css.matchAll(/(?<!:root|:not\()\.([a-z][a-z-]*)(?=[^{}]*\{)/g)].map((m) => m[1] ?? ""))];
@@ -118,7 +119,7 @@ describe("the kit stylesheet", () => {
     expect(APP_KIT_CSS).toContain("min-height:var(--field,40px)");
     expect(APP_KIT_CSS).toContain(".button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}");
     expect(APP_KIT_CSS).toContain(":focus-visible{outline:2px solid var(--accent)");
-    expect(APP_KIT_CSS).toContain("prefers-reduced-motion:reduce");
+    expect(appKitStyle(NEW_APP)).toContain("prefers-reduced-motion:reduce");
   });
 
   it("shares no class name with Mini's own kit, so none of its rules reach a generated app", () => {
@@ -174,6 +175,8 @@ describe("what the big test apps showed", () => {
     const box = ':where(input[type="checkbox"],input[type="radio"])';
     const size = Number(/width:(\d+)px/.exec(rule(box))?.[1]);
     expect(size + 2 * Number(/inset:-(\d+)px/.exec(rule(`${box}::before`))?.[1])).toBe(28);
+    // An empty one is drawn in the app's colours: some browsers draw it white, also in the dark.
+    expect(rule(':where(input[type="checkbox"]:not(:checked,:indeterminate),input[type="radio"]:not(:checked))')).toContain("appearance:none;border:1.5px solid var(--muted)");
   });
 
   it("an app made before styles gets none of it", () => {
@@ -255,8 +258,8 @@ describe("an app made before the kit", () => {
     expect(classesIn(css)).toContain("panel");
     expect(css).toContain("--page:#f8f8fa");
     expect(css).not.toContain(ROOM_CSS[1]);
-    expect(kitOf(preview(OLD_APP))).toBe(sizesByText(css));
-    expect(kitOf(installed(OLD_APP))).toBe(sizesByText(css));
+    expect(kitOf(preview(OLD_APP))).toBe(inPage(css));
+    expect(kitOf(installed(OLD_APP))).toBe(inPage(css));
   });
 
   it("its own styles still come after the kit, and it gets no style element", () => {

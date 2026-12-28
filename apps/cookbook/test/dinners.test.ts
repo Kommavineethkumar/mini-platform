@@ -24,7 +24,7 @@ describe("what is let into the room", () => {
     expect(dinnerProblem(bringKey("a1", "ben"), { name: "Ben", date: TODAY, what: "x".repeat(81) })).toBe("what");
     expect(dinnerProblem(bringKey("a1", "ben"), { name: "Ben", date: "soon", what: "Salad" })).toBe("date");
     expect(dinnerProblem(leftKey("a1"), { portions: 2, date: TODAY, said: "x" })).toBeNull();
-    expect(dinnerProblem(leftKey("a1"), { portions: 21, date: TODAY, said: "x" })).toBe("portions");
+    expect(dinnerProblem(leftKey("a1"), { portions: 1001, date: TODAY, said: "x" })).toBe("portions");
     expect(dinnerProblem(leftKey("a1"), { portions: 2, date: "soon", said: "x" })).toBe("date");
     expect(dinnerProblem(leftKey("a1"), { portions: 2, date: TODAY })).toBe("said");
     expect(dinnerProblem(haveKey("a1", "ben"), { name: "Ben", said: "x" })).toBeNull();
@@ -85,6 +85,16 @@ describe("reading it", () => {
     expect(leftOvers(all, "ben", TODAY).map((l) => l.text)).toEqual(["Dal b from today: 1 portion left over", "Dal a from yesterday: 1 portion left over, you and Asha have one each", "Dal c from Monday 21 December: 2 portions left over"]);
     expect(leftOvers(all, "asha", TODAY).map((l) => [l.id, l.free, l.mine])).toEqual([["b", 1, false], ["a", 1, true], ["f", 0, true], ["c", 2, false]]);
     expect(leftOvers(all, "asha", TODAY)[2]?.text).toBe("Dal f from Tuesday 22 December: you have what was left");
+  });
+  it("says how many each takes, and where to, once somebody takes more than one", () => {
+    const has = (who: string, n?: number, to?: string) => entry(haveKey("a", who.toLowerCase()), { name: who, said: "now", ...(n ? { n } : {}), ...(to ? { to } : {}) }, who.toLowerCase());
+    const line = (portions: number, me: string, ...had: DinnersEntry[]) => { const [l] = leftOvers(readDinners([entry(dinnerKey("a"), dinner("Dal")), entry(leftKey("a"), { portions, date: TODAY, said: "now" }), ...had]), me, TODAY); return l && [l.text, l.free, l.takes]; };
+    expect(line(35, "ben", has("Priya", 20, "Night shelter"), has("Ben", 5))).toEqual(["Dal from today: 10 portions left over, you have 5, Priya has 20 for Night shelter", 10, { n: 5 }]);
+    expect(line(20, "priya", has("Priya", 20, "Night shelter"))).toEqual(["Dal from today: nothing left over, you have 20 for Night shelter", 0, { n: 20, to: "Night shelter" }]);
+    expect(line(35, "vic", has("Priya", 20), has("Ben"), has("Kim", 2), has("Lou", 3))).toEqual(["Dal from today: 9 portions left over, Priya has 20, Ben has 1, 2 others have 5", 9, undefined]);
+    expect(line(20, "vic", has("Priya", 20))).toBeUndefined();
+    const h = haveKey("a1", "ben"), v = { name: "Ben", said: "now" };
+    expect([dinnerProblem(h, { ...v, n: 20, to: "Night shelter" }), dinnerProblem(h, { ...v, n: 0 }), dinnerProblem(h, { ...v, n: 1001 }), dinnerProblem(h, { ...v, to: 5 }), dinnerProblem(h, { ...v, to: "x".repeat(61) })]).toEqual([null, "n", "n", "to", "to"]);
   });
   it("tells whoever cooked who says thanks, and asks only who was in the day before", () => {
     const of = (id: string, date: string, ...thanks: [string, string, string?][]) => [entry(dinnerKey(id), dinner(`Dal ${id}`, { date })), entry(cookKey(id, "asha"), { name: "Asha" }), entry(eatKey(id, "ben"), { name: "Ben", date, in: true }, "ben"), ...thanks.map(([who, day, by]) => entry(thanksKey(id, who.toLowerCase()), { name: who, date: day }, by ?? who.toLowerCase()))];

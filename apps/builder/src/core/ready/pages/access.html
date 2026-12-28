@@ -258,7 +258,7 @@ function drawHas() {
   put("one-name", now.name);
   put("one-sub", who ? `Has ${count(now.has.length, "thing")}` : now.s.about || "");
   hide("about", who);
-  fill("about", ...(who ? [] : [["Says yes", person(now.s.owner)], ["How", now.s.how]].filter((x) => x[1]).flatMap(([a, b]) => [make("dt", "sub", a), make("dd", "", b)])));
+  fill("about", ...(who ? [] : [["Says yes", person(now.s.owner)], ["How", now.s.how && mini.long(now.s.how)]].filter((x) => x[1]).flatMap(([a, b]) => [make("dt", "sub", a), make("dd", "", b)])));
   fill("one-acts", ...(who ? [adder(isMe(now.name) ? "Ask for more" : `Ask for ${first(now.name)}`, "", "asks", () => askFor({ who: now.name }), "ask-who"), can.length > 0 && needs(button(isMe(now.name) ? "I am leaving" : `${first(now.name)} is leaving`, "", () => leaving(now.name), "leaving"), "edit", "access", can[0].id)] : [adder("Ask for it", "", "asks", () => askFor({ system: now.key }), "ask-it"), changer("Change", "", "systems", now.key, () => edit("systems", { id: now.key }), "system"), ...talk("systems", now.s)]).filter(Boolean));
   fill("held", ...upTo("held", now.has.sort(byName(label)), (a) => row(nameOf("access", a, label(a), retitle), [line(a.level, since(a), !ranOut(a) && until(a)), ranOut(a) && bad(` \u00b7 was until ${dateWords(a.until)}`)], "", null,
     holds(a) ? act("Take away", "quiet", "access", a, () => set("access", a, AWAY, "On the list to do by hand"), whose(a)) : make("span", "state bad", "To take away"))));

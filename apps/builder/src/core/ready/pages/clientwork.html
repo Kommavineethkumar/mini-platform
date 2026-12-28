@@ -77,7 +77,7 @@ const HOLDS = { clients: "who", jobs: (j) => (j.state === "To check" ? "checks" 
 const QUIET = {}, MOMENTS = { jobs: { ends: "date", sentOn: "date" } };
 const NOBODY = "Nobody else checks it";
 const CHECK = {
-  jobs: (v) => (v.ask && v.due && v.ask > v.due ? "The papers have to be here before the last day." : v.look !== NOBODY && v.who && v.who.trim().toLowerCase() === v.checks.trim().toLowerCase() ? "Somebody else than who does it has to check it." : editing.sending && !v.sentOn ? "Choose the day it was sent in." : ""),
+  jobs: (v) => (v.ask && v.due && v.ask > v.due ? "The papers have to be here before the last day." : v.look !== NOBODY && v.who && v.who.trim().toLowerCase() === v.checks.trim().toLowerCase() ? "Somebody else than who does it has to check it." : !editing.sending ? "" : !v.sentOn ? "Choose the day it was sent in." : stageOf(get("jobs", editing.id)) !== stageOf(editing.opened) ? `It is ${stageOf(get("jobs", editing.id)).toLowerCase()} by now.` : ""),
   steps: (v) => (v.said ? "" : "Write what has to change."),
 };
 
@@ -118,12 +118,15 @@ const fitsJob = (j) => fits(j.job, nameFor(j), j.who, j.checks, j.ref, stageOf(j
 const openJobs = () => rows("jobs").filter((j) => !isSent(j) && forMe(turnOf(j)) && fitsJob(j)).sort(byDay);
 const runs = (j) => may("edit", "jobs", j?.id);
 
-/** A step is a record of its own, so what somebody else says at the same time stays. One Undo takes back all of it. */
-function move(j, state, what, { values = {}, said = "", also } = {}) {
-  const was = TABLES.jobs.get(j.id);
+/**
+ * A step is a record of its own, so what somebody else says at the same time stays. One Undo takes back all of it.
+ * With `was` the form has saved the state already: a second change of the same job would be lost when somebody else is first.
+ */
+function move(j, state, what, { values = {}, said = "", also, was: before } = {}) {
+  const was = before || TABLES.jobs.get(j.id);
   // Somebody else was first.
-  if (was.state !== j.state) { redraw(); undoToast(`${nameFor(j)}: it is ${stageOf(was).toLowerCase()} by now`); return false; }
-  const now = TABLES.jobs.update(j.id, { state, ...values }, j), step = add("steps", { job: j.id, what, who: me(), day: today(), said }), made = also?.();
+  if (!before && was.state !== j.state) { redraw(); undoToast(`${nameFor(j)}: it is ${stageOf(was).toLowerCase()} by now`); return false; }
+  const now = before ? j : TABLES.jobs.update(j.id, { state, ...values }, j), step = add("steps", { job: j.id, what, who: me(), day: today(), said }), made = also?.();
   redraw();
   undoToast(line(what, short(nameFor(j)), made && `the next one is due ${nearly(made.due)}`), () => { takeBack([["jobs", was, now]]); TABLES.steps.remove(step.id); if (made) drop(made.id); });
   return true;
@@ -202,8 +205,8 @@ function nextStep(j, stage) {
     "Sent in": [j.sentOn ? `Sent in ${nearly(j.sentOn)}` : "It is done", line(j.ref && `Receipt ${j.ref}`, j.sentOn > j.due && "after the last day"), [j.sent.length > 0 && miniFile(j.sent, true), nextDue(j) && on("Start the next one", "", () => { const to = next(j); redraw(); undoToast(`The next one is due ${nearly(to.due)}`, () => drop(to.id)); }), on("Open it again", "quiet", () => move(j, "Checked", "Opened again"))]],
   }[stage];
 }
-const sendIn = (j) => ask("jobs", SENDING, { id: j.id, is: "sending", set: { sentOn: today() }, title: "It is sent in", why: `${nameFor(j)}: ${j.job}`, then: (now, was) => {
-  if (!move(now, "Done", "Sent in", { also: () => next(now) })) return;
+const sendIn = (j) => ask("jobs", SENDING, { id: j.id, is: "sending", set: { sentOn: today(), state: "Done" }, title: "It is sent in", why: `${nameFor(j)}: ${j.job}`, then: (now, was) => {
+  move(now, "Done", "Sent in", { was, also: () => next(now) });
   save("job", j.id);
 } });
 function drawJob(j) {

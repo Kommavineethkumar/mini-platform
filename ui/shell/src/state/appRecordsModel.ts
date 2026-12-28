@@ -2,13 +2,14 @@
 // CONTRACT § 5, "Records of the team's own apps"). An app's declaration and every entry of its rooms were written by somebody else:
 // what is not in the expected shape is left out. Pure.
 import { APP_RECORDS, appValue, appWords, isAppId, isFieldName, isRecordId, type AppField, type AppFieldType, type AppFieldValue, type AppRecordKind, type AppRecord } from "@mini/types/appRecords";
+import { optionsNow, readSays, type Says } from "@mini/types/recordSays";
 import { timesHere } from "@mini/types/recordTimes";
 import type { CoreEntry } from "./coreRooms";
 
 /** An action as the app's manifest has it. */
 interface Said { id?: unknown; input?: unknown; output?: unknown }
 /** A kind of record an app can share, and the key of its rooms where the app says it (an older build does not). */
-export interface Declared { kind: AppRecordKind; key?: string; moved?: Earlier }
+export interface Declared { kind: AppRecordKind; key?: string; moved?: Earlier; /** What fits its fields, and what its options were called before. */ says?: Says }
 /** The names that fields had before, the last one first: what people put in then is still kept under those. */
 export type Earlier = Readonly<Record<string, readonly string[]>>;
 
@@ -44,7 +45,8 @@ export function declaredKinds(app: string, name: string, actions: unknown): Decl
     });
     const appName = appWords(name), one = lower(appWords(said.one)), many = lower(appWords(said.many)), key = roomKey(isObj(shared.output) ? shared.output["x-shared"] : undefined);
     if (!appName || !one || !many || !fields.some((f) => f.name === said.title)) return [];
-    return [{ kind: { app, appName, table: said.table, one, many, title: said.title, fields }, ...(key ? { key } : {}), ...(Object.keys(moved).length ? { moved } : {}) }];
+    const says = readSays(said.says, fields);
+    return [{ kind: { app, appName, table: said.table, one, many, title: said.title, fields }, ...(key ? { key } : {}), ...(Object.keys(moved).length ? { moved } : {}), ...(says ? { says } : {}) }];
   });
 }
 
@@ -78,12 +80,12 @@ const sign = (v: unknown): string => {
   return `${s.length}:${sum}`;
 };
 
-/** The entry with every field under the name it has now. */
-export function settled(e: CoreEntry, { kind, moved }: { kind: { fields: readonly { name: string; options?: readonly string[] }[] }; moved?: Earlier }): CoreEntry {
+/** The entry with every field and every option under the name it has now. */
+export function settled(e: CoreEntry, { kind, moved, says }: { kind: { fields: readonly { name: string; options?: readonly string[] }[] }; moved?: Earlier; says?: Says }): CoreEntry {
   if (!isObj(e.value)) return e;
   // Its times on this person's clock (sdk/types/recordTimes.ts).
   const kept = timesHere(e.value), value = { ...kept };
-  if (!moved) return kept === e.value ? e : { ...e, value: kept };
+  if (!moved) { const now = optionsNow(says, kept); return now === e.value ? e : { ...e, value: now }; }
   /** What a new record starts with: nobody put that in. */
   const start = (v: unknown, name: string) => v === undefined || v === null || v === false || (typeof v === "string" && (!v.trim() || v === kind.fields.find((f) => f.name === name)?.options?.[0]));
   const found = (name: string, [old, ...older]: readonly string[]): unknown => {
@@ -92,7 +94,7 @@ export function settled(e: CoreEntry, { kind, moved }: { kind: { fields: readonl
     return start(own, name) || kept[mark(name)] !== undefined ? was : own;
   };
   for (const [name, olds] of Object.entries(moved)) { const v = found(name, olds); if (v !== undefined) value[name] = v; }
-  return { ...e, value };
+  return { ...e, value: optionsNow(says, value) };
 }
 /** What goes with `fields` under the names they had before, so a version of the app from then shows the same. */
 export function alongside(fields: Readonly<Record<string, unknown>>, moved: Earlier | undefined): Record<string, unknown> {

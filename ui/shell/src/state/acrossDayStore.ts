@@ -9,7 +9,7 @@ import { useEffect } from "preact/hooks";
 import type { ShellApp } from "../api/client";
 import { hasEvents, hold, lanesOf, placesOf, readDay, type DayEvents, type Held, type Place } from "./acrossDay";
 import { workElsewhere, type WorkRow } from "./acrossWork";
-import { acrossWork, listedWork, openAsk, readAsk, readWork, resetAcrossWorkForTests } from "./acrossWorkStore";
+import { acrossWork, listedWork, openAsk, readAsk, readWork, resetAcrossWorkForTests, signedInTree } from "./acrossWorkStore";
 import { askApp, canAsk, inTime, type Got } from "./askApp";
 import { EVENTS_LIST } from "./crossSources";
 import { SCHEDULE_APP, dayKey } from "./dayGlance";
@@ -18,7 +18,7 @@ import { canSplitWorkspaces, loadOtherApps, openOtherWorkspace, otherApps } from
 import { bare } from "./inboxLogic";
 import { onlyYou } from "./projectsStore";
 import { now } from "./sidebar";
-import { activeContext, appById, contexts, openView } from "./store";
+import { activeContext, appById, openView } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import { orderedWorkspaces } from "./workspaceStepModel";
 
@@ -30,7 +30,7 @@ const AGAIN_MS = 10_000;
 const EVENTS_MAX = 100;
 
 const held = signal<ReadonlyMap<string, Held>>(new Map());
-const where = computed(() => placesOf(contexts.value, activeContext.value));
+const where = computed(() => placesOf(signedInTree.value, activeContext.value));
 /** The lab is on, there is another workspace, and nobody else may be looking. */
 const mayRead = computed(() => labAcrossDay.value && onlyYou.value && where.value.places.length > 1);
 
@@ -82,7 +82,7 @@ async function readNow(places: readonly Place[], t: number, today: string): Prom
   const apps = (p: Place) => { const had = known.get(p.key) ?? appsIn(p); known.set(p.key, had); return had; };
   const [read, showWork] = await Promise.all([Promise.all(places.map(async (p) => [p.key, await readPlace(p, await apps(p), t)] as const)), readWork(places, apps, t)]);
   if (n !== run) return going; // a later read is on its way, and it is what shows
-  const mine = new Set(orderedWorkspaces(contexts.peek()).map((w) => w.context.workspace));
+  const mine = new Set(orderedWorkspaces(signedInTree.peek()).map((w) => w.context.workspace));
   const next = new Map([...held.peek()].filter(([key]) => mine.has(key.slice(0, key.lastIndexOf("|")))));
   for (const [key, r] of read) if (mine.has(key.slice(0, key.lastIndexOf("|")))) next.set(key, hold(next.get(key), r, today));
   batch(() => { held.value = next; showWork(); });

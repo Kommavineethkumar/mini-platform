@@ -11,7 +11,7 @@ export const EACH_MS = 60_000, UNDO_MS = 10_000;
 
 export const refKey = (r: RecordRef): string => `${r.app} ${r.key}`;
 /** What the last change of a status left to say on its card. */
-export interface Said { text: string; bad?: true; undo?: () => void }
+export interface Said { text: string; bad?: true; undo?: () => void; /** The status it speaks of: with another one it no longer holds. */ at?: string | number | boolean | null }
 
 /** How a record is after an answer, over what was known: out of reach, the last of it stays. Without an answer it could not be read. */
 export function lookedNow(r: RecordRef, was: Looked | undefined, looked: readonly Looked[] | null): Looked {
@@ -57,6 +57,9 @@ export function recordWatch(host: () => RecordHost | null): RecordWatch {
         if (JSON.stringify(now) === JSON.stringify(was)) continue;
         states.set(key, now);
         news.add(key);
+        // A teammate gave it another status, or the team is back: what was said here is over.
+        const words = said.get(key);
+        if (words && now.is === "here" && (words.bad ? was?.is === "away" : now.record.status?.value !== words.at)) said.delete(key);
       }
       tell(news);
     }
@@ -80,7 +83,8 @@ export function recordWatch(host: () => RecordHost | null): RecordWatch {
     const now = withChoice(r, shown), after: RecordCard = to || !now.status ? now : { ...now, status: { ...now.status, value: null } };
     if (got.ok) states.set(key, { app: r.app, key: r.key, is: "here", record: after });
     const old = was.value === null ? null : { label: was.label, value: was.value, done: was.done };
-    const words: Said = !got.ok ? { text: `It was not changed. ${got.why}`, bad: true } : back ? { text: to ? `Back to ${to.label}` : "Back to no status" } : { text: `Now ${shown.label}`, undo: () => { void set(after, old, true); } };
+    const at = to?.value ?? null;
+    const words: Said = !got.ok ? { text: `It was not changed. ${got.why}`, bad: true } : back ? { text: to ? `Back to ${to.label}` : "Back to no status", at } : { text: `Now ${shown.label}`, at, undo: () => { void set(after, old, true); } };
     say(key, words);
     if (got.ok) { const timer = setTimeout(() => { timers.delete(timer); if (said.get(key) === words) say(key, null); }, UNDO_MS); timers.add(timer); }
     await look([r]);

@@ -83,8 +83,9 @@ export type AppMessage =
   | { type: "shared.linked"; add?: true }
   /** The person changed the item on show, or the one named here (a row of a list). `whole`: that one is the whole workspace's, also in a project. */
   | { type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
-  /** The person took back an item of theirs: it is no longer shared with this team (state/takenBack.ts). */
-  | { type: "shared.gone"; key: string }
+  /** The person took back an item of theirs: it is no longer shared with this team (state/takenBack.ts). `under`: so
+   *  are all the app's items whose keys start with `key`. */
+  | { type: "shared.gone"; key: string; under?: true }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
   | { type: "shared.ask"; act: SharedAsk; /** Whom to hand it to, as the app has it. */ to?: SharedTo; /** What the hand-over's note starts with. */ note?: string }
   /** Open Mini's own window for who can do what with the records this app shares, which are kept under its sharing key. */
@@ -556,8 +557,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return id && typeof d.query === "string" && d.query.length <= RECORD_LIMITS.query ? { type: "shared.find", id, query: d.query, limit } : null;
     }
     case "shared.gone": {
-      const key = parseSharedKey(d.key);
-      return key ? { type: "shared.gone", key } : null;
+      const key = parseSharedKey(d.key), under = d.key === undefined ? parseSharedKey(d.under) : null;
+      return key ? { type: "shared.gone", key } : under ? { type: "shared.gone", key: under, under: true } : null;
     }
     case "shared.did": {
       // Words that cannot be shown read as none: the change still happened.
