@@ -59,9 +59,9 @@ describe("rows into a table", () => {
     expect(out.put).toEqual([{ table: "leads", records: out.added }]);
   });
   it("keeps the order of the rows after what is here, and refuses more than there is room for", () => {
-    const out = take([{ company: "A" }, { company: "B" }, { company: "C" }], [lead("x", "Old", { createdAt: Date.now() + 5000 })]);
+    const last = Date.now() + 5000, out = take([{ company: "A" }, { company: "B" }, { company: "C" }], [lead("x", "Old", { createdAt: last })]);
     expect([...out.added].sort(tools.order).map((r) => r.company)).toEqual(["A", "B", "C"]);
-    expect(out.added[0].createdAt).toBeGreaterThan(Date.now() + 4999);
+    expect(out.added[0].createdAt).toBeGreaterThan(last);
     expect(() => take([{ company: "A" }, { company: "B" }], [lead("x", "Old")], { limit: 2 })).toThrow("There is room for 2 leads, and this would make 3.");
   });
   it("is quick with two thousand rows that link to thousands of others", () => {
