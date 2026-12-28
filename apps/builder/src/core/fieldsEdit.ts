@@ -7,6 +7,7 @@
 // Any other page with tables can be shown, but not changed here: its script draws its fields in a way this cannot know, so the same
 // change is written as an ask for the model (`fieldsModelAsk`). Pure: no DOM, no Preact.
 import { type FieldType, readField, readTables, type TableField, type TableSpec, TABLES_ATTR, typeWord } from "./app/records";
+import { fittingRules } from "./app/fieldRules";
 import { tableOffer } from "./app/sharedData";
 import { type FieldRow, type FieldWord, kindLabel, KINDS, looksFor, type RowSide, rowProblem, usedRows, workWords } from "./fieldRows";
 import { type WorkSide, workText } from "./app/worked";
@@ -40,7 +41,7 @@ export const SHARED_WORDS: ReadonlySet<string> = new Set(["About this", "Amounts
   // The currencies an app with amounts can show (`money`, core/ready/app.txt).
   ..."USD CAD AUD NZD GBP INR JPY CNY KRW BRL MXN ZAR NGN KES CHF SEK NOK DKK PLN TRY IDR PHP SGD AED EUR".split(" ")]);
 
-type Def = Record<string, unknown> & { fields: Record<string, string>; title?: string; labels?: Record<string, string>; hidden?: string[]; added?: string[]; was?: Record<string, Record<string, string>>; moved?: Record<string, string | string[]>; shareData?: unknown };
+type Def = Record<string, unknown> & { fields: Record<string, string>; title?: string; labels?: Record<string, string>; hidden?: string[]; added?: string[]; was?: Record<string, Record<string, string>>; moved?: Record<string, string | string[]>; shareData?: unknown; checks?: unknown; defaults?: unknown };
 
 /** The declaration as it is written, by table; null when it cannot be written again safely. */
 function declared(html: string): Record<string, Def> | null {
@@ -204,7 +205,7 @@ export function applyFields(html: string, next: readonly TableRows[], taken: Rea
     for (const r of rows) { const wrong = rowProblem(r, rows); if (wrong) return { problem: wrong }; }
     const known = [...t.fields, ...(t.hidden ?? [])];
     const fields: Record<string, string> = {}, labels: Record<string, string> = { ...def.labels }, was: Record<string, Record<string, string>> = { ...def.was };
-    const added = [...(def.added ?? [])];
+    const added = [...(def.added ?? [])], starts = { ...(def.defaults as Record<string, unknown> | undefined) };
     const used = new Set(known.map((f) => f.name.toLowerCase()));
     // Every name first: one that is worked out may use a field further down.
     const keys = new Map<string, string>();
@@ -228,6 +229,7 @@ export function applyFields(html: string, next: readonly TableRows[], taken: Rea
         const got = old && followWord(page, tables, old, from, word);
         if (!got) return { problem: `“${from}” cannot be changed by hand in this app: something else in it has the same name. Ask for the change in the chat.` };
         page = got;
+        if (starts[key] === from) starts[key] = word;
       }
     }
     const hidden = known.filter((f) => !(f.name in fields)).map((f) => f.name);
@@ -237,8 +239,11 @@ export function applyFields(html: string, next: readonly TableRows[], taken: Rea
     const moved = def.moved && Object.fromEntries(Object.entries(def.moved).map(([k, v]) => [k, olds(v)] as const).filter(([, v]) => v.length).map(([k, v]) => [k, v.length === 1 ? v[0] : v]));
     const some = (o: object) => (Object.keys(o).length ? o : undefined);
     const { fields: _f, labels: _l, hidden: _h, added: _a, was: _w, moved: _m, shareData, ...said } = def;
+    // What a field is checked for and starts with stays, as far as it still fits what the field is now.
+    const asIs = Object.entries(fields).flatMap(([name, text]) => { const f = readField(t.name, name, text); return typeof f === "string" ? [] : [f]; });
+    const rules = fittingRules({ checks: def.checks, defaults: starts }, asIs);
     const kept = offers(to) === offers(now.tables.find((x) => x.name === t.name)) ? shareData : offers(to) ? undefined : false;
-    defs[t.name] = { ...said, shareData: kept, labels: some(labels), hidden: hidden.length ? hidden : undefined, was: some(was), added: added.length ? added : undefined, moved: moved && some(moved), fields } as Def;
+    defs[t.name] = { ...said, ...rules, shareData: kept, labels: some(labels), hidden: hidden.length ? hidden : undefined, was: some(was), added: added.length ? added : undefined, moved: moved && some(moved), fields } as Def;
   }
   // A first web address needs the button that opens one.
   if (next.some((t) => t.rows.some((r) => r.type === "url")) && !page.includes("function website(")) page = page.replace("\n// ---- Records ", () => `\n${WEBSITE}\n\n// ---- Records `);
