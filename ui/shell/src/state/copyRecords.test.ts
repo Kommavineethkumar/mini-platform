@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabScope } from "@mini/types";
 import * as client from "../api/client";
-import { copyKinds, filesIn, keepsRecords, namedIn, readForCopy, recordCount, recordsInput, recordsStay, recordWords, type CopyRecords } from "./copyRecords";
+import { copyKinds, filesIn, keepsRecords, namedIn, readForCopy, recordCount, recordsInput, recordsStay, recordWords, type CopyFrom, type CopyRecords } from "./copyRecords";
 
 const list = (table: string, one: string, many: string, fields: object) => ({ id: `com.acme.desk-a1b2c3.${table}.list.v1`, output: { "x-record": { table, one, many, title: "name", fields } } });
 const change = (table: string, key?: string) => ({ id: `com.acme.desk-a1b2c3.${table}.change-shared.v1`, input: {}, ...(key ? { output: { "x-shared": key } } : {}) });
@@ -31,7 +31,7 @@ beforeEach(() => {
   }) as never);
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-const ready = async (f = from): Promise<Extract<CopyRecords, { state: "ready" }>> => { const r = await readForCopy(f); if (r.state !== "ready") throw new Error(r.state); return r; };
+const ready = async (f: CopyFrom = from): Promise<Extract<CopyRecords, { state: "ready" }>> => { const r = await readForCopy(f); if (r.state !== "ready") throw new Error(r.state); return r; };
 
 describe("the records of an app, for a copy of it", () => {
   it("knows an app's lists from its own actions, and nothing from what is none", () => {
