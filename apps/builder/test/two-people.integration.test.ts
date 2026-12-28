@@ -1,8 +1,16 @@
 // Showing an app to the team, with nothing pretended: a real Portal and a real Mini for each person (tools/e2e/two-people.ts).
 // Skips itself without MINI_E2E_BINARY. What the screens do with it is in team-apps.ui.test.tsx.
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it } from "vitest";
+import { openTeamRecords, type RecordStore, type TeamRecords } from "../../../sdk/js/src/teamRecords";
 import { team, until } from "../../../tools/e2e/two-people";
 import type { AppHeader } from "../src/core/app/format";
+import { withApp } from "../src/core/app/history";
+import { draftOf } from "../src/core/blueprints";
+import { installPackage } from "../src/core/package";
+import { makeReady } from "../src/core/ready/index";
 import { openTeamApps, type TeamApps } from "../src/core/teamApps";
 
 const APP = "dev.mini.builder";
@@ -154,3 +162,59 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     await t.end();
   }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("in an app they share, Ben puts back what Asha changed, and never over something newer; Vic reads it, and only Asha deletes it", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [] }), opened: TeamRecords[] = [], dir = mkdtempSync(join(tmpdir(), "mini-past-"));
+  const nothing: RecordStore = { load: async () => [], set: async () => {}, remove: async () => {}, subscribe: () => () => {}, readOnly: false };
+  try {
+    const id = "local.livecustomers", path = join(dir, `${id}.minipkg`), made = await makeReady("customers");
+    writeFileSync(path, installPackage(withApp({ ...draftOf("focus"), id, name: made.header.name }, { html: made.html, header: made.header, turns: [], head: -1, snapshots: {} })));
+    const open = async (who: string) => {
+      const p = t.of(who), r = await p.call("POST", "/apps/install", { source: { kind: "file", path } });
+      if (r.status === "review") await p.call("POST", "/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c: { autoGranted?: boolean }) => !c.autoGranted).map((c: { id: string }) => c.id) });
+      const m = await p.mini(id), records = await openTeamRecords({
+        kv: m.kv, scope: () => m.collab.scope(), workspace: () => p.context.workspace, appId: () => id, onScope: () => () => {},
+        request: (method, at, sent) => m.request(method, at, sent), hostEvent: (type, cb) => m.on(type, cb),
+      }, { key: "k3y9", tables: ["deals"], mine: () => nothing });
+      opened.push(records);
+      await records.checked;
+      return records;
+    };
+    const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
+    await asha.share({ copy: false });
+    const deal = async (r: TeamRecords) => (await r.store("deals").load()).find((x) => x.id === "a")?.value;
+    const was = { name: "Acme", stage: "New", createdAt: 1 }, won = { ...was, stage: "Won" }, called = { ...won, phone: "555" };
+    await asha.store("deals").set("a", was);
+    for (const r of [ben, vic]) { await until("the shared records", () => r.state().shared); await r.join(); }
+    await until("a history for each", () => [asha, ben, vic].every((r) => r.state().past));
+    await until("Acme at Ben's", () => deal(ben));
+    await ben.store("deals").set("a", won, was);
+    await until("Won at Asha's", async () => (await deal(asha))?.stage === "Won");
+    // Asha looks at what Ben did while a phone number comes in. The stage goes back, and the number stays.
+    const seen = await asha.past.read({ table: "deals", id: "a" });
+    expect(seen.changes.map((c) => [c.by.name, c.mine, c.kind])).toEqual([["Ben", false, "edit"], ["Asha", true, "add"]]);
+    expect(seen.changes[0]).toMatchObject({ before: { stage: "New" }, after: { stage: "Won" } });
+    await ben.store("deals").set("a", called, won);
+    expect(await asha.past.putBack("deals", [{ id: "a", value: was, base: won }])).toEqual({ done: ["a"], left: [] });
+    await until("both at Ben's", async () => { const v = await deal(ben); return v?.phone === "555" && v.stage === "New"; });
+    // The same field, changed by Ben in the meantime: nothing goes back over it.
+    const now = { ...was, phone: "555" };
+    await ben.store("deals").set("a", { ...now, stage: "Lost" }, now);
+    expect(await asha.past.putBack("deals", [{ id: "a", value: won, base: now }])).toEqual({ done: [], left: ["a"] });
+    // Removed, and brought back by two people at once: it comes back one time.
+    await ben.store("deals").remove("a");
+    await until("nothing at Asha's", async () => !(await deal(asha)));
+    const gone = (await asha.past.read({ table: "deals", gone: true })).changes[0];
+    expect(gone).toMatchObject({ id: "a", kind: "gone", by: { name: "Ben" }, before: { stage: "Lost", phone: "555" } });
+    const back = { id: "a", value: gone?.before ?? {}, base: null };
+    const both = await Promise.all([asha, ben].map((r) => r.past.putBack("deals", [back])));
+    expect(both.map((r) => r.done.length).sort()).toEqual([0, 1]);
+    await until("Acme at Vic's", async () => (await deal(vic))?.phone === "555");
+    expect((await vic.past.read({ table: "deals", id: "a" })).changes[0]).toMatchObject({ kind: "back" });
+    await expect(vic.past.putBack("deals", [{ id: "a", value: was, base: back.value }])).rejects.toThrow(/look at these records/);
+    for (const r of [vic, ben]) await expect(r.past.forget("deals", "a")).rejects.toThrow();
+    await asha.past.forget("deals", "a");
+    expect((await ben.past.read({ table: "deals", id: "a" })).changes).toEqual([]);
+    expect(await deal(ben)).toMatchObject({ phone: "555" });
+  } finally { for (const r of opened) r.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+}, 120_000);
