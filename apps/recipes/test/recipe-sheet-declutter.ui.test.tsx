@@ -53,7 +53,7 @@ it("with every app installed, shows no Get button and no Connected pill; the til
   // The footer keeps what most people came for, and every other action is one press away in More.
   expect(buttonTexts(dialog.querySelector(".df") ?? dialog)).toEqual(["", "Make it a routine", "Run"]);
   await act(() => { dialog.querySelector<HTMLButtonElement>('button[aria-label="More for this recipe"]')?.click(); });
-  expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent)).toEqual(["Edit", "Keep in Notes", "Copy steps"]);
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent)).toEqual(["Edit", "Keep in Notes", "Copy steps", "Save as a file…"]);
 });
 
 it("when no actions are listed for an app, offers Get without claiming it is uninstalled", async () => {

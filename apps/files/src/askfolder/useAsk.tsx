@@ -7,7 +7,7 @@ import { api, explain } from "../api";
 import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
 import { pathSafety, WORKSPACE } from "../policy";
-import { AskPanel } from "./AskPanel";
+import { AskPanel } from "../later";
 import type { Passage } from "./find";
 import { askAgent } from "./askAgent";
 import { reveal, unlight } from "./reveal";

@@ -20,7 +20,7 @@ import { openAsk, type EveryoneAsk } from "../state/inboxEveryone";
 import { InboxAccess } from "./InboxAccess";
 import { InboxAppAsk } from "./InboxAppAsk";
 import { InboxAnswer, InboxPicks, answerable, offersAnswer } from "./InboxAnswer";
-import { Picks, askWords } from "./InboxEveryone";
+import { Coming, Picks, askWords } from "./InboxEveryone";
 import "./inbox.css";
 import "./inboxWalk.css";
 
@@ -211,7 +211,7 @@ function Asked({ s, a }: { s: Stop; a: EveryoneAsk }) {
         <Became s={s} />
       </Body>
       {!s.did && <div class="walk-answers">
-        {a.kind === "poll" ? <Picks a={a} question={a.poll.poll.question} follow={answering} />
+        {a.kind === "poll" ? <Picks a={a} question={a.poll.poll.question} follow={answering} /> : a.kind === "invite" ? <Coming a={a} follow={answering} />
           : <div class="inbox-answers"><Button size="sm" label={`Write how it went: ${title}`} onClick={() => { closeWalk(); void openAsk(a); }}>Write…</Button></div>}
       </div>}
     </Shell>

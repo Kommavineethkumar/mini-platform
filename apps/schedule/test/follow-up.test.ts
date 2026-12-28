@@ -16,7 +16,10 @@ describe("the follow-up", () => {
     const event = { ...weekly, repeat: "none", count: undefined } as ScheduleEvent;
     const d = followDraft({ event, left, points, day: at(5, 10), when: "Mon, Feb 5", now: at(5, 12), me, visibility: "everyone" });
     expect(d).toMatchObject({ title: "Follow-up: Launch review", kind: "review", date: "2024-02-12", start: "10:00", end: "10:45", people: "Asha, Rico, Ben", repeat: "none", count: "", link: "https://meet.example/a", visibility: "everyone" });
-    expect(d.notes).toMatch(/^Follows the meeting on Mon, Feb 5\.\n\nNext steps from it:\n- Send the numbers \(Ben, by .*9.*\)\n- Book the room \(Rico\)\n\nNot reached:\n- Support hours$/);
+    // Everyone's follow-up is one family with this meeting: what it left is there itself, and not as text.
+    expect(d.notes).toBe("Follows the meeting on Mon, Feb 5.");
+    const mine = followDraft({ event, left, points, day: at(5, 10), when: "Mon, Feb 5", now: at(5, 12), me, visibility: "me" });
+    expect(mine.notes).toMatch(/^Follows the meeting on Mon, Feb 5\.\n\nNext steps from it:\n- Send the numbers \(Ben, by .*9.*\)\n- Book the room \(Rico\)\n\nNot reached:\n- Support hours$/);
     expect(d).not.toHaveProperty("from");
     // Weeks later it is still a day ahead.
     expect(followDraft({ event, left, points, day: at(5, 10), when: "", now: at(20, 12), me, visibility: "me" })).toMatchObject({ date: "2024-02-26", visibility: "me" });
@@ -32,12 +35,12 @@ describe("the follow-up", () => {
   it("is still a follow-up once, and never longer than an event holds", () => {
     expect(followTitle("Follow-up: Launch review")).toBe("Follow-up: Launch review");
     expect(followTitle("x".repeat(LIMITS.title)).length).toBeLessThanOrEqual(LIMITS.title);
-    const many = followNotes({ left: { outcomes: [], steps: Array.from({ length: 40 }, () => step("y".repeat(180), ben)) }, points: [], when: "Mon" });
+    const many = followNotes({ left: { outcomes: [], steps: Array.from({ length: 40 }, () => step("y".repeat(180), ben)) }, points: [], when: "Mon", visibility: "me" });
     expect(many.length).toBeLessThanOrEqual(LIMITS.notes);
     expect(many.split("\n").at(-1)).toMatch(/y \(Ben\)$/);
   });
   it("says only what it follows when nothing was written down", () => {
-    expect(followNotes({ left: NOTHING, points: [], when: "Mon, Feb 5" })).toBe("Follows the meeting on Mon, Feb 5.");
+    expect(followNotes({ left: NOTHING, points: [], when: "Mon, Feb 5", visibility: "me" })).toBe("Follows the meeting on Mon, Feb 5.");
     expect(hasSomething({ left: NOTHING, points: [] })).toBe(false);
     expect(hasSomething({ left, points: [] })).toBe(true);
     expect(notReached({ left, points })).toEqual(["Support hours"]);

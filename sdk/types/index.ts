@@ -1031,6 +1031,8 @@ export interface CatalogEntry {
   kind?: AppKind;
   /** The widgets the package offers, with previews, so the Widget Gallery can show them before install (AK8). */
   widgets?: CatalogWidget[];
+  /** It is shared with chosen people of its workspace or project, not with everyone there. */
+  forPeople?: true;
 }
 
 export interface Layout {
@@ -1527,6 +1529,8 @@ export type BridgeMessage =
   | { mini: 1; type: "collab.keeps"; /** What the app calls it, up to 64 characters. */ room: string; /** Team changes the app keeps by itself, outside a room, until the Portal takes them; 0 when there are none. */ waiting: number }
   | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
   | { mini: 1; type: "collab.who"; item?: string; ask?: boolean }
+  // app → shell: open Mini's own "Going away" with these days, words and cover filled in. Nothing is said until the person presses its button.
+  | { mini: 1; type: "collab.away"; from: string; to: string; words?: string; cover?: { id: string; name: string } }
   // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).
   | { mini: 1; type: "announce"; text: string; priority?: "polite" | "assertive" }
   // app → shell: the page threw after it loaded (an uncaught error or an unhandled rejection, runtime-sent, at most three a document).

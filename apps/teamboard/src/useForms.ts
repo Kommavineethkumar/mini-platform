@@ -24,6 +24,8 @@ export interface FormStore {
   mayWrite: boolean;
   /** Which form a task came from, and who asked. */
   requests: RequestsByTask;
+  /** `requests` was read: a task that is not in it was not asked for with a form. */
+  asksKnown: boolean;
   /** Why the team did not take a request on, by the task it was. */
   refusals: Refusals;
   /** Each gives null when nothing was changed; the person was told why. */
@@ -164,5 +166,5 @@ export function useForms({ on, ctx, meId, canWrite, tasks, isGone }: {
     return out;
   }, [requests, refusals]);
   useTidyWork({ on: mayWrite && links.size > 0, tasks, isGone, forget, read: () => { const r = live.current.asks; return r && { links, same: () => live.current.asks === r }; } });
-  return { list, known, mayWrite, mayAsk: !!asks && !qs.readOnly, requests, refusals, ...acts.current, told, asked, turnDown, takenBack, forget };
+  return { list, known, mayWrite, mayAsk: !!asks && !qs.readOnly, asksKnown: !!asks && (qs.status === "live" || qs.status === "offline"), requests, refusals, ...acts.current, told, asked, turnDown, takenBack, forget };
 }

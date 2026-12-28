@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, Icon, LinkButton, useFieldId, useListMotion } from "@mini/kit";
 import { backAfter, backWords, callsForMe, isTaker, myRows, needsSomeone, rowWords, standing, titleOf, waitsForMe, WORDS_MAX, type Handover, type HandoverValue, type Row } from "./handover";
-import { HandoverEdit } from "./HandoverEdit";
+import { HandoverEdit } from "./later";
 import { useFocusNext } from "./keepFocus";
 import { shortText } from "./openBlockers";
 import { PeoplePick } from "./PeoplePick";

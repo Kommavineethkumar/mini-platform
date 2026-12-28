@@ -5,7 +5,7 @@ import { discussionEntryId } from "@mini/types/itemDiscussion";
 import {
   DECISIONS_MAX, MARKS_MAX, applyChange, decidedRows, decisionsFull, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, seqIn, unreadIn, withWords, type Decision, type DiscussionEntry, type TaskFrom, TASKS_MAX, afterRead, resolvedWords,
 } from "./itemDiscussionsLogic";
-import { continuesRun, handoverBody, lineOf, linkParts, shownDecisions, taskNotes, wireBody } from "./itemThreadLogic";
+import { continuesRun, handoverBody, lineOf, linkParts, shownDecisions, taskNotes, wireBody, withInstead } from "./itemThreadLogic";
 
 const APP = "dev.mini.canvas", KEY = "board-1";
 const ID = discussionEntryId(APP, KEY);
@@ -341,6 +341,11 @@ describe("read marks on this computer", () => {
 });
 
 describe("text", () => {
+  it("says the same to somebody else, and leaves a longer name that begins alike", () => {
+    const p = (id: string, name: string) => ({ address: `user:${id}` as const, name }), asha = p("a", "Asha"), rao = p("r", "Asha Rao"), ben = p("b", "Ben");
+    expect(withInstead({ text: "@Asha, @Asha Rao and @Ashanti: @Asha?", picked: [asha, rao] }, asha, ben)).toEqual({ text: "@Ben, @Asha Rao and @Ashanti: @Ben?", picked: [rao, ben] });
+    expect(withInstead({ text: "@A.B (x) $&", picked: [p("a", "A.B (x)")] }, p("a", "A.B (x)"), p("c", "$& Cy")).text).toBe("@$& Cy $&");
+  });
   it("finds web addresses and nothing else", () => {
     expect(linkParts("see https://a.example/x?y=1, or (http://b.example/z).")).toEqual([
       { text: "see " }, { url: "https://a.example/x?y=1" }, { text: ", or (" }, { url: "http://b.example/z" }, { text: ")." },

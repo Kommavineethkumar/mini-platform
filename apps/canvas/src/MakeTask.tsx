@@ -10,17 +10,19 @@ import type { ContextRow } from "./BoardContextMenu";
 import type { CanvasRoom } from "./collab";
 import { commands, type CommandContext } from "./commands";
 import { KIND_NAME } from "./kinds";
+import type { ThreadView } from "./feedback";
 import type { Doc, Rect, ShapeId } from "./model";
 import { besideBoard } from "./teamBoards";
 import type { Viewport } from "./tools";
 import {
-  boardNow, canBeTask, CREATE_TASK, linkProblem, linksOf, LIST_PEOPLE, madeFrom, makeShapeTask, MAKING_MS, NOTES_MAX, openTask, standing, taskPlace, TASKS_ROOM, taskWords, TITLE_MAX, useBoardReads,
-  type LinkRoom, type LinkValue, type NewTask, type Outcome, type ShapeTask, type TaskPlace,
+  boardNow, canBeTask, CREATE_TASK, isThreadLink, linkProblem, LIST_MAX, LIST_TASKS, READ_MS, readBoard, threadWords, linksOf, LIST_PEOPLE, madeFrom, makeShapeTask, MAKING_MS, NOTES_MAX, openTask, standing, taskPlace, TASKS_ROOM, taskWords, TITLE_MAX, useBoardReads,
+  type LinkRoom, type LinkValue, type NewTask, type Outcome, type ShapeTask, type Standing, type TaskPlace,
 } from "./boardTasks";
 import { boardsHere } from "./sessionBoards";
 import { thingOf } from "./things";
 import { useLinkedTasks, withLinked } from "./linkedTasks";
 import { shownTasks, TaskMarks } from "./TaskMark";
+import { movesOf, moveTask, notMoved, unsure } from "./taskMove";
 import "./taskMark.css";
 
 export interface TaskPerson { id: string; name: string; email?: string }
@@ -143,6 +145,16 @@ export interface BoardTasks {
   again(): void;
   marks: preact.ComponentChild;
   dialog: preact.ComponentChild;
+  /** The tasks made from comments (FeedbackPanel.tsx); null where a comment cannot become one. */
+  threads: ThreadTasks | null;
+  /** The one step on that the task of this frame can take, for a single press; null when it has none, or several tasks. */
+  step(shape: ShapeId): Promise<{ sub: string; open: { label: string; act(): void } } | null>;
+}
+export interface ThreadTasks {
+  /** The comment's task: being made by somebody, or where it stands. */
+  of(id: string): { is: "making"; name: string } | { is: "made"; standing: Standing; open(): void } | null;
+  /** Opens the dialog; null for someone who may not make one. */
+  make: ((v: ThreadView) => void) | null;
 }
 
 export function useBoardTasks(o: {
@@ -153,6 +165,10 @@ export function useBoardTasks(o: {
   layer: RefObject<HTMLDivElement>; stage: RefObject<HTMLElement>; vp: Viewport;
   bounds(id: ShapeId): Rect | undefined; place(): void;
   say(text: string, ok: boolean): void;
+  /** The comments of the board, and what a frame is called. */
+  threads?: readonly ThreadView[]; frameName?(id: ShapeId): string;
+  /** The notice with Undo. */
+  moved?(text: string, undo: () => void): void;
 }): BoardTasks {
   const { room: canvas, doc, selection } = o;
   const scope = canvas?.scope, place = useMemo(() => taskPlace(scope), [scope?.key, scope?.account]);
@@ -164,8 +180,9 @@ export function useBoardTasks(o: {
   const entries = room && state.room === room ? state.entries : [], ready = !!room && state.room === room && (state.status === "live" || state.status === "offline");
   const me = scope?.self?.id ?? "me", [tick, redraw] = useReducer((n: number) => n + 1, 0);
   const links = useMemo(() => linksOf(entries, me, Date.now()), [entries, me, tick]);
+  const threadOf = (id: string): ThreadView | undefined => (isThreadLink(id) ? o.threads?.find((v) => v.id === id) : undefined);
   // Only what is still on the board is asked about.
-  const wanted = useMemo(() => [...links.values()].flatMap((l) => (l.state === "made" && doc.has(l.shape) ? [l.task] : [])), [links, doc]);
+  const wanted = useMemo(() => [...links.values()].flatMap((l) => (l.state === "made" && (doc.has(l.shape) || threadOf(l.shape)) ? [l.task] : [])), [links, doc, o.threads]);
   useEffect(() => { setSeen(wanted); }, [wanted.join(" ")]);
   // A shape someone took and never finished is offered again when its time is up.
   const next = Math.min(...entries.filter((e) => e.value.state === "making" && Date.now() - e.at < MAKING_MS).map((e) => e.at + MAKING_MS));
@@ -189,14 +206,20 @@ export function useBoardTasks(o: {
   const [asking, setAsking] = useState<{ shape: ShapeId; from: string; start: TaskFields; canvas: CanvasRoom } | null>(null);
   const kept = useRef(new Map<ShapeId, TaskFields>()), shown = useRef(asking);
   shown.current = asking;
-  const from = (id: ShapeId) => { const s = doc.get(id); return (s && s.kind in KIND_NAME ? KIND_NAME[s.kind as keyof typeof KIND_NAME] : "shape").toLowerCase(); };
+  const from = (id: ShapeId) => { if (isThreadLink(id)) return "comment"; const s = doc.get(id); return (s && s.kind in KIND_NAME ? KIND_NAME[s.kind as keyof typeof KIND_NAME] : "shape").toLowerCase(); };
   const make = (id: ShapeId) => { if (canvas) setAsking({ shape: id, from: from(id), canvas, start: kept.current.get(id) ?? { ...taskWords(doc.get(id)), who: "", due: "" } }); };
+  const makeOf = (v: ThreadView) => {
+    const id = v.id as string as ShapeId;
+    if (canvas) setAsking({ shape: id, from: "comment", canvas, start: kept.current.get(id) ?? { ...threadWords(v.value.text, v.value.author?.name.trim() || "a teammate", o.frameName?.(v.value.frame) ?? "a frame"), who: "", due: "" } });
+  };
+  /** Where the task of a comment leads back to: what it is pinned to, or its frame. Nowhere once that is gone. */
+  const backOf = (id: ShapeId): ShapeId | null => { const v = threadOf(id); return !v ? id : v.value.shape && doc.has(v.value.shape) ? v.value.shape : v.orphan ? null : v.value.frame; };
   /** `back`: it is a shape, and the task leads back to it. An idea of a workshop (voteLeads.ts) is none. */
-  const makeOne = async (shape: ShapeId, input: NewTask, back: boolean): Promise<Outcome> => (!room || !place ? { is: "gone" } : makeShapeTask({
+  const makeOne = async (shape: ShapeId, input: NewTask, back: boolean, goes = backOf(shape)): Promise<Outcome> => (!room || !place ? { is: "gone" } : makeShapeTask({
     room: room as LinkRoom, shape, name: scope?.self?.name ?? "", input,
     read: () => boardNow(place),
     // Named here, so a switch of project in between cannot send the task to another board.
-    create: (task) => mini.call(CREATE_TASK, back ? { ...task, work: madeFrom(scope && boardsHere(scope).name, shape, canvas?.name) } : task, { context: { ...place }, timeoutMs: CREATE_MS }),
+    create: (task) => mini.call(CREATE_TASK, back && goes ? { ...task, work: madeFrom(scope && boardsHere(scope).name, goes, canvas?.name) } : task, { context: { ...place }, timeoutMs: CREATE_MS }),
     current: () => here.current.canvas === canvas && here.current.room === room,
   }));
   const create = async (fields: TaskFields): Promise<Outcome> => {
@@ -209,7 +232,7 @@ export function useBoardTasks(o: {
     if (out.is === "made") {
       kept.current.delete(shape);
       if (still) setAsking(null);
-      o.say(out.found ? "That task was already on the Board. This shape shows it now." : "Task added to the Board.", true);
+      o.say(out.found ? `That task was already on the Board. This ${isThreadLink(shape) ? "comment" : "shape"} shows it now.` : "Task added to the Board.", true);
     } else if (!still && out.is !== "gone") o.say(out.is === "taken" ? "No task was made: someone else made one from it first." : out.why, false);
     return out;
   };
@@ -236,13 +259,44 @@ export function useBoardTasks(o: {
   const made = ready && looked.current === room ? shownTasks(links, mayShow, (task) => (reads.tried(task) ? standing(reads.read, task) : undefined)) : null;
   // What was put on a task that was there already has the same mark (linkedTasks.ts).
   const tasks = withLinked(made, linked, mayShow);
+  const mayWrite = ready && !o.readOnly && !state.readOnly;
+  const threads: ThreadTasks | null = !ready || !o.threads ? null : {
+    of(id) {
+      const l = taskOf(id as ShapeId);
+      return !l ? null : l.state === "making" ? { is: "making", name: l.mine ? "You" : l.name } : { is: "made", standing: standing(reads.read, l.task), open: () => open(l.task) };
+    },
+    make: mayWrite ? makeOf : null,
+  };
+  const step: BoardTasks["step"] = async (shape) => {
+    const ids = [...new Set((tasks ?? []).filter((t) => t.shape === shape).map((t) => t.task))];
+    if (!place || !mayWrite || !ids.length) return null;
+    const answer = await mini.call<unknown>(LIST_TASKS, { limit: LIST_MAX }, { context: { ...place }, timeoutMs: READ_MS }), read = readBoard(answer);
+    const steps = ids.flatMap((id) => {
+      const task = read?.tasks.get(id), moves = task && !task.done ? movesOf(answer, id) : null, n = moves ? moves.columns.findIndex((c) => c.id === moves.at) : -1, next = moves?.columns[n + 1];
+      return task && moves && n >= 0 && next ? [{ id, title: task.title, column: task.column, at: moves.at, next }] : [];
+    });
+    const [one] = steps;
+    if (!one || steps.length > 1) return null;
+    const move = async (to: { id: string; name: string }, from: { id: string; name: string }, back: boolean): Promise<void> => {
+      try { await moveTask(one.id, to.id, from.id, place); }
+      catch (e) { o.say(notMoved(e), false); if (unsure(e)) reads.again(); return; }
+      reads.again();
+      if (back) o.say(`Moved back to ${to.name}.`, true);
+      else o.moved?.(`“${one.title}” moved to ${to.name}`, () => { void move(from, to, true); });
+    };
+    return {
+      sub: `Its task “${one.title}” is in ${one.column}.`,
+      // A team may let only a person on the Board finish a task: then the press opens it there.
+      open: one.next.there ? { label: "Open its task", act: () => open(one.id) } : { label: `Move it to ${one.next.name}`, act: () => { void move(one.next, { id: one.at, name: one.column }, false); } },
+    };
+  };
   const askingHere = asking && asking.canvas === canvas ? asking : null;
   return {
     marked: new Set((tasks ?? []).map((t) => t.shape)),
-    row, links, place, reading: reads.installed && !!place && !ready, makeOne: ready && !o.readOnly && !state.readOnly ? makeOne : null, again: reads.again,
+    row, threads, step, links, place, reading: reads.installed && !!place && !ready, makeOne: ready && !o.readOnly && !state.readOnly ? makeOne : null, again: reads.again,
     marks: <TaskMarks tasks={tasks} layer={o.layer} place={o.place} stage={o.stage} vp={o.vp} bounds={o.bounds} open={(t) => open(t.task)} />,
     dialog: askingHere && place && <MakeTaskDialog key={askingHere.shape} from={askingHere.from} start={askingHere.start} me={me}
-      where={scope?.label.project ?? scope?.label.workspace ?? "this workspace"} taken={taskOf(askingHere.shape)} gone={!doc.has(askingHere.shape)}
+      where={scope?.label.project ?? scope?.label.workspace ?? "this workspace"} taken={taskOf(askingHere.shape)} gone={isThreadLink(askingHere.shape) ? !threadOf(askingHere.shape) : !doc.has(askingHere.shape)}
       people={async () => { const list = readPeople(await mini.call<unknown>(LIST_PEOPLE, {}, { context: { ...place }, timeoutMs: 15_000 })); if (!list) throw new Error("No list of people."); return list; }}
       create={create} open={open} onClose={() => { setAsking(null); }} />,
   };

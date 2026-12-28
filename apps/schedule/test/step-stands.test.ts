@@ -46,7 +46,7 @@ describe("the words", () => {
 describe("where steps are listed", () => {
   const left = { outcomes: [], steps: [step({ id: "1", text: "Finished", task: on({ done: true }) }), step({ id: "2", text: "Going", task: on() })] };
   it("a follow-up is not about what is finished on the Board", () => {
-    expect(followNotes({ left, points: [], when: "Wed, Feb 7" })).toBe("Follows the meeting on Wed, Feb 7.\n\nNext steps from it:\n- Going (Ben, by Mon, Feb 12, on the Board: Doing)");
+    expect(followNotes({ left, points: [], when: "Wed, Feb 7", visibility: "me" })).toBe("Follows the meeting on Wed, Feb 7.\n\nNext steps from it:\n- Going (Ben, by Mon, Feb 12, on the Board: Doing)");
   });
   it("the text of the meeting says how each stands", () => {
     expect(summaryText({ title: "Planning", when: "Wed", points: [], left, over: true })).toContain("- Finished (Ben, done)\n- Going (Ben, by Mon, Feb 12, on the Board: Doing)");

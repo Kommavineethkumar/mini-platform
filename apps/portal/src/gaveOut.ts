@@ -1,7 +1,7 @@
 // "Work you gave out" on Home: the tasks this person handed to other people, where each one stands, and asking how one is
 // going. Pure: the section (sections/GaveOut.tsx) reads, draws and sends. What a hand-over, "I have this" and "Finished" look
 // like in a comment, how it is going and when that is worth asking is `@mini/briefs/handover`'s word, the same one Board uses.
-import { finishedNote, handoverState, lookedOver, progressNote, type HandoverComment } from "@mini/briefs/handover";
+import { askerIn, finishedNote, handoverState, lookedOver, progressNote, type HandoverComment } from "@mini/briefs/handover";
 import { lookAt } from "@mini/briefs/look-over";
 import { addressParts } from "@mini/types";
 import { isReviewColumn } from "./projectHome";
@@ -107,8 +107,9 @@ export function saidOf(row: GaveRow, comments: readonly HandoverComment[] | unde
   const own = comments.filter((c) => !c.from).sort((a, b) => a.createdAt - b.createdAt), theirs = own.filter((c) => c.author.id === to);
   const named = (id: string) => (id === me ? "you" : id === to ? name : undefined);
   if (row.group === "finished") {
-    const note = theirs.map(finishedNote).filter((x) => x !== undefined).at(-1), look = lookAt(row.task, own, true);
-    if (look?.is === "good" && look.giver.id === me) return { words: "You said that it looks good" };
+    const note = theirs.map(finishedNote).filter((x) => x !== undefined).at(-1), look = lookAt(row.task, own, true, { me, asker: askerIn(row.task) });
+    if (look?.is === "good" && look.giver.id === me) return { words: look.asker ? "You said that this is it" : "You said that it looks good" };
+    if (look?.is === "good" && look.asker) return { words: `${look.giver.name} asked for this and says this is it` };
     const wait = look?.is === "waiting" && look.giver.id === me ? { look: true as const } : {};
     return { words: note ? `${name}: ${plainLine(note, named)}` : "", ...wait };
   }

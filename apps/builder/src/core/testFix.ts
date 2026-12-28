@@ -110,6 +110,7 @@ const HOW: Partial<Record<Finding["kind"], string>> = {
   overlap: "Give each its own space.",
   error: "Find the cause and put it right, and make sure the button or screen does what it should.",
   start: "The app must start and show its first screen.",
+  job: "Mend the app so that its own test passes. Change that test only if the app is right and the test asks for something it was never meant to show.",
   example: "Trace what the button does, the sum and what is drawn, and correct the code, not the expected answer.",
 };
 const PX: Record<Exclude<SizeId, "own">, string> = { phone: "a phone (390 px wide)", tablet: "a tablet (768 px wide)", wide: "a wide screen (1280 px wide)" };

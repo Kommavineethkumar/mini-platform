@@ -4,6 +4,7 @@
 import { isPreviewNote } from "../core/app/uses";
 import { checkApp } from "../core/app/check";
 import { tablesOf } from "../core/app/records";
+import type { JobResult } from "../core/app/jobTests";
 import { FRESH_SEED, type SmokeResult } from "../core/app/smoke";
 import { fillKv, type MadeFill } from "../core/testData";
 import { buildAppDoc } from "../core/preview";
@@ -28,6 +29,8 @@ export interface TestResult {
   forms: number;
   /** The smoke run was part of this test. */
   tried?: boolean;
+  /** What came of the app's own tests (core/app/jobTests.ts). */
+  jobs?: readonly JobResult[];
   /** Copies that gave no answer. */
   missed: number;
 }
@@ -115,11 +118,12 @@ export async function testApp(html: string, o: TestAsk): Promise<TestResult> {
     }
   };
   await Promise.all(Array.from({ length: o.quiet ? 1 : SIDE_BY_SIDE }, lane));
-  let more: Finding[] = [];
+  let more: Finding[] = [], jobs: readonly JobResult[] | undefined;
   if (o.smoke) {
     say("Pressing the buttons");
     const smoke = await o.smoke(html, o.signal);
     o.signal.throwIfAborted();
+    jobs = smoke.tests;
     more = problemFindings([...smoke.problems, ...checkApp(html, { icon: "" }).filter((p) => p.severity === "error")]);
   }
   const answered = seen.filter((p) => p.report);
@@ -131,6 +135,7 @@ export async function testApp(html: string, o: TestAsk): Promise<TestResult> {
     missed: seen.length - answered.length,
     ...(o.own ? { own: o.own } : {}),
     ...(o.smoke ? { tried: true } : {}),
+    ...(jobs?.length ? { jobs } : {}),
     ...(answered.some((p) => p.fill) ? { full: true } : {}),
   };
   const key = keyOf(html, o);

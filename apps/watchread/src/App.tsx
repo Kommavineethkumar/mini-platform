@@ -14,10 +14,9 @@ import { AddDialog, FirstTitle } from "./AddTitles";
 import { bringIn, explain, watchread } from "./api";
 import { localDay, yearOf } from "./days";
 import { toSchedule } from "./toSchedule";
-import { DeletedDialog, EditDialog, ExportDialog } from "./dialogs";
+import { DeletedDialog, EditDialog, ExportDialog, ImportDialog, TitlePage, YearPage } from "./later";
 import { GoalDialog } from "./GoalDialog";
 import { goalNow, type YearGoals } from "./goals";
-import { ImportDialog } from "./ImportDialog";
 import type { Given } from "./listFile";
 import { ListCard, RenameDialog } from "./OwnLists";
 import { atText, bySoonest, compareRows, foundInNotes, listAsText, KIND_WORD, LENGTH_WORD, type Row, search, STATE_WORD, tellText, usedOf, VERDICT_WORD, yearsOf } from "./rows";
@@ -26,11 +25,9 @@ import { fold, type Kind, KINDS, type Length, LENGTHS, type State, type Verdict,
 import { Dots, Tile } from "./Tile";
 import { finishedGroups, openGroups, TitleList } from "./TitleList";
 import { mineId, mineKey } from "@mini/sdk/linked";
-import { TitlePage } from "./TitlePage";
 import { useTitles } from "./useTitles";
 import type { Changed, Dates, Details, Undo } from "./worker";
 import { reviewYears, yearReview, yearText } from "./year";
-import { YearPage } from "./YearPage";
 
 const TITLE = "Watch and read";
 /** Long enough to read and to take back; the stack waits while it is pointed at or has the keyboard. */

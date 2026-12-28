@@ -16,6 +16,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 /** Whoever is in the workspace, or in the project the person is in: a project lists only those who were added to it. */
 export const everybody = async (ctx: WorkerCtx, at: Place) => (await Promise.all([...new Set([`${at.kind}s/${enc(at.id)}`, `workspaces/${enc(at.workspace)}`])].map((p) => membersOf(ctx, p)))).flat();
 
+const guestsOf = (ctx: WorkerCtx, at: Place): Promise<string[]> => portal<{ members?: unknown }>(ctx, "GET", orgPath(at, "members?role=guest"))
+  .then((r) => (Array.isArray(r?.members) ? r.members.filter(isObj) : []).flatMap((m) => (m.role === "guest" && typeof m.userId === "string" ? [m.userId] : [])), () => []);
+
 /** Who was asked for by name, when they can do it: they have to be here and allowed to change things. */
 export async function coverOf(ctx: WorkerCtx, at: Place, who: unknown, note: unknown): Promise<Cover> {
   const about = note === undefined ? "" : cleanLines(note, NOTE_MAX);
@@ -26,6 +29,8 @@ export async function coverOf(ctx: WorkerCtx, at: Place, who: unknown, note: unk
   const here = (await membersOf(ctx, `workspaces/${enc(at.workspace)}`)).find((m) => m.id === to.id);
   if (!here) throw coded("invalid_input", `${to.name} is not in this workspace, so they cannot look after what is in it.`);
   if (here.role === "viewer") throw coded("invalid_input", `${to.name} may look at this workspace but not change things in it. Name somebody else.`);
+  // The workspace calls a guest a member. When the guests cannot be read, the person still reads whom it named.
+  if ((await guestsOf(ctx, at)).includes(to.id)) throw coded("invalid_input", `${to.name} is a guest here, so they may look but not change things. Name somebody else.`);
   return { ...to, ...(about ? { note: about } : {}) };
 }
 

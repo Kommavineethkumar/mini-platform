@@ -95,6 +95,14 @@ button.bd-dev-name:focus-visible { outline: 2px solid var(--focus-ring); outline
 .bd-tf-good li { display: flex; align-items: center; gap: var(--sp-2); }
 .bd-tf-good li > svg { flex: none; color: var(--ok-ink); }
 
+/* What it should do: the app's own tests. */
+.bd-tj { padding-top: var(--sp-2); }
+.bd-tj-steps { display: grid; gap: var(--sp-1); margin: 0 0 var(--sp-2); padding-left: var(--sp-4); }
+.bd-tj-steps > [data-bad] { color: var(--danger-ink); font-weight: var(--fw-semibold); }
+.bd-tj-none { margin: 0 var(--sp-15) var(--sp-2); line-height: var(--lh); }
+.bd-tj-add { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) var(--sp-15) 0; }
+.bd-tj-add > :first-child:not(button) { flex: 1; min-width: 0; }
+
 /* The button under the app. */
 .bd-tf-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: var(--sp-1); padding: 0 var(--sp-1); box-sizing: border-box; border-radius: var(--r-pill); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 

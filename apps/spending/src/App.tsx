@@ -11,17 +11,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
 import { ASIDE_TEXT, asideKeys, newlyAside } from "./aside";
 import { MONTH_MAX } from "./book";
-import { CategoriesDialog, CurrencyDialog } from "./BookDialogs";
-import { BudgetsView } from "./BudgetsView";
+import { CategoriesDialog, CurrencyDialog, BudgetsView, EntryForm, ImportDialog, InsightsView } from "./later";
 import { CopiesDialog } from "./CopiesDialog";
 import { currencyOf } from "@mini/types/currencies";
 import { homeCurrency } from "@mini/types/region";
 import { addMonths, dayOf, isMonth, monthName, monthOf, monthTitle } from "./days";
-import { EntryForm } from "./EntryForm";
 import { EntryLine } from "./EntryLine";
 import { EntryList } from "./EntryList";
-import { ImportDialog } from "./ImportDialog";
-import { InsightsView } from "./InsightsView";
 import { entriesWord } from "./importPlan";
 import { BillsToCome } from "./BillsToCome";
 import { MonthSide } from "./MonthSide";

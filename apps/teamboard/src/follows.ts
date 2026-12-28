@@ -1,5 +1,5 @@
 // Following a task on a team's board: a person who waits for a task or cares about it is told when it moves, is finished,
-// changes hands, changes its due date or gets a comment. Pure: who follows what, what a saved change is worth, and the words.
+// changes hands, changes its due date, gets a comment or has something linked to it. Pure: who follows what, what a saved change is worth, and the words.
 // useFollows.ts keeps and sends, FollowTask.tsx draws.
 //
 // Who follows is kept in a room of its own beside the board, one entry a task and person, so a task does not change and an
@@ -10,10 +10,11 @@
 import { mentionToken } from "@mini/sdk/conversations";
 import { userAddress, type CollabScope } from "@mini/types";
 import { itemLink } from "@mini/types/itemLink";
+import { ASKED_WORDS } from "@mini/briefs/handover";
 import { assignedUserId, assigneeInValue, assigneeKind, assigneeName, assigneeValue, bare, boardDoneColumn } from "./core";
 import type { Board, Comment, Person, Task } from "./core";
 import { dueWords } from "./howGoing";
-import { TASK_ID, rec } from "./linkedWork";
+import { TASK_ID, rec, type Work } from "./linkedWork";
 import { told } from "./mentionPick";
 import type { BoardApi, TaskPatch } from "./portal";
 
@@ -68,7 +69,9 @@ type Was = Pick<Task, "column" | "assignee" | "assigneeLabel" | "due">;
 /** One change this person made to a task, saved. `was` is the task before it. */
 export type Heard = { task: Task; was: Was; sent: Pick<TaskPatch, "column" | "assignee" | "due"> } | { task: Task; comment: Comment }
   /** A request made with a form (forms.ts) that the team did not take on, with the reason or "", or that is on the board again. Its asker hears of it, follower or not. */
-  | { task: Task; asker: string; no: string } | { task: Task; asker: string; back: true };
+  | { task: Task; asker: string; no: string } | { task: Task; asker: string; back: true }
+  /** Something everyone on this board can open was linked to it: what only its owner can open is told to nobody (privateWork.ts). */
+  | { task: Task; link: Pick<Work, "title"> };
 
 /** Words that tell nobody: the Portal reads `@Name`, `@email` and `@{id}` as a mention wherever they stand. On one line, cut to `most`. */
 export function plain(text: string, most: number, people: readonly Pick<Person, "id" | "name">[] = []): string {
@@ -80,11 +83,15 @@ const NAME_CHARS = 60, QUOTE_CHARS = 200, WHY_CHARS = 500;
 
 type Saved = Extract<Heard, { was: Was }>;
 const handed = ({ task, was, sent }: Saved): boolean => sent.assignee !== undefined && assigneeInValue(sent.assignee) === assigneeValue(task) && assigneeValue(task) !== assigneeValue(was);
+/** Whether it is what finished the task. */
+const finishes = (h: Heard, board: Pick<Board, "columns" | "reviewWorkflow">): h is Saved =>
+  "was" in h && h.sent.column !== undefined && h.task.column === h.sent.column && h.task.column !== h.was.column && h.task.column === boardDoneColumn(board as Board);
 /** What happened, one short sentence each. Only what this person sent counts: the rest of the answer may be a teammate's. */
 export function heardWords(h: Heard, board: Pick<Board, "columns" | "reviewWorkflow">, people: readonly Pick<Person, "id" | "name">[]): string[] {
   if ("comment" in h) return [`New comment: “${plain(h.comment.body, QUOTE_CHARS, people)}”`];
   if ("no" in h) return [`Not taken on${h.no ? `: “${plain(h.no, WHY_CHARS, people)}”` : ", with no reason given"}`];
   if ("back" in h) return ["It is back on the board."];
+  if ("link" in h) return [`Linked “${plain(h.link.title, NAME_CHARS, people)}”.`];
   const { task, was, sent } = h, out: string[] = [];
   const column = (id: string) => plain(board.columns.find((c) => c.id === id)?.name ?? "another column", NAME_CHARS);
   if (sent.column !== undefined && task.column === sent.column && task.column !== was.column) {
@@ -112,12 +119,31 @@ export function followersToTell(h: Heard, follows: readonly StoredFollow[], peop
 
 // ---------------------------------------------------------------- the message
 
-export interface FollowNotice { people: Person[]; channel: string; body: string }
+export interface FollowNotice { people: Person[]; channel: string; body: string; /** It goes to whoever asked for the task. */ asker?: true }
 /** The channel's title is what the inbox shows: "Asha mentioned you in the task “Launch page”". */
 export const channelOf = (title: string): string => `the task “${plain(title, NAME_CHARS) || "Untitled"}”`;
 
-/** One message for one saved change, or null when it is worth none or nobody is to be told. */
-export function followNotice(h: Heard, o: { board: Pick<Board, "columns" | "reviewWorkflow">; follows: readonly StoredFollow[]; people: readonly Person[]; meId: string; scope: Pick<CollabScope, "workspaceId" | "projectId"> }): FollowNotice | null {
+interface NoticeOf {
+  board: Pick<Board, "columns" | "reviewWorkflow">; follows: readonly StoredFollow[]; people: readonly Person[]; meId: string; scope: Pick<CollabScope, "workspaceId" | "projectId">;
+  /** Who asked for the task with a request form. */
+  asker?: string | undefined;
+}
+/**
+ * The messages for one saved change. Whoever asked for the task hears that it is finished whether they follow it or not, in a message of
+ * their own that asks "Is this what you needed?" (@mini/briefs `ASKED_WORDS`): the answer is theirs alone.
+ */
+export function followNotices(h: Heard, o: NoticeOf): FollowNotice[] {
+  const asker = o.asker && o.asker !== o.meId && finishes(h, o.board) ? o.people.find((p) => p.id === o.asker) : undefined;
+  if (!asker) return [followNotice(h, o)].flatMap((n) => n ?? []);
+  const theirs = o.follows.filter((f) => f.person === asker.id), rest = o.follows.filter((f) => f.person !== asker.id);
+  const own = theirs[0] ?? { t: "follow" as const, v: 1 as const, task: h.task.id, person: asker.id, at: 0 };
+  // Somebody who can only view the board has nothing to answer with, and whoever has the task does not judge their own work.
+  const first = followNotice(h, { ...o, follows: [own] }, asker.role === "viewer" || assignedUserId(h.task) === asker.id ? "" : ASKED_WORDS), others = followNotice(h, { ...o, follows: rest });
+  return [...(first ? [{ ...first, asker: true as const }] : []), ...(others ? [others] : [])];
+}
+
+/** One message for one saved change, or null when it is worth none or nobody is to be told. `ask` is put to them after what happened. */
+export function followNotice(h: Heard, o: NoticeOf, ask = ""): FollowNotice | null {
   const people = followersToTell(h, o.follows, o.people, o.meId).filter((p) => userAddress(p.id));
   const words = people.length ? heardWords(h, o.board, o.people) : [];
   if (!words.length) return null;
@@ -125,7 +151,7 @@ export function followNotice(h: Heard, o: { board: Pick<Board, "columns" | "revi
   const names = people.flatMap((p) => { const a = userAddress(p.id); return a ? [mentionToken(a)] : []; });
   // The inbox draws a name as "@you" or "@teammate" and leaves "@you" out where the message starts with it: one follower reads only what
   // happened. Several share one message, so the channel says it once, and their names come last, after why they are told.
-  const said = names.length === 1 ? `${names[0]}: ${words.join(" ")}` : `${words.join(" ")}${"comment" in h || "no" in h ? "." : ""} For those who follow this task: ${names.join(" ")}`;
+  const said = names.length === 1 ? `${names[0]}: ${[...words, ask].filter(Boolean).join(" ")}` : `${words.join(" ")}${"comment" in h || "no" in h ? "." : ""} For those who follow this task: ${names.join(" ")}`;
   return { people, channel: channelOf(h.task.title), body: `${said}${link ? `\n${link}` : ""}` };
 }
 

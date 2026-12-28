@@ -46,6 +46,7 @@ const APPLE_EPOCH_MS: i64 = 978_307_200_000;
 /// `chat.style` of a conversation between two people. A group is 43.
 const STYLE_DIRECT: i64 = 45;
 
+#[cfg(target_os = "macos")]
 const FULL_DISK_ACCESS: &str =
     "Mini cannot read Messages. Allow Mini in System Settings → Privacy & Security → Full Disk Access";
 const AUTOMATION: &str =
