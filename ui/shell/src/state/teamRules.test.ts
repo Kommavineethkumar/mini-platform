@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, freeTasks, lastTouched, stillNow, stillTasks, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, sameId, runValue, stepsFor, undoable, waitsFor, wholeSet, withNames, type RuleWords, type Run, type StepDone, type TaskDid } from "@mini/types/teamRules";
 import { dayAfter, dayFor, eachWords, isDay, parseEach, spanWords, type Each } from "@mini/types/ruleDays";
 import { appChoices, appsOf, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eventDay, hourChoices, ideas, labelChoices, labelsOf, listed, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, tableChoices, tablesOf, underChoices, withOn, withSet, type Place } from "./ruleDraft";
+import { fromChoices, matchChoices, otherFields } from "./ruleOtherDraft";
 
 const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" }, REVIEW = { id: "review", name: "Review" };
 const entry = (id: string, value: unknown, by = "u_ben", at = 1000, seq = 1) => ({ id, value, by, at, seq });
@@ -560,6 +561,15 @@ describe("a record of one made app, and the one that goes with it in another", (
     expect(words(added, { ...take, how: "up", by: 2, match: { ...same, field: "code", words: "code" } })).toBe("When an item is added in Orders, add 2 to “in stock” of the item in Shop stock whose code is its item");
     expect(words(added, { ...take, how: "to", by: undefined, field: "last", words: "last sold to", value: { from: "customer", words: "customer" } })).toBe("When an item is added in Orders, set the last sold to of the item in Shop stock with the same name to its customer");
     expect(words(low, { do: "task", title: "Order more", to: "none" })).toBe("When “in stock” of an item in Shop stock falls to 5 or less, add a task “Order more”");
+  });
+  it("goes by the record that was picked, before anything that only has the same name", () => {
+    const F = (name: string, type: string, o = {}) => ({ name, words: name, type, ...o });
+    const jobs = { appId: "local.jobs", app: "Jobs", table: "jobs", one: "job", many: "jobs", title: "what", fields: [F("what", "text"), F("customer", "text", { fixed: true }), F("hours", "number")] };
+    const people = { appId: "local.clients", app: "Clients", table: "clients", one: "customer", many: "customers", title: "name", fields: [F("name", "text"), F("worked", "number"), F("last", "text"), F("from", "text", { fixed: true })] };
+    expect(matchChoices(jobs, people)[0]).toMatchObject({ value: "name customer", label: "The one in its “customer”" });
+    // What only the app itself can fill in is not offered, and its name can be given on.
+    expect(otherFields(people, "name customer").map((f) => f.name)).toEqual(["worked", "last"]);
+    expect(fromChoices(jobs, F("last", "text")).map((x) => x.value)).toContain("f customer");
   });
   it("is refused where it says too little, changes what it goes by or its own table, or could go round and round", () => {
     const bad: [object, object][] = [

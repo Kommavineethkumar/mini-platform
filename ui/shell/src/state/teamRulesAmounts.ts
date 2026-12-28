@@ -8,7 +8,7 @@
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { parseCoreDoc, type CoreOp } from "@mini/types/coreRoom";
 import { recordKeyOf, recordOfKey, recordsRoom } from "@mini/types/recordLinks";
-import { type CountStep, type Kept, LINKED, type Move, type OtherStep, type Row, asked, halfDone, isLine, meant, moveId, movesRoom, moveValue, nextMove, oldMoves, parseMove, plainNumber, saidShort } from "@mini/types/ruleAmounts";
+import { type CountStep, type Kept, LINKED, type Move, type OtherStep, type Row, asked, halfDone, inWords, isLine, meant, moveId, movesRoom, moveValue, nextMove, oldMoves, parseMove, picked, plainNumber, saidShort } from "@mini/types/ruleAmounts";
 import type { Actor, Back, Rule, StepDone } from "@mini/types/teamRules";
 import { fieldWords, tableHere } from "@mini/types/ruleRecords";
 import { fieldNow } from "@mini/types/ruleRenamed";
@@ -46,9 +46,10 @@ const rowsOf = async (scope: CollabScope, t: SharedTable): Promise<Row[]> =>
   (await readTeamRoom(scope, t.appId, recordsRoom(t.team, t.table))).map((e) => asNow(t, e)).flatMap((e) => (isObj(e.value) ? [{ id: e.id, seq: e.seq, by: e.by, value: e.value }] : []));
 /** Which record is meant, or why none is. */
 function find(rows: readonly Row[], s: OtherStep, from: Record<string, unknown>): Row | string {
-  const said = from[s.match.from], all = meant(rows, s, from);
+  const said = inWords(from[s.match.from]), all = meant(rows, s, from);
   if (all.length === 1 && all[0]) return all[0];
   if (said === undefined || said === null || said === "") return `its ${s.match.fromWords} is not filled in`;
+  if (picked(s, from)) return `the ${s.one} “${String(said).trim()}” that was picked is not in ${s.app.name} any more`;
   if (s.match.field === LINKED) return `the ${s.one} it is linked to is not in ${s.app.name}`;
   return `${s.app.name} has ${all.length ? "more than one" : "no"} ${s.one} ${s.match.words === s.one || s.match.words === "name" ? "called" : `whose ${s.match.words} is`} “${String(said).trim()}”`;
 }

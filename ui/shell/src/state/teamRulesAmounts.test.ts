@@ -339,6 +339,32 @@ describe("cut short", () => {
   });
 });
 
+describe("a field that holds a record of the other app", () => {
+  const picked = (id: string, name: string) => ({ product: { ref: id && `${STOCK}/products/${id}`, name } });
+  it("changes the record that was picked, whatever that is called now, and follows another pick", async () => {
+    rule(ADDED);
+    // Two of one name: the pick says which.
+    product("mug2", { name: "Blue mug", stock: 7 });
+    const ben = await mini();
+    await ben.save("s1", { name: "Sale 1", ...picked("mug", "Blue mug"), quantity: 2 }); await rest();
+    expect([stock(), stock("mug2")]).toEqual([38, 7]);
+    await ben.stock("mug", { name: "Navy mug" });
+    await ben.save("s2", { name: "Sale 2", ...picked("mug", "Blue mug"), quantity: 1 }); await rest();
+    expect(did().at(-1)).toBe("Took 1 off the stock of “Navy mug”, now 37");
+    await ben.save("s2", picked("cup", "Red cup")); await rest();
+    expect([stock(), stock("cup")]).toEqual([38, 9]);
+  });
+  it("goes by the name where nothing was picked, and says it by its name when it is gone", async () => {
+    rule(ADDED);
+    const ben = await mini();
+    await ben.save("s1", { name: "Sale 1", ...picked("", "red CUP"), quantity: 2 }); await rest();
+    expect(stock("cup")).toBe(8);
+    // A record of the same name is not the one that was picked.
+    await ben.save("s2", { name: "Sale 2", ...picked("old", "Blue mug"), quantity: 2 }); await rest();
+    expect([stock(), did().at(-1)]).toEqual([40, "The stock in Stockroom was not changed: the product “Blue mug” that was picked is not in Stockroom any more"]);
+  });
+});
+
 describe("an app that calls its fields something else now", () => {
   it("goes on with a rule from before, and a sale from before is still followed", async () => {
     rule(ADDED);

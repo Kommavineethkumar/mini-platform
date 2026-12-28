@@ -58,15 +58,22 @@ export const onLine = (w: LineWhen, v: unknown): boolean => typeof v === "number
 
 // ---------------------------------------------------------------- which record
 
+/** What a field says, in words: one that holds a record of another app (`{ ref, name }`, docs/design/builder-app-record-links.md) says its name. */
+export const inWords = (v: unknown): unknown => (isObj(v) ? v.name : v);
+const refOf = (v: unknown): string => (isObj(v) && typeof v.ref === "string" ? v.ref : "");
 /** As people write a name: “ blue  MUG” is “Blue mug”. */
 export const asName = (v: unknown): string => (typeof v === "string" || typeof v === "number" ? String(v).normalize("NFKC").replace(/\s+/g, " ").trim().toLocaleLowerCase() : "");
 export interface Row { id: string; seq: number; by: string; value: Record<string, unknown> }
+/** The record of this table that was picked in the field it is matched by, or "". */
+export const picked = (s: RuleTable & { match: Match }, from: Record<string, unknown>): string => { const ref = refOf(from[s.match.from]), at = `${s.app.id}/${s.table}/`; return ref.startsWith(at) ? ref.slice(at.length) : ""; };
 /** The records meant. More than one is a question no rule answers: then none is changed. A link holds the record's id, or `app/table/id` from another app. */
 export function meant<R extends Row>(rows: readonly R[], s: RuleTable & { match: Match }, from: Record<string, unknown>): R[] {
   const said = from[s.match.from];
   if (s.match.field === LINKED) return typeof said === "string" && said ? rows.filter((r) => r.id === said || said === `${s.app.id}/${s.table}/${r.id}`) : [];
-  const name = asName(said);
-  return name ? rows.filter((r) => asName(r.value[s.match.field]) === name) : [];
+  // It was picked from that very table: then it is that record, whatever it is called by now, and no other one of its name.
+  const id = picked(s, from), name = asName(inWords(said));
+  if (id) return rows.filter((r) => r.id === id);
+  return name ? rows.filter((r) => asName(inWords(r.value[s.match.field])) === name) : [];
 }
 /** How much this record asks for now, up or down. Null: its number is not filled in. */
 export function asked(s: CountStep, from: Record<string, unknown>): number | null {
@@ -95,7 +102,7 @@ const stepSign = (s: CountStep, t?: TableHere, src?: TableHere): string => (JSON
 /** `t` and `src`: the two tables as they are now, for the names their fields had before. */
 export const moveId = (rule: string, s: CountStep, app: string, key: string, t?: TableHere, src?: TableHere): string => `${MOVE}${shortHash([rule, stepSign(s, t, src), app, key].join("\u0000"))}`;
 /** What the starting record says in the field it is matched by. */
-export const saidShort = (s: CountStep, from: Record<string, unknown>): string => shortHash(asName(from[s.match.from]));
+export const saidShort = (s: CountStep, from: Record<string, unknown>): string => shortHash(refOf(from[s.match.from]) || asName(inWords(from[s.match.from])));
 export const moveValue = (m: Move): Record<string, unknown> => ({ v: 1, rule: m.rule, from: m.from, said: m.said, field: m.field, to: m.to, n: m.n, state: m.state, ...(m.state === "doing" ? { was: m.was, seq: m.seq, next: m.next } : {}) });
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const word = (v: unknown, max = 200): string => (typeof v === "string" && v.length <= max ? v : "");
@@ -129,7 +136,7 @@ export const oldMoves = <E extends { id: string; at: number }>(entries: readonly
 export function missingOther(s: OtherStep, when: RuleTable, tables: readonly TableHere[]): string | null {
   const t = tableHere(s, tables), src = tableHere(when, tables), f = t?.fields.find((x) => x.name === s.field);
   const not = (at: TableHere, words: string) => `${at.app} no longer has “${words}” in its ${at.many}.`;
-  if (t && !f) return not(t, s.words);
+  if (t && (!f || f.fixed)) return not(t, s.words);
   if (t && f && s.how !== "to" && f.type !== "number") return `“${f.words}” in ${t.app} is no number any more.`;
   if (t && s.match.field !== LINKED && !t.fields.some((x) => x.name === s.match.field)) return not(t, s.match.words);
   if (f?.type === "choice" && s.how === "to" && typeof s.value === "string" && !f.options?.includes(s.value)) return `“${s.value}” is no longer to choose for “${f.words}” in ${t?.app}.`;

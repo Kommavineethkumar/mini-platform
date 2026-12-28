@@ -2,6 +2,7 @@
 // set it off and through the same check as any change from outside the app (madeRecords.ts). It says that a rule did it, so that no rule
 // starts from it, and can be taken back while nobody has changed it.
 import type { CollabScope } from "@mini/types";
+import { inWords } from "@mini/types/ruleAmounts";
 import type { RecordStep, RuleValue } from "@mini/types/ruleRecords";
 import { fieldNow } from "@mini/types/ruleRenamed";
 import { TITLE_MAX, madeTitle, type Actor, type Back, type RunItem, type StepDone } from "@mini/types/teamRules";
@@ -20,7 +21,7 @@ const MORNING = "T09:00";
 /** What a field gets, as the app keeps it. `from`: the record that started the rule. Null: that says nothing there. */
 export function filled(v: RuleValue, f: MadeField | undefined, who: Actor, from?: Record<string, unknown>): string | number | boolean | null {
   if (typeof v !== "object") return v;
-  if ("from" in v) { const x = from?.[v.from]; return typeof x === "number" || typeof x === "boolean" || (typeof x === "string" && x) ? x : null; }
+  if ("from" in v) { const x = inWords(from?.[v.from]); return typeof x === "number" || typeof x === "boolean" || (typeof x === "string" && x) ? x : null; }
   return "days" in v ? `${dayIn(v.days)}${f?.type === "datetime" ? MORNING : ""}` : v.who === "who" ? who.name : v.who.name;
 }
 const said = (v: unknown, f: MadeField | undefined): string => (typeof v === "string" && (f?.type === "date" || f?.type === "datetime") ? dayWords(v) : String(v));

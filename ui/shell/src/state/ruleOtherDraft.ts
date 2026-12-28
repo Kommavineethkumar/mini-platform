@@ -28,6 +28,8 @@ export function matchChoices(src: TableHere | undefined, t: TableHere | undefine
   for (const f of src.fields) {
     if (!namesIt(f) || (f.type === "text" && saysWho(f.name) && !about(f))) continue;
     if (f.name === src.title) all.push({ value: `${t.title} ${f.name}`, label: "The one with the same name", likely: about(f) || src.one === t.one ? 8 : 2 });
+    // It was picked from an app's list, most likely this one's.
+    else if (f.fixed) all.push({ value: `${t.title} ${f.name}`, label: `The one in its “${f.words}”`, likely: about(f) ? 9 : 2 });
     else all.push({ value: `${t.title} ${f.name}`, label: `The one named in its “${f.words}”`, likely: about(f) ? 8 : f.type === "text" ? 1 : 0 });
   }
   for (const f of src.fields) {
@@ -43,7 +45,7 @@ const amountOf = (src: TableHere | undefined): string => { const f = numbers(src
 /** What of the record can say what this field gets: a day for a day, somebody for somebody, a number for a number. */
 export const fromChoices = (src: TableHere | undefined, f: FieldHere): Option[] => {
   const c = controlOf(f), kind = f.type === "number" ? "number" : c;
-  return (src?.fields ?? []).filter((x) => (x.type === "number" ? "number" : controlOf(x)) === kind || (c === "text" && x.type === "choice")).filter(() => kind !== null && kind !== "choice" && kind !== "yesno").map((x) => ({ value: `f ${x.name}`, label: upper(fieldWords(x.words, "its")) }));
+  return (src?.fields ?? []).filter((x) => (x.type === "number" ? "number" : controlOf(x)) === kind || (c === "text" && (x.type === "choice" || (x.type === "text" && x.fixed)))).filter(() => kind !== null && kind !== "choice" && kind !== "yesno").map((x) => ({ value: `f ${x.name}`, label: upper(fieldWords(x.words, "its")) }));
 };
 /** The fields that can be changed in the other table: a number can always go up and down. Not the one it is found by. */
 export const otherFields = (t: TableHere | undefined, match: string): FieldHere[] => (t?.fields ?? []).filter((f) => f.name !== t?.title && f.name !== match.split(" ")[0] && (f.type === "number" || controlOf(f) !== null));
