@@ -108,7 +108,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
   const doc = win.document;
   const { say } = kit;
   const about = kit.report(io.tools, cfg.limits, io.tables, say);
-  const print = kit.print(win, cfg.ink);
+  const print = kit.print(win, cfg.ink, say);
   const { num } = about;
 
   // ---- small things

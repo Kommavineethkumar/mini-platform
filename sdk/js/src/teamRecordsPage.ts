@@ -8,8 +8,8 @@ import type { CollabHost } from "./collab";
 import { errorFrom } from "./http";
 import { MiniApiError } from "./errors";
 import { isRecord, sameData } from "./protocol";
-import { dueLine, dueTitle, duesOf } from "./recordDue";
-import { alsoOn, didWords, dueTable, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
+import { dayOf, dueLine, dueTitle, duesOf, whoNamed, type DueTable, type Person } from "./recordDue";
+import { alsoOn, didWords, dueTable, fieldValue, itemTitle, labelOf, mountTeamBar, namesOf, personOn, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
 import { openOwnDevices, type OwnKept } from "./ownDevices";
 import { ownHost } from "./ownDevicesHost";
 import type { OwnFiles } from "./teamFiles";
@@ -21,6 +21,7 @@ import { mountMeetings, type Listing } from "./teamMeetView";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 import type { TeamKept } from "./teamKept";
 import type { TeamReports } from "./teamReports";
+import { inWords, foreign, say, speak, why, type TeamSaid } from "./teamSay";
 import { teamShown, type RecordAt, type TeamShown } from "./teamShown";
 
 /** What the page's boot gives. `raw` answers with the status and body as they came; it takes team room paths only. */
@@ -193,6 +194,14 @@ const byHand = (): boolean => (typeof navigator === "undefined" ? undefined : na
 /** The key of the item "What changed" names for a table's records. Mini gives it back when someone presses it there. */
 const itemKey = (table: string | null) => (table && table.length <= 100 ? `records:${table}` : "records");
 
+/** `dueLine` in the app's language: the field itself says what the day is for, as those words are made from its name in English. */
+const dueSaid = (table: string, words: TableWords | undefined) => (at: DueTable, value: unknown, people: readonly Person[], me: string, now: Date): string | null => {
+  const due = duesOf(at, value).filter((d) => d.sure).sort((a, b) => a.value.localeCompare(b.value))[0], f = words?.[table]?.fields?.find((x) => x.name === due?.field);
+  if (!due || !f) return null;
+  const ahead = (dayOf(due.value)?.getTime() ?? 0) + 86_400_000 > now.getTime();
+  const names = ahead ? whoNamed(at, value, people).filter((p) => p.id !== me).map((p) => p.name.split(" ")[0] || p.name) : [];
+  return [`${labelOf(f)}: ${fieldValue(due.value, f.type)}`, ...(names.length ? [say("Mini reminds {0} on the day.", namesOf(names))] : [])].join(" · ");
+};
 /** One store for the page over both: the app's own while records are private, the team's while they are shared. */
 export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[], did: Did = () => {}, talk?: (table: string, id: string) => void, shown?: Pick<TeamShown, "at" | "can" | "hand" | "ask" | "onHanded">, kept: (on: RecordAt, was: RecordValue | undefined, now: RecordValue) => void = () => {}, mineNow: () => void = () => {}, history?: (on: RecordAt) => void, words?: TableWords, remindsDue = false): PageStore {
   /** What the page was last given of each shared record: what an edit started from. */
@@ -216,9 +225,9 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
   const there = (t: string, id: string) => team.records().some((r) => r.table === t && r.id === id);
   /** The page already shows the change: say why it did not hold, and have the page read what is there. */
   const undo = (e: unknown, t?: string, record?: PageRecord) => {
-    const why = said(e);
+    const what = said(e);
     // Said once: by the page where it can give the words back, and else in the line above it.
-    if (record && t && own.lost) { own.lost(t, record, why); if (team.state().notice === why) team.dismiss(); } else team.say(why);
+    if (record && t && own.lost) { own.lost(t, record, why(what)); if (team.state().notice === what) team.dismiss(); } else team.say(what);
     tell();
   };
   // What was written offline and did not hold: the page gives the words back, as for a change that is refused at once.
@@ -287,8 +296,8 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     sharing() {
       const s = team.state();
       if (s.using !== "team") return null;
-      const problem = s.opening ? "The shared records are still opening." : s.readOnly ? "You can look at these records but not change them." : s.offline ? "You are offline. Shared records can be changed here when you are connected." : undefined;
-      return { workspace: s.workspace, ...(everyoneSees(team.roles()) ? {} : { readers: "Everyone who can see these records" }), rows: team.room, me: team.me(), ...(problem ? { problem } : {}) };
+      const problem = s.opening ? say("The shared records are still opening.") : s.readOnly ? say("You can look at these records but not change them.") : s.offline ? say("You are offline. Shared records can be changed here when you are connected.") : undefined;
+      return { workspace: s.workspace, ...(!everyoneSees(team.roles()) ? { readers: say("Everyone who can see these records") } : foreign() ? { readers: say("Everyone in {0}", s.workspace) } : {}), rows: team.room, me: team.me(), ...(problem ? { problem } : {}) };
     },
     views: () => (shared() && !team.state().opening ? team.views : null),
     starts: () => (shared() && !team.state().opening ? team.starts : null),
@@ -324,7 +333,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     due(t, id) {
       const s = team.state(), at = dueTable(t, words), r = s.using === "team" && at ? team.records().find((x) => x.table === t && x.id === id) : undefined;
       if (!at || !r || !duesOf(at, r.value).length) return null;
-      return { line: dueLine(at, r.value, remindsDue ? team.people() : [], team.me().id, new Date()) ?? "", ...(shown && remindsDue && !s.offline ? { remind: () => shown.ask({ table: t, id }, "remind") } : {}) };
+      return { line: (foreign() ? dueSaid(t, words) : dueLine)(at, r.value, remindsDue ? team.people() : [], team.me().id, new Date()) ?? "", ...(shown && remindsDue && !s.offline ? { remind: () => shown.ask({ table: t, id }, "remind") } : {}) };
     },
     reminded() {
       const s = team.state();
@@ -370,7 +379,8 @@ export function readsOf(w: TableWords[string] | undefined): TeamReads | undefine
 }
 
 /** Opens the app's shared records, draws the line that says who can see them, and answers with the store its page works over. */
-export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; open?(table: string, id: string): void; doc?: Document; /** Where the app keeps the person's own things, for their other computers. */ kept?: OwnKept }): Promise<PageStore> {
+export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; /** The words of the app's language. Missing: English. */ said?: TeamSaid; open?(table: string, id: string): void; doc?: Document; /** Where the app keeps the person's own things, for their other computers. */ kept?: OwnKept }): Promise<PageStore> {
+  speak(o.said ?? null);
   const mine = new Map<string, RecordStore>(), fields = Object.fromEntries(o.tables.map((t) => [t, (o.words?.[t]?.fields ?? []).filter((f) => f.type === "file" || f.type === "files").map((f) => f.name)]));
   let who = () => ({ id: "", name: "" });
   const { version, remindsDue } = bridge.init();
@@ -415,7 +425,8 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
   const words = o.words;
   const others = () => team.people().filter((p) => p.id !== team.me().id);
-  return { ...store, listing: (list) => meet.listing(list), showing: (on, by) => { store.showing?.(on, by); meet.showing(on, by); turned?.(on, by); },
+  const views = store.views, reports = store.reports, starts = store.starts;
+  return inWords<PageStore>({ ...store, ...(foreign() ? { views: () => { const v = views?.(); return v ? inWords(v) : null; }, reports: () => { const r = reports?.(); return r ? inWords(r) : null; }, starts: () => { const v = starts?.(); return v ? inWords(v) : null; } } : {}), listing: (list) => meet.listing(list), showing: (on, by) => { store.showing?.(on, by); meet.showing(on, by); turned?.(on, by); },
     handTo: () => { const s = team.state(); return s.using !== "team" || s.readOnly || s.offline || s.opening ? [] : [...new Set(others().map((p) => p.name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); },
     handOver(t, ids, to) {
       const [first, ...rest] = ids.map((id) => ({ table: t, id })).filter(shown.can);
@@ -426,5 +437,5 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
       // The line above the app need not offer the others any more.
       for (const on of rest) handed?.(on);
     },
-    names: (t, field) => namesFor(team, words?.[t] && { [t]: words[t] }, field), missing: (on) => missing?.({ table: on.table, record: on.id }) ?? false };
+    names: (t, field) => namesFor(team, words?.[t] && { [t]: words[t] }, field), missing: (on) => missing?.({ table: on.table, record: on.id }) ?? false });
 }

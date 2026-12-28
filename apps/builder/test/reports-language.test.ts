@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { withApp } from "../src/core/app/history";
 import { type AppRecord, recordTools, RECORD_LIMITS, tablesOf } from "../src/core/app/records";
 import { REPORT_LIMITS, reportTools } from "../src/core/app/reports";
+import print from "../src/core/app/print.ts?raw";
 import workedOut from "../src/core/app/reports.ts?raw";
 import panel from "../src/core/app/reportsPanel.ts?raw";
 import { REPORT_REFUSALS, reportsWords } from "../src/core/app/reportsWords";
@@ -64,7 +65,7 @@ async function open(code: Code, names = ["a", "b", "c"]) {
 describe("the words of the Reports window", () => {
   it("are whole in every language, and each is one that the window says", () => {
     expectWhole(reportsWords);
-    const { missing, unused } = spoken(`${workedOut}\n${panel}`, reportsWords);
+    const { missing, unused } = spoken(`${workedOut}\n${panel}\n${print}`, reportsWords);
     expect(missing).toEqual([]);
     expect(unused).toEqual([...REPORT_REFUSALS]);
   });

@@ -13,8 +13,7 @@ export const TIES_CSS = [
 ].join("");
 
 export function recordTies(io: RecordsIo, ui: PanelUi, some: (records: SomeRecords) => void) {
-  const { el, button, num, count, capital, label } = ui;
-  const { tools } = io;
+  const { el, button, num, count, capital, label, say } = ui;
   const are = (n: number, one: string, many: string) => (n === 1 ? one : many);
   const spec = (name?: string) => io.tables.find((t) => t.name === name);
   const linked = (t: TableSpec) => t.fields.filter((f) => f.type === "link" && spec(f.table));
@@ -52,31 +51,31 @@ export function recordTies(io: RecordsIo, ui: PanelUi, some: (records: SomeRecor
       const lost = rows.filter((r) => held(r, f) && !there.has(held(r, f)));
       if (lost.length === 0) return [];
       const ours = f.required ? [] : lost.filter((r) => io.may("edit", t.name, r.id));
-      const words = `“${label(f)}” of ${count(lost.length, t)} names one that is gone.`;
+      const words = say("“{0}” of {1} names one that is gone.", label(f), count(lost.length, t)), show = say(are(lost.length, "Show it", "Show them"));
       return [el("div", { class: "row" },
         el("p", { class: "bad" }, words),
-        button(are(lost.length, "Show it", "Show them"), () => some({ table: t.name, ids: lost.map((r) => r.id) }), "", { "aria-label": `${are(lost.length, "Show it", "Show them")}: ${words}` }),
-        ours.length > 0 && button("Empty it", () => void empty(t, f, ours.map((r) => r.id)), "", { "aria-label": `Empty “${label(f)}” in ${count(ours.length, t)}` }))];
+        button(show, () => some({ table: t.name, ids: lost.map((r) => r.id) }), "", { "aria-label": `${show}: ${words}` }),
+        ours.length > 0 && button(say("Empty it"), () => void empty(t, f, ours.map((r) => r.id)), "", { "aria-label": say("Empty “{0}” in {1}", label(f), count(ours.length, t)) }))];
     });
     const used = new Set(into.flatMap(({ o, f }) => io.rows(o.name).map((r) => held(r, f))));
     const free = into.length > 0 && sure ? rows.filter((r) => !used.has(r.id)) : [];
     return el("section", {},
       el("h3", {}, `${capital(t.many)} (${num(rows.length)})`),
       el("dl", { class: "ties" },
-        ...row("Belongs to", [
-          ...out.map((f) => { const to = spec(f.table) as TableSpec; return `${target(f, to === t ? `another ${t.one}` : to.one)}${f.required ? ", always" : ""}`; }),
-          ...others.map((f) => `${target(f, f.kind as string)}, kept in another app`),
+        ...row(say("Belongs to"), [
+          ...out.map((f) => { const to = spec(f.table) as TableSpec; const said = target(f, to === t ? say("another {0}", t.one) : to.one); return f.required ? say("{0}, always", said) : said; }),
+          ...others.map((f) => say("{0}, kept in another app", target(f, f.kind as string))),
         ]),
-        ...row("Has", into.filter(({ o }, i) => into.findIndex((x) => x.o === o) === i).map(({ o }) => {
+        ...row(say("Has"), into.filter(({ o }, i) => into.findIndex((x) => x.o === o) === i).map(({ o }) => {
           const n = io.rows(o.name).filter((r) => into.some((x) => x.o === o && here.has(held(r, x.f)))).length;
           return `${capital(o.many)}${n > 0 ? ` (${num(n)})` : ""}`;
         })),
-        ...row("When one is removed", into.length === 0 ? ["Nothing else changes."] : [
-          from(true).length > 0 && `It can’t go while it has ${tools.or(list(from(true)))}, unless they go with it.`,
-          ...from(false).filter(({ o, f }) => !f.required || o === t).map(({ o, f }) => (f.required ? `${capital(o.many)} stay as they are, and still name it.` : `${capital(o.many)} stay, with “${label(f)}” empty.`)),
+        ...row(say("When one is removed"), into.length === 0 ? [say("Nothing else changes.")] : [
+          from(true).length > 0 && say("It can’t go while it has {0}, unless they go with it.", say.or(list(from(true)))),
+          ...from(false).filter(({ o, f }) => !f.required || o === t).map(({ o, f }) => (f.required ? say("{0} stay as they are, and still name it.", capital(o.many)) : say("{0} stay, with “{1}” empty.", capital(o.many), label(f)))),
         ])),
       ...trouble,
-      free.length > 0 && el("div", { class: "row" }, el("p", {}, `Nothing is linked to ${free.length === rows.length ? "any of them" : free.length === 1 ? "one of them" : `${num(free.length)} of them`}.`), free.length < rows.length && button(are(free.length, "Show it", "Show them"), () => some({ table: t.name, ids: free.map((r) => r.id) }), "", { "aria-label": `Show the ${t.many} that nothing is linked to` })));
+      free.length > 0 && el("div", { class: "row" }, el("p", {}, free.length === rows.length ? say("Nothing is linked to any of them.") : say(are(free.length, "Nothing is linked to one of them.", "Nothing is linked to {0} of them."), num(free.length))), free.length < rows.length && button(say(are(free.length, "Show it", "Show them")), () => some({ table: t.name, ids: free.map((r) => r.id) }), "", { "aria-label": say("Show the {0} that nothing is linked to", t.many) })));
   };
 
   /** Worked out again when it is pressed: a teammate may have changed one meanwhile. */
@@ -85,7 +84,7 @@ export function recordTies(io: RecordsIo, ui: PanelUi, some: (records: SomeRecor
     const moves = io.rows(t.name).filter((r) => ids.includes(r.id) && held(r, f) && !there.has(held(r, f)) && io.may("edit", t.name, r.id)).map((r): Move => ({ table: t.name, from: r, to: { ...r, [f.name]: null, updatedAt: Date.now() } }));
     if (moves.length === 0) return open();
     try {
-      await ui.act(`“${label(f)}” is now empty in ${count(moves.length, t)}.`, moves);
+      await ui.act(say("“{0}” is now empty in {1}.", label(f), count(moves.length, t)), moves);
       open();
     } catch (err) {
       open(ui.said(err), true);
@@ -94,8 +93,8 @@ export function recordTies(io: RecordsIo, ui: PanelUi, some: (records: SomeRecor
 
   const open = (word = "", bad = false): void => {
     const about = io.tables.filter((t) => linked(t).length > 0 || naming(t).length > 0 || t.fields.some((f) => f.type === "record" && f.kind));
-    root = el("p", { class: "sub" }, "What belongs to what in this app, and what happens to the rest when one is removed. Links from other apps are not counted.");
-    ui.show("How they are linked", [word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word), ui.note(open), root, ...about.map(one)], [button("Back", ui.home), button("Done", ui.close, "go")]);
+    root = el("p", { class: "sub" }, say("What belongs to what in this app, and what happens to the rest when one is removed. Links from other apps are not counted."));
+    ui.show(say("How they are linked"), [word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word), ui.note(open), root, ...about.map(one)], [button(say("Back"), ui.home), button(say("Done"), ui.close, "go")]);
   };
   return {
     /** Some table of the app names another one. */

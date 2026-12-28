@@ -102,7 +102,7 @@ describe("in an app", () => {
     await wait(() => expect(inside(p, "[data-mini-records]")).toBeTruthy());
     (inside(p, "[data-mini-records]").querySelector("button") as HTMLButtonElement).click();
     const dialog = () => inside(p, "[data-mini-records-window]").querySelector("dialog") as HTMLDialogElement;
-    await wait(() => { const b = dialog().querySelectorAll("button"); (Array.from(b).find((x) => /^Open the table/.test(x.textContent ?? "")) as HTMLButtonElement).click(); });
+    await wait(() => { const b = dialog().querySelectorAll("button"); (Array.from(b).find((x) => /^Tabelle öffnen/.test(x.textContent ?? "")) as HTMLButtonElement).click(); });
     await wait(() => expect(dialog().querySelector(".rows")?.textContent).toContain("Noch kein Wert: Menge"));
     expect(dialog().querySelector(".rows")?.textContent).not.toMatch(/ is empty| are empty/);
   });

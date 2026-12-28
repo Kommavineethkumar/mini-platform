@@ -17,6 +17,7 @@ import { RECORD_PREFIX } from "./app/records";
 import { sanitize } from "./app/sanitize";
 import { usesRecordLinks } from "./app/sharedRecordLinks";
 import { teamKeyFor } from "./app/team";
+import { teamWords } from "./app/teamWords";
 import { sourcesBootSource } from "./app/sources";
 import { effectiveUses } from "./app/uses";
 import { withoutCalls } from "./app/siteCalls";
@@ -86,9 +87,11 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const surfaces = surfacesOf(page);
   // Changes made behind the open page (the Agent, a job, another pane) reach an app that keeps records or has jobs.
   const team = teamKeyFor(draft, surfaces);
+  // The line above an app with shared records speaks the app's language.
+  const said = team ? teamWords(wordsFor(pageLanguage(page))) : null;
   const jobs = jobsOf(page).length > 0;
   const watch = Boolean(surfaces.tables) || jobs;
-  const uses = { kv: caps.includes("storage.kv") || use.length > 0 || !!surfaces.recordsRead, notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.sharedRead || surfaces.recordsRead || caps.includes("shared.data") ? { shared: true } : {}), ...(surfaces.tables ? { records: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(surfaces.sends || setup ? { send: true } : {}), ...(surfaces.shows || usesRecordLinks(page, surfaces.tables ?? []) ? { show: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
+  const uses = { kv: caps.includes("storage.kv") || use.length > 0 || !!surfaces.recordsRead, notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.sharedRead || surfaces.recordsRead || caps.includes("shared.data") ? { shared: true } : {}), ...(surfaces.tables ? { records: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(surfaces.sends || setup ? { send: true } : {}), ...(surfaces.shows || usesRecordLinks(page, surfaces.tables ?? []) ? { show: true } : {}), ...(team ? { team } : {}), ...(said ? { said } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
   // What its maker says is new in this version. Which one a person read is kept in the app's own storage, so an app without any tells nothing.
   const told = draft.sent?.find((x) => x.version === draft.version)?.news ?? [], notes = caps.includes("storage.kv") ? told : [];
   const news: NewsConfig = { version: draft.version, notes, key: NEWS_KEY, own: [KV_PREFIX, RECORD_PREFIX] };
@@ -96,7 +99,7 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const tour: TourWayConfig | null = draft.tour?.off ? null : { file: TOUR_FILE, name: TOUR_NAME, key: TOUR_KEY, kept: caps.includes("storage.kv") };
   const worker = appWorkerSource(draft, app, reach.sites);
   const source = builderSourceJson(draft, app, page);
-  const boot = `${MB_BOOT}\n${languageBoot(page)}\n${daysSource(scriptText(page), Boolean(surfaces.tables))}\n${miniKeysSource()}\n${textRoomSource()}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page, surfaces.tables ? recordsWaySource() : "")}${sourcesBootSource(app.html)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)},${tour ? `(${tourWay.toString()}),${JSON.stringify(tour)}` : "undefined,undefined"}${notes.length ? `,(${newsLine.toString()}),${JSON.stringify(news)}` : ""});`;
+  const boot = `${MB_BOOT}\n${languageBoot(page)}\n${daysSource(scriptText(page), Boolean(surfaces.tables))}\n${miniKeysSource()}\n${textRoomSource()}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page, surfaces.tables ? recordsWaySource(wordsFor(pageLanguage(page))) : "")}${sourcesBootSource(app.html)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)},${tour ? `(${tourWay.toString()}),${JSON.stringify(tour)}` : "undefined,undefined"}${notes.length ? `,(${newsLine.toString()}),${JSON.stringify(news)}` : ""});`;
   // The same words where Mini offers the update, before anyone takes it (docs/CONTRACT.md "Listing material").
   // Only this version's: what came before it is told inside the app, to those who missed it.
   const isNew = told.find((n) => n.version === draft.version)?.text;
@@ -108,7 +111,7 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
     ...iconLayerFiles(draft),
     ...(source ? { [BUILDER_SOURCE_FILE]: source } : {}),
     ...(worker ? { "worker.js": worker } : {}),
-    ...(surfaces.tables ? { [`ui/${PANEL_FILE}`]: recordsPanelSource(draft.name.trim() || "App"), [`ui/${REPORTS_FILE}`]: reportsPanelSource(draft.name.trim() || "App", wordsFor(pageLanguage(page))) } : {}),
+    ...(surfaces.tables ? { [`ui/${PANEL_FILE}`]: recordsPanelSource(draft.name.trim() || "App", wordsFor(pageLanguage(page))), [`ui/${REPORTS_FILE}`]: reportsPanelSource(draft.name.trim() || "App", wordsFor(pageLanguage(page))) } : {}),
     ...(tour ? { [`ui/${TOUR_FILE}`]: tourSource({ ...tourAboutOf(draft, page), steps: draft.tour?.steps ?? [] }) } : {}),
     // What it reads from websites is in the boot script by now.
     "ui/index.html": appPage(withoutCalls(withoutWeb(page)), `\n<meta charset="utf-8">\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),

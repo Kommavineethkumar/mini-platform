@@ -28,7 +28,7 @@ export function saidIn({ english, said }: SaidList, code: string): Said | null {
 export interface Say {
   /** The text in the app's language, with what goes into it. */
   (text: string, ...put: unknown[]): string;
-  /** What went wrong, in the app's language where there are words for it. */
+  /** What went wrong, in the app's language where there are words for it. `$>1` in them is a sentence that is said the same way. */
   why(message: string): string;
   /** "a, b and c", or with `or`. */
   and(list: readonly string[]): string;
@@ -51,7 +51,7 @@ export function sayer(own: Said | null | undefined): Say {
     if (own && Object.hasOwn(own.words, message)) return say(message);
     for (const [pattern, words] of own?.errors ?? []) {
       const m = new RegExp(pattern).exec(message);
-      if (m) return words.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? "").replace(/^./u, (c) => c.toUpperCase());
+      if (m) return words.replace(/\$(>?)(\d)/g, (_, own, i) => (own ? say.why(m[Number(i)] ?? "") : m[Number(i)] ?? "")).trim().replace(/^./u, (c) => c.toUpperCase());
     }
     return message;
   };

@@ -7,6 +7,7 @@
 // older Mini shows it as the comment it is.
 import type { CollabRoom } from "./collab";
 import type { KeptThing, TeamKept } from "./teamKept";
+import { say } from "./teamSay";
 
 /** `records`: how many one meeting goes through. `kept`: how many meetings stay. */
 export const MEET_LIMITS = { records: 200, name: 60, kept: 120, bytes: 16 * 1024 } as const;
@@ -79,8 +80,8 @@ export function readMeeting(k: KeptThing, tables: readonly string[]): Meeting | 
   const places = (x: unknown) => (Array.isArray(x) ? [...new Set(x.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < ids.length))].sort((a, b) => a - b) : []);
   const ended = time(v.ended);
   return {
-    id: k.id, name: text(v.name, MEET_LIMITS.name) || "Meeting", table, ids, at: Number.isInteger(v.at) ? Math.min(Math.max(v.at as number, 0), ids.length - 1) : 0,
-    lead: { id: text(lead.id, 200), name: text(lead.name, 80) || "Someone" }, began, moved: Math.max(time(v.moved), began), ...(ended ? { ended } : {}), seen: places(v.seen), later: places(v.later), rev: k.rev,
+    id: k.id, name: text(v.name, MEET_LIMITS.name) || say("Meeting"), table, ids, at: Number.isInteger(v.at) ? Math.min(Math.max(v.at as number, 0), ids.length - 1) : 0,
+    lead: { id: text(lead.id, 200), name: text(lead.name, 80) || say("Someone") }, began, moved: Math.max(time(v.moved), began), ...(ended ? { ended } : {}), seen: places(v.seen), later: places(v.later), rev: k.rev,
   };
 }
 /** As it is kept: what `readMeeting` reads again. */
@@ -91,7 +92,7 @@ export const isRunning = (m: Meeting, now: number): boolean => !m.ended && now -
 /** A meeting that starts now, at its first record. */
 export function newMeeting(o: { name: string; table: string; ids: readonly string[]; me: { id: string; name: string }; now: number }): Meeting {
   return {
-    id: `m-${o.now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`, name: text(o.name, MEET_LIMITS.name) || "Meeting", table: o.table, ids: [...new Set(o.ids)].slice(0, MEET_LIMITS.records), at: 0,
+    id: `m-${o.now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`, name: text(o.name, MEET_LIMITS.name) || say("Meeting"), table: o.table, ids: [...new Set(o.ids)].slice(0, MEET_LIMITS.records), at: 0,
     lead: o.me, began: o.now, moved: o.now, seen: [0], later: [], rev: 0,
   };
 }
@@ -125,8 +126,8 @@ export function sumOf(m: Meeting, decisions: readonly { id: string; text: string
 export function sumText(m: Meeting, sum: MeetSum, title: (id: string) => string, day: string): string {
   const part = (head: string, rows: readonly string[]) => (rows.length ? [`\n${head}`, ...rows.map((x) => `- ${x}`)] : []);
   return [
-    m.name, `${day}, led by ${m.lead.name}`,
-    ...part("Decided", sum.decided.flatMap((d) => d.said.map((s) => `${title(d.id)}: ${s.text.replace(/\s*\n\s*/g, " ")}${s.by ? ` (${s.by})` : ""}`))),
-    ...part("For next time", [...sum.later, ...sum.missed].map(title)), ...part("Talked about, nothing decided", sum.none.map(title)),
+    m.name, say("{0}, led by {1}", day, m.lead.name),
+    ...part(say("Decided"), sum.decided.flatMap((d) => d.said.map((s) => `${title(d.id)}: ${s.text.replace(/\s*\n\s*/g, " ")}${s.by ? ` (${s.by})` : ""}`))),
+    ...part(say("For next time"), [...sum.later, ...sum.missed].map(title)), ...part(say("Talked about, nothing decided"), sum.none.map(title)),
   ].join("\n");
 }

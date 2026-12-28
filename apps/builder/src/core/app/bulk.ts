@@ -4,6 +4,7 @@
 //
 // One closed function, serialised with `toString()` into the file of the Records window: nothing outside its own body. No DOM.
 import type { AppRecord, Move, recordTools, TableField, TableSpec } from "./records";
+import type { Say } from "./say";
 
 type Tools = ReturnType<typeof recordTools>;
 
@@ -30,7 +31,9 @@ export interface Twins {
 export type Picked = Record<string, string>;
 
 /** `joined`: where a record says which it was joined from (joined.ts). `me`: who is making the change, where records are shared. */
-export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (table: string) => AppRecord[], joined?: { field: string; most: number }, me: () => string = () => "") {
+export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (table: string) => AppRecord[], joined?: { field: string; most: number }, me: () => string = () => "", own?: Say) {
+  /** In the app's language, where the page has it. */
+  const say = own ?? ((text: string, ...put: unknown[]) => text.replace(/\{(\d)\}/g, (_, i) => String(put[Number(i)] ?? "")));
   /** Kinds a person can set here. Any other (a file, one worked out from others, one newer than this) is only shown. */
   const CAN = ["text", "long", "number", "date", "datetime", "yesno", "choice", "link", "email", "url", "list"];
   const canSet = (f: TableField) => CAN.includes(f.type) && !f.works;
@@ -69,7 +72,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
   /** A value as a person reads it. */
   const show = (f: TableField, v: unknown): string => {
     if (v === null || v === undefined || v === "") return "";
-    if (f.type === "yesno") return v === true ? "Yes" : "No";
+    if (f.type === "yesno") return say(v === true ? "Yes" : "No");
     if (f.type === "link") return nameOf(f.table, v);
     if (typeof v === "number") return numbers.format(v);
     if ((f.type === "date" || f.type === "datetime") && typeof v === "string") {
@@ -83,7 +86,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     }
     if (Array.isArray(v)) return v.map((x) => (x && typeof x === "object" ? String((x as { name?: unknown }).name ?? "") : String(x))).join(", ");
     if (typeof v === "object") return typeof (v as { name?: unknown }).name === "string" ? (v as { name: string }).name : "";
-    return typeof v === "boolean" ? (v ? "Yes" : "No") : String(v);
+    return typeof v === "boolean" ? say(v ? "Yes" : "No") : String(v);
   };
 
   // ---- finding
@@ -157,13 +160,32 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
   const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
   const said = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+  /** What the records say of a value that has no words of its own in the app's language (words.ts). */
+  const refused = (err: unknown): unknown => {
+    const m = said(err), of = (pattern: RegExp) => pattern.exec(m)?.slice(1);
+    const none = of(/^There is no (.+?) called "([\s\S]*)"\.$/);
+    if (none) return new Error(say("There is no {0} called \"{1}\".", ...none));
+    const several = of(/^There are (\d+) (.+?) called "([\s\S]*)"\. Use/);
+    if (several) return new Error(say("There are {0} {1} called \"{2}\". Choose another way to say which one.", ...several));
+    const long = of(/^The (.+) can have up to (\S+) characters\. This has (\S+)\.$/);
+    if (long) return new Error(say("The {0} can have up to {1} characters. This has {2}.", ...long));
+    const full = of(/^The (.+) can hold up to (\d+)\. This has (\d+)\.$/);
+    if (full) return new Error(say("The {0} can hold up to {1}. This has {2}.", ...full));
+    return err;
+  };
+
   /** Sets one field of many. It throws when the value itself is no good; a record it would not fit is left. */
   const change = (t: TableSpec, ids: Iterable<string>, f: TableField, given: unknown): BulkPlan => {
-    if (!canSet(f)) throw new Error(`The ${tools.say(f)} cannot be changed here.`);
+    if (!canSet(f)) throw new Error(say("The {0} cannot be changed here.", tools.say(f)));
     const over = overAll();
     const empty = tools.blank(given);
-    if (empty && f.required) throw new Error(`Each ${t.one} must have ${/^[aeiou]/i.test(tools.say(f)) ? "an" : "a"} ${tools.say(f)}.`);
-    const to = empty ? null : tools.value([...tables], f, given, over, true);
+    if (empty && f.required) throw new Error(say(/^[aeiou]/i.test(tools.say(f)) ? "Each {0} must have an {1}." : "Each {0} must have a {1}.", t.one, tools.say(f)));
+    let to: unknown = null;
+    try {
+      if (!empty) to = tools.value([...tables], f, given, over, true);
+    } catch (err) {
+      throw own?.other ? refused(err) : err;
+    }
     const now = byId(t.name);
     const plan: BulkPlan = { moves: [], left: [], already: 0, links: 0 };
     for (const id of ids) {
@@ -377,7 +399,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
       const now = { ...kept, ...sofar } as Record<string, unknown>;
       if (!coin || tools.blank(from[coin.name]) || fold(String(from[coin.name])) === fold(String(now[coin.name] ?? ""))) return {};
       if (moneys.every((m) => tools.blank(now[m.name]) || (picked[m.name] && picked[m.name] === from.id))) return { [coin.name]: from[coin.name] };
-      throw new Error(`This is in ${show(coin, from[coin.name])}. Choose the ${tools.say(coin)} too.`);
+      throw new Error(say("This is in {0}. Choose the {1} too.", show(coin, from[coin.name]), tools.say(coin)));
     };
     for (const f of t.fields) {
       if (!canPick(f)) continue;
@@ -421,7 +443,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     const now = byId(t.name);
     const kept = now.get(keep);
     const others = ids.flatMap((id) => { const r = id === keep ? undefined : now.get(id); return r ? [r] : []; });
-    if (!kept || others.length === 0) throw new Error(`One of these ${t.many} is not there any more.`);
+    if (!kept || others.length === 0) throw new Error(say("One of these {0} is not there any more.", t.many));
     const { filled, wrong } = fill(t, kept, others, picked);
     const going = new Set(others.map((r) => r.id));
     const edits = new Map<string, Move>();

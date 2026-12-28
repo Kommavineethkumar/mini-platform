@@ -5,6 +5,7 @@
 //
 // `printer` is serialised into the page with `toString()`: it may not reference anything outside its own body. Mini's own windows in
 // a made app print with it too (reportsPanel.ts, takeOutPanel.ts).
+import type { Say } from "./say";
 
 /** `mini.print` in a script. */
 export const PRINT_USE = /(?<![\w$.])mini\s*\.\s*print(?![\w$])/;
@@ -28,7 +29,9 @@ export const PRINT_CSS = [
 /** The source the page runs before the app's script when the script uses `mini.print`, or "" (runtime.ts `appBootSource`). */
 export const printBootSource = (html: string): string => (PRINT_USE.test(html) ? `\n((print)=>{const mb=window.__mb;if(mb&&typeof mb.plug==="function")mb.plug(()=>({print}))})((${printer.toString()})(window,${JSON.stringify(PRINT_CSS)}));` : "");
 
-export function printer(win: Window, css: string) {
+export function printer(win: Window, css: string, own?: Say) {
+  /** In the app's language, where the page has it. */
+  const say = own ?? ((text: string, ...put: unknown[]) => text.replace(/\{(\d)\}/g, (_, i) => String(put[Number(i)] ?? "")));
   const doc = win.document;
   let clean: (() => void) | null = null;
 
@@ -37,8 +40,8 @@ export function printer(win: Window, css: string) {
   const print = async (part: unknown, title?: unknown): Promise<"printed" | "saved"> => {
     clean?.();
     const el = part && typeof part === "object" && (part as Element).nodeType === 1 && doc.contains(part as Element) ? (part as HTMLElement) : null;
-    if (!el) throw new Error("There is nothing to print.");
-    const name = String(title ?? doc.title ?? "").replace(/[\u0000-\u001f\u007f\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "Document";
+    if (!el) throw new Error(say("There is nothing to print."));
+    const name = String(title ?? doc.title ?? "").replace(/[\u0000-\u001f\u007f\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || say("Document");
     const style = doc.createElement("style");
     // WebKit on Linux counts a page's length without the margin a page asks for, so rows would be cut in two at the foot of every
     // page. There the print window's own margins hold.
@@ -130,7 +133,7 @@ export function printer(win: Window, css: string) {
     const font = (win.getComputedStyle(doc.body).fontFamily || "system-ui,sans-serif").replace(/[<>{};]/g, "");
     done();
     // style-ok: ink on paper. A printed or saved app is black on white whatever theme it is shown in
-    const page = `<!doctype html><html lang="${doc.documentElement.lang || "en"}" class="light" data-theme="light"><head><meta charset="utf-8">${plain.outerHTML}<style>${styles}</style><style>:root,:root.light{--page:#fff;--card:#fff;--text:#18181b;--muted:#52525b;--border:#d4d4d8;--accent:#2459d6;--on-accent:#fff;--danger:#b8232a;color-scheme:light}body{background:#fff;color:#18181b;font-family:${font};max-width:800px;margin:0 auto;padding:32px}</style></head><body>${copy.outerHTML}</body></html>`;
+    const page = `<!doctype html><html lang="${doc.documentElement.lang || "en"}"${doc.documentElement.dir === "rtl" ? ' dir="rtl"' : ""} class="light" data-theme="light"><head><meta charset="utf-8">${plain.outerHTML}<style>${styles}</style><style>:root,:root.light{--page:#fff;--card:#fff;--text:#18181b;--muted:#52525b;--border:#d4d4d8;--accent:#2459d6;--on-accent:#fff;--danger:#b8232a;color-scheme:light}body{background:#fff;color:#18181b;font-family:${font};max-width:800px;margin:0 auto;padding:32px}</style></head><body>${copy.outerHTML}</body></html>`;
     const link = doc.createElement("a");
     link.href = URL.createObjectURL(new Blob([page], { type: "text/html" }));
     link.download = `${name}.html`;

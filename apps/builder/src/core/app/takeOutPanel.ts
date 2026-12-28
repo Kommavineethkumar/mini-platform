@@ -38,12 +38,12 @@ export const PAPER_CSS = [
   `${P} table{width:100%;border-collapse:collapse;font-size:inherit}`,
   `${P} thead{display:table-header-group}`,
   `${P} tr{break-inside:avoid}`,
-  `${P} :is(th,td){padding:6px 12px 6px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400;white-space:pre-line}`, // style-ok: on paper
-  `${P} :is(th,td):last-child{padding-right:0}`,
+  `${P} :is(th,td){padding:6px 0;padding-inline-end:12px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top;font-weight:400;white-space:pre-line}`, // style-ok: on paper
+  `${P} :is(th,td):last-child{padding-inline-end:0}`,
   `${P} thead th{border-bottom-color:var(--ink);color:var(--soft);font-weight:600;vertical-align:bottom}`,
   `${P} tbody th{font-weight:600}`,
   `${P} .sum>*{border-top:1px solid var(--ink);border-bottom:0;font-weight:600}`,
-  `${P} .n{text-align:right;white-space:nowrap}`,
+  `${P} .n{text-align:end;white-space:nowrap}`,
   `${P} .d{white-space:nowrap}`,
   `${P} .u{overflow-wrap:anywhere;min-width:90px}`, // style-ok: on paper
   `${P} .l{min-width:150px}`, // style-ok: on paper
@@ -89,7 +89,7 @@ type How = "list" | "full" | "alone";
 
 export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { app: string; paper: string }, sheets: ReturnType<typeof sheetWriter>, print: ReturnType<typeof printer>, bulk: ReturnType<typeof recordBulk>) {
   const doc = win.document;
-  const { el, button, choose, num, count, capital, label } = ui;
+  const { el, button, choose, num, count, capital, label, say } = ui;
   const { tools } = io;
   /** What was chosen for a table, while the app is open. */
   const kept = new Map<string, { off: Set<string>; how: How | null; open: boolean }>();
@@ -152,7 +152,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
         return el("div", { class: "part" }, ...title, el("table", {},
           el("thead", {}, el("tr", {}, ...fields.map((f) => el("th", { scope: "col", ...names(f) }, label(f))))),
           el("tbody", {}, ...rows.map((r) => el("tr", {}, ...fields.map((f) => (f.name === p.t.title ? el("th", { scope: "row", ...names(f) }, says(f, r[f.name])) : el("td", names(f), long(f, r[f.name]) ?? says(f, r[f.name])))))),
-            sums.size > 0 && el("tr", { class: "sum" }, ...fields.map((f) => (f.name === p.t.title ? el("th", { scope: "row" }, "Total") : el("td", names(f), sums.get(f) ?? "")))))));
+            sums.size > 0 && el("tr", { class: "sum" }, ...fields.map((f) => (f.name === p.t.title ? el("th", { scope: "row" }, say("Total")) : el("td", names(f), sums.get(f) ?? "")))))));
       }
       return el("div", { class: "part" }, ...title, ...rows.map((r) => el("div", { class: "one" }, single ? null : el("h2", {}, tools.title(p.t, r)), el("dl", {}, ...p.fields.filter((f) => f.name !== p.t.title && filled(f, r[f.name])).map((f) => {
         const v = r[f.name];
@@ -216,7 +216,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
     // ---- its picture
 
     const page = el("div", { class: "page" });
-    const desk = el("div", { class: "desk", role: "img", "aria-label": "How the first page looks" }, page);
+    const desk = el("div", { class: "desk", role: "img", "aria-label": say("How the first page looks") }, page);
     const draw = () => {
       const all = parts();
       if (all.length === 0) return void page.replaceChildren();
@@ -241,22 +241,22 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
     // ---- what it does
 
     const saveAs = (type: "xlsx" | "csv") =>
-      ui.during("Making the spreadsheet", async () => {
+      ui.during(say("Making the spreadsheet"), async () => {
         const all = parts();
         const file = `${name()} ${ui.today()}.${type}`;
         const saved = type === "csv" ? ui.save(file, "text/csv;charset=utf-8", sheets.csv(all[0] as OutPart)) : ui.save(file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", await sheets.xlsx(all));
-        return () => again(`Saved as ${saved}. Look in your downloads.`);
+        return () => again(say("Saved as {0}. Look in your downloads.", saved));
       }, (message) => again(message, true));
 
     const onPaper = async () => {
       const waits: { img: HTMLImageElement; file: unknown }[] = [];
       let sheet: HTMLElement | null = null;
-      await ui.during("Making the page", async () => {
+      await ui.during(say("Making the page"), async () => {
         const all = parts();
         sheet = paper(all, how(), about(all), Infinity, io.file ? (img, file) => void waits.push({ img, file }) : undefined);
         for (const { img } of waits.slice(PICTURES)) img.remove();
         for (let i = 0; i < Math.min(waits.length, PICTURES); i += 8) await Promise.all(waits.slice(i, i + 8).map((w) => load(w.img, w.file)));
-        return () => again(waits.length > PICTURES ? `The first ${num(PICTURES)} pictures are on the page. The others are there by name.` : "");
+        return () => again(waits.length > PICTURES ? say("The first {0} pictures are on the page. The others are there by name.", num(PICTURES)) : "");
       }, (message) => again(message, true));
       const made = sheet as HTMLElement | null;
       if (!made) return;
@@ -265,7 +265,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
       away.style.display = "none";
       doc.documentElement.append(away);
       try {
-        if ((await print(made, name())) === "saved") again("The print window did not open here, so the page is in your downloads. Open it in a browser and print it there.");
+        if ((await print(made, name())) === "saved") again(say("The print window did not open here, so the page is in your downloads. Open it in a browser and print it there."));
       } catch (err) {
         again(ui.said(err), true);
       } finally {
@@ -279,7 +279,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
     const summary = el("summary");
     const sum = () => {
       const off = fields.filter((f) => mine.off.has(f.name)).length;
-      summary.textContent = off === 0 ? "All columns" : `${num(fields.length - off + 1)} of ${num(fields.length + 1)} columns`;
+      summary.textContent = off === 0 ? say("All columns") : say("{0} of {1} columns", num(fields.length - off + 1), num(fields.length + 1));
     };
     sum();
     const columns = fields.length > 0 && el("details", { open: mine.open, ontoggle: () => { mine.open = (columns as HTMLDetailsElement).open; } }, summary, el("div", {}, ...fields.map((f) => {
@@ -291,21 +291,21 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
       } });
       return el("label", { class: "c" }, box, el("span", {}, label(f)));
     })));
-    const hows = [{ label: "As a list", value: "list" }, { label: total === 1 ? "In full" : "Each in full", value: "full" }, { label: "Each on its own page", value: "alone" }].slice(0, total === 1 ? 2 : 3) as { label: string; value: How }[];
-    const what = t ? count(total, t) : `${num(total)} ${total === 1 ? "record" : "records"} in ${num(parts().length)} lists`;
-    ui.show(t ? `Print or save ${t.many}` : "Print or save everything", [
+    const hows = [{ label: say("As a list"), value: "list" }, { label: say(total === 1 ? "In full" : "Each in full"), value: "full" }, { label: say("Each on its own page"), value: "alone" }].slice(0, total === 1 ? 2 : 3) as { label: string; value: How }[];
+    const what = t ? count(total, t) : say(total === 1 ? "{0} record in {1} lists" : "{0} records in {1} lists", num(total), num(parts().length));
+    ui.show(t ? say("Print or save {0}", t.many) : say("Print or save everything"), [
       word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word),
       el("div", { class: "out" },
         el("div", {},
-          choices.length > 1 ? el("label", {}, el("span", { class: "sub" }, "Which"), choose("Which", choices.map((c, value) => ({ label: capital(c.label), value })), at, (to) => again("", false, to))) : el("p", {}, what),
+          choices.length > 1 ? el("label", {}, el("span", { class: "sub" }, say("Which")), choose(say("Which"), choices.map((c, value) => ({ label: capital(c.label), value })), at, (to) => again("", false, to))) : el("p", {}, what),
           columns,
-          el("label", {}, el("span", { class: "sub" }, "On paper"), choose("On paper", hows, hows.findIndex((h) => h.value === how()), (v) => {
+          el("label", {}, el("span", { class: "sub" }, say("On paper")), choose(say("On paper"), hows, hows.findIndex((h) => h.value === how()), (v) => {
             mine.how = v;
             draw();
           })),
-          el("p", { class: "sub" }, t ? "The spreadsheet opens in Excel, Numbers and Google Sheets. " : "The spreadsheet has one sheet for each list. It opens in Excel, Numbers and Google Sheets.", t && el("button", { type: "button", class: "link", onclick: () => void saveAs("csv") }, "Save as .csv instead"), t?.fields.some((f) => f.type === "long") && ". Notes are plain words in it.")),
+          el("p", { class: "sub" }, t ? `${say("The spreadsheet opens in Excel, Numbers and Google Sheets.")} ` : say("The spreadsheet has one sheet for each list. It opens in Excel, Numbers and Google Sheets."), t && el("button", { type: "button", class: "link", onclick: () => void saveAs("csv") }, say("Save as .csv instead")), t?.fields.some((f) => f.type === "long") && `. ${say("Notes are plain words in it.")}`)),
         desk),
-    ], [button("Back", leave), button("Save as a spreadsheet", () => saveAs("xlsx")), button("Print or save as PDF", onPaper, "go")], true);
+    ], [button(say("Back"), leave), button(say("Save as a spreadsheet"), () => saveAs("xlsx")), button(say("Print or save as PDF"), onPaper, "go")], true);
     draw();
   };
 
