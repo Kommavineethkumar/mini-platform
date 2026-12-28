@@ -53,7 +53,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
   // The person who wants it, not the one who does it.
   const ASKED = /\b(?:(?:asked|requested|reported|raised|submitted|ordered|suggested|proposed) by|who (?:asks|asked|needs it|wants it)|requester|reporter|requestor|submitter|asker)\b|^from\b/;
   // Who is to say yes or no.
-  const ANSWERS = /\b(?:approver|reviewer|approves|reviews|approval by|to approve|to review|decides|sign ?off by|signs off|says (?:yes|if))\b/;
+  const ANSWERS = /\b(?:approver|reviewer|approves|reviews|approval by|to approve|to review|decides|sign ?off by|signs off|says? (?:yes|if))\b/;
   // Who only wants to hear of it, or liked it.
   const LOOKS = /\b(?:watch(?:ers?|ing)|followers?|cc|informed|seen by|read by|likes?|liked by|votes?|voters?|interested)\b/;
   // Something that already happened to it. "Taken by" and "assigned to" say who has it now.
@@ -77,6 +77,12 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
   const isDay = (f: TableField) => f.type === "date" || f.type === "datetime";
   const named = (f: TableField) => `${split(f.name)}${f.label ? ` | ${split(f.label)}` : ""}`;
 
+  /** Where the answer to a question is a record of its own, as it is where only the one who was asked may write it. */
+  const reply = (t: TableSpec, all: TableSpec[]) => {
+    const to = all.find((o) => /^(?:answer|reply|decision|verdict)$/.test(split(o.one)) && o.fields.some((f) => f.type === "link" && f.table === t.name));
+    return to && { table: to.name, by: to.fields.find((f) => f.type === "link" && f.table === t.name)?.name ?? "" };
+  };
+
   type Means = { who: { name: string; as: "does" | "answers" | "asked"; from?: string }[]; due: string; event: boolean; status: string[]; ticks: string[]; days: string[] };
   /** What each table's fields mean, worked out once. */
   const known = new Map<TableSpec, Means>();
@@ -88,7 +94,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
     const due = last ?? days.find((f) => !PAST.test(named(f)) && EVENT.test(named(f)));
     const who = t.fields.flatMap((f): Means["who"] => {
       const n = named(f), to = f.type === "link" ? all.find((o) => o.name === f.table && (PEOPLE.test(split(o.one)) || PEOPLE.test(split(o.many)))) : undefined;
-      if (f.works || !(to || f.type === "text" || f.type === "list" || f.type === "choice") || (f.name === t.title && !(due && WHO.test(split(f.name))))) return [];
+      if (f.works || !(to || f.type === "text" || f.type === "list" || f.type === "choice") || (f.name === t.title && !((due || reply(t, all)) && WHO.test(split(f.name))))) return [];
       const from = to ? { from: to.name } : {};
       if (ASKED.test(n)) return [{ name: f.name, as: "asked", ...from }];
       if (HAPPENED.test(n) || LOOKS.test(n)) return [];
@@ -103,7 +109,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
       status: said.map((f) => f.name),
       // "Paid" is not the end of an order that has a status of its own.
       ticks: said.length ? [] : t.fields.filter((f) => f.type === "yesno" && OVER.test(split(f.name))).map((f) => f.name),
-      days: said.length ? [] : days.filter((f) => OVER.test(split(f.name).replace(/ (?:date|day|on|at)$/, ""))).map((f) => f.name),
+      days: said.length ? [] : t.fields.filter((f) => { const n = split(f.name), day = n.replace(/ (?:date|day|on|at)$/, ""); return isDay(f) ? OVER.test(day) : f.type === "text" && (n === "stopped" || (n !== day && (day === "signed" || OVER.test(day)))); }).map((f) => f.name),
     };
     known.set(t, at);
     return at;
@@ -169,13 +175,18 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
       const names = (m: Means, r: AppRecord) => m.who.filter((f) => isMe(f.from ? titled(f.from, r[f.name]) : r[f.name])).map((f) => f.as);
       const link = t.fields.find((f) => f.type === "link" && f.table && !k.who.some((w) => w.name === f.name));
       const over = tableOf(link?.table), above = over ? of(over, io.tables) : null;
-      const ends = k.status.length + k.ticks.length + k.days.length > 0;
+      const said = k.who.some((f) => f.as === "answers") ? reply(t, io.tables) : undefined;
+      const replied = new Set(said ? [...(rows.get(said.table)?.values() ?? [])].map((a) => a[said.by]) : []);
+      const ends = !!said || k.status.length + k.ticks.length + k.days.length > 0;
       for (const r of rows.get(t.name)?.values() ?? []) {
         if (r.demo) continue;
         const asks = io.asks(t.name, r.id);
-        if (!asks && finished(t, k, r)) continue;
+        if (!asks && (finished(t, k, r) || replied.has(r.id))) continue;
         const as = names(k, r);
         const up = over && link ? rows.get(over.name)?.get(String(r[link.name])) : undefined;
+        // A yes to a draft of something that was stopped, or signed, waits for nobody.
+        const top = over && up ? over.fields.find((f) => f.type === "link" && f.table) : undefined, topOf = tableOf(top?.table), whole = topOf && top && up ? rows.get(topOf.name)?.get(String(up[top.name])) : undefined;
+        if (said && ((above && over && up && finished(over, above, up)) || (topOf && whole && finished(topOf, of(topOf, io.tables), whole)))) continue;
         // A purchase is answered by who says yes to its budget.
         const answers = ends && (as.includes("answers") || (open(t, k, r) && !k.who.some((f) => f.as === "answers") && !!up && !!above && names(above, up).includes("answers")));
         // Whoever added a request asked for it, when the box for that was left empty.
@@ -197,12 +208,12 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
         const stays = k.status.some((f) => STAYS.test(split(String(r[f] ?? ""))));
         const group = asks || answers ? "answer" : !own ? "asked" : due && n < 0 ? "late" : due && n < 7 ? "soon" : due || (ends && !stays) ? "rest" : "own";
         const parent = up && over ? tools.title(over, up) : "";
-        const name = tools.title(t, r), mine = parent && isMe(name);
+        const name = tools.title(t, r), mine = parent && isMe(name), about = said && mine && topOf && whole ? tools.title(topOf, whole) : "";
         const state = k.status.map((f) => r[f]).find((s) => typeof s === "string" && s);
         out.push({
           table: t, r, group, due,
-          title: (mine ? parent : name) || `${t.one.charAt(0).toUpperCase()}${t.one.slice(1)} without a name`,
-          more: [mine ? "" : parent, typeof state === "string" ? state : ""].filter(Boolean),
+          title: (mine ? about || parent : name) || `${t.one.charAt(0).toUpperCase()}${t.one.slice(1)} without a name`,
+          more: [mine ? "" : parent, about ? parent : "", typeof state === "string" ? state : ""].filter(Boolean),
         });
       }
     }
