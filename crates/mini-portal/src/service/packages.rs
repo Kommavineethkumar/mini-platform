@@ -625,6 +625,16 @@ pub fn get_package(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> 
     }))
 }
 
+/// A listing as `user` gets it: what was said about an app is for whoever shared it and those who let it in, not for everyone who
+/// can see it.
+fn listing_for(tx: &mut Tx<'_>, user: &User, l: &Listing) -> MiniResult<Value> {
+    let mut shown = listing_json(tx, l)?;
+    if l.requested_by != user.id && !perm::can(tx, user, Perm::Approve, &scope_target(l))? {
+        shown["vibe"] = Value::Null;
+    }
+    Ok(shown)
+}
+
 pub fn list_versions(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let p = tx.package_by_id(id)?.ok_or_else(|| MiniError::not_found("Package not found."))?;
     let versions = visible_versions(tx, user, &p)?;
@@ -635,12 +645,7 @@ pub fn list_versions(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value
     for (v, ls) in versions {
         let mut listings = Vec::new();
         for l in &ls {
-            let mut shown = listing_json(tx, l)?;
-            // What was said about an app is for whoever shared it and those who let it in, not for everyone who can get it.
-            if l.requested_by != user.id && !perm::can(tx, user, Perm::Approve, &scope_target(l))? {
-                shown["vibe"] = Value::Null;
-            }
-            listings.push(shown);
+            listings.push(listing_for(tx, user, l)?);
         }
         out.push(json!({
             "version": v.version, "sha256": v.sha256, "size": v.size, "manifest": v.manifest, "scan": v.scan,
@@ -671,7 +676,7 @@ pub fn pending(tx: &mut Tx<'_>, user: &User, org: Option<&str>, scope: Option<&s
         for l in tx.listings(Some(ListingStatus::Pending), Some(&p.org_id))? {
             let here = l.scope_kind == ScopeKind::Project && l.scope_id.as_deref() == Some(p.id.as_str());
             if here && (app_sharing::is_for(&l, &user.id) || can_review(tx, user, &l)?) {
-                out.push(listing_json(tx, &l)?);
+                out.push(listing_for(tx, user, &l)?);
             }
         }
         return Ok(json!({"listings": out}));

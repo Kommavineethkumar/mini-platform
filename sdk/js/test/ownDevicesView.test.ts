@@ -18,7 +18,7 @@ function setup(own: Partial<OwnState> = {}, team: Partial<TeamState> = {}, o: { 
     settle: vi.fn(async (key: string) => { clashes = clashes.filter((c) => c.key !== key); to({}); }), dismiss: vi.fn(() => to({ notice: undefined })),
   };
   const state = { ...base, ...team };
-  const t = { state: () => state, onState: () => () => {}, countMine: async () => o.mine ?? 0, news: () => [], people: () => [], comments: () => [], records: () => [], me: () => ({ id: "me", name: "Kim Park" }), roles: () => null, may: () => true } as unknown as TeamRecords;
+  const t = { state: () => state, onState: () => () => {}, countMine: async () => o.mine ?? 0, news: () => [], people: () => [], comments: () => [], records: () => [], approvals: () => [], me: () => ({ id: "me", name: "Kim Park" }), roles: () => null, may: () => true } as unknown as TeamRecords;
   const app = { words, devices: { own: d as unknown as OwnDevices, files: !!o.files } };
   const says = (panel: Parameters<typeof barView>[1] = "none") => { const v = barView(state, panel, o.mine ?? 0, t, app); return v && { text: v.text, more: v.more, buttons: v.choices.map((c) => c.label) }; };
   return { d, t, app, says, to };

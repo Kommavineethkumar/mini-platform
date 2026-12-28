@@ -58,6 +58,7 @@ Show the sentence as it is. Mini never gives rows it is not sure of.
 
 A source can have inputs, such as a city or a search. `list` names them; give a value for each: `read(id, { input: { city: "Pune" } })`. What you leave out is
 the value that stood there when it was saved. A source can be asked with at most 60 different sets of values in an hour.
+The values become part of the address, so the question to the person names the inputs and the sites they are sent to.
 
 ## Carry a source in your app
 

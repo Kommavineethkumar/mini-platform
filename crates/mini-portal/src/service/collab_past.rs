@@ -157,19 +157,37 @@ pub fn read(tx: &mut Tx<'_>, user: &User, p: &RoomPath, q: PastQuery) -> MiniRes
     Ok(out)
 }
 
-/// `DELETE …/{room}/past?id=`: what a record was before goes for good. For those who look after the app.
-pub fn forget(tx: &mut Tx<'_>, user: &User, p: &RoomPath, q: PastQuery) -> MiniResult<Value> {
+/// `DELETE …/{room}/past?id=`: what a record was before goes for good, and with a record that was removed what people said about
+/// it. For those who look after the app. Returns the change to the comments too, to tell the open streams of.
+pub fn forget(tx: &mut Tx<'_>, user: &User, p: &RoomPath, q: PastQuery) -> MiniResult<(Value, Option<CollabDraft>)> {
     let (room, made) = opened(tx, user, p)?;
     if !made.manages() {
         return Err(MiniError::forbidden("Only the people who manage this app can do that.").with_detail(json!({"code": "collab_forbidden"})));
     }
     let id = q.id.filter(|id| valid_id(id)).ok_or_else(|| MiniError::invalid("Say which record."))?;
     let dropped = tx.past_forget(&room.key, &id)?;
-    if dropped > 0 {
+    let gone = tx.collab_entry(&room.key, "e", &id)?.is_none_or(|r| r.tomb);
+    let (comments, event) = if gone { drop_comments(tx, user, &room, p, &id)? } else { (0, None) };
+    if dropped > 0 || comments > 0 {
         audit(
             tx, Some(&room.key.org_id), Some(user), "collab.past.forget", "collab", &format!("{}/{}", room.key.app_id, room.key.room),
-            json!({"workspaceId": room.workspace_id, "projectId": room.project_id, "appId": room.key.app_id, "room": room.key.room, "id": id}),
+            json!({"workspaceId": room.workspace_id, "projectId": room.project_id, "appId": room.key.app_id, "room": room.key.room, "id": id, "comments": comments}),
         )?;
     }
-    Ok(json!({"ok": true, "dropped": dropped}))
+    Ok((json!({"ok": true, "dropped": dropped, "comments": comments}), event))
+}
+
+/// Takes out what was said about a record, as whoever wrote it would: an ordinary change to the room of the comments.
+fn drop_comments(tx: &mut Tx<'_>, user: &User, room: &Room, p: &RoomPath, id: &str) -> MiniResult<(usize, Option<CollabDraft>)> {
+    let Some((talk, table)) = collab_roles::talk(p) else { return Ok((0, None)) };
+    let key = CollabRoomKey { room: talk.room.clone(), ..room.key.clone() };
+    let ops: Vec<Value> = tx.collab_entries_since(&key, 0)?.iter()
+        .filter(|row| collab_roles::about(row, table, id))
+        .map(|row| json!({"op": "del", "id": row.key}))
+        .collect();
+    if ops.is_empty() {
+        return Ok((0, None));
+    }
+    let (answer, event) = send_with_limit(tx, user, &talk, OpsIn { ops, session: None }, false, MAX_ROOM_ENTRIES as usize)?;
+    Ok((answer["applied"].as_array().map_or(0, Vec::len), event))
 }

@@ -69,6 +69,8 @@ fn org_builder_starters_publish_list_patch_and_retract() {
     let full = p.ok(p.get(&format!("{}/{id}", starters_url(org)), &c.lena));
     assert_eq!(full["starter"]["html"], UPDATED_HTML);
     assert_eq!(full["starter"]["header"]["name"], "Team Requests");
+    // The plan a version of Builder sends along is its maker's: nobody gets it, the maker included.
+    assert!(full["starter"].get("plan").is_none() && updated["starter"].get("plan").is_none(), "{full}");
 
     assert_eq!(p.post(&starters_url(org), &c.lena, starter_payload("Guest Starter", SAMPLE_HTML)).0, 403);
     assert_eq!(p.delete(&format!("{}/{id}", starters_url(org)), &c.lena).0, 403);
@@ -103,4 +105,34 @@ fn org_builder_starter_rejects_secrets_and_local_paths() {
 
     let with_path = starter_payload("Local Path", "<html><body>/Users/alice/Documents/notes.txt</body></html>");
     assert_eq!(p.post(&starters_url(org), &c.rahul, with_path).0, 400);
+}
+
+#[test]
+fn org_builder_starter_header_is_read_like_the_page() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let mut inside = starter_payload("Header", SAMPLE_HTML);
+    inside["header"]["settings"] = json!([{ "default": "Bearer abcdef" }]);
+    let (status, said) = p.post(&starters_url(org), &c.rahul, inside);
+    assert_eq!(status, 400);
+    assert!(said.to_string().contains("Starter header"), "{said}");
+}
+
+#[test]
+fn org_builder_starter_under_a_removed_ones_id_is_its_new_makers() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let mut first = starter_payload("Team Requests", SAMPLE_HTML);
+    first["id"] = json!("requests");
+    p.ok(p.post(&starters_url(org), &c.rahul, first.clone()));
+    let one = format!("{}/requests", starters_url(org));
+    p.ok(p.delete(&one, &c.rahul));
+    p.ok(p.post(&starters_url(org), &c.outsider, first));
+    let (theirs, not) = (p.ok(p.get(&one, &c.outsider))["starter"].clone(), p.ok(p.get(&one, &c.rahul))["starter"].clone());
+    assert_eq!((&theirs["mine"], &theirs["canEdit"]), (&json!(true), &json!(true)));
+    assert_eq!((&not["mine"], &not["canEdit"]), (&json!(false), &json!(false)));
+    assert_eq!(p.patch(&one, &c.rahul, json!({ "name": "Mine" })).0, 403);
+    p.ok(p.patch(&one, &c.outsider, json!({ "name": "Support requests" })));
 }

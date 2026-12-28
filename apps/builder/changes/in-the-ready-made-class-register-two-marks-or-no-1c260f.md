@@ -1,0 +1,1 @@
+patch: In the ready-made Class register, two marks or notes that two leaders wrote for the same day with no connection both show, until one of them chooses, and a question about a record says whose it is

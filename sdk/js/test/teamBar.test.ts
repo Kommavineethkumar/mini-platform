@@ -1226,6 +1226,22 @@ describe("opened at a record a teammate sent", () => {
     expect(team.join).toHaveBeenCalledOnce();
     expect(open).toHaveBeenCalledWith("deals", "a");
   });
+  it("an app that was closed waits until it knows whether the records are shared", async () => {
+    const f = fakeTeam({ available: false }), open = vi.fn();
+    let known = () => {};
+    Object.assign(f.team, { say: vi.fn(), checked: new Promise<void>((r) => { known = r; }) });
+    off = mountTeamBar(f.team, document, undefined, { open, onSent: (cb) => cb(sent) }); await tick();
+    f.to({}); await tick();
+    f.to({ available: true, shared: true, sharedBy: "Asha", undecided: true }); known(); await tick();
+    expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
+    await press("Open the shared records");
+    expect(open).toHaveBeenCalledWith("deals", "a");
+  });
+  it("lets go of it where there is no team", async () => {
+    const { open, to } = await at({ available: false });
+    to({ available: true, shared: true, using: "team" }); await tick();
+    expect(open).not.toHaveBeenCalled();
+  });
   it("lets it be: the line is as it was, and nothing opens later", async () => {
     const { open, to } = await at({ shared: true, sharedBy: "Asha" });
     await press("Not now");
@@ -1360,6 +1376,13 @@ describe("changes made with no connection", () => {
     expect(settleClash).toHaveBeenLastCalledWith("deals/b", "theirs");
     expect(bar()?.querySelector("li")).toBeNull();
     expect(bar()?.textContent).toContain("Shared with Design");
+  });
+  it("names what the record belongs to, where its own name fits many", async () => {
+    const { team } = fakeTeam({ ...on, clashes: 1 }), w = { people: { one: "person", title: "name" }, months: { one: "month", title: "month", fields: [{ name: "marks", type: "long" }, { name: "person", type: "link", table: "people" }] } };
+    Object.assign(team, { records: () => [{ table: "people", id: "p", value: { name: "Kai" }, at: 1 }], clashes: () => [{ key: "months/a/marks", table: "months", id: "a", kind: "field", field: "marks", mine: "8 Late", theirs: "8 Away", value: { month: "2026-12", person: "p" }, by: "Sam Lee", at: 1 }] });
+    off = mountTeamBar(team, document, undefined, { words: w }); await tick();
+    await press("Choose");
+    expect(bar()?.querySelector("li")?.textContent).toContain("Marks of 2026-12 · Kai");
   });
   it("names both where it is about a record of another app, and offers no way to keep the two in one", async () => {
     const { team } = fakeTeam({ ...on, clashes: 1 }), w = { deals: { one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "customer", type: "record", was: ["client"] }] } };
