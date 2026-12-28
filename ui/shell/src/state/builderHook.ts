@@ -295,8 +295,9 @@ if (typeof window !== "undefined") window.addEventListener("message", (event:Mes
     builderSettleRequest.value={appId};
     return;
   }
-  if (value.type!=="mini.builder.install" || !("base64" in value) || typeof value.base64!=="string" || value.base64.length>8*1024*1024) return;
+  if (value.type!=="mini.builder.install" || !("base64" in value) || typeof value.base64!=="string") return;
   if (!fromBuilderFrame(event.source)) return;
+  if (value.base64.length>8*1024*1024) { toast("This app is too big to add to Mini. Use fewer or smaller pictures in it, then try again."); return; }
   if ("appId" in value) noteHome(value.appId);
   // An update names no row: an app the person took out of a project stays out.
   builderInstallRequest.value={name:"name" in value&&typeof value.name==="string"?value.name.slice(0,80):"Your project",base64:value.base64,...("naming" in value&&value.naming===true?{naming:true as const}:{}),...("row" in value&&typeof value.row==="string"&&!("appId" in value&&typeof value.appId==="string"&&appById.peek().has(value.appId))&&/^app:[\w.:-]{1,120}$/.test(value.row)?{row:value.row}:{})};
