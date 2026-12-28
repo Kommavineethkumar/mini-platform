@@ -221,7 +221,7 @@ two moments, so a shared record also says which one was meant.
   before in New York, so an app's own script gets a `Date` of its own (`core/app/days.ts`): a day alone says that day in every zone, by its parts
   and in words, and is over when the reader's own day is. "Today", cut from `toISOString()`, is the day on the reader's clock. Times are left as
   they are, and so is Mini's own code in the page. An app that names no `Date` gets none of it.
-- The ready-made shift, helper and room apps keep an end as an hour alone ("17:00"). `mini.ends`
+- The ready-made shift, helper, room and course apps keep an end as an hour alone ("17:00"). `mini.ends`
   (`core/app/ends.ts`) reads it on the clock its start was written on, and puts it back as it came.
 - Private records keep no zone.
 
