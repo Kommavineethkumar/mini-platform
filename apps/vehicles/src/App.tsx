@@ -4,7 +4,7 @@ import { saveCsv } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineKey } from "@mini/sdk/linked";
-import { Button, EmptyPanel, ErrorNote, IconButton, KindTile, LinkButton, ListRow, MenuItem, MenuSep, Pill, Popover, RemindMeDialog, Select, Skeleton, RollingFigures, type StackToast, ToastStack, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, IconButton, KindTile, LinkButton, ListRow, MenuItem, MenuSep, Pill, Popover, RemindMeDialog, Select, RollingFigures, type StackToast, ToastStack, useKeepFocus, useListMotion, useMakesRoom, WaitingRows } from "@mini/kit";
 import { DeletedDialog, HistoryDialog, StepButtons, useSteps } from "@mini/past";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -168,7 +168,7 @@ export function App() {
     <main ref={page} class="mini-root vehicles" data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       <div class="vh-main">
-        {!shown ? (error ? <ErrorNote error={error} /> : <div class="vh-wait" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
+        {!shown ? (error ? <ErrorNote error={error} /> : <WaitingRows class="vh-wait" shape="cards" head rows={2} label="Reading your vehicles" />)
           : !book || !v ? (
             <EmptyPanel fill level={2} icon="map" title="What do you drive or ride?" body="Write down each fill-up and see how far a litre really goes. Keep the last day of the insurance and the next service here too.">
               <div class="vh-first"><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle" })}>Add your car</Button>

@@ -193,7 +193,7 @@ describe("Capital in plain sentences: each sentence links to its rows", () => {
     expect(litRows().sort()).toEqual(["cat:Learning", "closed"]);
     expect(must(host.querySelector('.cw [role="status"]')).textContent).toBe("Lit in the numbers: Learning, Closed hours.");
     // Every lit row shows the number the sentence states.
-    expect(must(host.querySelector('[data-ref="closed"] .kpi-v')).textContent).toBe("6");
+    expect(must(host.querySelector('[data-ref="closed"] .mini-stat-v')).textContent).toBe("6");
     expect(must(host.querySelector('[data-ref="cat:Learning"] .cat-n')).textContent).toBe("6");
     // Pressed again, the rows go dark.
     await press(btn);

@@ -1,5 +1,5 @@
 // Match: a board of fronts and backs, paired by pressing one and then the other, against the clock (match.ts).
-import { bump, Button, ErrorNote, gridStep, Icon, IconButton, personActed, settle, Skeleton, useDelayed } from "@mini/kit";
+import { bump, Button, ErrorNote, gridStep, Icon, IconButton, personActed, settle, Skeleton, useDelayed, Meter } from "@mini/kit";
 import { windowOpen } from "@mini/bring/brought";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -167,7 +167,7 @@ export function MatchView({ deck, onLeave, onMissed }: { deck: string; onLeave: 
       <header class="review-top">
         <IconButton icon="x" label="Leave the game" shortcut="Esc" onClick={onLeave} />
         <div class="progress">
-          <div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${(all - there) / all})` }} /></div>
+          <Meter class="meter" size="sm" decorative label="Done so far" value={(all - there) / all} />
           <span class="num">{`${all - there} of ${counted(all, "pair")}`}</span>
         </div>
         <span class="match-clock num" ref={timer}><Icon name="clock" size={16} /><span class="sr-only">Time: </span>{clockWords(clock.shown + play.wrong * WRONG_MS)}{play.wrong > 0 && <span key={play.wrong} class="added" aria-hidden="true">{`+${WRONG_MS / 1000} s`}</span>}</span>

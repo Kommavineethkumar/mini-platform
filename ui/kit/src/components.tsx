@@ -789,8 +789,8 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
  * (the row used last, else the selected row, else the first), ArrowUp / ArrowDown / Home / End move between rows, and
  * Enter or Space opens the focused row. Keys pressed on a control inside a cell stay with that control.
  */
-export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact, empty, label, chunkSize = DEFAULT_CHUNK_INITIAL, hasMore, onEndReached, resetKey }: {
-  columns: { key: string; title: ComponentChildren; width?: number; render: (row: T) => ComponentChildren; align?: "left" | "right" | "center" }[];
+export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact, empty, label, chunkSize = DEFAULT_CHUNK_INITIAL, hasMore, onEndReached, resetKey, bodyRef, rowAttrs }: {
+  columns: { key: string; title: ComponentChildren; width?: number; render: (row: T) => ComponentChildren; align?: "left" | "right" | "center"; /** The order the rows stand in by this column, for `aria-sort` (DataTable). */ sort?: "ascending" | "descending" | "none"; class?: string }[];
   rows: T[];
   rowKey?: (row: T, index: number) => string | number;
   onRowClick?: (row: T) => void;
@@ -809,8 +809,13 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact,
    * first paint, instead of mounting every row the table had grown to at once (round two hundred and ninety-two).
    */
   resetKey?: unknown;
+  /** The rows' own element, for `useListMotion`. */
+  bodyRef?: RefObject<HTMLTableSectionElement>;
+  /** More attributes for a row: `data-flip-key`, a mark of its own. */
+  rowAttrs?: (row: T, index: number) => JSX.HTMLAttributes<HTMLTableRowElement> & Record<`data-${string}`, unknown>;
 }) {
-  const body = useRef<HTMLTableSectionElement>(null);
+  const ownBody = useRef<HTMLTableSectionElement>(null);
+  const body = bodyRef ?? ownBody;
   const [cursor, setCursor] = useState(-1);
   // A table wider than its place (five columns in a 390 px pane) scrolls sideways inside its own box, instead of dragging
   // the whole page sideways with it. The box exists only while it is needed: a table that fits keeps its sticky header.
@@ -872,12 +877,12 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact,
       aria-label={wide && !keyed ? label : undefined}
     >
     <table class="tbl" aria-label={label}>
-      <thead><tr>{columns.map((c) => <th key={c.key} scope="col" style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
+      <thead><tr>{columns.map((c) => <th key={c.key} scope="col" class={c.class} aria-sort={c.sort} style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
       <tbody ref={body}>
         {visibleRows.map((r, i) => (
           <tr key={rowKey ? rowKey(r, i) : i} class={selected?.(r) ? "sel" : ""} aria-current={keyed && selected?.(r) ? "true" : undefined} data-clickable={keyed ? "" : undefined} onClick={() => onRowClick?.(r)} style={{ cursor: onRowClick ? "default" : undefined }}
-            tabIndex={keyed ? (i === stop ? 0 : -1) : undefined} onKeyDown={keyed ? (e) => onKey(e, r, i) : undefined} onFocus={keyed ? () => setCursor(i) : undefined}>
-            {columns.map((c) => <td key={c.key} style={{ height: compact ? 34 : undefined, textAlign: c.align }}>{c.render(r)}</td>)}
+            tabIndex={keyed ? (i === stop ? 0 : -1) : undefined} onKeyDown={keyed ? (e) => onKey(e, r, i) : undefined} onFocus={keyed ? () => setCursor(i) : undefined} {...rowAttrs?.(r, i)}>
+            {columns.map((c) => <td key={c.key} class={c.class} style={{ height: compact ? 34 : undefined, textAlign: c.align }}>{c.render(r)}</td>)}
           </tr>
         ))}
       </tbody>

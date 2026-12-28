@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Checkbox, Dialog, Field, Icon, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, IconButton, NumberField, Select, TextArea, Toggle, TagField } from "@mini/kit";
 import { newerValues } from "@mini/types/newerValues";
 import * as api from "../portal";
 import { Async, Note, Page, confirmDialog, problemsSaid, run, toast, useBusy, useResource, useSaidWith, PageHead } from "../kitx";
@@ -341,18 +341,15 @@ function StainControl({ title, value, onChange, error, errId, disabled }: { titl
 }
 
 function TagsEditor({ note, f, tags, onChange, error, disabled, first }: { note?: any; f: Extract<FieldSpec, { kind: "tags" }>; tags: string[]; onChange: (v: string[]) => void; error?: string; disabled: boolean; first: boolean }) {
-  const [draft, setDraft] = useState("");
   const id = useId(), subId = `${id}-s`, errId = `${id}-e`;
-  const add = () => { const v = draft.trim().toLowerCase(); if (v && !tags.includes(v)) onChange([...tags, v]); setDraft(""); };
   return (
     <div style={{ padding: "var(--sp-3) 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
       <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{f.title}</div>
       {f.sub && <div id={subId} class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{f.sub}</div>}
       {note}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", marginTop: "var(--sp-2)", alignItems: "center" }}>
-        {tags.map((t) => <span key={t} class="chip mono">{t}{!disabled && <button type="button" class="portal-chip-x" aria-label={`Remove ${t}`} title={`Remove ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))}><Icon name="x" size={12} /></button>}</span>)}
-        {!disabled && <input class="inp mono" aria-label={`Add to ${f.title}`} aria-invalid={error ? true : undefined} aria-describedby={error ? `${errId} ${subId}` : subId} placeholder={f.placeholder ?? "Add"} value={draft} style={{ width: 190, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }} onBlur={add} />}
-        {tags.length === 0 && disabled && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>None</span>}
+      <div style={{ marginTop: "var(--sp-2)" }}>
+        <TagField mono ariaLabel={`Add to ${f.title}`} describedBy={error ? `${errId} ${subId}` : subId} invalid={!!error} placeholder={f.placeholder ?? "Add"} max={Number.POSITIVE_INFINITY}
+          tidy={(w) => w.toLowerCase()} value={tags} disabled={disabled} onChange={onChange} />
       </div>
       {error && <div id={errId} class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
     </div>

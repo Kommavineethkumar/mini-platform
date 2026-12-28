@@ -1,7 +1,7 @@
 // Months and year: a month as a calendar or a year as its weeks, what it comes to beside the time before it, and the hours of the day
 // or week that is pressed. A page of its own over the section it was opened from (App.tsx); it changes nothing but an hour the person
 // puts right here.
-import { Button, Chip, ChipGroup, Empty, ErrorNote, IconButton, Segmented } from "@mini/kit";
+import { Button, Chip, ChipGroup, Empty, ErrorNote, IconButton, Segmented, StatTiles } from "@mini/kit";
 import { homeWeek } from "@mini/types/region";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -175,12 +175,12 @@ function Sum({ l, few, category, going }: { l: Look; few: boolean; category: str
   const lived = new Set(l.closed.map((h) => h.date)).size, value = valueVersus(l), change = category ? "" : moved(l);
   return <>
     <p class="quiet mo-sub">{few ? "This page says more once a few more hours are closed." : `${versus(l)}${change ? ` ${change}` : ""}`}</p>
-    <dl class="kpis" aria-label={`${periodName(l.period)} in numbers`}>
-      <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v">{l.average === null ? <><span aria-hidden="true">–</span><span class="sr-only">No value yet</span></> : <>{valueWord(Math.round(l.average * 10) / 10)}<span class="pt-of"> of 5</span></>}</dd>{value && !few && <dd class="pt-vs">{value}</dd>}</div>
-      <div class="kpi"><dt class="kpi-l">With an output</dt><dd class="kpi-v">{l.withOutput}<span class="pt-of"> of {l.closed.length}</span></dd></div>
-      <div class="kpi"><dt class="kpi-l">Days with an hour</dt><dd class="kpi-v">{lived}<span class="pt-of"> of {lived + l.quiet.days.length}</span></dd></div>
-      <div class="kpi"><dt class="kpi-l">Longest run</dt><dd class="kpi-v">{l.run ? daysWord(l.run.days) : "–"}</dd>{l.run && l.run.days > 1 && <dd class="pt-vs">{spanWords(l.run.from, l.run.to, l.upTo)}</dd>}</div>
-    </dl>
+    <StatTiles class="kpis" label={`${periodName(l.period)} in numbers`} tiles={[
+      { key: "value", label: "Average value", value: l.average === null ? null : valueWord(Math.round(l.average * 10) / 10), of: "of 5", note: value && !few ? value : undefined },
+      { key: "outputs", label: "With an output", value: l.withOutput, of: `of ${l.closed.length}` },
+      { key: "days", label: "Days with an hour", value: lived, of: `of ${lived + l.quiet.days.length}` },
+      { key: "run", label: "Longest run", value: l.run ? daysWord(l.run.days) : null, none: "No run yet", note: l.run && l.run.days > 1 ? spanWords(l.run.from, l.run.to, l.upTo) : undefined },
+    ]} />
   </>;
 }
 

@@ -1,0 +1,50 @@
+/* DataTable (parts/dataTable.tsx): what it adds to the kit's .tbl (tokens.css). Every value is a token. */
+.mini-dt { container-type: inline-size; min-width: 0; width: 100%; }
+/* The heading's button fills its cell, so the whole heading can be pressed. */
+.mini-dt .tbl th:has(> .mini-dt-sort) { padding: 0; }
+.mini-dt-sort {
+  display: inline-flex; align-items: center; gap: var(--sp-1); box-sizing: border-box; width: 100%; min-height: max(30px, var(--hit-sm));
+  margin: 0; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit;
+  font: inherit; letter-spacing: inherit; text-align: inherit; text-transform: inherit; cursor: default;
+  transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+.mini-dt .tbl th:first-child > .mini-dt-sort { padding-inline-start: var(--sp-3); }
+.mini-dt-sort[data-side="right"] { justify-content: flex-end; }
+.mini-dt-sort[data-side="center"] { justify-content: center; }
+.mini-dt-sort:hover { color: var(--ink); background: var(--hover); }
+.mini-dt-sort:active { background: var(--press); }
+.mini-dt-sort[data-on] { color: var(--ink); }
+/* The arrow keeps its room, so nothing moves when another column is sorted by; it shows faintly where a press would sort. */
+.mini-dt-way { display: inline-flex; flex: none; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.mini-dt-sort:is(:hover, :focus-visible) > .mini-dt-way { opacity: var(--op-dim); }
+.mini-dt-sort[data-on] > .mini-dt-way { opacity: 1; }
+
+.mini-dt .tbl :is(th, td).mini-dt-boxes { padding-inline-end: 0; overflow: visible; }
+.mini-dt-pick { display: inline-flex; vertical-align: middle; }
+.mini-dt-pick .mini-check { position: relative; display: flex; align-items: center; justify-content: center; min-width: var(--hit-sm); min-height: var(--hit-sm); }
+.mini-dt-pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.mini-dt-pick .mini-check > .box { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; margin: 0; pointer-events: none; }
+.mini-dt .tbl tr[data-picked]:not(.sel) td { background: var(--sel); }
+
+/* Without a choice the line takes no room. */
+.mini-dt-chosen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.mini-dt-chosen[data-on] { min-height: var(--hit-lg); margin-bottom: var(--sp-1); padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); }
+.mini-dt-chosen > [role="status"] { flex: 1; min-width: max-content; font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+
+.mini-dt-pages { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); padding: var(--sp-15) var(--sp-1) 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.mini-dt-pages > [role="status"] { margin-inline-end: var(--sp-1); }
+.mini-dt-stale { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); padding: var(--sp-15) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); font-size: var(--fs-sm); }
+.mini-dt-stale > span { flex: 1; min-width: 12ch; overflow-wrap: anywhere; }
+
+.mini-dt-wait > div { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: center; gap: var(--sp-5); height: 40px; padding: 0 var(--sp-3); border-bottom: 1px solid var(--hair-0); }
+.mini-dt-wait > div:last-child { border-bottom-color: transparent; }
+
+@container (max-width: 479px) {
+  .mini-dt .tbl .mini-dt-low, .mini-dt-wait [data-narrow] { display: none; }
+  /* The first column gives way before a figure at the end of the row leaves the place. */
+  .mini-dt .tbl td { max-width: 44cqi; }
+}
+@media (forced-colors: active) {
+  .mini-dt .tbl tr[data-picked] td { outline: 2px solid Highlight; outline-offset: -2px; }
+  .mini-dt-chosen[data-on], .mini-dt-stale { border: 1px solid CanvasText; }
+}

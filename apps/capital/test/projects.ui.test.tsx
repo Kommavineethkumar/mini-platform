@@ -98,7 +98,7 @@ it("filters the history and the patterns by project, and says in the review wher
   expect(host.querySelector(".ch-hist-found")?.textContent).toContain("1 of 2 hours");
   await press("7-day patterns"); expect(host.querySelector(".pj-shares")?.textContent).toContain("Book1 hour");
   await act(async () => chip()?.click()); await settle();
-  expect(host.querySelector(".kpi-v")?.textContent).toBe("1"); expect(host.querySelector(".pj-shares")).toBeNull();
+  expect(host.querySelector(".mini-stat-v")?.textContent).toBe("1"); expect(host.querySelector(".pj-shares")).toBeNull();
   await key("r", { code: "KeyR", altKey: true }); expect(host.querySelector(".rv .pj-shares")?.textContent).toContain("Book1 hour");
 });
 it("puts an hour in a new project from its menu, and keeps the form when saving fails", async () => {

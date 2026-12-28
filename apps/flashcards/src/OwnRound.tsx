@@ -1,5 +1,5 @@
 // A round that each person takes in their own time (round.ts): the line that leads to it, the question until when, and the round.
-import { Button, DateField, ErrorNote, IconButton, Skeleton, useDelayed } from "@mini/kit";
+import { Button, DateField, ErrorNote, IconButton, Skeleton, useDelayed, Meter } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Tell } from "./App";
@@ -152,7 +152,7 @@ export function OwnRoundView({ id, name, team, onLeave }: { id: string; name: st
       <header class="review-top">
         <IconButton icon="x" label="Leave the round" shortcut="Esc" onClick={onLeave} />
         <div class="progress">
-          <div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${(n + (shown ? 1 : 0)) / cards})` }} /></div><span class="num" aria-hidden="true"><Counted text={`${n + 1} of ${cards}`} /></span><span class="sr-only">{`Card ${n + 1} of ${cards}`}</span>
+          <Meter class="meter" size="sm" decorative label="Done so far" value={(n + (shown ? 1 : 0)) / cards} /><span class="num" aria-hidden="true"><Counted text={`${n + 1} of ${cards}`} /></span><span class="sr-only">{`Card ${n + 1} of ${cards}`}</span>
         </div>
       </header>
       <section class="stage round-stage" ref={stage} key={step} tabIndex={-1} aria-label="Card">

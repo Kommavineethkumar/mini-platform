@@ -1,0 +1,8 @@
+/* WaitingRows (parts/waitingRows.tsx). The grey lines are the kit's .mini-skel, which holds still when motion is reduced. */
+.mini-wait { position: relative; box-sizing: border-box; width: 100%; min-width: 0; }
+.mini-wait-in { display: flex; flex-direction: column; gap: var(--sp-35); }
+.mini-wait[data-shape="cards"] > .mini-wait-in { gap: var(--sp-2); }
+.mini-wait[data-shape="text"] > .mini-wait-in { gap: var(--sp-25); }
+.mini-wait-row { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--hit-lg); }
+.mini-wait-row > .mini-skel { flex: none; }
+.mini-wait-row > span:last-child { display: flex; flex: 1; flex-direction: column; gap: var(--sp-15); min-width: 0; }

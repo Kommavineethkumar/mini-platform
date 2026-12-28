@@ -29,5 +29,5 @@ it("grows a line number's row with the script's lines", () => {
 
 it("marks the open tab and the chosen row in forced colours", () => {
   expect(forced(css("styles.css"))).toMatch(/\.mo-tabs \[role="tab"\]\[aria-selected="true"\][^{]*\{ outline: 2px solid Highlight/);
-  expect(forced(css("ui/surfaces.css"))).toMatch(/\.sf-table tr\[aria-current="true"\] \{ outline: 2px solid Highlight/);
+  expect(forced(css("ui/surfaces.css"))).toMatch(/\.sf-examples tr\[aria-current="true"\] \{ outline: 2px solid Highlight/);
 });

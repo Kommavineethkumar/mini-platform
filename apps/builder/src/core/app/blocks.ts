@@ -1,5 +1,5 @@
 // The larger helpers a generated app may call (kit.ts `APP_HELPERS`): an edit form, a drag board, a month calendar, a chart, a
-// filter and an Undo message. They are the parts models most often get wrong by hand, so Mini supplies tested ones
+// filter, a table that sorts, number tiles, a meter and an Undo message. They are the parts models most often get wrong by hand, so Mini supplies tested ones
 // (docs/design/builder-app-kit.md, "Blocks"). preview.ts `appPage` puts the ones a script calls (kit.ts `blocksFor`) in the page
 // it builds, for the preview, the smoke run and the installed app alike. They are not kept in the app's own html, so they cost
 // none of its size, and no change to an app ever sends them to the model or lets it edit them.
@@ -64,6 +64,12 @@ const css = {
   chart: JSON.stringify('.mk-chart{position:relative;min-width:0}.mk-name{text-wrap:wrap}.mk-chart svg{display:block;width:100%;height:220px;overflow:visible;direction:ltr;border-radius:6px;touch-action:pan-y}.mk-chart svg:focus{outline:none}.mk-chart svg:focus-visible{outline:2px solid var(--accent);outline-offset:4px}.mk-chart text{fill:var(--muted);font-size:11px}.mk-grid{stroke:var(--border)}.mk-bar1{fill:var(--accent);transition:opacity 150ms}.mk-dim .mk-bar1:not(.mk-on){opacity:.45}.mk-line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.mk-area{fill:var(--accent-soft)}.mk-dot{fill:var(--accent);stroke:var(--card);stroke-width:2}.mk-tip{position:absolute;top:0;left:0;z-index:5;display:grid;max-width:200px;padding:6px 10px;border-radius:8px;background:var(--text);color:var(--page);font-size:12px;line-height:1.4;pointer-events:none;overflow-wrap:anywhere}.mk-tip strong{font-size:14px;font-variant-numeric:tabular-nums}.mk-split{display:flex;gap:2px;height:20px;margin-bottom:12px;border-radius:6px;overflow:hidden}.mk-split i,.mk-key,.mk-track i{display:block;min-width:3px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}.mk-key{flex:none;width:12px;height:12px;border-radius:4px}.mk-parts{display:grid;gap:8px}.mk-parts li{display:flex;align-items:center;gap:8px}.mk-parts li>.sub{min-width:40px;text-align:end}.mk-parts .mk-name{flex:1;min-width:0;overflow-wrap:anywhere}.mk-rows{display:grid;gap:10px}.mk-rows li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.mk-rows .mk-name{min-width:0;overflow-wrap:anywhere}.mk-track{grid-column:1/-1;height:10px;border-radius:4px;background:var(--accent-soft)}.mk-track i{height:100%;border-start-end-radius:4px;border-end-end-radius:4px;background:var(--accent)}@media (forced-colors:active){.mk-bar1,.mk-dot{fill:CanvasText}.mk-line{stroke:CanvasText}.mk-split i,.mk-key,.mk-track i{forced-color-adjust:none;border:1px solid CanvasText}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   picker: JSON.stringify('.mk-pick{display:inline-flex;flex-wrap:wrap;gap:2px;max-width:100%;padding:3px;border:1px solid var(--border);border-radius:10px;background:var(--card)}.mk-pick button{min-height:calc(var(--control,36px) - 8px);padding:0 12px;border:0;border-radius:7px;background:none;color:var(--muted);font:inherit;font-weight:500;cursor:pointer;transition:background-color 150ms,color 150ms}.mk-pick button:hover{color:var(--text)}.mk-pick button[aria-checked=true]{background:var(--accent-soft);color:var(--accent)}@media (forced-colors:active){.mk-pick button[aria-checked=true]{outline:2px solid Highlight}}'),
+  // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
+  sheet: JSON.stringify('.mk-sheet th[aria-sort]{padding:0}.mk-sheet th button{display:flex;align-items:center;gap:4px;width:100%;min-height:var(--control,36px);padding:0 12px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}.mk-sheet th button:hover,.mk-sheet th[aria-sort$=ending] button{color:var(--text)}.mk-sheet th button::after{content:"\\2191";opacity:0}.mk-sheet th[aria-sort$=ending] button::after{opacity:1}.mk-sheet th[aria-sort=descending] button::after{content:"\\2193"}.mk-sheet th button:hover::after{opacity:.6}.mk-sheet th.cell-number button{justify-content:flex-end}.mk-sheet th button:focus-visible,.mk-go:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}.mk-sheet td{overflow-wrap:anywhere}.mk-sheet tbody tr:hover{background:var(--accent-soft)}.mk-go{min-height:28px;padding:0;border:0;border-radius:6px;background:none;color:inherit;font:inherit;font-weight:500;text-align:start;cursor:pointer}.mk-go:hover{text-decoration:underline}.mk-turn{justify-content:flex-end;padding-top:12px}'),
+  // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
+  stats: JSON.stringify('.mk-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:0}.mk-stats>div{display:grid;align-content:start;gap:4px;min-width:0;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--card)}.mk-stats dt{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.mk-stats dd{margin:0;overflow-wrap:anywhere}.mk-stats dd:nth-child(2){font-size:22px;font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums}.mk-stats .sub{color:var(--muted)}'),
+  // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
+  meter: JSON.stringify('.mk-meter{display:grid;gap:6px;min-width:0}.mk-meter>div:first-child{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px}.mk-meter>div:last-child{height:8px;border-radius:999px;background:var(--accent-soft);overflow:hidden}.mk-meter i{display:block;height:100%;border-radius:inherit;background:var(--accent);transform-origin:left;transition:transform 200ms}.mk-meter:dir(rtl) i{transform-origin:right}.mk-meter[data-full] i{background:var(--danger)}.mk-meter[data-full] .sub{color:var(--danger);font-weight:600}@media (prefers-reduced-motion:reduce){.mk-meter i{transition:none}}@media (forced-colors:active){.mk-meter>div:last-child{border:1px solid CanvasText}.mk-meter i{background:Highlight;forced-color-adjust:none}}'),
 };
 
 export const BLOCKS: Readonly<Record<string, string>> = {
@@ -522,6 +528,89 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     return b;
   })));
 }`,
+  sheet: r`function sheet(el, options) {
+  miniCss("sheet", ${css.sheet});
+  const s = el.miniSheet = el.miniSheet || { sort: null, page: 0 }, o = options, size = o.pageSize || 50, cols = o.columns || [];
+  const none = (v) => v === null || v === undefined || v === "" || Number.isNaN(v), at = (c, x) => c.value ? c.value(x) : x[c.key];
+  const words = (v) => none(v) ? "" : v === true ? "Yes" : v === false ? "No" : typeof v === "number" ? v.toLocaleString() : Array.isArray(v) ? v.join(", ") : String(v);
+  const draw = () => {
+    const by = s.sort && cols.find((c) => c.key === s.sort.key), way = s.sort && s.sort.down ? -1 : 1;
+    let rows = [...(o.records || [])];
+    if (by) rows = rows.map((x) => [at(by, x), x]).sort((a, b) => none(a[0]) || none(b[0]) ? none(a[0]) - none(b[0]) : way * (typeof a[0] === "number" && typeof b[0] === "number" ? a[0] - b[0] : words(a[0]).localeCompare(words(b[0]), undefined, { numeric: true, sensitivity: "base" }))).map((x) => x[1]);
+    const pages = Math.max(1, Math.ceil(rows.length / size)), from = (s.page = Math.min(s.page, pages - 1)) * size;
+    if (!rows.length) return el.replaceChildren(miniEl("p", "empty", o.empty || "Nothing here yet"));
+    const wrap = miniEl("div", "table-wrap"), table = miniEl("table", "data-table mk-sheet", null, { "aria-label": o.label }), head = miniEl("tr"), body = miniEl("tbody"), top = miniEl("thead");
+    for (const c of cols) {
+      const on = by === c, th = miniEl("th", c.number ? "cell-number" : "", null, { scope: "col", "aria-sort": on ? (s.sort.down ? "descending" : "ascending") : "none" });
+      const b = miniEl("button", "", c.title || c.key, { type: "button", "data-k": "sort:" + c.key });
+      b.addEventListener("click", () => { s.sort = { key: c.key, down: on ? !s.sort.down : Boolean(c.number) }; s.page = 0; miniKeep(el, draw); });
+      th.append(b);
+      head.append(th);
+    }
+    for (const x of rows.slice(from, from + size)) {
+      const tr = miniEl("tr");
+      cols.forEach((c, i) => {
+        const td = miniEl("td", c.number ? "cell-number" : ""), text = c.format ? c.format(at(c, x), x) : words(at(c, x));
+        if (i === 0 && o.onOpen) {
+          const b = miniEl("button", "mk-go", none(text) ? "Untitled" : text, { type: "button", "data-k": "open:" + x.id });
+          b.addEventListener("click", () => o.onOpen(x.id));
+          td.append(b);
+        } else td.textContent = text;
+        tr.append(td);
+      });
+      body.append(tr);
+    }
+    top.append(head);
+    table.append(top, body);
+    wrap.append(table);
+    el.replaceChildren(wrap);
+    if (pages < 2) return;
+    const foot = miniEl("div", "toolbar mk-turn"), turn = (label, to) => {
+      const b = miniEl("button", "button", label, { type: "button", "data-k": label, disabled: to < 0 || to >= pages ? "" : null });
+      b.addEventListener("click", () => {
+        s.page = to;
+        draw();
+        const next = [...el.querySelectorAll(".mk-turn button")];
+        (next.find((n) => n.textContent === label && !n.disabled) || next.find((n) => !n.disabled)).focus();
+      });
+      return b;
+    };
+    foot.append(miniEl("span", "sub", from + 1 + " to " + Math.min(from + size, rows.length) + " of " + rows.length, { role: "status" }), turn("Previous", s.page - 1), turn("Next", s.page + 1));
+    el.append(foot);
+  };
+  miniKeep(el, draw);
+}`,
+  tiles: r`function tiles(el, options) {
+  miniCss("stats", ${css.stats});
+  const dl = miniEl("dl", "mk-stats", null, { "aria-label": options.label });
+  for (const t of options.tiles || []) {
+    const box = miniEl("div"), none = t.value === null || t.value === undefined || t.value === "";
+    box.append(miniEl("dt", "", t.label), miniEl("dd", "", none ? "None yet" : typeof t.value === "number" ? t.value.toLocaleString() : t.value));
+    if (t.note) box.append(miniEl("dd", "sub", t.note));
+    dl.append(box);
+  }
+  el.replaceChildren(dl);
+}`,
+  meter: r`function meter(el, options) {
+  miniCss("meter", ${css.meter});
+  const o = options, max = Number(o.max) > 0 ? Number(o.max) : 1, part = Math.max(0, Number(o.value) || 0) / max, full = Boolean(o.limit) && part > 1;
+  const text = (o.words || Math.round(part * 100) + "%") + (full ? ", over the limit" : "");
+  if (!el.querySelector(":scope > div > i")) {
+    const bar = miniEl("div", "", null, { role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100 }), top = miniEl("div");
+    bar.append(miniEl("i"));
+    top.append(miniEl("span"), miniEl("span", "sub"));
+    el.replaceChildren(top, bar);
+  }
+  el.classList.add("mk-meter");
+  el.toggleAttribute("data-full", full);
+  const top = el.firstChild, bar = el.lastChild;
+  top.firstChild.textContent = o.label || "Progress";
+  top.lastChild.textContent = text;
+  bar.setAttribute("aria-label", o.label || "Progress");
+  bar.setAttribute("aria-valuenow", Math.round(Math.min(1, part) * 100));
+  bar.setAttribute("aria-valuetext", text);
+  bar.firstChild.style.transform = "scaleX(" + Math.min(1, part) + ")";
+}`,
   undoToast: r`function undoToast(text, undo) {
   let el = document.querySelector("[data-mini-toast]"), timer = 0, back = null;
   if (el) el.remove();
@@ -610,5 +699,8 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   chart: ["miniEl", "miniCss", "miniKeep", "miniWide"],
   tableFields: ["miniEl"],
   picker: ["miniEl", "miniCss", "miniKeep"],
+  sheet: ["miniEl", "miniCss", "miniKeep"],
+  tiles: ["miniEl", "miniCss"],
+  meter: ["miniEl", "miniCss"],
   undoToast: ["miniEl"],
 };

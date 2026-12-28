@@ -1,4 +1,4 @@
-import { Button, Empty, ErrorNote, IconButton, Kbd, motionLevel, Skeleton, useDelayed, useListMotion } from "@mini/kit";
+import { Button, Empty, ErrorNote, IconButton, Kbd, motionLevel, Skeleton, useDelayed, useListMotion, Meter } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Library, Tell } from "./App";
@@ -277,7 +277,7 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
       <header class="review-top">
         <IconButton icon="x" label="Stop reviewing" shortcut="Esc" onClick={stop} />
         <div class="progress">
-          <div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${p?.part ?? 0})` }} /></div>
+          <Meter class="meter" size="sm" decorative label="Done so far" value={p?.part ?? 0} />
           <span class="num" aria-hidden="true"><Counted text={where} /></span>
           {!!p?.again && <AgainCount n={p.again} />}
         </div>

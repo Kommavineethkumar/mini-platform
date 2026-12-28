@@ -1,7 +1,7 @@
 // Controls and read-outs for the board's custom fields. One control per field type; the same file draws the chips on cards.
 import { homeDates } from "@mini/types/region";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Checkbox, Chip, Icon, NumberField } from "@mini/kit";
+import { Checkbox, Chip, Icon, NumberField, TagField } from "@mini/kit";
 import { DateOrNone } from "./DateOrNone";
 import { pickName } from "./boardPeople";
 import { colorHue, dueInfo, hostOf, isEmptyValue, isWebUrl, optionById, valueWords } from "./core";
@@ -109,51 +109,8 @@ function Control(p: ControlProps & { saidWith: string | undefined }) {
         </div>
       );
     case "tags":
-      return <TagsInput id={id} name={def.name} wrong={wrong} value={Array.isArray(value) ? value : []} disabled={disabled} onChange={(t) => onChange(t.length ? t : undefined)} />;
+      return <TagField id={id} ariaLabel={`${def.name}: add a tag`} invalid={wrong["aria-invalid"]} describedBy={wrong["aria-describedby"]} max={12} maxLength={40} value={Array.isArray(value) ? value : []} disabled={disabled} onChange={(t) => onChange(t.length ? t : undefined)} />;
   }
-}
-
-/** Tags as removable chips and an input: Enter or a comma adds, Backspace on an empty input removes the last. */
-function TagsInput({ id, name, wrong, value, onChange, disabled }: { id: string; name: string; wrong: { "aria-invalid": boolean | undefined; "aria-describedby": string | undefined }; value: string[]; onChange: (t: string[]) => void; disabled?: boolean }) {
-  const [text, setText] = useState("");
-  const composing = useRef(false);
-  const add = (raw: string) => {
-    const next = [...value];
-    for (const part of raw.split(",")) {
-      const t = part.trim();
-      if (t && next.length < 12 && !next.some((x) => x.toLowerCase() === t.toLowerCase())) next.push(t);
-    }
-    if (next.length !== value.length) onChange(next);
-    setText("");
-  };
-  return (
-    <div class="tags">
-      {value.map((t) => (
-        <Chip key={t} onRemove={disabled ? undefined : () => onChange(value.filter((x) => x !== t))}>{t}</Chip>
-      ))}
-      {!disabled && (
-        <input id={id} class="tag-in" value={text} placeholder={value.length ? "" : "Add a tag"} maxLength={40} aria-label={`${name}: add a tag`} {...wrong}
-          onCompositionStart={() => { composing.current = true; }}
-          onCompositionEnd={(e) => { composing.current = false; setText(e.currentTarget.value); }}
-          onInput={(e) => {
-            const draft = e.currentTarget.value;
-            if (!composing.current && !(e as InputEvent).isComposing && draft.includes(",")) add(draft);
-            else setText(draft);
-          }}
-          onKeyDown={(e) => {
-            if (composing.current || e.isComposing || e.keyCode === 229) return;
-            const draft = e.currentTarget.value;
-            if (e.key === "Enter") { e.preventDefault(); add(draft); }
-            else if (e.key === "Backspace" && !draft && value.length) onChange(value.slice(0, -1));
-          }}
-          onBlur={(e) => {
-            const draft = e.currentTarget.value;
-            if (!composing.current && draft.trim()) add(draft);
-          }} />
-      )}
-      {disabled && value.length === 0 && <span class="muted">None</span>}
-    </div>
-  );
 }
 
 /** A value for reading: chips for options and tags, a link for a URL, words otherwise. Empty shows a dash. */

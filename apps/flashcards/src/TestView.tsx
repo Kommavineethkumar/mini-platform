@@ -1,6 +1,6 @@
 // A test over a deck (quiz.ts): how many cards and how they are asked, the questions one by one, and at the end each answer beside the
 // right one. What is answered is kept as it is given, so that leaving halfway loses nothing.
-import { Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, Kbd, Segmented, Skeleton, useDelayed } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, Kbd, Segmented, Skeleton, useDelayed, Meter } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Tell } from "./App";
@@ -159,7 +159,7 @@ function Questions({ name, test, onChange, onFinish, onLeave }: { name: string; 
       <header class="review-top">
         <IconButton icon="x" label="Leave the test" shortcut="Esc" onClick={onLeave} />
         <div class="progress">
-          <div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${(many - blank) / many})` }} /></div>
+          <Meter class="meter" size="sm" decorative label="Done so far" value={(many - blank) / many} />
           <span class="num" aria-hidden="true"><Counted text={`${at + 1} of ${many}`} /></span>
         </div>
       </header>

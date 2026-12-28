@@ -22,8 +22,7 @@
 .rv-key { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin: var(--sp-2) 0 0; font-size: var(--fs-meta); color: var(--muted); }
 .rv-key > span { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .rv-key .rv-block { width: var(--sp-4); height: var(--sp-25); }
-.rv-facts > .kpis { margin-top: var(--sp-5); }
-.rv-facts .kpi-v { margin: 0; }
+.rv-facts > .mini-stats.kpis { margin-top: var(--sp-5); }
 
 /* Where the time went: each line lights its own hours above. All bars share one scale, and a mark says where the week before stood. */
 .rv-went { display: grid; gap: var(--sp-05); margin: 0 calc(-1 * var(--sp-2)); padding: 0; list-style: none; }

@@ -19,7 +19,7 @@ import { unzipStored } from "../src/core/zip";
 
 type Block = (el: Element, options: Record<string, unknown>) => void;
 interface Form { read(): Record<string, unknown>; focus(): void; error(message: string): void; dirty(): boolean }
-interface Blocks { fields(el: Element, table: string, values?: unknown): Form; board: Block; month: Block; chart: Block; picker: Block; undoToast(text: string, undo?: () => void): void }
+interface Blocks { fields(el: Element, table: string, values?: unknown): Form; board: Block; month: Block; chart: Block; picker: Block; sheet: Block; tiles: Block; meter: Block; undoToast(text: string, undo?: () => void): void }
 
 const HOSTILE = '<img src=x onerror="window.hit=1">';
 const TABLES = {
@@ -436,6 +436,46 @@ describe("picker", () => {
   });
 });
 
+describe("sheet", () => {
+  const records = [{ id: "a", name: "Item 10", sum: 5 }, { id: "b", name: HOSTILE }, { id: "c", name: "item 9", sum: 40 }];
+  const columns = [{ key: "name", title: "Name" }, { key: "sum", title: "Sum", number: true, format: (v: unknown) => (v ? `$${v}` : "") }];
+  const col = (n: number) => texts(`#host tbody td:nth-child(${n})`);
+
+  it("sorts by a heading with empty cells last, and keeps the order and focus when it is drawn again", () => {
+    const open = vi.fn(), draw = (list: unknown[] = records) => b.sheet(host, { label: "Things", columns, records: list, onOpen: open });
+    draw();
+    expect(col(1)).toEqual(["Item 10", HOSTILE, "item 9"]);
+    const sum = () => $$("#host th button")[1];
+    sum().focus(); sum().click();
+    expect([col(2), $$("#host th")[1].getAttribute("aria-sort")]).toEqual([["$40", "$5", ""], "descending"]);
+    expect(document.activeElement).toBe(sum());
+    sum().click();
+    expect(col(2)).toEqual(["$5", "$40", ""]);
+    draw([...records, { id: "d", name: "New", sum: 1 }]);
+    expect(col(2)).toEqual(["$1", "$5", "$40", ""]);
+    $("#host tbody button").click();
+    expect(open).toHaveBeenCalledWith("d");
+  });
+
+  it("turns pages and says when there is nothing", () => {
+    b.sheet(host, { columns, records, pageSize: 2 });
+    expect($("#host [role=status]").textContent).toBe("1 to 2 of 3");
+    $$("#host .mk-turn button")[1].click();
+    expect([col(1), $("#host [role=status]").textContent, document.activeElement?.textContent]).toEqual([["item 9"], "3 to 3 of 3", "Previous"]);
+    b.sheet(host, { columns, records: [], empty: "No things yet" });
+    expect(host.textContent).toBe("No things yet");
+  });
+});
+
+it("tiles and meter say their numbers with their names", () => {
+  b.tiles(host, { label: "Month", tiles: [{ label: "Spent", value: 1200, note: HOSTILE }, { label: "Left", value: null }] });
+  expect(texts("#host dl > div")).toEqual([`Spent${(1200).toLocaleString()}${HOSTILE}`, "LeftNone yet"]);
+  host.replaceChildren();
+  b.meter(host, { label: "Budget", value: 60, max: 50, words: "$60 of $50", limit: true });
+  b.meter(host, { label: "Budget", value: 60, max: 50, words: "$60 of $50", limit: true });
+  expect($$("#host [role=progressbar]").map((n) => [n.getAttribute("aria-valuenow"), n.getAttribute("aria-valuetext")])).toEqual([["100", "$60 of $50, over the limit"]]);
+});
+
 describe("undoToast", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -478,7 +518,7 @@ describe("undoToast", () => {
 describe("in the page", () => {
   const APP = sanitize(applyStyle(source, DEFAULT_STYLE)).html;
 
-  it("an app that uses all six passes the checks, and keeps none of them in its own html", () => {
+  it("an app that uses them all passes the checks, and keeps none of them in its own html", () => {
     expect(checkApp(APP, { icon: "list" })).toEqual([]);
     expect(APP).not.toContain("function board(");
     expect(APP).toContain("function days("); // a small helper, as before
