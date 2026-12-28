@@ -75,6 +75,22 @@ const alone = async (kv?: [string, unknown][]) => {
 const CSV = "Name,Status,Price,Firm\r\nAcme,won,\"1,200\",Harbor\r\nBirch,Lost,abc,Harbor\r\n,New,1,\r\nCedar,New,3,Pine\r\n";
 
 describe("bringing records in", () => {
+  it("says what to do about a name that a record needs and that is not there yet", async () => {
+    const needs = TABLES.replace('"link:firms"', '"link!:firms"').replace('"link: firms"', '"link!: firms"');
+    expect(needs).toContain("link!:");
+    for (const [page, says] of [[needs, "Leave out the rows with them"], [needs.replace(/("firms":\{[^}]*"name":\s*"text!")/, '$1,"city":"text!"'), "Add them to firms first: every deal needs one."]] as const) {
+      const p = office(draft(html(page))).person("Me", "member", { team: false });
+      const h = hand(p);
+      await h.open();
+      await h.title("Bring in from a spreadsheet");
+      await h.drop("deals.csv", CSV);
+      await h.title("Match the columns");
+      await h.press("Next");
+      await h.title("Check before you bring them in");
+      expect(h.text()).toContain(says);
+      expect(h.text()).not.toMatch(/firm (is left )?empty/);
+    }
+  });
   it("goes from a file to records in three steps, saves nothing before the last, and takes it all back", async () => {
     const { p, h } = await alone();
     await wait(() => expect(h.way().textContent).toBe("Bring in from a spreadsheet"));

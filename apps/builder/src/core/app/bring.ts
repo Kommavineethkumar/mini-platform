@@ -214,6 +214,8 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
     ["tags", "labels", "keywords"],
     ["owner", "assignee", "assigned", "assigned to", "responsible", "taken by", "who", "agent", "handled by", "answered by"],
     ["priority", "urgency", "importance", "urgent", "important"],
+    ["job", "position", "role", "vacancy", "job title"],
+    ["source", "found through", "how they found us", "came through", "heard through", "channel"],
   ];
   // Words of a list that say the same in most tools. The person sees where each one goes, and can change it.
   const HIGH = [["urgent", "critical", "highest", "blocker", "emergency", "p0", "p1"], ["high", "important", "major"]];
