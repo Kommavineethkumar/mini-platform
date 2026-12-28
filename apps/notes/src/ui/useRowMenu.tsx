@@ -3,7 +3,7 @@
 // has the actions; this finds the row and draws the menu.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { MenuItem, MenuSep, Popover, formatShortcut, isApplePlatform } from "@mini/kit";
+import { MenuItem, MenuSep, MOVE_WORK_LABEL, Popover, formatShortcut, isApplePlatform } from "@mini/kit";
 import type { NoteView } from "../core";
 import { linkTo } from "../noteLink";
 
@@ -20,6 +20,8 @@ export interface RowActions {
   copyLink: (link: string) => void;
   /** Choose its icon and cover (labs). Absent: not offered. */
   look?: ((note: NoteView, from: HTMLElement) => void) | undefined;
+  /** To another of the person's workspaces, in Mini's own window. Absent: there is none, or they may not take it from here. */
+  moveAway?: ((note: NoteView) => void) | undefined;
   /** To Trash; in a shared space it asks first, as nothing keeps the note there. */
   remove: (note: NoteView) => void;
   restore: (note: NoteView) => void;
@@ -81,6 +83,7 @@ export function useRowMenu(host: RowActions): { onContextMenu: (e: MouseEvent) =
           {!host.readOnly && <MenuItem icon="doc" onClick={run(host.copy)}>Make a copy</MenuItem>}
           {!host.readOnly && host.look && <MenuItem icon="image" onClick={() => { const { from } = at; close(); setTimeout(() => host.look?.(note, from), 0); }}>Icon and cover…</MenuItem>}
           {link && <MenuItem icon="link" onClick={run(() => host.copyLink(link))}>Copy a link to this note</MenuItem>}
+          {host.moveAway && <MenuItem icon="move" onClick={run(host.moveAway)}>{MOVE_WORK_LABEL}</MenuItem>}
           {!host.readOnly && <MenuSep />}
           {!host.readOnly && <MenuItem icon="trash" danger shortcut={formatShortcut(DELETE_KEY)} onClick={run(host.remove)}>Delete note</MenuItem>}
         </>}

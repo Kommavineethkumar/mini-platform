@@ -27,7 +27,8 @@ function Panel({ card }: { card: WorkCard }) {
   const [picked, pick] = useState<MovePlace | undefined>(to.length === 1 ? to[0] : undefined);
   const chosen = picked && !missing(picked) ? picked : undefined;
   const [team, setTeam] = useState(false), [all, showAll] = useState(false);
-  const everyone = !!chosen?.team && chosen.write && team;
+  const everyone = !!chosen?.team && chosen.write && team && !parcel?.notTeam;
+  const goes = [...(everyone ? [] : parcel?.mine ?? []), ...(parcel?.goes ?? [])], stays = [...(everyone ? parcel?.mine ?? [] : []), ...(parcel?.stays ?? [])];
   const go = (move: boolean) => { if (chosen && parcel) void goWork(chosen, everyone, move).then((done) => { if (done) closeWork(); }); };
   const words = audienceWords(chosen ?? from), notes = parcel ? moveNotes(parcel, from, chosen, everyone) : [];
   const ready = !!chosen && !!parcel && !busy;
@@ -60,11 +61,11 @@ function Panel({ card }: { card: WorkCard }) {
       {to.length === 1 && !chosen && <p class="plc-note">{`${to[0]?.name} doesn’t have ${app?.manifest.name ?? "this app"}, so it can’t go there.`}</p>}
       {chosen?.team && chosen.write && <div class="mvw-who">
         <span class="mvw-label">Who can see it there</span>
-        <Segmented kind="choice" label="Who can see it there" value={everyone ? "team" : "me"} onChange={(v) => { if (!busy) setTeam(v === "team"); }} items={[{ value: "me", label: words.me }, { value: "team", label: words.team }]} />
+        {parcel?.notTeam ? <small>{`${words.me}. ${parcel.notTeam}`}</small> : <Segmented kind="choice" label="Who can see it there" value={everyone ? "team" : "me"} onChange={(v) => { if (!busy) setTeam(v === "team"); }} items={[{ value: "me", label: words.me }, { value: "team", label: words.team }]} />}
       </div>}
-      {parcel && (parcel.goes.length > 0 || parcel.stays.length > 0) && <dl class="plc-words">
-        {parcel.goes.length > 0 && <><dt>Goes along</dt><dd>{listWords(parcel.goes)}</dd></>}
-        {parcel.stays.length > 0 && <><dt>Stays here</dt><dd>{listWords(parcel.stays)}</dd></>}
+      {goes.length + stays.length > 0 && <dl class="plc-words">
+        {goes.length > 0 && <><dt>Goes along</dt><dd>{listWords(goes)}</dd></>}
+        {stays.length > 0 && <><dt>Stays here</dt><dd>{listWords(stays)}</dd></>}
       </dl>}
       {!parcel && <p class="plc-note" role="status">Looking at what goes along…</p>}
       {notes.map((n) => <p class="plc-note" key={n}>{n}</p>)}

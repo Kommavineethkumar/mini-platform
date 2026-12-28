@@ -90,6 +90,7 @@ export { countedDown, countedText, countsDownTo, leftText, saysLeft, ticksOf, us
 export * from "./bringUp";
 export * from "./oneAsk";
 export * from "./mayWrite";
+export * from "./moveWork";
 export * from "./workingDays";
 export * from "./connection";
 export * from "./codeInput";
