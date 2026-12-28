@@ -1083,7 +1083,7 @@ The answer of the `GET` also has `canChange`: whether the caller may correct or 
 
 ## Rename a channel
 
-`PATCH /orgs/{org}/conversations/{id} {title}` gives a channel another name and returns `{conversation}`. Whoever may change who is in it may: the person who started it, while they may still write in its workspace or project, or an org admin (anyone else in it `403 not_allowed`). It tells nobody and leaves nothing unread; the audit log has `conversation.renamed`, without the names. A direct message and mail keep theirs, and so does a channel started with `open`, which people and apps join by asking for its title.
+`PATCH /orgs/{org}/conversations/{id} {title, was?}` gives a channel another name and returns `{conversation}`. With `was`, the name it had when the person began, a channel that somebody renamed meanwhile answers `409 renamed` with its name now in `detail.title`. Whoever may change who is in it may: the person who started it, while they may still write in its workspace or project, or an org admin (anyone else in it `403 not_allowed`). It tells nobody and leaves nothing unread; the audit log has `conversation.renamed`, without the names. A direct message and mail keep theirs, and so does a channel started with `open`, which people and apps join by asking for its title.
 
 The event `conversation.renamed` has `{conversation}` for everyone in it: it says that the name changed, and the name is read with the `GET`.
 

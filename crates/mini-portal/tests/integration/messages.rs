@@ -582,6 +582,15 @@ fn whoever_may_change_who_is_in_a_channel_renames_it_for_everyone() {
     assert_eq!(events(&c.priya).len(), 1);
     assert_eq!(p.ok(p.get(&at, &c.priya))["conversation"]["unread"], 0);
 
+    // Two at once: the second hears what the first called it, instead of writing over it. The same name is no clash.
+    let from = |t: &str, was: &str, title: &str| p.patch(&at, t, json!({"title": title, "was": was}));
+    p.ok(from(&c.w.op, "Posters", "Print"));
+    let late = from(&c.rahul, "Posters", "Flyers");
+    assert_eq!((code(&late), &late.1["error"]["detail"]["title"]), ((409, Some("renamed")), &json!("Print")));
+    p.ok(from(&c.rahul, "Posters", "Print"));
+    assert_eq!(title(&c.priya), "Print");
+    p.ok(from(&c.rahul, "Print", "Posters"));
+
     // Another member does not, somebody outside learns nothing, and an org admin does, also from outside it.
     assert_eq!(code(&rename(&c.priya, "Mine")), (403, Some("not_allowed")));
     assert_eq!(code(&rename(&c.lena, "Mine")), (403, Some("not_a_member")));
