@@ -130,7 +130,7 @@
   <div class="toolbar"><button class="button" type="button" id="pick-close">Close</button></div>
 </dialog>
 <script type="application/json" data-mini-tables>
-{"requests":{"one":"request","many":"requests","title":"title","fields":{"title":"text!","from":"text!","reach":"text","text":"long","photo":"file","topic":"choice: How to | Something broken | Money | Account | Wish","urgent":"yesno","who":"text","came":"text!","again":"date","state":"choice: To answer | Waiting for them | Done","ended":"text"},"labels":{"title":"what they need, in a few words","from":"who asks","reach":"how to reach them","text":"what they wrote","photo":"a picture or file they sent","topic":"what it is about","urgent":"it cannot wait","who":"who answers","came":"when it came","again":"when to look at it again"}},
+{"requests":{"one":"request","many":"requests","title":"title","fields":{"title":"text!","from":"text!","reach":"text","text":"long","photo":"file","topic":"choice: How to | Something broken | Money | Account | Wish","urgent":"yesno","who":"text","came":"text","again":"date","state":"choice: To answer | Waiting for them | Done","ended":"text"},"labels":{"title":"what they need, in a few words","from":"who asks","reach":"how to reach them","text":"what they wrote","photo":"a picture or file they sent","topic":"what it is about","urgent":"it cannot wait","who":"who answers","came":"when it came","again":"when to look at it again"}},
  "answers":{"one":"saved answer","many":"saved answers","title":"title","fields":{"title":"text!","text":"long!","topic":"choice: How to | Something broken | Money | Account | Wish","who":"text","checked":"text"},"labels":{"title":"the question it answers","text":"the answer","topic":"what it is about","who":"who knows about it"}},
  "messages":{"one":"message","many":"messages","title":"text","fields":{"request":"link!: requests","at":"text","side":"choice: Them | Us","text":"long!","who":"text","answer":"link: answers"},"labels":{"at":"when","text":"what was said","who":"who replied"}}}
 </script>
@@ -320,16 +320,16 @@ async function write(finishIt) {
   $("words-error").hidden = !!text;
   $("words-error").textContent = text ? "" : us ? "Write your reply first." : `Write what ${firstName(r.from)} said.`;
   if (!text) return $("words").focus();
-  const was = { state: r.state, ended: r.ended, who: r.who, again: r.again }, at = nowAt(), state = !us ? WAITS : finishIt ? DONE : THEIRS;
+  const was = TABLES.requests.get(r.id), at = nowAt(), state = !us ? WAITS : finishIt ? DONE : THEIRS;
   const said = add("messages", { request: r.id, at, side: us ? "Us" : "Them", text, who: us ? me() : "", answer: us && TABLES.answers.get(used) ? used : "" });
-  TABLES.requests.update(r.id, { state, ended: state === DONE ? at : "", ...(isAgain(r) ? { again: null } : {}), ...(us && !r.who && me() ? { who: me() } : {}) });
+  const saved = TABLES.requests.update(r.id, { state, ended: state === DONE ? at : "", ...(isAgain(r) ? { again: null } : {}), ...(us && !r.who && me() ? { who: me() } : {}) });
   typed.delete(r.id);
   $("words").value = ""; used = ""; began = 0; kind = "us";
   const copied = us && await toClipboard(text);
   if (us && !copied) copyText(`Reply to ${r.from}`, text);
   undoToast(!us ? "Back under To answer" : copied ? (finishIt ? "Copied, and done" : "Copied, and kept here") : finishIt ? "Done" : "Kept here", () => {
     if (TABLES.messages.get(said.id)) TABLES.messages.remove(said.id);
-    if (TABLES.requests.get(r.id)) TABLES.requests.update(r.id, was);
+    if (TABLES.requests.get(r.id) && !TABLES.requests.restore(was, saved)) undoToast("What somebody changed since stays");
     typed.set(r.id, { words: text, used: said.answer || "", kind: us ? "us" : "them", began: 0 });
     drawnFor = "";
     redraw();
@@ -398,7 +398,7 @@ function drawTrends() {
   const x = numbers(), sum = (words, value, under) => make("div", "", make("span", "sub", words), make("strong", "", value), make("span", "sub", under));
   $("sums").replaceChildren(
     sum("Came in, last 7 days", String(x.week.length), against(x.week.length, x.before.length)),
-    sum("First reply after", x.quick === null ? "None yet" : long(x.quick), x.was === null ? "for half of them" : `for half of them, ${long(x.was)} the week before`),
+    sum("First reply after", x.quick === null ? "None yet" : long(x.quick), x.quick === null ? "no reply is written down" : x.was === null ? "for half of them" : `for half of them, ${long(x.was)} the week before`),
     sum("Finished, last 7 days", String(x.done), ""),
     sum("Wait for us now", String(x.open.length), x.oldest ? `the longest for ${agoWords(x.oldest)}` : "Nobody waits"));
   chart($("weeks"), { rows: Array.from({ length: 8 }, (_, i) => 7 - i).map((n) => ({ label: n === 0 ? "Last 7 days" : asDate(inDays(-7 * n - 6)).toLocaleDateString(undefined, { day: "numeric", month: "short" }), value: cameIn(7, 7 * n).length })), kind: "bars", format: String, label: "Requests each week" });

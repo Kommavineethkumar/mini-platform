@@ -270,7 +270,8 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
         .map((r) => ({ ...r, said: last.get(`${r.table}/${r.id}`) })).sort((a, b) => Number(!!b.said) - Number(!!a.said) || (b.said?.at ?? b.at) - (a.said?.at ?? a.at));
       return {
         icon: "team", text: "Comments", more: s.notice ?? (all.length ? everyone : find ? "Nothing here has that in its name." : "There is nothing to comment on yet."),
-        box: { kind: "find", key: "find", label: "Find by name", most: 80 },
+        // Nothing to look through yet: no box to look with.
+        ...(all.length || find ? { box: { kind: "find" as const, key: "find", label: "Find by name", most: 80 } } : {}),
         // A note goes by what it belongs to as well: several can start with the same words.
         rows: all.slice(0, most).map((r) => ({ r, of: fieldsOf({ ...r, by: "", added: true }, app.words?.[r.table], "", linked) })).map(({ r, of }) => ({
           key: `${r.table}/${r.id}`, text: titleOf(r.table, r.value, app.words), on: { table: r.table, id: r.id },
@@ -457,9 +458,14 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     const spot = doc.querySelector("[data-mini-team]") ?? doc.querySelector(".page") ?? doc.body;
     if (spot && bar.parentNode !== spot) spot.prepend(bar);
   };
+  const plain = (e: unknown) => (e instanceof Error && e.message ? e.message : "That did not work. Try again.");
   const run = async (c: Choice) => {
     if (busy) return;
-    if (c.leaves) { await c.run?.(); await count(); draw(); return; }
+    if (c.leaves) {
+      error = "";
+      try { await c.run?.(); } catch (e) { error = plain(e); }
+      await count(); draw(); return;
+    }
     focusNext = true;
     error = "";
     // What is offered next names how many records there are now, not when the app opened.
@@ -483,7 +489,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
       // What was written on while it was being sent stays.
       if (c.sends && drafts.get(key) === sent) write(key, "");
     }
-    catch (e) { error = e instanceof Error && e.message ? e.message : "That did not work. Try again."; }
+    catch (e) { error = plain(e); }
     busy = false;
     await count();
     draw();

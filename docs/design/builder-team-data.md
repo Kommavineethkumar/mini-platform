@@ -88,7 +88,7 @@ ones Team board uses, always in the scope of the workspace, also when the app is
 | The way from a built page to the rooms | `bridge()` in `apps/builder/src/core/installedRuntime.ts` |
 
 - An app gets a random key once (`Draft.teamKey`), carried in its package, so two apps with one id never meet.
-- Rooms: `<key>.comments` holds what people say about records. `<key>.sharing` holds who shared, when, and whether it is on. `<key>.t-<table>` holds one table, an entry per record.
+- Rooms: `<key>.comments` holds what people say about records. `<key>.reports` holds the reports people share (`builder-app-reports.md`). `<key>.sharing` holds who shared, when, and whether it is on. `<key>.t-<table>` holds one table, an entry per record.
 - `mini.table` is the same for the app either way. A record in a room is the record of `builder-app-records.md` without its
   `id` (the entry's own) and `updatedAt` (the time of the entry).
 - A shared record also says who added it: the app reads `addedBy` (a name) and `mine`. The name is the one the workspace knows
@@ -106,6 +106,8 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   changed is not replaced in silence either: the first Save says what is there now ("Changed since you opened this: details (now “Blue
   lanyard”). Save again to use yours instead."), and the second one saves. An app that
   leaves `opened` out can still put an older value back; the model is told to give it.
+- Undo of a change is `restore(was, saved)`: it puts the record back only while the fields that were changed still read as saved, and is null
+  when a teammate changed one of them since or removed the record. The ready-made apps then say "What somebody changed since stays".
 - Offline, the shared records are still there, and changes go out when the Portal is back. Sharing, and stopping, need the Portal.
   A change made offline that the Portal does not take then (a teammate changed the same field first, or the person may only look by now)
   is said with why, and the person can copy what they wrote, as for one that is refused at once.
@@ -157,7 +159,8 @@ A record holds a short note of its file (`builder-app-records.md`, "Files"). The
 - **Offline.** A device keeps the 60 files that were opened last, up to about 32 MB.
 - **When it ends.** Stopping with a copy brings the files along, and does not go on when one of them cannot be fetched. Deleting the
   shared records deletes the files. A file that no record names is marked, and goes after a week, so putting a record back finds it.
-- **An older Mini** shows the name of a teammate's file, as before.
+- **An older Mini** shows the name of a teammate's file, as before. When it deletes the shared records it does not know their files:
+  those go when an owner or admin next has a newer version of the app open.
 
 ## Who can do what
 

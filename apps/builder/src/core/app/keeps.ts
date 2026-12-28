@@ -57,6 +57,13 @@ function fieldLoss(t: TableSpec, was: TableField, same: TableSpec): Loss | null 
   if (was.type === "record" && now.type === "record" && was.kind !== now.kind) {
     return { what: `${each}: it now looks for something else in other apps`, keep: `Keep the field "${was.name}" of "${t.name}" as "record: ${was.kind ?? ""}", and look for the other thing in a new field.` };
   }
+  // A version from before such records reads this one as words, and saves those words over it.
+  if (was.type !== "record" && now.type === "record" && now.name === was.name) {
+    return {
+      what: `${each}, for whoever still has the version before this one`,
+      keep: `Keep the field "${was.name}" of "${t.name}" only as an earlier name: put the record of another app in a field with a new name, and declare "moved": {"<new name>": "${was.name}: ${was.type}"} in that table.`,
+    };
+  }
   if (was.type === "choice" && now.type === "choice") {
     const has = new Set((now.options ?? []).map((o) => o.trim().toLowerCase()));
     const gone = (was.options ?? []).filter((o) => !has.has(o.trim().toLowerCase()) && now.was?.[o] === undefined);

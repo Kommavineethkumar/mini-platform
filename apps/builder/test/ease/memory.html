@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Pairs</title>
+<style>
+#grid { display: grid; grid-template-columns: repeat(4, 80px); gap: 10px; }
+.card2 { height: 80px; display: grid; place-items: center; font-size: 30px; background: var(--accent-soft); border-radius: 10px; cursor: pointer; }
+.card2.up { background: var(--card); border: 1px solid var(--border); cursor: default; }
+.status { color: #c7c7cf; }
+</style></head>
+<body><main class="page"><h1>Pairs</h1><p class="status" id="status">Find the pairs</p><div id="grid"></div><button class="button" id="again"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8a6 6 0 1 0 2-4" fill="none" stroke="currentColor"/></svg></button></main>
+<script>
+const signs = ["🍋", "🍇", "🥝", "🍒"]; let cards = [], open = [];
+const grid = document.getElementById("grid"), status = document.getElementById("status");
+function deal() { cards = [...signs, ...signs].map((s, i) => ({ s, i, up: false, got: false })); open = []; draw(); status.textContent = "Find the pairs"; }
+function draw() { grid.innerHTML = ""; for (const c of cards) { const d = document.createElement("div"); d.className = "card2" + (c.up || c.got ? " up" : ""); d.textContent = c.up || c.got ? c.s : "?"; d.onclick = () => flip(c); grid.append(d); } }
+function flip(c) { if (c.up || c.got || open.length > 1) return; c.up = true; open.push(c); if (open.length === 2) { const [a, b] = open; if (a.s === b.s) { a.got = b.got = true; open = []; status.textContent = "A pair!"; } else setTimeout(() => { a.up = b.up = false; open = []; draw(); }, 500); } draw(); }
+document.getElementById("again").onclick = deal;
+deal();
+</script></body></html>

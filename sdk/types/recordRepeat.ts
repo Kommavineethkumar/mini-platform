@@ -90,6 +90,8 @@ export interface Rolled<R> {
   next?: R;
   /** It is not finished after all: the one that came after it, which nobody has touched, goes. */
   drop?: string;
+  /** With `drop`: the record as it is to be kept where the next one has to stay (something points at it). */
+  stays?: R;
 }
 
 /** The rules as one function that needs nothing around it: serialised into made apps with `toString()`. */
@@ -165,10 +167,13 @@ export function repeatRules() {
     }
     if (!was || is) return { to };
     const next = there(nextId(from.id));
-    if (!next || !Object.hasOwn(EVERY, String(next[plan.field]))) return { to };
+    if (!next) return { to };
+    // How often went on to the next one. Where that one stays, this one does not come back beside it.
+    const stays = often ? { ...to, [plan.field]: NEVER } : to;
+    if (!Object.hasOwn(EVERY, String(next[plan.field]))) return { to: stays };
     const made = typeof next.createdAt === "number" ? after(plan, names, { ...from, [plan.field]: next[plan.field] }, new Date(next.createdAt)) : null;
-    if (!made || !names.every((k) => JSON.stringify(made[k] ?? null) === JSON.stringify(next[k] ?? null))) return { to };
-    return { to: often ? to : { ...to, [plan.field]: next[plan.field] }, drop: next.id };
+    if (!made || !names.every((k) => JSON.stringify(made[k] ?? null) === JSON.stringify(next[k] ?? null))) return { to: stays };
+    return { to: often ? to : { ...to, [plan.field]: next[plan.field] }, drop: next.id, stays };
   };
 
   return { nextDate, nextId, after, roll };

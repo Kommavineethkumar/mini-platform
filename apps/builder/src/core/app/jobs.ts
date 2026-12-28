@@ -525,7 +525,7 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
         const got = tools.roll(t, from, to, (k) => own.get(k));
         if (got.next && own.size >= max) throw new Error(`This app can keep ${max} ${t.many}. Remove some first.`);
         const early = got.drop && !tools.linked(tables, t, got.drop, rowsOf) ? got.drop : undefined;
-        const r = got.drop && !early ? to : got.to;
+        const r = got.drop && !early ? (got.stays ?? to) : got.to;
         for (const x of got.next ? [r, got.next] : [r]) {
           own.set(x.id, x);
           held.get(t.name)?.note(x);

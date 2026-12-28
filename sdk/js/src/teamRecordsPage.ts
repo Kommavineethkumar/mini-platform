@@ -11,6 +11,7 @@ import { didWords, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, t
 import type { OwnFiles } from "./teamFiles";
 import { offerNames } from "./teamNames";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
+import type { TeamReports } from "./teamReports";
 import { teamShown, type RecordAt, type TeamShown } from "./teamShown";
 
 /** What the page's boot gives. `raw` answers with the status and body as they came; it takes team room paths only. */
@@ -112,6 +113,8 @@ export interface PageStore {
   sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them; `manage`: say who can do what. Private records: always. */
   may?(what: "add" | "edit" | "remove" | "manage", table?: string, id?: string): boolean;
+  /** The reports the workspace shares on these records. Null while they are private. */
+  reports?(): TeamReports | null;
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
   /** Where the page keeps the files of its records, for an app that has some. */
   ownFiles?: OwnFiles;
@@ -231,6 +234,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       return { workspace: s.workspace, rows: team.room, me: team.me(), ...(problem ? { problem } : {}) };
     },
     may: (what, t, id) => team.may(what, t, id),
+    reports: () => (shared() ? team.reports : null),
     people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
     comments(t, id) {
       const s = team.state();

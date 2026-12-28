@@ -98,6 +98,7 @@ export function office(d: Draft, on: { levels?: true } = {}) {
     new Function("window", "document", "__mb", "Option", "scrollTo", scripts[1] ?? "")(win, win.document, (win as unknown as { __mb: unknown }).__mb, Option, () => {});
     // The window for records is a file beside the page: here it is there from the start.
     new Function("window", "document", ...Object.keys(more), files["ui/records.js"] ?? "")(win, win.document, ...Object.values(more));
+    new Function("window", "document", ...Object.keys(more), files["ui/reports.js"] ?? "")(win, win.document, ...Object.values(more));
     const context = o.team === false ? { workspace: "local:w" } : { workspace: "ws_1", account: "acc_1", org: "org_1" };
     const write = role !== "viewer";
     send({ type: "init", hostUrl: "http://127.0.0.1:7561", token: `token-of-${id}`, app: { id: "acme.deals", version: o.version ?? "0.1.0" }, context, ...(o.team === false ? {} : { collab: { kind: "workspace", key: "w:acc_1/org_1/ws_1", account: "acc_1", orgId: "org_1", workspaceId: "ws_1", label: { workspace: "Sales", org: "Acme" }, role, capabilities: { canRead: true, canWrite: write, canArrange: write, isPersonal: false }, self: { id, name: id } } }) });

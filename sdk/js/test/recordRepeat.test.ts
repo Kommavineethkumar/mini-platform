@@ -108,7 +108,13 @@ describe("finishing a record", () => {
 describe("not finished after all", () => {
   const done = change(rec(), { status: "Done" }), next = done.next as R;
   it("takes the next one away again and comes back as often as before", () => {
-    expect(change(done.to, { status: "Open" }, [next], on(2027, 1, 6))).toEqual({ to: rec(), drop: "a_r2" });
+    expect(change(done.to, { status: "Open" }, [next], on(2027, 1, 6))).toEqual({ to: rec(), drop: "a_r2", stays: { ...rec(), repeats: "Does not repeat" } });
+  });
+  it("Undo puts how often back as well, and only one of the two comes back", () => {
+    const back = { status: "Open", repeats: rec().repeats };
+    expect(change(done.to, back, [next], on(2027, 1, 6))).toMatchObject({ to: rec(), drop: "a_r2" });
+    for (const now of [{ ...next, who: "Ben" }, { ...next, repeats: "Does not repeat" }]) expect(change(done.to, back, [now])).toEqual({ to: { ...rec(), repeats: "Does not repeat" } });
+    expect(change(done.to, back).to).toEqual(rec());
   });
   it("leaves the next one once somebody changed it, finished it or removed it", () => {
     expect(change(done.to, { status: "Open" }, [{ ...next, who: "Ben" }])).toEqual({ to: { ...done.to, status: "Open" } });

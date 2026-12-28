@@ -19,7 +19,7 @@ const NOTES = { one: "note", title: "text", fields: { text: "text!", visit: "lin
 const html = (tables: object = { visits: VISITS, notes: NOTES }, more = "") => `<!doctype html><html><head><title>Upkeep</title></head><body><main class="page"><ul id="list"></ul><input id="name"><button id="add">Add</button></main>
 <script type="application/json" data-mini-tables>${JSON.stringify(tables)}</script>${more}<script>
 const visits = mini.table("visits"), notes = mini.table("notes"), list = document.getElementById("list");
-window.api = { visits, notes };
+window.api = { visits, notes, can: (what, id) => mini.can(what, "visits", id) };
 const draw = () => { list.textContent = visits.all().map((v) => v.what + ":" + v.status + ":" + v.due).join(","); };
 visits.onChange(draw); draw();
 document.getElementById("add").addEventListener("click", () => { visits.add({ what: document.getElementById("name").value, due: "2030-01-07", repeats: "Every week" }); });
@@ -29,9 +29,9 @@ const draftFor = (page: string): Draft => ({ ...withApp(draftOf("focus"), { html
 const visit = (id: string, o: object = {}): AppRecord => ({ id, createdAt: 1, updatedAt: 1, what: "Boiler", due: "2030-01-07", status: "Planned", outcome: "", who: "Priya", repeats: "Every week", ...o });
 const key = (id: string) => `tb:visits:${id}`;
 const wait = (what: () => void) => vi.waitFor(what, { timeout: 4000, interval: 10 });
-interface Table { all(): AppRecord[]; get(id: string): AppRecord | null; next(id: string): AppRecord | null; update(id: string, v: object): AppRecord; remove(id: string): AppRecord; restore(r: object): void; add(v: object): AppRecord; examples(l: object[]): void }
+interface Table { all(): AppRecord[]; get(id: string): AppRecord | null; next(id: string): AppRecord | null; update(id: string, v: object): AppRecord; remove(id: string): AppRecord; restore(r: object | null, saved?: object): AppRecord | null; add(v: object): AppRecord; examples(l: object[]): void }
 type Person = ReturnType<ReturnType<typeof office>["person"]>;
-const api = (p: Person) => (p.win as unknown as { api: { visits: Table; notes: Table } }).api;
+const api = (p: Person) => (p.win as unknown as { api: { visits: Table; notes: Table; can(what: string, id?: string): boolean } }).api;
 const alone = async (kv: AppRecord[], page = html()) => {
   const p = office(draftFor(page)).person("Me", "member", { team: false, kv: kv.map((r) => [key(r.id), r] as [string, unknown]) });
   await wait(() => expect(p.el("[data-started]")).toBeTruthy());
@@ -103,6 +103,15 @@ describe("in the page", () => {
     expect(says(visits)).toEqual(["a Planned 2030-01-07 Does not repeat", "a_r2 Planned 2030-01-14 Every week"]);
     notes.remove(n.id); visits.update("a", { status: "Done" }); visits.update("a_r2", { who: "Ben" }); visits.update("a", { status: "Planned" });
     expect(visits.get("a_r2")).toMatchObject({ who: "Ben" });
+  });
+  it("Undo takes the next one away too, and leaves a single one that comes back where it has to stay", async () => {
+    const p = await alone([visit("a")]), { visits, notes } = api(p), was = visits.get("a");
+    expect(visits.restore(was, visits.update("a", { status: "Done" }))).toMatchObject({ status: "Planned", repeats: "Every week" });
+    expect(says(visits)).toEqual(["a Planned 2030-01-07 Every week"]);
+    const saved = visits.update("a", { status: "Done" });
+    notes.add({ text: "Bring the key", visit: "a_r2" });
+    expect(visits.restore(was, saved)).toMatchObject({ status: "Planned" });
+    expect(says(visits)).toEqual(["a Planned 2030-01-07 Does not repeat", "a_r2 Planned 2030-01-14 Every week"]);
   });
   it("examples come back too, and nothing of them is kept", async () => {
     const p = await alone([]), { visits } = api(p);
@@ -176,8 +185,8 @@ describe("many at once in the Records window", () => {
 });
 
 describe("in a team", () => {
-  const team = async () => {
-    const o = office(draftFor(html())), sam = o.person("Sam"), kim = o.person("Kim");
+  const team = async (on: { levels?: true } = {}) => {
+    const o = office(draftFor(html()), on), sam = o.person("Sam"), kim = o.person("Kim");
     const bar = (p: Person, words: string) => wait(() => expect(p.bar()).toContain(words));
     await bar(sam, "Only you"); sam.press("Share"); await bar(sam, "Share this app"); sam.press("Share with Sales"); await bar(sam, "Shared with Sales");
     await bar(kim, "Sam shares"); kim.press("Open the shared records"); await bar(kim, "Shared with");
@@ -194,6 +203,17 @@ describe("in a team", () => {
     // Opened again by somebody else, the next one goes for both.
     api(sam).visits.update(id, { status: "Planned" });
     for (const p of [sam, kim]) await wait(() => expect(p.list()).toBe("Boiler:Planned:2030-01-07"));
+  });
+  it("who may not change a record makes no next one of it, and of their own they do", async () => {
+    const { o, sam, kim, id } = await team({ levels: true });
+    o.say("Sam", "add");
+    await wait(() => expect(api(kim).can("edit", id)).toBe(false));
+    api(kim).visits.update(id, { status: "Done" });
+    await new Promise((r) => setTimeout(r, 300));
+    for (const p of [sam, kim]) await wait(() => expect(p.list()).toBe("Boiler:Planned:2030-01-07"));
+    const own = api(kim).visits.add({ what: "Lift", due: "2030-01-07", repeats: "Every week" }).id;
+    api(kim).visits.update(own, { status: "Done" });
+    await wait(() => expect(api(sam).visits.next(own)).toMatchObject({ what: "Lift", addedBy: "Kim" }));
   });
   it("two who finish it at the same moment make one next visit, and nobody is told that something went wrong with it", async () => {
     const { o, sam, kim, id } = await team();

@@ -33,6 +33,9 @@ export interface InstalledApp { id: string; version: string; name?: string }
 /** How often Mini's app list is looked at while the install review is open, and for how long. */
 export const POLL_MS = 2000;
 export const WAIT_MS = 60_000;
+/** After that Builder says it is waiting and looks less often, for as long as Mini keeps the review: the words go once the app is in. */
+const SLOW_POLL_MS = 5000;
+const REVIEW_KEPT_MS = 3_600_000;
 
 const PANEL_WIDTH = 360;
 const SHOWN_PROBLEMS = 3;
@@ -275,16 +278,17 @@ export function PublishMenu(p: PublishMenuProps) {
     close();
     // An app that reaches nothing outside itself has no review to press through: Mini adds it at once.
     say(next.app && !asksSentence(appCapabilities(next.app))
-      ? { id: "publish", text: `Adding ${next.name || "your app"} to your Mini.` }
+      ? { id: "publish", text: `${next.name || "Your app"} is on its way to your Mini.` }
       : { id: "publish", text: "Sent to Mini's install review.", sub: "Mini shows what it can use before anything is added." });
     void waitForInstall(next, ctl.signal);
   };
 
-  /** Looks at Mini's app list until this version is there, then lets the panel say so; after WAIT_MS it stops looking. */
+  /** Looks at Mini's app list until this version is there, then lets the panel say so. */
   const waitForInstall = async (d: Draft, signal: AbortSignal) => {
     const list = p.installed;
     if (!list) return;
-    const until = Date.now() + WAIT_MS;
+    const from = Date.now();
+    let told = false;
     while (!signal.aborted) {
       let rows: InstalledApp[];
       try { rows = await list(); } catch { return; }
@@ -296,8 +300,10 @@ export function PublishMenu(p: PublishMenuProps) {
         setToasts((all) => all.filter((t) => t.id !== "publish"));
         return;
       }
-      if (Date.now() >= until) { say({ id: "publish", text: "Still waiting for your OK in Mini." }); return; }
-      await sleep(POLL_MS, signal);
+      const waited = Date.now() - from;
+      if (waited >= REVIEW_KEPT_MS) { setToasts((all) => all.filter((t) => t.id !== "publish")); return; }
+      if (waited >= WAIT_MS && !told) { told = true; say({ id: "publish", icon: "clock", text: "Still waiting for your OK in Mini." }); }
+      await sleep(told ? SLOW_POLL_MS : POLL_MS, signal);
     }
   };
 
