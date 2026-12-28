@@ -66,7 +66,7 @@ const orders: ReadySpec = {
   id: "orders", name: "Orders and deliveries", icon: "truck", style: STYLES.orders,
   description: "Each order with what is in it, what it costs and when it goes out.",
   tables: {
-    orders: { one: "order", many: "orders", title: "customer", fields: { customer: "text!", status: "choice: New | Getting ready | On its way | Delivered", deliverOn: "date", paid: "choice: Not paid | Paid", address: "text", phone: "text", currency: "text", notes: "long" } },
+    orders: { one: "order", many: "orders", title: "customer", fields: { customer: "text!", status: "choice: New | Getting ready | On its way | Delivered", deliverOn: "date", paid: "choice: Not paid | Paid", address: "text", phone: "text", repeats: "repeat: deliverOn | paid", currency: "text", notes: "long" } },
     lines: { one: "item", many: "items", title: "item", fields: { order: "link!: orders", item: "text!", amount: "number!", price: "number" } },
   },
   main: "orders",
@@ -79,12 +79,12 @@ const orders: ReadySpec = {
       filters: { Status: js("(r) => r.status"), Payment: js("(r) => r.paid") }, order: { Status: ["New", "Getting ready", "On its way", "Delivered"] }, sort: js('newestFirst("deliverOn")'), empty: ["No orders yet", "Add the first order, then what is in it."] },
   },
   show: {
-    orders: { lead: js("(r) => mark(\"\", r.customer)"), sub: js('(r) => line(itemsOf(r).map((l) => `${l.amount} × ${l.item}`).join(", ") || "Nothing in it yet", r.paid === "Not paid" && "not paid")'), tag: js("(r) => r.status"), due: js("(r) => r.deliverOn"), side: js("(r) => money(costOf(r))"), done: js("(r) => !isOpen(r)") },
+    orders: { lead: js("(r) => mark(\"\", r.customer)"), sub: js('(r) => line(itemsOf(r).map((l) => `${l.amount} × ${l.item}`).join(", ") || "Nothing in it yet", r.paid === "Not paid" && "not paid", often(r.repeats))'), tag: js("(r) => r.status"), due: js("(r) => r.deliverOn"), side: js("(r) => money(costOf(r))"), done: js("(r) => !isOpen(r)") },
     lines: { sub: js("(r) => (r.price === null ? String(r.amount) : `${r.amount} at ${money(r.price)}`)"), side: js("(r) => (r.price === null ? \"\" : money(r.amount * r.price))") },
   },
   pages: {
-    orders: { sub: js("(r) => r.deliverOn && `To deliver ${dateWords(r.deliverOn)}`"), quick: ["status", "paid"], figures: js('(r) => [["Total", money(costOf(r)), count(itemsOf(r).length, "item", "items")]]'), facts: ["address", "phone"], texts: ["notes"],
-      lists: [{ table: "lines", by: "order", sort: js("(a, b) => a.createdAt - b.createdAt"), empty: "Nothing in this order yet. Add the first item." }] },
+    orders: { sub: js("(r) => r.deliverOn && `To deliver ${dateWords(r.deliverOn)}`"), quick: ["status", "paid"], figures: js('(r) => [["Total", money(costOf(r)), count(itemsOf(r).length, "item", "items")]]'), facts: ["address", "phone", "repeats"], texts: ["notes"],
+      lists: [{ table: "lines", by: "order", sort: js("(a, b) => a.createdAt - b.createdAt"), empty: "Nothing in this order yet. Add the first item.", start: js("sameAgain") }] },
   },
   hues: { New: HUE.violet, "Getting ready": HUE.amber, "On its way": HUE.blue, Delivered: HUE.green, "Not paid": HUE.red, Paid: HUE.green },
   headline: js(`() => {
@@ -94,7 +94,20 @@ const orders: ReadySpec = {
 }`),
   helpers: js(`const isOpen = (r) => r.status !== "Delivered";
 const itemsOf = (order) => linked("lines", "order", order.id);
-const costOf = (order) => total(itemsOf(order), (l) => l.amount * (l.price || 0));`),
+const costOf = (order) => total(itemsOf(order), (l) => l.amount * (l.price || 0));
+/** For an order with nothing in it: what this customer had the last time, put in with one press. */
+function sameAgain(order) {
+  const who = order.customer.trim().toLowerCase();
+  const last = rows("orders").filter((r) => r.id !== order.id && r.createdAt <= order.createdAt && r.customer.trim().toLowerCase() === who && itemsOf(r).length).sort((a, b) => b.createdAt - a.createdAt)[0];
+  if (!last || !mini.can("add", "lines")) return null;
+  const items = itemsOf(last).sort((a, b) => a.createdAt - b.createdAt);
+  const again = button("Same as last time", "primary", () => {
+    const added = items.map(({ item, amount, price }) => TABLES.lines.add({ order: order.id, item, amount, price }));
+    undoToast(\`Added \${count(added.length, "item", "items")}\`, () => { for (const r of added) TABLES.lines.remove(r.id); });
+  });
+  again.dataset.key = "again";
+  return make("div", "toolbar", again, make("span", "sub grow", items.map((l) => \`\${l.amount} × \${l.item}\`).join(", ")));
+}`),
   fresh: { lines: js("() => ({ amount: 1 })") },
   check: { lines: js('(v) => (v.amount > 0 ? "" : "Give an amount above zero.")') },
   widget: js(`(own) => {
@@ -108,7 +121,7 @@ const costOf = (order) => total(itemsOf(order), (l) => l.amount * (l.price || 0)
     orders: [
       { id: "o1", customer: "Cedar Bakery", status: "Getting ready", deliverOn: on(0), paid: "Paid", address: "12 Station road", phone: "555 0142", notes: "Back door before nine." },
       { id: "o2", customer: "Liam Byrne", status: "New", deliverOn: on(2), paid: "Not paid", address: "4 Mill lane", phone: "555 0171", notes: "" },
-      { id: "o3", customer: "Harbour Hotel", status: "New", deliverOn: on(4), paid: "Not paid", address: "1 Quay street", phone: "555 0119", notes: "Ask for Amara at the desk." },
+      { id: "o3", customer: "Harbour Hotel", status: "New", deliverOn: on(4), paid: "Not paid", address: "1 Quay street", phone: "555 0119", repeats: "Every week", notes: "Ask for Amara at the desk." },
       { id: "o4", customer: "Mei Tanaka", status: "On its way", deliverOn: on(0), paid: "Paid", address: "27 Park view", phone: "", notes: "Leave it with the neighbour." },
       { id: "o5", customer: "Greenfield School", status: "Delivered", deliverOn: on(-3), paid: "Not paid", address: "School lane", phone: "555 0156", notes: "They pay at the end of the month." },
     ],
@@ -124,7 +137,7 @@ const costOf = (order) => total(itemsOf(order), (l) => l.amount * (l.price || 0)
   },
   plan: {
     who: "Someone who takes orders and brings or sends them: a kitchen, a farm, a maker or a small shop.",
-    features: ["Add, edit and remove orders and what is in them, with Undo", "Drag an order from New to Delivered", "See what goes out today and next, late ones first", "Open an order to see its total, change its status and mark it paid", "Search customers, addresses and items; filter by status or payment"],
+    features: ["Add, edit and remove orders and what is in them, with Undo", "Drag an order from New to Delivered", "See what goes out today and next, late ones first", "Open an order to see its total, change its status and mark it paid", "Search customers, addresses and items; filter by status or payment", "Say how often a standing order comes back: once it is delivered, the next one is there with its day", "Put in what a customer had the last time with one press"],
     rules: ["Total: for each item, the amount times the price, added up", "Not paid yet: the totals of all orders that say Not paid", "The board leaves out orders delivered more than two weeks ago"],
     widget: "open orders, the soonest delivery first", doneWhen: ["Adding 2 of an item at 10 to an order raises its Total by 20"],
   },

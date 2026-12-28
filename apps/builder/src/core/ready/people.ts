@@ -71,7 +71,7 @@ const rota: ReadySpec = {
   main: "shifts",
   views: {
     week: { kind: "list", label: "Next 7 days",
-      top: js('() => rows("shifts").length > 0 && weekStrip((date) => [...new Set(rows("shifts").filter((r) => day(r.starts) === date).sort((a, b) => !!a.person - !!b.person).map((r) => nameOf("people", r.person)))], "No shifts")'),
+      top: js('() => rows("shifts").length > 0 && make("div", "", weekStrip((date) => [...new Set(rows("shifts").filter((r) => day(r.starts) === date).sort((a, b) => !!a.person - !!b.person).map((r) => nameOf("people", r.person)))], "No shifts"), nextWeek())'),
       about: "every shift from today on, day by day", table: "shifts", keep: js("(r) => daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7"),
       search: js('(r) => [r.shift, nameOf("people", r.person), r.notes]'), filters: { Person: js('(r) => nameOf("people", r.person) || "Nobody yet"') }, sort: js('byDate("starts")'), group: js("(r) => dayGroup(r.starts)"),
       empty: ["No shifts this week", "Add one, or press a day under Month."] },
@@ -101,6 +101,26 @@ const endOf = (r) => new Date(new Date(r.starts).getTime() + r.hours * 3600000);
 const times = (r) => \`\${clock(r.starts)} to \${clock(endOf(r))}\`;
 /** The shifts a person has from today to the seventh day. */
 const coming = (person) => linked("shifts", "person", person.id).filter((r) => daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7);
+/** The shift a week on. */
+const weekOn = (r) => { const d = asDate(day(r.starts)); d.setDate(d.getDate() + 7); return { shift: r.shift, person: r.person, starts: dayOf(d) + r.starts.slice(10), hours: r.hours, notes: r.notes }; };
+/** The shifts of the next 7 days that are not there a week later. One somebody else has by then is there. */
+function notYet() {
+  const there = rows("shifts").filter((r) => daysTo(day(r.starts)) >= 7 && daysTo(day(r.starts)) < 14);
+  const has = (v, who) => { const i = there.findIndex((r) => r.shift === v.shift && r.starts === v.starts && (!who || r.person === v.person)); return i >= 0 && there.splice(i, 1).length > 0; };
+  return rows("shifts").filter((r) => daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7).sort(byDate("starts")).map(weekOn).filter((v) => !has(v, true)).filter((v) => !has(v));
+}
+/** Under the week: the same shifts for the week after, with one press. */
+function nextWeek() {
+  const left = mini.can("add", "shifts") ? notYet() : [];
+  if (!left.length) return null;
+  const again = button("Same again next week", "", () => {
+    // A person who has something else then is left out: somebody has to look at that shift.
+    const added = notYet().map((v) => TABLES.shifts.add(clash(v) ? { ...v, person: null } : v));
+    undoToast(\`Added \${count(added.length, "shift", "shifts")} for next week\`, () => { for (const r of added) TABLES.shifts.remove(r.id); });
+  });
+  again.dataset.key = "again";
+  return make("div", "toolbar bar", again, make("span", "sub", \`Copies \${count(left.length, "shift", "shifts")}, with who has them\`));
+}
 /** Another shift the person has at the same time. */
 const clash = (v, id) => v.person && linked("shifts", "person", v.person).find((r) => r.id !== id && new Date(r.starts) < endOf(v) && new Date(v.starts) < endOf(r));`),
   fresh: { shifts: js('() => ({ starts: `${inDays(1)}T09:00`, hours: 4 })') },

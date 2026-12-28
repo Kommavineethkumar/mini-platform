@@ -155,7 +155,7 @@ export type StatusField = { name: string; kind: "choice"; options: readonly stri
 export type StatusValue = string | boolean;
 
 const plain = (s: string): string => s.normalize("NFC").replace(/[\s_-]+/g, " ").trim().toLowerCase();
-const DONE = /^(?:all )?(?:done|complete|completed|finished|closed|resolved|solved|fixed|shipped|delivered|released|published|paid|returned|received|sorted|won|hired|taught|renewed|over)$/;
+const DONE = /^(?:all )?(?:done|complete|completed|finished|closed|resolved|solved|fixed|shipped|delivered|released|published|paid|bought|returned|received|sorted|won|hired|taught|renewed|over)$/;
 /** The same in the languages that Mini's own words in a made app come in (apps/builder/src/core/app/words.ts), with their endings. */
 const DONE_ELSEWHERE = new RegExp(
   `^(?:${[
