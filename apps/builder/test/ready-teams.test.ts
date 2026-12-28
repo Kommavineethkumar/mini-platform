@@ -62,6 +62,17 @@ const hands = (win: Window) => {
   };
 };
 
+/** Mini's own window around a record is closed to the page, so the test keeps it as it is made. */
+function askedBy(win: unknown) {
+  const windows: ShadowRoot[] = [], page = (win as { Element: typeof Element }).Element.prototype, attach = page.attachShadow;
+  page.attachShadow = function (how) { const made = attach.call(this, how); windows.push(made); return made; };
+  const open = (about: string) => windows.map((w) => w.querySelector("dialog[open]")).find((d) => d?.textContent?.includes(about));
+  return {
+    says: (about: string) => open(about)?.textContent ?? "",
+    press: (about: string, label: string) => ([...(open(about)?.querySelectorAll("button") ?? [])].find((b) => b.textContent === label) as HTMLElement).click(),
+  };
+}
+
 describe("the ready-made apps for a team", () => {
   it("are found by the words people use for them", () => {
     for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["event planner", "runsheet"], ["caterer", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["nda", "legal"], ["negotiation", "legal"], ["month end", "purchases"], ["scorecard", "interviews"], ["stocktake", "branches"], ["takings", "daily"], ["swap", "shifts"], ["campaign", "campaigns"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"], ["reception", "frontdesk"], ["clinic", "frontdesk"], ["opening checklist", "frontdesk"], ["technician", "jobs"], ["field service", "jobs"], ["plumber", "jobs"], ["van", "jobs"], ["meeting rooms", "rooms"], ["room booking", "rooms"], ["double booked", "rooms"], ["user interviews", "research"], ["usability", "research"], ["roadmap", "roadmap"], ["what to build", "research"], ["backlog", "roadmap"], ["changelog", "roadmap"], ["product team", "roadmap"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
@@ -485,7 +496,13 @@ describe("the ready-made apps for a team", () => {
       await by.press("Requests");
       await by.press("Open the idea Dark look");
       await by.press("Change");
+      const asking = askedBy(by.win);
       await by.press("Remove");
+      // The request stays and is sorted again: that is said first.
+      expect(asking.says("Dark look")).toMatch(/1 request.*Stay, with “.+” empty\..*A dark screen/);
+      expect(asks.all()[0]?.item).toBe(idea.id);
+      asking.press("Dark look", "Remove");
+      await new Promise((r) => setTimeout(r, 20));
       expect(asks.all().map((a) => a.id)).toEqual([one.id]);
       await by.press("Requests");
       expect(by.text("#sort-name")).toBe("1 to sort");
@@ -1555,15 +1572,12 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#say-error")).toBe("Somebody wrote it down first: Changes, Ines Roth.");
       expect(by.text("#one-stage")).toBe("Changes to make \u00b7 Round 1");
       (win.document.getElementById("say-cancel") as unknown as HTMLElement).click();
-      // The window is closed to the page, so the test keeps it as it is made.
-      const windows: ShadowRoot[] = [], page = (win as unknown as { Element: typeof Element }).Element.prototype, attach = page.attachShadow;
-      page.attachShadow = function (how) { const made = attach.call(this, how); windows.push(made); return made; };
+      const asking = askedBy(win);
       await by.press("Clients"); await by.press("Change Corner Cafe"); await by.press("Remove");
       // What goes with it is said first, in Mini's own window around a record.
-      const asked = windows.map((w) => w.querySelector("dialog[open]")).find((d) => d?.textContent?.includes("Corner Cafe"));
-      expect(asked?.textContent).toContain("Removed with it.");
+      expect(asking.says("Corner Cafe")).toContain("Removed with it.");
       expect(counts()).toEqual([1, 1, 1, 1]);
-      ([...(asked?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Remove all 4") as unknown as HTMLElement).click();
+      asking.press("Corner Cafe", "Remove all 4");
       await drawn();
       expect(counts().slice(1)).not.toContain(undefined);
       expect((kept.rounds?.all() as { demo?: boolean }[] | undefined)?.every((r) => r.demo)).toBe(true);
