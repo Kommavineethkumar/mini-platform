@@ -133,7 +133,7 @@ export const NO_ANSWERS: Answers = { reply: false, take: false, back: false };
 export function answersFor(n: OrgNotification, me: string | undefined): Answers {
   if (!me) return NO_ANSWERS;
   // A reminder of a saved message is answered as that message; one of their own that did not go has nobody to answer.
-  if (isThanks(n)) return NO_ANSWERS;
+  if (isThanks(n) || "made" in n) return NO_ANSWERS;
   if (n.kind === "message" && isOwnNotice(n)) return { ...NO_ANSWERS, reply: n.why === "saved" };
   if (n.kind === "message" || n.kind === "task") {
     const asked = askedOf(n, me)?.asks, came = outcomeOf(n, me)?.came, take = asked === "return" || asked === "change" || asked === "answer" || handedOver(n, me) !== null;
