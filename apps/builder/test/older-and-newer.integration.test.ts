@@ -135,8 +135,8 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
     expect(a.r.state()).toMatchObject({ canSetRoles: false, can: "manage" });
     const away = async (back: () => Promise<unknown>) => {
       await t.portal.stop();
-      await until("both to be offline", () => a.r.state().offline && b.r.state().offline, WAIT);
       for (const [who, s] of [["Asha", a], ["Ben", b]] as const) { const id = `${who}-${Object.keys(want).length}`; await s.r.store("deals").set(id, row(id)); want[id] = row(id); }
+      await until("both to be offline", () => a.r.state().offline && b.r.state().offline, WAIT);
       await back();
       await same("everything at both", [a, b], want);
     };
