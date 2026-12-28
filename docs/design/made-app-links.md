@@ -34,7 +34,21 @@ as someone else's word.
 - **A no stays a no.** When the Board asks for a review first, the record keeps what the person said, and Mini says why the task did not move.
 - **Looking changes nothing.** A record on show catches up with a task that no Mini moved (an agent, a phone); its own status stays.
 
+## A record on a Board task
+
+- "Add to the Board" opens the Board with the record, and the person picks a task or makes one. "Link something…" on a task finds a record
+  by its name. A record that is on a task of that board already leads to that task.
+- The task shows the record's name and status as the app says them now, and opens it. A record that is gone says so, and the task stays.
+  From a copy on this device, or with no answer, it shows as it was added.
+- **One task goes with a record.** A record can be on more tasks, and those only show it. When the first is deleted, or the record is taken
+  off it, the next one goes with it.
+- A task that was there before works the same: the record is linked, and from then on the two follow each other.
+- Someone who may only look sees and opens the record. A link they make is only theirs, and moves nothing.
+- A Mini that does not know `from: "made"` does not show the link, and leaves it as it is.
+
 ## What the app answers
 
 `apps/builder/src/core/app/madeLinks.ts` adds two actions that only read: `<ns>.dates.list.v1` (developer/dates-items.md) when a table has
-dates, with the way to move each, and `<ns>.linked.items.v1` (developer/linked-items.md) when the records can be shared.
+dates, with the way to move each, and `<ns>.linked.items.v1` (developer/linked-items.md) when the records can be shared. The
+Board may read the second too, for the records on its tasks. `live` in that answer says that the workspace itself was read: only then is a
+key that is left out a record that is gone.
