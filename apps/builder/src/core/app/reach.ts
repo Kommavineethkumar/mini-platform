@@ -53,6 +53,9 @@ export const PREVIEW_ASK_MESSAGE = "The AI answers once the app is added to Mini
  */
 export const SMOKE_FETCH_MESSAGE = "A mini.fetch call failed and nothing caught it. Wrap every mini.fetch in try/catch and show the person a plain message when it fails.";
 export const SMOKE_ASK_MESSAGE = "A mini.ask call failed and nothing caught it. Wrap every mini.ask in try/catch and show the person a plain message when it fails.";
+/** What the same calls say in the look at a slow site (clear.ts): the words of `bootReach` for a person without a connection. */
+export const SLOW_FETCH_MESSAGE = "You are not connected to the internet. Connect, then try again.";
+export const SLOW_ASK_MESSAGE = SLOW_FETCH_MESSAGE;
 
 // ---------------------------------------------------------------------------------------------- sites the code names
 
@@ -186,6 +189,8 @@ export interface ReachOptions {
   away?: { fetch: string; ask: string };
   /** The preview's own way to answer a question (through Builder's model). Absent: `away.ask`. */
   askVia?: (prompt: string, system: string) => Promise<string>;
+  /** Builder's look at a slow site (clear.ts): every call waits for this first. Never in an installed app. */
+  hold?: () => Promise<void>;
   /** The preview's sample answer for an address (samples.ts), as text. Never given to an installed app. */
   sample?: (address: string) => string | undefined;
 }
@@ -230,6 +235,23 @@ function bootReach(win: Window & { __mbReach?: unknown }, config: ReachConfig) {
   const decode = g.atob ? g.atob.bind(g) : atob;
   const Decoder = g.TextDecoder || TextDecoder;
   const now = () => Date.now();
+  /**
+   * What went wrong on the way, in words an app can show as they are. The host's own words name addresses, engines and seconds; they
+   * stay on the error as `cause`, with its code. What the host says about anything else is passed on.
+   */
+  const plain = (thrown: unknown, site: string): unknown => {
+    const said = String((thrown as { message?: unknown } | null)?.message ?? thrown);
+    const from = (thrown && typeof thrown === "object" ? thrown : {}) as { status?: unknown; code?: unknown; detail?: unknown };
+    const away = win.navigator?.onLine === false;
+    const who = site || "The AI model";
+    let words = "";
+    if (/^no model provider is set up/i.test(said)) words = "No AI model is connected yet. Connect one in Mini's Settings, under Agent and then Models.";
+    else if (away) words = "You are not connected to the internet. Connect, then try again.";
+    else if (/did not answer within|timed? ?out/i.test(said)) words = `${who} is taking too long to answer. Try again in a moment.`;
+    else if (/^could not reach\b|failed to fetch|networkerror|load failed/i.test(said)) words = site ? `Could not reach ${site}. Check your internet connection, then try again.` : "Could not reach the AI model. Check your internet connection, then try again.";
+    if (!words) return thrown;
+    return Object.assign(new Error(words), { cause: said, ...(from.status === undefined ? {} : { status: from.status }), ...(from.code === undefined ? {} : { code: from.code }), ...(from.detail === undefined ? {} : { detail: from.detail }) });
+  };
   const METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
 
   // At most `max` starts in any minute.
@@ -264,6 +286,7 @@ function bootReach(win: Window & { __mbReach?: unknown }, config: ReachConfig) {
         if (url.protocol !== "https:" || url.username || url.password || url.port || !sites.includes(url.hostname.toLowerCase())) {
           throw new Error(`This app may not reach ${url.hostname || "that address"}.`);
         }
+        if (opts.hold) await opts.hold();
         if (!opts.live || !host) {
           const sample = opts.live ? undefined : opts.sample?.(url.href);
           if (sample === undefined) throw new Error(away.fetch);
@@ -287,7 +310,7 @@ function bootReach(win: Window & { __mbReach?: unknown }, config: ReachConfig) {
           if (body.length > config.bodyMax) throw new Error("mini.fetch cannot send that much at once.");
         }
         if (!mayFetch()) throw new Error("The app asked the internet too often. Wait a minute and try again.");
-        const res = (await host.cap("net.fetch", "request", { method, url: url.href, headers, ...(body === undefined ? {} : { body }) })) as {
+        const res = (await host.cap("net.fetch", "request", { method, url: url.href, headers, ...(body === undefined ? {} : { body }) }).catch((e: unknown) => { throw plain(e, url.hostname); })) as {
           status?: unknown;
           headers?: unknown;
           body?: unknown;
@@ -328,6 +351,7 @@ function bootReach(win: Window & { __mbReach?: unknown }, config: ReachConfig) {
         if (prompt.length > config.promptMax) throw new Error("That is too much text to ask the AI model at once.");
         const system = typeof more?.system === "string" ? more.system.trim() : "";
         if (system.length > config.systemMax) throw new Error("The instructions for the AI model are too long.");
+        if (opts.hold) await opts.hold();
         const via = opts.askVia;
         if (!via && (!opts.live || !host)) throw new Error(away.ask);
         if (open >= config.askAtOnce) throw new Error("The AI model is still answering. Wait for it to finish.");
@@ -340,7 +364,7 @@ function bootReach(win: Window & { __mbReach?: unknown }, config: ReachConfig) {
             messages: [{ role: "user", content: prompt }],
             maxTokens: typeof more?.maxTokens === "number" && more.maxTokens >= 1 ? Math.min(Math.floor(more.maxTokens), config.askTokens) : config.askTokens,
             stream: false,
-          })) as { text?: unknown } | null;
+          }).catch((e: unknown) => { throw plain(e, ""); })) as { text?: unknown } | null;
           const text = typeof res?.text === "string" ? res.text.trim() : "";
           if (!text) throw new Error("The AI model gave no answer. Try again.");
           return text;
@@ -368,6 +392,8 @@ export interface PreviewReachConfig {
   waitMs: number;
   /** Sample answers (samples.ts), for addresses and other apps' actions. */
   samples?: ReadonlyArray<{ of: string; body: string }>;
+  /** Every call waits until the look at a slow site lets it go (clear.ts): what waits is in `__miniHeld` on the window. */
+  hold?: boolean;
   /** What the page says once it has used one; empty in the smoke run, where nobody reads it. */
   sampleNote?: string;
 }
@@ -438,7 +464,10 @@ export function previewReach(win: Window, cfg: PreviewReachConfig): ReachOptions
         reject(new Error("The AI model could not answer."));
       }
     });
-  return { sites: cfg.sites, ask: cfg.ask, live: false, away: cfg.away, sample, sampleUse, ...(cfg.ask && cfg.answers ? { askVia } : {}) };
+  const held: Array<() => void> = [];
+  if (cfg.hold) Object.defineProperty(win, "__miniHeld", { value: held });
+  const hold = () => new Promise<void>((done) => { held.push(done); });
+  return { sites: cfg.sites, ask: cfg.ask, live: false, away: cfg.away, sample, sampleUse, ...(cfg.ask && cfg.answers ? { askVia } : {}), ...(cfg.hold ? { hold } : {}) };
 }
 
 /** One question from a preview, as the parent reads it. Null when the message is not a well-formed question. */

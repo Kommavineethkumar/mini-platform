@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Places</title></head>
+<body><main class="page">
+<div class="bar"><h1>Places</h1><button class="button primary" id="new">New place</button></div>
+<input class="field" type="search" id="q" aria-label="Search places">
+<section class="panel"><h2>Weather</h2><p id="sky" role="status" aria-busy="true">Getting the weather…</p><button class="button" id="again" hidden>Try again</button></section>
+<ul class="list" id="list"></ul>
+<div class="empty" id="empty" hidden><h2>No places yet</h2><p>Add the first one you want to see.</p></div>
+<p id="none" hidden><span id="words"></span> <button class="button" id="all">Show all</button></p>
+<dialog class="dialog" id="d" aria-labelledby="t"><h2 id="t">New place</h2><form id="f"><label class="label">Name <input class="field" name="name" required></label><button class="button primary">Save</button></form></dialog>
+</main>
+<script>
+const $ = (s) => document.querySelector(s), KEY = "app:places", load = () => JSON.parse(localStorage.getItem(KEY) || "[]");
+if (!localStorage.getItem("app:seeded")) { localStorage.setItem(KEY, JSON.stringify(["Lisbon", "Oslo"])); localStorage.setItem("app:seeded", "1"); }
+function draw() {
+  const all = load(), q = $("#q").value.trim(), found = all.filter((n) => n.toLowerCase().includes(q.toLowerCase()));
+  $("#list").replaceChildren(...found.map((n) => { const li = document.createElement("li"); li.className = "item"; li.textContent = n; return li; }));
+  $("#empty").hidden = all.length > 0; $("#none").hidden = !all.length || found.length > 0; $("#words").textContent = `Nothing matches "${q}".`;
+}
+async function weather() {
+  $("#again").hidden = true; $("#sky").setAttribute("aria-busy", "true"); $("#sky").textContent = "Getting the weather…";
+  try { $("#sky").textContent = `${(await (await mini.fetch("https://api.open-meteo.com/v1/forecast")).json()).current.temperature_2m} degrees`; }
+  catch (err) { $("#sky").textContent = err.message; $("#again").hidden = false; }
+  $("#sky").removeAttribute("aria-busy");
+}
+$("#again").onclick = weather; $("#q").oninput = draw; $("#all").onclick = () => { $("#q").value = ""; draw(); };
+$("#new").onclick = () => $("#d").showModal();
+$("#f").onsubmit = (e) => { e.preventDefault(); localStorage.setItem(KEY, JSON.stringify([...load(), new FormData(e.target).get("name")])); $("#d").close(); draw(); };
+draw(); weather();
+</script></body></html>

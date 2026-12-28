@@ -20,7 +20,7 @@
 // Pure: no DOM at module level, no Preact.
 import { attrsOf } from "./look";
 import type { PageSaving } from "./runtime";
-import { type AppRecord, kvRecordStore, RECORD_LIMITS, RECORD_PREFIX, type recordTools, recordToolsSource, TABLE_USE, type TableSpec, tablesOf } from "./records";
+import { type AppRecord, type kvRecordStore, recordStoreSource, RECORD_LIMITS, RECORD_PREFIX, type recordTools, recordToolsSource, TABLE_USE, type TableSpec, tablesOf } from "./records";
 
 /** The `type` of a job's script block. */
 export const JOB_TYPE = "text/mini-job";
@@ -580,7 +580,7 @@ export interface TableKit {
 }
 const tablesFor = (jobs: readonly AppJob[], html: string): TableSpec[] => (jobs.some((j) => TABLE_USE.test(j.body)) ? tablesOf(html) : []);
 export const tableKitSource = (tables: readonly TableSpec[]): string =>
-  tables.length === 0 ? "null" : `{tools:${recordToolsSource(tables)},over:(${jobTables.toString()}),store:(${kvRecordStore.toString()})}`;
+  tables.length === 0 ? "null" : `{tools:${recordToolsSource(tables)},over:(${jobTables.toString()}),store:${recordStoreSource()}}`;
 
 export interface WorkerCtx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown>;

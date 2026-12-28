@@ -12,7 +12,8 @@ import { buildAppDoc } from "../preview";
 import type { FixtureRun, FixtureStep } from "../workshop";
 import { syntaxProblem } from "./check";
 import type { SmokeProblem } from "./engine";
-import { EASE_LIMITS, EASE_PASS, type EaseMode, type EaseReport, easeLine, easeProblems, easeScript, readEase } from "./ease";
+import { byWeight, EASE_LIMITS, EASE_PASS, type EaseFinding, type EaseMode, type EaseReport, easeLine, easeProblems, easeScript, readEase } from "./ease";
+import { AS_IT_OPENS, CLEAR_LIMITS, CLEAR_PASS, clearLine, type ClearMode, type ClearPart, clearParts, clearScript } from "./clear";
 import { screenTabs } from "../screens";
 import { EVERYDAY_ERROR, EVERYDAY_PASS, type EverydayMode, type EverydayReport, everydayLine, everydayProblems, everydayScript, readEveryday, withKept } from "./flows";
 import { RECORD_PREFIX } from "./records";
@@ -39,6 +40,8 @@ export const SMOKE_FRAME_STYLE =
   "position:fixed;left:0;top:0;width:min(1280px,100vw);height:min(800px,100vh);border:0;opacity:0;pointer-events:none;z-index:-1";
 /** The same frame for the look at a narrow window: as narrow as Mini lets an app's window or a side pane get. */
 export const SMOKE_NARROW_PX = 390;
+/** The largest of the sizes in Settings, General, Text size: the narrow look sees the app with it too (textRoom.ts). */
+export const SMOKE_LARGE_TEXT = 1.3;
 export const SMOKE_NARROW_STYLE = SMOKE_FRAME_STYLE.replace("width:min(1280px,100vw)", `width:${SMOKE_NARROW_PX}px`);
 export const SMOKE_DEADLINE_MS = 15_000;
 export const TIMEOUT_MESSAGE = "The app took too long to start.";
@@ -79,7 +82,8 @@ export type LayoutCode =
   | "layout.blank"
   | "layout.plot"
   | "layout.nomarks"
-  | "layout.narrow";
+  | "layout.narrow"
+  | "layout.squeezed";
 const LAYOUT_CODES: ReadonlySet<string> = new Set<LayoutCode>([
   "layout.hidden",
   "layout.small",
@@ -91,9 +95,10 @@ const LAYOUT_CODES: ReadonlySet<string> = new Set<LayoutCode>([
   "layout.plot",
   "layout.nomarks",
   "layout.narrow",
+  "layout.squeezed",
 ]);
 /** What the narrow look reports. Colours and sizes are the same there as at desktop width, so only what the width changes counts. */
-const NARROW_CODES: ReadonlySet<string> = new Set<LayoutCode>(["layout.overlap", "layout.overflow", "layout.clipped"]);
+const NARROW_CODES: ReadonlySet<string> = new Set<LayoutCode>(["layout.overlap", "layout.overflow", "layout.clipped", "layout.squeezed"]);
 /** Narrowest a filled text field may be before its value cannot be read, in px. */
 export const MIN_FIELD_PX = 56;
 
@@ -124,7 +129,7 @@ export interface SmokePass {
   errors: SmokeError[];
   /** The app's script could not be read at all. */
   syntax?: { message: string; line: number | null };
-  warnings: Array<{ code: LayoutCode; label: string; narrow?: true }>;
+  warnings: Array<{ code: LayoutCode; label: string; narrow?: true; larger?: true }>;
   pressed: string[];
   skipped: string[];
   filled: number;
@@ -155,7 +160,7 @@ export interface SmokeResult {
   ease?: EaseReport;
 }
 /** What a frame is for, when it isn't the ordinary run: using the app as a person does, or a look in a narrow window, with nothing filled or pressed. */
-export type FrameMode = EverydayMode | EaseMode | { kind: "narrow" };
+export type FrameMode = EverydayMode | EaseMode | ClearMode | { kind: "narrow" };
 /**
  * Runs the app once in a frame with `seed` in its storage: pressing everything, or what `mode` says (hand it to `smokeDoc`; a
  * narrow look also needs `SMOKE_NARROW_STYLE`). Must reject or settle when `signal` aborts.
@@ -172,6 +177,8 @@ const TIMING: SmokeTiming = { settleMs: 150, stepMs: 40 };
 const EVERYDAY_SHOW_MS = 600;
 /** After a key press: a redraw, and the page's own help (easeHelp.ts), which waits a frame for it. */
 const EASE_STEP_MS = 70;
+/** After a press or typing in the look at empty and failed screens (clear.ts). */
+const CLEAR_STEP_MS = 50;
 const MAX_SAVED_VALUE = 256 * 1024;
 
 /** The frame's document: the app's preview (§1.9) with the smoke script booted on its store. */
@@ -185,6 +192,10 @@ export function smokeDoc(
 ): string {
   const narrow = mode?.kind === "narrow";
   if (mode?.kind === "ease") return buildAppDoc(html, { theme: "light", kv: seed, smoke: easeScript({ channel, ...timing, stepMs: Math.max(timing.stepMs, EASE_STEP_MS), ...EASE_LIMITS }, screenTabs.toString()) }, channel);
+  if (mode?.kind === "clear") {
+    const cfg = { channel, part: mode.part, known: mode.known ?? [], opens: AS_IT_OPENS, ...timing, stepMs: Math.max(timing.stepMs, CLEAR_STEP_MS), showMs: EVERYDAY_SHOW_MS, ...CLEAR_LIMITS };
+    return buildAppDoc(html, { theme: "light", kv: seed, smoke: clearScript(cfg, screenTabs.toString()), ...(mode.part === "slow" || mode.part === "look" ? { as: mode.part } : {}) }, channel);
+  }
   if (mode && mode.kind !== "narrow") {
     const showMs = timing.stepMs === 0 ? 100 : EVERYDAY_SHOW_MS;
     return buildAppDoc(html, { theme: "light", kv: seed, smoke: everydayScript({ channel, mode, ...timing, showMs, maxValue: MAX_SAVED_VALUE }) }, channel);
@@ -200,6 +211,7 @@ export function smokeDoc(
     // Only the Empty run looks for a nearly empty first screen; an empty state is meant to be sparse.
     blank: Object.keys(seed).length === 0 && !narrow,
     narrow,
+    large: SMOKE_LARGE_TEXT,
     // The first launch is what the design review looks at: the sample content is there and nothing has been pressed.
     seen: Object.keys(seed).length === 0 ? { texts: MAX_SEEN_TEXTS, boxes: MAX_SEEN_BOXES } : null,
     minField: MIN_FIELD_PX,
@@ -218,7 +230,7 @@ export function smokeDoc(
  * turns the reports into a `FixtureRun` and problems. With `everyday`, the app is used as a person uses it at the same time
  * (flows.ts), and with `ease` it is looked at with a keyboard and a screen reader in mind (ease.ts), each in frames of its own.
  */
-export async function runSmoke(runPass: SmokePassRunner, options: { signal: AbortSignal; deadlineMs?: number; narrow?: boolean; everyday?: boolean; ease?: boolean }): Promise<SmokeResult> {
+export async function runSmoke(runPass: SmokePassRunner, options: { signal: AbortSignal; deadlineMs?: number; narrow?: boolean; everyday?: boolean; ease?: boolean; /** The app's page, to look at its empty, waiting and failed screens too. */ clear?: string }): Promise<SmokeResult> {
   const { signal } = options;
   const deadlineMs = options.deadlineMs ?? SMOKE_DEADLINE_MS;
   const steps: FixtureStep[] = [];
@@ -229,6 +241,9 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
   using?.catch(() => undefined);
   const easing = options.ease ? timed((seed, passSignal) => runPass(seed, passSignal, { kind: "ease" }), {}, signal, deadlineMs) : undefined;
   easing?.catch(() => undefined);
+  const parts = options.clear === undefined ? [] : clearParts(options.clear);
+  const clearing = lookClear(parts, (seed, mode) => timed((s, passSignal) => runPass(s, passSignal, mode), seed, signal, deadlineMs));
+  clearing.catch(() => undefined);
   const empty = await timed(runPass, {}, signal, deadlineMs);
   record(PASS_NAMES.empty, empty, steps, problems, warnings);
   let sample: Record<string, string> = {};
@@ -251,7 +266,7 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
       const known = new Set(warnings.map((w) => `${w.code}\n${w.label}`));
       const only = narrow.warnings.filter((w) => NARROW_CODES.has(w.code) && !known.has(`${w.code}\n${w.label}`));
       warnings.push(...only.map((w) => ({ ...w, narrow: true as const })));
-      steps.push({ action: PASS_NAMES.narrow, ok: true, output: only.length === 0 ? `Everything fits at ${SMOKE_NARROW_PX} px.` : only.map((w) => layoutMessage({ ...w, narrow: true })).join(" ") });
+      steps.push({ action: PASS_NAMES.narrow, ok: true, output: only.length === 0 ? `Everything fits at ${SMOKE_NARROW_PX} px, with larger text too.` : only.map((w) => layoutMessage({ ...w, narrow: true })).join(" ") });
     }
   }
 
@@ -273,14 +288,36 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
   }
 
   const eased = empty !== "timeout" && !empty.syntax ? await easing : undefined;
-  const ease = eased === "timeout" ? undefined : eased?.ease;
+  let ease = eased === "timeout" ? undefined : eased?.ease;
   if (ease) {
     steps.push({ action: EASE_PASS, ok: true, output: easeLine(ease) });
     problems.push(...easeProblems(ease));
   }
+  const cleared = empty !== "timeout" && !empty.syntax ? await clearing : undefined;
+  if (cleared?.done.length) {
+    const { findings, done } = cleared;
+    steps.push({ action: CLEAR_PASS, ok: true, output: clearLine(findings, done) });
+    problems.push(...easeProblems({ findings }));
+    // Put right in the same turn (engine.ts `makeEasy`), which goes by the look with a keyboard: without that one nothing is.
+    if (ease) ease = { ...ease, findings: [...ease.findings, ...findings] };
+  }
 
   const found = capPerCode(dedupe(problems, (p) => `${p.code}\n${p.line ?? ""}\n${p.message}`));
   return { run: { fixture: SMOKE_FIXTURE, passed: !found.some((p) => p.severity !== "warn"), steps }, problems: found, sample, ...(seen.wide || seen.narrow ? { seen } : {}), ...(used ? { everyday: used.report } : {}), ...(ease ? { ease } : {}) };
+}
+
+/**
+ * Opens the app in each situation of `parts` (clear.ts), at the same time but for the empty one: that is compared with the words of the
+ * one with sample records. A frame that did not finish says nothing.
+ */
+export async function lookClear(parts: readonly ClearPart[], frame: (seed: Record<string, string>, mode: ClearMode) => Promise<SmokePass | "timeout">): Promise<{ findings: EaseFinding[]; done: ClearPart[] }> {
+  const open = async (part: ClearPart, known?: readonly string[]) => {
+    const r = await frame(part === "fresh" || part === "look" ? { ...FRESH_SEED } : {}, { kind: "clear", part, ...(known?.length ? { known } : {}) });
+    return r === "timeout" ? undefined : r.ease;
+  };
+  const search = parts.includes("search") ? open("search") : undefined;
+  const all = await Promise.all(parts.map(async (part) => ({ part, ease: await (part === "search" ? search : part === "fresh" ? open(part, (await search)?.said) : open(part)) })));
+  return { findings: byWeight(dedupe(all.flatMap((x) => x.ease?.findings ?? []), (f) => `${f.kind}\n${f.where}\n${f.what}`)), done: all.filter((x) => x.ease).map((x) => x.part) };
 }
 
 /** Uses the app from its first launch, then opens it again with what was saved. Undefined when the first frame did not finish. */
@@ -305,7 +342,7 @@ export function readSmokePass(data: unknown): SmokePass | null {
   const warnings = list(data.warnings, 100)
     .filter(isRecord)
     .filter((w) => typeof w.code === "string" && LAYOUT_CODES.has(w.code))
-    .map((w) => ({ code: w.code as LayoutCode, label: text(w.label, 80) }));
+    .map((w) => ({ code: w.code as LayoutCode, label: text(w.label, 80), ...(w.larger === true ? { larger: true as const } : {}) }));
   const saved: Record<string, string> = {};
   if (isRecord(data.saved)) {
     for (const [k, v] of Object.entries(data.saved).slice(0, 200)) saved[k] = typeof v === "string" ? v : JSON.stringify(v) ?? "";
@@ -470,8 +507,9 @@ export function tryProblem(tried: TryReport): SmokeProblem | null {
 }
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-function layoutMessage(w: { code: LayoutCode; label: string; narrow?: boolean }): string {
-  if (w.narrow) return w.code === "layout.overflow" ? `In a narrow window (${SMOKE_NARROW_PX} px) the page scrolls sideways. Let rows wrap, and stack columns in a media query.` : `In a narrow window: ${layoutMessage({ code: w.code, label: w.label })}`;
+function layoutMessage(w: { code: LayoutCode; label: string; narrow?: boolean; larger?: boolean }): string {
+  const where = w.larger ? `In a narrow window (${SMOKE_NARROW_PX} px) with the text size set to Largest` : `In a narrow window (${SMOKE_NARROW_PX} px)`;
+  if (w.narrow) return w.code === "layout.overflow" ? `${where} the page scrolls sideways. Let rows wrap, and stack columns in a media query.` : `${w.larger ? where : "In a narrow window"}: ${layoutMessage({ code: w.code, label: w.label })}`;
   switch (w.code) {
     case "layout.hidden":
       return `"${w.label}" cannot be seen until something happens. Keep buttons and fields visible.`;
@@ -491,6 +529,8 @@ function layoutMessage(w: { code: LayoutCode; label: string; narrow?: boolean })
       return `Chart labels outside the plot: ${w.label}. Fit all groups inside the viewBox. Reserve one slot per group, then divide its width among series.`;
     case "layout.nomarks":
       return `The chart "${w.label}" has labels but no visible bars, lines or dots. Draw every value as a mark at its final size on load.`;
+    case "layout.squeezed":
+      return `Text is squeezed into a column a few letters wide: "${w.label}". Let the row wrap (flex-wrap, and a flex-basis of about 9em on its text).`;
     case "layout.narrow":
       return `"${w.label}" is under ${MIN_FIELD_PX}px wide. Put the slider or other actions on a second row.`;
   }
@@ -533,6 +573,8 @@ interface FrameConfig extends SmokeTiming {
   tries: readonly TryStep[];
   /** Only look, press nothing: the narrow window. */
   narrow: boolean;
+  /** The text size of the narrow look's second time round. */
+  large: number;
   /** Measure what the first screen shows, at most this many of each. */
   seen: { texts: number; boxes: number } | null;
 }
@@ -689,6 +731,8 @@ function smokeInFrame(
       }
       if (!text.trim() || right - left < 4 || bottom - top < 4) continue;
       if (!shown(el) || faded(el)) continue;
+      // Words for a screen reader alone sit in a box of one pixel: nobody sees them cut.
+      if (!svgText && el.clientWidth === 1 && el.clientHeight === 1) continue;
       boxes.push({ el, text, left, top, right, bottom });
     }
 
@@ -734,6 +778,14 @@ function smokeInFrame(
         const area = w * h;
         const smaller = Math.min((a.right - a.left) * (a.bottom - a.top), (b.right - b.left) * (b.bottom - b.top));
         if (area > 0.3 * smaller && area > 40) out.push({ code: "layout.overlap", label: `"${short(a.text)}" and "${short(b.text)}"` });
+      }
+    }
+
+    // A name beside buttons that leave it no room: four lines or more, in a column of a few letters.
+    if (cfg.narrow) {
+      for (const b of boxes) {
+        const size = b.el instanceof win.HTMLElement && b.text.trim().length >= 12 ? Number.parseFloat(win.getComputedStyle(b.el).fontSize) : 0;
+        if (size && b.right - b.left < 4.5 * size && b.bottom - b.top > 4.4 * size) out.push({ code: "layout.squeezed", label: short(b.text) });
       }
     }
 
@@ -1016,7 +1068,14 @@ function smokeInFrame(
     await loaded;
     await wait(cfg.settleMs);
     warnings = lint().concat(look());
-    if (cfg.narrow) return;
+    if (cfg.narrow) {
+      // The same screen once more with the largest text. The kit follows it by itself; what the app sizes its own way may not.
+      const known = new Set(warnings.map((w) => `${w.code}\n${w.label}`));
+      doc.documentElement.style.setProperty("--text-scale", String(cfg.large));
+      await wait(cfg.settleMs);
+      warnings = warnings.concat(look().filter((w) => !known.has(`${w.code}\n${w.label}`)).map((w) => ({ ...w, larger: true as const })));
+      return;
+    }
     if (cfg.blank) {
       await mb.flush();
       inspectLaunch();

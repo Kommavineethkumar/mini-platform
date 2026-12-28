@@ -7,6 +7,8 @@
 // most twice (a new app's is then asked for once more, shorter), and errors from the checks or the
 // smoke run get at most two. After that what works is kept with status `failed`. A stop (the signal
 // aborts) commits nothing and hands the ask back.
+import { DONE, foundWords } from "./doneWords";
+import { keepable, type KeptWork } from "./unfinished";
 import { carryHand } from "../hand";
 import type { ModelChunk } from "@mini/sdk";
 import { faceOf } from "../appIcon";
@@ -43,6 +45,7 @@ import { carryMoved } from "./moved";
 import { LOOKS_SAID, onlyLooks, SAY_MAX_TOKENS, saidAfter, saidByCode, saidIn, sayMessages } from "./sayFirst";
 import { armTries } from "./tries";
 import type { EaseFinding, EaseReport } from "./ease";
+import { isClear } from "./clear";
 import { asksColour, EASE_MAX_TOKENS, EASE_MIN_SCORE, easeByCode, easeMessages, easeScore, newFindings } from "./easeFix";
 import { designFindings, designMessages, sameWork } from "./designReview";
 import type { SeenScreens } from "./seen";
@@ -176,6 +179,12 @@ export interface TurnRequest {
   drawIcon?: boolean;
   /** Called with true once a request has gone `QUIET_MS` without a first word, and with false when it is answered or over. */
   onQuiet?: (quiet: boolean) => void;
+  /** Goes on with a turn that was cut off (unfinished.ts): its plan is not made again, what was written is gone on with, and a version that was there is checked and finished. Not for a small-memory model. */
+  resume?: KeptWork;
+  /** What the turn has so far, each time it has more: called often while a reply is written. */
+  onKeep?: (work: KeptWork) => void;
+  /** Something the turn has done, in a line for the person (doneWords.ts), once it is so. */
+  onDone?: (line: string) => void;
   /** Called once with the plan this turn was made from (the brief, or a large change's plan), as soon as it is known. */
   onPlan?: (plan: string) => void;
   /**
@@ -251,6 +260,8 @@ export interface TurnResult {
   questions?: PlanQuestion[];
   /** Watch it work: the SEARCH texts of edits that were really left out, so the person is told only what is true. */
   leftOut?: string[];
+  /** The app works and was kept, but the AI model stopped answering before Builder's last checks were over. */
+  cutShort?: true;
 }
 
 /** The host refused the model call: no grant, not declared, or an organisation rule. */
@@ -275,10 +286,12 @@ export const PROGRESS = {
   reviewFix: "Fixing what the plan asked for…",
   keeping: "Putting back what the change left out…",
   writing: "Writing the app…",
+  writingOn: "Writing on from where it stopped…",
   designing: "Checking how it looks…",
   designFix: "Fixing how it looks…",
   polishing: "Tidying the layout…",
   easing: "Checking it with a keyboard and a screen reader…",
+  clearFix: "Making its empty and error screens clear…",
   easeFix: "Fixing it for people with a keyboard or a screen reader…",
   drawing: "Drawing the icon and the pictures…",
   shorter: "Making room in the app's file…",
@@ -313,6 +326,7 @@ const POLISH_WEIGHTS: Readonly<Record<string, number>> = {
   "layout.small": 1,
   "styles.color": 1,
   "layout.narrow": 2,
+  "layout.squeezed": 2,
 };
 const weight = (p: RepairProblem): number => POLISH_WEIGHTS[p.code] ?? 0;
 const polishScore = (ps: readonly RepairProblem[]): number => ps.reduce((n, p) => n + weight(p), 0);
@@ -349,6 +363,10 @@ const PROGRESS_EVERY_CHARS = 2048;
 const writingLines = (lines: number) => `${PROGRESS.writing} (${lines} ${lines === 1 ? "line" : "lines"})`;
 
 class Stopped extends Error {}
+
+/** The looks at an app that already works: `gone` once the AI model stopped answering, and then no more of them are asked for. */
+interface LastLooks { gone?: true }
+const lastLooks = new WeakMap<TurnRequest, LastLooks>();
 
 /** A document or edits that could be read, ready for the checks. */
 interface Candidate {
@@ -431,7 +449,13 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // What a change means for the people who use the app, and whether it is about this change or only true of every one.
     let said: Said | undefined;
     let known = true;
-    if (!app && planning) {
+    // A turn that was cut off is gone on with: what it had is not made again.
+    const from = small ? undefined : request.resume && keepable(request.resume);
+    let work: KeptWork = from ?? {};
+    const keep = (more: KeptWork) => { work = { ...work, ...more }; request.onKeep?.(work); };
+    if (from) {
+      if (app) { brief = storedBrief(app); changePlan = from.plan; } else brief = from.plan;
+    } else if (!app && planning) {
       const planned = await planBrief(request);
       if (planned.questions) return { ...unchanged("stopped"), questions: planned.questions };
       brief = planned.brief;
@@ -462,7 +486,11 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     if (!app && brief) triesOf.set(request, tryLines(brief));
     // A change is held to it too, when the app as it is now still passes it. That is tried while the change is written.
     const passed = app && brief && request.smoke ? stillWorks(request, app.html, tryLines(brief)) : undefined;
-    if (plan) request.onPlan?.(plan);
+    if (plan) {
+      request.onPlan?.(plan);
+      keep({ plan });
+      request.onDone?.(app ? DONE.plannedChange : DONE.planned);
+    }
     // A new app's icon and first picture need only the plan, so they are drawn while the app is written and hold nothing up.
     const early = request.draw && !small && !app ? drawNew(request, brief, style ?? DEFAULT_STYLE) : undefined;
     // What a change may read from other apps, told only when its words name some of it, and how an app hands things to them.
@@ -480,21 +508,37 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // Steps made for each build: the writing reply plans its own steps. Its lines are stripped from every reply of this turn.
     const strip = Boolean(request.steps);
     if (request.steps && !small) sent = withAsk(sent, app ? STEPS_ASK_CHANGE : STEPS_ASK_NEW);
-    const onText = watched();
+    const watch = watched();
+    const onText = (text: string) => { watch?.(text); keep({ reply: text }); };
     let ended: string | undefined;
-    let reply = await stream(request, sent, current, { progress: true, onText, onStop: (reason) => { ended = reason; } });
+    const write = () => stream(request, sent, current, { progress: true, onText, onStop: (reason) => { ended = reason; } });
     let fixes = 0;
+    let reply = from?.version?.html ?? from?.reply ?? (await write());
 
     // Read the reply. One that was cut off is gone on with first; when that does not finish it, a new app gets one retry. Edits
     // that miss get one repair turn.
-    let read = interpret(reply, app, leave(), leftOut, strip);
-    if (!small && wasCut(read, reply, ended)) {
+    let read: Interpreted = from?.version ? { ok: true, candidate: from.version } : interpret(reply, app, leave(), leftOut, strip);
+    if (from?.reply && !from.whole && !from.version) {
+      // The part that was written before. It may look whole (edits that stop between two blocks), so it is always gone on with.
+      request.emit(PROGRESS.writingOn);
+      const rest = await goOn(request, sent, reply, current, onText, (text) => interpret(text, app, leave(), leftOut, strip));
+      if (rest) ({ reply, read } = rest);
+      else {
+        reply = await write();
+        read = interpret(reply, app, leave(), leftOut, strip);
+      }
+    }
+    if (!from?.version && !small && wasCut(read, reply, ended)) {
       const whole = await goOn(request, sent, reply, current, onText, (text) => interpret(text, app, leave(), leftOut, strip));
       if (whole) ({ reply, read } = whole);
       // One that only looked whole is no app to repair with edits.
       else if (read.ok && !app) read = { ok: false, problems: [{ code: "format.truncated", message: "The html document stops before </html>." }], retry: { repair: { kind: "truncated" } } };
     }
     if (!read.ok && read.allLeft) return unchanged("stopped");
+    if (!from?.version) {
+      keep({ reply, whole: true });
+      request.onDone?.(app ? DONE.wroteChange : DONE.wrote);
+    }
     if (!read.ok && read.retry) {
       if (read.retry.repair.kind === "edit-miss") request.emit(PROGRESS.editMiss);
       sent = repairMessages(sent, reply, read.retry.repair);
@@ -517,6 +561,11 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // Sanitise, check and smoke-run; errors get up to two repair turns.
     let candidate = clean(read.candidate, notes, style);
     let problems = await findProblems(request, candidate);
+    const tried = () => {
+      keep({ version: candidate, works: problems.length === 0 ? true : undefined });
+      request.onDone?.(problems.length > 0 ? foundWords(problems) : request.smoke ? DONE.starts : DONE.checked);
+    };
+    tried();
     // The version to fall back on when no repair ends well: one that starts, with an error in one of its parts, is worth more
     // than a later one that the checks refuse.
     let started: { candidate: Candidate; problems: RepairProblem[] } | undefined;
@@ -539,8 +588,13 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       candidate = clean({ ...next.candidate, say: candidate.say ?? next.candidate.say }, notes, style);
       problems = await findProblems(request, candidate);
       await note();
+      tried();
     }
     if (problems.length > 0 && started) ({ candidate, problems } = started);
+    // From here on there is an app that works. An AI model that stops answering ends the looks at it, and no longer the turn.
+    const last: LastLooks = {};
+    if (problems.length === 0) lastLooks.set(request, last);
+    const did = (line: string) => { keep({ version: candidate }); request.onDone?.(line); };
 
     // What the change lost on the way: one bounded turn to put it back, only for an app that already works.
     const about = app && { said: [asIfPointed(ask), changePlan].filter(Boolean).join("\n"), restyled: Boolean(previous && style && JSON.stringify(previous) !== JSON.stringify(style)) };
@@ -552,6 +606,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       if (back.candidate) {
         candidate = back.candidate;
         fixes += 1;
+        did(DONE.back);
       }
       // From here on the example is no measure: what still fails is part of the change.
       if (passed) triesOf.delete(request);
@@ -566,6 +621,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       if (better) {
         candidate = better;
         fixes += 1;
+        did(DONE.planChecked);
       }
     }
 
@@ -577,6 +633,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       candidate = mended.candidate;
       left = mended.left;
       fixes += mended.fixes;
+      if (mended.fixes > 0) did(DONE.mended);
     }
 
     // The design review: one bounded turn that looks at the measured first screen of a new app that works.
@@ -585,6 +642,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       if (better) {
         candidate = better;
         fixes += 1;
+        did(DONE.looks);
       }
     }
 
@@ -597,7 +655,12 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
         const messages = polishMessages(candidate.html, polishFindings(state.polish), plan ? planFocus(plan) : undefined);
         if (!messages) break;
         request.emit(PROGRESS.polishing);
-        const out = await stream(request, messages, candidate.html);
+        let out: string;
+        try { out = await stream(request, messages, candidate.html); } catch (e) {
+          // The app works; a tidying that does not come is no reason to lose it.
+          if (e instanceof Stopped || e instanceof ModelAccessError || signal.aborted) throw e;
+          break;
+        }
         const next = interpret(out, { header: candidate.header, html: candidate.html });
         if (!next.ok) break;
         const tried = clean({ ...next.candidate, say: candidate.say ?? next.candidate.say }, notes, style);
@@ -622,11 +685,13 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       if (better) {
         candidate = better;
         fixes += 1;
+        did(DONE.easier);
       }
     }
 
     if (request.draw && !small) candidate = await withDrawings(request, candidate, draws, early, keptArt, style ?? DEFAULT_STYLE);
     else if (draws.length > 0 || keptArt.length > 0) candidate = { ...candidate, html: applyArt(candidate.html, keptArt) };
+    if (!app && candidate.header.drawn && !request.draft.drawn) request.onDone?.(DONE.drew);
     if (app?.header.drawn && !candidate.header.drawn) candidate = { ...candidate, header: { ...candidate.header, drawn: app.header.drawn } };
 
     // A change that only asked for a drawing, and got none, is no change.
@@ -691,6 +756,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       problems: status === "failed" ? problems : [],
       notes,
       ...(leftOut.length ? { leftOut } : {}),
+      ...(last.gone ? { cutShort: true as const } : {}),
     };
   } catch (e) {
     if (e instanceof Stopped || signal.aborted) return unchanged("stopped");
@@ -730,6 +796,7 @@ async function withDrawings(request: TurnRequest, candidate: Candidate, asked: r
   if (early || asked.length > 0 || wanted.some((id) => !kept.some((a) => a.id === id))) request.emit(PROGRESS.drawing);
   const made = (await early) ?? { art: [] };
   check(request.signal);
+  if (lastLooks.get(request)?.gone) asked = [];
   const was = request.draft.app, about = subjectOf(request, candidate.header, was ? storedBrief(was) : undefined, style);
   // An icon the Agent drew for this app in a chat came with the draft.
   let icon = made.icon ?? (was ? undefined : request.draft.drawn);
@@ -740,7 +807,7 @@ async function withDrawings(request: TurnRequest, candidate: Candidate, asked: r
   const art = [...made.art];
   for (const id of wanted) {
     const old = kept.find((a) => a.id === id);
-    if (art.some((a) => a.id === id) || (old && !asked.some((a) => a.what === id))) continue;
+    if (lastLooks.get(request)?.gone || art.some((a) => a.id === id) || (old && !asked.some((a) => a.what === id))) continue;
     const drawn = await orNull(drawPicture(request.model, { ...about, id, wish: wish(id), ...(old ? { was: old.shapes } : {}) }, about.accent, request.signal));
     if (drawn) art.push(drawn);
   }
@@ -1067,7 +1134,7 @@ async function makeEasy(request: TurnRequest, candidate: Candidate, old: string 
   if (!small && easeScore(left) >= EASE_MIN_SCORE) {
     const messages = easeMessages(best.html, left);
     if (messages) {
-      request.emit(PROGRESS.easeFix);
+      request.emit(left.every((f) => isClear(f.kind)) ? PROGRESS.clearFix : PROGRESS.easeFix);
       try {
         const reply = await stream(request, messages, best.html, { limit: EASE_MAX_TOKENS });
         const parsed = reviewHolds(reply) ? undefined : parseReply(reply);
@@ -1115,6 +1182,8 @@ async function stream(
 ): Promise<string> {
   const { signal } = request;
   check(signal);
+  const last = lastLooks.get(request);
+  if (last?.gone) throw new Error("The AI model stopped answering.");
   // Keep the prompt and the reply inside the context window: an overflowing prompt is cut from its start, where the
   // system prompt sits. The estimate overestimates, so this errs on the safe side.
   if (request.contextWindow) {
@@ -1159,9 +1228,14 @@ async function stream(
     }
   } catch (e) {
     if (signal.aborted) throw new Stopped();
-    if (e instanceof ModelAccessError) throw e;
     const code = (e as { code?: unknown } | null)?.code;
-    if (typeof code === "string" && ACCESS_CODES.has(code)) throw modelError(code, (e as Error).message);
+    const refused = e instanceof ModelAccessError || (typeof code === "string" && ACCESS_CODES.has(code));
+    // Refused, or not answering after Mini asked it several times: the next look would only wait for the same.
+    if (last && (refused || triesMade(e))) {
+      last.gone = true;
+      throw new Error((e as Error).message);
+    }
+    if (refused && !(e instanceof ModelAccessError)) throw modelError(code as string, (e as Error).message);
     throw e;
   } finally {
     answered();

@@ -30,7 +30,8 @@ const ROOT = resolve(import.meta.dirname, "../..");
 export type Version = "newer" | "older";
 /** Both are here, so a test may use `"older"`. */
 export const hasOlder = !!process.env.MINI_E2E_BINARY && !!process.env.MINI_E2E_OLDER;
-const rootOf = (version: Version) => (version === "older" ? resolve(ROOT, process.env.MINI_E2E_OLDER ?? "") : ROOT);
+/** Where the checkout of that version is. */
+export const rootOf = (version: Version) => (version === "older" ? resolve(ROOT, process.env.MINI_E2E_OLDER ?? "") : ROOT);
 const binaryOf = (version: Version) => {
   const { MINI_E2E_BINARY: now, MINI_E2E_OLDER: older, MINI_E2E_OLDER_BINARY: olderBinary } = process.env;
   if (version === "newer" && now) return resolve(ROOT, now);
@@ -50,6 +51,8 @@ type Person = string | {
   window?: boolean;
   /** The Mini they have, with the apps and the SDK that came with it. "newer" when left out. */
   mini?: Version;
+  /** The time zone of their computer, like "Asia/Kolkata". This one's when left out. */
+  zone?: string;
 };
 // biome-ignore lint/suspicious/noExplicitAny: answers of the host and the Portal, read field by field
 type Json = any;
@@ -156,7 +159,7 @@ export async function team({ people, apps, project, portal: portalVersion = "new
     let other: Promise<string> | undefined;
     const elsewhereId = () => (other ??= admin("POST", `/orgs/${org}/workspaces`, { name: "Elsewhere" }).then((r: Json) => r.workspace.id as string));
     const join1 = async (who: Person) => {
-      const { name, role, elsewhere, window, mini: has = "newer" }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
+      const { name, role, elsewhere, window, zone, mini: has = "newer" }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
       // A guest or an "org-admin" is one in the whole organisation; the other roles are the workspace's own.
       const guest = role === "guest", orgRole = guest ? "guest" : role === "org-admin" ? "admin" : "member";
       const workspaceRole = guest ? undefined : role === "org-admin" ? "admin" : role;
@@ -166,7 +169,7 @@ export async function team({ people, apps, project, portal: portalVersion = "new
       const home = join(tmp, name), profile = join(home, "profile");
       let url: string, shell: string, version = has, ran: { p: ChildProcess } | undefined;
       const serve = async () => {
-        const host = mini(["serve", "--dev", "--port", String(await freePort()), "--profile", profile], home, {}, version);
+        const host = mini(["serve", "--dev", "--port", String(await freePort()), "--profile", profile], home, zone ? { TZ: zone } : {}, version);
         ran = host;
         // Taken in the meantime by somebody else's Mini, it picks the next free one: the one it says is the person's own.
         const at = await until(`${name}'s Mini`, () => /Mini host running at (http:\/\/[\d.]+:\d+)/.exec(host.text)?.[1], 30000);
@@ -174,7 +177,7 @@ export async function team({ people, apps, project, portal: portalVersion = "new
       };
       if (window) {
         // The window picks its own port and says it, with the shell's token, in the profile's runtime.json.
-        const opened = mini(["--profile", profile], home, { GDK_BACKEND: "x11", MINI_WEBVIEW_CONSOLE: "1" }, version);
+        const opened = mini(["--profile", profile], home, { GDK_BACKEND: "x11", MINI_WEBVIEW_CONSOLE: "1", ...(zone ? { TZ: zone } : {}) }, version);
         ran = opened;
         const run = await until(`${name}'s window`, async () => {
           if (opened.p.exitCode !== null) throw new Error(opened.text.slice(-800));
@@ -242,6 +245,8 @@ export async function team({ people, apps, project, portal: portalVersion = "new
         module: <T>(path: string) => moduleOf<T>(version, path),
         /** Adds a package from a file, the way the shell's own install window does. */
         install: (path: string) => add({ kind: "file", path }),
+        /** Adds an app from where the host says it is, for example the team's catalogue: `{ kind: "catalog", from: account, packageId, version }`. */
+        add,
         /** They close Mini and open another version on the same profile, with what waited in it. Views opened before are over. */
         update: async (to: Version = "newer"): Promise<void> => {
           if (window) throw new Error("Only a headless Mini can be updated here.");

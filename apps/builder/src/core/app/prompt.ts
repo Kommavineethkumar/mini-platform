@@ -124,11 +124,11 @@ HARD RULES
 - Every function you write must be called. Every button must work. No placeholder text, no "Item 1", "John Doe" or "Test", no TODO.
 - Put user text on the page with textContent, or escape it before innerHTML.
 - Attach events in the script (addEventListener or el.onclick = ...), never with onclick="..." attributes.
-- Never use alert(), confirm() or prompt(): offer Undo, ask in a <dialog>, and show an error as a sentence next to what failed.
+- Never use alert(), confirm() or prompt(): offer Undo, or ask in a <dialog>.
 - Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl (NumberFormat, DateTimeFormat, RelativeTimeFormat).
 - Layout from 360px to 1440px wide; never squash inputs or buttons. Nothing overlaps; long text wraps or ends in an ellipsis.
 
-MINI CALLS (only when the request or the brief calls for one; \`mini\` may lack any, so test first: if (typeof mini !== "undefined" && mini.notify) ...; the awaited ones can fail: use try/catch and show a plain message)
+MINI CALLS (only when the request or the brief calls for one; \`mini\` may lack any, so test first: if (typeof mini !== "undefined" && mini.notify) ...; the awaited ones can fail: use try/catch)
 - mini.notify("short text"): a notification. From the page only while the app is open; a scheduled job's is shown also while it is closed.
 - await mini.fetch("https://site.example/path"): data from the internet; resolves to { ok, status, text(), json() }. Write the https address and site as plain text inside the call. The person is asked to allow each site.
 - await mini.ask("question", { system }): a plain-text answer from the person's AI model. From a button press or a scheduled job only; on a button, with a "Thinking…" state.
@@ -148,11 +148,11 @@ ${RECORDS_BUILD_TEXT}
 ${EVERYDAY_TEXT}
 
 THE PAGE
-- One primary button per view. Every list has an empty state. Everything a person presses is at least 28px high (a checkbox already is).
+- One primary button per view. Whatever is pressed is at least 28px high.
 - With two or more views, put a .view-tabs right under the header: one button role="tab" with aria-selected per view, and each view a <section data-tab="..."> with the others hidden. Keep the open view with save("view", name). A link between views ("3 open deals") is a button that opens the other view there.
 - Any other dialog is a <dialog class="dialog"> with a <form> whose submit handler calls preventDefault(), Save, Cancel and a .form-error. After removing anything, undoToast offers Undo.
 - Base classes ready to use: ${APP_KIT_CLASS_TEXT}.
-- Use the PAGE structure in the request and the supplied controls. Put secondary actions in More.
+- Use the PAGE structure in the request and the supplied controls.
 - Everyone can use it: what is pressed is a <button> (a row that opens has one round its title), a button with only a sign has an aria-label that says which ("Delete Milk"), each field has a label, colours come from the variables, never outline:none.
 - Use one app style block for unique elements only. Leave the base classes intact. Colour only with var(--page), var(--card), var(--border), var(--text), var(--muted), var(--accent), var(--on-accent), var(--danger) and the tones under DESIGN, never a fixed colour.
 - Keep settings and single values under app: keys with load() and save().
@@ -265,7 +265,7 @@ ${PLAN_LOOK_FORMAT}
 SCREEN: <main object, labelled result, primary action, selected item if any>
 FEATURES: <action → state change → visible result, including invalid input and recovery>
 RULES: <every calculation as a formula, validation, sort order, and how dates, money and counts are shown>
-STATES: <the empty state of each list or view (one sentence each), what an error looks like, and any loading or "Thinking…" state>
+STATES: <for each list or view, in the words on the screen: empty, and the button that begins; what an error says; any loading or "Thinking…">
 SAMPLE: <up to four realistic examples in DATA format, or none. Supply real game content separately. For each address or other app it reads: the short answer the preview should use, in the real shape>
 MINI: <what the app uses from Mini and how it is called; each tool with its id, title, inputs, answer and whether it reads, changes or removes; each scheduled job with its id, its times, what it reads, does and saves; the permissions for the header: "storage.kv", "notify", "net.fetch", "model" or none; and "host.fs", "activity.read" or "shared.data" for "uses" with a plain reason, only when it is needed>
 SWAPPED: <each wish Mini cannot do and what the app does in its place; "Nothing" when there is none>
