@@ -172,15 +172,15 @@ function sendBack(r) {
   });
 }
 /** When two set it up at once, every window drops the same one. */
-let gave = "";
+let mineNew = "";
 function oneLine() {
-  const a = TABLES.access.get(gave);
-  if (a && rows("access").some((b) => b.id < gave && holds(b) && b.system === a.system && same(b.who, a.who))) TABLES.access.remove(gave);
+  const a = TABLES.access.get(mineNew);
+  if (a && rows("access").some((b) => b.id < mineNew && holds(b) && b.system === a.system && same(b.who, a.who))) TABLES.access.remove(mineNew);
 }
 function setUp(r) {
   say("It is set up", false, (by) => {
     const has = hasIt(r), values = { level: r.level, until: r.until, since: today() }, got = has ? TABLES.access.update(has.id, values) : add("access", { ...values, title: whose(r), who: r.who, system: r.system, state: "Has it" });
-    if (!has) gave = got.id;
+    if (!has) mineNew = got.id;
     const done = [change("asks", r.id, { state: "Set up", doneBy: by, done: true }), ...(has ? [["access", has, got]] : [])];
     undoToast(`${r.who} has ${sys(r)}`, () => { takeBack(done); if (!has) TABLES.access.remove(got.id); });
   });
