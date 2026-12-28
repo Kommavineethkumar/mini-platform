@@ -33,7 +33,7 @@ export interface TeamBoardEntry {
   /** When it was made (ms). */
   at: number;
   /** Off the list: who took it off, and when. Null once it was put back. */
-  gone?: (TeamPerson & { at: number }) | null;
+  gone?: (TeamPerson & { at: number; /** It went to another workspace of theirs, by this move (move/steps.ts). */ moved?: string }) | null;
 }
 export interface TeamBoard extends TeamBoardEntry { id: string }
 
@@ -61,8 +61,10 @@ export const readTeamBoards = (entries: readonly Pick<CollabEntry<TeamBoardEntry
 export const onList = (boards: readonly TeamBoard[]): TeamBoard[] => boards.filter((b) => !b.gone);
 
 /** What someone who has a removed board open is told. */
-export const goneWords = (gone: TeamPerson, me: string | undefined): string =>
-  `${gone.id === me ? "You" : gone.name.trim() || "Someone"} removed this board from the team’s list. Nothing on it was deleted.`;
+export const goneWords = (gone: TeamPerson & { moved?: string }, me: string | undefined): string => {
+  const who = gone.id === me ? "You" : gone.name.trim() || "Someone";
+  return gone.moved ? `${who} moved this board to another workspace, so it is off the team’s list. Nothing on it was deleted.` : `${who} removed this board from the team’s list. Nothing on it was deleted.`;
+};
 
 export const TEAM_FULL = `Your team has ${MAX_TEAM_BOARDS} boards, as many as Canvas keeps. Remove one first.`;
 export const TEAM_OFFLINE = "You are offline. Make a team board when you are back online.";

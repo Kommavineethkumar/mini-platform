@@ -1,17 +1,18 @@
-# Copy an app to another workspace (Builder, Labs)
+# Move or copy an app to another workspace (Builder)
 
-Turned on with the Builder setting `labsCarry` (also in Settings › Labs). Off by default.
+On for everyone who has another workspace. The Builder setting `labsCarry` turns it off.
 
 Builder keeps the apps a person makes in one workspace. An app made in Personal could not be worked on in the team's workspace, or the
 other way round, except by saving files. This page says what a person can do now, what goes and stays, and who may ask for it.
 
 ## What it does
 
-1. **Copy to another workspace…** is in the app's More menu, and in an app's menu under Your apps. It is there only for an app made by
+1. **Move or copy to another workspace…** is in the app's More menu, and in an app's menu under Your apps. It is there only for an app made by
    describing it, and only when the person has another workspace.
-2. Mini's own window opens: the app, where it goes, what goes along and what stays. With one other workspace there is nothing to choose.
+2. Mini's own window opens: the app, where it goes, who can see it there (only the person, until they show it), what goes along and what
+   stays. With one other workspace there is nothing to choose.
    With Labs Projects on, the copy can go in a project of that workspace.
-3. **Copy to Garden** makes the copy and closes the window. "Tally is in Garden too" has **Open it there**. When it does not work the
+3. **Copy to Garden** makes the copy and closes the window. "Tally is in Garden too" has **Undo** and **Open it there**. **Move** is beside it: see [Moving](#moving). When it does not work the
    window stays open and says why, and nothing was added.
 4. Copying the same app there again says "Garden has a copy from version 3" and offers **Bring that copy to version 5** or **Make
    another copy**. Bringing it up adds one version to that copy, so Undo there goes back. When the copy was changed there since, the
@@ -27,10 +28,37 @@ other way round, except by saving files. This page says what a person can do now
 7. **When only the other one has something new** the first choice is the other way round: **Bring this app to version 7 of Personal's**.
    It is said only here, when the person asks for the window. An open Builder shows the new version at once.
 
-The copy is an app of its own, with its own id. Making it does not change the app it came from, and nothing is installed, shared or
+A copy is an app of its own, with its own id. Making it does not change the app it came from, and nothing is installed, shared or
 shown to a team.
 
 A whole project can be copied too, with the apps made for it: see [Copying a project to another workspace](projects.md#copying-a-project-to-another-workspace).
+
+## Moving
+
+A move is the same copy, and then the app is put away here. The order never changes, and it is that of every move
+([move-work.md](move-work.md)): it is there first, and only then put away here.
+
+| Step | Where | What | When it does not work |
+| --- | --- | --- | --- |
+| `builder.app.take.v1` | there | The app is kept, as in a copy. When the same version is there already, that one is used and nothing is added | Nothing was moved. The window stays, and pressing again makes no second one |
+| `builder.app.parcel.v1` | there | Mini reads it back | It is in both places, and the notice says so |
+| `leave` | here | The app goes out of the list | The same |
+| `own` | there | The one there becomes the app that the person's own Mini has | It moved. Mini asks again the next time it starts |
+
+- **Put away is not deleted.** Only its row leaves the list. The app, the chat, every version and what people put in it stay in this
+  workspace. Start says "1 app was moved to another workspace", with **Bring back** for each. Bringing it back from the other workspace
+  in Mini's window makes it the same app again too.
+- **The app in the person's own Mini** stays as it is, with what is in it. Exactly one of the two in Builder can publish its next
+  version: the one that was moved. After Undo it is the first one again. "Change in Builder" follows it.
+- **Only a copy** is offered, with the reason, when other people have the app from here, when the team here sees it, while Builder is
+  making a change to it, and when it would leave the organisation whose workspace it is in.
+- **Undo** brings the app back here first, and only then takes the other one away. When that one was changed or used since, it stays,
+  and the notice says so. After a copy, Undo takes only the copy away. A version that was added to an app there is taken back in the same way.
+- **Cut off half-way.** The press has a token, kept on this device until the move ended and beside the app there. Asked again with it,
+  Builder finds the one it made. A move that was closed after the app had left is finished when Mini starts.
+- **An old link** to the app in its old workspace says "“Tally” is in Garden now" with **Open it there**. That is known on the device
+  that moved it. Elsewhere Builder says that the app was moved to another workspace. `mini://open?app=` with the id of an installed app
+  opens that app as before.
 
 ## What the two last had in common
 
@@ -64,9 +92,11 @@ nothing: the part waits. When Builder itself is off there, there is no button, o
 - **Builder** does not learn which workspaces there are. The shell tells it yes or no (`labs.carry`), and it hands over one app
   (`mini.builder.carry`). The shell takes that only from Builder's own frame, and keeps only the fields it knows.
 - **The other workspace's Builder** keeps the copy with `builder.app.take.v1`, and says which copies it has with
-  `builder.app.copies.v1`. For a whole project the shell reads each app here with `builder.app.parcel.v1`. All three run in the worker,
-  whether or not Builder is open. All three refuse every caller but the person: an app (Builder's own page too), an
+  `builder.app.copies.v1`. For a whole project the shell reads each app here with `builder.app.parcel.v1`. The steps of a move are
+  `builder.app.move.v1`. All of them run in the worker, whether or not Builder is open. All of them refuse every caller but the person: an app (Builder's own page too), an
   agent, another assistant or the system gets `forbidden`.
+- Taking an app out of a team's workspace is for people who can change things there, and not where the organisation turned off
+  "Allow export". When Mini can't read what it allows, nothing leaves.
 - An app there gets a next version only when it is a copy of the app that is sent, or the one that the sent app says it was copied from.
 - The page is cleaned and measured again there, and what it may use is read from the page, not from what was sent.
 - The app, its row in the list and the note of where a copy came from are written together or not at all.
@@ -76,15 +106,20 @@ nothing: the part waits. When Builder itself is off there, there is no button, o
 | Part | Where |
 | --- | --- |
 | The parcel, keeping it, finding copies, what they had in common | `apps/builder/src/core/carry.ts`, `src/core/carried.ts` |
+| The steps of a move, and what is put away | `apps/builder/src/core/carryMove.ts`, `src/core/away.ts`, `src/ui/useMovedApps.tsx` |
 | Putting both together | `apps/builder/src/core/teamMerge.ts` |
 | The rows in Builder's menus | `apps/builder/src/ui/Header.tsx`, `src/ui/StartScreen.tsx` |
 | Choices and words | `ui/shell/src/state/carryApp.ts` |
 | The window | `ui/shell/src/frame/CarryApp.tsx` |
+| The order of a move, Undo, and finishing one that was cut off | `ui/shell/src/frame/carryMove.ts` |
+| What an old link says | `mini.builder.where` in `ui/shell/src/state/builderHook.ts` |
 | Telling Builder yes or no, and to look again | `ui/shell/src/frame/carryBuilder.ts` |
 | Into a project there | `addToProjectOf` in `ui/shell/src/state/projectsStore.ts` |
 
 ## Limits
 
+- Bringing this app to the version there has no Undo in the notice: Undo in Builder takes it back.
+- A whole project can only be copied.
 - Only apps made in the chat. A page made in the visual editor has no such row.
 - Two at a time: a copy in a third workspace gets what is new from the app it was copied from, not from another copy.
 - The window asks about one app there: the one this was copied from, or else the latest copy.

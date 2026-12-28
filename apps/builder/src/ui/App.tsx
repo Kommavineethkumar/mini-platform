@@ -46,6 +46,7 @@ import "./AppFirst.css";
 import { useScreenFocus } from "./keepFocus";
 import { ScreenMap, ScreenRail, useScreenPictures } from "./ScreenPictures";
 import { carryOn } from "../core/carried";
+import { useMovedApps } from "./useMovedApps";
 import type { CarryParcel } from "../core/carry";
 import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/another";
 import { AnotherDialog, type TypedAnother } from "./AnotherDialog";
@@ -378,12 +379,14 @@ export interface Host extends TeamHost {
   rows?: RowsHost;
   /** Hands the app to Mini's Share window, which asks who gets it. Absent outside Mini. */
   share?: (pkg: SharePackage) => void;
-  /** Hands an app to Mini's window that copies it to another workspace (Labs), which asks where. Absent outside Mini. */
+  /** Hands an app to Mini's window that takes it to another workspace, which asks where. Absent outside Mini. */
   carry?: (parcel: CarryParcel) => void;
   /** An ask about an app, by its id in Mini, was answered in the team's room: Mini writes to whoever asked. */
   answered?: (appId: string, ask: string) => void;
   /** Whether the person has another workspace, now and later: yes or no, never which. */
-  onOtherWorkspace?: (f: (on: boolean, look?: boolean) => void) => () => void;
+  onOtherWorkspace?: (f: (on: boolean, look?: boolean, away?: string) => void) => () => void;
+  /** An app that is not here was asked for: Mini says where it is when it was moved. Absent outside Mini. */
+  whereIs?: (project: string) => void;
   /** Mini says where a version went once the person pressed there: shared, or saved as a file. Returns a way to stop listening. */
   onSent?: (f: (appId: string, version: string, to: SentTo) => void) => () => void;
   /** Builder is open in an organisation project, whose apps are reviewed in the Workshop. */
@@ -606,11 +609,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Live cards for websites, a core setting: the shell says when it is on.
   const [liveCards, setLiveCards] = useState(false);
   useEffect(() => host.onLiveCards?.(setLiveCards), [host]);
-  // Labs: Copy an app to another workspace. Off unless the Builder setting `labsCarry` is on, and offered only to someone with another workspace.
+  // Move or copy an app to another workspace: on unless the Builder setting `labsCarry` is off, and offered only to someone with another workspace.
   const [carryLab, setCarryLab] = useState(() => { try { return carryOn(labs()); } catch { return false; } });
   const [otherWorkspace, setOtherWorkspace] = useState(false);
-  // `look`: Mini's window has just brought an app here to a version from there, maybe the open one.
-  useEffect(() => host.onOtherWorkspace?.((on, look) => { setOtherWorkspace(on); if (look) { void catchUp.current(); refreshApps(); } }), [host]);
+  // `look`: Mini's window has just brought an app here to a version from there, maybe the open one. `away`: it took this one from here.
+  useEffect(() => host.onOtherWorkspace?.((on, look, away) => { setOtherWorkspace(on); if (away) void movedAway.current(away); if (look) { void catchUp.current(); refreshApps(); } }), [host]);
   const canCarry = carryLab && otherWorkspace && Boolean(host.carry);
   // Labs: Rapid. Off unless the Builder setting `labsRapid` is on.
   const [rapidLab, setRapidLab] = useState(() => { try { return rapidOn(labs()); } catch { return false; } });
@@ -1832,7 +1835,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     history: versionHistory.show,
   });
   // A More row leaves the working screen for the studio at that pane; "Back to chat" returns. Keyboard shortcuts stays here.
-  // Copy to another workspace (Labs): the app as it is now goes to Mini's own window, which asks where.
+  // Move or copy to another workspace: the app as it is now goes to Mini's own window, which asks where.
   const carryApp = async (of: Draft | string) => {
     try {
       // What is not saved yet is saved first: the window may bring this very app to a version from the other workspace.
@@ -1845,7 +1848,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const parcel = await parcelOf(d, Boolean(team && key && team.list().some((a) => a.key === key)), Boolean(runCtl.current && d.projectId === currentDraft.current?.projectId));
       if (!parcel) throw new Error("There is no app to copy yet.");
       host.carry?.(parcel);
-    } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be copied."); }
+    } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be read. Try again."); }
+  };
+  // It is in the other workspace now. The open one closes, as a deleted one does, so that nothing saves it here again.
+  const movedAway = useRef(async (_id: string) => {});
+  movedAway.current = async (id) => {
+    if (currentDraft.current?.projectId !== id) return;
+    stop(); cancelPendingSave();
+    update(await host.store.load(DEFAULT_BLUEPRINT));
+    edited.current = false; setUnsent(null); toStart(); refreshApps();
   };
   const openMore = (to: MoreTarget) => {
     if (to === "keys") { setKeysOpen(true); return; }
@@ -1876,6 +1887,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     );
   }, [host.store]);
   useEffect(() => { if (atStart) refreshApps(); }, [atStart, refreshApps, building]);
+  const away = useMovedApps(host.rows?.kv, apps, refreshApps);
   // Storage failed: Start and the working screen say so, since what was made since is only in this window.
   const storageNote = storage.error !== null
     ? <StorageNote error={storage.error} unsaved={storage.unsaved} onRetry={async () => { await host.store.retry(); if (atStart) refreshApps(); }} />
@@ -2337,6 +2349,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (runCtl.current && host.another) { host.another({ project }); return; }
       await openApp(project);
       // Not opened (deleted since, or not on this device): Start says so under Your apps.
+      if (currentDraft.current?.projectId !== project) host.whereIs?.(project);
       if (currentDraft.current?.projectId !== project && host.model) { setWorking(false); setAtStart(true); return; }
       setBackArrival(back);
       return;
@@ -2951,7 +2964,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onUseReady={useReady} dress={styles.made} {...(starters.own ? { starters: starters.own } : {})} {...(starters.team ? { teamStarters: starters.team } : {})} onKeepStarter={(id) => { host.store.project(id).then(starters.keep, () => setAppsNotice("The app could not be read. Try again.")); }} onUseSheet={useSheet} onUseOwn={useOwnList} appIdeas={appIdeas} theme={theme} {...(readyShelf ? { shelf: readyShelf } : {})} onShelf={() => setReadyShelf(undefined)} onChooseModel={connectModel}
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={suggesting && appsNotice === NOT_HERE ? undefined : appsNotice} {...(others && !others.open && appsNotice === NOT_HERE && team?.canWrite() ? { noticeAct: { label: "Suggest a change…", run: () => { setAppsNotice(undefined); setOthers({ ...others, open: true }); } } } : {})} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
-          onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} {...(canCarry ? { onCarryApp: (id: string) => { void carryApp(id); } } : {})} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}
+          {...(away ? { away } : {})} onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} {...(canCarry ? { onCarryApp: (id: string) => { void carryApp(id); } } : {})} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}
           {...(!arrival?.asked && teamSameMod ? { same: (text: string) => sameLine(text, arrival ? {} : { onMake: (a) => {
             // The person's own words stay: they are for a teammate now, too.
             const id = `team-${a.id}`;
