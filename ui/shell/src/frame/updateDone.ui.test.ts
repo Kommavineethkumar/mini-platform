@@ -9,10 +9,11 @@ import { api } from "../api/client";
 import { Launcher } from "./Launcher";
 import { UpdateButton, tipPlace } from "./UpdateButton";
 import { LibraryPage } from "../pages/library";
-import { recentUpdates, refreshUpdates, updateFailures, updateOffers, updateReview, updatingApps } from "../state/updates";
+import { recentUpdates, refreshUpdates, startUpdate, updateFailures, updateOffers, updateReview, updatingApps } from "../state/updates";
 import type { UpdateOffer } from "../state/updatesModel";
 import { launcher } from "../state/launcher";
-import { apps, toasts } from "../state/store";
+import { apps, layout, toasts } from "../state/store";
+import { setTyping } from "../state/unsaved";
 import { must } from "../testSupport";
 
 let root: HTMLElement;
@@ -44,6 +45,18 @@ afterEach(async () => {
 });
 
 describe("the update icon after an update", () => {
+  it("says the version it is now, unless a pane waits for someone's typing and says that itself", async () => {
+    vi.spyOn(api, "updateApp").mockResolvedValue({ status: "updated", app: {} as never });
+    vi.spyOn(api, "updates").mockImplementation(unanswered);
+    act(() => { layout.value = { ...layout.value, items: [{ id: "pane-a", appId: "a", viewId: "main" } as never] }; setTyping("pane-a", true); });
+    await act(async () => { await startUpdate("a", offer("a")); await startUpdate("b", offer("b")); });
+    expect(toasts.value.map((t) => t.text)).toEqual(["B is now 1.1.0"]);
+    act(() => { setTyping("pane-a", false); });
+    await act(async () => { await startUpdate("a", offer("a", { to: "1.2.0" })); });
+    expect(toasts.value.map((t) => t.text)).toContain("A is now 1.2.0");
+    act(() => { layout.value = { ...layout.value, items: [] }; });
+  });
+
   it("goes in every place at once, while the updates list is still being read", async () => {
     vi.spyOn(api, "updateApp").mockResolvedValue({ status: "updated", app: {} as never });
     vi.spyOn(api, "updates").mockImplementation(unanswered);

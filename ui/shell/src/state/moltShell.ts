@@ -75,10 +75,13 @@ export const shellMoltDeps: MoltDeps = {
 
 const appName = (appId: string) => appById.peek().get(appId)?.manifest.name ?? appId;
 
+/** Someone is in the middle of typing in a pane of this app. Its new version waits for them, and the pane says so. */
+export const typingInApp = (appId: string): boolean => layout.peek().items.some((i) => i.appId === appId && typingViews.peek().has(i.id));
+
 /** An update of an app with open panes: the handle swaps once the host says it is in, or null when there is no molt. A pane in which
  * someone is typing changes only when they are done (AppFrame), so there is nothing to show in place. */
 export function moltForUpdate(appId: string, info: Omit<MoltInfo, "kind">): MoltHandle | null {
-  if (layout.peek().items.some((i) => i.appId === appId && typingViews.peek().has(i.id))) return null;
+  if (typingInApp(appId)) return null;
   return beginMolt(appId, { ...info, kind: "update" }, shellMoltDeps);
 }
 

@@ -7,7 +7,7 @@ import { visibleInterval } from "./visibleInterval";
 import { wireAppUpdate } from "./appUpdate";
 import { wireBackupNotice } from "./backupNotice";
 import { parseProbation, probation } from "./probation";
-import { moltForUpdate } from "./moltShell";
+import { moltForUpdate, typingInApp } from "./moltShell";
 
 export { UPDATE_TIP } from "./updatesModel";
 
@@ -145,8 +145,9 @@ export async function startUpdate(appId: string, offer: UpdateOffer, say: Update
       toast(`Couldn’t confirm whether ${offer.name} updated.`, { icon: "warn" });
       return "unconfirmed";
     }
-    // The molt leaves its own note in the pane that changed.
-    if (molt) void molt.swap(); else if (say.quiet !== "all") toast(updatedLine(offer.name, offer.to, offer.whatsNew), { icon: "check" });
+    // The molt leaves its own note in the pane that changed. A pane that waits for someone's typing says so itself, and still runs the
+    // version before: "is now" would be wrong there, on top of what it says.
+    if (molt) void molt.swap(); else if (say.quiet !== "all" && !typingInApp(appId)) toast(updatedLine(offer.name, offer.to, offer.whatsNew), { icon: "check" });
     noteUpdated(appId, offer.to, offer.from);
     return "updated";
   } catch (e) {
@@ -162,7 +163,7 @@ export async function startUpdate(appId: string, offer: UpdateOffer, say: Update
 
 export function finishUpdateReview(done: boolean, name?: string, moved?: { appId: string; to: string; from?: string }) {
   updateReview.value = null;
-  if (done && name) toast(updatedLine(name, moved?.to), { icon: "check" });
+  if (done && name && !(moved && typingInApp(moved.appId))) toast(updatedLine(name, moved?.to), { icon: "check" });
   if (done && moved) noteUpdated(moved.appId, moved.to, moved.from);
   void refreshUpdates();
 }

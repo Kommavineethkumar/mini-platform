@@ -140,7 +140,7 @@ export async function person(name, portalUrl, invite, at) {
         return (await words(f.locator("header").first())).includes(`Version ${version}`);
       }, 30000);
     },
-    share: async () => { if (await view.getByRole("heading", { name: "Settings", exact: true }).first().isVisible()) await view.getByRole("button", { name: "Builder", exact: true }).first().click(); await frame(BUILDER).getByRole("button", { name: "Share", exact: true }).click(); await view.getByRole("dialog").first().waitFor({ timeout: 20000 }); await until("what is shared now", async () => /Who gets it|You are not in a team/.test(await words(box()))); },
+    share: async () => { if (await view.getByRole("heading", { name: "Settings", exact: true }).first().isVisible()) await view.getByRole("button", { name: "Builder", exact: true }).first().click(); await frame(BUILDER).getByRole("button", { name: "Share", exact: true }).click(); const ask = frame(BUILDER).getByRole("dialog", { name: "Share this version?" }); await until("the Share window", async () => { if (await ask.count()) await ask.getByRole("button", { name: "Share", exact: true }).click({ timeout: 1000 }).catch(() => {}); return view.getByRole("dialog").first().isVisible(); }); await until("what is shared now", async () => /Who gets it|You are not in a team/.test(await words(box()))); },
     picture: async (file, of = view) => { await sleep(300); await of.screenshot({ path: join(out, `${file}.png`) }); },
   };
   people.push(self);

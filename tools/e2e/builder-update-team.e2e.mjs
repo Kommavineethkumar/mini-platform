@@ -108,7 +108,7 @@ await run(async () => {
   await check("Omar puts it off, and Mina, whose Mini was closed, is offered it when she is back", async () => {
     await until("the notice", async () => (await said(omar)).includes("newer version"), 60000);
     await notice(omar).getByRole("button", { name: "Later" }).click();
-    must((await said(omar)) === "", "it is still there");
+    await until("it to be gone", async () => (await said(omar)) === "");
     await mina.start();
     await mina.view.reload(); await show(mina);
     await until("the notice", async () => (await said(mina)).includes("newer version"), 60000);
