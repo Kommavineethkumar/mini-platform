@@ -755,8 +755,9 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       olds = new Set((t?.fields ?? []).flatMap((f) => (f.moved ?? []).map((o) => o.name)));
       if (t) oldNames.set(t.fields, olds);
     }
-    const old = olds;
-    return Object.keys(r).filter((k) => k.startsWith("~") || old.has(k));
+    const found: string[] = [];
+    for (const k in r) if (k.startsWith("~") || olds.has(k)) found.push(k);
+    return found;
   };
   /** A record of its own for whoever asks: nothing they do to it reaches the one that is kept. With `t`, what works itself out is in it. */
   const copy = (r: AppRecord, t?: TableSpec): AppRecord => {
@@ -1391,7 +1392,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       const copy = (r: AppRecord, t: TableSpec): AppRecord => {
         const out = tools.copy(r, t) as Record<string, unknown>;
         for (const f of t.hidden ?? []) out[f.name] = f.type === "choice" ? "" : tools.empty(f);
-        if (aside(t)) delete out[cfg.brought];
+        if (cfg.brought in out && aside(t)) delete out[cfg.brought];
         // What a record of another app is called now, where that app says so. What is kept has the name it had.
         for (const f of t.fields) {
           const other = f.type === "record" ? (out[f.name] as { ref?: string; name?: string } | null) : null;
