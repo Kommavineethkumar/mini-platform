@@ -15,6 +15,9 @@ export const looked = new Map<string, Record<string, unknown>>();
 export const seen = new Set<string>();
 const forget = (project: string) => { for (const at of [`${project}|empty`, `${project}|sample`]) { looked.delete(at); seen.delete(at); } };
 
+/** Said on the window each time something put in while trying an app was kept. */
+export const TRIED = "bd:tried";
+
 export type TrialState = "kept" | "big" | "failed";
 type Kv = Record<string, unknown>;
 interface Index { v: 1; gen: string; parts: number; chars: number }
@@ -93,6 +96,7 @@ export class TrialStore {
         await this.kv.set(key, { v: 1, gen, parts: parts.length, chars: text.length } satisfies Index);
         if (isIndex(had)) await Promise.all(Array.from({ length: had.parts }, (_, n) => this.away(`${key}:${had.gen}:${n}`)));
         it.said("kept");
+        if (typeof window !== "undefined") window.dispatchEvent(new Event(TRIED));
       } catch { it.said("failed"); }
     });
   }

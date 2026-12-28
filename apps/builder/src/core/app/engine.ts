@@ -38,7 +38,7 @@ import {
 } from "./plan";
 import { type HouseStyle, restyled, STANDARD, styleFor } from "../vibe/styles";
 import { BARE_QUESTIONS, howMuchItSays, type PlanQuestion } from "./questions";
-import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines } from "./planread";
+import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines, withoutNext } from "./planread";
 import { armTries } from "./tries";
 import type { EaseFinding, EaseReport } from "./ease";
 import { asksColour, EASE_MAX_TOKENS, EASE_MIN_SCORE, easeByCode, easeMessages, easeScore, newFindings } from "./easeFix";
@@ -434,6 +434,8 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     const newPage = Boolean(app && previous && style && style.layout !== previous.layout);
     /** What this turn keeps as its plan: the brief of a new app, or the plan of a large change. */
     const plan = app ? changePlan : brief;
+    // What the planner leaves for later is kept with the app, and is no part of making it.
+    if (brief) brief = withoutNext(brief);
     // The brief's worked example is run on the first launch of each candidate of a new app.
     if (!app && brief) triesOf.set(request, tryLines(brief));
     // A change is held to it too, when the app as it is now still passes it. That is tried while the change is written.

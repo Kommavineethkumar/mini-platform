@@ -219,6 +219,9 @@ export const BRIEF_MAX_TOKENS = 8000;
 /** A brief shorter than this says nothing the request did not, so it is dropped. */
 const BRIEF_MIN_CHARS = 80;
 
+/** What the planner leaves for later: read by code alone (planread.ts `nextOf`), offered to the person once the app is made (core/nextIdeas.ts). */
+const NEXT_PLAN_TEXT = `NEXT: <what this person will most likely miss after a week with the app and you left out of this brief: up to 3 lines, best first, each "<the change as they would ask for it, starting with a verb and naming the app's own things> - <why it helps them, one short sentence>". Each is one change that Mini can do and that fits the app as planned, in everyday words. Never looks, settings, a second app, or a wish under SWAPPED. Example: Show which clients owe me for more than 30 days - Those are the ones to call first. The builder never sees this part.>`;
+
 // The meta-prompt (plan first). People describe an app in a sentence; the builder model writes the whole file in one pass
 // with thinking off, so it builds only what its prompt spells out. This asks the model to write that prompt itself: work out
 // the use case, fill in what the person left unsaid, and map every wish onto what Mini really gives an html app (the same
@@ -267,6 +270,7 @@ SAMPLE: <up to four realistic examples in DATA format, or none. Supply real game
 MINI: <what the app uses from Mini and how it is called; each tool with its id, title, inputs, answer and whether it reads, changes or removes; each scheduled job with its id, its times, what it reads, does and saves; the permissions for the header: "storage.kv", "notify", "net.fetch", "model" or none; and "host.fs", "activity.read" or "shared.data" for "uses" with a plain reason, only when it is needed>
 SWAPPED: <each wish Mini cannot do and what the app does in its place; "Nothing" when there is none>
 DONE WHEN: <one worked example with exact values, one failure or undo, one reopen check>
+${NEXT_PLAN_TEXT}
 TRY: <only when the worked example takes a few clicks: up to 12 lines, each one of press "<button label>", fill "<field label>" with "<value>", expect "<text shown>", expect no "<text>". It runs on the app as it first opens, with its examples showing, and the builder uses these labels and texts exactly. Leave TRY out for dragging, timing or drawing.>
 Example:
 press "Mark as paid"

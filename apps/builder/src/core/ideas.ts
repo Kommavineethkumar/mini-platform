@@ -1,13 +1,15 @@
 // Ideas from your app (Labs): the asks offered under a finished turn, read from the app itself instead of a fixed list. Each rule
 // looks at the app's one HTML file (its markup, its <style> and its <script>) for something it has and something it lacks, and
-// offers one plain ask with a short reason. Pure: no I/O, no model, no clock. A press only fills the chat box, so nothing changes
-// until the person sends it; the reason is shown beside the ask so the person knows why it was offered.
+// offers one plain ask with a short reason, shown under the ask so the person knows why it was offered. Pure: no I/O, no model, no
+// clock. These are the ideas that are good for any app; the ones that fit one app by what it keeps are in nextIdeas.ts, which puts
+// both together.
 // Rules come in order of how much they help: first what makes the app harder to use for someone (no names on icon buttons, fields
-// with no label), then what a list of things usually grows into (search, a count, sorting, undo), then what Mini can do with it (records, a widget, reminders), then the look. An idea the person
-// already asked for in this app is not offered again.
+// with no label), then what a list of things usually grows into (search, a count, sorting, undo), then what Mini can do with it
+// (records, a widget, reminders), then the look.
 import { readStyle } from "./app/look";
 import { surfacesOf } from "./app/surfaces";
-import { alreadyThere, FOLLOW_UPS } from "./examples";
+import { tablesOf, type TableSpec } from "./app/records";
+import { alreadyThere } from "./examples";
 
 export const IDEAS_SETTING = "labsIdeas";
 
@@ -28,21 +30,27 @@ export type IdeaId =
   | "done-count"
   | "dark"
   | "focus"
+  | "edit"
+  | "save-file"
   | "records"
   | "widget"
   | "reminders";
 
 export interface Idea {
-  id: IdeaId | "follow-up";
-  /** What goes in the chat box: an ask in the person's words. */
+  /** Where it comes from: a rule here, what the app keeps ("fits"), its planner ("planned"), or a plain follow-up. */
+  id: IdeaId | "fits" | "planned" | "follow-up";
+  /** What it is about. An idea that was turned down is known by this, however it is worded. */
+  key: string;
+  /** What is asked for when it is pressed, in the person's words. */
   ask: string;
   /** Why it was offered, in one short sentence about this app. Empty for a plain follow-up. */
   why: string;
 }
 
 /** What the rules read, worked out once. */
-interface Read {
+export interface Read {
   html: string;
+  tables: TableSpec[];
   style: string;
   script: string;
   /** The markup with <style> and <script> taken out, lower case. */
@@ -59,11 +67,11 @@ const blocks = (html: string, tag: "style" | "script"): string => {
   return out.join("\n");
 };
 
-function read(html: string): Read {
+export function readApp(html: string): Read {
   const noComments = html.replace(/<!--[\s\S]*?-->/g, "");
   const body = noComments.replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, "").toLowerCase();
   const text = body.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
-  return { html: noComments, style: blocks(noComments, "style"), script: blocks(noComments, "script"), body, text, dressed: readStyle(html) !== null };
+  return { html: noComments, tables: tablesOf(html), style: blocks(noComments, "style"), script: blocks(noComments, "script"), body, text, dressed: readStyle(html) !== null };
 }
 
 /** Each opening tag of a kind, with its attributes. */
@@ -110,8 +118,8 @@ const keepsList = (r: Read): boolean =>
   /innerhtml\s*\+?=\s*[`"'][\s\S]{0,40}<(li|tr)\b/i.test(r.script) ||
   /<(ul|ol|tbody)\b[^>]*\bid\s*=/.test(r.body);
 
-const hasSearch = (r: Read): boolean => /type\s*=\s*["']?search/.test(r.body) || /(search|filter|find)/i.test(r.text) || /\.filter\([\s\S]{0,120}(includes|indexof|tolowercase)\(/i.test(r.script) && /(query|search|term|filter)/i.test(r.script);
-const hasSort = (r: Read): boolean => /\.sort\(/.test(r.script) && /(sort|order|newest|oldest|a[–-]z)/i.test(r.text);
+export const hasSearch = (r: Read): boolean => /type\s*=\s*["']?search/.test(r.body) || /(search|filter|find)/i.test(r.text) || /\.filter\([\s\S]{0,120}(includes|indexof|tolowercase)\(/i.test(r.script) && /(query|search|term|filter)/i.test(r.script);
+export const hasSort = (r: Read): boolean => /\.sort\(/.test(r.script) && /(sort|order|newest|oldest|a[–-]z)/i.test(r.text);
 const deletes = (r: Read): boolean => /(delete|remove)/i.test(r.text) || /aria-label\s*=\s*["'][^"']*(delete|remove)/i.test(r.html) || /\.splice\(|\.filter\([^)]*!==/i.test(r.script);
 const hasUndo = (r: Read): boolean => /\bundo\b/i.test(r.text) || /\bundo\b/i.test(r.script) || /\bconfirm\(/.test(r.script);
 const hasCount = (r: Read): boolean => /\.length\b[\s\S]{0,80}(textcontent|innertext|\$\{)/i.test(r.script) || /\b(total|count|items?|entries)\b/i.test(r.text) && /\.length/.test(r.script);
@@ -123,7 +131,9 @@ const doneCount = (r: Read): boolean => /\.filter\([^)]*\.done[^)]*\)\.length/i.
 const darkReady = (r: Read): boolean => /prefers-color-scheme\s*:\s*dark/i.test(r.style) || /:root\.dark|data-theme\s*=\s*["']?dark/i.test(r.style);
 const focusRing = (r: Read): boolean => /:focus(-visible)?\b/i.test(r.style);
 
-const hasDates = (r: Read): boolean => /type\s*=\s*["']?(date|datetime-local)/i.test(`${r.body} ${r.script}`) || (surfacesOf(r.html).tables ?? []).some((t) => t.fields.some((f) => f.type === "date" || f.type === "datetime"));
+const hasDates = (r: Read): boolean => /type\s*=\s*["']?(date|datetime-local)/i.test(`${r.body} ${r.script}`) || r.tables.some((t) => t.fields.some((f) => f.type === "date" || f.type === "datetime"));
+
+const COMES_UP = /\b(?:due|deadlines?|expir\w+|renew\w*|appointments?|by when|follow[- ]up)\b/i;
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
@@ -184,7 +194,17 @@ const RULES: readonly Rule[] = [
   {
     id: "sort",
     ask: "Let me sort the list",
-    find: (r) => (keepsList(r) && !hasSort(r) ? "The list stays in the order things were added." : null),
+    find: (r) => (keepsList(r) && takesInput(r) && remembers(r) && !hasSort(r) ? "The list stays in the order things were added." : null),
+  },
+  {
+    id: "edit",
+    ask: "Let me edit something after I add it",
+    find: (r) => (keepsList(r) && takesInput(r) && !alreadyThere("Let me edit something after I add it", r.text, r.script) ? "A slip in what you typed means deleting it and starting again." : null),
+  },
+  {
+    id: "save-file",
+    ask: "Let me save the list as a file",
+    find: (r) => (keepsList(r) && remembers(r) && r.tables.length === 0 && !alreadyThere("Let me save the list as a file", r.text, r.script) ? "What is in this app cannot be taken out of it yet." : null),
   },
   {
     id: "records",
@@ -199,7 +219,7 @@ const RULES: readonly Rule[] = [
   {
     id: "reminders",
     ask: "Remind me when something is due",
-    find: (r) => (hasDates(r) && remembers(r) && !surfacesOf(r.html).reminders ? "It keeps dates, but nothing tells you when one comes up." : null),
+    find: (r) => (hasDates(r) && COMES_UP.test(`${r.text} ${r.script}`) && remembers(r) && !surfacesOf(r.html).reminders ? "It keeps dates, but nothing tells you when one comes up." : null),
   },
   {
     id: "dark",
@@ -213,32 +233,8 @@ const RULES: readonly Rule[] = [
   },
 ];
 
-/** Squashed, lower-case words for comparing an idea with what was already asked. */
-const words = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-
-/** The ideas for this app, best first, at most `max`. Ideas already asked (by the same words) are left out. Fewer than `max`
- * found: the plain follow-ups fill the rest, also leaving out what was asked. No HTML: the plain follow-ups alone. */
-export function ideasFor(html: string | undefined, asked: readonly string[] = [], max = MAX_IDEAS): Idea[] {
-  const done = new Set(asked.map(words));
-  const out: Idea[] = [];
-  const r = html?.trim() ? read(html) : null;
-  if (r) {
-    for (const rule of RULES) {
-      if (out.length >= max) break;
-      if (done.has(words(rule.ask))) continue;
-      const why = rule.find(r);
-      if (why) out.push({ id: rule.id, ask: rule.ask, why });
-    }
-  }
-  const taken = new Set(out.map((i) => words(i.ask)));
-  for (const ask of FOLLOW_UPS) {
-    if (out.length >= max) break;
-    const w = words(ask);
-    if (done.has(w) || taken.has(w)) continue;
-    // "Add a search box" is the same idea as the search rule's ask, and no idea at all for an app that can already search.
-    if (/search/.test(w) && (out.some((i) => i.id === "search") || (r && hasSearch(r)))) continue;
-    if (r && alreadyThere(ask, r.text, r.script)) continue;
-    out.push({ id: "follow-up", ask, why: "" });
-  }
-  return out;
-}
+/** The ideas that are good for any app like this one, best first: what it has, and what it lacks. */
+export const basicIdeas = (r: Read): Idea[] => RULES.flatMap((rule) => {
+  const why = rule.find(r);
+  return why ? [{ id: rule.id, key: rule.id, ask: rule.ask, why }] : [];
+});
