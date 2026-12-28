@@ -245,6 +245,11 @@ describe("what teammates changed", () => {
     expect(more({ stage: "Won" }, { added: true })).toBeUndefined();
     expect(newsRow(change({ added: false }), w, 0).more).toBeUndefined();
   });
+  it("says a record of another app by the name it stands there with", () => {
+    const w = { deals: { one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "customer", type: "record" }] } }, was = { name: "Acme", customer: { ref: "a/b/1", name: "Cedar" } };
+    const more = (customer: object | null) => newsRow(change({ added: false, was, value: { ...was, customer } }), w, Date.now()).more;
+    expect([more({ ref: "a/b/2", name: "Birch" }), more({ ref: "", name: "" }), more(null)]).toEqual(["Customer: Birch", "Customer: empty", "Customer: empty"]);
+  });
   it("says what a new record belongs to, by its name, where that is there", async () => {
     const w = { notes: { one: "note", title: "text", fields: [{ name: "text", type: "long" }, { name: "dealId", type: "link", table: "deals" }] }, deals: { one: "deal", title: "name" } };
     const note = change({ table: "notes", id: "n1", value: { text: "Called them", dealId: "d1" } });
@@ -934,6 +939,14 @@ describe("changes made with no connection", () => {
     expect(settleClash).toHaveBeenLastCalledWith("deals/b", "theirs");
     expect(bar()?.querySelector("li")).toBeNull();
     expect(bar()?.textContent).toContain("Shared with Design");
+  });
+  it("names both where it is about a record of another app, and offers no way to keep the two in one", async () => {
+    const { team } = fakeTeam({ ...on, clashes: 1 }), w = { deals: { one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "customer", type: "record", was: ["client"] }] } };
+    Object.assign(team, { clashes: () => [{ key: "deals/a/customer", table: "deals", id: "a", kind: "field", field: "customer", one: true, mine: { ref: "a/b/2", name: "Birch" }, theirs: { ref: "", name: "Oak" }, value: { name: "Acme" }, by: "Sam Lee", at: 1 }] });
+    off = mountTeamBar(team, document, undefined, { words: w }); await tick();
+    await press("Choose");
+    expect(bar()?.querySelector("li .mt-field")?.textContent).toBe("You: Birch\nSam: Oak");
+    expect([...(bar()?.querySelectorAll("li button") ?? [])].map((b) => b.textContent)).toEqual(["Use mine", "Keep Sam's"]);
   });
   it("says why an answer did not go through, and keeps the question", async () => {
     const { team } = fakeTeam({ ...on, clashes: 1 });

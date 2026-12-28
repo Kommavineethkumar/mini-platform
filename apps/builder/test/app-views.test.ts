@@ -252,6 +252,33 @@ describe("saved views on the finder", () => {
     expect([select("View").hidden, select("Client").value, shown]).toEqual([true, "c1", []]);
   });
 
+  it("nobody writes over a teammate's change to a team's view that they have not seen", async () => {
+    const w = workspace(), other = keeper({ team: () => theirs })("Leads"), theirs = w.as("Ana", "edit");
+    const id = await other.save({ name: "Working on", state: { by: { stage: "New" }, sort: "" }, team: true });
+    const change = async (stage: string) => { await other.save({ id, name: "Working on", state: { by: { stage }, sort: "" }, team: true }); await settle(); };
+    const kept = () => w.kept.get(id)?.value;
+    open(w.as("Ben", "edit"));
+    await settle();
+    set(select("View"), id, "change");
+    set(select("Client"), "c1", "change");
+    expect(button("Save for everyone")).toBeDefined();
+    await change("Won");
+    // What Ben picked stays on screen, and Ana's comes first before it can be changed for everyone.
+    expect([select("Client").value, button("Save for everyone"), button("Save as new view") !== undefined]).toEqual(["c1", undefined, true]);
+    button("Show the new version")?.click();
+    expect([shown, select("Client").value, button("Show the new version"), button("Edit view") !== undefined]).toEqual([["Birch"], "", undefined, true]);
+    set(select("Client"), "c2", "change");
+    button("Save for everyone")?.click();
+    await settle();
+    expect([kept()?.state, button("Edit view") !== undefined]).toEqual([{ by: { stage: "Won", client: "c2" }, sort: "" }, true]);
+    // The same while its window is open: a new name does not take Ana's filter back.
+    button("Edit view")?.click();
+    await change("New");
+    set(dialog().querySelector("input") as HTMLInputElement, "Ours");
+    await submit();
+    expect([dialog().querySelector("[role=alert]")?.textContent, kept()]).toEqual(["Someone else changed this view first.", { name: "Working on", table: "Leads", state: { by: { stage: "New" }, sort: "" } }]);
+  });
+
   it("shares one with everyone, and says what that means", async () => {
     const w = workspace();
     open(w.as("Ana", "edit"));
