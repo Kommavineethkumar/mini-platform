@@ -456,3 +456,58 @@ describe("a copy that took its records along", () => {
     await h.say("No two visits have the same what.");
   });
 });
+
+describe("a form that was left half filled in", () => {
+  const FORM = 'window.form = (id) => { const h = document.body.appendChild(document.createElement("div")); return fields(h, "visits", id ? visits.get(id) : {}); };\n';
+  const form = (p: Person, id?: string) => (p.win as unknown as { form(id?: string): { read(): Rec } }).form(id);
+  const type = (p: Person, name: string, v: string) => {
+    const el = [...p.win.document.querySelectorAll(`[name="${name}"]`)].pop() as unknown as HTMLInputElement;
+    el.value = v;
+    el.dispatchEvent(new p.win.Event("input", { bubbles: true }) as never);
+    el.dispatchEvent(new p.win.Event("change", { bubbles: true }) as never);
+  };
+  it("has all of it back after fields and words got other names", async () => {
+    const p = await alone([visit("a")], page(VISITS, FORM));
+    form(p, "a");
+    for (const [name, v] of [["price", "33"], ["status", "Doing"], ["outcome", "half"], ["due", "2099-02-02"]] as const) type(p, name, v);
+    await wait(() => expect([...p.kv.keys()].filter((k) => k.startsWith("df:"))).toHaveLength(1));
+    form(p);
+    type(p, "what", "Roof");
+    type(p, "price", "7");
+    await wait(() => expect([...p.kv.keys()].filter((k) => k.startsWith("df:"))).toHaveLength(2));
+    const q = await again(p, page(NOW, FORM));
+    expect(form(q, "a").read()).toMatchObject({ cost: 33, state: "Under way", outcome: "half", when: "2099-02-02" });
+    expect(q.win.document.body.textContent).toContain("is back. Only you see it.");
+    expect(q.win.document.body.textContent).not.toContain("Changed meanwhile");
+    expect(form(q).read()).toMatchObject({ what: "Roof", cost: 7 });
+  });
+});
+
+describe("a list that says what fits and what a new one starts with", () => {
+  const CHECKED = page({ ...VISITS, checks: { due: "today or later", price: "1 or more" }, defaults: { status: "Doing", due: "in 7 days" } });
+  const OLD = visit("a", { due: "2020-01-06", price: 0, repeats: "Every week" });
+
+  it("lets Undo put back what would not fit today, and nothing else", async () => {
+    const p = await alone([OLD], CHECKED), { visits } = api(p);
+    visits.restore(visits.remove("a") as Rec);
+    const was = visits.get("a") as Rec, now = visits.update("a", { price: 5, due: "2099-01-05" }) as Rec;
+    expect(() => visits.update("a", { due: "2020-01-07" })).toThrow("The due cannot be before today.");
+    expect(visits.restore(was, now)).toMatchObject({ due: "2020-01-06", price: 0 });
+    // As a board and a calendar do it: they move the card back.
+    visits.update("a", { due: "2099-01-05" });
+    expect(visits.update("a", { due: "2020-01-06" })).toMatchObject({ due: "2020-01-06" });
+  });
+
+  it("makes the next one of a record from before the check, and takes it back", async () => {
+    const p = await alone([OLD], CHECKED), { visits } = api(p), was = visits.get("a") as Rec, done = visits.update("a", { status: "Done" }) as Rec;
+    expect(visits.all()).toMatchObject([{ status: "Done", price: 0 }, { status: "Doing", price: 0, repeats: "Every week" }]);
+    visits.restore(was, done);
+    expect(visits.all()).toMatchObject([{ status: "Planned", repeats: "Every week" }]);
+  });
+
+  it("gives rows of a spreadsheet that say no status the one a new record starts with, and guesses no date", async () => {
+    const p = await alone([], CHECKED), h = await bring(p, "what,price,status\nRoof,0,\nWall,4,Done\n");
+    await h.press("Bring in");
+    await wait(() => expect(all(p)).toEqual(["Roof Doing null", "Wall Done null"]));
+  });
+});

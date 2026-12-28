@@ -166,6 +166,8 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
           } else changed.set(from.id, { from: before?.from ?? from, to });
           return to;
         }
+        // A choice always says something. Where the row does not, it is what the form for a new one begins with.
+        for (const f of can) if (f.type === "choice" && f.options?.includes(String(f.start)) && tools.blank(values[f.name])) values[f.name] = f.start;
         const r = { ...tools.make([...tables], t, values, null, near, o.whole, held.find), id: tools.id(), createdAt: at++, updatedAt: now } as AppRecord;
         keep(r);
         out.added.push(r);

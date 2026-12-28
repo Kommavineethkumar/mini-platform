@@ -895,9 +895,10 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   const clock = (at: Date) => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`;
   /**
    * `out`, what `make` made, held against the table's "checks" (fieldRules.ts). Only what is new: a record that has been as it is
-   * for long, or a day that has passed since, is not in the way of changing something else on it.
+   * for long, or a day that has passed since, is not in the way of changing something else on it. Nor is it in the way of an Undo:
+   * `was` is the record before its last change here, and what it had then it may have again.
    */
-  const fits = <R extends Record<string, unknown>>(t: TableSpec, out: R, from: AppRecord | null, tell?: (name: string, why: string) => void): R => {
+  const fits = <R extends Record<string, unknown>>(t: TableSpec, out: R, from: AppRecord | null, tell?: (name: string, why: string) => void, was?: AppRecord): R => {
     const heard = new Set<string>();
     for (const f of t.fields)
       for (const { op, to, length } of f.rules?.all ?? []) {
@@ -905,7 +906,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         const other = "field" in to ? t.fields.find((o) => o.name === to.field) : undefined;
         const w = "number" in to ? to.number : other ? out[other.name] : "field" in to ? null : clock(new Date());
         if (blank(v) || blank(w) || heard.has(f.name)) continue;
-        if (from && equal(v, from[f.name]) && (!other || equal(w, from[other.name]))) continue;
+        if ([from, was].some((r) => r && equal(v, r[f.name]) && (!other || equal(w, r[other.name])))) continue;
         const words = typeof v === "string" && !length;
         // A day against a moment: the day alone counts.
         const most = words ? Math.min(v.length, String(w).length) : 0;
@@ -1545,6 +1546,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       };
 
       const apis = new Map<string, unknown>();
+      /** Each record that this page changed, as it was before the last time: an Undo may put back what a check of today would refuse. */
+      const before = new Map<string, AppRecord>();
       const api = (t: TableSpec) => {
         // `opened`: the record as it was when a form opened on it. What the person did not change there is not put back over
         // what a teammate, the Agent or a job wrote since.
@@ -1564,7 +1567,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             const both = tools.bothFiles(f, had[f.name], given[f.name], from[f.name]);
             if (both) { given[f.name] = both; joined.add(f.name); }
           }
-          const next = tools.rules(t, tools.make(cfg.tables, t, given, from, rowsOf, true, real && !sample ? held.get(t.name)?.find : undefined), from);
+          const next = tools.rules(t, tools.make(cfg.tables, t, given, from, rowsOf, true, real && !sample ? held.get(t.name)?.find : undefined), from, undefined, before.get(`${t.name}/${from.id}`));
           for (const f of t.fields) if (had[f.name] !== undefined && same(next[f.name]) === same(had[f.name])) next[f.name] = from[f.name];
           tools.along(t, next, from);
           // Both changed one field: the person hears once what is there now, and saving again uses theirs.
@@ -1599,6 +1602,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const early = drop && live(t.name).get(drop);
           if (early) take(t, early);
           else if (drop && isSample(t.name, drop)) samples.drop(t.name, drop);
+          before.set(`${t.name}/${from.id}`, from);
           return copy(r, t);
         });
         return Object.freeze({
@@ -1952,9 +1956,18 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           });
           const form = drafts.open(t.name, on, from, (v) => files?.saved(t, v as AppRecord));
           const r = on ? one(t.name, on) : null;
-          if (!r || !form.kept) return form;
-          // A teammate changed the files of one field meanwhile: what each added and took away holds, as when it is saved.
+          if (!form.kept) return form;
           const kept = { ...form.kept, v: { ...form.kept.v }, w: { ...form.kept.w } };
+          // Typed in an earlier version of the app: under the names that fields and words had then.
+          for (const f of t.fields) for (const of of [kept.v, kept.w]) {
+            const old = f.name in of ? undefined : f.moved?.find((o) => o.name in of && !t.fields.some((x) => x.name === o.name));
+            let v = of[old?.name ?? f.name];
+            if (f.type === "file" && v && Array.isArray(v) !== !!f.many) v = f.many ? [v] : (v as unknown[])[0] ?? null;
+            if (typeof v === "string" && f.was && Object.hasOwn(f.was, v)) v = f.was[v];
+            if (v !== undefined) of[f.name] = v;
+          }
+          if (!r) return { ...form, kept };
+          // A teammate changed the files of one field meanwhile: what each added and took away holds, as when it is saved.
           for (const f of t.fields) {
             const both = tools.bothFiles(f, kept.w[f.name], kept.v[f.name], r[f.name]);
             if (both) { kept.v[f.name] = both; kept.w[f.name] = r[f.name]; }
