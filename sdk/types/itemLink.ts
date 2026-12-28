@@ -115,7 +115,7 @@ export function itemLinkParts(text: string): ItemLinkPart[] {
 
 /** What an item is where its app puts that at the front of the key (`task:`, `project:`, `message:`): the same word for everyone, whoever may open it. */
 const KIND: Readonly<Record<string, string>> = { task: "task", project: "project", message: "message" };
-const kindOf = (key: string | undefined): string => { const k = key?.slice(0, key.indexOf(":")) ?? ""; return (Object.hasOwn(KIND, k) && KIND[k]) || "item"; };
+const kindOf = (key: string | undefined): string => { if (key?.startsWith("form.")) return "request form"; const k = key?.slice(0, key.indexOf(":")) ?? ""; return (Object.hasOwn(KIND, k) && KIND[k]) || "item"; };
 
 /**
  * What a link is called: the item's name and its app, or only what it is and the app where nobody here knows the name. `label` is for

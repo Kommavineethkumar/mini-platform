@@ -32,6 +32,7 @@ import { guestsSheet } from "../state/guestsStore";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { goalsSheet } from "../state/goalsStore";
 import { wireAsked } from "../state/askedRoom";
+import { formsSheet, wireForms } from "../state/madeFormsOpen";
 import { pollsSheet, wirePolls } from "../state/pollsStore";
 import { looksSheet, wireLooks } from "../state/lookBackStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
@@ -145,6 +146,7 @@ const WeekDialog = lazyComponent(() => import("./WeekDialog").then((m) => m.Week
 const RulesDialog = lazyComponent(() => import("./RulesDialog").then((m) => m.RulesDialog));
 const GoalsDialog = lazyComponent(() => import("./GoalsDialog").then((m) => m.GoalsDialog));
 const InboxWalk = lazyComponent(() => import("./InboxWalk").then((m) => m.InboxWalk));
+const MadeFormsDialog = lazyComponent(() => import("./MadeFormsDialog").then((m) => m.MadeFormsDialog));
 const PollsDialog = lazyComponent(() => import("./PollsDialog").then((m) => m.PollsDialog));
 const LookBackDialog = lazyComponent(() => import("./LookBackDialog").then((m) => m.LookBackDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
@@ -196,7 +198,7 @@ function ActivityMount() {
 
 /** The team's rules: heard in every window, and looked at in the one that asks. */
 function RulesMount() {
-  useEffect(() => whenIdle(() => { wireRules(); wireRecordLinks(); }), []);
+  useEffect(() => whenIdle(() => { wireRules(); wireRecordLinks(); wireForms(); }), []);
   return rulesSheet.value ? <RulesDialog /> : null;
 }
 
@@ -239,6 +241,7 @@ export function Overlays() {
       {goalsSheet.value && <GoalsDialog />}
       {walkOpen.value && <InboxWalk />}
       {pollsSheet.value && <PollsDialog />}
+      {formsSheet.value && <MadeFormsDialog />}
       {looksSheet.value && <LookBackDialog />}
       {weekSheet.value && <WeekDialog />}
       {stepsSheet.value && <FirstStepsDialog />}

@@ -16,6 +16,7 @@ import { openDiscussion } from "../state/itemDiscussions";
 import { DiscussionButton } from "./DiscussionButton";
 import { KeptMenuItems, keptMenuRows } from "./KeptMenuItems";
 import { LINKED_ITEMS, LinkedButton } from "./LinkedButton";
+import { formsScope, openForms, sharing } from "../state/madeFormsOpen";
 import { linkableOf, openLinkedSheet } from "../state/linkedItems";
 import { ItemPeople } from "./ItemPeople";
 import { discussable, handable, shareable, talkable } from "./discussionCommands";
@@ -82,7 +83,8 @@ export function PaneMenu({ item, x, y, from, onClose }: { item: ViewItem; x: num
   // What it belongs with in other apps, for this person alone: also for something nobody else can open.
   const linkable = linkableOf(item.id);
   const linkRow = linkable ? [<MenuItem key="linked" icon="link" onClick={run(() => openLinkedSheet(linkable))}>{LINKED_ITEMS}</MenuItem>] : [];
-  const talkRows = [...linkRow, ...(talk ? [
+  const formRow = sharing.value.has(item.appId) && formsScope()?.self ? [<MenuItem key="forms" icon="hand" onClick={run(() => openForms({ app: item.appId }))}>Request forms…</MenuItem>] : [];
+  const talkRows = [...linkRow, ...formRow, ...(talk ? [
     ...(talkable(item.id) ? [<MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>] : []),
     ...(handable(item.id) ? [<MenuItem key="hand" icon="users" onClick={run(() => openDiscussion(talk, { hand: true }))}>Hand to a teammate…</MenuItem>] : []),
     ...(keepable(item.id) ? [<MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>] : []),
