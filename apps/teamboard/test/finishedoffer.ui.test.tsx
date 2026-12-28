@@ -179,19 +179,19 @@ it("keeps the words and says why when the portal turns it down", async () => {
   expect(bar()?.textContent).toContain("Told Ben");
 });
 
-it("does not send twice when the answer was lost, and does not say it was sent until it is seen", async () => {
+it("does not send twice when the answer was lost, and says it waits until it is seen", async () => {
   await mount([task("a", by("u-ben"))]);
   await move("a");
   onPost = async () => "lost";
-  h.fresh.mockRejectedValue(new Error("offline"));
+  h.fresh.mockRejectedValue(Object.assign(new Error("offline"), { code: "network_error" }));
   await press("Tell them");
-  expect(bar()?.textContent).toContain("did not confirm");
+  expect(bar()?.textContent).toContain("This goes to Ben once you are online"); // kept on this device (offlineBoard.ts)
   expect(bar()?.textContent).not.toContain("Told");
-  expect(box().readOnly).toBe(true); // the words must stay the ones that may be there already
   h.fresh.mockImplementation(async () => ({ comments: structuredClone(posted) }));
-  await press("Try again");
+  await act(async () => h.poll());
+  await pause();
+  expect(h.request.mock.calls.filter(([, method, path]) => method === "POST" && String(path).endsWith("/comments"))).toHaveLength(1);
   expect(posted).toHaveLength(1);
-  expect(bar()?.textContent).toContain("Told Ben");
 });
 
 it("offers it after the status is saved in the task sheet, once the sheet is closed", async () => {
