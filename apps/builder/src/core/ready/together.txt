@@ -74,7 +74,14 @@ function remove(table, id) {
 /** Changes several records with one Undo: [[id, values], ...]. */
 function changeAll(table, changes, said) {
   const done = changes.map(([id, values]) => [table, TABLES[table].get(id), TABLES[table].update(id, values)]);
-  if (said) undoToast(said, () => takeBack(done));
+  if (!said) return;
+  undoToast(said, () => takeBack(done));
+  told = { changes, done, line: document.querySelector("[data-mini-toast]") };
+}
+/** The line with Undo, while what it says is so. When somebody else was first, Mini says that, and the line goes. */
+let told = null;
+function untell() {
+  if (told?.changes.some(([, values], i) => { const [table, , now] = told.done[i], r = now && TABLES[table].get(now.id); return now && Object.keys(values).some((k) => String(r?.[k] ?? "") !== String(now[k] ?? "")); })) { told.line?.remove(); told = null; }
 }
 /** Undo of changes, [[table, record before, record after], ...]. What somebody else changed since stays as they have it. */
 function takeBack(done) {
@@ -241,6 +248,7 @@ function redraw() {
   $("examples").hidden = !Object.keys(TABLES).some((t) => rows(t).some((r) => r.demo));
   $("people").replaceChildren(...everyone().map((n) => new Option(n, n)));
   draw();
+  untell();
   tellMini();
   if (!held || document.activeElement?.dataset?.key === held) return;
   // Something that was taken has no button any more: the keyboard stays with its record.
