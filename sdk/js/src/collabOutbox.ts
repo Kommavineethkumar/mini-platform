@@ -114,10 +114,11 @@ export function collabOutbox(kv: Kv, prefix: string, workspace: string, validOp:
 
   async function read(): Promise<Draft[]> {
     const before = new Map(known);
-    const [old, saved] = await Promise.all([kv.get(legacy, workspace), readKvPrefix(kv, records, workspace)]);
+    // One read of everything the queue keeps: the drafts, and beside them the old array (with the lock and the order).
+    const saved = new Map(await readKvPrefix(kv, legacy, workspace)), old = saved.get(legacy);
     const rows = new Map(legacyRows(old).map(({ key, stored }) => [key, stored]));
     for (const [key, value] of saved) {
-      const stored = parse(value);
+      const stored = key.startsWith(records) ? parse(value) : undefined;
       if (stored) rows.set(key, stored);
     }
     if (Array.isArray(old) && !Array.isArray(await kv.get(legacy, workspace))) return read();

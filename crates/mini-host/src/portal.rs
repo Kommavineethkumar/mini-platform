@@ -137,20 +137,34 @@ impl PortalResponse {
 /// The account status for a pending device (see [`call`]); `online` and `offline` are the others.
 pub const STATUS_PENDING: &str = "pending_approval";
 
+static AGENT: Mutex<Option<ureq::Agent>> = Mutex::new(None);
+
 /// Pooled clients: a fresh `ureq::Agent` per call would rebuild its connection / TLS pool every time.
 fn agent() -> MiniResult<ureq::Agent> {
-    static AGENT: OnceLock<MiniResult<ureq::Agent>> = OnceLock::new();
-    AGENT
-        .get_or_init(|| {
-            tls::build_agent(
-                ureq::Agent::config_builder()
-                    .http_status_as_error(false)
-                    .timeout_global(Some(Duration::from_secs(30)))
-                    .build(),
-            )
-        })
-        .clone()
+    let mut kept = AGENT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(agent) = kept.as_ref() {
+        return Ok(agent.clone());
+    }
+    let agent = tls::build_agent(
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(30)))
+            .build(),
+    )?;
+    Ok(kept.insert(agent).clone())
 }
+
+/// The computer slept: the next call opens a connection of its own, because the ones kept from before look open and answer
+/// nothing. A call that is out there already gets [`LAST_WORD`] to be answered.
+fn forget_connections() {
+    *AGENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    WOKE.notify_waiters();
+}
+
+static WOKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+/// What a call from before a sleep still gets, in case its connection lived through it.
+const LAST_WORD: Duration = Duration::from_secs(2);
+const CUT_BY_SLEEP: &str = "The connection to the portal was lost while this computer slept.";
 
 fn sse_client() -> MiniResult<&'static reqwest::Client> {
     static CLIENT: OnceLock<MiniResult<reqwest::Client>> = OnceLock::new();
@@ -252,10 +266,32 @@ pub async fn request(
     body: Option<(Vec<u8>, String)>,
 ) -> MiniResult<PortalResponse> {
     let method = method.to_ascii_uppercase();
-    let a = agent()?;
-    tokio::task::spawn_blocking(move || blocking_request(&method, &url, token.as_deref(), body, a))
-        .await
-        .map_err(|e| MiniError::internal(e.to_string()))?
+    // Asking for something once more is safe. Whether a change arrived is for its sender to find out, as after a timeout.
+    let again = (method == "GET").then(|| (url.clone(), token.clone()));
+    match answer_or_wake(method.clone(), url, token, body).await {
+        Some(answer) => answer,
+        None => {
+            let cut = || MiniError::new(ErrorCode::UpstreamError, CUT_BY_SLEEP);
+            let Some((url, token)) = again else { return Err(cut()) };
+            answer_or_wake(method, url, token, None).await.unwrap_or_else(|| Err(cut()))
+        }
+    }
+}
+
+/// The portal's answer, or nothing when the computer slept meanwhile and no answer came right after it woke.
+async fn answer_or_wake(method: String, url: String, token: Option<String>, body: Option<(Vec<u8>, String)>) -> Option<MiniResult<PortalResponse>> {
+    let woke = WOKE.notified();
+    tokio::pin!(woke);
+    woke.as_mut().enable();
+    let a = match agent() {
+        Ok(a) => a,
+        Err(e) => return Some(Err(e)),
+    };
+    let asked = tokio::task::spawn_blocking(move || blocking_request(&method, &url, token.as_deref(), body, a));
+    tokio::select! {
+        answer = asked => Some(answer.unwrap_or_else(|e| Err(MiniError::internal(e.to_string())))),
+        _ = async { woke.await; tokio::time::sleep(LAST_WORD).await } => None,
+    }
 }
 
 fn json_body(v: &Value) -> Option<(Vec<u8>, String)> {
@@ -340,7 +376,8 @@ pub async fn call(
             Ok(r)
         }
         Err(e) => {
-            if e.code == ErrorCode::UpstreamError {
+            // A call that a sleep cut off says nothing about the portal now.
+            if e.code == ErrorCode::UpstreamError && e.message != CUT_BY_SLEEP {
                 set_status(state, acct, "offline");
             }
             Err(e)
@@ -1983,8 +2020,14 @@ const DEFAULT_POLL_MS: i64 = 5_000;
 /// After a failed poll (offline portal, 5xx, signed out) the wait doubles from the poll spacing up to this.
 const FAILURE_BACKOFF_MAX_MS: i64 = 60_000;
 /// A portal says something on an open event stream at least every 15 s (its keepalive). Quiet for three of those: the
-/// connection is dead, as after sleep or a change of network, and nothing will ever arrive on it, so it is opened again.
+/// connection is dead, as after a change of network, and nothing will ever arrive on it, so it is opened again.
 const STREAM_SILENCE: Duration = Duration::from_secs(45);
+/// How often an open stream looks whether the computer slept. The silence above is counted on a clock that stands still during
+/// sleep on macOS and Linux, so without this a woken Mini would look live for up to 45 s while it hears nothing.
+const WAKE_CHECK: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(5) };
+/// The time of day ran ahead of the steady clock by this much: the computer slept. A clock that is merely set right moves less,
+/// and a wrong guess only opens the stream once more.
+const SLEPT: Duration = Duration::from_secs(20);
 /// The wait while the portal cannot be reached at all goes no further than this (jitter aside). A try that finds nothing
 /// there asks nothing of a portal, and every team room on this Mini shows itself offline until one gets through.
 const UNREACHABLE_BACKOFF_MAX_MS: i64 = 10_000;
@@ -3065,10 +3108,32 @@ async fn wait_to_reopen(weak: &std::sync::Weak<crate::state::HostState>, key: &K
     }
 }
 
+/// Both clocks at one moment, to tell afterwards whether the computer slept in between.
+#[derive(Clone, Copy)]
+struct Clocks {
+    day: std::time::SystemTime,
+    steady: std::time::Instant,
+}
+
+impl Clocks {
+    fn now() -> Clocks {
+        let day = std::time::SystemTime::now();
+        #[cfg(test)]
+        let day = day + tests::SLEPT_FOR.get();
+        Clocks { day, steady: std::time::Instant::now() }
+    }
+
+    fn slept_until(&self, now: Clocks) -> bool {
+        let day = now.day.duration_since(self.day).unwrap_or_default();
+        day.saturating_sub(now.steady.saturating_duration_since(self.steady)) >= SLEPT
+    }
+}
+
 async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
     let mut failures = 0u32;
     let mut last_portal_url = String::new();
     loop {
+        let mut woke = false;
         let Some(state) = weak.upgrade() else { return };
         let Some(acct) = active_account(&state, &key.0, &key.1) else {
             return;
@@ -3098,6 +3163,7 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                 let mut ready_epoch = None;
                 let mut seen = None;
                 let mut heard = tokio::time::Instant::now();
+                let mut clocks = Clocks::now();
                 'stream: loop {
                     // Registered before the mark is read, so an account change in between still wakes this loop.
                     let kicked = sync_kick().notified();
@@ -3132,6 +3198,16 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                         },
                         // An account changed: checked at the top of the loop.
                         _ = &mut kicked => {}
+                        _ = tokio::time::sleep(WAKE_CHECK), if heard.elapsed() + WAKE_CHECK < STREAM_SILENCE => {
+                            let now = Clocks::now();
+                            if clocks.slept_until(now) {
+                                tracing::info!(account=%key.0, org=%key.1, "the computer slept; opening the portal SSE again");
+                                forget_connections();
+                                woke = true;
+                                break 'stream;
+                            }
+                            clocks = now;
+                        }
                         _ = tokio::time::sleep_until(heard + STREAM_SILENCE) => {
                             tracing::info!(account=%key.0, org=%key.1, "portal SSE went silent; opening it again");
                             break 'stream;
@@ -3175,6 +3251,11 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                 tracing::debug!(account=%key.0, org=%key.1, error=%e.message, "portal SSE connection failed");
                 failures = failures.saturating_add(1);
             }
+        }
+        if woke {
+            // One computer woke, so there is no crowd to spread out.
+            wait_to_reopen(&weak, &key, RETRY_FLOOR).await;
+            continue;
         }
         let base = (poll_interval_ms() << failures.saturating_sub(1).min(10))
             .clamp(100, if unreachable { UNREACHABLE_BACKOFF_MAX_MS } else { FAILURE_BACKOFF_MAX_MS });
@@ -4806,6 +4887,104 @@ mod tests {
         assert!(!next_feed(&mut rx, "acct_feed").await, "the first word is that it stopped, not that it started");
         assert!(next_feed(&mut rx, "acct_feed").await, "then that it is back");
         assert_eq!(OPENED.load(SeqCst), 2);
+    }
+
+    thread_local! {
+        /// How long this test's computer has slept: the time of day runs ahead by it.
+        pub(super) static SLEPT_FOR: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+    }
+
+    #[test]
+    fn sleep_is_told_from_time_that_passed_and_from_a_clock_that_was_set() {
+        let before = Clocks::now();
+        let after = |day: u64, steady: u64| Clocks {
+            day: before.day + Duration::from_secs(day),
+            steady: before.steady + Duration::from_secs(steady),
+        };
+        assert!(before.slept_until(after(300, 5)), "five minutes went by and the steady clock counted five seconds");
+        assert!(!before.slept_until(after(300, 300)), "the loop was only slow to look");
+        assert!(!before.slept_until(after(8, 5)), "the clock was set right by three seconds");
+        let set_back = Clocks { day: before.day - Duration::from_secs(3600), steady: before.steady + Duration::from_secs(5) };
+        assert!(!before.slept_until(set_back));
+    }
+
+    #[tokio::test]
+    async fn a_woken_computer_opens_the_stream_again_without_waiting_for_silence() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let opened = Arc::new(AtomicUsize::new(0));
+        let count = opened.clone();
+        let router = axum::Router::new().route("/portal/v1/orgs/org_1/events", axum::routing::get(move || async move {
+            count.fetch_add(1, SeqCst);
+            // Every stream stays open and says nothing more, like one whose network went away during sleep.
+            let open = futures_util::stream::once(async { Ok::<_, std::convert::Infallible>(axum::body::Bytes::from_static(b": open\n\n")) });
+            axum::response::Response::builder().header("content-type", "text/event-stream")
+                .body(axum::body::Body::from_stream(futures_util::StreamExt::chain(open, futures_util::stream::pending()))).unwrap()
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let (_dir, host) = sync_host();
+        org_member(&host.state, "acct_sleep", &url);
+        set_event_cursor(&host.state, "acct_sleep", "org_1", 1);
+        let mut rx = host.state.events.subscribe();
+        spawn_event_sync(&host.state);
+        until("the stream is open", || opened.load(SeqCst) == 1).await;
+        tokio::time::sleep(WAKE_CHECK * 3).await;
+        assert_eq!(opened.load(SeqCst), 1, "a quiet stream is left alone while the computer is awake");
+        SLEPT_FOR.set(Duration::from_secs(300));
+        let woke = std::time::Instant::now();
+        assert!(!next_feed(&mut rx, "acct_sleep").await);
+        assert!(next_feed(&mut rx, "acct_sleep").await);
+        assert!(woke.elapsed() < Duration::from_secs(4), "{:?}", woke.elapsed());
+        tokio::time::sleep(WAKE_CHECK * 3).await;
+        assert_eq!(opened.load(SeqCst), 2, "once for one sleep");
+    }
+
+    #[tokio::test]
+    async fn calls_cut_off_by_sleep_end_soon_and_a_read_is_asked_again() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        // The first two calls are never answered, as on a connection that a sleep killed.
+        let answer = || async {
+            if ASKED.fetch_add(1, SeqCst) < 2 { std::future::pending::<()>().await }
+            axum::Json(json!({"ok": true}))
+        };
+        let router = axum::Router::new().route("/portal/v1/x", axum::routing::get(answer).post(answer));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let (_dir, host) = sync_host();
+        let acct = org_member(&host.state, "acct_cut", &url);
+        let started = std::time::Instant::now();
+        let (read, write, _) = tokio::join!(
+            call(&host.state, &acct, "GET", "x", None),
+            call(&host.state, &acct, "POST", "x", json_body(&json!({}))),
+            async {
+                until("both calls are out", || ASKED.load(SeqCst) == 2).await;
+                forget_connections();
+            }
+        );
+        assert_eq!(read.unwrap().status, 200);
+        let lost = write.err().expect("nobody can say whether a change arrived");
+        assert_eq!((lost.code, lost.message.as_str()), (ErrorCode::UpstreamError, CUT_BY_SLEEP));
+        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+        assert_eq!(host.state.cached_account("acct_cut").unwrap().unwrap().status, "online");
+    }
+
+    #[tokio::test]
+    async fn a_stream_opened_again_over_http2_has_a_connection_of_its_own() {
+        use axum::{body::Body, extract::ConnectInfo, response::Response, routing::get, Router};
+        let router = Router::new().route("/", get(|ConnectInfo(from): ConnectInfo<std::net::SocketAddr>| async move {
+            Response::builder().header("x-from", from.port()).body(Body::from_stream(futures_util::stream::pending::<Result<axum::body::Bytes, std::convert::Infallible>>())).unwrap()
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.unwrap() });
+        let client = tls::sse_client_from(reqwest::Client::builder().no_proxy().http2_prior_knowledge()).unwrap();
+        let first = client.get(&url).send().await.unwrap();
+        assert_eq!(first.version(), reqwest::Version::HTTP_2);
+        let again = client.get(&url).send().await.unwrap();
+        assert_ne!(first.headers()["x-from"], again.headers()["x-from"], "the dead connection would have been asked again");
     }
 
     #[tokio::test]

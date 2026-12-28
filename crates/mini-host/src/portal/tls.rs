@@ -49,9 +49,14 @@ pub(super) fn build_agent(config: ureq::config::Config) -> MiniResult<ureq::Agen
     Ok(ureq::Agent::with_parts(config, connector, DefaultResolver::default()))
 }
 
-/// The async client for the Portal event stream, trusting the same roots as [`build_agent`].
+/// The async client for the Portal event stream, trusting the same roots as [`build_agent`]. It keeps no connections: over
+/// HTTP/2 a stream that is opened again would share the connection of the one before, which is the dead one it is replacing.
 pub(super) fn build_sse_client() -> MiniResult<reqwest::Client> {
-    let mut builder = reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(30));
+    sse_client_from(reqwest::Client::builder())
+}
+
+pub(super) fn sse_client_from(builder: reqwest::ClientBuilder) -> MiniResult<reqwest::Client> {
+    let mut builder = builder.connect_timeout(std::time::Duration::from_secs(30)).pool_max_idle_per_host(0);
     if let Some(tls) = private_ca_config()? {
         builder = builder.use_preconfigured_tls((*tls).clone());
     }
