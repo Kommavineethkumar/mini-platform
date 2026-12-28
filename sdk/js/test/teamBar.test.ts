@@ -15,7 +15,7 @@ function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   const subs = new Set<() => void>();
   const to = (next: Partial<TeamState>) => { state = { ...state, ...next }; for (const cb of subs) cb(); };
   const team = {
-    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], links: () => ({ task: null, approval: null }), me: () => ({ id: "me", name: "Kim Park" }), roles: () => null, may: () => !state.readOnly,
+    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], links: () => ({ task: null, approval: null }), approvals: () => [], me: () => ({ id: "me", name: "Kim Park" }), roles: () => null, may: () => !state.readOnly,
     share: vi.fn(async () => to({ shared: true, using: "team", sharedBy: "Me", canStop: true })), join: vi.fn(async () => to({ using: "team", undecided: false })),
     leave: vi.fn(async () => to({ using: "mine", undecided: false })), stop: vi.fn(async () => to({ shared: false, using: "mine" })), dismiss: vi.fn(() => to({ notice: undefined })),
   } as unknown as TeamRecords & Record<"share" | "join" | "leave" | "stop" | "dismiss", ReturnType<typeof vi.fn>>;
@@ -583,6 +583,107 @@ describe("comments on a record", () => {
     expect(bar()?.textContent).toContain("Acme");
   });
 
+  describe("go along with the record the app has open", () => {
+    type On = { table: string; id: string };
+    const at = (id: string): On => ({ table: "deals", id });
+    async function open(said: Said[] = []) {
+      const f = talkTeam({}, said);
+      let talk: ((table: string, id: string) => void) | undefined, turn: ((on: On | null, by: "page" | "sheet") => void) | undefined, sent: ((to: { table: string; record: string }) => void) | undefined;
+      const show = vi.fn();
+      off = mountTeamBar(f.team, document, undefined, { words, open: show, onTalk: (cb) => { talk = cb; }, onOpened: (cb) => { turn = cb; }, onSent: (cb) => { sent = cb; } }); await tick();
+      return { ...f, show, talk: async (id: string) => { talk?.("deals", id); await tick(); }, page: async (id: string | null) => { turn?.(id ? at(id) : null, "page"); await tick(); }, sheet: async (id: string | null) => { turn?.(id ? at(id) : null, "sheet"); await tick(); }, sent: async (id: string) => { sent?.({ table: "deals", record: id }); await tick(); } };
+    }
+    /** The person goes on in the app. */
+    const inApp = () => { const b = document.createElement("button"); document.body.append(b); b.focus(); return b; };
+    const about = () => /Comments on (Acme|Beta|Acorn)/.exec(bar()?.textContent ?? "")?.[1] ?? null;
+
+    it("another record's page, and closed with the last one", async () => {
+      const p = await open([ben("Who calls them?")]);
+      await p.page("a"); expect(about()).toBeNull();
+      await p.talk("a"); expect(about()).toBe("Acme");
+      await type("I will"); inApp();
+      await p.page("b");
+      expect([about(), box().value, rows()]).toEqual(["Beta", "", []]);
+      // An app says it again each time it draws; what was begun is there again with its record.
+      await p.page("b"); await p.page("a");
+      expect([about(), box().value]).toEqual(["Acme", "I will"]);
+      await p.page(null);
+      expect(about()).toBeNull();
+      expect(bar()?.querySelector(".mt-box")).toBeNull();
+      await p.page("b"); expect(about()).toBeNull();
+    });
+
+    it("an app that puts one record's page in place of another's does not close them in between", async () => {
+      const p = await open();
+      await p.page("a"); await p.talk("a"); inApp();
+      void p.page(null); await p.page("b");
+      expect(about()).toBe("Beta");
+    });
+
+    it("one chosen from the line's own list stays until the app opens another, and the way back is still that list", async () => {
+      const p = await open([ben("Who calls them?")]);
+      await p.page("b");
+      await press("1 comment"); await press("Acme"); inApp();
+      await p.page("b"); expect(about()).toBe("Acme");
+      await p.page("c"); expect(about()).toBe("Acorn");
+      await press("Back"); expect(rows()[0]).toContain("Acme");
+    });
+
+    it("Mini's window makes way for them, and its end does not close them", async () => {
+      const p = await open();
+      await p.page("b"); await p.sheet("a");
+      // The window closes and the comments open in one press.
+      void p.sheet(null); await p.talk("a");
+      expect(about()).toBe("Acme");
+      inApp(); await p.page("b"); expect(about()).toBe("Acme");
+      await p.sheet("c"); expect(about()).toBe("Acorn");
+      await p.sheet(null); expect(about()).toBe("Beta");
+      await p.page(null); expect(about()).toBeNull();
+      await p.sheet("a"); void p.sheet(null); await p.talk("a"); inApp();
+      await p.sheet("c"); await p.sheet(null); expect(about()).toBe("Acorn");
+    });
+
+    it("not under the hands of somebody who writes: with their next press in the app", async () => {
+      const p = await open();
+      await p.page("a"); await p.talk("a"); await type("I think");
+      await p.page("b");
+      expect([about(), box().value]).toEqual(["Acme", "I think"]);
+      const b = inApp(); expect(about()).toBe("Acme");
+      b.click(); await tick();
+      expect([about(), box().value]).toEqual(["Beta", ""]);
+      // What they send meanwhile is about the record they wrote it for, and then the comments go along.
+      await p.talk("a"); expect(box().value).toBe("I think");
+      await p.page("c"); await press("Comment");
+      expect(p.comment).toHaveBeenLastCalledWith("deals", "a", "I think");
+      expect(about()).toBe("Acorn");
+    });
+
+    it("an answer that was begun is an answer again when its record comes back", async () => {
+      const p = await open([ben("Who calls them?")]);
+      await p.page("a"); await p.talk("a"); await press("Reply"); await type("Me"); inApp();
+      await p.page("b"); await p.page("a");
+      expect([box().value, box().getAttribute("placeholder")]).toEqual(["Me", "Write a reply"]);
+    });
+
+    it("a record that somebody sent has its own comments at once, also in an app that does not say what it shows", async () => {
+      const p = await open([ben("Who calls them?"), ben("And them?", { id: "b" })]);
+      await p.page("a"); await p.talk("a"); await type("I think");
+      await p.sent("b");
+      expect(p.show).toHaveBeenCalledWith("deals", "b");
+      expect([about(), rows()]).toEqual(["Beta", ["And them? | Ben"]]);
+      await p.sent("a"); expect(box().value).toBe("I think");
+    });
+
+    it("a record that somebody took away is said, and a private one has none", async () => {
+      const p = await open();
+      await p.page("a"); await p.talk("a"); inApp();
+      p.records.splice(0, 1); p.to({}); await p.page(null);
+      expect(bar()?.textContent).toContain("Someone removed this record.");
+      await p.page("b"); expect(about()).toBe("Beta");
+      await p.page("own"); expect(about()).toBeNull();
+    });
+  });
+
   it("tells Mini which record's comments are open, and hands it to a teammate where that is possible", async () => {
     const { team } = talkTeam({ here: ["Lee"] }, [ben("Who calls them?")]), hand = vi.fn(), shows: unknown[] = [];
     let may = false, handed: ((on: { table: string; id: string }) => void) | undefined;
@@ -649,6 +750,57 @@ describe("comments on a record", () => {
     expect(bar()?.textContent).toContain("Priya asked for changes. Ben has this in the inbox too.");
     expect(linksLine({ task: null, approval: { state: "changes", by: "Priya Rao", note: "Add a price!" } })).toBe("Priya asked for changes: Add a price!");
     expect(linksLine({ task: null, approval: { state: "approved", by: "" } })).toBe("Someone approved it.");
+  });
+
+  describe("asked for approval", () => {
+    const me = { id: "me", name: "Kim Park" }, b = { id: "b", name: "Ben Ode" }, buttons = () => [...(bar()?.querySelectorAll("button") ?? [])].map((x) => x.textContent);
+    const asked = (over: object = {}) => ({ state: "asked" as const, by: "Ben Ode", from: "b", ask: "m1", note: "Is the price right?", people: [{ id: "p", name: "Priya Rao", said: "good" as const, at: Date.now(), mark: "old" }, me], ...over });
+    async function show(a: ReturnType<typeof asked>, state: Partial<TeamState> = {}) {
+      const f = talkTeam(state, [ben("See the last line")]), ask = vi.fn(), now = { a };
+      Object.assign(f.team, { links: (_: string, id: string) => (id === "a" ? { task: null, approval: now.a } : NO_LINKS), approvals: () => [{ table: "deals", id: "a", value: { name: "Acme" }, approval: now.a, at: Date.now() }] });
+      off = mountTeamBar(f.team, document, undefined, { words, can: () => !state.readOnly, hand: () => {}, ask }); await tick();
+      return { ...f, ask, now };
+    }
+    it("the line says that something waits for this person, and answering goes to Mini's own window", async () => {
+      const { ask } = await show(asked());
+      await press("1 to approve");
+      expect(rows()).toEqual(["Acme | Ben asked for approval: Is the price right?"]);
+      expect(acts()).toEqual(["Answer…: Acme"]);
+      await press("Answer…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "answer");
+    });
+    it("beside the record each says for themselves, above the comments", async () => {
+      const { ask, now, to } = await show(asked());
+      await press("1 comment"); await press("Acme");
+      expect(bar()?.textContent).toContain("Ben asked for approval: Is the price right?");
+      expect(rows()).toEqual(["Priya approved it | It was changed since.", "It waits for your answer", expect.stringContaining("See the last line")]);
+      expect(buttons()).not.toContain("Ask for approval…");
+      await press("Answer…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "answer");
+      // Everybody said something: whoever asks again asks for another one.
+      now.a = asked({ state: "changes", people: [{ ...b, said: "changes", note: "Too high" }] }) as never; to({}); await tick();
+      expect(rows()[0]).toBe("Ben asked for changes | Too high");
+      await press("Ask for approval again…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "approve");
+    });
+    it("whoever asked sees who has not answered and can remind them", async () => {
+      const { ask } = await show(asked({ from: "me", people: [{ ...b, said: "good" }, { id: "p", name: "Priya Rao" }] }));
+      await press("1 approval open");
+      expect(rows()).toEqual(["Acme | Ben approved it. Priya has not answered yet."]); expect(acts()).toEqual([]);
+      await press("Acme"); expect(bar()?.textContent).toContain("You asked for approval");
+      await press("Remind who was asked…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "answer");
+    });
+    it("a teammate it does not concern gets no button for it, and offline there is nothing to press", async () => {
+      await show(asked({ people: [b] })); expect(buttons().filter((x) => /approv/.test(x ?? ""))).toEqual([]);
+      off?.(); await show(asked(), { offline: true }); await press("1 to approve"); expect(acts()).toEqual([]); expect(bar()?.textContent).toContain("You are offline. You can answer when you are back.");
+    });
+    it("whoever may only look at the records can answer what they were asked, and ask nobody", async () => {
+      const { ask } = await show(asked(), { readOnly: true }); await press("1 to approve"); expect(acts()).toEqual(["Answer…: Acme"]);
+      await press("Acme"); expect(buttons().filter((x) => /Answer|approval/.test(x ?? ""))).toEqual(["Answer…"]);
+      await press("Answer…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "answer");
+    });
+    it("what an older Mini wrote down stays in the line", async () => {
+      await show({ state: "asked", by: "Ben Ode", to: ["Priya Rao"] } as never);
+      await press("1 comment"); await press("Acme");
+      expect(bar()?.textContent).toContain("Waiting for approval from Priya."); expect(rows()).toHaveLength(1);
+    });
   });
 
   describe("a teammate's name put on a record", () => {
@@ -1073,6 +1225,22 @@ describe("opened at a record a teammate sent", () => {
     await press("Open the shared records");
     expect(team.join).toHaveBeenCalledOnce();
     expect(open).toHaveBeenCalledWith("deals", "a");
+  });
+  it("an app that was closed waits until it knows whether the records are shared", async () => {
+    const f = fakeTeam({ available: false }), open = vi.fn();
+    let known = () => {};
+    Object.assign(f.team, { say: vi.fn(), checked: new Promise<void>((r) => { known = r; }) });
+    off = mountTeamBar(f.team, document, undefined, { open, onSent: (cb) => cb(sent) }); await tick();
+    f.to({}); await tick();
+    f.to({ available: true, shared: true, sharedBy: "Asha", undecided: true }); known(); await tick();
+    expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
+    await press("Open the shared records");
+    expect(open).toHaveBeenCalledWith("deals", "a");
+  });
+  it("lets go of it where there is no team", async () => {
+    const { open, to } = await at({ available: false });
+    to({ available: true, shared: true, using: "team" }); await tick();
+    expect(open).not.toHaveBeenCalled();
   });
   it("lets it be: the line is as it was, and nothing opens later", async () => {
     const { open, to } = await at({ shared: true, sharedBy: "Asha" });

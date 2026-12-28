@@ -51,6 +51,9 @@ const SIZE_WARN_BYTES = 48 * 1024;
 /** A ready-made app for a team also carries the script they all share (src/core/ready/together.txt), which nobody has to change. */
 const TEAM_WARN_BYTES = 80 * 1024;
 const TEAM_SCRIPT = "function drawWhose(";
+/** One written from a spec carries the script and look of its kind (src/core/ready/app.txt, look.txt), some 36 KB nobody has to change. */
+const LIST_WARN_BYTES = 56 * 1024;
+const LIST_SCRIPT = "const DRAW = { list: drawList";
 /** More than this many problems of one code only repeats the point and costs repair tokens. */
 const MAX_PER_CODE = 5;
 
@@ -201,7 +204,7 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
   }
 
   const bytes = new TextEncoder().encode(html).length;
-  const kb = Math.round(bytes / 1024), most = html.includes(TEAM_SCRIPT) ? TEAM_WARN_BYTES : SIZE_WARN_BYTES;
+  const kb = Math.round(bytes / 1024), most = html.includes(TEAM_SCRIPT) ? TEAM_WARN_BYTES : html.includes(LIST_SCRIPT) ? LIST_WARN_BYTES : SIZE_WARN_BYTES;
   if (bytes > limit) {
     found.add("html.size", "error", undefined, `The app is too large (${kb} KB). Keep it under ${limit / 1024} KB.`);
   } else if (bytes > most) {
