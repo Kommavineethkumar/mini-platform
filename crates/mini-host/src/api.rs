@@ -782,7 +782,7 @@ async fn collab_forward(
     if method == Method::GET && action.is_none() && r.status == 200 {
         add_restore_epoch(&mut r, portal::restore_epoch(s, &acct.id, &org));
     }
-    if method == Method::POST && action.as_deref() == Some("ops") && r.ok() {
+    if method == Method::POST && action.as_deref() == Some("ops") && r.ok() && kind != "person" {
         let (ws_id, proj_id) = if kind == "project" {
             (None, Some(raw.as_str()))
         } else {
@@ -4590,6 +4590,10 @@ mod tests {
         assert_eq!(call("GET", "/collab/workspace/ws_9/main".into(), app.clone(), None).await.0, 404);
         assert_eq!(call("GET", "/collab/workspace/ws_1/main?org=org_2".into(), app.clone(), None).await.0, 404);
         assert_eq!(call("GET", "/collab/org/org_1/main".into(), app.clone(), None).await.0, 400);
+        // what the person keeps for themselves in a workspace; whose it is, only the portal says
+        let (_, v) = call("GET", "/collab/person/ws_1/own.main?since=4".into(), app.clone(), None).await;
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/person/ws_1/dev.acme.board/own.main?since=4");
+        assert_eq!(call("GET", "/collab/person/ws_9/own.main".into(), app.clone(), None).await.0, 404);
         assert_eq!(call("POST", "/collab/workspace/ws_1/main/nope".into(), app, Some(json!({}))).await.0, 404);
         host.shutdown.shutdown();
     }

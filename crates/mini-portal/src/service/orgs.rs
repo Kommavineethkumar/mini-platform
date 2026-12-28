@@ -674,6 +674,8 @@ pub fn finalize_removal(
     super::app_keeping::owner_left(tx, actor, &m.org_id, &leaver, m.transfer_to.as_deref())?;
     for w in tx.workspaces_for_org(&m.org_id)? {
         super::people::drop_stale_leads(tx, actor, &w.id, None)?;
+        // Nobody else can open what they kept for themselves, so it goes with them.
+        tx.collab_delete_own(&w.id, Some(&m.user_id))?;
     }
     audit(
         tx,
@@ -1375,6 +1377,7 @@ pub fn delete_workspace(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Va
     }
     tx.delete_app_config_scope("workspace", &w.id)?;
     tx.collab_delete_scope("workspace", &w.id)?;
+    tx.collab_delete_own(&w.id, None)?;
     tx.conversations_delete_scope(&ConversationScope::Workspace(w.id.clone()))?;
     tx.revoke_snapshots_of_workspace(&w.id, now_ms(), &user.id)?;
     tx.delete_workspace(&w.id)?;

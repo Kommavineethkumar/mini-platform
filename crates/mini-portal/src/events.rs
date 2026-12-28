@@ -110,6 +110,8 @@ pub struct CollabDraft {
     pub project_id: Option<String>,
     /// `<appId>/<room>`.
     pub target_id: String,
+    /// A room of one person's own: only their devices are told.
+    pub only: Option<String>,
     pub data: Value,
 }
 
@@ -118,9 +120,10 @@ impl CollabDraft {
         Draft {
             org_id: self.org_id,
             kind,
-            audience: match &self.project_id {
-                Some(p) => Audience::Project(p.clone()),
-                None => Audience::Workspace(self.workspace_id.clone()),
+            audience: match (&self.project_id, self.only) {
+                (Some(p), _) => Audience::Project(p.clone()),
+                (None, Some(owner)) => Audience::Owner { scope: Box::new(Audience::Workspace(self.workspace_id.clone())), owner },
+                (None, None) => Audience::Workspace(self.workspace_id.clone()),
             },
             at: now_ms(),
             actor_id: (!self.actor_id.is_empty()).then_some(self.actor_id),
@@ -3919,6 +3922,7 @@ mod tests {
     fn collab_ops_are_numbered_and_presence_is_only_broadcast() {
         let hub = EventHub::new();
         let draft = |project: Option<&str>, data: Value| CollabDraft {
+            only: None,
             org_id: "o".into(),
             actor_id: "usr_1".into(),
             workspace_id: "ws_1".into(),
@@ -4311,6 +4315,7 @@ mod tests {
 
         // 1. Ephemeral collab.presence routes strictly to active uplinks 7 & 200.
         hub.publish_collab_presence(CollabDraft {
+            only: None,
             org_id: "o".into(),
             actor_id: "u1".into(),
             workspace_id: "ws_alpha".into(),
@@ -4373,6 +4378,7 @@ mod tests {
         // Publish 10 durable collab.ops events.
         for i in 1..=10 {
             hub.publish_collab_ops(CollabDraft {
+                only: None,
                 org_id: "o".into(),
                 actor_id: "u1".into(),
                 workspace_id: "ws_canvas".into(),
@@ -4386,6 +4392,7 @@ mod tests {
         let t0 = std::time::Instant::now();
         for i in 0..500 {
             hub.publish_collab_presence(CollabDraft {
+                only: None,
                 org_id: "o".into(),
                 actor_id: "u2".into(),
                 workspace_id: "ws_canvas".into(),

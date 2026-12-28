@@ -76,8 +76,8 @@ as someone else's word.
   From a copy on this device, or with no answer, it shows as it was added.
 - **One task goes with a record.** A record can be on more tasks, and those only show it. When the first is deleted, or the record is taken
   off it, the next one goes with it.
-- **Two records made one.** The one that stays goes with the task of the other, unless it has its own, and a card or a link of the
-  other shows it. Undo gives each its own task again. An open ask for approval of the one that went is dropped.
+- **Two records made one.** The one that stays goes with the task of the other, unless it has its own, and that task, a card or a
+  link of the other shows it (the task: in an app published since it answers for both). Undo gives each its own task again. An open ask for approval of the one that went is dropped.
 - A task that was there before works the same: the record is linked, and from then on the two follow each other.
 - Someone who may only look sees and opens the record. A link they make is only theirs, and moves nothing.
 - A record that comes back (`builder-app-records.md`, "Work that comes back") and is finished by its task makes the next record, in the team's app only.
@@ -121,7 +121,7 @@ nobody, and Mini says so.
 
 **Approval** (`recordApproval.ts`) is Mini's "Ask for a look". Only the people asked count. One of them who wants changes comes first; it is approved once
 all of them said so, or when the ask is closed and those who answered did; ended with no answer, nothing is said of it any more. The words they wrote with
-it stand beside "Needs changes". A table with an option for it (`approvalValue`) gets that too, from the press and never from looking. Whoever asked hears
+it stand beside "Needs changes". "Needs changes…" in an inbox row asks what should change at once, which can be left empty. A table with an option for it (`approvalValue`) gets that too, from the press and never from looking. Whoever asked hears
 of the answer in the discussion, and so in their inbox. Someone who may only look can answer: the Mini of whoever asked writes that down.
 
 **Taken in the inbox.** "I have this" stands with the comments. A text field for who has the record (owner, assignee, taken by…) gets their name when it is empty

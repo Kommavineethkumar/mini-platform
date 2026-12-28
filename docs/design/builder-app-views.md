@@ -71,6 +71,6 @@ views and can keep any small named thing beside a team's records. The Portal hol
 ## Limits
 
 - 30 of one's own for a table, 60 of the team's; a name of 40 characters; 4,000 characters for what a view keeps.
-- One's own views stay on one Mini. They do not follow the person to another computer.
+- One's own views stay on one Mini until the person presses **Use on my other computers** (`builder-own-devices.md`).
 - What a page the model wrote filters by hand, with no `finder` and no `also`, is not in a view.
 - Names are compared without capitals within one's own and within the team's, so there is only one "Hot leads" in each.

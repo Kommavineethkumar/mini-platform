@@ -28,6 +28,8 @@ const submit = async () => { act(() => { root.querySelector("form")!.dispatchEve
 const names = () => [...root.querySelectorAll(".rem-name")].map((e) => e.textContent);
 
 beforeEach(() => {
+  // Eight in the morning, so what is due in some hours is due today, whenever the tests run.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date().setHours(8, 0, 0, 0) });
   invalidateLoadCache(); calls.length = 0; navigate.mockClear(); toasts.value = []; wentOff.value = [];
   root = document.createElement("div"); document.body.appendChild(root);
   list = [{ id: "tea", text: "5-minute timer is up", when: "Once", nextAt: Date.now() + 5 * 60_000 }, { id: "water", text: "Drink water", when: "Every 2 hours", nextAt: Date.now() + 7_200_000 }];
@@ -39,7 +41,7 @@ beforeEach(() => {
     return { status: "ok", invocation: "i", output: { reminders: list } } as never;
   });
 });
-afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); });
+afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 it("lists them by when, with a clock on the one that is close", async () => {
   await mount();
