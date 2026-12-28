@@ -161,11 +161,14 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
   /** What the records say of a value that has no words of its own in the app's language (words.ts). */
   const refused = (err: unknown): unknown => {
     const m = said(err), of = (pattern: RegExp) => pattern.exec(m)?.slice(1);
-    let got: string[] | undefined;
-    if ((got = of(/^There is no (.+?) called "([\s\S]*)"\.$/))) return new Error(say("There is no {0} called \"{1}\".", ...got));
-    if ((got = of(/^There are (\d+) (.+?) called "([\s\S]*)"\. Use/))) return new Error(say("There are {0} {1} called \"{2}\". Choose another way to say which one.", ...got));
-    if ((got = of(/^The (.+) can have up to (\S+) characters\. This has (\S+)\.$/))) return new Error(say("The {0} can have up to {1} characters. This has {2}.", ...got));
-    if ((got = of(/^The (.+) can hold up to (\d+)\. This has (\d+)\.$/))) return new Error(say("The {0} can hold up to {1}. This has {2}.", ...got));
+    const none = of(/^There is no (.+?) called "([\s\S]*)"\.$/);
+    if (none) return new Error(say("There is no {0} called \"{1}\".", ...none));
+    const several = of(/^There are (\d+) (.+?) called "([\s\S]*)"\. Use/);
+    if (several) return new Error(say("There are {0} {1} called \"{2}\". Choose another way to say which one.", ...several));
+    const long = of(/^The (.+) can have up to (\S+) characters\. This has (\S+)\.$/);
+    if (long) return new Error(say("The {0} can have up to {1} characters. This has {2}.", ...long));
+    const full = of(/^The (.+) can hold up to (\d+)\. This has (\d+)\.$/);
+    if (full) return new Error(say("The {0} can hold up to {1}. This has {2}.", ...full));
     return err;
   };
 

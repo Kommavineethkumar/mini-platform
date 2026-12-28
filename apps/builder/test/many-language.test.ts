@@ -50,7 +50,7 @@ async function start(lang: string, way: "list" | "window" = "list") {
   const p = office({ ...withApp(draftOf("focus"), app), name: "Kontor" } as Draft).person("Me", "member", { team: false, kv: KV });
   await wait(() => expect(p.el("[data-started]")).toBeTruthy());
   const say = sayer(saidIn(MANY, lang));
-  const all = (s: string) => [...(p.el("[data-mini-records-window]")?.shadowRoot as unknown as ShadowRoot).querySelectorAll(s)] as HTMLElement[];
+  const all = (s: string) => [...((p.el("[data-mini-records-window]")?.shadowRoot as unknown as ShadowRoot | undefined)?.querySelectorAll(s) ?? [])] as HTMLElement[];
   const h = {
     p, say, all,
     text: () => all("dialog")[0]?.textContent ?? "",
@@ -58,7 +58,7 @@ async function start(lang: string, way: "list" | "window" = "list") {
     title: (words: string) => wait(() => expect(all("h2")[0]?.textContent).toBe(words)),
     /** `words`: in English, as the source has them. */
     press: async (words: string, ...put: unknown[]) => (await wait(() => { const b = all("dialog button").find((x) => x.textContent === say(words, ...put) && !(x as HTMLButtonElement).disabled); if (!b) throw new Error(`no "${say(words, ...put)}" in "${h.text()}"`); return b; })).click(),
-    tick: (name: string) => (all(".rows .line").find((r) => r.querySelector(".f")?.textContent === name)?.querySelector("span") as HTMLElement).click(),
+    tick: (name: string) => all(".rows .line").find((r) => r.querySelector(".f")?.textContent === name)?.querySelector("span")?.click(),
     named: (words: string, ...put: unknown[]) => all("[aria-label]").find((e) => e.getAttribute("aria-label") === say(words, ...put)) as HTMLInputElement,
     /** What of the screen is still one of the English texts. */
     english: () => {
