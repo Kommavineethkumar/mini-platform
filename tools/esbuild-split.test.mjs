@@ -23,7 +23,7 @@ async function page(t, files) {
   const roots = Object.keys(inputs).filter((f) => resolve(f) === join(dir, "main.ts"));
   const split = planSplit({ inputs, imports, roots, entries, asked: namesAskedBy, barrel: await barrelNames(esbuild, inputs), runsAlone });
   const narrow = new Map(), asked = (namespace, path) => narrow.get(path)?.asked ?? split.asks(namespace, path) ?? (namespace === "file" ? namesAskedBy(path) : undefined);
-  const res = await esbuild.build({ ...options, plugins: [partsPlugin(metafile, planParts(split.graphWith({ ...graphOf(metafile), imports }))), barrelPlugin(esbuild, { narrow, asks: split.asks }), splitPlugin(split, asked)] });
+  const res = await esbuild.build({ ...options, plugins: [partsPlugin(metafile, planParts(split.graphWith({ ...graphOf(metafile), imports })), { front: split.front }), barrelPlugin(esbuild, { narrow, asks: split.asks }), splitPlugin(split, asked)] });
   const texts = new Map(res.outputFiles.map((f) => [basename(f.path), f.text])), start = new Set(["index.mjs"]);
   for (const name of start) for (const [, to] of texts.get(name).matchAll(/^(?:import|export)\b[^"]*"\.\/([^"]+)"/gm)) start.add(to);
   return {
@@ -90,18 +90,27 @@ test("names are found through files that pass them on, under other names, and th
   assert.deepEqual(await m.open(), [244, 244, 244, 244]);
 });
 
-test("a file asked for as a whole, or one loaded on its own, is left alone", async (t) => {
-  const both = `export const small = 1;\nexport const big = () => ${long("later words")};`;
+test("a file asked for as a whole is left alone", async (t) => {
   const p = await page(t, {
-    "main.ts": `import { small } from "./all";\nimport { small as own } from "./own";\nexport const now = small + own;\nexport const open = () => import("./later");\nexport const alone = () => import("./own");`,
+    "main.ts": `import { small } from "./all";\nexport const now = small;\nexport const open = () => import("./later");`,
     "later.ts": `import * as all from "./all";\nexport const run = (name: "big") => all[name]().length;`,
-    "all.ts": both,
-    "own.ts": both,
+    "all.ts": `export const small = 1;\nexport const big = () => ${long("later words")};`,
   });
   assert.equal(p.split.halves.size, 0);
-  const m = await p.run();
-  assert.equal((await m.open()).run("big"), 252);
-  assert.equal((await m.alone()).big().length, 252);
+  assert.equal((await (await p.run()).open()).run("big"), 252);
+});
+
+test("a file of the start that import() loads too gives all its names, and only what the start uses comes early", async (t) => {
+  const p = await page(t, {
+    "main.ts": `import { count, small } from "./own";\nexport const now = [small, count()];\nexport const alone = () => import("./own");`,
+    "own.ts": `let n = 0;\nexport const count = () => ++n;\nexport const small = 1;\nexport const big = () => ${long("later words")};\nexport * from "./more";\nexport default "own";`,
+    "more.ts": `export const more = () => ${long("more words")};`,
+  });
+  assert.doesNotMatch(p.start, /later words|more words/);
+  const m = await p.run(), own = await m.alone();
+  assert.deepEqual(m.now, [1, 1]);
+  assert.deepEqual(Object.keys(own).sort(), ["big", "count", "default", "more", "small"]);
+  assert.deepEqual([own.big().length, own.more().length, own.default, own.count()], [252, 251, "own", 2]);
 });
 
 test("a value made from something that may change, or by a call, is made where it was", async (t) => {
@@ -134,6 +143,46 @@ test("a statement's uses leave out types and names of members, and say what is s
   assert.deepEqual([...a.uses].sort(), ["short", "use", "x"]);
   assert.deepEqual([...b.sets].sort(), ["left", "total"]);
   assert.deepEqual(b.later, ["./part"]);
-  assert.equal(readStatements(`export * as all from "./x";`), null);
+  assert.equal(readStatements(`export = {};`), null);
   assert.deepEqual(readStatements(`const a = signal(0), b = 1;\nclass C extends D { static x = go(); }\nconst e = window;`).map((s) => s.plain), [false, false, true]);
+});
+
+test("a file that gives another one as one name is cut too, and that other one stays whole", async (t) => {
+  const p = await page(t, {
+    "main.ts": `import { small } from "./index";\nexport const now = small;\nexport const open = () => import("./later").then((m) => m.run());`,
+    "later.ts": `import { big, rules } from "./index";\nexport const run = () => [big().length, rules.one, rules.two()];`,
+    "index.ts": `export * from "./both";\nexport * as rules from "./rules";\nexport const SCHEMA = 1;`,
+    "both.ts": `export const small = 1;\nexport const big = () => ${long("later words")};`,
+    "rules.ts": `export const one = 1;\nexport const two = () => one + 1;`,
+  });
+  assert.doesNotMatch(p.start, /later words/);
+  const m = await p.run();
+  assert.equal(m.now, 1);
+  assert.deepEqual(await m.open(), [252, 1, 2]);
+});
+
+test("an index that import() loads too gives all its names, and the start has only what it asks for", async (t) => {
+  const p = await page(t, {
+    "main.ts": `import { small } from "./lib";\nexport const now = small;\nexport const all = () => import("./lib");`,
+    "lib/index.ts": `export { small, big as large } from "./both";\nexport * from "./more";`,
+    "lib/both.ts": `export const small = 1;\nexport const big = () => ${long("later words")};`,
+    "lib/more.ts": `export type More = string;\nexport const more = (): More => ${long("more words")};`,
+    "lib/package.json": `{ "sideEffects": false }`,
+  });
+  assert.doesNotMatch(p.start, /later words|more words/);
+  const all = await (await p.run()).all();
+  assert.deepEqual([Object.keys(all).sort(), all.small, all.large().length, all.more().length], [["large", "more", "small"], 1, 252, 251]);
+});
+
+test("a file the start reaches but uses nothing of, which passes on all of a file that is cut, works later", async (t) => {
+  const p = await page(t, {
+    "main.ts": `import { small } from "./both";\nimport { quick } from "./mid";\nexport const now = [small, quick];\nexport const open = () => import("./later").then((m) => m.run());`,
+    "mid.ts": `import { read } from "./notes";\nexport const quick = 2;\nexport const slow = () => [read(), ${long("slow words")}];`,
+    "later.ts": `import { slow } from "./mid";\nimport { big, read } from "./notes";\nexport const run = () => [slow()[0], big().length, read()];`,
+    "notes.ts": `import { big } from "./both";\nexport * from "./both";\nexport const read = () => big().length;`,
+    "both.ts": `export const small = 1;\nexport const big = () => ${long("later words")};`,
+    "package.json": `{ "sideEffects": false }`,
+  });
+  assert.doesNotMatch(p.start, /later words|slow words/);
+  assert.deepEqual(await (await p.run()).open(), [252, 252, 252]);
 });

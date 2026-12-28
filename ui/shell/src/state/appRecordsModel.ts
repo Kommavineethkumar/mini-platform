@@ -31,13 +31,14 @@ export function declaredKinds(app: string, name: string, actions: unknown): Decl
     const moved = Object.fromEntries(Object.entries(isObj(said.moved) ? said.moved : {}).slice(0, APP_RECORDS.fields).filter(([f]) => isFieldName(f)).map(([f, olds]) => [f, Array.isArray(olds) ? olds.filter(isFieldName).slice(0, 8) : []]));
     const fields = Object.entries(said.fields).slice(0, APP_RECORDS.fields).flatMap(([field, type]): AppField[] => {
       if (!isFieldName(field) || typeof type !== "string") return [];
+      const elsewhere = Array.isArray(said.elsewhere) && said.elsewhere.includes(field);
       const takesIt = isObj(takes[field]) ? takes[field] : undefined, about = typeof takesIt?.description === "string" ? takesIt.description : "";
       const options = type === "choice" && Array.isArray(takesIt?.enum) ? takesIt.enum.filter((o): o is string => typeof o === "string" && !!o.trim()).slice(0, APP_RECORDS.options) : [];
       return [{
         name: field, words: lower(appWords(/^[^:(]*/.exec(about)?.[0])) || split(field), type: TYPES.has(type) && moved[field]?.length !== 0 ? (type as AppFieldType) : "other", ...(options.length ? { options } : {}),
         ...(needed.includes(field) ? { required: true } : {}),
-        // Worked out by the app, or a value no two records may share: only the app itself can tell what may stand there.
-        ...(!takesIt || moved[field]?.length === 0 || about.includes("(no two may have the same)") ? { fixed: true } : {}),
+        // Worked out by the app, a value no two records may share, or a record of another app: only the app itself can tell what may stand there.
+        ...(!takesIt || elsewhere || moved[field]?.length === 0 || about.includes("(no two may have the same)") ? { fixed: true } : {}),
       }];
     });
     const appName = appWords(name), one = lower(appWords(said.one)), many = lower(appWords(said.many)), key = roomKey(isObj(shared.output) ? shared.output["x-shared"] : undefined);
@@ -106,7 +107,8 @@ export function toRecord(kind: AppRecordKind, e: CoreEntry): AppRecord | null {
   const fields: Record<string, AppFieldValue> = {};
   for (const f of kind.fields) {
     if (f.type === "other") continue;
-    const v = e.value[f.name], value = appValue(v);
+    // A record of another app is kept with its name, and is read by it.
+    const kept = e.value[f.name], v = f.fixed && f.type === "text" && isObj(kept) ? (kept.name ?? "") : kept, value = appValue(v);
     if (value !== undefined) fields[f.name] = value;
     // A field added after the record was made: the app shows its first choice.
     else if (f.type === "choice" && v === undefined && f.options?.[0]) fields[f.name] = f.options[0];

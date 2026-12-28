@@ -123,7 +123,7 @@ const TABLES = { incidents: mini.table("incidents"), updates: mini.table("update
 const PARTS = { incidents: [["updates", "incident"], ["todos", "incident"]] };
 const WHO = { incidents: ["lead"], updates: ["who"], todos: ["who"] };
 // Kept as text, so that Schedule does not show every word that was said.
-const MOMENTS = { updates: ["at"] };
+const MOMENTS = { updates: { at: "datetime-local" } };
 const QUIET = { incidents: ["state"], updates: ["incident", "state"], todos: ["incident", "done"] };
 const CHECK = {
   incidents: (v) => (v.every != null && !(v.every >= 1 && v.every <= 1440) ? "Give the minutes between two updates as a number from 1 to 1440." : v.end && v.end < v.start ? "It cannot be over before it began." : ""),
@@ -165,11 +165,11 @@ function tickNow() {
 
 /** Writes down what happened, and moves the stage. */
 function tell(i, text, state, who) {
-  const at = timeOf(new Date()), was = { state: i.state, end: i.end };
+  const at = timeOf(new Date()), was = TABLES.incidents.get(i.id);
   const said = add("updates", { incident: i.id, at, text, state: state === i.state ? "" : state, who });
-  if (state !== i.state) TABLES.incidents.update(i.id, { state, end: state === "Over" ? at : null });
+  const now = state !== i.state && TABLES.incidents.update(i.id, { state, end: state === "Over" ? at : null });
   if (state === "Over") save("open", i.id);
-  undoToast(state === i.state ? "Everybody sees it" : state === "Over" ? "It is over" : state, () => { TABLES.updates.remove(said.id); if (state !== was.state) TABLES.incidents.update(i.id, was); });
+  undoToast(state === i.state ? "Everybody sees it" : state === "Over" ? "It is over" : state, () => { TABLES.updates.remove(said.id); if (now) takeBack([["incidents", was, now]]); });
 }
 const WORDS = { "Looking into it": "Still looking into it.", "Found the cause": "The cause is found.", "Fix is in place": "The fix is in place. Watching if it holds.", Over: "It is over. Everything works again." };
 

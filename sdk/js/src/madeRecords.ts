@@ -20,7 +20,7 @@ export { saysWho } from "./whoWords";
 /** An action as the host lists it. */
 export interface MadeAction { id: string; appId?: unknown; appName?: unknown; sideEffect?: unknown; input?: unknown; output?: unknown }
 export type MadeType = "text" | "long" | "number" | "date" | "datetime" | "yesno" | "choice" | "link" | "email" | "url" | "list";
-export interface MadeField { name: string; /** "next contact" */ words: string; type: MadeType; options?: string[]; /** What a link leads to, as its table calls one: "customer". */ to?: string }
+export interface MadeField { name: string; /** "next contact" */ words: string; type: MadeType; options?: string[]; /** What a link leads to, as its table calls one: "customer". */ to?: string; /** It holds a record of another app, and reads as its name: only the app itself can choose another. */ fixed?: true }
 export interface MadeTable {
   appId: string; app: string; table: string;
   /** "customer", "customers". */
@@ -72,7 +72,7 @@ export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
       if (!NAME.test(name) || typeof type !== "string" || !TYPES.has(type)) return [];
       const choices = type === "choice" && isRecord(takes[name]) && Array.isArray(takes[name].enum) ? takes[name].enum.filter((o): o is string => typeof o === "string").slice(0, 24) : undefined;
       const take = takes[name], to = type === "link" && isRecord(take) && typeof take.description === "string" ? lower(appLine(LEADS_TO.exec(take.description)?.[1])) : "";
-      return [{ name, words: wordsOf(name), type: type as MadeType, ...(choices ? { options: choices } : {}), ...(to ? { to } : {}) }];
+      return [{ name, words: wordsOf(name), type: type as MadeType, ...(choices ? { options: choices } : {}), ...(to ? { to } : {}), ...(Array.isArray(said.elsewhere) && said.elsewhere.includes(name) ? { fixed: true } : {}) }];
     });
     if (!one || !many || !fields.some((f) => f.name === title) || fields.some((f) => f.name === "createdAt" || f.name === "updatedAt")) continue;
     const needs = (adds.get(`${a.appId} ${besideList(a.id, "add")}`) ?? []).filter((n): n is string => fields.some((f) => f.name === n));
@@ -108,7 +108,7 @@ export function changesFor(t: MadeTable, fields: unknown): Record<string, string
   const all = Object.entries(fields), out: Record<string, string | number | boolean> = {};
   for (const [name, v] of all) {
     const f = t.fields.find((x) => x.name === name);
-    if (!f || !FITS[f.type === "long" && name === t.title ? "text" : f.type]?.(v, f)) return null;
+    if (!f || f.fixed || !FITS[f.type === "long" && name === t.title ? "text" : f.type]?.(v, f)) return null;
     out[name] = v as string | number | boolean;
   }
   return all.length && all.length <= 12 ? out : null;

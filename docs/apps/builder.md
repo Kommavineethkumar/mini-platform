@@ -100,8 +100,9 @@ since. When a version would hide something people have put in, Publish and Share
 for you. When people have an earlier version, Share also asks `What is new in it?`; they read your words once, at the top of the app,
 after they update. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
 ([how it works](../design/builder-updates.md)).
-For an app that a teammate makes, `Change in Builder` offers `Suggest a change…` instead: the maker reads it when they open the app, and
-tells you once it is in ([how it works](../design/builder-team-apps.md)).
+For an app that a teammate made, `Report a problem or ask for a change…` is in its menu in the sidebar: the maker gets your words as a
+message and answers you, and you see what others asked already. For an app of your own the same place has `What people ask for…`, with how
+many people open it, never who. `Change this…` there puts their words in the app's box in Builder ([how it works](../design/builder-team-apps.md)).
 
 **When something cannot be saved**, an app made here says so in a line at the bottom, keeps what was typed, and saves it by itself as soon as
 it can. Closing it meanwhile leaves it open out of sight. An app published before Builder 1.8.0 needs `Add again` in Publish, or Share, to get this
@@ -152,7 +153,7 @@ can go on. The reasons for this layout are in [Builder's no-code view](../design
 
 An app that keeps lists starts with a line that says `Only you can see these records`, with `Share`. In a team workspace that
 lets everyone in it work on the same records; guests and viewers can only look. Teammates are asked first, and their own records
-stay theirs. `Manage` goes back to your own records, stops sharing for everyone, or lets you suggest a change to the app. The line
+stay theirs. `Manage` goes back to your own records, stops sharing for everyone, or lets you report a problem or ask for a change. The line
 also says who else has the app open, and `3 new changes` lists what teammates added, changed (and in which field) or removed since
 you were last there. What a teammate put your name on stands first. Press one to open the record; **Put it back** beside a removed one brings it back for everyone.
 `Comment` in the line, or beside a change, is for talking about one record: the comments stay with it, and `@Kim` puts one first for Kim. Design and limits:

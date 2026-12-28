@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Chores</title>
+<style>
+.row { display: flex; gap: 12px; padding: 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.who { color: #b8b8c0; }
+.x { border: 0; background: none; color: inherit; cursor: pointer; }
+input, button { outline: none; }
+.note { position: fixed; bottom: 16px; left: 16px; padding: 10px 14px; background: var(--card); border: 1px solid var(--border); }
+.overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 40%); }
+.overlay[hidden], .note[hidden] { display: none; }
+.sheet { background: var(--card); padding: 24px; width: 320px; }
+</style></head>
+<body><main class="page">
+<h1>Chores</h1>
+<div class="toolbar"><input id="what" class="field" placeholder="New chore"><button id="add" class="button primary">Add</button></div>
+<div id="rows"></div>
+<div class="overlay" id="sheet" hidden><div class="sheet"><h2 id="t"></h2><p>Who does it?</p><input id="who" class="field"><button id="save" class="button">Save</button></div></div>
+<div class="note" id="note" hidden></div>
+</main>
+<script>
+let rows = JSON.parse(localStorage.getItem("app:chores") || "null") || [{ id: 1, what: "Water the plants", who: "Ana" }, { id: 2, what: "Take out the bins", who: "Raj" }, { id: 3, what: "Feed the cat", who: "" }];
+let on = null;
+const $ = (id) => document.getElementById(id);
+const say = (t) => { $("note").textContent = t; $("note").hidden = false; setTimeout(() => { $("note").hidden = true; }, 3000); };
+function draw() {
+  localStorage.setItem("app:chores", JSON.stringify(rows));
+  $("rows").innerHTML = rows.map((r) => `<div class="row" data-id="${r.id}"><strong>${r.what}</strong><span class="who">${r.who || "Nobody yet"}</span><button class="x" data-del="${r.id}">×</button></div>`).join("") || "<p class='empty'>No chores. Add the first one above.</p>";
+}
+$("rows").onclick = (e) => {
+  const del = e.target.closest("[data-del]");
+  if (del) { rows = rows.filter((r) => r.id !== Number(del.dataset.del)); draw(); say("Chore removed"); return; }
+  const row = e.target.closest(".row");
+  if (!row) return;
+  on = rows.find((r) => r.id === Number(row.dataset.id));
+  $("t").textContent = on.what; $("who").value = on.who; $("sheet").hidden = false;
+};
+$("save").onclick = () => { on.who = $("who").value; $("sheet").hidden = true; draw(); say("Saved"); };
+$("add").onclick = () => { if (!$("what").value.trim()) return; rows.push({ id: Date.now(), what: $("what").value.trim(), who: "" }); $("what").value = ""; draw(); say("Chore added"); };
+draw();
+</script></body></html>

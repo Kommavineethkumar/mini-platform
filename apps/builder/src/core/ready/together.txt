@@ -73,9 +73,12 @@ function remove(table, id) {
 }
 /** Changes several records with one Undo: [[id, values], ...]. */
 function changeAll(table, changes, said) {
-  const was = changes.map(([id, values]) => [id, Object.fromEntries(Object.keys(values).map((k) => [k, TABLES[table].get(id)[k]]))]);
-  for (const [id, values] of changes) TABLES[table].update(id, values);
-  if (said) undoToast(said, () => { for (const [id, values] of was) if (TABLES[table].get(id)) TABLES[table].update(id, values); });
+  const done = changes.map(([id, values]) => [table, TABLES[table].get(id), TABLES[table].update(id, values)]);
+  if (said) undoToast(said, () => takeBack(done));
+}
+/** Undo of changes, [[table, record before, record after], ...]. What somebody else changed since stays as they have it. */
+function takeBack(done) {
+  if (done.filter(([table, was, now]) => !TABLES[table].restore(was, now)).length) undoToast("What somebody changed since stays");
 }
 
 // ---- People ----
@@ -167,7 +170,7 @@ function edit(table, { id, given = {}, title, why = "", then } = {}) {
   const input = (name) => $("editor-fields").querySelector(`[name="${name}"]`);
   // What the app sets itself is not asked for, and a name is suggested from the people who are here.
   for (const name of QUIET[table] || []) if (input(name)) input(name).closest(".label").hidden = true;
-  if (typeof MOMENTS !== "undefined") for (const name of MOMENTS[table] || []) input(name).type = "datetime-local";
+  if (typeof MOMENTS !== "undefined") for (const [name, type] of Object.entries(MOMENTS[table] || {})) input(name).type = type;
   for (const name of WHO[table] || []) input(name)?.setAttribute("list", "people");
   $("editor").showModal();
   [...$("editor-fields").querySelectorAll(".field")].find((el) => !el.closest("[hidden]"))?.focus();

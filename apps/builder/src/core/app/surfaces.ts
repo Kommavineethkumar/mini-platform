@@ -29,6 +29,7 @@ import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import { OPEN_USE } from "./links";
 import { opensLink } from "./press";
 import { openRecordBootSource, recordWords } from "./openRecord";
+import { SHOW_RECORD } from "./sharedRecordLinks";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
 import { quickWords } from "./quickWords";
 import { SEND_USE } from "./sends";
@@ -502,6 +503,8 @@ export interface SurfaceManifest {
   launcher?: Record<string, unknown>;
   /** Live data sets offered by this app to other Mini apps (`sharedData.ts`). */
   sharedData?: Record<string, unknown>[];
+  /** Opens one record of this app for another made app that keeps a link to it (sharedRecordLinks.ts). */
+  intents?: Record<string, unknown>[];
 }
 
 /**
@@ -565,6 +568,7 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
     });
   }
   if (uses.tables) {
+    out.intents = [{ intent: SHOW_RECORD, title: `Open in ${name}`, view: "main" }];
     const team = teamKeyFor(d, uses), ns = namespaceOf(d.id);
     out.actions.push(...recordManifestActions(ns, name, uses.tables, team), ...(team ? sharedManifestActions(ns, name, uses.tables, team) : []), ...linkManifestActions(ns, name, uses.tables, team));
   }

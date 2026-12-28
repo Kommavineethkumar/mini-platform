@@ -2063,6 +2063,13 @@
         }
       }
     ],
+    "intents": [
+      {
+        "intent": "show.record",
+        "title": "Open in Tasks",
+        "view": "main"
+      }
+    ],
     "capabilities": [
       {
         "id": "storage.kv",

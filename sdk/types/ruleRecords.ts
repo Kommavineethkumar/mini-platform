@@ -94,7 +94,7 @@ export function withRecordPeople<T extends RecordStep>(s: T, who: (a: Actor) => 
 // ---------------------------------------------------------------- against the app as it is here
 
 /** A shared table as this person's Mini has it (sdk/js/src/madeRecords.ts `MadeTable`). */
-export interface TableHere { appId: string; app: string; table: string; one: string; many: string; title: string; fields: readonly { name: string; words: string; type: string; options?: readonly string[]; /** What a link leads to. */ to?: string }[]; required?: readonly string[] }
+export interface TableHere { appId: string; app: string; table: string; one: string; many: string; title: string; fields: readonly { name: string; words: string; type: string; options?: readonly string[]; /** What a link leads to. */ to?: string; /** Only the app itself can say what stands there. */ fixed?: true }[]; required?: readonly string[] }
 export const tableHere = (t: RuleTable, tables: readonly TableHere[]): TableHere | undefined => tables.find((x) => x.appId === t.app.id && x.table === t.table);
 /** The link of a new record to the one that starts the rule, which it gets by itself: a note about a request belongs to that request. */
 export function linkedByItself(t: TableHere, when: RecordWhen | null, tables: readonly TableHere[]): string | undefined {
@@ -108,7 +108,7 @@ export function missingRecord(r: RecordWhen | RecordStep, tables: readonly Table
   const sets: { field: string; words: string; value: RuleValue }[] = "on" in r ? (r.is === "becomes" ? [r] : []) : r.do === "set" ? [r] : r.fields;
   for (const s of sets) {
     const f = t.fields.find((x) => x.name === s.field);
-    if (!f) return `${t.app} no longer has “${s.words}” in its ${t.many}.`;
+    if (!f || f.fixed) return `${t.app} no longer has “${s.words}” in its ${t.many}.`;
     if (f.type === "choice" && !(typeof s.value === "string" && f.options?.includes(s.value))) return `${typeof s.value === "string" ? `“${s.value}”` : "What it says"} is no longer to choose for “${f.words}” in ${t.app}.`;
   }
   if ("do" in r && r.do === "record") {
