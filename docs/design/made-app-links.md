@@ -84,6 +84,13 @@ permission for it, and a teammate who may not read a record is told only that.
 - **Notes** (`apps/notes/src/teamrecords/`) draws a line that is only a link to a record as its card, in Preview. The text stays a link, so an
   export, a print and an older Notes have an ordinary one. This needs no switch, since looking writes nothing. "Record from a team app" in
   the "/" menu comes with that menu (`labsQuickInsert`), in a team's workspace.
+- **Creative** (`apps/creative/src/cardRecord.ts`, `RecordBlock.tsx`) draws it under the words of a card: on the board, on screen, in Full view, in
+  Card details and in "Present a board". Which record it is and what its app is called are kept, and its name never is: the card's own words
+  are "A record in Sales", and each person's Mini draws the record's name in their place. Words somebody writes instead stay, with the
+  name under them. It comes from "Bring in from other apps…", `Records`, or as a pasted link. This needs no switch.
+
+Apps that draw records share how they keep them as they are now: `@mini/sdk/recordWatch` (`sdk/js/src/recordWatch.ts`) asks for the ones on show,
+asks again when one changed and once a minute, changes a status with Undo, and tells only what draws that record.
 
 ## Asked and answered in the inbox
 
@@ -113,6 +120,11 @@ up when the record is next on show. Asking again does not set the record's own f
 dates, with the way to move each, and `<ns>.linked.items.v1` (developer/linked-items.md) when the records can be shared. The
 Board may read the second too, for the records on its tasks. `live` in that answer says that the workspace itself was read: only then is a
 key that is left out a record that is gone.
+
+## Found from the launcher
+
+A record is found by what it says and opens in its app, also with the app closed ([builder-app-surfaces.md](builder-app-surfaces.md), "Everywhere in Mini"). What each person finds is what the Portal gives them then.
+Somebody who has not opened the shared records in that app yet is asked to first, and then the record opens.
 
 ## Team rules and the Agent
 

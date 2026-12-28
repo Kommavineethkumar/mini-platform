@@ -12,14 +12,16 @@ import type { CollabScope } from "@mini/types";
 import { Button, Checkbox, Dialog, Field, IconButton, Segmented, Skeleton } from "@mini/kit";
 import { cardsText, type NewCard } from "./arrivals";
 import {
-  actionsHere, asksAgain, BRING_SUB, BRING_TITLE, countWords, emptyWords, failedWords, fromApp, MORE_THERE, MOST_PICKED, NONE_HERE, PICKED_MAX, Refused, seenByAll, SHOW_ALL, SHOW_PICKED, SHOWN_MAX, shownOf, SOURCES,
+  actionsHere, asksAgain, BRING_SUB, BRING_TITLE, countWords, emptyWords, failedWords, fromApp, MORE_THERE, MOST_PICKED, NONE_HERE, PICKED_MAX, Refused, seenByAll, SEEN_RECORDS, SOME_MISSED, SHOW_ALL, SHOW_PICKED, SHOWN_MAX, shownOf, SOURCES,
   type Answer, type BringHost, type Found, type SourceId, type Where,
 } from "./bringSources";
+import { recordKey, recordOn } from "./cardRecord";
 import { cardSourceKey } from "./cardSource";
 import type { CardsSent } from "./cardsSent";
 import { BOARD_APP, inPlace, taskPlace, tasksOf, type TaskEntry } from "./cardTasks";
 import type { CardSources } from "./SourceChip";
 import { KEYS } from "./shortcuts";
+import { sharedHere } from "./useCardRecords";
 import "./addToSession.css";
 import "./bringIn.css";
 
@@ -53,7 +55,7 @@ function useAnswers(host: BringHost, chosen: SourceId | null, q: string) {
       .then((answer) => put({ is: "ok", answer }), (e: unknown) => { asked.current.delete(at); put({ is: e instanceof Refused ? "refused" : "failed" }); });
   }, []);
   // One that may not be read is not offered any more. Null while it is not known which apps are here.
-  const offered = here && SOURCES.filter((s) => (here.actions === null || s.actions.some((a) => here.actions?.has(a))) && got.get(slot(s.id, ""))?.is !== "refused");
+  const offered = here && SOURCES.filter((s) => (s.here ? s.here(host) : here.actions === null || s.actions.some((a) => here.actions?.has(a))) && got.get(slot(s.id, ""))?.is !== "refused");
   const active = offered?.find((s) => s.id === chosen) ?? offered?.[0], id = active?.id;
   const first = id && got.get(slot(id, "")), whole = first?.is === "ok" ? first.answer : undefined;
   const again = !!id && asksAgain(id, whole, q), searched = id && again ? got.get(slot(id, q)) : undefined;
@@ -68,6 +70,7 @@ function useAnswers(host: BringHost, chosen: SourceId | null, q: string) {
   const waiting = !whole ? first?.is !== "failed" : again && searched?.is !== "ok" && searched?.is !== "failed" && searched?.is !== "refused";
   return {
     offered, active, list, waiting, failed: first?.is === "failed" || searched?.is === "failed" || searched?.is === "refused",
+    missed: !!(again && searched?.is === "ok" ? searched.answer : whole)?.missed,
     done: !!whole?.found.some((f) => f.done),
     retry: () => { if (id) read(id, whole ? q : ""); },
   };
@@ -94,7 +97,7 @@ export function BringIn({ lanes, lane: from, has, shared, where, host, onAdd, on
   // The picked ones by themselves, as they were when that was pressed: one unticked there can be ticked again.
   const [only, setOnly] = useState<readonly Found[] | null>(null);
   const [into, setInto] = useState(from);
-  const { offered, active, list: found, waiting, failed, done, retry } = useAnswers(host, tab, q);
+  const { offered, active, list: found, waiting, failed, missed, done, retry } = useAnswers(host, tab, q);
 
   const list = only ?? found, shown = list?.slice(0, SHOWN_MAX) ?? [];
   // Someone else may bring the same thing in while this is open.
@@ -132,10 +135,11 @@ export function BringIn({ lanes, lane: from, has, shared, where, host, onAdd, on
 
   const nothing = offered !== null && !active;
   const status = waiting ? "" : only ? `${only.length} picked` : found && active ? countWords(active.id, found.length, q !== "") : "";
-  const withPages = going.some((g) => g.card.source.ref?.kind === "page") || active?.id === "pages";
+  const withPages = going.some((g) => g.card.source?.ref?.kind === "page") || active?.id === "pages";
+  const records = going.length ? going.every((g) => g.card.record) : active?.id === "records";
   return (
     // Who will see the cards is said at the top, where no window is too short for it.
-    <Dialog title={BRING_TITLE} sub={shared && !nothing ? seenByAll(withPages) : BRING_SUB} class="creative-offer creative-add creative-bring-in" width={560} onClose={onClose}
+    <Dialog title={BRING_TITLE} sub={shared && !nothing ? (records ? SEEN_RECORDS : seenByAll(withPages)) : BRING_SUB} class="creative-offer creative-add creative-bring-in" width={560} onClose={onClose}
       // The first Escape in a search clears it (below). The dialog keeps this as it was when it opened, so it looks at the field itself.
       canEscape={() => { const f = field(); return !f?.value || document.activeElement !== f; }}
       footer={<>
@@ -160,7 +164,7 @@ export function BringIn({ lanes, lane: from, has, shared, where, host, onAdd, on
                   const there = has.has(f.key), on = !there && picks.has(f.key);
                   return (
                     <li key={f.key}>
-                      <Checkbox label={<span class="bring-words">{f.card.text}</span>} sub={there ? "Already here" : f.detail || undefined} checked={on} disabled={there || (full && !on)} onChange={(v) => pick(f, v)}
+                      <Checkbox label={<span class="bring-words">{f.name ?? f.card.text}</span>} sub={there ? "Already here" : f.detail || undefined} checked={on} disabled={there || (full && !on)} onChange={(v) => pick(f, v)}
                         inputRef={(el) => { if (el) el.dataset.key = f.key; }} />
                     </li>
                   );
@@ -173,9 +177,9 @@ export function BringIn({ lanes, lane: from, has, shared, where, host, onAdd, on
             ) : <p class="muted bring-said">{q ? `Nothing matches “${q}”.` : emptyWords(active.id, where, done)}</p>}
           </div>
           <span class="sr-only" role="status">{status}</span>
-          {(full || going.length > 0 || (list && list.length > SHOWN_MAX)) && (
+          {(full || missed || going.length > 0 || (list && list.length > SHOWN_MAX)) && (
             <p class="muted offer-count bring-foot">
-              <span role="status">{full ? MOST_PICKED : list && list.length > SHOWN_MAX ? MORE_THERE : ""}</span>
+              <span role="status">{full ? MOST_PICKED : list && list.length > SHOWN_MAX ? MORE_THERE : missed ? SOME_MISSED : ""}</span>
               {(only || going.length > 0) && <button type="button" class="link-quiet" onClick={() => setOnly(only ? null : going)}>{only ? SHOW_ALL : SHOW_PICKED}</button>}
             </p>
           )}
@@ -238,14 +242,14 @@ export function useBringIn(o: UseBringIn) {
   }, [can, open]);
   // Asked in the session's own workspace or project, whatever the person switches to meanwhile.
   const host = useMemo((): BringHost => {
-    const place = scope && taskPlace(scope), context = place ? inPlace(place) : {};
-    return { invoke: (action, input) => mini.invoke(action, input, { ...context, waitMs: 0 }) as ReturnType<BringHost["invoke"]>, actions: () => mini.cap("actions.invoke", "list", {}) };
+    const place = scope && taskPlace(scope), context = place ? inPlace(place) : {}, team = scope && scope.kind !== "personal" && !scope.sharedFrom, shared = sharedHere();
+    return { invoke: (action, input) => mini.invoke(action, input, { ...context, waitMs: 0 }) as ReturnType<BringHost["invoke"]>, actions: () => mini.cap("actions.invoke", "list", {}), ...(team && shared ? { records: (query: string) => shared.find({ query }) } : {}) };
     // The room keeps one scope for as long as it is open.
-  }, [scope?.key, scope?.account]);
+  }, [scope?.key, scope?.account, scope?.kind, scope?.sharedFrom]);
   const showing = from !== null && can, { entries, sources } = o;
   // A task that was made from a card here is here too, on that card.
   const has = useMemo(() => new Set(showing ? [
-    ...entries.flatMap((e) => (e.value.t === "card" ? cardSourceKey(sources.of(e.id, e.value)) || [] : [])),
+    ...entries.flatMap((e) => (e.value.t === "card" ? [cardSourceKey(sources.of(e.id, e.value)), recordKey(recordOn(e.value))].filter(Boolean) : [])),
     ...[...tasksOf(entries, Date.now()).values()].flatMap((t) => (t.state === "made" ? cardSourceKey({ app: BOARD_APP, back: { view: "main", params: { task: t.task } } }) : [])),
   ] : []), [showing, entries, sources]);
   const sheet = showing && scope ? (

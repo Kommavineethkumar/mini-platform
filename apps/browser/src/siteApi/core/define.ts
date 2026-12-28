@@ -114,7 +114,7 @@ export function withInputs(call: ApiCall, keep: readonly { id: string; name?: st
     return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, put(x)])) : v;
   };
   const s = call.send, two = (l: [string, Val][]): [string, Val][] => l.map(([k, v]) => [k, put(v)]), body: Body | undefined = s.body?.kind === "json" ? { kind: "json", value: put(s.body.value) } : s.body?.kind === "form" || s.body?.kind === "multipart" ? { kind: s.body.kind, value: two(s.body.value) } : s.body;
-  return { ...call, inputs: call.inputs.filter((i) => kept.has(i.id)).map((i) => ({ ...i, ...(kept.get(i.id)?.name ? { name: (kept.get(i.id)?.name as string).slice(0, API_LIMITS.name) } : {}) })), send: { ...s, path: s.path.map(put), query: two(s.query), headers: two(s.headers), ...(body ? { body } : {}) } };
+  return { ...call, inputs: call.inputs.filter((i) => kept.has(i.id)).map((i) => { const name = kept.get(i.id)?.name; return name ? { ...i, name: name.slice(0, API_LIMITS.name) } : i; }), send: { ...s, path: s.path.map(put), query: two(s.query), headers: two(s.headers), ...(body ? { body } : {}) } };
 }
 const typed = (i: ApiInput, v: string): Val => (i.kind === "number" ? Number(v) : i.kind === "yesno" ? v === "true" : v);
 

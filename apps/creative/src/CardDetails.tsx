@@ -15,6 +15,7 @@ import { SizesContext } from "./useSizes";
 import { CardMedia } from "./CardMedia";
 import { TASK_ICON } from "./addToTask";
 import { CardWords, shortLinks } from "./CardWords";
+import { RecordBlock, RecordWords } from "./RecordBlock";
 import { moveCaret } from "./mergeWords";
 import { dateText, isLabel, LABEL_ICON, LABEL_TEXT, oneLine, writerOf, type CardView } from "./model";
 import { answerTime } from "./answers";
@@ -316,7 +317,8 @@ function Window({ b, view, lane, veiled, here, answers, onEdit, task, onNote }: 
         <section class="detail-card" data-cover={d.cover ?? undefined} tabIndex={-1} aria-label="The card">
           {label && <span class="label-chip" data-label={label}><Icon name={LABEL_ICON[label]} size={12} />{LABEL_TEXT[label]}</span>}
           <CardMedia media={card.media} at={card.at} words={card.text} />
-          <p class="detail-words" dir="auto"><CardWords text={card.text} /></p>
+          <p class="detail-words" dir="auto"><RecordWords card={card} /></p>
+          <RecordBlock card={card} />
           <p class="detail-meta">
             <span>{dateText(card.at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
             {!veiled && view.votes > 0 && <span title={view.voters.join(", ")}><Icon name="up" size={12} />{view.votes === 1 ? "1 vote" : `${view.votes} votes`}</span>}

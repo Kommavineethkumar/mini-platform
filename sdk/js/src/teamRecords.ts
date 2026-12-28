@@ -1236,13 +1236,14 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         const room = rooms.get(t), rows = (await mine(t).load()).filter((r) => {
           // Shared before, and changed here since: the newer of the two goes, as it stays when a copy is kept.
           const there = room?.get(r.id);
-          return !there || (r.at ?? 0) > there.at;
+          // Somebody who joins brings what is not there yet, and never writes over what the team made of a record.
+          return !there || (known.sharing?.by.id === team?.self?.id && (r.at ?? 0) > there.at);
         });
         for (const r of rows) files?.wrote(t, r.value);
         if (room && rows.length) await room.batch(rows.map((r) => ({ op: "set" as const, id: r.id, value: r.value })));
         files?.look();
       }
-    } catch (e) { throw new Error(`Sharing is on, but not all of your records went along: ${plain(e).message} They are still on this device.`); }
+    } catch (e) { throw new Error(`${known.sharing?.by.id === team?.self?.id ? "Sharing is on" : "The shared records are open"}, but not all of your records went along: ${plain(e).message} They are still on this device.`); }
     finally {
       await amend(s, ({ copying: _done, ...rest }) => rest);
     }

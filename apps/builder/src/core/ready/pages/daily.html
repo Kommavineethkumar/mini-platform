@@ -81,8 +81,8 @@ const CHECK = {
 
 // ---- Branches and days ----
 const said = (n, most = 0) => n.toLocaleString(undefined, { maximumFractionDigits: most });
-const branches = () => rows("branches").sort((a, b) => a.createdAt - b.createdAt);
-const branchName = (id) => TABLES.branches.get(id)?.name || "A branch that is gone";
+const branches = () => once("by age", () => rows("branches").sort((a, b) => a.createdAt - b.createdAt));
+const branchName = (id) => get("branches", id)?.name || "A branch that is gone";
 const here = () => TABLES.branches.get(load("branch", "")) || branches()[0];
 const took = (d) => (d ? (d.card || 0) + (d.cash || 0) : 0);
 /** The Monday of the week a date is in. */
@@ -125,7 +125,7 @@ function drawWeek() {
     ["For each sale", sold.length ? said(sum(sold.map(took)) / sum(sold.map((d) => d.sales)), 2) : "\u2013", sold.length ? count(sum(sold.map((d) => d.sales)), "sale") : ""],
     ["Still to enter", String(missing.length), missing.length ? "Press Enter in the table" : "Every day is in"],
   ].map(([words, n, note]) => make("p", "panel result", make("span", "sub", words), make("strong", "", n), note && make("span", "sub", note))));
-  $("sheet-head").replaceChildren(make("th", "", "Branch"), ...dates.map((d) => cell("th", d === today() ? "now" : "", asDate(d).toLocaleDateString(undefined, { weekday: "short", day: "numeric" }))), cell("th", "", "Week"));
+  $("sheet-head").replaceChildren(make("th", "", "Branch"), ...dates.map((d) => cell("th", d === today() ? "now" : "", written(asDate(d), { weekday: "short", day: "numeric" }))), cell("th", "", "Week"));
   $("sheet").replaceChildren(...all.map((b) => make("tr", "", make("td", "", nameOf("branches", b, b.name)), ...dates.map((d) => {
     const has = dayOfBranch(b, d);
     if (has) { const good = b.goal && took(has) >= b.goal; return cell("td", good ? "good" : "", named(button(said(took(has)), "press", () => see(b), `see ${b.id} ${d}`), `${b.name}, ${dateWords(d)}: ${said(took(has))}${good ? ", a good day" : ""}`)); }
@@ -136,15 +136,15 @@ function drawWeek() {
   }), cell("td", "sum", said(sum(dates.map((d) => took(dayOfBranch(b, d)))))))), ...(all.length > 1 ? [make("tr", "", make("td", "", "All"), ...dates.map((d) => { const n = sum(all.map((b) => took(dayOfBranch(b, d)))); return cell("td", "sum", n ? said(n) : ""); }), cell("td", "sum", said(total)))] : []));
   const notes = some.filter((d) => d.note).sort((a, b) => b.day.localeCompare(a.day));
   $("notes-box").hidden = !notes.length;
-  $("notes").replaceChildren(...notes.map((d) => make("li", "item row", make("div", "grow", make("p", "words", d.note), make("p", "sub", line(branchName(d.branch), nearWords(d.day), d.who))), ...talk("days", d))));
+  $("notes").replaceChildren(...upTo("notes", notes, (d) => make("li", "item row", make("div", "grow", make("p", "words", d.note), make("p", "sub", line(branchName(d.branch), nearWords(d.day), d.who))), ...talk("days", d))));
   $("twice-box").hidden = !again.length;
-  $("twice").replaceChildren(...again.flatMap((d) => [entered.get(`${d.branch} ${d.day}`), d]).map((d) => dayRow(d, true)));
+  $("twice").replaceChildren(...upTo("twice", again, (d) => [dayRow(entered.get(`${d.branch} ${d.day}`), true), dayRow(d, true)]));
 }
 
 // ---- One branch, day by day ----
 let most = 31;
 function dayRow(d, named) {
-  const goal = TABLES.branches.get(d.branch)?.goal;
+  const goal = get("branches", d.branch)?.goal;
   return make("li", "item row", make("div", "grow", make("strong", "", named ? `${branchName(d.branch)}, ${nearly(d.day)}` : nearWords(d.day)), make("p", "sub", line(d.card !== null && `${said(d.card, 2)} by card`, d.cash !== null && `${said(d.cash, 2)} in cash`, d.sales !== null && count(d.sales, "sale"), d.who)), d.note && make("p", "words", d.note)),
     make("strong", goal && took(d) >= goal ? "sums good" : "sums", said(took(d), 2)), changer("Change", "quiet", "days", d.id, () => edit("days", { id: d.id }), `change ${named ? "2" : ""} ${d.id}`), ...(named ? [] : talk("days", d)));
 }
