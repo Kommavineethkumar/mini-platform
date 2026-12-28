@@ -7,7 +7,8 @@ import { explain } from "../api";
 import type { NoteView } from "../core";
 import { useLabSwitch } from "../labSwitch";
 import type { Announce, NotesRefs } from "../ui/types";
-import { LookPanel, type LookPage } from "./LookPanel";
+import { LookPanel } from "../later";
+import type { LookPage } from "./LookPanel";
 import type { LookPatch } from "./model";
 
 export interface Look {
