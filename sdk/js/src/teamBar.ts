@@ -293,7 +293,12 @@ export function linksLine({ task, approval }: RecordLinks): string {
 const joinWords = (words: TableWords | undefined, now: number, me: () => string, linked: Linked): JoinWords => {
   const type = (table: string, name: string) => words?.[table]?.fields?.find((f) => f.name === name);
   return {
-    title: (table, value) => titleOf(table, value, words), field: fieldName, first: firstName, when: (at) => whenOf(at, now),
+    title: (table, value) => {
+      // "Marks of December" could be anybody's: what the record belongs to is named with it, as in Mini's own places (`itemTitle`).
+      const of = words?.[table]?.fields?.find((f) => f.type === "link" && f.table), up = of?.table && value[of.name] ? linked(of.table, value[of.name]) : "";
+      return `${titleOf(table, value, words)}${up ? ` · ${up}` : ""}`;
+    },
+    field: fieldName, first: firstName, when: (at) => whenOf(at, now),
     changes: (w) => fieldsOf({ table: w.table, id: w.id, by: "", at: w.at, added: false, value: w.value, ...(w.was ? { was: w.was } : {}) }, words?.[w.table], me(), linked),
     long: (table, name) => type(table, name)?.type === "long",
     value: (table, name, v) => {
