@@ -174,7 +174,7 @@ it("asks again a moment after the open task was moved, for the record follows it
   const link = linkOf("t1", LEAD, 5);
   if (!link) throw new Error("no link");
   const links = [link];
-  const Said = ({ column }: { column: string }) => { const r = useRecords({ id: "t1", column }, links).get(link.key); return <p>{r && r !== "gone" ? r.stands : ""}</p>; };
+  const Said = ({ column }: { column: string }) => { const r = useRecords({ id: "t1", column }, links).get(link.key); return <p>{r && typeof r !== "string" ? r.stands : ""}</p>; };
   await act(async () => render(<Said column="todo" />, root));
   await until(() => expect(root.textContent).toBe("Talking"));
   leads = { [KEY]: { title: "Acme", state: "Won" } };
