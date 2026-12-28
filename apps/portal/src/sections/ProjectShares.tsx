@@ -182,7 +182,7 @@ export function ProjectOffers({ all, onChanged }: { all?: boolean; onChanged?: (
   if (!offers.length && !ours.length) return null;
   return (
     <Section title="Shared projects">
-      <Rows keys={[...offers, ...ours].map((x) => x.id)} class="portal-list gap" role="list">
+      <Rows keys={[...offers, ...ours].map((x) => x.id)} class={`portal-list gap${offers.length ? " project-offers" : ""}`} role="list">
         {offers.map((o) => <li key={o.id}>
           <ListRow class="decide-row" icon="layers" wrap title={`${o.offeredBy} offers you ${o.projectName}`}
             sub={<>{o.note && <span style={{ display: "block" }}>“{o.note}”</span>}From {o.ownerWorkspaceName} · {api.LEVEL_WORDS[o.role]}{o.createdAt ? ` · ${ago(o.createdAt)}` : ""}{!o.workspaces.length && ". You need to look after a workspace to take part."}</>}
