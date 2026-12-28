@@ -15,6 +15,7 @@ import {
   PROPOSAL_CHANNEL, decodeBundle, encodeBundle, fits, layoutMessageBody, layoutSubject, parseLayoutMessage, partsOf, pickParts, revOf,
   type BaseLevel, type Decoded, type DashboardPart, type LayoutBundle, type LayoutMessageKind, type PartName, type ShellPart,
 } from "@mini/types/layoutBundle";
+import { newerValues } from "@mini/types/newerValues";
 import { api, explain } from "../api/client";
 import { saved as myLayout, layoutRevertTaps, layoutSavedTaps, teamLook } from "./layoutEdit";
 import { LAYOUT_EDIT_KEY } from "@mini/types/layoutEdit";
@@ -498,15 +499,44 @@ export async function propose(s: SavedLayout): Promise<{ ok: boolean; message: s
 
 // ---------------------------------------------------------------- publishing
 const SHELL_PARTS = "sidebar, top bar and panes";
-export interface PublishResult { ok: boolean; message: string }
+/** `now`: not saved, because somebody else changed the team layout since it was shown. This is what it is now. */
+export interface PublishResult { ok: boolean; message: string; now?: TeamNow }
+
+const teamPath = (t: TeamTarget) => `${t.level === "project" ? "projects" : "workspaces"}/${enc(t.id)}/apps/${DASHBOARD_APP}/config`;
+const SHELL_KEYS = ["shellLayout", "shellLayoutMode"] as const, DASH_KEYS = ["layout", "layoutMode"] as const;
+type LayoutKey = (typeof SHELL_KEYS)[number] | (typeof DASH_KEYS)[number];
+
+/** What a workspace or project has as its team layout: the settings in force there, and which of them are its own. */
+export interface TeamNow { values: Partial<Record<LayoutKey, unknown>>; own: { shell: boolean; dashboard: boolean } }
+export async function teamNow(t: TeamTarget): Promise<TeamNow> {
+  const r = await api.portal<{ values?: Record<string, unknown>; sources?: Record<string, string> }>(t.account, "GET", teamPath(t));
+  const values: TeamNow["values"] = {};
+  for (const k of [...SHELL_KEYS, ...DASH_KEYS]) if (r.values?.[k] !== undefined) values[k] = r.values[k];
+  const own = (k: LayoutKey) => r.sources?.[k] === t.level;
+  return { values, own: { shell: own("shellLayout"), dashboard: own("layout") } };
+}
+const keysOf = (parts: readonly PartName[]): LayoutKey[] => [...(parts.some((p) => p !== "dashboard") ? SHELL_KEYS : []), ...(parts.includes("dashboard") ? DASH_KEYS : [])];
+const nameNow = (n: TeamNow): string | null => { const v = n.values.shellLayout as { name?: unknown } | undefined; return n.own.shell && typeof v?.name === "string" && v.name ? v.name : null; };
+
+/** What publishing these parts takes the place of. Null when nothing was published there. */
+export function replacesWords(n: TeamNow, parts: readonly PartName[], where: string): string | null {
+  const name = nameNow(n);
+  if (parts.some((p) => p !== "dashboard") && name) return `This replaces “${name}”, the team layout ${where} has now.`;
+  return parts.includes("dashboard") && n.own.dashboard ? `This replaces the Dashboard ${where} has now.` : null;
+}
+function changedSince(t: TeamTarget, now: TeamNow): PublishResult {
+  const name = nameNow(now);
+  return { ok: false, now, message: `Somebody else changed the team layout of ${t.name} just now, so nothing was published.${name ? ` It is “${name}” now.` : ""} Publish again to replace it with yours.` };
+}
 
 /**
  * Make a layout the team layout of a workspace or project. The sidebar, top bar and panes go in `shellLayout`; the Dashboard
  * part in the Dashboard's own `layout`. Two writes, so a Portal that predates `shellLayout` still takes the Dashboard part.
+ * `shown`: the team layout this person was looking at when they said so. One that changed since is not written over.
  */
-export async function publishTeam(t: TeamTarget, b: Bundle, mode: Mode, parts: readonly PartName[] = partsOf(b)): Promise<PublishResult> {
+export async function publishTeam(t: TeamTarget, b: Bundle, mode: Mode, parts: readonly PartName[] = partsOf(b), shown?: TeamNow): Promise<PublishResult> {
   if (!t.canManage) return { ok: false, message: `Only a manager of ${t.name} can change its team layout.` };
-  const path = `${t.level === "project" ? "projects" : "workspaces"}/${enc(t.id)}/apps/${DASHBOARD_APP}/config`;
+  const path = teamPath(t);
   const { base: _b, from: _f, ...clean } = pickParts(b, parts);
   const shellBundle = pickParts(clean as Bundle, parts.filter((p) => p !== "dashboard"));
   const dash = parts.includes("dashboard") ? clean.parts.dashboard : undefined;
@@ -515,12 +545,27 @@ export async function publishTeam(t: TeamTarget, b: Bundle, mode: Mode, parts: r
   if (partsOf(shellBundle).length) {
     const f = fits(shellBundle, "setting");
     if (!f.ok) return { ok: false, message: f.message! };
-    try { await api.portal(t.account, "PUT", path, { values: { shellLayout: shellBundle, shellLayoutMode: mode } }); done.push(SHELL_PARTS); }
-    catch (e) { errors.push(isPortalTooOld(e) ? PORTAL_TOO_OLD : explain(e)); }
+  }
+  const now = await teamNow(t).catch(() => null); // the writes below say what is wrong
+  if (now && shown && keysOf(parts).some((k) => JSON.stringify(now.values[k] ?? null) !== JSON.stringify(shown.values[k] ?? null))) return changedSince(t, now);
+  // Someone may still get in between: a Portal that knows `base` refuses the write then.
+  const base = (keys: readonly LayoutKey[]) => (now ? { base: Object.fromEntries(keys.map((k) => [k, now.values[k] ?? null])) } : {});
+  const passed = async (e: unknown) => (newerValues(e) ? await teamNow(t).catch(() => null) : null);
+  if (partsOf(shellBundle).length) {
+    try { await api.portal(t.account, "PUT", path, { values: { shellLayout: shellBundle, shellLayoutMode: mode }, ...base(SHELL_KEYS) }); done.push(SHELL_PARTS); }
+    catch (e) {
+      const newer = await passed(e);
+      if (newer) return changedSince(t, newer);
+      errors.push(isPortalTooOld(e) ? PORTAL_TOO_OLD : explain(e));
+    }
   }
   if (dash) {
-    try { await api.portal(t.account, "PUT", path, { values: { layout: dash, layoutMode: mode } }); done.push("Dashboard"); }
-    catch (e) { errors.push(explain(e)); }
+    try { await api.portal(t.account, "PUT", path, { values: { layout: dash, layoutMode: mode }, ...base(DASH_KEYS) }); done.push("Dashboard"); }
+    catch (e) {
+      const newer = await passed(e);
+      if (newer && !done.length) return changedSince(t, newer);
+      errors.push(newer ? "Somebody else changed its Dashboard just now, so that was left as it is." : explain(e));
+    }
   }
   if (done.length) void loadTeam().then(() => { if (done.includes(SHELL_PARTS)) noteOwnLayout(t.level); });
   if (!done.length) return { ok: false, message: errors.join(" ") || "Pick at least one part." };
@@ -533,8 +578,10 @@ export async function acceptProposal(r: Received, mode: Mode = team.peek()?.mode
   const b = r.decoded.bundle;
   const t = targets.peek().find((x) => x.level === r.target?.level && x.id === r.target?.id);
   if (!t) return { ok: false, message: "Open that workspace or project to accept this proposal." };
-  const cur = team.peek();
-  const changed = !!b.base && !!cur && cur.level === t.level && b.base.rev !== cur.rev;
+  // Read now: another manager may have changed it since this Mini last looked.
+  const shown = await teamNow(t).catch(() => undefined), kept = team.peek();
+  const rev = !shown ? (kept?.level === t.level ? kept.rev : undefined) : shown.own.shell ? revOf(shown.values.shellLayout) : undefined;
+  const changed = !!b.base && !!rev && b.base.rev !== rev;
   if (changed) {
     const go = await new Promise<boolean>((resolve) => {
       confirmDlg.value = {
@@ -545,5 +592,5 @@ export async function acceptProposal(r: Received, mode: Mode = team.peek()?.mode
     });
     if (!go) return null;
   }
-  return publishTeam(t, b, mode);
+  return publishTeam(t, b, mode, partsOf(b), shown);
 }

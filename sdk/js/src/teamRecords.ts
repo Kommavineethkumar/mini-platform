@@ -799,6 +799,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     for (const { t, e } of waits) lost.push([t, e.id, e.value, why]);
   }
   const wanted = () => !!team && !removed && !barred() && known.sharing?.on === true && known.choice?.round === known.sharing.at && known.choice.using === "team";
+  /** What was last said of sharing that somebody else stopped. */
+  let stopped: string | undefined;
   async function settle() {
     const was = using, sharing = known.sharing;
     if (wanted()) {
@@ -819,7 +821,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (was === "team" && (removed || barred())) sayWaiting();
       using = "mine";
       closeRooms();
-      if (over !== null) notice = `${sharing?.stopped?.name || "Someone"} stopped sharing these records, so you see your own again.${over ? ` What you added and nobody got is with them.` : ""}`;
+      if (over !== null) notice = stopped = `${sharing?.stopped?.name || "Someone"} stopped sharing these records, so you see your own again.${over ? ` What you added and nobody got is with them.` : ""}`;
+      // Shared again: the way back to them is worth more than the news that they stopped.
+      else if (sharing?.on && notice === stopped) notice = undefined;
       if (team && known.cached && (removed || barred() || (known.seen && !sharing?.on))) await forget(team);
     }
     await mark();

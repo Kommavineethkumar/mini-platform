@@ -201,7 +201,14 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
     return () => { for (const off of offs) off(); };
   }, [room]);
 
+  // The list says how many rows were shared. With none of them here, and the Portal never heard from, they are not known on this device.
+  const heard = useRef(false);
+  if (rs.status === "live" || placed.length) heard.current = true;
   return {
+    /** Offline, in a table this device never had: an empty grid would say that the team's table is empty. */
+    unseen: rs.status === "offline" && !heard.current && table.rows > 0,
+    /** Rows with a change of this person's that is not at the Portal yet. */
+    waiting: useMemo(() => (room?.entries() ?? []).filter((e) => e.pending).length, [room, rs.entries, rs.status]),
     sheet: rs.status === "loading" ? undefined : sheet, rows, live, peers, sort, setSort, words, setWords, all, unopened, retry, status: rs.status,
     mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
     lost: lost[0], settle, canUndo: steps.current.length > 0, undo: () => undo(),
