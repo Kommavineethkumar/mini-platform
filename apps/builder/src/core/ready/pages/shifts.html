@@ -145,7 +145,7 @@ function give(s, a) {
   if (back) swaps.push({ at: Date.now(), away: !navigator.onLine, id: s.id, back: back.id, to: a.who, from: s.who });
   changeAll("shifts", [[s.id, { who: a.who }], ...(back ? [[back.id, { who: s.who }]] : [])], back ? `${a.who} and ${s.who} swapped` : `${a.who} has ${short(inWords(s))}`);
 }
-/** When somebody else gave the shift away in the same moment, the one in return goes back too: a swap is both or nothing. One made with no connection is looked at once there is one. */
+/** When somebody else gave the shift away in the same moment, the one in return goes back too: a swap is both or nothing. One made with no connection is looked at for the first minute with one: what others did comes in then. */
 let swaps = [];
 function bothOrNothing() {
   swaps = swaps.filter((x) => x.away || Date.now() - x.at < 20000);
@@ -157,7 +157,7 @@ function bothOrNothing() {
     undoToast(`${short(inWords(s))} went to ${s.who || "nobody"} first, so nothing was swapped`);
   }
 }
-addEventListener("online", () => { for (const x of swaps) if (x.away) Object.assign(x, { at: Date.now(), away: false }); });
+addEventListener("online", () => { for (const x of swaps) if (x.away) Object.assign(x, { at: Date.now() + 40000, away: false }); });
 /** The shift somebody wants to give in return, while it is still theirs. */
 const backOf = (s, a) => { const x = a.instead && TABLES.shifts.get(a.instead); return x && s.who && same(x.who, a.who) && isComing(x) ? x : null; };
 
