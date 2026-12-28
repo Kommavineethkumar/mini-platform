@@ -58,6 +58,17 @@ describe("the page's store", () => {
     s.names.push({ id: "kim", name: "Kim" });
     expect(s.page.people?.()).toEqual([{ name: "Kim", me: false }, { name: "Sam", me: true }]);
   });
+  it("has the page drawn again when the names come after the records, and not for a state that changes none", async () => {
+    const s = setup(), seen = vi.fn();
+    s.use("team"); s.page.watch(seen); await tick();
+    seen.mockClear();
+    s.level("edit"); await tick();
+    expect(seen).not.toHaveBeenCalled();
+    s.names.push({ id: "usr_sam", name: "Sam" });
+    s.level("edit"); await tick();
+    expect(seen).toHaveBeenCalledOnce();
+    expect(seen).toHaveBeenCalledWith();
+  });
   it("says the same of each one changed together, and nothing of those that are new or removed", async () => {
     const after = vi.fn(), s = setup([{ id: "a", value: { name: "Acme", createdAt: 1 }, at: 1 }, { id: "b", value: { name: "Birch", createdAt: 1 }, at: 1 }], undefined, after);
     Object.assign(s.team, { many: async (_t: string, all: unknown[], saved: (i: number) => void) => { all.forEach((_, i) => { saved(i); }); } });
@@ -241,7 +252,7 @@ describe("when a shared record is due", () => {
     store: () => ({ subscribe: () => () => {} }),
     records: () => [{ table: "leads", id: "a", value: { name: "Acme", due: "2099-01-02", owner: "Ben Ode" }, at: 1 }, { table: "leads", id: "v", value: { name: "Vera", visit: "2099-01-03" }, at: 1 }, { table: "leads", id: "n", value: { name: "None" }, at: 1 }] }) as unknown as TeamRecords;
   const own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {} } as PageStore;
-  const store = (o: object, ask = vi.fn()) => pageStore(own, team(o), ["leads"], undefined, undefined, { at: () => {}, can: () => true, hand: () => {}, onHanded: () => {}, ask }, undefined, undefined, undefined, words);
+  const store = (o: object, ask = vi.fn(), reminds = true) => pageStore(own, team(o), ["leads"], undefined, undefined, { at: () => {}, can: () => true, hand: () => {}, onHanded: () => {}, ask }, undefined, undefined, undefined, words, reminds);
   it("the page can say so, with whom Mini reminds, and open the person's own choice", () => {
     const ask = vi.fn(), page = store({}, ask), due = page.due?.("leads", "a");
     expect(due?.line).toMatch(/^Due on .*2099.*\. Mini reminds Ben on the day\.$/);
@@ -250,6 +261,11 @@ describe("when a shared record is due", () => {
     expect(page.due?.("leads", "v")).toEqual({ line: "", remind: expect.any(Function) });
     expect([page.due?.("leads", "n"), page.due?.("leads", "gone"), page.due?.("other", "a")]).toEqual([null, null, null]);
     expect(page.reminded?.()).toEqual([{ title: "Acme", day: "2099-01-02" }]);
+  });
+  it("an older Mini reminds nobody of them, so the app's own reminders stay and nothing says that Mini does", () => {
+    const page = store({}, vi.fn(), false);
+    expect(page.reminded?.()).toEqual([]);
+    expect(page.due?.("leads", "a")).toEqual({ line: expect.stringMatching(/^Due on [^.]*2099\.$/) });
   });
   it("private records are the app's own to remind of", () => {
     expect([store({ using: "mine" }).due?.("leads", "a"), store({ using: "mine" }).reminded?.()]).toEqual([null, []]);

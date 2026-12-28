@@ -1131,7 +1131,7 @@ export type BridgeMessage =
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
   // `view.resume`: the params were already applied by an earlier document of this view; `view.handoff`: the id of a
   // pop-out handoff in `params` that no document has completed yet (answer it with `handoff.done` once applied).
-  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; team?: TeamLook; theme: "light" | "dark"; appKeys?: AppKeyMove[]; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; re?: string }
+  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; team?: TeamLook; theme: "light" | "dark"; appKeys?: AppKeyMove[]; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; /** This Mini tells people of due shared records of made apps itself. An older one says nothing here. */ remindsDue?: boolean; re?: string }
   // Shell-multiplexed host events (100+ apps sharing the shell's single `/api/v1/events` WebSocket).
   | { mini: 1; type: "events.sub"; types: string[] }
   | { mini: 1; type: "host.event"; event: MiniEvent }

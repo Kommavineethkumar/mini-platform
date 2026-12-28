@@ -11,14 +11,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function opened() {
+async function opened(init: Record<string, unknown> = {}) {
   const shell = { postMessage: vi.fn() };
   vi.stubGlobal("parent", shell);
   // Taken off again after each test: a page answers Mini alone.
   vi.stubGlobal("addEventListener", (type: string, fn: EventListener, how?: boolean) => { listening.push([type, fn, how]); listen(type, fn, how); });
   const host = installedHost();
   const tell = (data: Record<string, unknown>) => window.dispatchEvent(new MessageEvent("message", { source: shell as never, data: { mini: 1, ...data } }));
-  tell({ type: "init", hostUrl: "http://127.0.0.1:7561", token: "app-token-1", context: { workspace: "ws_1" }, app: { id: "acme.desk-1a2b3c" } });
+  tell({ type: "init", hostUrl: "http://127.0.0.1:7561", token: "app-token-1", context: { workspace: "ws_1" }, app: { id: "acme.desk-1a2b3c" }, ...init });
   const bridge = await host.bridge();
   const asked = () => shell.postMessage.mock.calls.map((c) => c[0] as { type: string; types?: string[] }).filter((m) => m.type === "events.sub");
   return { host, bridge, tell, asked };
@@ -44,4 +44,8 @@ it("still hears of the other app's records when the team's start after them", as
   await vi.waitFor(() => expect(asked()).toHaveLength(1));
   bridge?.post("events.sub", { types: TEAM });
   expect(new Set(asked().at(-1)?.types)).toEqual(new Set(["app.event", ...TEAM]));
+});
+
+it.each([[{ remindsDue: true }, true], [{}, false]])("knows whether this Mini tells people of due records itself, which an older one never says (%o)", async (init, tells) => {
+  expect((await opened(init)).bridge?.init().remindsDue).toBe(tells);
 });

@@ -25,7 +25,7 @@ import { teamShown, type RecordAt, type TeamShown } from "./teamShown";
 
 /** What the page's boot gives. `raw` answers with the status and body as they came; it takes team room paths only. */
 export interface PageBridge {
-  init(): { context: Context; appId: string; collab?: unknown; /** The version of the app that is open. */ version?: string };
+  init(): { context: Context; appId: string; collab?: unknown; /** The version of the app that is open. */ version?: string; /** This Mini tells people of due shared records itself. An older one does not, and the app's own reminders stay. */ remindsDue?: boolean };
   on(type: string, cb: (m: Record<string, unknown>) => void): void;
   post(type: string, payload: Record<string, unknown>): void;
   raw(method: string, path: string, body?: unknown): Promise<{ status: number; data: unknown; retryAfter?: string | null }>;
@@ -190,7 +190,7 @@ const byHand = (): boolean => (typeof navigator === "undefined" ? undefined : na
 const itemKey = (table: string | null) => (table && table.length <= 100 ? `records:${table}` : "records");
 
 /** One store for the page over both: the app's own while records are private, the team's while they are shared. */
-export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[], did: Did = () => {}, talk?: (table: string, id: string) => void, shown?: Pick<TeamShown, "at" | "can" | "hand" | "ask" | "onHanded">, kept: (on: RecordAt, was: RecordValue | undefined, now: RecordValue) => void = () => {}, mineNow: () => void = () => {}, history?: (on: RecordAt) => void, words?: TableWords): PageStore {
+export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[], did: Did = () => {}, talk?: (table: string, id: string) => void, shown?: Pick<TeamShown, "at" | "can" | "hand" | "ask" | "onHanded">, kept: (on: RecordAt, was: RecordValue | undefined, now: RecordValue) => void = () => {}, mineNow: () => void = () => {}, history?: (on: RecordAt) => void, words?: TableWords, remindsDue = false): PageStore {
   /** What the page was last given of each shared record: what an edit started from. */
   const given = new Map<string, Map<string, RecordValue>>(tables.map((t) => [t, new Map()]));
   const seen = (t: string) => { const m = given.get(t) ?? new Map<string, RecordValue>(); given.set(t, m); return m; };
@@ -302,12 +302,12 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     due(t, id) {
       const s = team.state(), at = dueTable(t, words), r = s.using === "team" && at ? team.records().find((x) => x.table === t && x.id === id) : undefined;
       if (!at || !r || !duesOf(at, r.value).length) return null;
-      return { line: dueLine(at, r.value, team.people(), team.me().id, new Date()) ?? "", ...(shown && !s.offline ? { remind: () => shown.ask({ table: t, id }, "remind") } : {}) };
+      return { line: dueLine(at, r.value, remindsDue ? team.people() : [], team.me().id, new Date()) ?? "", ...(shown && remindsDue && !s.offline ? { remind: () => shown.ask({ table: t, id }, "remind") } : {}) };
     },
     reminded() {
       const s = team.state();
       if (s.opening) return null;
-      if (s.using !== "team") return [];
+      if (s.using !== "team" || !remindsDue) return [];
       return team.records().flatMap((r) => { const at = dueTable(r.table, words); return at ? duesOf(at, r.value).filter((d) => d.sure).map((d) => ({ title: dueTitle(at, r.value), day: d.value.slice(0, 10) })) : []; });
     },
     ...(shown ? { showing: (on: RecordAt | null, by: "page" | "sheet") => shown.at(by, on) } : {}),
@@ -326,9 +326,10 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       let due = false;
       const look = () => { if (due) return; due = true; queueMicrotask(() => { due = false; fn(); }); };
       for (const t of tables) team.store(t).subscribe(look);
-      // What this person may do is part of what the page draws.
-      let had = team.state().can;
-      team.onState(() => { const { can } = team.state(); if (can !== had) { had = can; look(); } });
+      // What this person may do is part of what the page draws, and so are the names it offers: its own comes a moment after the records.
+      const drawn = () => JSON.stringify([team.state().can, team.people().map((p) => p.name), team.me().id]);
+      let had = drawn();
+      team.onState(() => { const now = drawn(); if (now !== had) { had = now; look(); } });
     },
   };
 }
@@ -350,7 +351,7 @@ export function readsOf(w: TableWords[string] | undefined): TeamReads | undefine
 export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; open?(table: string, id: string): void; doc?: Document; /** Where the app keeps the person's own things, for their other computers. */ kept?: OwnKept }): Promise<PageStore> {
   const mine = new Map<string, RecordStore>(), fields = Object.fromEntries(o.tables.map((t) => [t, (o.words?.[t]?.fields ?? []).filter((f) => f.type === "file" || f.type === "files").map((f) => f.name)]));
   let who = () => ({ id: "", name: "" });
-  const { version } = bridge.init();
+  const { version, remindsDue } = bridge.init();
   const host = pageHost(bridge);
   const team = await openTeamRecords(host, { key: o.key, ...(version ? { version } : {}), tables: o.tables, ...(o.store.ownFiles ? { files: { fields, own: o.store.ownFiles } } : {}), reads: (t) => readsOf(o.words?.[t]), mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
   who = team.me;
@@ -380,7 +381,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     bridge.post("shared.roles", { key: o.key });
   });
   const past = pastWindow(o.doc ?? document, team, { ...(o.words ? { words: o.words } : {}), tables: o.tables, did: (table, many) => did("put back", table, many) });
-  const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown, (on, was, now) => kept?.(on, was, now), () => counts?.(), (on) => past.open(on), o.words);
+  const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown, (on, was, now) => kept?.(on, was, now), () => counts?.(), (on) => past.open(on), o.words, remindsDue);
   // The line offers a meeting or a way into one, so it is drawn again when that changes.
   let drawLine = () => {};
   const meet = mountMeetings(team, o.doc ?? document, { ...(o.words ? { words: o.words } : {}), tables: o.tables, ...(o.open ? { open: o.open } : {}), did: (table) => did("commented on", table) }, () => drawLine());
