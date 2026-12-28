@@ -27,6 +27,7 @@ The box in a part's panel takes a plain ask and does it at once, with no model: 
 The panel says what Enter will do before it is pressed ("Enter makes the text blue and bold, right away."), and **Ask Builder's AI instead**
 is beside it. `core/sayHand.ts` reads a few fixed patterns and never guesses: every word has to fit, a color that could not be read on what
 is behind it is left out, a part the app's code goes by does not move, and all else goes to the model as typed.
+Behind an area, a row or a bar the color is a soft one that lets the page through, since the words and boxes in it have colors of their own.
 
 ## Several parts, each with its own words
 
