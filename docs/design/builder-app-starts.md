@@ -14,7 +14,8 @@ everyone who shares the records.
 - What the person typed stays, and so does what the app gave the form (the client whose page **New invoice** was pressed on). Picking
   another template takes back only what the one before filled in; Blank takes back all of it.
 - **Edit template** stands beside the one picked, for whoever may change it. It takes what the form holds now, renames, changes who it is
-  for, or removes with Undo.
+  for, or removes it. **Undo** then stands beside **Save as template**, since the page behind the form can't be reached.
+- One's own templates are on one's other computers too, once **Use on my other computers** is on (`builder-own-devices.md`).
 
 Someone who may only look sees none of this.
 

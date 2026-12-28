@@ -219,7 +219,8 @@ const named = JSON.stringify(
 /**
  * `miniNamed(o)`: the window that gives a view or a template its name and says who it is for. `one`: the one at hand, which can be removed
  * there too. `state` is what is kept, or a function that says it when Save is pressed. `words`: what stands under Everyone, under Only me
- * for one of the team's, and under Only me. `body`: more to choose. `tell`: says what was removed, with its Undo, where a message at the foot of the page would be behind the form. Then `done(id)`, `gone()` and, after Undo, `back(id)`.
+ * for one of the team's, and under Only me. `body`: more to choose. `tell(text, undo)`: says what was removed where a message at the foot
+ * of the page would be behind the form. Then `done(id)`, `gone()` and, after Undo, `back(id)`.
  */
 export const NAMED_BLOCK = r`function miniNamed(o) {
   miniCss("named", ${named});
