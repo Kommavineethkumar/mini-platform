@@ -203,7 +203,7 @@ function askAll(d, list) {
   undoToast(`Asked again: ${made.length}`, () => { for (const a of made) if (!answerOf(a)) TABLES.asks.remove(a.id); });
 }
 const askFor = (d) => ask("asks", ["who", "about"], { given: { draft: d.id }, title: "Ask for a yes", why: "Put a comma between several names. They see it under To do.", words: "Ask", then: (a) => {
-  const names = [...new Set(a.who.split(",").map((x) => x.trim()).filter(Boolean))];
+  const names = a.who.split(",").map((x) => x.trim()).filter((x, i, all) => x && all.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i);
   if (names.length < 2) return;
   TABLES.asks.update(a.id, { who: names[0] });
   for (const who of names.slice(1)) add("asks", { draft: d.id, who, about: a.about });
@@ -252,7 +252,7 @@ function askRow(c, a, inTodo) {
   return make("li", "item row", make("div", "grow", inTodo ? button(c.contract, "press", () => open(c), `go ${a.id}`) : person(a.who), make("p", "sub", line(inTodo && c.other, a.about, x && nearly(x.day), x && !isMe(a.who) && !like(x.who, a.who) && `written down by ${x.who}`)), x && !x.yes && make("p", "words", x.said)),
     !x && !mine && make("span", "state none", "Not answered"), x && !inTodo && make("span", `state ${x.yes ? "good" : "bad"}`, x.yes ? "Yes" : "Not yet"),
     inTodo && docOf(TABLES.drafts.get(a.draft)).filter(Boolean),
-    mine && [(!x || !x.yes) && named(button(x ? "Yes after all" : "Yes", x ? "quiet" : "primary", () => answer(c, a, true), `yes ${a.id}`), `Yes: ${name}`), (!x || x.yes) && named(button(x ? "Not after all" : "Not yet", "quiet", () => answer(c, a, false), `no ${a.id}`), `Not yet: ${name}`)].filter(Boolean),
+    mine && [(!x || !x.yes) && named(button(x ? "Yes after all" : "Yes", x ? "quiet" : "primary", () => answer(c, a, true), `yes ${a.id}`), `${x ? "Yes after all" : "Yes"}: ${name}`), (!x || x.yes) && named(button(x ? "Not after all" : "Not yet", "quiet", () => answer(c, a, false), `no ${a.id}`), `${x ? "Not after all" : "Not yet"}: ${name}`)].filter(Boolean),
     inTodo && talk("asks", a), !x && runs() && !inTodo && named(button("Take back", "quiet", () => remove("asks", a.id), `off ${a.id}`), `Take back: ${name}`));
 }
 function dutyRow(x) {
