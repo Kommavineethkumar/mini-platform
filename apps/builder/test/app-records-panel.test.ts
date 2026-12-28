@@ -28,7 +28,7 @@ const draft = (page = html()): Draft => ({ ...withApp(draftOf("focus"), app(page
 type Person = ReturnType<ReturnType<typeof office>["person"]>;
 const wait = (what: () => void) => vi.waitFor(what, { timeout: 4000, interval: 10 });
 interface Rec { id: string; name: string; stage: string; value: number | null; firm: string | null }
-interface Api { deals: { all(): Rec[]; update(id: string, v: object): void; remove(id: string): void }; firms: { all(): Rec[] }; draws: number; keys: number }
+interface Api { deals: { all(): Rec[]; update(id: string, v: object): void; remove(id: string): void; add(v: object): void }; firms: { all(): Rec[] }; draws: number; keys: number }
 
 /** The window as a person uses it. */
 function hand(p: Person) {
@@ -40,7 +40,7 @@ function hand(p: Person) {
   const self = {
     way: () => shadow("[data-mini-records]")?.querySelector("button") as HTMLButtonElement,
     api: () => (p.win as unknown as { api: Api }).api,
-    dialog, title,
+    dialog, title, file, win: p.win,
     text: () => dialog().textContent ?? "",
     open: async () => { await wait(() => expect(self.way()).toBeTruthy()); self.way().click(); },
     press: async (label: string) => {
@@ -117,9 +117,10 @@ describe("bringing records in", () => {
     h.api().deals.update(h.api().deals.all()[1].id, { value: 9 });
     await h.press("Undo");
     await h.title("Records");
-    expect(h.text()).toContain("It is as it was before. 1 record was changed since, so it stays.");
+    expect(h.text()).toContain("It is as it was before. 1 record was changed since, so it stays, with the 1 firm it needs.");
     expect(h.stored().map((r) => r.name)).toEqual(["Birch"]);
-    expect(h.stored("firms")).toEqual([]);
+    // The firm it links to stays with it: without that the link would point to nothing.
+    expect(h.stored("firms").map((r) => r.name)).toEqual(["Harbor"]);
     expect(h.way().textContent).toBe("Records");
   });
 
@@ -180,6 +181,145 @@ describe("bringing records in", () => {
     expect(h.text()).toContain("Only 500 of 900 records were saved.");
     expect(h.api().deals.all()).toHaveLength(500);
     expect(h.stored()).toHaveLength(500);
+  });
+});
+
+/** The rows of the last step, as they are read there. */
+const looked = (h: ReturnType<typeof hand>) => [...h.dialog().querySelectorAll(".look tr")].map((tr) => [...tr.children].map((c) => c.textContent?.replace(/\s+/g, " ").trim()).join(" | "));
+const deal = (id: string, name: string, more: object = {}): [string, unknown] => [`tb:deals:${id}`, { id, name, stage: "New", value: 1, createdAt: 1, updatedAt: 1, ...more }];
+
+describe("looking before anything changes", () => {
+  it("shows the new records, what changes in the ones that are here, and the rows that bring nothing", async () => {
+    const { h } = await alone([deal("a", "Acme"), deal("b", "Birch")]);
+    await h.open();
+    await h.press("Bring in from");
+    await h.drop("deals.csv", "Name,Value,Firm\nCedar,3,Harbor\nacme,5,\nBirch,1,\n");
+    await h.press("Next");
+    await h.title("Check before you bring them in");
+    expect(looked(h)).toEqual(["Row | Name | Value | Firm", "2 | Cedar | 3 | Harbor"]);
+    await h.press("Here already (2)");
+    expect(looked(h).slice(1)).toEqual(["3 | acme | 5 | ", "4 | Birch | 1 | "]);
+    const update = [...h.dialog().querySelectorAll("label")].find((l) => l.textContent?.includes("Update"))?.querySelector("input") as HTMLInputElement;
+    update.checked = true;
+    update.dispatchEvent(new h.win.Event("change", { bubbles: true }) as never);
+    await h.press("Changed (1)");
+    expect(looked(h).slice(1)).toEqual(["3 | Acme | was 1 now 5 | "]);
+    await h.press("Nothing new (1)");
+    expect(looked(h).slice(1)).toEqual(["4 | Birch | 1 | "]);
+    expect(h.stored().map((r) => r.value)).toEqual([1, 1]);
+  });
+
+  it("looks again when the records changed while the last step was open", async () => {
+    const { h } = await alone();
+    await h.open();
+    await h.drop("deals.csv", "Name\nCedar\nPine\n");
+    await h.press("Next");
+    await h.title("Check before you bring them in");
+    h.api().deals.add({ name: "cedar" });
+    await h.press("Bring in 2 deals");
+    await wait(() => expect(h.text()).toContain("Something here was changed in the meantime."));
+    expect(h.text()).toContain("1 deal is added");
+    await wait(() => expect(h.stored().map((r) => r.name)).toEqual(["cedar"]));
+  });
+
+  it("sends the columns where they went the last time, in the next opening of the app too", async () => {
+    const { h, p } = await alone();
+    const go = async (x: typeof h) => {
+      await x.open();
+      if (x.stored().length > 0) await x.press("Bring in from");
+      await x.drop("deals.csv", `Name,Worth\nCedar${x.stored().length},7\n`);
+      await x.title("Match the columns");
+    };
+    await go(h);
+    h.choose("Where Worth goes", "Value");
+    await h.press("Next");
+    await h.press("Bring in 1 deal");
+    await h.title("Done");
+    await wait(() => expect(p.kv.has("mn:records")).toBe(true));
+    const { h: next } = await alone([...p.kv]);
+    await go(next);
+    expect(next.text()).toContain("The columns go where you sent them last time.");
+    await next.press("Next");
+    await next.title("Check before you bring them in");
+    expect(looked(next)).toEqual(["Row | Name | Value", "2 | Cedar1 | 7"]);
+  });
+
+  it("takes a spreadsheet that is dropped anywhere on the app, unless the app took it itself", async () => {
+    const { h, p } = await alone();
+    await wait(() => expect(h.way()).toBeTruthy());
+    const drop = (name: string) => {
+      const e = new p.win.Event("drop", { bubbles: true, cancelable: true }) as unknown as { dataTransfer: unknown; defaultPrevented: boolean };
+      e.dataTransfer = { files: [h.file(name, "Name\nCedar\n")] };
+      p.el("#list").dispatchEvent(e as never);
+      return e.defaultPrevented;
+    };
+    expect(drop("photo.png")).toBe(false);
+    const take = (e: Event) => e.preventDefault();
+    p.el("#list").addEventListener("drop", take as never);
+    drop("deals.csv");
+    expect(p.el("[data-mini-records-window]")).toBeFalsy();
+    p.el("#list").removeEventListener("drop", take as never);
+    expect(drop("deals.csv")).toBe(true);
+    await wait(() => expect(p.el("[data-mini-records-window]")).toBeTruthy());
+    await h.title("Match the columns");
+  });
+});
+
+describe("taking an import back later", () => {
+  const brought = async () => {
+    const { h, p } = await alone([deal("a", "Acme")]);
+    await h.open();
+    await h.press("Bring in from");
+    await h.drop("deals.csv", "Name,Value,Firm\nAcme,5,\nBirch,6,Harbor\nCedar,7,Harbor\n");
+    await h.press("Next");
+    await h.title("Check before you bring them in");
+    const update = [...h.dialog().querySelectorAll("label")].find((l) => l.textContent?.includes("Update"))?.querySelector("input") as HTMLInputElement;
+    update.checked = true;
+    update.dispatchEvent(new p.win.Event("change", { bubbles: true }) as never);
+    await wait(() => expect(h.text()).toMatch(/2 deals are added.*1 is updated/));
+    await h.press("Bring in");
+    await h.title("Done");
+    expect(h.text()).toContain("Brought in before");
+    // The app is closed and opened again: only what is stored is left.
+    return alone([...p.kv]);
+  };
+  it("is there after the app was closed, says what it does first, and can itself be undone", async () => {
+    const { h } = await brought();
+    expect(JSON.stringify(h.api().deals.all())).not.toContain("broughtIn");
+    await h.open();
+    await h.title("Records");
+    expect(h.text()).toContain("2 deals and 1 firm, 1 deal updated");
+    await h.press("Take back");
+    await h.title("Take this back?");
+    expect(h.text()).toContain("2 deals and 1 firm are removed and 1 goes back to what it was.");
+    expect(h.stored()).toHaveLength(3);
+    await h.press("Take it back");
+    await h.title("Records");
+    expect(h.stored().map((r) => [r.name, r.value])).toEqual([["Acme", 1]]);
+    expect(h.stored("firms")).toEqual([]);
+    expect(JSON.stringify(h.stored())).not.toContain("broughtIn");
+    expect(h.text()).not.toContain("Brought in before");
+    expect(h.text()).toContain("2 deals and 1 firm were removed and 1 went back to what it was.");
+    await h.press("Undo");
+    await wait(() => expect(h.stored().map((r) => [r.name, r.value]).sort()).toEqual([["Acme", 5], ["Birch", 6], ["Cedar", 7]]));
+    expect(h.text()).toContain("Brought in before");
+  });
+  it("leaves what was changed since, unless the person wants that gone too", async () => {
+    const { h } = await brought();
+    h.api().deals.update(h.api().deals.all().find((d) => d.name === "Birch")?.id ?? "", { stage: "Won" });
+    await h.open();
+    await h.press("Take back");
+    await h.title("Take this back?");
+    expect(h.text()).toContain("1 deal is removed and 1 goes back to what it was.");
+    expect(h.text()).toContain("1 was changed since and staysBirch");
+    expect(h.text()).toContain("1 stays, because another record needs itHarbor");
+    const all = h.dialog().querySelector('input[type="checkbox"]') as HTMLInputElement;
+    all.checked = true;
+    all.dispatchEvent(new h.win.Event("change", { bubbles: true }) as never);
+    await wait(() => expect(h.text()).toContain("2 deals and 1 firm are removed"));
+    await h.press("Take it back");
+    await h.title("Records");
+    expect(h.stored().map((r) => r.name)).toEqual(["Acme"]);
   });
 });
 
@@ -280,6 +420,32 @@ describe("while a workspace shares the records", () => {
     await h.press("Back");
     await h.press("Undo");
     await wait(() => expect(h.text()).toContain("It is as it was before."));
+    await wait(() => expect(kim.list()).toBe(""));
+  });
+  it("says who brought them in, and takes it back for everyone in a later opening", async () => {
+    const o = office(draft()), sam = await share(o), h = hand(sam);
+    await h.open();
+    await h.drop("deals.csv", "Name,Stage\nAcme,Won\nBirch,New\n");
+    await h.press("Next");
+    await h.press("Bring in 2 deals");
+    await h.title("Done");
+    const kim = o.person("Kim"), k = hand(kim);
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await says(kim, "Shared with");
+    await wait(() => expect(kim.list()).toBe("Acme:Won,Birch:New"));
+    await k.open();
+    await k.title("Records");
+    expect(k.text()).toMatch(/2 dealsSam, /);
+    k.dialog().close();
+    // Opened again: nothing is left of the window that brought them in.
+    const again = o.person("Sam"), a = hand(again);
+    await says(again, "shares"); again.press("Open the shared records"); await says(again, "Shared with");
+    await wait(() => expect(again.list()).toBe("Acme:Won,Birch:New"));
+    await a.open();
+    await a.title("Records");
+    expect(a.text()).toMatch(/2 dealsYou, /);
+    await a.press("Take back");
+    await wait(() => expect(a.text()).toContain("2 deals are removed. Everyone in Sales sees that."));
+    await a.press("Take it back");
     await wait(() => expect(kim.list()).toBe(""));
   });
   it("makes way while the person has something open in the line, and is back in it afterwards", async () => {

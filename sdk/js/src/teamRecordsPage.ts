@@ -106,7 +106,7 @@ export interface PageStore {
   /** Many changes at once, settled when all are kept; `saved` hears of each part as it is (records.ts `RecordStore`). */
   saveAll?(moves: PageMove[], saved: (part: PageMove[], sure?: boolean) => void): Promise<void>;
   /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
-  sharing?(): { workspace: string; rows: number; problem?: string } | null;
+  sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
 export interface PageMove { table: string; from: PageRecord | null; to: PageRecord | null }
@@ -208,7 +208,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       const s = team.state();
       if (s.using !== "team") return null;
       const problem = s.opening ? "The shared records are still opening." : s.readOnly ? "You can look at these records but not change them." : s.offline ? "You are offline. Shared records can be changed here when you are connected." : undefined;
-      return { workspace: s.workspace, rows: team.room, ...(problem ? { problem } : {}) };
+      return { workspace: s.workspace, rows: team.room, me: team.me(), ...(problem ? { problem } : {}) };
     },
     people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
     comments(t, id) {
