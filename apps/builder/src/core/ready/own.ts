@@ -11,7 +11,7 @@ import { DESCRIPTION_MAX } from "../app/format";
 import { MAX_NAME } from "../draftCreate";
 import { kindOf } from "../app/recordKinds";
 import { type FieldType, readField, RECORD_LIMITS } from "../app/records";
-import { type Js, js, type ReadySpec, type ReadyView } from "./spec";
+import { HUE, type Js, js, type ReadySpec, type ReadyView } from "./spec";
 
 /** What a field can be. A link needs a second table, so it is not one of them. */
 export type OwnType = Exclude<FieldType, "link">;
@@ -92,6 +92,7 @@ const IS = {
   loose: has("year|age|rating|score|mark|grade|rank|floor|room|size|percent|rate|week|month|number|no|nr|lat|latitude|lng|longitude|jahr|alter|année|âge|note|año|edad|ano|idade|anno|età|jaar|leeftijd|yıl|yaş|год|возраст|वर्ष|年|年齢|年龄"),
   done: has("done|complete|completed|finished|closed|paid|returned|delivered|packed|received|erledigt|bezahlt|fertig|terminé|fini|payé|hecho|pagado|feito|pago|fatto|pagato|klaar|betaald|tamam|ödendi|готово|оплачено|पूरा|完成|完了|済|완료"),
   over: has("done|closed|complete|completed|finished|paid|won|lost|left|expired|cancelled|canceled|returned|sold|resolved|archived|delivered|past|inactive|former|published|erledigt|abgeschlossen|bezahlt|fertig|storniert|terminé|terminée|payé|annulé|fermé|hecho|cerrado|pagado|cancelado|terminado|concluído|pago|fechado|fatto|chiuso|pagato|klaar|betaald|gesloten|tamamlandı|bitti|kapalı|готово|закрыто|оплачено|पूरा|完成|已完成|完了|完成済み|완료"),
+  lost: has("lost|left|expired|cancelled|canceled|closed|archived|past|inactive|former|no|storniert|annulé|cancelado|cancelada|annullato|geannuleerd|iptal|отменено|取消|キャンセル|已取消|취소"),
   begins: has("new|open|to do|todo|planned|not started|asked|requested|idea|offen|neu|geplant|nouveau|à faire|ouvert|nuevo|pendiente|abierto|novo|aberto|nuovo|aperto|nieuw|yeni|açık|новый|открыт|नया|新規|未着手|待办|신규"),
   hot: has("urgent|high|late|overdue|problem|blocked|broken|critical|out of stock|dringend|hoch|überfällig|haute|en retard|urgente|alta|atrasado|acil|срочно|紧急|緊急|高"),
   wait: has("waiting|pending|on hold|paused|low|wartet|wartend|en attente|pendiente|en espera|in attesa|wacht|bekliyor|ожидание|待機|等待|保留"),
@@ -304,18 +305,29 @@ function months() {
   return { label: ${J(name)}, value: String(all.length), caption: ${hasOver ? `all.length ? "still open" : "all done"` : `all.length === 1 ? ${J(one)} : ${J(many)}`} };
 }`);
 
+  // Each word of a choice in a colour of its own, by what it means where that is known. A word of two choices has none: it is changed
+  // by hand beside its field only (fieldsEdit.ts `followWord`).
+  const said = choices.flatMap((f) => f.options ?? []);
+  const others = [HUE.blue, HUE.teal, HUE.indigo, HUE.pink, HUE.lime, HUE.orange];
+  let turn = 0;
+  const hueOf = (o: string) => (IS.hot.test(o) ? HUE.red : IS.lost.test(o) ? HUE.grey : IS.over.test(o) ? HUE.green : IS.wait.test(o) ? HUE.amber : IS.begins.test(o) ? HUE.violet : (others[turn++ % others.length] ?? null));
+  const hues = Object.fromEntries([...new Set(said)].filter((o) => said.filter((x) => x === o).length === 1).slice(0, 24).map((o) => [o, hueOf(o)]));
   const tones: Record<string, "hot" | "wait" | "calm"> = {};
   for (const o of choices.flatMap((f) => f.options ?? [])) {
     const tone = IS.over.test(o) ? "calm" : IS.hot.test(o) ? "hot" : IS.wait.test(o) ? "wait" : undefined;
-    if (tone) tones[o] = tone;
+    if (tone && !(o in hues)) tones[o] = tone;
   }
+  const icon = app.icon || (ICONS.find(([re]) => re.test(name) || re.test(many))?.[1] ?? "list");
+  // In front of each: a person's initials, or the first letter of its name. Beside a tick: who has it.
+  const hands = rest.find((f) => f.type === "text" && IS.hands.test(f.label));
+  const lead = done ? hands && `face(r.${hands.key})` : icon === "users" || icon === "deal" ? `face(r.${title.key})` : `mark(r.${title.key})`;
   const colour = app.accent && /^#[0-9a-f]{6}$/i.test(app.accent) ? app.accent.toLowerCase() : COLOURS[[...name].reduce((n, c) => (n * 31 + (c.codePointAt(0) ?? 0)) >>> 0, 7) % COLOURS.length];
   const list = views.all?.label ?? "";
 
   return {
-    id: "own", name, icon: app.icon || (ICONS.find(([re]) => re.test(name) || re.test(many))?.[1] ?? "list"),
+    id: "own", name, icon,
     description: line(`${capital(many)} with ${[title, ...rest].slice(0, 3).map((f) => f.label).join(", ")}${all.length > 3 ? " and more" : ""}`, DESCRIPTION_MAX - 1).concat("."),
-    style: `${status ? "board" : views.summary ? "dashboard" : "list-detail"} ${colour} regular sans`,
+    style: `${status ? "board" : views.summary ? "dashboard" : "list-detail"} ${colour} regular sans soft`,
     tables: {
       [table]: {
         one, many, title: title.key, fields: Object.fromEntries(all.map((f) => [f.key, declared(f, title)])),
@@ -325,6 +337,7 @@ function months() {
     main: table, views,
     show: {
       [table]: {
+        ...(lead ? { lead: js(`(r) => ${lead}`) } : {}),
         ...(under.length ? { sub: js(`(r) => line(${under.map(words).join(", ")})`) } : {}),
         ...(tag ? { tag: js(`(r) => r.${tag.key}`) } : {}),
         ...(due ? { due: js(`(r) => (soon(r) ? ${day(due)} : "")`) } : {}),
@@ -334,7 +347,7 @@ function months() {
       },
     },
     pages: { [table]: { ...(status ? { quick: [status.key] } : {}), facts: facts.map(fact), texts: long.map(fact) } },
-    tones,
+    tones, hues,
     headline: js(`() => line(counted(rows(MAIN).length, ${J(one)}, ${J(many)})${dueSet.length ? `, ${dueSet[0]}` : ""})`),
     ...(helpers ? { helpers: js(helpers) } : {}),
     widget,

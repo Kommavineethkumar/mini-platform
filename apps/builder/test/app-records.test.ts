@@ -507,6 +507,14 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
     }
   });
 
+  it("a look-up says the times as this person's clock has them, whoever wrote them where", async () => {
+    vi.stubEnv("TZ", "Europe/London");
+    try {
+      const run = worker(shared({ "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/S": { value: { company: "2026-12-29T02:30", "~at:company": "2026-12-29T02:30+05:30", createdAt: 5 }, seq: 2, at: 9, by: "kim" } }));
+      expect((await run("leads.list")).items).toMatchObject([{ company: "2026-12-28T21:00" }]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("a change is refused in words, and touches nothing", async () => {
     const mini = shared(), run = worker(mini), before = JSON.stringify([...mini.kv]);
     for (const [name, input] of [["leads.add", { company: "X" }], ["leads.update", { id: "S", company: "X" }], ["leads.remove", { id: "S" }]] as const)

@@ -1061,7 +1061,7 @@
   ".mini-remind-row[aria-checked=\"true\"] .mini-remind-dot{border: 5px solid var(--accent-fill);}",
   ".mini-remind-label{flex: 1;min-width: 0;font-weight: var(--fw-medium);}",
   ".mini-remind-sub{flex: none;color: var(--muted);font-size: var(--fs-sm);}",
-  ".mini-remind-own{display: flex;flex-wrap: wrap;gap: var(--sp-2);padding-inline-start: calc(16px + var(--sp-3) * 2);}",
+  ".mini-remind-own{display: flex;flex-wrap: wrap;gap: var(--sp-2);padding-inline-start: calc(var(--sp-4) + var(--sp-3) * 2);}",
   ".mini-remind-own > .inp{flex: 1 1 130px;min-width: 0;}",
   "@media (forced-colors: active){.mini-remind-row[aria-checked=\"true\"]{outline: 2px solid Highlight;outline-offset: -2px;}}"
  ],
@@ -2201,7 +2201,7 @@
   ":root:where([data-platform=\"windows\"]), :where(:root[data-platform=\"windows\"]) .dark{--scroll-thumb: color-mix(in srgb, var(--ink) 48%, transparent);}",
   ":root[data-platform=\"windows\"], :where(:root[data-platform=\"windows\"]) .dark{scrollbar-color: var(--scroll-thumb) transparent;}",
   ":where(:root[data-platform=\"windows\"]) [data-page-scroll]{scrollbar-gutter: stable;}",
-  ":root[data-platform=\"windows\"] :is(.mini-tabs, .mini-trail > ol, .pane-switch, .isl-cc, .isl-card, .rq-one-line, .ag-seg-fit, .ag-insp-tabs, .rp-wake, .bs-tabs, .portal-subtabs, .br-strip, .tb-scrub, .jv-crumbs){scrollbar-width: none;}",
+  ":root[data-platform=\"windows\"] :is(.mini-tabs, .mini-trail > ol, .pane-switch, .isl-cc, .isl-card, .rq-one-line, .ag-seg-fit, .ag-insp-tabs, .rp-wake, .bs-tabs, .portal-subtabs, .br-strip, .tb-scrub, .jv-crumbs, .pal-found-chips, .sp-chips, .col-row, .ac-rail, .ag-dir-chips, .pl-rail, .topic-chips, .timer-bar ul, .look-strip, .pg-tabs, .tr-strip-scroll){scrollbar-width: none;}",
   ":where(:root[data-platform=\"windows\"]) :is(option, optgroup){background-color: var(--pop);color: var(--ink);}",
   ":where(:root[data-platform=\"windows\"]) option:disabled{color: var(--faint);}",
   ":where(:root[data-platform=\"windows\"]) [data-own-reveal] input::-ms-reveal{display: none;}",

@@ -296,8 +296,8 @@ const LINE_CSS = [
 ].join("");
 /** In the app's own page: the word beside a sample's name. The app's examples have a line of their own, which is not true of these. */
 const MARK_CSS = [
-  '[data-mini-made="after"]::after,[data-mini-made="under"]::after,[data-mini-made="before"]::before{content:"Sample";display:inline-block;padding:0 6px;border:1px dashed var(--border-strong,var(--border,currentColor));border-radius:999px;background:var(--card,transparent);color:var(--muted,inherit);font:500 11px/16px var(--font-ui,system-ui,sans-serif);letter-spacing:0;text-transform:none;text-decoration:none;white-space:nowrap;vertical-align:middle}',
-  '[data-mini-made="after"]::after{margin-inline-start:6px}[data-mini-made="before"]::before{margin-inline-end:6px}[data-mini-made="under"]::after{display:table;margin-block:2px}',
+  '[data-mini-made="after"]::after,[data-mini-made="under"]::after,[data-mini-made="before"]::before{content:"Sample";display:inline-block;padding:0 var(--sp-15,6px);border:1px dashed var(--border-strong,var(--border,currentColor));border-radius:var(--r-full,999px);background:var(--card,transparent);color:var(--muted,inherit);font:500 11px/16px var(--font-ui,system-ui,sans-serif);letter-spacing:0;text-transform:none;text-decoration:none;white-space:nowrap;vertical-align:middle}',
+  '[data-mini-made="after"]::after{margin-inline-start:var(--sp-15,6px)}[data-mini-made="before"]::before{margin-inline-end:var(--sp-15,6px)}[data-mini-made="under"]::after{display:table;margin-block:var(--sp-05,2px)}',
   "html[data-mini-samples-on] :is(#examples,.examples){display:none!important}",
 ].join("");
 

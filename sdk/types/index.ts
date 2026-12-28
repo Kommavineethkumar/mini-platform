@@ -1233,7 +1233,7 @@ export type BridgeMessage =
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
   // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. `shared.gone` (app → shell) says the person took back an item of theirs: it is no longer shared. An older shell ignores what an app sends.
   | { mini: 1; type: "shared.show"; item: ShownItem | null }
-  | { mini: 1; type: "shared.ask"; act: SharedAsk; to?: SharedTo }
+  | { mini: 1; type: "shared.ask"; act: SharedAsk; to?: SharedTo; /** What the hand-over's note starts with: the person reads and changes it. */ note?: string }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
   // app → shell: open Mini's own window for who can do what with the records this app shares under its sharing key; shell → app: it is open. An older shell ignores it.
   | { mini: 1; type: "shared.roles"; key: string }

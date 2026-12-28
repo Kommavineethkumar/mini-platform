@@ -427,19 +427,8 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
   ].join("\n");
 
   const copyOut = async (text: string) => {
-    try {
-      await win.navigator.clipboard.writeText(text);
-    } catch {
-      // A browser that does not give a framed page the clipboard still copies a selection.
-      const box = doc.createElement("textarea");
-      box.value = text;
-      box.style.cssText = "position:fixed;opacity:0";
-      (host?.parentNode ?? doc.body).appendChild(box);
-      box.select();
-      const ok = doc.execCommand?.("copy") === true;
-      box.remove();
-      if (!ok) return;
-    }
+    // Where the page is refused the clipboard, the runtime copies a selection instead (runtime.ts, `writeText`).
+    try { await win.navigator.clipboard.writeText(text); } catch { return; }
     copied = text;
     draw();
   };

@@ -39,4 +39,8 @@ export const TEAMS: readonly ReadyApp[] = [
     text: "For a school, a club or any group where many people help now and then: what there is to do, when, and how many people it takes. Everybody puts their own name down with one press, whoever comes when all places are taken is in reserve, and I see at once where people are still needed. Say thank you to everybody who helped.",
     has: ["Put your name down, or say you can't come", "Where people are still needed, to copy into a chat", "Plan the same day again with every job on it"],
     next: ["Let somebody bring children or friends along", "Show each day as a page to print for the door", "Add what each helper has to bring"] },
+  { id: "signoffs", name: "Sign-offs", group: "Team", find: "client agency design approval approve review round feedback proof revision creative studio brand logo website freelance deliverable", icon: "image",
+    text: "For a team that makes things for clients: each client with who looks after them and who signs off, each piece of work with what they asked for, who makes it and a date, and rounds with a picture, a file or a link. Somebody looks first, then it goes to the client, who signs it off or wants changes. Tick the changes off, show the next round, count the rounds against the price, and keep who signed off what and when.",
+    has: ["What every client has seen, round by round", "Their changes as a list to tick off", "Who signed off what, when and in which words"],
+    next: ["Count the hours on each piece", "Show two rounds beside each other", "Show how many rounds each client needs on a chart"] },
 ];

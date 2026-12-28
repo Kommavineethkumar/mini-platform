@@ -14,6 +14,7 @@
 // Like surfaces.ts this is one plain script on both sides, serialised with `toString()`: none of `recordTools`,
 // `kvRecordStore`, `bootRecords` and `recordActions` may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
+import { timesHere } from "@mini/types/recordTimes";
 import { REPEAT_OPTIONS, type RepeatPlan, repeatPlanOf, type RepeatRules, repeatRules, type Rolled } from "@mini/types/recordRepeat";
 import { IMPORT_ROWS, type rowTaker } from "./bring";
 import type { PageSaving } from "./runtime";
@@ -394,22 +395,22 @@ Declare the tables once, before the app's script. A type is one of ${PLAIN_TYPES
 {"contacts":{"one":"contact","title":"name","fields":{"name":"text!","email":"email"}},
  "leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Talking | Won","value":"number","followUp":"date","contact":"link: contacts","notes":"long"}}}
 </script>
-Then, in the script (not async; Mini saves it):
-- const leads = mini.table("leads"); leads.all() -> copies of the records, oldest first: id, createdAt, updatedAt and all the fields. Empty is "" for text, null for a number, date or link, [] for a list. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
-- leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), was from get() before and saved from update(); null when somebody changed it since, so say that theirs stays. null or "" clears a field that is not required; a choice keeps its word. Removing a record leaves links to it: clear or remove those too (the Agent cannot remove one a "link!" points at).
-- add and update throw an Error with a plain sentence when a value does not fit: show err.message where it was given. A form of your own saves with leads.update(id, values, opened), opened being the record as the form opened, so no change made meanwhile is undone.
-- Work that comes back (a weekly clean, the rent, a yearly check): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date field that moves on, then what the next one starts without. It is a choice of ${REPEAT_OPTIONS.map((o) => `"${o}"`).join(", ")}: a select in the form, its words on the row. When one is finished, by anyone and anywhere, Mini adds the next with the next date, and the finished one stays as history: write no code for it, and show open ones apart from finished ones. table.next(id) -> the one that followed, or null, to say "Done. Next on 5 Jan".
-- leads.onChange(render): called after every change, also by the Agent or a teammate, so never call render() yourself after one. A form being typed in survives a redraw. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: draw some 100 rows and a button for more.
-- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own in any table; they carry demo: true and are never saved. Give 4 to 8 that differ, those of a linked table first, with ids to link to.
+In the script (not async; Mini saves it):
+- const leads = mini.table("leads"); leads.all() -> copies, oldest first: id, createdAt, updatedAt and the fields. Empty is "" for text, null for a number, date or link, [] for a list. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
+- leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), was from get() before and saved from update(); null: somebody changed it since, so say theirs stays. null or "" clears a field that is not required; a choice keeps its word. Links to a removed record stay: clear or remove those too (no Agent removes one a "link!" points at).
+- add and update throw an Error with a plain sentence when a value does not fit: show err.message beside it. A form of your own saves with leads.update(id, values, opened), opened being the record as the form opened, so nothing changed meanwhile is undone.
+- Work that comes back (a weekly clean, the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date field that moves on, then what the next one starts without. It is a choice of ${REPEAT_OPTIONS.map((o) => `"${o}"`).join(", ")}: a select in the form, its words on the row. When one is finished, by anyone, Mini adds the next with its date and the finished one stays: write no code for it, and show open ones apart. table.next(id) -> the one that followed, or null, to say "Done. Next on 5 Jan".
+- leads.onChange(render): called after every change, also by the Agent or a teammate, so never call render() yourself after one. A form in use survives it. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: draw some 100 rows, then a button for more.
+- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own in any table; they have demo: true and are never saved. Give 4 to 8 that differ, linked tables first, with ids to link to; log lines too, never with add().
 ${FILES_BUILD_TEXT}
 - Mini's Records button imports, exports, backs up and fills the app with marked sample records: write none of that.
 ${OPEN_RECORD_BUILD_TEXT}
 ${RECORD_LINK_TEXT}
-- Never store a total: work it out from the records, or declare it in one: "total": "worked: price times amount". Keep settings with save(), not in a table, and no records in localStorage. When another copy changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, a word taken out of a choice stays on them; to rename a field, give it the new name in "fields" and say what it was beside "fields": "moved": {"mobile": "phone: text"} (new name: old name and its old type). Mini then shows the old values there, also after going back. Another type keeps every value that fits it.
-- Mini lets the person share the records with their workspace, at the top or in an empty <div data-mini-team></div>. Write no sharing or sign-in, never say only this person sees them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
+- Never store a total: work it out from the records, or declare it in one: "total": "worked: price times amount". Keep settings with save(), not in a table, and no records in localStorage. When another copy changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, a word taken out of a choice stays on them; to rename a field, give it the new name in "fields" and add beside "fields" "moved": {"mobile": "phone: text"} (new name: old name and old type): it keeps its values. Another type keeps every value that fits it.
+- Mini lets the person share the records with their workspace, at the top or in an empty <div data-mini-team></div>: write no sharing or sign-in, never say only they see them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
 ${NEEDS_BUILD_TEXT}
 - mini.people() -> [{ name, me }], who uses the shared records, or []. For who does something, suggest these (<datalist>), kept as text.
-- mini.comments("leads", id) -> { count, open(), hand?, history? } or null: a record's page has a Comment button calling open() and, with hand, "Hand over" calling hand(), with history, "History" calling history(). mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
+- mini.comments("leads", id) -> { count, open(), hand?, history? } or null: a record's page has the buttons Comment for open() and, where given, "Hand over" for hand() and History for history(). mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
 ${MADE_LINKS_BUILD_TEXT}`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
@@ -878,6 +879,8 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, beside, over, holder, needed, make, id, order, read, roll, linked, nextId };
 }
 /** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
+/** `kvRecordStore` for a page or a worker. */
+export const recordStoreSource = (): string => `((h,p,q,t)=>(${kvRecordStore.toString()})(h,p,q,t,(${timesHere.toString()})))`;
 export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}${tables.some((t) => t.repeats) ? `,(${repeatRules.toString()})()` : ""})`;
 
 // ---- where records are kept --------------------------------------------------------------------------
@@ -1009,9 +1012,9 @@ export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): b
 
 /**
  * Records in the app's own storage, one key each. With `team`, the app's key, shared ones are read from the workspace. Serialised into the page and the worker. `queue` is how a page saves (saving.ts);
- * the worker has none, and writes with calls of its own.
+ * the worker has none, and writes with calls of its own. `here` puts the times of a shared record on this person's clock.
  */
-export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, team?: string): Omit<RecordStore, "load"> & { load(table: string, keep?: (saved: unknown) => unknown): Promise<unknown[]>; shared(always?: boolean): Promise<SharedReader | null> } {
+export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, team?: string, here: (value: Record<string, unknown>) => Record<string, unknown> = timesHere): Omit<RecordStore, "load"> & { load(table: string, keep?: (saved: unknown) => unknown): Promise<unknown[]>; shared(always?: boolean): Promise<SharedReader | null> } {
   const call = async (op: string, args: Record<string, unknown>) => (host ? host.cap("storage.kv", op, args) : null);
   /** Everything under a key prefix, with its key. `keep` takes what it needs of each as it comes: a worker has little room. */
   const rows = async (start: string, keep: (saved: unknown) => unknown = (v) => v): Promise<[string, unknown][]> => {
@@ -1052,7 +1055,7 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
         const start = `${at}${table}/e/`;
         return (await rows(start)).flatMap(([k, e]) => {
           const kept = e as { value?: unknown; tomb?: true; at?: number } | null;
-          return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...kept.value, id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
+          return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...here(kept.value as Record<string, unknown>), id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
         });
       };
       return Object.assign(read, { live: () => copies === 0 });
@@ -1144,7 +1147,7 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()});${more}})(${recordToolsSource(tables)});`;
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()});${more}})(${recordToolsSource(tables)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */

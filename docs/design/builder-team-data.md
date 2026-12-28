@@ -79,11 +79,13 @@ While records are shared, the one a person has open is a shared item of Mini's, 
   without one tells them in the app only; when they do not have it open, the line says so and points to handing it over.
 - Putting a teammate's name on a record ("Owner: Ben") does the same: **You put Ben's name on Acme.** with **Hand it to Ben…** and **Not now**, for two
   minutes, when Ben does not have the app open. Only for a change made by hand that the Portal has; two names get a button each.
+- Several records given one after another, or together, are one offer: **You put Ben's name on 5 deals.** with **Hand them to Ben…**. The form opens on the
+  first of them, and its note names the others ("Also yours now: Birch, Cedar and Dune."), so Ben gets one line in the inbox and not five.
 - The form then has Ben chosen already, and so it has from any of the ways above in the app when Ben is the one teammate named on the record. The app gives
   Mini the name and id it knows; Mini chooses only somebody the team has under both, and nothing is sent before **Hand over** is pressed.
 - The other way round, a record handed over gets the name of whoever has it now, where the app says which field that is: `mini.handed((table, id, name) => …)`
   runs for the person who handed it over, by any of the ways there are, and with `null` when they take it back. The team apps put it into the field
-  in their `HOLDS` ("With", "Who"), and taking it back puts back who had it before, unless somebody changed it meanwhile. An app that says nothing changes nothing:
+  in their `HOLDS` ("With", "Who"; a function where it depends on the record: whoever answered an interview stays its interviewer), and taking it back puts back who had it before, unless somebody changed it meanwhile. An app that says nothing changes nothing:
   who *has* a laptop is not who looks after its record. When the app is not open in that window, the field stays as it was.
 - So that the name is the one the team has, a box for a person ("Taken by", "Owner", or a field that holds a teammate's name already) offers the
   teammates' names under it while the records are shared (`teamNames.ts`). Anything else can still be typed, and an app's own list for a box stays.
@@ -168,6 +170,21 @@ themselves. `sdk/js/src/teamShown.ts` looks the record up in the shared ones and
 window, and the window before the page. "Hand to a teammate" shows the record, waits for Mini's `shared.info` about it and then asks for the
 form (`shared.ask`); without an answer in 4 s the line says so. The key that comes back in `sharedItem` is another person's word: the page's boot
 only takes it apart (`installedRuntime.ts`), and the line opens it once the shared records are in use here.
+
+## Times
+
+A field `datetime` holds a time as its writer's clock shows it, `2026-12-29T02:30`, with no zone. In a team in two countries that is
+two moments, so a shared record also says which one was meant.
+
+- **What is kept.** Beside each such field, `~at:<field>` holds the same words with the writer's zone on that day: `2026-12-29T02:30+05:30`.
+  Text that holds a time in that form gets one too. The app never sees these.
+- **What is read.** Everybody gets the moment on their own clock: the page, "What changed", questions after a clash, Undo, the Agent's
+  look-ups, scheduled work, other apps, and Mini's own views of the records (`timesHere` in `sdk/types/recordTimes.ts`; around the room, `sdk/js/src/teamTimes.ts`).
+- **What is written.** A time that nobody changed goes back exactly as it came, so saving a record never looks like a change to its times.
+  A new or changed one is this device's.
+- **Before this.** A time without the words beside it is shown as it was written, as before. A Mini from before this ignores them, and when it
+  changes the field they no longer match it and count for nothing.
+- A `date` is a day and not a moment: it reads the same everywhere. Private records keep no zone.
 
 ## Files
 

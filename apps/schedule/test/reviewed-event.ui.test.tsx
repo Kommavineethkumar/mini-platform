@@ -5,13 +5,14 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { CollabEntry } from "@mini/types";
 import type { CollabRoom } from "@mini/sdk";
 import type { ScheduleEvent } from "../src/model";
+import { standInRoom } from "./standInRoom";
 
 const fixture = vi.hoisted(() => ({ room: vi.fn(), entries: [] as CollabEntry<ScheduleEvent>[] }));
 vi.mock("@mini/sdk", async load => ({
   ...await load<typeof import("@mini/sdk")>(),
   mini: {
     context: { account: "fixture", workspace: "team:fixture" },
-    collab: { room: (await import("./hearing")).hearing(fixture.room), onScope: () => () => {} },
+    collab: { room: (...asked: unknown[]) => standInRoom(fixture.room(...asked)), onScope: () => () => {} },
     ui: { setTitle() {} }, activeInterval: () => () => {}, cap: async () => ({}),
   },
 }));

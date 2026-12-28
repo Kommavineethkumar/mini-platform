@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CollabEntry } from "@mini/types";
 import type { ScheduleEvent } from "../src/model";
+import { standInRoom } from "./standInRoom";
 
 const fx = vi.hoisted(() => ({
   workspace: "team:first", request: vi.fn(), openView: vi.fn(), room: vi.fn(),
@@ -14,7 +15,7 @@ vi.mock("@mini/sdk", async load => ({
   mini: {
     get context() { return { account: "fixture", workspace: fx.workspace }; },
     request: fx.request,
-    collab: { room: (await import("./hearing")).hearing(fx.room), onScope: (listener: typeof fx.listener) => { fx.listener = listener; return () => { fx.listener = undefined; }; } },
+    collab: { room: (...asked: unknown[]) => standInRoom(fx.room(...asked)), onScope: (listener: typeof fx.listener) => { fx.listener = listener; return () => { fx.listener = undefined; }; } },
     ui: { setTitle() {}, openView: fx.openView }, activeInterval: () => () => {}, cap: async () => ({}),
   },
 }));

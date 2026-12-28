@@ -37,6 +37,8 @@ Effective permissions (subset enforced in v1):
 
 Single objects are wrapped under their name and lists under the plural name; there is no bare array. Mutations return the changed object in the same wrapper. Errors are CONTRACT § 8.
 
+A JSON answer to a `GET` of 4 KB or more leaves gzip-packed when the caller sends `Accept-Encoding: gzip`, which Mini always does. Event streams, downloads and `no-store` answers leave as they are.
+
 | Endpoint | Response |
 | --- | --- |
 | `GET /health` · `GET /ready` | Unauthenticated process liveness and database write readiness. `/ready` returns `{ok: true}` on success or `503` with `{ok: false}` if the write probe cannot complete within one second. A full database queue returns `429 rate_limited` with `detail.code: "database_busy"` and `Retry-After`. |

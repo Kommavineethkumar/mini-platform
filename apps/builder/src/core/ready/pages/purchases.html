@@ -82,6 +82,7 @@
 const TABLES = { budgets: mini.table("budgets"), buys: mini.table("buys"), months: mini.table("months"), steps: mini.table("steps") };
 const PARTS = { months: [["steps", "month"]] };
 const WHO = { budgets: ["owner"], buys: ["askedBy", "who"], steps: ["who"] };
+const HOLDS = { buys: (r) => r.state === "Approved" && "who", steps: "who" };
 const QUIET = { budgets: ["currency"], buys: ["state", "asked", "answeredBy", "answer"], months: ["month", "over", "closedBy"], steps: ["month", "done", "doneBy"] };
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 const CHECK = {

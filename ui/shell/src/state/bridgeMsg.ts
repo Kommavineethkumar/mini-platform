@@ -29,7 +29,7 @@ import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type 
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { isAppId, isFieldName, isRecordId, parseAppFields, type AppFieldValue } from "@mini/types/appRecords";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_NAMED_BYTES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
-import { SHARED_ASKS, parseDid, parseRecordFields, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type RecordFields, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
+import { SHARED_ASKS, parseDid, parseHandNote, parseRecordFields, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type RecordFields, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import { pickTitle } from "@mini/types/sharedPick";
 import { parseRecordRefs, RECORD_LIMITS, type RecordRef } from "@mini/types/recordCard";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
@@ -83,7 +83,7 @@ export type AppMessage =
   /** The person took back an item of theirs: it is no longer shared with this team (state/takenBack.ts). */
   | { type: "shared.gone"; key: string }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
-  | { type: "shared.ask"; act: SharedAsk; /** Whom to hand it to, as the app has it. */ to?: SharedTo }
+  | { type: "shared.ask"; act: SharedAsk; /** Whom to hand it to, as the app has it. */ to?: SharedTo; /** What the hand-over's note starts with. */ note?: string }
   /** Open Mini's own window for who can do what with the records this app shares, which are kept under its sharing key. */
   | { type: "shared.roles"; key: string }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
@@ -520,7 +520,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "shared.ask": {
       const act = SHARED_ASKS.find((a) => a === d.act);
       const to = act === "handOver" ? parseSharedTo(d.to) : undefined;
-      return act ? { type: "shared.ask", act, ...(to ? { to } : {}) } : null;
+      const note = act === "handOver" ? parseHandNote(d.note) : undefined;
+      return act ? { type: "shared.ask", act, ...(to ? { to } : {}), ...(note ? { note } : {}) } : null;
     }
     case "shared.roles": return typeof d.key === "string" && /^[a-z0-9]{2,16}$/.test(d.key) ? { type: "shared.roles", key: d.key } : null;
     case "shared.open": {

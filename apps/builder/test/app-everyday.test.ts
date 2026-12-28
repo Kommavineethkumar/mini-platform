@@ -188,16 +188,20 @@ describe("finder", () => {
     expect(names(f)).toEqual(["Atlas"]);
   });
 
-  it("says when nothing matches, and Clear shows everything again", () => {
+  it("says when nothing matches, with one button that shows everything again", () => {
     const f = make();
     set(box(), "nowhere");
     expect(names(f)).toEqual([]);
     expect(f.active).toBe(true);
     expect($("#find [role=status]").textContent).toBe('Nothing matches "nowhere".');
-    button("Clear").click();
+    expect($(".mk-found").classList.contains("none")).toBe(true);
+    button("Show all 3").click();
     expect(names(f)).toHaveLength(3);
     expect(f.active).toBe(false);
     expect($(".mk-found").hidden).toBe(true);
+    set(box(), "atlas");
+    expect(names(f)).toEqual(["Atlas"]);
+    expect([$(".mk-found").classList.contains("none"), button("Clear").className]).toEqual([false, expect.stringContaining("quiet")]);
   });
 
   it("filters by a choice, a link and a yes or no", () => {

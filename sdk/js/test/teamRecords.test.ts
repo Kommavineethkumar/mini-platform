@@ -328,6 +328,28 @@ describe("who uses the shared records", () => {
   });
 });
 
+describe("an answer that fails as the app opens", () => {
+  beforeEach(() => { vi.useFakeTimers({ now: 1_000_000 }); });
+  afterEach(() => { vi.useRealTimers(); });
+  it("the team's records are offered moments later, and a Portal that stays away is asked less and less", async () => {
+    const o = office(), kim = o.person("kim"), s = await o.person("sam").open(), pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    await s.share({ copy: false });
+    o.state.up = false;
+    const k = await kim.open();
+    await pass(1000);
+    expect(k.state().shared).toBe(false);
+    o.state.up = true; await pass(1500);
+    expect(k.state()).toMatchObject({ shared: true, undecided: true });
+    // Away for two minutes: a few looks, then one every half minute.
+    const ask = kim.host.host.request as (method: string, path: string, body?: unknown) => Promise<unknown>;
+    let looks = 0;
+    kim.host.host.request = (async (method: string, path: string, body?: unknown) => { if (method === "GET") looks++; return ask(method, path, body); }) as typeof kim.host.host.request;
+    o.state.up = false; kim.host.hostEmit("hello", {});
+    await pass(120_000);
+    expect(looks).toBeGreaterThan(4); expect(looks).toBeLessThan(9);
+  });
+});
+
 describe("what is new since this person was last here", () => {
   const MIN = 60_000;
   beforeEach(() => { vi.useFakeTimers({ now: 1_000_000 }); });
@@ -893,6 +915,13 @@ describe("back from being offline, where someone changed the same record", () =>
     expect(kim.state().back).toMatchObject({ sent: 1 });
   });
 
+  it("a record added and changed at once arrives, and nothing is asked", async () => {
+    const made = { name: "Birch", stage: "New", createdAt: 2, addedById: "kim" };
+    const { kim, sam } = await apart(async (k) => { const deals = k.store("deals"); await deals.set("n", made); await deals.set("n", { ...made, name: "Birch for Kim" }, made); }, (set) => set({ owner: "Lee" }));
+    expect(kim.clashes()).toEqual([]);
+    expect((await rowsOf(sam)).find((r) => r.id === "n")?.value).toMatchObject({ name: "Birch for Kim", addedById: "kim" });
+  });
+
   it("only the field both changed is asked about, the rest goes in", async () => {
     const { kim, now, waited } = await apart((k) => k.store("deals").set("a", { ...start, stage: "Won", owner: "Kim" }, start), (set) => set({ stage: "Lost", note: "They said no" }));
     expect(waited).toHaveLength(1);
@@ -1454,6 +1483,36 @@ describe("who can do what", () => {
     await boss.deleteKept(); await settle();
     expect(b.state().canShare).toBe(true);
     expect(o.room("sharing")?.entries.roles?.tomb).toBe(true);
+  });
+});
+
+describe("a team in more than one time zone", () => {
+  const was = process.env.TZ, at = (zone: string) => { process.env.TZ = zone; };
+  afterEach(() => { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; });
+  it("sees one moment, each on their own clock, and both can change the record at once", async () => {
+    at("Asia/Kolkata");
+    const o = office(), ravi = o.person("ravi"), tom = o.person("tom");
+    const r = await ravi.open();
+    await r.share({ copy: false }); await settle();
+    await r.store("deals").set("a", { name: "Sign in fails", start: "2026-12-29T02:30" }); await settle();
+    expect(o.room("t-deals")?.entries.a?.value).toEqual({ name: "Sign in fails", start: "2026-12-29T02:30", "~at:start": "2026-12-29T02:30+05:30" });
+    at("Europe/London");
+    const t = await tom.open();
+    await t.join(); await settle();
+    const seen = (await rowsOf(t))[0]?.value ?? {};
+    expect(seen).toEqual({ name: "Sign in fails", start: "2026-12-28T21:00" });
+    // Tom changes the name while Ravi moves the start: nobody is asked anything.
+    await t.store("deals").set("a", { ...seen, name: "Sign in fails for some" }, seen); await settle();
+    at("Asia/Kolkata");
+    await r.store("deals").set("a", { name: "Sign in fails", start: "2026-12-29T02:00" }, { name: "Sign in fails", start: "2026-12-29T02:30" }); await settle();
+    expect((await rowsOf(r))[0]?.value).toEqual({ name: "Sign in fails for some", start: "2026-12-29T02:00" });
+    expect([t.clashes(), r.clashes()]).toEqual([[], []]);
+    // Tom's Mini heard of it while this test was in India, so he opens the app again.
+    at("Europe/London");
+    const later = await tom.open(); await settle();
+    expect((await rowsOf(later))[0]?.value).toEqual({ name: "Sign in fails for some", start: "2026-12-28T20:30" });
+    await later.now("deals", "a", { name: "Again", start: "2026-12-28T20:30" }); await settle();
+    expect(o.room("t-deals")?.entries.a?.value).toEqual({ name: "Again", start: "2026-12-29T02:00", "~at:start": "2026-12-29T02:00+05:30" });
   });
 });
 

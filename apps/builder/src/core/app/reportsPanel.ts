@@ -656,18 +656,30 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     if (body.clientWidth !== wide) redraw();
     wide = body.clientWidth;
   });
-  dialog.addEventListener("close", () => io.back?.());
+  // The app's own accent and surfaces: it may set them on its body, which this window is beside.
+  const dress = () => {
+    const look = win.getComputedStyle(doc.body);
+    for (const name of ["page", "card", "border", "text", "muted", "accent", "accent-soft", "on-accent", "danger"]) host.style.setProperty(`--${name}`, look.getPropertyValue(`--${name}`));
+    const mode = doc.documentElement.classList;
+    host.style.colorScheme = mode.contains("dark") || (!mode.contains("light") && win.matchMedia?.("(prefers-color-scheme:dark)").matches) ? "dark" : "light";
+  };
+  // Mini goes light or dark while the window is open: it goes along.
+  const Watch = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+  const turned = Watch ? new Watch(dress) : null;
+  dialog.addEventListener("close", () => {
+    turned?.disconnect();
+    // One that nothing was put in is not kept.
+    if (making && !making.was && !making.report.title.trim() && !making.report.parts.length) making = null;
+    io.back?.();
+  });
 
   return {
     open: () => {
       if (!host.isConnected) doc.documentElement.append(host);
       if (dialog.open) return;
       screen = "";
-      // The app's own accent and surfaces: it may set them on its body, which this window is beside.
-      const look = win.getComputedStyle(doc.body);
-      for (const name of ["page", "card", "border", "text", "muted", "accent", "accent-soft", "on-accent", "danger"]) host.style.setProperty(`--${name}`, look.getPropertyValue(`--${name}`));
-      const mode = doc.documentElement.classList;
-      host.style.colorScheme = mode.contains("dark") || (!mode.contains("light") && win.matchMedia?.("(prefers-color-scheme:dark)").matches) ? "dark" : "light";
+      dress();
+      turned?.observe(doc.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
       dialog.showModal();
       wide = body.clientWidth;
       if (making) edit("", "You were making this report. It is as you left it.");
