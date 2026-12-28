@@ -336,3 +336,25 @@ fn a_bot_sends_back_what_does_not_pass_and_the_next_version_is_not_held_for_it()
     assert!(t.told(&p, &t.asha.0).contains(&"app_review".to_string()));
     assert_eq!(t.decide(&p, &t.asha.0, &l, Some("skipped")).0, 403);
 }
+
+#[test]
+fn where_somebody_else_has_to_look_a_bot_lets_in_nothing_new_from_anybody() {
+    let p = start();
+    let t = team(&p);
+    // Mina may let apps in there herself, and the organisation wants another person to look at what she makes.
+    let mina = p.join(&t.w.op, &t.w.org, "mina@acme.test", "member", &[&t.w.eng]);
+    p.ok(p.post(&format!("/workspaces/{}/members", t.w.eng), &t.w.op, json!({"userId": mina.1, "role": "admin"})));
+    let policy = format!("/orgs/{}/policies/publishing", t.w.org);
+    p.ok(p.put(&policy, &t.w.op, json!({"reviewOwnPublish": true})));
+    p.ok(p.post(&format!("{policy}/publish"), &t.w.op, json!({})));
+    t.bot_mode(&p, "publish");
+    let share = |package: &[u8]| {
+        let l = p.ok(p.upload(&mina.0, package, &[("scopeKind", "project"), ("scopeId", t.w.project.as_str())]))["listing"].clone();
+        assert_eq!(l["status"], "pending");
+        l
+    };
+    let l = share(&app("1.0.1", None));
+    assert_eq!(p.ok(t.answer(&p, &t.asha.0, &l, "bot", result("clear")))["shared"], true, "nothing new to reach");
+    let l = share(&app("1.0.2", Some("net.fetch")));
+    assert_eq!(p.ok(t.answer(&p, &t.asha.0, &l, "bot", result("clear")))["held"], "access");
+}
