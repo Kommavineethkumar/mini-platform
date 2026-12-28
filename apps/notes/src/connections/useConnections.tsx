@@ -12,7 +12,7 @@ import { useLabSwitch } from "../labSwitch";
 import { showSpot } from "../placeView";
 import { linkAtEnd } from "../related/model";
 import type { NotesRefs, Ref, Sel } from "../ui/types";
-import { ConnectionsPage } from "./ConnectionsPage";
+import { ConnectionsPage } from "../later";
 import { NOTHING_KEPT, keptOf, keyOf, leftBehind, leftKey, linksIn, relink, startAt, withLeft, withOld, type Kept, type Link, type Missing, type Read } from "./model";
 import { useAllNotes, useBelongs, useChecked, useLibrary } from "./useLibrary";
 import { usePeek } from "./usePeek";

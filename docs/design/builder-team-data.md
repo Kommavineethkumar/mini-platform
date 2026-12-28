@@ -80,6 +80,10 @@ While records are shared, the one a person has open is a shared item of Mini's, 
   minutes, when Ben does not have the app open. Only for a change made by hand that the Portal has; two names get a button each.
 - The form then has Ben chosen already, and so it has from any of the ways above in the app when Ben is the one teammate named on the record. The app gives
   Mini the name and id it knows; Mini chooses only somebody the team has under both, and nothing is sent before **Hand over** is pressed.
+- The other way round, a record handed over gets the name of whoever has it now, where the app says which field that is: `mini.handed((table, id, name) => …)`
+  runs for the person who handed it over, by any of the ways there are, and with `null` when they take it back. The team apps put it into the field
+  in their `HOLDS` ("With", "Who"), and taking it back puts back who had it before, unless somebody changed it meanwhile. An app that says nothing changes nothing:
+  who *has* a laptop is not who looks after its record. When the app is not open in that window, the field stays as it was.
 - So that the name is the one the team has, a box for a person ("Taken by", "Owner", or a field that holds a teammate's name already) offers the
   teammates' names under it while the records are shared (`teamNames.ts`). Anything else can still be typed, and an app's own list for a box stays.
 - Whoever is sent a record and still keeps their own in this app reads "What you opened is in the records Asha shares with Design.", with
@@ -214,6 +218,11 @@ Where people meet it:
   question before sharing, so the level holds from the first record on. A page cannot list the people of a workspace, so the page asks
   Mini for the window (`shared.roles` with its key, CONTRACT.md § 5) and Mini takes the workspace and the app from the frame that asked.
   An older Mini does not answer, and after three seconds the line says to update Mini.
+- **In a project, one press keeps the records to its people.** Where the app is open in a project that not everybody of the workspace is in, the
+  window offers "Only Hiring": everybody goes to `none`, each person of the project keeps the level they had (viewers look), and what was said of
+  others is taken back, all with one Undo. It is a list and no link to the project: whoever joins the project later is named in the window ("Dee is
+  in Hiring and cannot see it") with **Let them see it**, and whoever leaves it is taken out by hand. Whoever runs the workspace sees the records all
+  the same. The question before sharing points there. The rooms stay the workspace's (`forProject` in `ui/shell/src/state/appRoles.ts`).
 - **The line above the app** says what this person can do where that is less than changing everything, and whether everybody sees the records.
 - **The app's own controls**: `mini.can("add" | "edit" | "remove" | "manage", table?, recordOrId?)` for code, and two marks for the page:
   `data-mini-needs="add leads"` on New and its form, `data-mini-needs="edit leads" data-mini-record="<id>"` on what changes one record.
@@ -275,5 +284,5 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 | --- | --- | --- | --- |
 | **Team rooms, off until shared** (this) | Works now, offline too; nothing new to run; exposes the least | 2,000 records a table; the switch is kept by the page | |
 | Always shared, like Team board | No question to answer | Private records become visible to the workspace by opening an app | Easy, one line, but it widens who sees records, so it is the owner's decision |
-| Only a project, or named people | Smaller audience | The Portal has rooms for a project, none for named people | A project: moderate, records are copied to new rooms. Named people: Portal work first |
+| Rooms of a project | The audience follows the project by itself | The levels above already keep records to chosen people, with a list that is kept by hand | Moderate: records are copied to new rooms |
 | Tables of their own on the Portal | Many more records, rules per record, the switch enforced there | New server work, migrations, offline from scratch | Large. The app's code stays the same, since only the store behind `mini.table` changes |

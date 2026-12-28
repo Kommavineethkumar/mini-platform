@@ -443,6 +443,9 @@ describe("the ready-made apps for a team", () => {
       await by.press("New candidate"); await by.fill({ name: "Kim Vu" });
       for (const about of ["Selling", "A walk"]) { await by.press("Add an interview"); await by.fill({ about, who: about === "Selling" ? "Tom Reed" : "", at: `${day(1)}T10:00` }); }
       expect(by.text("#talks")).toMatch(/At the same time as A walk with Kim Vu/);
+      // Nobody is late before the day: it says when they talk.
+      expect(by.text("#verdict h3")).toMatch(/^Your interview: Tomorrow, 10:00/);
+      expect(by.text("#everybody")).toMatch(/Kim VuYour interview: Tomorrow/);
       await by.press("Take it: A walk. Nobody has it yet");
       expect(by.text("#talks")).toMatch(/Tom Reed.*Tom Reed/);
     }, { "app:me": JSON.stringify("Tom Reed") });
@@ -577,6 +580,26 @@ describe("the ready-made apps for a team", () => {
       requests.update(made.id, { who: "Ben Hall" }); await drawn();
       expect(line()).toBe("");
       expect(by.text("#one-line")).toContain("Ben Hall");
+    } finally { await close(); }
+  });
+  it("says who has a request once it was handed over in Mini, and who had it when that is taken back", async () => {
+    const page = composePage(support).html.replace("const WAITS =", "window.kept = TABLES;\nconst WAITS =").replace("mini.handed?.(", "((fn) => { window.give = fn; })(");
+    const { win, close } = await openApp(page, {});
+    try {
+      type Kept = { add(v: object): { id: string }; get(id: string): Record<string, unknown>; update(id: string, v: object): void };
+      const { kept, give } = win as unknown as { kept: Record<string, Kept>; give(table: string, id: string, to: string | null): void }, requests = kept.requests as Kept, by = hands(win);
+      const { id } = requests.add({ title: "The login loops", from: "Ana Costa", came: `${day(0)}T09:00`, who: "Ben Hall" }), who = () => requests.get(id).who;
+      give("requests", id, "Priya Nair"); await drawn();
+      expect(who()).toBe("Priya Nair");
+      expect(by.all("#asks li")[0]).toContain("PN");
+      give("requests", id, null); await drawn();
+      expect(who()).toBe("Ben Hall");
+      // Somebody took it meanwhile: it stays theirs.
+      give("requests", id, "Priya Nair"); requests.update(id, { who: "Tom Reed" }); give("requests", id, null);
+      expect(who()).toBe("Tom Reed");
+      const answer = (kept.answers as Kept).add({ title: "Reset it", text: "Press Reset." });
+      give("answers", answer.id, "Priya Nair");
+      expect((kept.answers as Kept).get(answer.id).who ?? "").toBe("");
     } finally { await close(); }
   });
 });
