@@ -705,6 +705,10 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         <DockedTurn turn={turns[head] ?? last} version={(turns[head] ? head : lastIndex) + 1} count={turns.length} newest={head === lastIndex} first={head <= 0} onShowChanges={onShowChanges}
           {...(where && turns[head]?.sha === where.sha ? { where } : {})} onClose={held ? undefined : close} />
       )}
+      {/* Said over the app too: something people put in would no longer show. */}
+      {!failedNow && !running && !planQuestion && !unsent && turns[head]?.said?.goes && (
+        <SaidOf said={turns[head].said} busy={false} {...(keepTheirs ? { onKeep: () => fill({ ask: keepTheirs, why: "" }) } : {})} />
+      )}
       {!failedNow && latest.slice(-1).map((a) => <AskedView key={a.q} asked={a} busy={running !== undefined} onUse={(c) => fill({ ask: c, why: "" })} />)}
     </>
   );

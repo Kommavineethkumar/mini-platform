@@ -10,8 +10,9 @@ import type { HostModel } from "../src/core/app/model";
 import type { PromptMessage } from "../src/core/app/prompt";
 import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
-import type { Draft, SentTo } from "../src/core/types";
+import type { Draft, SentTo, Turn } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
+import { Thread } from "../src/ui/Thread";
 
 const page = (fields: string, label = "Add lead") => `<!doctype html>
 <html lang="en">
@@ -131,5 +132,16 @@ describe("said first in the chat", () => {
     await act(async () => { button("Keep it for them")?.click(); });
     await vi.waitFor(() => expect(box()?.value).toContain('Keep the field "phone"'));
     expect(m.calls).toEqual([]);
+  });
+  it("says it in the box over the app too, where only the newest version is told", async () => {
+    const turn = (said?: Turn["said"]): Turn => ({ id: "a", at: 1, ask: "Due dates", say: "Done.", sha: "a", status: "done", fixes: 0, added: [], ...(said ? { said } : {}) });
+    const show = (said?: Turn["said"]) => act(() => { render(h(Thread, { turns: [turn(said)], head: 0, onSend: vi.fn(), onStop: vi.fn(), docked: true, keepTheirs: "Keep the phone" }), root); });
+    show({ people: ["A lead has a due date."], records: "People would stop seeing the phone of each lead.", goes: true });
+    expect(log()).toContain("People would stop seeing the phone of each lead.");
+    await act(async () => { button("Keep it for them")?.click(); });
+    expect(box()?.value).toBe("Keep the phone");
+    show({ people: ["A lead has a due date."], records: "Every lead is still there." });
+    expect(root.querySelector(".bd-said-goes")).toBeNull();
+    expect(button("Keep it for them")).toBeUndefined();
   });
 });
