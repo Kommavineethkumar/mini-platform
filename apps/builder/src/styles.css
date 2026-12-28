@@ -184,6 +184,13 @@
 .bd-turn-mark { flex: none; display: inline-flex; padding-top: var(--sp-05); }
 .bd-turn-mark.warn { color: var(--warn-ink); }
 .bd-turn-mark.agent { color: var(--agent); }
+/* What a change means for the people who use the app, said before it is made. A calm panel to read while the change goes on; what
+   would go from what they put in has the warning's own edge. */
+.bd-said { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-xl); background: var(--wash); }
+.bd-said[data-goes] { border-color: color-mix(in oklab, var(--warn-ink) 45%, var(--hair)); }
+.bd-said-body { display: flex; flex-direction: column; gap: var(--sp-2); line-height: var(--lh); overflow-wrap: anywhere; }
+.bd-said-body ul { margin: 0; padding-left: var(--sp-4); list-style: disc; }
+.bd-said-body li::marker { color: var(--muted); }
 /* One quiet line under each change: its version, whether it is on screen, when, and what the chat can do with it. It lines up
    with the reply's words, past the mark. */
 .bd-turn-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); padding-left: calc(var(--sp-35) + var(--sp-2)); color: var(--muted); font-size: var(--fs-sm); }

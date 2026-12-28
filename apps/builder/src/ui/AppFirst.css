@@ -33,6 +33,15 @@
   grid-template-columns: var(--bd-thread-w) auto minmax(max-content, 1fr) minmax(max-content, 1fr); column-gap: 0;
   grid-template-areas: "chat split stage stage" "chat split start end"; padding-left: 0;
 }
+/* Too little width for one row (App.tsx: `data-tight`) while there are several ways to edit: the box has a row of its own, over the buttons, so that it still opens over the app alone. */
+.bd-working[data-room="app"][data-tight] > .bd-work:has(.bd-stage-tools > :nth-child(4)) {
+  grid-template-columns: auto auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-areas: "rail stage stage" "rail dock dock" "rail start end";
+}
+.bd-working[data-room="chat"][data-tight] > .bd-work:has(.bd-stage-tools > :nth-child(4)) {
+  grid-template-columns: var(--bd-thread-w) auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-areas: "chat split stage" "chat split start" "chat split end";
+}
 .bd-working[data-room] .bd-work-stage { grid-area: stage; padding: var(--sp-05) 0 0; background: none; }
 .bd-working[data-room="chat"] .bd-work-stage { padding-left: var(--sp-3); }
 .bd-working[data-room="chat"] .bd-thread { grid-area: chat; border-top: 1px solid var(--hair); }

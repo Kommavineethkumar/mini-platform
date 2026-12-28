@@ -355,7 +355,7 @@ function sampleMarks(win: Window, io: RecordsIo, css: { line: string; mark: stri
         draw();
       }));
     } else if (stage === "keep") {
-      words.textContent = `You changed ${mine} of the samples. Keep ${mine === 1 ? "it" : "them"} as your own?${with_ ? ` Everyone in ${with_.workspace} then sees ${mine === 1 ? "it" : "them"}.` : ""}`;
+      words.textContent = `You changed ${mine} of the samples. Keep ${mine === 1 ? "it" : "them"} as your own?${with_ ? ` ${with_.readers} then sees ${mine === 1 ? "it" : "them"}.` : ""}`;
       acts.replaceChildren(button(`Keep ${mine}, clear the rest`, () => clear(true)), button("Clear all", () => clear(false)), button("Cancel", () => {
         stage = "count";
         draw();

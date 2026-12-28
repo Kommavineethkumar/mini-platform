@@ -35,7 +35,7 @@ import { STOPS_FROM, useRowStops } from "../pages/common/rowStops";
 import { LookOnly } from "./LookOnly";
 import { useMentions, usePeople } from "./MentionList";
 import { CoverInstead, StatusHint } from "./StatusHint";
-import { useWhoLooks } from "./useWhoLooks";
+import { useWhoReaches } from "./useWhoLooks";
 import { TellMe } from "./TellMe";
 import { WaitingComments } from "./WaitingComments";
 import { nobodyIn } from "../state/teamSize";
@@ -417,7 +417,7 @@ const PEOPLE_SHOWN = 8;
 
 function Hand({ t, item, to, begun, onDone, onCancel }: { t: Thread; item: DiscussedItem; /** Whom its app has on it: chosen already once the team knows them. */ to?: SharedTo; /** What its app begins the note with. */ begun?: string; onDone: () => void; onCancel: () => void }) {
   const [q, setQ] = useState("");
-  const [who, setWho] = useState<Person | null>(null);
+  const [chosen, setWho] = useState<Person | null>(null);
   const [note, setNote] = useState<Draft>({ text: begun ?? "", picked: [] });
   const noteField = useRef<HTMLTextAreaElement>(null);
   const at = useMentions({ t, item, field: noteField, words: note, change: setNote, only: "#" });
@@ -426,7 +426,9 @@ function Hand({ t, item, to, begun, onDone, onCancel }: { t: Thread; item: Discu
   const search = useRef<HTMLInputElement>(null);
   const clientId = useRef({ words: "", id: "" });
   const id = useId();
-  const found = usePeople(item, q), looks = useWhoLooks(item.scope);
+  const found = usePeople(item, q), { looks, blind } = useWhoReaches(item);
+  // Nobody is handed what they cannot open, also where that was read only after they were chosen.
+  const who = chosen && !blind.has(chosen.address.slice(5)) ? chosen : null;
   // The name shown is the team's, never the app's: an id nobody here has, or somebody else's name, chooses nobody.
   const known = usePeople(item, to ? to.name : null).people.find((p) => p.address === `user:${to?.id}`);
   useEffect(() => { if (known) { setWho((w) => w ?? known); if (document.activeElement === search.current && !search.current?.value) noteField.current?.focus(); } }, [known?.address]);
@@ -456,12 +458,12 @@ function Hand({ t, item, to, begun, onDone, onCancel }: { t: Thread; item: Discu
       <input ref={search} class="inp" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
       <SaidWhenSettled text={!found.people.length ? none : q.trim() && found.status === "ready" ? `${found.people.length} found` : ""} />
       <div ref={pick} class="idisc-pick" role="radiogroup" aria-label="People" aria-busy={found.status === "busy"}>
-        {people.slice(0, PEOPLE_SHOWN).map((p) => <Radio key={p.address} name={`${id}-who`} checked={who?.address === p.address} onChange={() => setWho(p)} label={p.name} {...(looks.has(p.address.slice(5)) ? { sub: "Can only look here, so cannot say when it is done" } : {})} />)}
+        {people.slice(0, PEOPLE_SHOWN).map((p) => <Radio key={p.address} name={`${id}-who`} checked={who?.address === p.address} onChange={() => setWho(p)} label={p.name} disabled={blind.has(p.address.slice(5))} {...(blind.has(p.address.slice(5)) ? { sub: "Cannot see this, so cannot be handed it" } : looks.has(p.address.slice(5)) ? { sub: "Can only look here, so cannot say when it is done" } : {})} />)}
         {!people.length && <p class="idisc-quiet">{none}</p>}
         {people.length > PEOPLE_SHOWN && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>
       <StatusHint scope={item.scope} item={item} people={who ? [{ id: who.address.slice(5), name: who.name }] : []} />
-      <CoverInstead scope={item.scope} people={who ? [who] : []} does="Hand it to" disabled={busy} onChoose={(cover) => { setWho(cover); noteField.current?.focus(); }} />
+      <CoverInstead scope={item.scope} people={who ? [who] : []} not={blind} does="Hand it to" disabled={busy} onChoose={(cover) => { setWho(cover); noteField.current?.focus(); }} />
       <div class="idisc-write">
         {at.list}
         <textarea ref={noteField} class="inp" rows={begun ? 4 : 2} aria-label="Note" placeholder="Add a note (optional)" value={note.text}

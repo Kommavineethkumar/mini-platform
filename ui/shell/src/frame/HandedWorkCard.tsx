@@ -5,11 +5,11 @@ import { AppIcon, Avatar, Button, Icon, ago, markWords } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { api } from "../api/client";
 import { useMoreRows } from "../pages/common/hooks";
-import { countOf, countWords, overTitle, rowsOf, type Over } from "../state/handWork";
+import { countWords, overCount, overTitle, rowsOf, type Over } from "../state/handWork";
 import { gotOver, handed, handedCame, lookHanded, openHandedRow } from "../state/handWorkStore";
 import { teamPlace } from "../state/homeTeamStore";
 import { STARTER_APPS } from "../state/starterApps";
-import { connection } from "../state/store";
+import { appById, connection } from "../state/store";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { focusFrontView } from "./focusReturn";
 import { useHomeCards } from "./homeMoves";
@@ -30,7 +30,7 @@ export function HandedWorkCard({ quiet }: { quiet: boolean }) {
 const SHOWN = 3;
 function Handed({ scope, over }: { scope: CollabScope; over: Over }) {
   const [all, setAll] = useState(false), [busy, setBusy] = useState(false);
-  const rows = rowsOf(over), shown = all ? rows : rows.slice(0, SHOWN), what = countWords(countOf(rows)), title = `handed-${over.id}`;
+  const rows = rowsOf(over, (id) => appById.value.get(id)?.manifest.name), shown = all ? rows : rows.slice(0, SHOWN), what = countWords(overCount(over)), title = `handed-${over.id}`;
   const list = useRef<HTMLUListElement>(null);
   useMoreRows(list, all, SHOWN);
   return (
@@ -45,7 +45,7 @@ function Handed({ scope, over }: { scope: CollabScope; over: Over }) {
           {shown.map((r) => (
             <li key={r.key}>
               <button type="button" class="home-row" onClick={() => { if (openHandedRow(scope, r) && r.kind !== "topic") focusFrontView(); }}>
-                <span class="home-row-icon">{r.kind === "topic" ? <Icon name="users" size={18} /> : <AppIcon src={api.iconUrl(r.kind === "task" ? STARTER_APPS.task.id : r.talk.app)} size={18} fallback={r.kind === "task" ? "check" : "chat"} />}</span>
+                <span class="home-row-icon">{r.kind === "topic" ? <Icon name="users" size={18} /> : <AppIcon src={api.iconUrl(r.kind === "task" ? STARTER_APPS.task.id : r.kind === "record" ? r.app : r.talk.app)} size={18} fallback={r.kind === "task" ? "check" : r.kind === "record" ? "box" : "chat"} />}</span>
                 <span class="home-row-text"><span class="home-row-title">{r.title}</span><span class="home-row-sub">{r.sub}</span></span>
               </button>
             </li>

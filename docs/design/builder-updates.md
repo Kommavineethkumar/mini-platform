@@ -31,6 +31,7 @@ And on 2026-12-28, as five people on one shared app:
    workspace. The Builder that is on screen takes it, so there are not two on one app.
 2. **The next version is apart.** The header says "Version 3, version 2 is published" while another version is on screen than the one
    people have, and the chat marks that one **Published**. Nothing changes for anyone until Publish or Share.
+   What a change means for the people who have the app, and for what they put in, is said before Builder makes it (`builder-says-first.md`).
 3. **Publish says what is new since then**, in the words the person asked in.
 4. **What people would stop seeing is said first.** When a list or a field that people may have put something in is not in the new
    version, or becomes a kind that some of its values do not fit (words to a number), Publish and Share name it. **Show it in Mobile** puts what is

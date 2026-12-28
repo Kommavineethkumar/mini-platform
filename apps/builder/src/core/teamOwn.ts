@@ -78,8 +78,8 @@ export const meetChange = (draft: Pick<Draft, "app">, from: TeamPage, theirs: Te
 export const keptMine = (sides: readonly Side[]): boolean => sides.includes("mine");
 export const keptTheirs = (sides: readonly Side[]): boolean => sides.includes("theirs");
 
-/** One line of what someone asked for, as it stands in a sentence. */
-export const quoted = (note: string, most = 90): string => (note ? `“${note.length > most ? `${note.slice(0, most - 1).trimEnd()}…` : note}”` : "a change");
+/** One line of what someone asked for, as it stands in a sentence. Words quoted inside it get single marks, so its own end is seen. */
+export const quoted = (note: string, most = 90): string => (note ? `“${(note.length > most ? `${note.slice(0, most - 1).trimEnd()}…` : note).replace(/“/g, "‘").replace(/”/g, "’")}”` : "a change");
 
 /** The person's app as it is now is version `v` there: just added, or what the building together starts from. */
 export function nowAdded(draft: Draft, v: BuildVersion, key = draft.build?.app, team = draft.build?.in): Draft {

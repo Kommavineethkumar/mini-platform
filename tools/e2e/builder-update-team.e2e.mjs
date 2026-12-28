@@ -3,7 +3,7 @@
 // Nobody loses anything, each is told what is new, and Asha goes back to the first version with all that people put in since.
 //   CHROME=/path/to/chromium node tools/e2e/builder-update-team.e2e.mjs [--binary target/debug/mini] [--out DIR] [--bail]
 // Not exercised: a model writing the app (a stand-in on this computer answers with fixed pages).
-import { BUILDER, check, must, plan, run, sleep, team, until, words, written } from "./builder-rig.mjs";
+import { BUILDER, check, must, plan, run, sleep, team, tells, until, words, written } from "./builder-rig.mjs";
 
 /** Leads with a company and a number to reach them on, called `phone` or `mobile`: a list, a form, and a box to change one in place. */
 const page = (number, moved = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Leads</title></head><body><main class="page"><h1>Leads by ${number}</h1>
@@ -66,9 +66,25 @@ await run(async () => {
     await Promise.all([asha, mina, omar].map((p) => lists(p, "Acme · 111 / Birch · 222")));
   });
 
+  await check("Builder says first what a change means for the others, and waits when something they put in would go", async () => {
+    await toBuilder();
+    const builder = asha.frame(BUILDER), box = builder.getByLabel("Ask for a change"), chat = () => words(builder.getByRole("log"));
+    tells("PEOPLE: A lead no longer has a phone.\nRECORDS: Goes: The phone numbers people put in no longer show.");
+    await box.fill("Take the phone out"); await box.press("Enter");
+    await until("what goes", async () => (await chat()).includes("The phone numbers people put in no longer show.")); await asha.picture("0-says-first");
+    await builder.getByRole("button", { name: "Not now", exact: true }).click();
+    await until("the words back in the box", async () => (await box.inputValue()) === "Take the phone out");
+    must((await words(builder.locator("header").first())).includes("Version 1"), "it made the change");
+    await box.fill("");
+    tells("PEOPLE: The phone is called mobile.\nRECORDS: Stays: Every lead is still there.");
+  });
+
   await check("the maker renames a field, and shows what is there in the new one with one press before it goes out", async () => {
     await toBuilder();
     await asha.build("Call the phone mobile", [written("Leads", page("mobile"))], 2);
+    // It said that all stays, and the new page shows nothing of it: what is true is said.
+    await until("what goes", async () => (await words(asha.frame(BUILDER).getByRole("log"))).includes("people would stop seeing the phone of each lead"));
+    await asha.frame(BUILDER).getByText("What changes for people").last().click(); await asha.picture("0-said-after");
     const box = await publish();
     await until("the warning", async () => (await words(box)).includes("The phone of each lead"));
     await asha.picture("1-show-it-in");
