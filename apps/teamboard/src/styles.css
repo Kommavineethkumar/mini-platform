@@ -189,6 +189,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* A choice with a width of its own gives way where the room is less, instead of running off the side of its dialog. */
 .tb div:has(> select.inp) { max-width: 100%; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
+/* Who may only read a task gets what it says as words: no boxes or arrows that nothing happens on. */
+:is(.kv[data-read] .inp:disabled, .inp.notes[data-read]) { opacity: 1; padding-inline: 0; border-color: transparent; background: none; box-shadow: none; cursor: auto; }
+.kv[data-read] .mini-listbox-caret { display: none; }
+.due-read { display: flex; align-items: center; min-height: var(--field-h); }
+.inp.notes[data-read] { padding-block: 0; resize: none; field-sizing: content; }
 /* An empty date says so. Some systems draw today in it, in grey, which reads as a date that is set. The day, month and year to type
    in are there once the field has the keyboard or its calendar is open. A date that writes "No date" itself (DateOrNone.tsx) is left out,
    or the words would be there twice, one over the other. */

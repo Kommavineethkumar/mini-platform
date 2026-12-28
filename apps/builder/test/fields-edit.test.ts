@@ -187,6 +187,18 @@ describe("rows", () => {
     expect(moved(l, 0, 2)).toEqual([2, 3, 1]);
     expect(moved(l, 0, -1)).toBe(l);
   });
+
+  it("a list is kept from other apps, and offered again as it was said, without another change to the page", () => {
+    const page = '<h1>A</h1><script type="application/json" data-mini-tables>{"clients":{"one":"client","many":"clients","shareData":{"fields":["name"]},"fields":{"name":"text!","city":"text"}},"secrets":{"one":"secret","many":"secrets","fields":{"email":"email"}}}</script><p>B</p>';
+    const [clients, secrets] = read(page) as [TableRows, TableRows];
+    expect(clients.offer).toEqual({ on: true, says: "The name of each client." });
+    const off = applyFields(page, [{ ...clients, offer: { on: false, says: "" } }, secrets]);
+    if (!("html" in off)) throw new Error(off.problem);
+    expect(off.html).toMatch(/^<h1>A<\/h1><script [^>]*>[\s\S]*"shareData": false[\s\S]*<\/script><p>B<\/p>$/);
+    const again = read(off.html);
+    expect(again[0]?.offer).toEqual({ on: false, says: "The name and city of each client." });
+    expect(fieldsModelAsk([clients, secrets], again)).toBe("Keep clients away from my other apps.");
+  });
 });
 
 describe("a field that has another name than before", () => {

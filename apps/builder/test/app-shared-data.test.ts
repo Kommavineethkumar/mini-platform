@@ -8,6 +8,7 @@ import { checkApp } from "../src/core/app/check";
 import { commit, withApp } from "../src/core/app/history";
 import { appBootSource } from "../src/core/app/runtime";
 import {
+  readOfferedSharedData,
   sharedDataCalls,
   sharedDataCapability,
   sharedDataManifest,
@@ -17,6 +18,7 @@ import {
   sharedDataWorkerSource,
   usedSharedSets,
 } from "../src/core/app/sharedData";
+import { readTables } from "../src/core/app/records";
 import { appWorkerSource, surfacesOf } from "../src/core/app/surfaces";
 import { draftOf } from "../src/core/blueprints";
 import { draftToManifest } from "../src/core/generate";
@@ -413,5 +415,10 @@ describe("Builder HTML apps live shared.data", () => {
     stop?.();
     expect(capCalls.some(([c, op, a]) => c === "shared.data" && op === "unwatch" && a.watchId === "w-team")).toBe(true);
     await iso.happyDOM.close();
+  });
+
+  it("leaves out how to reach a person and what they eat, and keeps a date that has the word in it", () => {
+    const { tables } = readTables('<script type="application/json" data-mini-tables>{"guests":{"one":"guest","many":"guests","fields":{"name":"text!","contact":"text","contactNext":"date","food":"text","table":"text"}}}</script>');
+    expect(readOfferedSharedData("", tables).sets[0]?.fields.map((f) => f.id)).toEqual(["name", "contactNext", "table"]);
   });
 });
