@@ -4,6 +4,8 @@ import type { Stage } from "./index";
 
 /** Characters that are shown: past this a page is slow to scroll, and Save gives the rest. */
 const MOST = 200_000;
+/** Paragraphs, rows and pictures that are shown, for the same reason. */
+const PIECES = 20_000;
 const NUMBER = /^[-+(]?[^\p{L}\d]{0,4}\d[\d.,\s\u00a0\u202f'’]*\)?\s?(?:%|\p{Sc}|[A-Z]{3})?$/u;
 
 /** The picture's kind from its own first bytes. Anything a browser cannot show, or would run (SVG), is left out. */
@@ -14,7 +16,8 @@ export function pictureType(b: Uint8Array): string {
 
 export async function showOffice({ into, el, on, atEnd }: Stage, name: string, bytes: Uint8Array): Promise<void> {
   const parts: OfficePart[] = [];
-  const read = await readOfficeFile({ name, size: bytes.length, arrayBuffer: () => Promise.resolve(bytes.slice().buffer) }, MOST, undefined, (p) => parts.push(p));
+  const read = await readOfficeFile({ name, size: bytes.length, arrayBuffer: () => Promise.resolve(bytes.slice().buffer) }, MOST, undefined, (p) => { if (parts.length <= PIECES) parts.push(p); });
+  const cut = Boolean(read.cutFrom) || parts.length > PIECES;
   if (!on()) return;
   const sheet = read.kind === "sheet", doc = el("div", "doc"), papers: { name: string; box: HTMLElement }[] = [];
   let box: HTMLElement | null = null, list: HTMLElement | null = null, table: HTMLElement | null = null;
@@ -79,6 +82,6 @@ export async function showOffice({ into, el, on, atEnd }: Stage, name: string, b
     doc.append(tabs);
     pick(0);
   }
-  doc.append(...papers.map((s) => s.box), el("p", "end", read.cutFrom ? "This is the beginning. Save the file to see it all." : sheet ? "Save the file to see it with its own layout and charts." : "Shown without the file's own layout. Save it to see it as it was made."));
+  doc.append(...papers.map((s) => s.box), el("p", "end", cut ? "This is the beginning. Save the file to see it all." : sheet ? "Save the file to see it with its own layout and charts." : "Shown without the file's own layout. Save it to see it as it was made."));
   into.append(doc);
 }
