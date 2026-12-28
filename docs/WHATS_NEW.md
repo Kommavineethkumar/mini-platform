@@ -90,7 +90,7 @@ In Labs, off until you turn them on:
 - **Projects get their own pages:** Open a project's page on Home, see everything in it on a Contents page, add to it from Files and Reader, and copy your own project to another workspace. Switch: **Projects**.
 - **Pick up a project's pages:** Open all the pages you had open in a project again, and see only that project's history, bookmarks and downloads. Switch: **Projects**.
 - **Send to another project:** Send a text, a link or an event to an app in another of your projects or workspaces. Switch: **Send to another project**.
-- **Today across your workspaces:** See what is left of today in all your workspaces on one line of hours, and where two events clash. Switch: **Today across your workspaces**.
+- **Your work across workspaces:** See today's events, what waits on you, your tasks and the dates from apps you made, from all your workspaces in one place on Home. Each says which workspace it is in. Switch: **Your work across workspaces**.
 - **Keep things on Home:** Keep pages, notes, chats, tasks and up to three widgets on Home, in your own order. Switch: **Keep things on Home**.
 
 ### Search and command bar

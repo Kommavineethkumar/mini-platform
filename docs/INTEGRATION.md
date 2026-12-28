@@ -184,6 +184,8 @@ What is different from `kept.items`:
    answer says.
 5. **A team's own apps stand there for everyone.** The shared records of an app made in Builder can be put on the team's Schedule
    by anyone who may change it, without the Labs switch, and moved from there: [design/made-app-links.md](design/made-app-links.md).
+6. **Home asks too, for apps that are not from Mini.** With the Labs switch "Your work across workspaces" on, Home asks them as the
+   person for the next seven days and lists what is theirs. In a team's workspace that is only what says `yours: true`.
 
 | situation | what happens |
 | --- | --- |

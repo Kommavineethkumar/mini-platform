@@ -18,7 +18,7 @@ export function clip(text: string, max: number): string {
 
 // RECIPE is only in plans saved before STYLE: it is still a heading, so its lines never run on into a part a person reads, and
 // nothing else reads it.
-const HEADINGS = ["DONE WHEN", "FEATURES", "SWAPPED", "RECIPE", "SCREEN", "SAMPLE", "STATES", "CHANGE", "STYLE", "VIEWS", "RULES", "LOOK", "DATA", "DOES", "MINI", "JOB", "APP", "FOR", "TRY"] as const;
+const HEADINGS = ["DONE WHEN", "FEATURES", "KEEPS", "SWAPPED", "RECIPE", "SCREEN", "SAMPLE", "STATES", "CHANGE", "STYLE", "VIEWS", "RULES", "LOOK", "DATA", "DOES", "MINI", "JOB", "APP", "FOR", "TRY"] as const;
 type Heading = (typeof HEADINGS)[number];
 const HEADING_LINE = new RegExp(`^\\s*(?:#+\\s*)?\\**(${HEADINGS.join("|")})\\**\\s*:\\**\\s*(.*)$`);
 
@@ -72,6 +72,7 @@ const SHOWN: Partial<Record<Heading, string>> = {
   APP: "The app",
   CHANGE: "The change",
   FOR: "Who it is for",
+  KEEPS: "What it keeps",
   LOOK: "How it looks",
   FEATURES: "What you can do",
   DOES: "What happens",
@@ -101,7 +102,7 @@ export function planForPeople(plan: string | undefined): PlanPart[] {
     const label = SHOWN[section.heading];
     if (!label) continue;
     const lines = items(section.text).map(plainLine).filter(Boolean);
-    if (lines.length === 0 || (section.heading === "SWAPPED" && /^nothing\b/i.test(lines[0]))) continue;
+    if (lines.length === 0 || ((section.heading === "SWAPPED" || section.heading === "KEEPS") && /^nothing\b/i.test(lines[0]))) continue;
     parts.push({ label, lines });
   }
   return parts;

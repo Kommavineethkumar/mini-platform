@@ -90,6 +90,8 @@ export interface ThreadProps {
   /** Go back to turn `i`'s version; the later turns stay, undone. */
   onGoTo?: (i: number) => void;
   onFix?: () => void;
+  /** Asks for what does not work yet in the version on screen (`Turn.left`). */
+  onFixLeft?: (ask: string) => void;
   onAllow?: () => void;
   onNotNow?: () => void;
   /** Asks offered under a finished turn; a press only fills the box. Defaults to FOLLOW_UPS; an empty list shows none. */
@@ -300,15 +302,17 @@ function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
   );
 }
 
-function TurnView({ turn, version, last, current, undone, published, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, onPutBack, where }: {
+function TurnView({ turn, version, last, current, undone, published, problem, running, onUndo, onShowChanges, onGoTo, onFix, onFixLeft, onAnother, onReuse, onPutBack, where }: {
   turn: Turn; version: number; last: boolean; current: boolean; undone: boolean; published?: boolean; problem?: string; running: boolean; onReuse?: () => void;
-  onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void; onAnother?: () => void;
+  onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void; onFixLeft?: (ask: string) => void; onAnother?: () => void;
   /** Writes an ask for what the change took away into the box. Nothing is sent. */
   onPutBack?: () => void;
   where?: ThreadWhere;
 }) {
   const reply = turn.say || (turn.status === "stopped" ? "Stopped." : "Updated your app.");
   const failed = last && current && turn.status === "failed";
+  // The version runs, but Builder used it and found something that does not work.
+  const left = current && turn.status !== "failed" ? [...new Set((turn.left ?? []).map((l) => problemWords(l)))] : [];
   const asked = splitPointed(turn.ask);
   const changed = turn.parent !== turn.sha;
   // Undo, Redo and Go back: the words that say which version is on screen settle in where they now stand.
@@ -343,6 +347,16 @@ function TurnView({ turn, version, last, current, undone, published, problem, ru
             {onFix && <Button size="sm" onClick={onFix} disabled={running}>Try to fix it</Button>}
             {onUndo && <Button kind="ghost" size="sm" onClick={onUndo} disabled={running}>Undo this</Button>}
           </div>
+        </div>
+      )}
+      {left.length > 0 && (
+        <div class="bd-turn-problem">
+          <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>{left.length === 1 ? "One thing doesn't work yet" : `${left.length} things don't work yet`}: {left.map((words) => words.replace(/\.$/, "")).join("; ")}.</span></p>
+          {onFixLeft && (
+            <div class="bd-turn-foot">
+              <Button size="sm" onClick={() => onFixLeft(`Fix what doesn't work yet: ${left.join(" ")}`)} disabled={running}>Fix it</Button>
+            </div>
+          )}
         </div>
       )}
       {/* One quiet line per change: which version it made, when, and what only the chat can do with it. Undo is the header's. */}
@@ -488,7 +502,7 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onPin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false, apart = false, told = false }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onFixLeft, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onPin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false, apart = false, told = false }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() || words?.kept || "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -628,7 +642,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     if (!turn) return null;
     return [
       <TurnView key={turn.id} turn={turn} version={i + 1} last={i === lastIndex} current={i === head} undone={i > head} published={turn.id === published} problem={problem}
-        running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix}
+        running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix} onFixLeft={onFixLeft}
         onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
         onReuse={() => fill({ id: "follow-up", ask: splitPointed(turn.ask).said, why: "" })}
         {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})}

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, useFocusScope, useOverlayHold, Checkbox, Radio, useLeaving } from "@mini/kit";
 import "./shareLayout.css";
 import { PART_LABEL, fits, partsOf, pickParts, type PartName } from "@mini/types/layoutBundle";
-import { findPeople, layoutFile, manageable, publishTeam, shareDialog, shareTo, sharingBusy, type Mode, type Person, type TeamTarget } from "../state/sharedLayouts";
+import { findPeople, layoutFile, manageable, publishTeam, replacesWords, shareDialog, shareTo, sharingBusy, teamNow, type Mode, type Person, type TeamNow, type TeamTarget } from "../state/sharedLayouts";
 import { toast } from "../state/store";
 
 /** Give the person a file (the fallback when a layout is too large for a message). */
@@ -40,7 +40,9 @@ function Dialog() {
     const last = targets.at(-1);
     return last ? targetKey(last) : "";
   });
-  const selectedTarget = targets.some((t) => targetKey(t) === target);
+  const chosen = targets.find((t) => targetKey(t) === target), selectedTarget = !!chosen;
+  /** The team layout there now, as shown to this person. Publishing replaces this one and no newer one. */
+  const [shown, setShown] = useState<{ at: string; now: TeamNow } | null>(null);
   const [mode, setMode] = useState<Mode>("suggested");
   const [msg, setMsg] = useState<{ text: string; warn: boolean } | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -54,6 +56,13 @@ function Dialog() {
     const t = setTimeout(() => { findPeople(q).then((p) => { if (live) setPeople(p); }, () => { if (live) setPeople([]); }); }, 200);
     return () => { live = false; clearTimeout(t); };
   }, [q, d.mode]);
+  useEffect(() => {
+    if (d.mode !== "team" || !chosen) return;
+    let live = true;
+    teamNow(chosen).then((now) => { if (live) setShown({ at: target, now }); }, () => { /* offline: publishing says so */ });
+    return () => { live = false; };
+  }, [target, selectedTarget, d.mode]);
+  const replaces = chosen && shown?.at === target ? replacesWords(shown.now, parts, chosen.name) : null;
   // An aria-modal dialog keeps Tab and Shift+Tab inside it (its own Escape handler closes it, so the scope only traps).
   const modal = useLeaving<HTMLDivElement>();
   useFocusScope(box, { trap: true, autofocus: false });
@@ -72,7 +81,8 @@ function Dialog() {
     } else {
       const t = manageable.peek().find((x) => targetKey(x) === target);
       if (!t) return;
-      const r = await publishTeam(t, b, mode, parts);
+      const r = await publishTeam(t, b, mode, parts, shown?.at === target ? shown.now : undefined);
+      if (r.now) setShown({ at: target, now: r.now });
       if (r.ok) { toast(r.message, { icon: "check" }); close(); } else setMsg({ text: r.message, warn: true });
     }
   };
@@ -108,6 +118,7 @@ function Dialog() {
             {!selectedTarget && <div class="sl-sub" role="status">{targets.length
               ? "The selected destination isn’t available here. Choose a workspace or project above."
               : "There’s no workspace or project available here to publish this layout to."}</div>}
+            {replaces && <div class="sl-sub">{replaces}</div>}
             <div class="sl-h">Members</div>
             <div class="sl-people" role="radiogroup" aria-label="Mode">
               <Radio name="sl-mode" checked={mode === "suggested"} onChange={() => setMode("suggested")} label="Suggested" sub="members can keep their own" />

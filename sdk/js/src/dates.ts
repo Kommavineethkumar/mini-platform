@@ -56,6 +56,8 @@ export interface DateItem {
   detail?: string;
   /** Where a press opens it, in the PROVIDER's own app. */
   open: KeptOpen;
+  /** It is the asker's own to do: their name is on it. In a team's workspace Home lists only those ("Your work across workspaces"). */
+  yours?: true;
   /** Left out: nothing can be ticked off from outside. */
   done?: DateDone | DateRecordDone;
   /** Left out: it stands where the app put it. */
@@ -211,6 +213,7 @@ export function parseDateItem(raw: unknown): DateItem | null {
     }
     const detail = keptLine(own(raw, "detail"), DATES_LIMITS.detail);
     if (detail) out.detail = detail;
+    if (own(raw, "yours") === true) out.yours = true;
     const done = parseDateDone(own(raw, "done"));
     if (done) out.done = done;
     const move = parseDateMove(own(raw, "move"));

@@ -95,6 +95,8 @@ function sharedEntries(metafile) {
 }
 
 const PART = "mini-part:";
+/** The second half of a file (esbuild-split.mjs). */
+const REST = "mini-rest:";
 
 /** A second build of the entries of `metafile`, with the parts `planParts` made of it. Put it before plugins that load files. */
 export function partsPlugin(metafile, parts, workingDir = process.cwd()) {
@@ -108,7 +110,7 @@ export function partsPlugin(metafile, parts, workingDir = process.cwd()) {
     setup(build) {
       build.onResolve({ filter: /^mini-part:/ }, (args) => ({ path: args.path.slice(PART.length), namespace: "mini-part", sideEffects: true }));
       // An import that takes nothing keeps no code alive; it only says the entry reaches the file.
-      build.onLoad({ filter: /.*/, namespace: "mini-part" }, (args) => ({ contents: parts[Number(args.path)].files.filter((f) => !/^[a-z-]{2,}:/.test(f)).map((f) => `import ${JSON.stringify(at(f))};`).join("\n"), resolveDir: workingDir, loader: "js" }));
+      build.onLoad({ filter: /.*/, namespace: "mini-part" }, (args) => ({ contents: parts[Number(args.path)].files.filter((f) => f.startsWith(REST) || !/^[a-z-]{2,}:/.test(f)).map((f) => `import ${JSON.stringify(f.startsWith(REST) ? `${REST}${at(f.slice(REST.length))}` : at(f))};`).join("\n"), resolveDir: workingDir, loader: "js" }));
       build.onResolve({ filter: /^[^?]*$/ }, async (args) => {
         if (args.kind !== "dynamic-import" || args.pluginData === PART) return null;
         const to = await build.resolve(args.path, { resolveDir: args.resolveDir, importer: args.importer, kind: args.kind, namespace: args.namespace, pluginData: PART });
