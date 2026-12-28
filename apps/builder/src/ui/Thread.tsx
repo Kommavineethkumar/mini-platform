@@ -118,6 +118,8 @@ export interface ThreadProps {
   ideas?: readonly Idea[];
   /** Turns an idea down for this app, or takes that back. */
   onPass?: (key: string, down: boolean) => void;
+  /** Makes an idea without the model. False: it is one to ask for. */
+  onMakeIdea?: (idea: Idea) => boolean;
   /** Point at your app (Labs): what is pinned on the stage, in order. Absent: the lab is off. */
   pins?: readonly Pointed[];
   /** Takes one pin off (by its path). */
@@ -542,7 +544,7 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onFixLeft, onAllow, onNotNow, waiting, only, saidFoot, offer, keepTheirs, suggestions = FOLLOW_UPS, ideas, onPass, pins, onUnpin, onPin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, cutOff: cutAsk, cutShort, docked = false, apart = false, told = false, atOnce }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onFixLeft, onAllow, onNotNow, waiting, only, saidFoot, offer, keepTheirs, suggestions = FOLLOW_UPS, ideas, onPass, onMakeIdea, pins, onUnpin, onPin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, cutOff: cutAsk, cutShort, docked = false, apart = false, told = false, atOnce }: ThreadProps) {
   const answers = ask?.asked ?? atOnce;
   const [text, setText] = useState(() => words?.get() || words?.kept || "");
   const wordsRef = useRef(words);
@@ -773,7 +775,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           <div class="bd-turn-line bd-offer"><span class="bd-turn-mark" aria-hidden="true"><Icon name="users" size={14} /></span><p class="muted">{offer.text}</p><Button kind="ghost" size="sm" onClick={offer.onPress}>{offer.label}</Button></div>
         )}
         {offerNow && ideas && !unsent && !cutOff && !waiting && (
-          <NextIdeas key={last.id} ideas={ideas} short={docked} onMake={(idea) => sendNow(idea.ask)} onWords={fill} {...(onPass ? { onPass } : {})} />
+          <NextIdeas key={last.id} ideas={ideas} short={docked} onMake={(idea) => { if (!onMakeIdea?.(idea)) sendNow(idea.ask); }} onWords={fill} {...(onPass ? { onPass } : {})} />
         )}
         {chips.length > 0 && !cutOff && !waiting && (
           <ChipGroup class="bd-turn-next" label="Ideas for a next change">

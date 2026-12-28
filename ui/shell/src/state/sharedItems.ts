@@ -73,8 +73,9 @@ export const sharedInfoOf = (v: Pick<SharedView, "scope" | "appId" | "key">): Sh
 /** An app's `shared.ask`: who draws the discussion and the hand-over listens here. */
 export const sharedAsked = signal<{ view: SharedView; act: SharedAsk; to?: SharedTo; note?: string } | null>(null);
 export function askShared(itemId: string, act: SharedAsk, to?: SharedTo, note?: string): void {
-  const view = sharedViews.peek().get(itemId);
-  if (view && sharedInfoOf(view).available) sharedAsked.value = { view, act, ...(to ? { to } : {}), ...(note ? { note } : {}) };
+  const view = sharedViews.peek().get(itemId), info = view && sharedInfoOf(view);
+  // What `asks` names is open to somebody who may only look too, where talking and handing over are not.
+  if (view && (info?.available || info?.asks?.includes(act))) sharedAsked.value = { view, act, ...(to ? { to } : {}), ...(note ? { note } : {}) };
 }
 
 /** An item somebody did something to. */

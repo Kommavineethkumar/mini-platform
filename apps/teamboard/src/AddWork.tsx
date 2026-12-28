@@ -32,6 +32,8 @@ export interface AddWorkProps {
   onDone: (task: Task, shown: boolean) => void;
   /** It failed after the person closed this. */
   onLate: (why: string) => void;
+  /** Goes to the task a teammate put it on while this was open. */
+  onOpen: (task: Task) => void;
   onClose: () => void;
 }
 
@@ -63,6 +65,10 @@ export function AddWork(p: AddWorkProps) {
   const rows = found.slice(0, SHOWN), more = found.length - rows.length;
   const has = (t: Task) => !!p.links.get(t.id)?.some((l) => l.key === keyOf(t.id, work));
   const missing = missingRequired(p.required, values);
+  // A teammate can put the same thing on a task while this is open: then that task is what is offered, not a second one.
+  const [before] = useState(() => new Set(p.tasks.filter(has).map((t) => t.id)));
+  const since = busy === null && !made.current && !isPrivate(work) ? p.tasks.find((t) => has(t) && !before.has(t.id)) : undefined;
+  const said = since ? `It was put on a task here just now: “${since.title}”.` : "";
 
   const run = async (id: string, go: () => Promise<void>) => {
     if (running.current) return;
@@ -76,7 +82,9 @@ export function AddWork(p: AddWorkProps) {
     if (has(t) || await p.onAdd(t.id) === "already") { if (live.current) setNote(`${ALREADY}: ${t.title}`); return; }
     p.onDone(t, live.current);
   });
-  const make = () => {
+  /** `anyway`: a second task, although a teammate made one while this was open. */
+  const make = (anyway = false) => {
+    if (since && !anyway) { p.onOpen(since); return; }
     if (!title.trim() || missing.length) return;
     void run("new", async () => {
       const t = made.current ?? await p.onMake(title.trim(), values);
@@ -96,10 +104,12 @@ export function AddWork(p: AddWorkProps) {
     return (
       <Dialog title="Add to a new task" width={480} onClose={p.onClose}
         footer={<><Button disabled={busy !== null || !!made.current} onClick={() => step(false)}>Back</Button><span class="grow" />
-          <Button kind="primary" disabled={busy !== null || !title.trim() || missing.length > 0} label={missing.length ? `Fill in ${missing.map((m) => m.name).join(", ")} first` : undefined} onClick={make}>
-            {busy ? "Adding…" : made.current ? "Try again" : "Make task and add"}</Button></>}>
+          <Button kind={since ? undefined : "primary"} disabled={busy !== null || !title.trim() || missing.length > 0} label={missing.length ? `Fill in ${missing.map((m) => m.name).join(", ")} first` : undefined} onClick={() => make(true)}>
+            {busy ? "Adding…" : made.current ? "Try again" : since ? "Make another task" : "Make task and add"}</Button>
+          {since && <Button kind="primary" onClick={() => p.onOpen(since)}>Open the task</Button>}</>}>
         <form class="work-add" noValidate onSubmit={(e) => { e.preventDefault(); make(); }}>
           {thing}
+          <p class="work-hint" role="status">{said}</p>
           <div class="quick-f">
             <label class="lbl" for="aw-title">Task title</label>
             <input ref={name} id="aw-title" class="inp" value={title} maxLength={200} aria-required="true" readOnly={busy !== null || !!made.current} onInput={(e) => setTitle(e.currentTarget.value)}
@@ -127,10 +137,10 @@ export function AddWork(p: AddWorkProps) {
     (to < 0 ? find.current : all[Math.min(to, all.length - 1)])?.focus();
   };
   // Beside a list to pick from it is the other way, on the left; with nothing to pick from it is what the dialog is for.
-  const other = p.canMake && <Button kind={open.length ? undefined : "primary"} icon="plus" disabled={busy !== null} onClick={() => step(true)}>Make a new task</Button>;
+  const other = p.canMake && <Button kind={open.length || since ? undefined : "primary"} icon="plus" disabled={busy !== null} onClick={() => step(true)}>Make a new task</Button>;
   return (
     <Dialog title="Add to a task" width={480} onClose={p.onClose}
-      footer={open.length ? <>{other}<span class="grow" /><Button onClick={p.onClose}>Cancel</Button></> : <><Button onClick={p.onClose}>Cancel</Button>{other}</>}>
+      footer={open.length ? <>{other}<span class="grow" /><Button onClick={p.onClose}>Cancel</Button>{since && <Button kind="primary" onClick={() => p.onOpen(since)}>Open the task</Button>}</> : <><Button onClick={p.onClose}>Cancel</Button>{other}</>}>
       <div class="work-add">
         {thing}
         {open.length > 0 && <span class="tb-ctl dep-find">
@@ -156,7 +166,7 @@ export function AddWork(p: AddWorkProps) {
             })}</ul>
           : <EmptyPanel size="inline" icon={null} class="tb-flush" title={open.length ? "No open task matches." : "There are no open tasks on this board yet."} />}
         {more > 0 && <p class="work-hint muted">{more} more. Search to find one of them.</p>}
-        <p class="work-hint" role="status">{note || (query.trim() ? `${found.length} ${found.length === 1 ? "task" : "tasks"} found` : "")}</p>
+        <p class="work-hint" role="status">{note || said || (query.trim() ? `${found.length} ${found.length === 1 ? "task" : "tasks"} found` : "")}</p>
         <ErrorNote error={error} />
       </div>
     </Dialog>

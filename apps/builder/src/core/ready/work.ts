@@ -85,7 +85,7 @@ const desk: ReadySpec = {
   id: "desk", name: "Request desk", icon: "support", style: STYLES.desk,
   description: "Requests with who asked, how urgent they are, who has them and when they are due.",
   tables: {
-    requests: { one: "request", many: "requests", title: "request", fields: { request: "text!", askedBy: "text", urgency: "choice: Normal | Urgent | Can wait", takenBy: "text", status: "choice: New | In progress | Waiting | Done", due: "date", details: "long" } },
+    requests: { one: "request", many: "requests", title: "request", fields: { request: "text!", askedBy: "text", urgency: "choice: Normal | Urgent | Can wait", takenBy: "text", status: "choice: New | In progress | Waiting | Done", due: "date", repeats: "repeat: due", details: "long", photos: "files" } },
     notes: NOTES("request"),
   },
   main: "requests",
@@ -99,11 +99,11 @@ const desk: ReadySpec = {
       search: js("(r) => [r.request, r.askedBy, r.takenBy, r.details]"), filters: { Person: js("(r) => r.takenBy") }, sort: js("(a, b) => b.updatedAt - a.updatedAt"), empty: ["Nothing finished yet", "A request moves here when its status is Done."] },
   },
   show: {
-    requests: { lead: js('(r, from) => face(from === "board" ? r.takenBy : r.askedBy)'), sub: js('(r) => line(r.askedBy && `From ${r.askedBy}`, r.takenBy ? `with ${r.takenBy}` : "nobody has it yet")'), tag: js("(r) => r.status"), due: js("(r) => r.due"), done: js("(r) => !isOpen(r)") },
+    requests: { lead: js('(r, from) => face(from === "board" ? r.takenBy : r.askedBy)'), sub: js('(r) => line(r.askedBy && `From ${r.askedBy}`, r.takenBy ? `with ${r.takenBy}` : "nobody has it yet", often(r.repeats))'), tag: js("(r) => r.status"), due: js("(r) => r.due"), done: js("(r) => !isOpen(r)") },
     notes: NOTE_LOOK,
   },
   pages: {
-    requests: { sub: js("(r) => `Added ${dateWords(dayOf(new Date(r.createdAt)))}`"), quick: ["status", "urgency"], facts: ["askedBy", "takenBy", "due"], texts: ["details"],
+    requests: { sub: js("(r) => `Added ${dateWords(dayOf(new Date(r.createdAt)))}`"), quick: ["status", "urgency"], facts: ["askedBy", "takenBy", "due", "repeats"], texts: ["details", "photos"],
       lists: [{ table: "notes", by: "request", sort: js('newestFirst("date")'), notes: true }] },
   },
   hues: { Urgent: HUE.red, Normal: HUE.blue, "Can wait": HUE.grey, New: HUE.violet, "In progress": HUE.blue, Waiting: HUE.amber, Done: HUE.green },
@@ -130,6 +130,7 @@ const mostUrgent = (a, b) => urgency(a) - urgency(b) || byDate("due")(a, b);`),
       { id: "r3", request: "Access to the shared drive", askedBy: "Mei Tanaka", urgency: "Normal", takenBy: "", status: "New", due: on(2), details: "" },
       { id: "r4", request: "More chairs for the kitchen", askedBy: "Kwame Mensah", urgency: "Can wait", takenBy: "Tomasz", status: "New", due: null, details: "Four would be enough." },
       { id: "r5", request: "Door badge stopped working", askedBy: "Sofia Rossi", urgency: "Urgent", takenBy: "", status: "New", due: on(-1), details: "" },
+      { request: "Test the fire alarm", askedBy: "Amara Okafor", urgency: "Normal", takenBy: "Tomasz", status: "New", due: on(8), repeats: "Every month", details: "" },
       { request: "New toner for the printer", askedBy: "Noor Ali", urgency: "Normal", takenBy: "Elif", status: "Done", due: on(-3), details: "" },
     ],
     notes: [
@@ -139,8 +140,8 @@ const mostUrgent = (a, b) => urgency(a) - urgency(b) || byDate("due")(a, b);`),
   },
   plan: {
     who: "A small team that gets asked for things and wants nothing to get lost. It works for one person too.",
-    features: ["Add, edit and remove requests, with Undo", "Open requests with the most urgent first; filter by person or status, and search", "Mine: the open requests of the person whose name is chosen; the choice is remembered", "Open a request to change its status or urgency and to add dated notes", "Finished requests have their own list"],
-    rules: ["Open means the status is not Done", "Order: Urgent, Normal, Can wait, and inside each the soonest due date first"],
+    features: ["Add, edit and remove requests, with Undo", "Open requests with the most urgent first; filter by person or status, and search", "Mine: the open requests of the person whose name is chosen; the choice is remembered", "Open a request to change its status or urgency, see its photos and add dated notes", "Let a request come back every week, month or year", "Finished requests have their own list"],
+    rules: ["Open means the status is not Done", "A request that comes back: when it is done, the next one is added with its next date", "Order: Urgent, Normal, Can wait, and inside each the soonest due date first"],
     widget: "open requests, the most urgent first", doneWhen: ["Setting a request's status to Done moves it from Open to Finished"],
   },
 };
@@ -234,8 +235,8 @@ const follow: ReadySpec = {
   id: "follow", name: "Meeting follow-ups", icon: "check", style: STYLES.follow,
   description: "What was agreed in each meeting, who does it and by when.",
   tables: {
-    meetings: { one: "meeting", many: "meetings", title: "title", fields: { title: "text!", date: "date", people: "text", notes: "long" } },
-    followups: { one: "follow-up", many: "follow-ups", title: "what", fields: { what: "text!", who: "text", due: "date", meeting: "link: meetings", done: "yesno" } },
+    meetings: { one: "meeting", many: "meetings", title: "title", fields: { title: "text!", date: "date", people: "text", notes: "long", papers: "files" } },
+    followups: { one: "follow-up", many: "follow-ups", title: "what", fields: { what: "text!", who: "text", due: "date", meeting: "link: meetings", repeats: "repeat: due", done: "yesno" } },
   },
   main: "followups",
   views: {
@@ -250,10 +251,10 @@ const follow: ReadySpec = {
   },
   show: {
     meetings: { lead: js("(r) => leaf(r.date)"), sub: js("(r) => line(dateWords(r.date), r.people)"), side: js('(r) => { const n = linked("followups", "meeting", r.id).filter((f) => !f.done).length; return n ? `${n} open` : ""; }') },
-    followups: { lead: js("(r) => face(r.who)"), sub: js('(r, from) => line(r.who, from !== "meetings" && nameOf("meetings", r.meeting))'), due: js("(r) => r.due"), done: js("(r) => r.done"), tick: js("(r) => ({ done: !r.done })"), tickWord: "Done" },
+    followups: { lead: js("(r) => face(r.who)"), sub: js('(r, from) => line(r.who, from !== "meetings" && nameOf("meetings", r.meeting), often(r.repeats))'), due: js("(r) => r.due"), done: js("(r) => r.done"), tick: js("(r) => ({ done: !r.done })"), tickWord: "Done" },
   },
   pages: {
-    meetings: { sub: js("(r) => dateWords(r.date)"), facts: ["people"], texts: ["notes"],
+    meetings: { sub: js("(r) => dateWords(r.date)"), facts: ["people"], texts: ["notes", "papers"],
       lists: [{ table: "followups", by: "meeting", sort: js('(a, b) => a.done - b.done || byDate("due")(a, b)'), empty: "Nothing agreed yet. Add who does what, and by when." }] },
   },
   headline: js(`() => {
@@ -280,14 +281,15 @@ const follow: ReadySpec = {
       { what: "Ask two people about weekend cover", who: "Jonas", due: on(-1), meeting: "m1", done: false },
       { what: "Get a price for a second till", who: "Sofia", due: on(10), meeting: "m1", done: false },
       { what: "Send the signed offer back", who: "Sofia", due: on(0), meeting: "m2", done: false },
+      { what: "Send the week's orders to the supplier", who: "Noor", due: on(4), meeting: "m2", repeats: "Every week", done: false },
       { what: "Change the order to twice a month", who: "Noor", due: on(-5), meeting: "m2", done: true },
       { what: "Cut the travel costs in the draft", who: "Liam", due: on(5), meeting: "m3", done: false },
     ],
   },
   plan: {
     who: "Someone who leaves meetings with promises and wants none of them forgotten.",
-    features: ["Add, edit and remove meetings and follow-ups, with Undo", "Everything still open across all meetings, late ones first; tick one off", "Open a meeting to read its notes and add what was agreed", "Search the notes, and filter follow-ups by who does them"],
-    rules: ["Late: not done, with a date before today", "Open follow-ups are in order of their date; those with no date come last"],
+    features: ["Add, edit and remove meetings and follow-ups, with Undo", "Everything still open across all meetings, late ones first; tick one off", "Open a meeting to read its notes and papers and add what was agreed", "Let a follow-up come back every day, week or month", "Search the notes, and filter follow-ups by who does them"],
+    rules: ["Late: not done, with a date before today", "A follow-up that comes back: when it is done, the next one is added with its next date", "Open follow-ups are in order of their date; those with no date come last"],
     widget: "open follow-ups, soonest first", doneWhen: ["Ticking off a follow-up moves it from Open to Done; Undo brings it back"],
   },
 };
@@ -296,7 +298,7 @@ const customers: ReadySpec = {
   id: "customers", name: "Customer list", icon: "users", style: STYLES.customers,
   description: "The people you work with, what was said, and who to contact next.",
   tables: {
-    customers: { one: "customer", many: "customers", title: "name", fields: { name: "text!", company: "text", email: "email", phone: "text", stage: "choice: New | Talking | Customer | Past", contactNext: "date", about: "long" } },
+    customers: { one: "customer", many: "customers", title: "name", fields: { name: "text!", company: "text", email: "email", phone: "text", stage: "choice: New | Talking | Customer | Past", contactNext: "date", about: "long", papers: "files" } },
     notes: NOTES("customer"),
   },
   main: "customers",
@@ -313,7 +315,7 @@ const customers: ReadySpec = {
     notes: NOTE_LOOK,
   },
   pages: {
-    customers: { sub: js("(r) => r.company"), quick: ["stage"], facts: ["contactNext", "email", "phone"], texts: ["about"], lists: [{ table: "notes", by: "customer", sort: js('newestFirst("date")'), notes: true }] },
+    customers: { sub: js("(r) => r.company"), quick: ["stage"], facts: ["contactNext", "email", "phone"], texts: ["about", "papers"], lists: [{ table: "notes", by: "customer", sort: js('newestFirst("date")'), notes: true }] },
   },
   hues: { New: HUE.blue, Talking: HUE.amber, Customer: HUE.green, Past: HUE.grey },
   headline: js(`() => {
@@ -345,7 +347,7 @@ const customers: ReadySpec = {
   },
   plan: {
     who: "Someone who keeps up with customers by themselves or with a few others, without a large sales system.",
-    features: ["Add, edit and remove customers, with Undo", "Search names, companies and notes, and filter by stage", "Open a customer to change the stage and add dated notes", "See who to contact this week, late ones first", "Drag a customer to another stage"],
+    features: ["Add, edit and remove customers, with Undo", "Search names, companies and notes, and filter by stage", "Open a customer to change the stage, keep papers and add dated notes", "See who to contact this week, late ones first", "Drag a customer to another stage"],
     rules: ["To contact: the date under Contact next is up to 7 days from today, or past"],
     widget: "who to contact next, soonest first", doneWhen: ["Adding a note to a customer shows it at the top of their notes with today's date"],
   },
@@ -355,7 +357,7 @@ const decisions: ReadySpec = {
   id: "decisions", name: "Decision log", icon: "book", style: STYLES.decisions,
   description: "What was decided, why, and when to look at it again.",
   tables: {
-    decisions: { one: "decision", many: "decisions", title: "decision", fields: { decision: "text!", topic: "text", date: "date", status: "choice: Decided | Thinking about it | Changed", decidedBy: "text", lookAgain: "date", reason: "long", otherOptions: "long" } },
+    decisions: { one: "decision", many: "decisions", title: "decision", fields: { decision: "text!", topic: "text", date: "date", status: "choice: Decided | Thinking about it | Changed", decidedBy: "text", lookAgain: "date", reason: "long", otherOptions: "long", papers: "files" } },
   },
   main: "decisions",
   views: {
@@ -366,7 +368,7 @@ const decisions: ReadySpec = {
       sort: js('byDate("lookAgain")'), group: js('(r) => (daysTo(r.lookAgain) <= 0 ? "Now" : dueGroup(r.lookAgain))'), empty: ["Nothing to look at again", "Give a decision a date under Look again, and it shows here."] },
   },
   show: { decisions: { lead: js('(r) => (view === "again" && !page ? leaf(r.lookAgain, daysTo(r.lookAgain) <= 0) : mark(r.topic))'), sub: js("(r) => line(r.topic, r.decidedBy, r.lookAgain && `look again ${dateWords(r.lookAgain)}`)"), tag: js('(r) => (r.status === "Decided" ? "" : r.status)'), side: js("(r) => dateWords(r.date)") } },
-  pages: { decisions: { sub: js("(r) => line(r.topic, dateWords(r.date))"), quick: ["status"], facts: ["decidedBy", "lookAgain"], texts: ["reason", "otherOptions"] } },
+  pages: { decisions: { sub: js("(r) => line(r.topic, dateWords(r.date))"), quick: ["status"], facts: ["decidedBy", "lookAgain"], texts: ["reason", "otherOptions", "papers"] } },
   hues: { Decided: HUE.green, "Thinking about it": HUE.amber, Changed: HUE.grey },
   headline: js(`() => {
   const now = rows("decisions").filter((r) => r.lookAgain && daysTo(r.lookAgain) <= 0).length;
@@ -391,7 +393,7 @@ const decisions: ReadySpec = {
   },
   plan: {
     who: "Someone who wants to remember why things were decided, for themselves or for people who join later.",
-    features: ["Add, edit and remove decisions, with Undo", "Newest first; search every word, and filter by topic or status", "Open a decision to read the reason and the other options", "Set a date to look at a decision again, and see the ones that are due"],
+    features: ["Add, edit and remove decisions, with Undo", "Newest first; search every word, and filter by topic or status", "Open a decision to read the reason, the other options and the papers behind it", "Set a date to look at a decision again, and see the ones that are due"],
     rules: ["Decisions are in order of their date, the newest first", "Now: the date under Look again is today or past"],
     widget: "decisions to look at again, soonest first", doneWhen: ["Searching for a word that is only in a reason finds that decision"],
   },
@@ -401,7 +403,7 @@ const equipment: ReadySpec = {
   id: "equipment", name: "Equipment log", icon: "box", style: STYLES.equipment,
   description: "What you own, who has it, and when it is due back.",
   tables: {
-    items: { one: "item", many: "items", title: "name", fields: { name: "text!", kind: "text", label: "text unique", state: "choice: Works | In repair | Missing | No longer used", bought: "date", warrantyUntil: "date", notes: "long" } },
+    items: { one: "item", many: "items", title: "name", labels: { photos: "Photos and receipt" }, fields: { name: "text!", kind: "text", label: "text unique", state: "choice: Works | In repair | Missing | No longer used", bought: "date", warrantyUntil: "date", notes: "long", photos: "files" } },
     loans: { one: "loan", many: "loans", title: "who", fields: { item: "link!: items", who: "text!", since: "date", dueBack: "date", returned: "date" } },
   },
   main: "items",
@@ -418,7 +420,7 @@ const equipment: ReadySpec = {
       due: js("(r) => (r.returned ? null : r.dueBack)"), done: js("(r) => !!r.returned"), tick: js("(r) => ({ returned: r.returned ? null : today() })"), tickWord: "Back" },
   },
   pages: {
-    items: { sub: js('(r) => (loanOf(r.id) ? `With ${loanOf(r.id).who}${loanOf(r.id).dueBack ? `, due back ${dateWords(loanOf(r.id).dueBack)}` : ""}` : whereIs(r))'), quick: ["state"], facts: ["kind", "label", "bought", "warrantyUntil"], texts: ["notes"],
+    items: { sub: js('(r) => (loanOf(r.id) ? `With ${loanOf(r.id).who}${loanOf(r.id).dueBack ? `, due back ${dateWords(loanOf(r.id).dueBack)}` : ""}` : whereIs(r))'), quick: ["state"], facts: ["kind", "label", "bought", "warrantyUntil"], texts: ["notes", "photos"],
       lists: [{ table: "loans", by: "item", sort: js('(a, b) => !!a.returned - !!b.returned || newestFirst("since")(a, b)'), empty: "Nobody has borrowed this yet." }] },
   },
   hues: { Out: HUE.amber, Here: HUE.green, "In repair": HUE.blue, Missing: HUE.red, "No longer used": HUE.grey },
@@ -469,7 +471,7 @@ const gone = (r) => r.state === "No longer used";`),
   },
   plan: {
     who: "A team, a club or a school that hands out equipment and wants to know where it is.",
-    features: ["Add, edit and remove equipment and loans, with Undo", "See what is out now, late ones first, and tick one when it is back", "Search the equipment and filter it by kind or by what is here, out, in repair or missing", "Open an item to see everyone who has had it"],
+    features: ["Add, edit and remove equipment and loans, with Undo", "See what is out now, late ones first, and tick one when it is back", "Search the equipment and filter it by kind or by what is here, out, in repair or missing", "Open an item for its photos, its receipt and everyone who has had it"],
     rules: ["An item is out while it has a loan with no date under Returned; it cannot be lent twice at the same time", "What is in repair, missing or no longer used cannot be lent; what is no longer used does not count", "Late: out, with a date under Due back before today"],
     widget: "what is out, the soonest due back first", doneWhen: ["Ticking a loan as back takes it off Out now and shows the item as Here; Undo puts it back"],
   },
@@ -479,7 +481,7 @@ const hiring: ReadySpec = {
   id: "hiring", name: "Hiring tracker", icon: "hire", style: STYLES.hiring,
   description: "Candidates by stage, with notes, a score and the next step for each.",
   tables: {
-    candidates: { one: "candidate", many: "candidates", title: "name", fields: { name: "text!", role: "text", stage: "choice: Applied | Call | Interview | Offer | Hired | Not now", score: "choice: No score | 1 of 5 | 2 of 5 | 3 of 5 | 4 of 5 | 5 of 5", nextStep: "date", email: "email", website: "url", about: "long" } },
+    candidates: { one: "candidate", many: "candidates", title: "name", labels: { papers: "CV and papers" }, fields: { name: "text!", role: "text", stage: "choice: Applied | Call | Interview | Offer | Hired | Not now", score: "choice: No score | 1 of 5 | 2 of 5 | 3 of 5 | 4 of 5 | 5 of 5", nextStep: "date", email: "email", website: "url", about: "long", papers: "files" } },
     notes: NOTES("candidate"),
   },
   main: "candidates",
@@ -496,7 +498,7 @@ const hiring: ReadySpec = {
     notes: NOTE_LOOK,
   },
   pages: {
-    candidates: { sub: js("(r) => r.role"), quick: ["stage", "score"], facts: ["nextStep", "email", "website"], texts: ["about"], lists: [{ table: "notes", by: "candidate", sort: js('newestFirst("date")'), notes: true }] },
+    candidates: { sub: js("(r) => r.role"), quick: ["stage", "score"], facts: ["nextStep", "email", "website"], texts: ["about", "papers"], lists: [{ table: "notes", by: "candidate", sort: js('newestFirst("date")'), notes: true }] },
   },
   hues: { Applied: HUE.blue, Call: HUE.teal, Interview: HUE.violet, Offer: HUE.amber, Hired: HUE.green, "Not now": HUE.grey },
   headline: js(`() => {
@@ -532,7 +534,7 @@ const bestFirst = (a, b) => scored(b).localeCompare(scored(a)) || byDate("nextSt
   },
   plan: {
     who: "Someone who hires a few people a year and wants every candidate treated well.",
-    features: ["Add, edit and remove candidates, with Undo", "Drag a candidate to the next stage", "Open a candidate to change the stage or score and add dated notes", "Search everything that was written, and filter by role or stage", "See the next steps of this week"],
+    features: ["Add, edit and remove candidates, with Undo", "Drag a candidate to the next stage", "Open a candidate to change the stage or score, keep their CV and add dated notes", "Search everything that was written, and filter by role or stage", "See the next steps of this week"],
     rules: ["Next steps count only for candidates who are not hired or set to Not now", "Candidates with the best score come first"],
     widget: "the next step of each candidate, soonest first", doneWhen: ["Moving a candidate to Hired takes them off This week"],
   },
@@ -542,7 +544,7 @@ const content: ReadySpec = {
   id: "content", name: "Content calendar", icon: "announce", style: STYLES.content,
   description: "What you publish, where and when, from first idea to published.",
   tables: {
-    posts: { one: "post", many: "posts", title: "title", fields: { title: "text!", channel: "choice: Blog | Newsletter | Instagram | LinkedIn | Video | Other", goesOut: "date", status: "choice: Idea | Writing | Ready | Published", owner: "text", link: "url", text: "long" } },
+    posts: { one: "post", many: "posts", title: "title", fields: { title: "text!", channel: "choice: Blog | Newsletter | Instagram | LinkedIn | Video | Other", goesOut: "date", status: "choice: Idea | Writing | Ready | Published", owner: "text", link: "url", repeats: "repeat: goesOut | link | text", text: "long", pictures: "files" } },
   },
   main: "posts",
   views: {
@@ -554,7 +556,7 @@ const content: ReadySpec = {
       sort: js('(a, b) => isOut(a) - isOut(b) || (isOut(a) ? newestFirst("goesOut") : byDate("goesOut"))(a, b)'), group: js('(r) => (isOut(r) ? "Published" : dueGroup(r.goesOut))'), empty: ["No posts yet", "Add an idea. It can get a date later."] },
   },
   show: { posts: { lead: js("(r) => mark(r.channel)"), sub: js("(r) => line(r.channel, r.owner)"), tag: js("(r) => r.status"), due: js("(r) => r.goesOut"), done: js("isOut") } },
-  pages: { posts: { sub: js("(r) => r.channel"), quick: ["status", "channel"], facts: ["goesOut", "owner", "link"], texts: ["text"] } },
+  pages: { posts: { sub: js("(r) => r.channel"), quick: ["status", "channel"], facts: ["goesOut", "owner", "link", "repeats"], texts: ["text", "pictures"] } },
   hues: { Idea: HUE.grey, Writing: HUE.amber, Ready: HUE.blue, Published: HUE.green, Blog: HUE.orange, Newsletter: HUE.violet, Instagram: HUE.pink, LinkedIn: HUE.blue, Video: HUE.red, Other: HUE.grey },
   marks: { Blog: "text", Newsletter: "mail", Instagram: "image", LinkedIn: "briefcase", Video: "play", Other: "announce" },
   headline: js(`() => {
@@ -581,8 +583,8 @@ const content: ReadySpec = {
   },
   plan: {
     who: "Someone who publishes for a shop, a club or a team and wants to see the month at a glance.",
-    features: ["Add, edit and remove posts, with Undo; press a day on the calendar to plan one", "Drag a post from idea to published", "Search posts, and filter by channel, status or owner", "Open a post to read its text, change its status and open its link"],
-    rules: ["Late: not published, with a date before today"],
+    features: ["Add, edit and remove posts, with Undo; press a day on the calendar to plan one", "Drag a post from idea to published", "Search posts, and filter by channel, status or owner", "Open a post to read its text, see its pictures, change its status and open its link", "Let a post come back every week or month"],
+    rules: ["Late: not published, with a date before today", "A post that comes back: when it is published, the next one is added as an idea with its next date and no text"],
     widget: "what goes out next, soonest first", doneWhen: ["Moving a post to Published takes it out of Going out next"],
   },
 };

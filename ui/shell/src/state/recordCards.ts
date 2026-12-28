@@ -6,6 +6,7 @@ import type { CollabScope, Context, MiniEvent } from "@mini/types";
 import { parseCoreDoc, type CoreEntry } from "@mini/types/coreRoom";
 import { type Looked, RECORD_LIMITS, type RecordCard, type RecordChoice, type RecordDate, type RecordRef } from "@mini/types/recordCard";
 import { recordKeyOf, recordOfKey, recordsRoom, saysDone, statusFieldOf, type StatusValue } from "@mini/types/recordLinks";
+import { homeIn } from "@mini/sdk/joinedRecords";
 import { appLine, recordName, tableOf, upper } from "@mini/sdk/madeRecords";
 import { allFrames, post, type FrameCtx } from "../frame/bridge";
 import { readTeamRoom, roomClosed } from "./coreRooms";
@@ -75,7 +76,7 @@ export async function lookFor(app: Asker, context: Context | undefined, refs: re
     if (!on || !t) { const here = appById.peek().get(r.app); return { ...r, is: here?.enabled ? "closed" : "noApp" }; }
     watch(from, scope, t);
     try {
-      const row = (await rowsOf(scope, t)).filter((e) => e.id === on.id).flatMap(real)[0], card = row ? cardOf(t, on.id, row.value, scope.capabilities.canWrite, await everyoneMaySee(scope, t)) : null;
+      const found = homeIn(await rowsOf(scope, t), on.id), row = found && real(found)[0], card = row ? cardOf(t, row.id, row.value, scope.capabilities.canWrite, await everyoneMaySee(scope, t)) : null;
       keep(scope, r, card);
       return card ? { ...r, is: "here", record: card } : { ...r, is: "gone" };
     } catch (e) {

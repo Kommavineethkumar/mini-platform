@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { defineConfig, type Plugin, type ProxyOptions } from "vite";
 import preact from "@preact/preset-vite";
 import { configDefaults } from "vitest/config";
+import { teamRecordsFromSource } from "../../sdk/js/teamRecordsFromSource";
 import { bootPacks } from "./bootPacks";
 
 // The host embeds ui/shell/dist. For `pnpm --filter @mini/shell dev` the API and app assets are proxied to a host
@@ -159,7 +160,7 @@ const prebundleAliases = testPrebundleAliases();
 export default defineConfig({
   base: "/",
   plugins: IN_VITEST
-    ? [inlineIconPackModules(), bootPacks()]
+    ? [inlineIconPackModules(), bootPacks(), teamRecordsFromSource()]
     : [sharedFonts, sharedKitCss(), bootPacks(), preact({ prefreshEnabled: true, devToolsEnabled: true })],
   ...(IN_VITEST
     ? {

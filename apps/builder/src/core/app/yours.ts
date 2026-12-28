@@ -499,10 +499,13 @@ export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yo
     // The app's own button, like New task, may open something further down: then that is what the person wants to see.
     // Asked on the way down: the app's own way back, pressed over there, has already led here when the click comes up again.
     let here = false;
-    doc.addEventListener("click", () => { here = on; }, true);
+    // So is whether it was one of Mini's: pressed, Manage in the team's line is gone from the page when the click comes up.
     doc.addEventListener("click", (e) => {
       const b = (e.target as Element | null)?.closest?.("button,a,[role=button]");
-      if (!here || !on || !b || b.closest(`[data-mini-team-bar],${MINI},[role=status],dialog,[role=dialog],[popover]`)) return;
+      here = on && !!b && !b.closest(`[data-mini-team-bar],${MINI},[role=status],dialog,[role=dialog],[popover]`);
+    }, true);
+    doc.addEventListener("click", () => {
+      if (!here || !on) return;
       setTimeout(() => {
         if (on && !over()) turn(false, true);
       }, 60);

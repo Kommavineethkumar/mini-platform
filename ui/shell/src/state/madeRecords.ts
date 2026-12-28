@@ -8,6 +8,7 @@ import { repeatRules } from "@mini/types/recordRepeat";
 import { recordTimes, type RecordTimes } from "@mini/types/recordTimes";
 import type { RecordFields, RecordSet } from "@mini/types/sharedItem";
 import { anyName, appLine, changesFor, type MadeAction, type MadeTable, madeTables, recordName, tableOf } from "@mini/sdk/madeRecords";
+import { homeIn } from "@mini/sdk/joinedRecords";
 import { everyoneSees, readRoles } from "@mini/sdk/team-roles";
 import { api, HostError } from "../api/client";
 import { scopeFor } from "./collabScope";
@@ -57,9 +58,9 @@ export async function recordAt(app: string, key: string): Promise<{ table: Share
 
 /** Records are the whole workspace's, also for an app that is open in one of its projects. */
 export const recordScope = (scope: CollabScope | null | undefined): CollabScope | null => (scope && scope.kind !== "personal" ? workspaceOf(scope) : null);
-/** One record as it is now. `times` hears how its times were kept, so that they go back with the moment they are (sdk/types/recordTimes.ts). */
+/** One record as it is now: under its own id, or as the one it was made one with, whose id it then has. `times` hears how its times were kept, so that they go back with the moment they are (sdk/types/recordTimes.ts). */
 export async function readRecord(scope: CollabScope, table: SharedTable, id: string, times: RecordTimes = recordTimes()): Promise<(CoreEntry & { value: Record<string, unknown> }) | null> {
-  const e = (await readTeamRoom(scope, table.appId, recordsRoom(table.team, table.table))).find((x) => x.id === id), now = e && asNow(table, isObj(e.value) ? { ...e, value: times.here(id, e.value) } : e);
+  const e = homeIn(await readTeamRoom(scope, table.appId, recordsRoom(table.team, table.table)), id), now = e && asNow(table, isObj(e.value) ? { ...e, value: times.here(e.id, e.value) } : e);
   return now && isObj(now.value) ? { ...now, value: now.value } : null;
 }
 
@@ -88,7 +89,7 @@ async function comesBack(scope: CollabScope, table: SharedTable, id: string, fro
   const plan = table.repeats;
   if (!plan || ![plan.field, plan.date, plan.status].every((n) => table.fields.some((f) => f.name === n)) || same(from[plan.status], to[plan.status])) return { value: to };
   // Mini's window does not know every kind of field, such as a photo. What the next one starts without holds for those too.
-  const names = [...new Set([...table.fields.map((f) => f.name), ...Object.keys(plan.clear)])], after = await readRecord(scope, table, rules.nextId(id));
+  const names = [...new Set([...table.fields.map((f) => f.name), ...Object.keys(plan.clear)])], there = await readRecord(scope, table, rules.nextId(id)), after = there?.id === rules.nextId(id) ? there : null;
   const got = rules.roll(plan, names, { ...from, id }, { ...to, id }, (k) => (after && k === after.id ? { ...after.value, id: k } : undefined));
   /** As it is kept: what this set goes under the names those fields had before as well. */
   const kept = (r: Record<string, unknown>) => ({ ...bare(r), ...alongside(Object.fromEntries(names.filter((n) => JSON.stringify(r[n]) !== JSON.stringify(to[n])).map((n) => [n, r[n] ?? null])), table.moved) });
@@ -124,11 +125,11 @@ export async function setRecord(scope: CollabScope, app: string, key: string, fi
       const value: Record<string, unknown> = { ...now.value, ...set, ...alongside(Object.fromEntries(Object.keys(fields).map((f) => [f, set[f] ?? null])), table.moved) };
       for (const f of emptied) delete value[f];
       const room = recordsRoom(table.team, table.table), as = doer.rule ? ruleSession : session;
-      const comes = await comesBack(scope, table, on.id, now.value, value);
-      const r = await writeTeamRoom(scope, table.appId, room, as, [{ op: "set", id: on.id, value: times.sent(on.id, comes.value), ifSeq: now.seq }, ...(comes.next ? [{ op: "set" as const, id: comes.next.id, value: times.sent(comes.next.id, comes.next.value), ifSeq: 0 }] : [])]);
+      const comes = await comesBack(scope, table, now.id, now.value, value);
+      const r = await writeTeamRoom(scope, table.appId, room, as, [{ op: "set", id: now.id, value: times.sent(now.id, comes.value), ifSeq: now.seq }, ...(comes.next ? [{ op: "set" as const, id: comes.next.id, value: times.sent(comes.next.id, comes.next.value), ifSeq: 0 }] : [])]);
       const kept = r?.applied.find((a) => a.i === 0), next = comes.next && r?.applied.find((a) => a.i === 1);
       if (kept) {
-        if (doer.rule) for (const a of next ? [kept, next] : [kept]) wroteIt(table.appId, a.i ? String(comes.next?.id) : on.id, a.seq);
+        if (doer.rule) for (const a of next ? [kept, next] : [kept]) wroteIt(table.appId, a.i ? String(comes.next?.id) : now.id, a.seq);
         // As it was made, so it goes with what made it. Should this not come through, it stays: a date too many is seen, one too few is not.
         if (comes.drop) await writeTeamRoom(scope, table.appId, room, as, [{ op: "del", id: comes.drop.id, ifSeq: comes.drop.seq }]).catch(() => null);
         return { ok: true, was };
@@ -192,7 +193,7 @@ export async function dropRecord(scope: CollabScope, app: string, key: string, s
   const { table, on } = at;
   const now = await readRecord(scope, table, on.id);
   if (!now) return true;
-  if (now.seq !== seq || !(await untouched(scope, table, on.id))) return false;
+  if (now.id !== on.id || now.seq !== seq || !(await untouched(scope, table, on.id))) return false;
   return !!(await writeTeamRoom(scope, app, recordsRoom(table.team, table.table), doer.rule ? ruleSession : session, [{ op: "del", id: on.id, ifSeq: seq }]))?.applied.length;
 }
 
