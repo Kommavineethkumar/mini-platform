@@ -232,6 +232,9 @@ function bootAgentWork(win: Window & { __mb?: unknown }, cfg: WorkConfig) {
     const back = () => { if (on.length && !hidden()) void read(); };
     win.addEventListener("focus", back);
     doc.addEventListener("visibilitychange", back);
+    // Mini marks the page of an app in a tab that is not on screen, which raises no event of its own.
+    const Observer = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+    if (Observer) new Observer(back).observe(doc.documentElement, { attributes: true, attributeFilter: ["data-frame-hidden"] });
     const applySample = (input: Record<string, unknown>) => {
       if (!sample) return;
       if (input.fill && typeof input.fill === "object") {
