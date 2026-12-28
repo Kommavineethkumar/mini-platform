@@ -14,7 +14,7 @@ vi.mock("@mini/sdk", async load => ({
   mini: {
     get context() { return { account: "fixture", workspace: fx.workspace }; },
     request: fx.request,
-    collab: { room: fx.room, onScope: (listener: typeof fx.listener) => { fx.listener = listener; return () => { fx.listener = undefined; }; } },
+    collab: { room: (await import("./hearing")).hearing(fx.room), onScope: (listener: typeof fx.listener) => { fx.listener = listener; return () => { fx.listener = undefined; }; } },
     ui: { setTitle() {}, openView: fx.openView }, activeInterval: () => () => {}, cap: async () => ({}),
   },
 }));
