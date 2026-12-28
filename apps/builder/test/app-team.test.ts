@@ -277,6 +277,33 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     vi.unstubAllGlobals();
   }, 15_000);
 
+  it("a ready-made app offers only what this person may do", async () => {
+    const spec = SPECS.find((x) => x.id === "customers");
+    if (!spec) throw new Error("no ready-made app");
+    const o = office(draft(composeApp(spec).html), { levels: true });
+    const sam = o.person("Sam", "member", { kv: [["tb:customers:c1", { id: "c1", createdAt: 1, updatedAt: 1, name: "Bo Lind", stage: "New" }]] });
+    // biome-ignore lint/complexity/useArrowFunction: the page calls it with new, which an arrow function does not allow
+    vi.stubGlobal("Option", function (words: string, value: string) { const el = sam.win.document.createElement("option"); el.textContent = words; el.setAttribute("value", value); return el; });
+    await says(sam, "Only you can see these records");
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await says(kim, "Shared with Sales");
+    const field = (sel: string) => kim.el(sel) as HTMLInputElement;
+    const offered = () => [field("#add").hidden, field("#record-edit").hidden, field("#record-quick select").disabled, field("#note-form").hasAttribute("data-mini-off")];
+    kim.send({ type: "command", name: "view.params", args: { table: "customers", record: "c1" } });
+    await see(() => kim.el("#record-name").textContent, "Bo Lind");
+    await see(offered, [true, false, false, false]);
+    o.say("Sam", "add");
+    await see(offered, [true, true, true, false]);
+    o.say("Sam", "view");
+    await see(offered, [true, true, true, true]);
+    kim.el("#back").click();
+    await see(() => field("#add").hidden, true);
+    o.say("Sam", "add");
+    await see(() => field("#add").hidden, false);
+    vi.unstubAllGlobals();
+  }, 15_000);
+
   it("the team's \"What changed\" hears that something was done, not to what, and a press there opens what is new", async () => {
     const o = office(draft()), sam = o.person("Sam");
     const did = (p: typeof sam) => p.toShell.filter((m) => m.type === "shared.did").map((m) => ({ words: m.words, item: m.item }));
