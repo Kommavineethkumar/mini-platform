@@ -190,6 +190,10 @@ describe("a record of a made app", () => {
     const now = readRecords(new Map<string, unknown>([["local.leads", { items: [item], live: true }], ["local.crm", { items: [], live: true }]]), links);
     expect([...now]).toEqual([[shared.key, { title: "Acme Ltd", stands: "Won", done: true }], [mine.key, "gone"]]);
     expect([...now.values()].map((n) => recordSaid(n, { name: "Leads" }))).toEqual(["Won · Leads", "No longer in Leads"]);
+    // Not for this person: that is said, and not that it is gone.
+    const closed = readRecords(new Map([["local.leads", { items: [], live: false, closed: true }]]), links);
+    expect([...closed]).toEqual([[shared.key, "closed"]]);
+    expect(recordSaid("closed", { name: "Leads" })).toBe("You can't see it in Leads");
     // From a copy, from nobody, or in no shape Board knows: nothing is said.
     for (const answer of [{ items: [], live: false }, { items: [] }, { items: "x", live: true }, null]) expect(readRecords(new Map([["local.leads", answer]]), links).size, JSON.stringify(answer)).toBe(0);
   });

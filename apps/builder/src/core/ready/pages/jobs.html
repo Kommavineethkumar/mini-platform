@@ -158,7 +158,8 @@ function acts(j, all) {
 
 // ---- The lists ----
 const go = (j, words = j.what) => named(button(words, "press", () => openJob(j.id), `go ${j.id}`), `Open ${j.what}`);
-const clash = (j) => j.who && j.at && open().find((x) => x.id !== j.id && x.day === j.day && x.at === j.at && key(x.who) === key(j.who));
+const slot = (j) => `${j.day} ${j.at} ${key(j.who)}`;
+const clash = (j) => j.who && j.at && once("slots", () => partsBy(open(), slot)).get(slot(j))?.find((x) => x.id !== j.id);
 function jobRow(j, ...more) {
   const { left } = stand(j), other = clash(j);
   return make("li", "item row", make("span", "at", atWords(j)), make("div", "grow", go(j), make("p", "sub", place(j)), left && make("p", "wait", `Left to do: ${short(left.left)}`), other && make("p", "bad", `${j.who} has another job at this time: ${short(other.what)}`)), stateOf(j), ...more, ...acts(j));
@@ -168,18 +169,20 @@ const takes = (j) => taker("jobs", j.id, j.who, j.what, () => changeAll("jobs", 
 function drawToday() {
   drawWhose($("whose"));
   const all = open().sort(byTime), is = (j) => stand(j).there.length || (j.day && j.day <= today()), list = all.filter((j) => is(j) && (!mine || doers(j).some(isMe)));
-  const old = list.filter((j) => !stand(j).there.length && j.day < today()), now = list.filter((j) => !old.includes(j)), names = [...new Map(now.flatMap((j) => doers(j).map((n) => [key(n), n || ""]))).values()].sort((a, b) => isMe(b) - isMe(a) || !a - !b || a.localeCompare(b));
+  const isOld = (j) => !stand(j).there.length && j.day < today(), old = list.filter(isOld), of = new Map();
+  for (const j of list) if (!isOld(j)) for (const [k, n] of new Map(doers(j).map((n) => [key(n), n || ""]))) { const g = of.get(k) || of.set(k, { jobs: [] }).get(k); g.n = n; g.jobs.push(j); }
+  const [now, more] = firstOf("today", [...of.values()].sort((a, b) => isMe(b.n) - isMe(a.n) || !a.n - !b.n || a.n.localeCompare(b.n)).flatMap(({ n, jobs }) => jobs.map((j) => ({ n, j }))));
   $("today-name").textContent = list.length ? `${count(list.length, "job")} to do` : mine ? "Nothing of yours today" : "Nothing to do today";
   $("today").replaceChildren(...[
     old.length && group(make("span", "wait", "Still open from before"), "old", old, (j) => jobRow(j, takes(j), named(changer("Do it today", "", "jobs", j.id, () => changeAll("jobs", [[j.id, { day: today() }]], `Today: ${short(j.what)}`, j), `now ${j.id}`), `Do it today: ${j.what}`))),
-    ...names.map((n) => group(person(n), `of ${n}`, now.filter((j) => doers(j).some((x) => key(x) === key(n))), (j) => jobRow(j, !n && me() && may("edit", "jobs", j.id) && takes(j)))),
+    ...[...partsBy(now, (x) => x.n)].map(([n, some]) => group(person(n), `of ${n}`, some, ({ j }) => jobRow(j, !n && me() && may("edit", "jobs", j.id) && takes(j)))), ...more,
     !list.length && make("p", "sub", mine ? (me() ? "Press Only mine again to see everybody's." : "Type your name to see your jobs.") : rows("jobs").length ? "Look at Next days for what is to come." : "Add the first job: what is to do, for whom, and who goes there.")].filter(Boolean));
 }
 function drawPlan() {
-  const list = open().filter((j) => !stand(j).there.length && (!j.day || j.day > today())).sort(byTime), days = [...new Set(list.map((j) => j.day || ""))];
+  const list = open().filter((j) => !stand(j).there.length && (!j.day || j.day > today())).sort(byTime), [some, more] = firstOf("plan", list);
   $("plan-name").textContent = list.length ? `${count(list.length, "job")} to come` : "No jobs to come";
   const row = (j) => make("li", "item row", make("span", "at", atWords(j)), make("div", "grow", go(j), make("p", "sub", place(j)), clash(j) && make("p", "bad", `${j.who} has another job at this time`)), takes(j), changer("Change", "quiet", "jobs", j.id, () => edit("jobs", { id: j.id }), `change ${j.id}`));
-  $("plan").replaceChildren(...(list.length ? days.map((d) => group(d ? nearWords(d) : "No day yet", `plan ${d}`, list.filter((j) => (j.day || "") === d), row)) : [make("p", "sub", "Jobs with a later day, and those without a day, stand here.")]));
+  $("plan").replaceChildren(...(list.length ? [...[...partsBy(some, (j) => j.day || "")].map(([d, of]) => group(d ? nearWords(d) : "No day yet", `plan ${d}`, of, row)), ...more] : [make("p", "sub", "Jobs with a later day, and those without a day, stand here.")]));
 }
 /** What is not finished, for whoever comes next. */
 const lefts = () => open().filter((j) => stand(j).left).sort((a, b) => stand(b).left.on.localeCompare(stand(a).left.on));
@@ -235,10 +238,10 @@ $("new").addEventListener("click", () => edit("jobs", { given: { day: view === "
 $("back").addEventListener("click", () => { const id = at; show(from); document.querySelector(`[data-key="go ${CSS.escape(id)}"]`)?.focus(); });
 $("add-part").addEventListener("click", () => { const j = TABLES.jobs.get(at); if (j) usePart(j); });
 $("find").addEventListener("input", redraw);
-$("tell").addEventListener("click", () => {
+$("tell").addEventListener("click", () => copyText("For the next shift", () => {
   const rest = open().filter((j) => j.day === today() && !logsOf(j).length).sort(byTime), there = open().filter((j) => stand(j).there.length && !stand(j).left);
-  copyText("For the next shift", [lefts().length && ["To go on with", ...lefts().map((j) => `- ${line(j.what, place(j))}\n  ${stand(j).left.left}${stand(j).left.who ? ` (${stand(j).left.who})` : ""}`)], there.length && ["Somebody is still there", ...there.map((j) => `- ${line(j.what, place(j), stand(j).there.map((l) => l.who).filter(Boolean).join(", "))}`)], rest.length && ["Not started today", ...rest.map((j) => `- ${line(j.what, place(j), j.who)}`)]].filter(Boolean).map((x) => x.join("\n")).join("\n\n"));
-});
+  return [lefts().length && ["To go on with", ...lefts().map((j) => `- ${line(j.what, place(j))}\n  ${stand(j).left.left}${stand(j).left.who ? ` (${stand(j).left.who})` : ""}`)], there.length && ["Somebody is still there", ...there.map((j) => `- ${line(j.what, place(j), stand(j).there.map((l) => l.who).filter(Boolean).join(", "))}`)], rest.length && ["Not started today", ...rest.map((j) => `- ${line(j.what, place(j), j.who)}`)]].filter(Boolean).map((x) => x.join("\n")).join("\n\n");
+}));
 function openRecord(table, r) { openJob(table === "jobs" ? r.id : r.job); }
 
 const widget = (own) => {

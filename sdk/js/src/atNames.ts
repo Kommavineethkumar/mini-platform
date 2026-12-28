@@ -24,6 +24,9 @@ export function namesAt(text: string, caret: number, people: readonly { id: stri
     if (said.startsWith(`${p.word.toLowerCase()} `)) return false;
     return name.startsWith(said) || (said !== "" && name.includes(` ${said}`));
   });
+  // Written out already, and it can be nobody else: a list of one would only stand over the button that sends it.
+  const [only] = names;
+  if (names.length === 1 && only && (said === only.word.toLowerCase() || said === only.name.toLowerCase())) return null;
   // Whose first name begins that way comes before whose last name does.
   const begins = (p: AtName) => (p.name.toLowerCase().startsWith(said) ? 0 : 1);
   names.sort((a, b) => begins(a) - begins(b) || a.name.localeCompare(b.name));

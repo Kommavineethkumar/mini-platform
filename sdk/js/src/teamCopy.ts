@@ -54,8 +54,20 @@ export async function roomHere<T = unknown>(ctx: WorkerCtx, room: string, proble
 }
 
 /**
+ * The answer says that the room is not this person's to read now: refused, not one of their places any more, or signed out. A host
+ * from before `collab.room` says "not_found" too, of the capability.
+ */
+const closedToThem = (e: unknown): boolean => {
+  const { code, message } = isObj(e) ? e : {};
+  return code === "forbidden" || code === "unauthenticated" || (code === "not_found" && !String(message ?? "").startsWith("Unknown capability"));
+};
+/** The Portal's own word that the person was taken out of the place. */
+const takenOut = (e: unknown): boolean => isObj(e) && isObj(e.detail) && e.detail.code === "access_removed";
+
+/**
  * Reads a team collab room live from the Portal via `collab.room/read`, falling back to this device's cached copy
- * (`roomHere`) when offline or on an older host. Returns null in a personal workspace or when the Portal denies access.
+ * (`roomHere`) when offline or on an older host. Returns null in a personal workspace, and when the person can not read the room
+ * now: the Portal denies access, no longer has them in that place, or they are signed out.
  */
 export async function liveRoomHere<T = unknown>(
   ctx: WorkerCtx,
@@ -86,8 +98,9 @@ export async function liveRoomHere<T = unknown>(
       return { place, live: true, entries };
     }
   } catch (e) {
-    const code = (e as { code?: unknown } | null)?.code;
-    if (code === "forbidden") return null;
+    // The copy is closed as the app itself closes it (collab.ts), which opens it again when the person can read the room again.
+    if (takenOut(e) && !opts?.scope) await ctx.cap("storage.kv", "set", { key: `collab/v1/t/${place}/${room}/access-removed`, value: true }).catch(() => {});
+    if (closedToThem(e)) return null;
     // Offline, older host, or test host without collab.room: fall back to the local cache.
   }
   const cached = await roomHere<T>(ctx, room, problemOf);

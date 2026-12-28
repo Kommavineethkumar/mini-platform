@@ -54,6 +54,8 @@ export interface MarkdownProps {
   onSource?: OpenSource;
   /** The name of an app was pressed where a footnote says which one a fact is from. Without it, its name alone is drawn. */
   onApp?: (place: Place) => void;
+  /** Draws a link to an item of an app among other words (teamrecords/); null for one that is drawn as any other. Keep it the same function between renders. */
+  mention?: (name: string, item: Place["item"]) => ComponentChildren | null;
   /** A link to a file of this workspace was pressed (files/, Labs). Without it such a link is its words alone, as it always was. */
   onFile?: (path: string) => void;
   /** Code kept from the Editor (code/) is drawn as a card, beside its file. Without it, as the quote it is. Keep it the same object between renders. */
@@ -164,6 +166,8 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       if (picture) { out.push(picture); continue; }
       const place = placeOfLink(m[6]);
       if (place && m[5]) {
+        const mention = c.mention?.(m[5], place.item);
+        if (mention) { out.push(mention); continue; }
         out.push(c.onApp ? <button type="button" class="md-wiki" title={place.item ? `Open ${m[5]} in ${appWords(place.app)}` : `Open ${m[5]}`} onClick={() => c.onApp?.(place)}>{m[5]}</button> : <span>{m[5]}</span>);
         continue;
       }
