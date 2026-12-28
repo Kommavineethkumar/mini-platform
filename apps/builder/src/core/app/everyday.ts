@@ -107,7 +107,10 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       const all = [["", f.type === "yesno" ? "All" : f.label + ": all"], ...list];
       if (p.want && !all.some((x) => x[0] === p.want)) all.push([p.want, f.type === "link" ? f.label + ": not here any more" : p.want]);
       const key = JSON.stringify(all);
-      if (e.miniKey === key) return;
+      if (e.miniKey === key) {
+        if (p.want) e.value = p.want;
+        return;
+      }
       e.miniKey = key;
       e.replaceChildren(...all.map((x) => miniEl("option", "", x[1], { value: x[0] })));
       e.value = all.some((x) => x[0] === was) ? was : "";
@@ -146,7 +149,6 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   });
   clear.addEventListener("click", () => {
     views.leave();
-    show({});
     changed();
     box.focus();
   });
@@ -199,7 +201,7 @@ export const EVERYDAY_NEEDS: Readonly<Record<string, readonly string[]>> = {
 /** How the model calls them (look.ts `HELPER_SIGNATURES`). */
 export const EVERYDAY_SIGNATURES: readonly string[] = [
   'editor("leads", lead) opens the whole dialog to change one record; editor("leads") or editor("leads", { stage: "New" }) adds one, with those values filled in. It has the form, checks, Save, Cancel and Remove with Undo, and the table\'s onChange redraws. A third argument may give { title: "Log a call", skip: ["position"] for what the app sets itself, check: (values) => "Due is before the start" or "", onDone: (lead) => ... }. Use it for every table and write no such dialog yourself',
-  'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as records that link to it; skip: ["position"]); each redraw then lists found.apply(leads.all()). It says itself when nothing matches: while found.active, leave your own empty state hidden',
+  'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as records that link to it; skip: ["position"]); each redraw then lists found.apply(leads.all()). It says itself when nothing matches: while found.active, leave your own empty state hidden. It also keeps what is shown as a named view, for the person or for everyone who shares the records: write no saved filters yourself, and give a filter of your own beside it (such as only mine) as also: { get: () => who, set: (x) => { who = x || ""; } }, so that a view keeps it too',
 ];
 
 /** What every app that keeps records does, whether or not the person asked. Goes in the build prompt under RECORDS. */

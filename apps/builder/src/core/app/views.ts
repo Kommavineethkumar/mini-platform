@@ -192,12 +192,30 @@ const css = JSON.stringify(
 /**
  * `savedViews(o)`: `select` picks a view, `keys` are the buttons for the one at hand. `now()` says what the list shows, `show(state)`
  * makes it so without drawing, `words(state)` says it for a person, `draw()` draws the app again, `clear()` takes the search and
- * filters off. Call `sync()` before the list is worked out and `look(on)` after; `on`: something is searched or picked.
+ * filters off. A ready-made page gives its `list` and `bar` in their place. Call `sync()` before the list is worked out and `look(on)` after; `on`: something is searched or picked.
  */
 export const VIEWS_BLOCK = r`function savedViews(o) {
   miniCss("views", ${css});
   const api = typeof mini !== "undefined" && mini.views ? mini.views(o.table) : null, where = "app:view:" + (o.at || o.table), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const select = miniEl("select", "field mk-views", null, { "aria-label": "View", "data-k": "view", hidden: "" }), keys = miniEl("span", "cluster mk-view-keys");
+  if (o.list) {
+    // A page's own search and filters: list has text, picks by name and what a view holds; bar has their controls.
+    const { list, bar } = o, box = bar.querySelector("input"), said = (s) => Object.values(s.by || {});
+    const some = () => Object.fromEntries(Object.entries(list.picks).filter((x) => x[1]));
+    o = {
+      ...o,
+      show: (s) => { list.text = box.value = s.q || ""; list.picks = { ...s.by }; list.held = { ...s.by }; },
+      now: () => { const q = list.text.trim(), by = some(); return { ...(q ? { q } : {}), ...(Object.keys(by).length ? { by } : {}) }; },
+      name: (s) => [...said(s), s.q].filter(Boolean).join(", ").slice(0, 40),
+      words: (s) => [...said(s), s.q ? '"' + s.q + '"' : ""].filter(Boolean).join(" · "),
+    };
+    o.clear = () => o.show({});
+    list.held = {};
+    bar.addEventListener("change", () => { list.held = {}; }, true);
+    box.addEventListener("input", () => { list.text = box.value; o.draw(); });
+    bar.prepend(select);
+    bar.append(keys);
+  }
   let at = "", took = "", stood = null, first = null, drawn = "";
   try { at = String(JSON.parse(localStorage.getItem(where)) || ""); } catch {}
   const all = () => (api ? api.list() : []).filter((v) => (v.state.at || "") === (o.at || "")), one = () => all().find((v) => v.id === at) || null;
@@ -212,10 +230,13 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     if (o.at) s.at = o.at;
     return s;
   };
-  const take = (v) => {
+  const take = (v, late) => {
+    const was = now().also;
     o.show(v.state);
     took = JSON.stringify(v.state);
     stood = now();
+    // A filter of the app's own is read before the list comes here.
+    if (late && !same(was, stood.also)) setTimeout(o.draw, 0);
   };
   const press = (words, run) => {
     const b = miniEl("button", "button quiet", words, { type: "button" });
@@ -283,19 +304,27 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   if (api) api.onChange(() => o.draw());
   return {
     select, keys,
-    leave: () => hold(""),
+    leave: () => { o.clear(); hold(""); },
     sync: () => {
       if (!first) first = now();
       const v = at ? one() : null;
       if (v && JSON.stringify(v.state) !== took) {
-        if (same(now(), stood || first)) take(v);
+        if (same(now(), stood || first)) take(v, true);
         else if (stood) took = JSON.stringify(v.state);
         else hold("");
       }
       if (at && !v && api && api.ready()) hold("");
     },
-    look: (on) => {
-      const list = all(), v = list.find((x) => x.id === at) || null, moved = v ? !same(now(), stood) : on || (first && !same(now().sort, first.sort));
+    look: (is) => {
+      if (o.list) for (const f of o.bar.querySelectorAll("[data-filter]")) {
+        // What a view asks for stays picked, also while no record has it.
+        const x = o.list.held[f.dataset.filter];
+        if (!x || f.value === x) continue;
+        f.append(miniEl("option", "", x, { value: x }));
+        f.value = o.list.picks[f.dataset.filter] = x;
+        f.hidden = false;
+      }
+      const on = o.list ? Boolean(o.now().q || o.now().by) : is, list = all(), v = list.find((x) => x.id === at) || null, moved = v ? !same(now(), stood) : on || (first && !same(now().sort, first.sort));
       const key = JSON.stringify([list.map((x) => [x.id, x.name, x.team]), at, v && v.may, moved, Boolean(api)]);
       if (key !== drawn) {
         drawn = key;
