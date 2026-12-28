@@ -254,28 +254,34 @@ export async function buildShellWithEsbuild(shellDir) {
 
   const state = { usedSharedKitCss: false };
   const entry = join(shellDir, "src/main.tsx");
+  const options = {
+  bundle: true,
+  format: "esm",
+  splitting: true,
+  target: "es2022",
+  jsx: "automatic",
+  jsxImportSource: "preact",
+  minify: true,
+  sourcemap: false,
+  metafile: true,
+  outdir: distDir,
+  entryNames: "assets/[name]-[hash]",
+  chunkNames: "assets/[name]-[hash]",
+  assetNames: "assets/[name]-[hash]",
+  publicPath: "/",
+  external: ["/shared/*", "fs", "http", "https", "url", "path", "zlib", "stream", "node:*"],
+  loader: { ".svg": "dataurl", ".png": "dataurl", ".webp": "dataurl", ".woff2": "file" },
+  define: viteEnvDefines("/"),
+  plugins: createMiniEsbuildPlugins(state),
+  logLevel: "error",
+  };
+  const inParts = async () => {
+    const first = await esbuild.build({ entryPoints: { index: entry }, ...options, write: false });
+    const graph = { ...graphOf(first.metafile), imports: await narrowed(esbuild, first.metafile.inputs) };
+    return buildInParts(entry, distDir, options, { first, graph, plugins: [barrelPlugin(esbuild)] });
+  };
   const [{ jsRel, cssRel, files, preload }, bootJson] = await Promise.all([
-    buildInParts(entry, distDir, {
-      bundle: true,
-      format: "esm",
-      splitting: true,
-      target: "es2022",
-      jsx: "automatic",
-      jsxImportSource: "preact",
-      minify: true,
-      sourcemap: false,
-      metafile: true,
-      outdir: distDir,
-      entryNames: "assets/[name]-[hash]",
-      chunkNames: "assets/[name]-[hash]",
-      assetNames: "assets/[name]-[hash]",
-      publicPath: "/",
-      external: ["/shared/*", "fs", "http", "https", "url", "path", "zlib", "stream", "node:*"],
-      loader: { ".svg": "dataurl", ".png": "dataurl", ".webp": "dataurl", ".woff2": "file" },
-      define: viteEnvDefines("/"),
-      plugins: createMiniEsbuildPlugins(state),
-      logLevel: "error",
-    }),
+    inParts(),
     renderShellBootPacks(shellDir),
   ]);
   writeFiles(distDir, files);
@@ -295,15 +301,14 @@ export async function buildShellWithEsbuild(shellDir) {
 }
 
 /**
- * Builds a page twice: a first time to see how its files hang together (unless `first` says so), and then with what it loads
- * together put together (esbuild-parts.mjs). `plugins` are for the second time alone. Nothing is written.
+ * Builds a page a second time, with what it loads together put together (esbuild-parts.mjs). `first` is its first build, and
+ * `graph` how the files of that one hang together. `plugins` are for the second time alone. Nothing is written.
  */
-async function buildInParts(entry, outdir, options, { first, graph, plugins = [] } = {}) {
-  first ??= await esbuild.build({ entryPoints: { index: entry }, ...options, write: false });
+async function buildInParts(entry, outdir, options, { first, graph, plugins = [] }) {
   const res = await esbuild.build({
     entryPoints: { index: entry },
     ...options,
-    plugins: [partsPlugin(first.metafile, planParts(graph ?? graphOf(first.metafile))), ...plugins, ...createMiniEsbuildPlugins({})],
+    plugins: [partsPlugin(first.metafile, planParts(graph)), ...plugins, ...createMiniEsbuildPlugins({})],
     write: false,
   });
   // The scripts are this build's. The styles are the first one's, whose order is that of the sources.
