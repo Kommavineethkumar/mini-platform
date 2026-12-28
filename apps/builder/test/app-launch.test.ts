@@ -139,7 +139,7 @@ describe("the screen of one table", () => {
     const notes = "# Wedding\n- white roses\n- [the plan](https://plan.example/hall)";
     const { screen } = worker(new Map([["tb:customers:c", rec("c", { name: "Asha", notes })]]));
     const [asha] = (await screen({ table: "customers" })).items;
-    expect((asha?.detail as { text: string }).text).toBe("Wedding\n\u2022 white roses\n\u2022 the plan");
+    expect((asha?.detail as { text: string } | undefined)?.text).toBe("Wedding\n\u2022 white roses\n\u2022 the plan");
     expect(asha?.actions?.find((a) => a.do === "form")).toMatchObject({ input: { notes } });
     for (const query of ["wedding roses", "plan.example"]) expect((await screen({ table: "customers", query })).items[0]?.title).toBe("Asha");
   });

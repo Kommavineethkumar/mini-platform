@@ -229,6 +229,25 @@ describe("looking before anything changes", () => {
     expect(h.stored().map((r) => r.value)).toEqual([1, 1]);
   });
 
+  it("keeps the headings and links of a note whose .csv has it in plain words, but for the line that was changed", async () => {
+    const page = html(TABLES.replace('"value":"number"', '"value":"number","notes":"long"'));
+    const note = (id: string, name: string, notes: string) => deal(id, name, { notes });
+    const p = office(draft(page)).person("Me", "member", { team: false, kv: [note("a", "Acme", "# Visit\n- cups\n[Plan](https://plan.example/a)"), note("b", "Birch", "## Later\nrest")] });
+    await wait(() => expect(p.el("[data-started]")).toBeTruthy());
+    const h = hand(p);
+    await h.open();
+    await h.press("Bring in from");
+    await h.drop("deals.csv", 'Name,Notes\nAcme,"Visit\n\u2022 mugs\nPlan (https://plan.example/a)"\nBirch,"Later\nrest"\n');
+    await h.press("Next");
+    await h.title("Check before you bring them in");
+    const update = [...h.dialog().querySelectorAll("label")].find((l) => l.textContent?.includes("Update"))?.querySelector("input") as HTMLInputElement;
+    update.checked = true;
+    update.dispatchEvent(new h.win.Event("change", { bubbles: true }) as never);
+    await h.press("Nothing new (1)");
+    await h.press("Update 1 deal");
+    await wait(() => expect(h.stored().map((r) => (r as unknown as { notes: string }).notes)).toEqual(["# Visit\n\u2022 mugs\n[Plan](https://plan.example/a)", "## Later\nrest"]));
+  });
+
   it("looks again when the records changed while the last step was open", async () => {
     const { h } = await alone();
     await h.open();

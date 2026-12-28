@@ -58,7 +58,7 @@ describe("a .csv of notes that comes back", () => {
   const back = (csv: string, t = visits, here = HERE) => {
     const cells = cellReader(tools, columnReader("en-GB")), sheet = sheetTable(readSheetText(csv));
     const taker = rowTaker(tools, tables, t, (n) => (n === t.name ? here : []), { limit: 5000, whole: true, match: t.title, found: "update", again: typedAgain });
-    sheet.rows.forEach((row, i) => taker.take(i + 1, Object.fromEntries(cells.goes(t, t.fields.map((f) => f.name)).map((g) => [g.field.name, cells.value(g.field, cells.cellOf(g, row), { order: "day", comma: false })]))));
+    for (const [i, row] of sheet.rows.entries()) taker.take(i + 1, Object.fromEntries(cells.goes(t, t.fields.map((f) => f.name)).map((g) => [g.field.name, cells.value(g.field, cells.cellOf(g, row), { order: "day", comma: false })])));
     return taker.done();
   };
   it("reads as plain words, without a sign in front that a formula needs", () => {
