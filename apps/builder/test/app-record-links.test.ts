@@ -137,9 +137,9 @@ describe("in the page", () => {
     const p = await open();
     const picked = p.mini.records("customer").pick(null);
     expect(p.dialog()?.querySelector("h2")?.textContent).toBe("Choose a customer");
-    expect(p.options()).toEqual(["AcmeRome · Yes", "BirchOslo · No"]);
+    expect(p.options()).toEqual(["AcmeRome · Vip: Yes", "BirchOslo · Vip: No"]);
     p.type("oslo");
-    expect(p.options()).toEqual(["BirchOslo · No", "Use “oslo”Only the name, with no details"]);
+    expect(p.options()).toEqual(["BirchOslo · Vip: No", "Use “oslo”Only the name, with no details"]);
     p.key("Enter");
     expect(await picked).toEqual({ ref: "local.crm/customers/c2", name: "Birch" });
     expect(p.win.document.querySelector("mini-linked")).toBeNull();

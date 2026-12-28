@@ -8,8 +8,8 @@ FOR: A team that works at customers from vans, in shifts: whoever plans the day,
 VIEWS:
 - Today: what is still open from before, then the jobs of each person by time, and those that nobody has.
 - Next days: the jobs to come by day, and those without a day.
-- Hand over: every job somebody left before it was finished, with what is left to do and the photos. All of it can be copied as text.
-- Done: finished jobs, to search by job, customer, address or part.
+- Left to do: every job somebody left before it was finished, with what is left to do and the photos. All of it can be copied as text.
+- Finished: jobs that are done, to search by job, customer, address or part.
 - A job, pressed in any list: customer, address, what to know, the parts used and everything that happened there with photos.
 STYLE: ${STYLES.jobs}
 FEATURES:
@@ -24,13 +24,13 @@ RULES:
 - Door codes and passwords do not belong in a job.
 STATES:
 - Today: opens with examples. Without a job: Add the first job.
-- Hand over: When somebody leaves a job that is not finished, what is left to do stands here.
+- Left to do: When somebody leaves a job that is not finished, what is left to do stands here.
 MINI: tables jobs, logs (what people said, each belongs to a job) and parts (each belongs to a job), shared with the workspace from the line at the top. The customer, the part and the van are records of the person's other apps where they have them, else a name. at and on are text, so only the day of a job stands on Schedule. The widget (the jobs of today) and the reminders (half an hour before one's own job, and four hours after one arrived) are saved in tellMini(), only from the person's own records.
 DONE WHEN:
 1. Press New job, write Mend the gate for today with one's own name: it stands under Today with Not started.
-2. Press I am here: it says who is there since when. Press Not finished, and write Paint it: Hand over shows it with Paint it.
+2. Press I am here: it says who is there since when. Press Not finished, and write Paint it: Left to do shows it with Paint it.
 3. Open it, add a part and a note with a photo: both stand on the job.
-4. Press Done: it is gone from Today and Hand over, and stands under Done. Close and open the app: all is still there.`;
+4. Press Done: it is gone from Today and Left to do, and stands under Finished. Close and open the app: all is still there.`;
 
 export default {
   id: "jobs", name: "Field jobs", icon: "tools", html: together(html), plan,

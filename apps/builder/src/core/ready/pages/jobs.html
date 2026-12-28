@@ -37,8 +37,8 @@
   <nav class="view-tabs" id="tabs" role="tablist" aria-label="Views">
     <button type="button" role="tab" data-view="today">Today</button>
     <button type="button" role="tab" data-view="plan">Next days</button>
-    <button type="button" role="tab" data-view="left">Hand over</button>
-    <button type="button" role="tab" data-view="past">Done</button>
+    <button type="button" role="tab" data-view="left">Left to do</button>
+    <button type="button" role="tab" data-view="past">Finished</button>
   </nav>
 
   <section class="view" data-tab="today">
@@ -186,12 +186,12 @@ const lefts = () => open().filter((j) => stand(j).left).sort((a, b) => stand(b).
 function drawLeft() {
   const list = lefts();
   $("left-name").textContent = list.length ? `${count(list.length, "job")} to go on with` : "Nothing to go on with";
-  $("tell").hidden = !list.length;
+  $("tell").hidden = !open().some((j) => logsOf(j).length || j.day === today());
   $("left-none").hidden = list.length > 0;
   $("left").replaceChildren(...list.map((j) => {
     const { left, there } = stand(j);
     return make("li", "item row log", make("div", "grow", go(j), make("p", "sub", place(j)), make("p", "note", left.left), make("p", "sub", line(left.who, whenWas(left.on), left.text && short(left.text))), shots(j, left)),
-      there.length ? stateOf(j) : isMe(j.who) && j.day === today() ? make("span", "state", "Yours today") : me() && named(changer("I'll go on with it", "", "jobs", j.id, () => changeAll("jobs", [[j.id, { who: me(), day: today() }]], `Yours today: ${short(j.what)}`, j), `on ${j.id}`), `I'll go on with it: ${j.what}`), !there.length && acts(j)[0]);
+      there.length ? stateOf(j) : isMe(j.who) && j.day === today() ? make("span", "state", "Yours today") : me() && named(changer("I'll go on with it", "", "jobs", j.id, () => changeAll("jobs", [[j.id, { who: me(), day: today() }]], `Yours today: ${short(j.what)}`, j), `on ${j.id}`), `I'll go on with it: ${j.what}`), ...(there.length && !amThere(j) ? [] : acts(j)));
   }));
 }
 function drawPast() {
@@ -236,8 +236,8 @@ $("back").addEventListener("click", () => { const id = at; show(from); document.
 $("add-part").addEventListener("click", () => { const j = TABLES.jobs.get(at); if (j) usePart(j); });
 $("find").addEventListener("input", redraw);
 $("tell").addEventListener("click", () => {
-  const rest = open().filter((j) => j.day === today() && !logsOf(j).length).sort(byTime);
-  copyText("For the next shift", [["To go on with", ...lefts().map((j) => `- ${line(j.what, place(j))}\n  ${stand(j).left.left}${stand(j).left.who ? ` (${stand(j).left.who})` : ""}`)], rest.length && ["Not started today", ...rest.map((j) => `- ${line(j.what, place(j), j.who)}`)]].filter(Boolean).map((x) => x.join("\n")).join("\n\n"));
+  const rest = open().filter((j) => j.day === today() && !logsOf(j).length).sort(byTime), there = open().filter((j) => stand(j).there.length && !stand(j).left);
+  copyText("For the next shift", [lefts().length && ["To go on with", ...lefts().map((j) => `- ${line(j.what, place(j))}\n  ${stand(j).left.left}${stand(j).left.who ? ` (${stand(j).left.who})` : ""}`)], there.length && ["Somebody is still there", ...there.map((j) => `- ${line(j.what, place(j), stand(j).there.map((l) => l.who).filter(Boolean).join(", "))}`)], rest.length && ["Not started today", ...rest.map((j) => `- ${line(j.what, place(j), j.who)}`)]].filter(Boolean).map((x) => x.join("\n")).join("\n\n"));
 });
 function openRecord(table, r) { openJob(table === "jobs" ? r.id : r.job); }
 
