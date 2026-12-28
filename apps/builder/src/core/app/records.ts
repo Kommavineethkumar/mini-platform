@@ -1250,6 +1250,8 @@ export interface RecordStore {
   may?(what: May, table?: string, id?: string): boolean;
   /** The saved views the workspace shares on what this store holds. Null while it is the person's own. */
   views?(): TeamViews | null;
+  /** What a new record of the team's can start from (starts.ts), kept like the views. */
+  starts?(): TeamViews | null;
   /** The reports the workspace shares on what this store holds. Null while it is the person's own. */
   reports?(): ReportStore | null;
   /** Calls `fn` when a record was changed by anyone, this page included; `record` is null when it is gone. Without `id`: look again at everything. */
@@ -2223,7 +2225,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         });
       }
 
-      const views = makeViews(win, local, cfg.views, () => store?.views?.() ?? null, () => store?.sharing?.()?.workspace ?? null, (table) => byName(table)?.fields ?? []);
+      const underNames = (word: "view" | "template") => makeViews(win, local, cfg.views, () => (word === "view" ? store?.views?.() : store?.starts?.()) ?? null, () => store?.sharing?.()?.workspace ?? null, (table) => byName(table)?.fields ?? [], word);
+      const views = underNames("view"), templates = underNames("template");
       return {
         table: (name: unknown) => {
           const t = byName(String(name));
@@ -2275,6 +2278,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const t = byName(String(name));
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
           return views(t.name);
+        },
+        // What a new record of a table can start from (starts.ts): the form draws it.
+        starts: (name: unknown) => {
+          const t = byName(String(name));
+          if (!t) throw new Error(`This app has no table called "${String(name)}".`);
+          return templates(t.name);
         },
         can: (what: unknown, name?: unknown, record?: unknown) => {
           const t = name === undefined || name === null ? undefined : byName(String(name));
