@@ -319,7 +319,7 @@ function months() {
   return {
     id: "own", name, icon,
     description: line(`${capital(many)} with ${[title, ...rest].slice(0, 3).map((f) => f.label).join(", ")}${all.length > 3 ? " and more" : ""}`, DESCRIPTION_MAX - 1).concat("."),
-    style: `${status ? "board" : views.summary ? "dashboard" : "list-detail"} ${colour} regular sans tint soft`,
+    style: `${status ? "board" : views.summary ? "dashboard" : "list-detail"} ${colour} regular sans`,
     tables: {
       [table]: {
         one, many, title: title.key, fields: Object.fromEntries(all.map((f) => [f.key, declared(f, title)])),

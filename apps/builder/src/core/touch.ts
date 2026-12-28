@@ -13,6 +13,9 @@ import type { CapInfo } from "@mini/types";
 import { TOUCH_AREAS } from "@mini/types/touchAreas";
 import { AUTO_GRANTED, review } from "./capabilities";
 import type { CapDraft } from "./types";
+import { andList } from "./words";
+
+export { andList };
 
 /** The command the shell sends (the same name as `TOUCH_COMMAND` in the shell). */
 export const TOUCH_COMMAND = "labs.touch";
@@ -68,8 +71,6 @@ export function draftAreas(caps: readonly CapDraft[], used: readonly string[]): 
   return areas;
 }
 
-/** "Vault", "Vault and Files", "Vault, Files and Git". */
-export const andList = (xs: readonly string[]): string => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 /** A tile name inside a sentence: "Its own storage" reads "its own storage"; names like "AI models" keep their case. */
 const inSentence = (name: string): string => (/^Its own /.test(name) ? `i${name.slice(1)}` : name);
 const lower = (s: string) => (s && !/^[A-Z]{2}/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);

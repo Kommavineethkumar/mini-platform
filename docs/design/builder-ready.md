@@ -88,6 +88,7 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 | `work.ts`, `home.ts`, `people.ts`, `trade.ts`, `upkeep.ts` | The 24 specs; `specs.ts` puts them together. |
 | `tools.ts`, `pages/`, `made.ts` | The apps that are a tool or a game (below): their entries, their pages, and what makes an app of one. |
 | `picture.ts` | The line pictures of kinds of things, and the larger one on an empty screen, drawn for these apps. |
+| `teams.ts`, `together.ts` | The apps made for a team (below): their entries, and the part that all of them share (`together.txt`, `together-look.txt`). |
 | `launcher.ts` | What Mini's launcher shows of them. |
 | `use.ts` | What the Agent can do with them: find one, and make an app from it. |
 
@@ -114,8 +115,9 @@ before use; the rest is changed by asking.
 
 ## How they look
 
-`STYLES` in `spec.ts` gives each of the 41 a colour, a heading, a ground and corners (`app/look.ts`), and no two have the same set. The 24 lists
-share the rest, so one that is changed is changed in all of them:
+All of them are quiet and soft: Mini's own light page, white cards with round corners, and pale colours, with the app's own colour kept for what
+is pressed or chosen. None sits on a coloured page or under a solid band. `STYLES` in `spec.ts` gives each its colour and heading
+(`app/look.ts`). The 24 lists share the rest, so one that is changed is changed in all of them:
 
 - **Colour means something.** A spec names the colour of each status or kind in `hues`, as a place on the colour wheel (`null` is grey). The same
   word has the same colour in a list, on the board, over a group and on its own page. A word that stands for no kind keeps the accent.
@@ -128,7 +130,27 @@ share the rest, so one that is changed is changed in all of them:
 - **An empty screen** has a picture, one line on what goes there, and the button that adds the first one.
 - A person's own list, made from a sheet or in words (`own.ts`), gets the same: colours for the words of its choices, and a picture from its fields.
 
-`test/ready-look.test.ts` checks that these colours can be read all around the wheel, in light and dark and on each app's own ground.
+`test/ready-look.test.ts` checks that these colours can be read all around the wheel, in light and dark.
+
+## Made for a team
+
+Most apps can be shared; four are made for several people from the first minute. Each does a job that a team has together and that no app of
+Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
+somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads, what is known, and what to do
+after) and **Event day** (the plan minute by minute, with what is on now and one press to move the rest).
+
+- **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
+  sharing from the line at the top, who added what, comments, handing over, mentions, the Agent and search.
+- **`together.ts` puts the shared part in.** A page says `/*together*/`, `<!--together-->` and `//together` where the styles, the form and the
+  script go, and gives its tables (`TABLES`), what goes with a record that is removed (`PARTS`), the fields that hold a name (`WHO`), and the fields the app
+  sets itself (`QUIET`). It gets a form for every table, Undo over several records, people with their initials, Only mine, copying as
+  text, views by keyboard, and the widget and reminders.
+- **Who somebody is comes from Mini** once the app is shared (`mini.people()`); before that a name is typed once. Names are suggested from the
+  team and from the records, and a part nobody has says so.
+- **What nobody has can be taken with one press** ("Take it", "Be the buddy"), and what somebody may not do is not offered to them: buttons
+  carry `data-mini-needs`, and the names, boxes and states of records ask `mini.can` where Mini has it. What was said stays readable.
+- **Each says what everybody can read.** They keep names, dates and work, and nothing about health, pay or papers.
+- **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
 ## What every one does
 

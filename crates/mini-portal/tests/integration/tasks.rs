@@ -1201,10 +1201,14 @@ fn my_tasks_across_boards_only_shows_what_the_caller_can_read() {
     assert_eq!(proj["scope"]["workspace"]["name"], "Engineering");
     assert_eq!(proj["columnName"], "Doing");
     assert_eq!(proj["done"], false);
+    // Somebody is on it once it has left the first column, and no longer when it is done.
+    let begun = |list: &Value, title: &str| list["tasks"].as_array().unwrap().iter().find(|t| t["title"] == title).unwrap()["begun"].clone();
+    assert_eq!((begun(&mine, "In project"), begun(&mine, "In workspace")), (json!(true), json!(false)));
     let t = p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.rahul, json!({"title": "Shipped", "assignee": rahul, "column": "done"})));
     assert!(t["task"]["id"].is_string());
     let mine = me(&c.rahul);
     assert_eq!(mine["tasks"].as_array().unwrap().iter().find(|t| t["title"] == "Shipped").unwrap()["done"], true);
+    assert_eq!(begun(&mine, "Shipped"), false);
     p.ok(p.delete(&format!("/tasks/{}", t["task"]["id"].as_str().unwrap()), &c.rahul));
     // the same query for someone who cannot see those boards returns nothing; by user id works for readers
     assert_eq!(ids(&p.ok(p.get(&format!("/orgs/{org}/tasks?assignee=user:{}", c.rahul_id), &c.outsider)), "tasks").len(), 0);
