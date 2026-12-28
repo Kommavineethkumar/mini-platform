@@ -87,7 +87,7 @@ export const LOOK_PARTS_CSS: readonly string[] = [
 
 /** What the prompt says of each of them (kit.ts `APP_KIT_CLASSES`). */
 export const LOOK_CLASSES: ReadonlyArray<readonly [name: string, use: string]> = [
-  ["lead-panel", "with .panel: a light fill in the app's colour, for the one thing the app is about; at most one on a screen"],
+  ["lead-panel", "with .panel: a light fill in the app's colour, for the one thing the app is about"],
   ["stat-row", "2 to 4 key figures side by side without boxes; each child <div> holds a .sub label, a <strong> number and an optional .sub"],
   ["meter-bar", 'a share that is done: an empty <div> with style="--v:0.62", role="progressbar" and an aria-label'],
   ["mark-tile", "a small tile at the start of a row, drawn like an app icon: a 20px SVG, initials or a very short number"],
