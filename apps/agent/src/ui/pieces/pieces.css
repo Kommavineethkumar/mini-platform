@@ -73,7 +73,7 @@
 /* It stands in the cell's own edge, so a heading still lines up with what is under it. */
 .pc-sort { display: inline-grid; place-items: center; width: 16px; height: 14px; margin-inline-end: -16px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; vertical-align: -2px; opacity: 0; } /* style-ok: as wide as its arrow, taken back by the margin */
 .md-table th:hover > .pc-sort { opacity: .5; }
-.md-table th[aria-sort] > .pc-sort, .pc-sort:focus-visible { opacity: 1; }
+.md-table th[aria-sort] > .pc-sort, .md-table th:focus-visible > .pc-sort, .pc-sort:focus-visible { opacity: 1; }
 .md-table-tools { position: absolute; top: calc(-1 * var(--sp-5) - var(--sp-05)); inset-inline-end: var(--sp-2); z-index: 1; padding: var(--sp-05); border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pill-shadow); opacity: 0; transition: opacity var(--dur-fast) var(--ease); } /* style-ok: over its own table only */
 .md-table-box:hover > .md-table-tools, .md-table-box:focus-within > .md-table-tools, .md-table-tools:has([data-state="active"], [aria-expanded="true"]) { opacity: 1; }
 /* Always there for a finger, so they stand under the table: over it, they hid the last heading and the first row. */
