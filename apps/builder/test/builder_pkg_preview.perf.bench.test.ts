@@ -5,6 +5,7 @@ import { installPackage } from "../src/core/package";
 import { buildPreviewDoc, previewConfig } from "../src/core/preview";
 import { previewRuntime } from "../src/core/previewRuntime";
 import { applyVisual, block, visualOf } from "../src/core/visual";
+import { unzipStored } from "../src/core/zip";
 
 describe("Builder preview & installed package performance benchmark and regression guard", () => {
   it("keeps installed .minipkg lean via /shared/v1/kit.css + ?mb= boot and supports <1ms preview hot-updates", async () => {
@@ -29,14 +30,16 @@ describe("Builder preview & installed package performance benchmark and regressi
     }
     const pkgMs = (performance.now() - t1) / 20;
 
-    const pkgText = new TextDecoder().decode(pkg);
+    const pkgText = Object.values(unzipStored(pkg)).join("\n");
     const hasInlineTokens = pkgText.includes("--ground:") && pkgText.includes("mini-btn");
     const hasSharedKitLink = pkgText.includes("/shared/v1/kit.css");
     const hasMbBoot = pkgText.includes('get("mb")');
     const hasBundleHandshake = pkgText.includes("bundle: 1");
 
     // Permanent regression guards for Builder-installed packages:
-    expect(pkg.byteLength).toBeLessThan(40 * 1024);
+    expect(pkg.byteLength).toBeLessThan(20 * 1024);
+    // What it takes on the computer once it is installed.
+    expect(pkgText.length).toBeLessThan(40 * 1024);
     expect(hasInlineTokens).toBe(false);
     expect(hasSharedKitLink).toBe(true);
     expect(hasMbBoot).toBe(true);

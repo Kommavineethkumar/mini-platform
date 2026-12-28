@@ -49,6 +49,13 @@ the new build in turn, twice each. The apps are built from the source, so a chan
 OUT=/tmp/made-apps-open.json node tools/performance/made-apps-open.mjs
 ```
 
+How large the package of an app made in Builder is, for each ready-made app, in a few seconds and with no Mini. `APPS=desk,stock` takes
+only those, `PARTS=1` shows each file.
+
+```sh
+node tools/performance/made-app-size.mjs
+```
+
 App open times (first open and second instance of five apps, with p95 budgets; `BUDGET_SCALE=2` on a slower machine):
 
 ```sh
