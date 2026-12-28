@@ -60,7 +60,7 @@ function Sheet({ it }: { it: AddAt }) {
     </Dialog>
   );
 }
-const Opening = () => <div class="mf" role="status" aria-label="Looking where you can add something"><Skeleton h={40} /><Skeleton h={40} /></div>;
+const Opening = () => <div class="mf" role="status" aria-label="Looking where you can add something"><Skeleton height={40} /><Skeleton height={40} /></div>;
 
 function Fill({ it, place, name, many, onBack }: { it: AddAt; place: AddPlace; name: string | undefined; many: boolean; onBack: () => void }) {
   const { scope } = it.front, t = place.table, workspace = scope?.label.workspace, team = place.home === "team";

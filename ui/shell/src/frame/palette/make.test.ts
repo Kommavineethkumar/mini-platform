@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
 import type { PaletteGroup } from "./bar";
-import { MAKE_MORE_ID, MAKE_SHOWN, makeItems, makeOf, newPath, placeMake, readNew, type MakeHere } from "./make";
+import { MAKE_MORE_ID, MAKE_SHOWN, makeItems, makeOf, newPath, placeMake, readAdd, readNew, wantsPlaces, type MakeHere } from "./make";
 import { quickOf } from "./quickAdd";
 
 const act = (id: string, appName: string, sideEffect = "local"): ActionInfo => ({ id, appId: `dev.mini.${appName.toLowerCase()}`, appName, title: id, sideEffect, input: { type: "object", properties: { at: {} } } }) as unknown as ActionInfo;
@@ -141,5 +141,30 @@ describe("its place in the list", () => {
   it("does not outrank a row that the whole line names", () => {
     const row: PaletteItem = { id: "note:1", kind: "note", title: "New note rules for guests" };
     expect(placeMake([g([row])], makeItems("new note rules", here(), [], false), "new note rules")[0]?.items).toEqual([row]);
+  });
+});
+
+describe("something for the list of an app made in Builder", () => {
+  const place = (app: string, one: string, table = `${one}s`) => ({ appId: `local.${app.toLowerCase()}`, app, table, one, where: `In ${app}, shared with Studio` });
+  const h = here({ places: [place("Equipment", "loan"), place("Books", "book")] });
+  it("opens its form with the name, after new and after add, and says where it goes", () => {
+    for (const typed of ["new loan Projector", "add a loan Projector", "add loan Projector", "Add Equipment loan Projector"])
+      expect(rows(typed, h)[0]).toMatchObject({ title: "Add loan: Projector", sub: "In Equipment, shared with Studio", data: { make: { make: "record", appId: "local.equipment", table: "loans", name: "Projector" } } });
+    expect(rows("add book", h).map((i) => i.title)).toEqual(["Add book"]);
+  });
+  it("offers both where two apps keep a thing of one name", () => {
+    const two = here({ places: [place("Equipment", "loan"), place("Library", "loan")] });
+    expect(titles("add loan Projector", two)).toEqual(["Add loan: Projector", "Add loan: Projector"]);
+    expect(rows("add loan Projector", two).map((i) => i.sub)).toEqual(["In Equipment, shared with Studio", "In Library, shared with Studio"]);
+    expect(titles("add library loan Projector", two)).toEqual(["Add loan: Projector"]);
+  });
+  it("leaves the other things to make, and every other line that begins with add, as they were", () => {
+    expect(titles("new note Groceries", h)[0]).toBe("New note: Groceries");
+    expect(titles("add note Groceries", h)).toEqual([]); expect(titles("add", h)).toEqual([]); expect(titles("add loan Projector")).toEqual([]);
+    expect(rows("new", h).map((i) => i.title)).toEqual(rows("new").map((i) => i.title));
+  });
+  it("asks about places only for such a line", () => {
+    expect([readAdd("add a loan X "), readAdd("address book"), readAdd("add")]).toEqual(["loan X", null, null]);
+    expect(["new loan", "add loan", "loan", "added"].map(wantsPlaces)).toEqual([true, true, false, false]);
   });
 });
