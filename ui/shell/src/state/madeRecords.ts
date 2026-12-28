@@ -65,6 +65,9 @@ export async function readRecord(scope: CollabScope, table: SharedTable, id: str
   const e = homeIn(await readTeamRoom(scope, table.appId, recordsRoom(table.team, table.table)), id), now = e && asNow(table, isObj(e.value) ? { ...e, value: times.here(e.id, e.value) } : e);
   return now && isObj(now.value) ? { ...now, value: now.value } : null;
 }
+/** Whether a record is there, which takes no app here: only where the team keeps it. */
+export const isRecord = async (scope: CollabScope, at: Pick<SharedTable, "appId" | "team" | "table">, id: string): Promise<boolean> =>
+  (await readTeamRoom(scope, at.appId, recordsRoom(at.team, at.table))).some((x) => x.id === id && isObj(x.value));
 
 /**
  * Whether everyone in the workspace may see an app's records, by what its team chose in "Who can do what". What Mini writes where they all
