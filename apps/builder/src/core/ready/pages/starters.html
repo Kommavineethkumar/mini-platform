@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New starters</title>
+<style>
+/*together*/
+
+/* Everybody who is arriving, each with how far their list is. */
+.who-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.who-list .part { padding: 10px 10px 2px; color: var(--muted); font-size: 12px; }
+.who-list button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.who-list button:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.who-list button[aria-current="true"] { background: var(--accent-soft); }
+.who-list strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.ring { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: radial-gradient(closest-side, var(--card) 80%, transparent 82%), conic-gradient(var(--accent) calc(var(--part) * 1%), color-mix(in srgb, var(--text) 10%, transparent) 0); font-size: 12px; font-weight: 600; }
+
+/* The way through the first weeks. */
+.top h2 { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+.top .day { margin-top: 2px; color: var(--accent); font-weight: 600; }
+.pair { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.pair .person > :last-child span { color: var(--muted); }
+.note { padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--text) 4%, transparent); white-space: pre-wrap; overflow-wrap: anywhere; }
+.path { margin: 4px 0 0; padding: 0; list-style: none; }
+.path > li { position: relative; padding: 0 0 18px 34px; }
+.path > li::before { content: ""; position: absolute; inset-block: 24px -2px; inset-inline-start: 10px; width: 2px; background: var(--border); }
+.path > li:last-child::before { display: none; }
+.path > li[data-done]::before { background: var(--accent); }
+.stop { position: absolute; inset-inline-start: 0; top: 0; display: grid; place-items: center; width: 22px; height: 22px; border: 2px solid var(--border); border-radius: 50%; background: var(--card); color: var(--on-accent); }
+.stop svg { display: none; width: 12px; height: 12px; }
+[data-done] > .stop { border-color: var(--accent); background: var(--accent); }
+[data-done] > .stop svg { display: block; }
+[data-now] > .stop { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.path h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; line-height: 22px; }
+.path .list { margin-top: 4px; }
+.step { min-height: 44px; padding: 8px 0; }
+.step .press { flex: 1 1 160px; }
+.step[data-done] .press { color: var(--muted); text-decoration: line-through; }
+.step .ends { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 12px; font-size: 13px; }
+.step { flex-wrap: wrap; }
+.step > .press { flex: 1; }
+.when { color: var(--muted); white-space: nowrap; }
+.when.bad { color: var(--danger); font-weight: 600; }
+.group h2 { padding: 14px 0 2px; font-size: 13px; }
+.group:first-child h2 { padding-top: 0; }
+.days { min-width: 104px; color: var(--muted); font-size: 13px; }
+@media (max-width: 480px) { .step .ends { flex-basis: 100%; justify-content: flex-start; padding-inline-start: 30px; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>New starters</h1><p class="sub">Everything somebody new needs, and who does it</p></div><button class="button primary" type="button" id="new" data-mini-needs="add starters">Somebody new</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add somebody yourself; the usual list stays.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="people">Arriving</button>
+    <button type="button" role="tab" data-view="todo">To do</button>
+    <button type="button" role="tab" data-view="usual">The usual list</button>
+  </nav>
+
+  <section class="view" data-tab="people">
+    <div class="panel empty" id="none" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M19 8v6M22 11h-6"></path><circle cx="9" cy="7" r="4"></circle></svg>
+      <h2>Nobody is arriving yet</h2><p>Add who is starting and their first day. The usual steps come with their dates.</p><button class="button primary" type="button" id="first" data-mini-needs="add starters">Add somebody</button>
+    </div>
+    <div class="panes" id="panes" hidden>
+      <section class="panel pane-index" aria-label="Everybody"><ul class="who-list" id="everybody"></ul></section>
+      <section class="panel pane-detail" id="one" aria-labelledby="one-name">
+        <button class="button quiet back" type="button" id="back">Back</button>
+        <div class="top"><h2 id="one-name"></h2><p class="day" id="one-day"></p><p class="sub" id="one-role"></p></div>
+        <div class="pair" id="one-pair"></div>
+        <p class="note" id="one-note"></p>
+        <div class="toolbar" id="one-acts"></div>
+        <ol class="path" id="path"></ol>
+      </section>
+    </div>
+  </section>
+  <section class="view" data-tab="todo" hidden>
+    <div class="head"><h2 class="grow" id="todo-name"></h2><div class="whose" id="whose"></div></div>
+    <div class="panel" id="todo"></div>
+  </section>
+  <section class="view" data-tab="usual" hidden>
+    <div class="head"><div class="grow"><h2>The usual list</h2><p class="sub">Everybody who starts from now on gets these steps. Lists that are under way stay as they are.</p></div><button class="button" type="button" id="add-usual" data-mini-needs="add usual">Add a step</button></div>
+    <div class="panel" id="usual"></div>
+  </section>
+</main>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"starters":{"one":"starter","many":"starters","title":"name","fields":{"name":"text!","role":"text","start":"date!","buddy":"text","lead":"text","note":"long"},"labels":{"name":"who is starting","role":"what they will do","start":"first day","lead":"their lead","note":"good to know"}},
+ "steps":{"one":"step","many":"steps","title":"step","fields":{"starter":"link!: starters","step":"text!","by":"choice: Buddy | Lead | The new person | Somebody else","who":"text","due":"date!","done":"yesno","doneBy":"text"},"labels":{"by":"who does it","who":"name of somebody else","due":"by when"}},
+ "usual":{"one":"usual step","many":"usual steps","title":"step","fields":{"step":"text!","by":"choice: Buddy | Lead | The new person | Somebody else","who":"text","days":"number!"},"labels":{"by":"who does it","who":"name of somebody else","days":"days after the first day (-7 is a week before)"}}}
+</script>
+<script>
+// ---- What this app keeps ----------------------------------------------------------------
+const TABLES = { starters: mini.table("starters"), steps: mini.table("steps"), usual: mini.table("usual") };
+/** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
+const PARTS = { starters: [["steps", "starter"]] };
+const WHO = { starters: ["buddy", "lead"], steps: ["who", "doneBy"], usual: ["who"] };
+const QUIET = { steps: ["starter", "done", "doneBy"] };
+const else1 = (v) => (v.by === "Somebody else" && !v.who?.trim() ? "Write the name of somebody else, or choose who does it." : "");
+const CHECK = { steps: else1, usual: (v) => else1(v) || (Number.isInteger(v.days) ? "" : "Give the days after the first day as a whole number.") };
+/** The parts of the first weeks, by the days after the first day. */
+const PHASES = [["Before the first day", -Infinity, -1], ["The first day", 0, 0], ["The first week", 1, 7], ["The first month", 8, 31], ["Later", 32, Infinity]];
+const phaseOf = (days) => PHASES.findIndex(([, from, to]) => days >= from && days <= to);
+
+//together
+
+// ---- Somebody new -----------------------------------------------------------------------
+const between = (from, to) => Math.round((asDate(to) - asDate(from)) / 86400000);
+const stepsOf = (s) => partsOf("steps", "starter", s.id).sort((a, b) => a.due.localeCompare(b.due) || a.createdAt - b.createdAt);
+/** Who does a step: the buddy and the lead are looked up, so another buddy takes over by itself. */
+const doer = (step, s) => ({ Buddy: s?.buddy, Lead: s?.lead, "The new person": s?.name }[step.by] ?? step.who) || "";
+const doerWords = (step, s) => doer(step, s) || { Buddy: "No buddy yet", Lead: "No lead yet" }[step.by] || "Nobody yet";
+const isLate = (step) => !step.done && daysTo(step.due) < 0;
+/** Settled in: past the first month with nothing left to do. */
+const isSettled = (s) => daysTo(s.start) < -31 && stepsOf(s).every((x) => x.done);
+const inOrder = () => rows("starters").sort((a, b) => isSettled(a) - isSettled(b) || a.start.localeCompare(b.start));
+const current = () => TABLES.starters.get(load("open", "")) || inOrder()[0];
+function dayWords(s) {
+  const n = daysTo(s.start);
+  return n > 0 ? (n === 1 ? "Starts tomorrow" : `Starts in ${n} days`) : n === 0 ? "First day today" : `Day ${1 - n}`;
+}
+
+function tick(step) {
+  const done = !step.done;
+  changeAll("steps", [[step.id, { done, doneBy: done ? me() : "" }]], done && `Done: ${short(step.step)}`);
+}
+function stepRow(step, s, withName) {
+  const li = make("li", "item step", ticker("steps", step, step.step, () => tick(step)),
+    make("div", "grow", nameOf("steps", step, step.step), withName && make("p", "sub", s?.name)),
+    make("span", "ends", step.done ? person(doer(step, s), doerWords(step, s)) : taker("steps", step.id, doer(step, s), step.step, () => changeAll("steps", [[step.id, { by: "Somebody else", who: me() }]], `Yours: ${short(step.step)}`), "Take it", doerWords(step, s)), make("span", isLate(step) ? "when bad" : "when", step.done ? "Done" : isLate(step) ? `${count(-daysTo(step.due), "day")} late` : nearWords(step.due))));
+  li.toggleAttribute("data-done", step.done);
+  return li;
+}
+const CHECKED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"></path></svg>';
+
+function drawPeople() {
+  const s = current();
+  $("none").hidden = !!s;
+  $("panes").hidden = !s;
+  mini.viewing?.(s ? "starters" : undefined, s?.id);
+  if (!s) return;
+  let part = "";
+  $("everybody").replaceChildren(...inOrder().flatMap((x) => {
+    const steps = stepsOf(x), done = steps.filter((y) => y.done).length, late = steps.filter(isLate).length;
+    const ring = make("span", "ring", `${done}/${steps.length}`);
+    ring.style.setProperty("--part", steps.length ? (done / steps.length) * 100 : 0);
+    const el = make("button", "", ring, make("span", "", make("strong", "", x.name), make("span", late ? "sub bad" : "sub", line(dayWords(x), late && `${late} late`))));
+    el.type = "button";
+    el.dataset.key = `open ${x.id}`;
+    if (x.id === s.id) el.setAttribute("aria-current", "true");
+    el.addEventListener("click", () => openStarter(x.id));
+    const name = isSettled(x) ? "Settled in" : daysTo(x.start) > 0 ? "Coming" : "Here", head = name === part ? null : make("li", "part", name);
+    part = name;
+    return [head, make("li", "", el)].filter(Boolean);
+  }));
+  const steps = stepsOf(s);
+  $("one-name").textContent = s.name;
+  $("one-day").textContent = dayWords(s);
+  $("one-role").textContent = line(s.role, `First day ${dateWords(s.start)}`);
+  const role = (part) => (s[part] || !me() || !may("edit", "starters", s.id) ? make("span", "person", face(s[part]), make("span", "", s[part] || "Nobody yet", make("span", "", `, ${part}`)))
+    : taker("starters", s.id, "", s.name, () => changeAll("starters", [[s.id, { [part]: me() }]], `You are the ${part} of ${short(s.name)}`), part === "buddy" ? "Be the buddy" : "Be the lead", "", `${part} ${s.id}`));
+  $("one-pair").replaceChildren(role("buddy"), role("lead"));
+  $("one-note").textContent = s.note;
+  $("one-note").hidden = !s.note;
+  $("one-acts").replaceChildren(
+    adder("Add a step", "", "steps", () => edit("steps", { given: { starter: s.id, due: daysTo(s.start) > 0 ? s.start : today(), by: "Somebody else" }, title: `A step for ${s.name}` }), "add"),
+    ...talk("starters", s), button("Copy as text", "quiet", () => copyText(`The first weeks of ${s.name}`, asText(s)), "copy"), changer("Change", "quiet", "starters", s.id, () => changeStarter(s.id), "change"));
+  const now = phaseOf(Math.max(-1, -daysTo(s.start)));
+  $("path").replaceChildren(...PHASES.map(([name], i) => {
+    const mine = steps.filter((x) => phaseOf(between(s.start, x.due)) === i), left = mine.filter((x) => !x.done).length;
+    if (!mine.length) return null;
+    const stop = make("span", "stop");
+    stop.innerHTML = CHECKED;
+    const li = make("li", "", stop, make("h3", "", name, make("span", "sub", left ? `${mine.length - left} of ${mine.length} done` : "All done")), make("ul", "list", mine.map((x) => stepRow(x, s))));
+    li.toggleAttribute("data-done", !left);
+    li.toggleAttribute("data-now", i === now && left > 0);
+    return li;
+  }).filter(Boolean));
+}
+function asText(s) {
+  return [line(s.name, s.role), `First day ${dateWords(s.start)}`, line(s.buddy && `Buddy: ${s.buddy}`, s.lead && `Lead: ${s.lead}`),
+    ...PHASES.flatMap(([name], i) => { const mine = stepsOf(s).filter((x) => phaseOf(between(s.start, x.due)) === i); return mine.length ? ["", name, ...mine.map((x) => `- ${x.done ? "Done: " : ""}${line(x.step, doer(x, s), dateWords(x.due))}`)] : []; })].filter((x, i) => x || i > 2).join("\n");
+}
+
+// ---- To do ------------------------------------------------------------------------------
+const GROUPS = [["Late", (n) => n < 0], ["Today", (n) => n === 0], ["Next 7 days", (n) => n > 0 && n <= 7], ["Later", (n) => n > 7]];
+function drawTodo() {
+  drawWhose($("whose"));
+  const open = rows("steps").filter((x) => !x.done).map((x) => [x, TABLES.starters.get(x.starter)]).filter(([x, s]) => s && forMe(doer(x, s))).sort((a, b) => a[0].due.localeCompare(b[0].due));
+  $("todo-name").textContent = open.length ? `${count(open.length, "step")} to do` : "Nothing to do";
+  $("todo").replaceChildren(...(open.length
+    ? GROUPS.map(([name, is]) => [name, open.filter(([x]) => is(daysTo(x.due)))]).filter(([, some]) => some.length).map(([name, some]) => make("section", "group", make("h2", name === "Late" ? "bad" : "", name), make("ul", "list", some.map(([x, s]) => stepRow(x, s, true)))))
+    : [make("p", "sub", mine ? (me() ? "No step is yours at the moment." : "Type your name to see your steps.") : "Every step of everybody is done.")]));
+}
+
+// ---- The usual list ---------------------------------------------------------------------
+const plain = ({ step, by, who, days }) => ({ step, by, who, days });
+const inDaysOrder = (a, b) => a.days - b.days || a.createdAt - b.createdAt;
+const daysWords = (n) => (n < 0 ? `${count(-n, "day")} before` : n === 0 ? "First day" : `Day ${n + 1}`);
+function drawUsual() {
+  const all = rows("usual").sort(inDaysOrder);
+  $("usual").replaceChildren(...(all.length
+    ? PHASES.map(([name], i) => [name, all.filter((x) => phaseOf(x.days) === i)]).filter(([, some]) => some.length).map(([name, some]) => make("section", "group", make("h2", "", name), make("ul", "list", some.map((x) =>
+      make("li", "item step", make("span", "days", daysWords(x.days)), make("div", "grow", nameOf("usual", x, x.step, () => keepUsual(rows("usual")))), make("span", "sub", x.by === "Somebody else" ? x.who : x.by))))))
+    : [make("p", "sub", "Nothing is on the list. Add what everybody needs who starts with you.")]));
+}
+/** The list one sees is the list one has: the first change of one's own keeps the rest of it. */
+function keepUsual(was) { if (was.some((x) => x.demo)) for (const x of was) TABLES.usual.add(plain(x)); }
+
+// ---- Adding and changing ----------------------------------------------------------------
+/** The day a usual step is due. One whose day is over before somebody comes is for today, and not late from the start. */
+const dueOf = (s, days) => { const due = addDays(s.start, days); return due < today() && s.start > today() ? today() : due; };
+function newStarter() {
+  const usual = rows("usual").sort(inDaysOrder);
+  edit("starters", {
+    given: { start: inDays(7) }, title: "Somebody new", why: usual.length ? `Comes with ${count(usual.length, "usual step")}, each with its date.` : "",
+    then: (s) => {
+      keepUsual(usual);
+      for (const x of usual) TABLES.steps.add({ starter: s.id, step: x.step, by: x.by, who: x.who, due: dueOf(s, x.days) });
+      openStarter(s.id);
+    },
+  });
+}
+function changeStarter(id) {
+  edit("starters", { id, then: (s, was) => {
+    // Another first day moves what is still to do.
+    const moved = between(was.start, s.start), left = moved ? stepsOf(s).filter((x) => !x.done) : [];
+    if (left.length) changeAll("steps", left.map((x) => [x.id, { due: addDays(x.due, moved) }]), `Moved ${count(left.length, "step")} with the first day`);
+  } });
+}
+function openStarter(id) { save("open", id); $("panes").dataset.view = "detail"; show("people"); scrollTo(0, 0); }
+function openRecord(table, r) {
+  if (table === "usual") return show("usual");
+  openStarter(table === "steps" ? r.starter : r.id);
+}
+$("back").addEventListener("click", () => { delete $("panes").dataset.view; document.querySelector(`[data-key="open ${current().id}"]`)?.focus(); });
+$("new").addEventListener("click", newStarter);
+$("first").addEventListener("click", newStarter);
+$("add-usual").addEventListener("click", () => { const was = rows("usual").sort(inDaysOrder); edit("usual", { given: { days: 0 }, then: () => keepUsual(was) }); });
+
+const soon = (own) => own("steps").filter((x) => !x.done && daysTo(x.due) <= 7).map((x) => [x, TABLES.starters.get(x.starter)]).filter(([, s]) => s).sort((a, b) => a[0].due.localeCompare(b[0].due));
+const widget = (own) => {
+  const next = soon(own);
+  return next.length
+    ? { label: "For new starters this week", caption: count(next.length, "step"), items: next.map(([x, s]) => ({ title: x.step, subtitle: line(s.name, doer(x, s)), badge: dateWords(x.due), table: "steps", record: x.id, ...(isLate(x) ? { tint: "warn" } : {}) })) }
+    : { label: "For new starters this week", value: "0", caption: "Nothing to do" };
+};
+/** At nine on the day a step of one's own is due, and of one nobody has. */
+const reminders = (own) => own("steps").filter((x) => !x.done).map((x) => [x, TABLES.starters.get(x.starter)]).filter(([x, s]) => s && (!doer(x, s) || isMe(doer(x, s)))).map(([x, s]) => ({ at: +new Date(`${x.due}T09:00`), text: `${x.step} (${s.name})` }));
+function draw() { drawPeople(); drawTodo(); drawUsual(); }
+
+// ---- Examples ---------------------------------------------------------------------------
+// They show until the person adds somebody. The usual list is kept then, as it is on the screen.
+TABLES.usual.examples([
+  { step: "Order the laptop and what goes with it", by: "Lead", days: -14 },
+  { step: "Send a welcome message with where to be and when", by: "Buddy", days: -5 },
+  { step: "Make the accounts for mail, calendar and chat", by: "Lead", days: -3 },
+  { step: "Tell the team who is coming", by: "Lead", days: -1 },
+  { step: "Meet at the door and show the place", by: "Buddy", days: 0 },
+  { step: "Sign in everywhere and say what does not work", by: "The new person", days: 0 },
+  { step: "Lunch with the team", by: "Buddy", days: 0 },
+  { step: "A first small piece of work, finished together", by: "Buddy", days: 3 },
+  { step: "Meet everybody they will work with", by: "The new person", days: 5 },
+  { step: "Talk about how the first week was", by: "Lead", days: 5 },
+  { step: "Write down what was missing for the next person", by: "The new person", days: 14 },
+  { step: "Look back at the first month and agree what is next", by: "Lead", days: 30 },
+]);
+{
+  const people = [
+    { id: "s1", name: "Noor Haddad", role: "Customer support", start: inDays(-2), buddy: "Tom Reed", lead: "Ana Costa", note: "Works from home on Fridays." },
+    { id: "s2", name: "Leo Martins", role: "Designer", start: inDays(9), buddy: "", lead: "Mira Olsen" },
+  ];
+  TABLES.starters.examples(people);
+  TABLES.steps.examples(people.flatMap((s) => rows("usual").map((x) => { const due = addDays(s.start, x.days); return { starter: s.id, step: x.step, by: x.by, due, done: daysTo(due) < 0 && x.days !== -3 }; })));
+}
+redraw();
+</script>
+</body>
+</html>
