@@ -179,6 +179,19 @@ describe("what the line says", () => {
     many = 2; mine(); await tick();
     expect(bar()?.textContent).toContain("Share with my 2 records");
   });
+  it("goes on offering to bring what somebody has, also when they went back to their own and add to it there", async () => {
+    const { team, to } = fakeTeam({ shared: true, using: "team", there: "edit" });
+    let many = 0, mine = () => {};
+    team.countMine = async () => many;
+    off = mountTeamBar(team, document, undefined, { onMine: (cb) => { mine = cb; } }); await tick();
+    to({ using: "mine" }); await tick();
+    expect(bar()?.textContent).not.toContain("Open them with");
+    vi.useFakeTimers();
+    try { many = 2; mine(); mine(); await vi.advanceTimersByTimeAsync(1000); } finally { vi.useRealTimers(); }
+    expect(bar()?.textContent).toContain("Open them with my 2 records");
+    await press("Open them with my 2 records");
+    expect(team.share).toHaveBeenCalledWith({ copy: true });
+  });
   it("reads the person's own records only to say how many there are, not at each change a teammate makes", async () => {
     const { team, to } = fakeTeam({ shared: true, using: "team", canStop: true });
     const read = vi.fn(async () => 3);

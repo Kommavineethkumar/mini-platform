@@ -106,7 +106,8 @@ permission for it, and a teammate who may not read a record is told only that.
   name under them. It comes from "Bring in from other apps…", `Records`, or as a pasted link. This needs no switch.
 
 Apps that draw records share how they keep them as they are now: `@mini/sdk/recordWatch` (`sdk/js/src/recordWatch.ts`) asks for the ones on show,
-asks again when one changed and once a minute, changes a status with Undo, and tells only what draws that record.
+asks again when one changed, once a minute and when the team is in reach again, changes a status with Undo, and tells only what draws that
+record. What it says after a change goes when a teammate gave the record another status since.
 
 ## Asked and answered in the inbox
 
