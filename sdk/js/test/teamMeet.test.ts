@@ -213,8 +213,10 @@ describe("a meeting, as people see it", () => {
     await asha.press("End meeting");
     expect(ben.text()).toContain("What you wrote about Projector is not saved yet.");
     expect(ben.root.querySelector("textarea")?.value).toBe("Rent one");
+    expect(asha.dialog().textContent).toContain("nothing decided");
     await ben.press("Save decision");
     expect(hub.comments).toHaveLength(1);
+    expect(asha.dialog().textContent).toContain("Rent one");
     expect(ben.text()).not.toContain("not saved yet");
     await ben.press("See what was decided");
     expect(ben.dialog().textContent).toContain("Rent one");

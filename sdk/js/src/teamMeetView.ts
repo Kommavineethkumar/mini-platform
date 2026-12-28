@@ -401,7 +401,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     if (!dialog.open) dialog.showModal();
     (first ?? t).focus();
   }
-  const close = () => { if (dialog.open) dialog.close(); dialog.replaceChildren(); drawn = ""; draw(); };
+  const close = () => { told = null; if (dialog.open) dialog.close(); dialog.replaceChildren(); drawn = ""; draw(); };
   listen.call(dialog, "cancel", (e) => { e.preventDefault(); close(); });
   // The app's own shortcuts are for its page, not for what is typed and pressed in here.
   for (const type of ["keydown", "keyup", "keypress", "input", "change", "submit", "click", "pointerdown", "mousedown", "paste"]) for (const x of [dock, dialog]) x.addEventListener(type, (e) => e.stopPropagation());
@@ -475,7 +475,16 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     }
     open("Go through records together", [el("p", `You go from one to the next, and everyone who joins sees the same one. What you decide stays on the record.`), set, most, name, bad, ...before], [button("Cancel", "cancel", close), start], set.querySelector("input") ?? undefined);
   }
+  /** The meeting whose summary is open, and how many decisions it showed: one saved a moment later still gets in. */
+  let told: { m: Meeting; ended: boolean; many: number } | null = null;
+  const retell = () => {
+    if (!told || !dialog.open || decisions(told.m).length === told.many) return;
+    const was = focused()?.getAttribute("data-key");
+    summary(told.m, told.ended);
+    if (was) [...dialog.querySelectorAll<HTMLElement>("[data-key]")].find((b) => b.getAttribute("data-key") === was)?.focus();
+  };
   function summary(m: Meeting, ended = false) {
+    told = { m, ended, many: decisions(m).length };
     const has = there(m), sum = sumOf(m, decisions(m).map((c) => ({ id: c.id, text: c.text, by: c.by })), has), name = (id: string) => title(m.table, id), body: HTMLElement[] = [];
     body.push(el("p", `${dayIn(m.began)}, led by ${m.lead.name}. ${m.seen.length} of ${count(m.ids.length, words(m.table).one, words(m.table).many)} gone through.`, "note"));
     const part = (head: string, items: HTMLElement[]) => { if (!items.length) return; const s = el("section"), ul = el("ul"); ul.append(...items); s.append(el("h3", head), ul); body.push(s); };
@@ -498,7 +507,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   const look = () => { if (closed || looked || !on()) return; looked = true; timer = setTimeout(() => void read(), LOOK_MS); };
   const offs = [team.meets.onChange(() => { if (looked) void read(); }), team.onState(() => {
     if (!on()) { looked = false; clearTimeout(timer); if (all.length || mine) { all = []; if (mine) leave(); else draw(); } return; }
-    look(); draw();
+    look(); draw(); retell();
   })];
   const typed = (e: Event) => { if (e.isTrusted) typedAt = Date.now(); };
   listen.call(doc, "input", typed, true);
