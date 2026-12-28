@@ -40,7 +40,7 @@ await run(async () => {
     await box.locator("input").first().fill("Customers");
     await box.getByRole("button", { name: "Truck", exact: true }).click();
     await box.getByRole("button", { name: "Save", exact: true }).click();
-    await until("the word about her team", async () => (await words(builder.locator("body"))).includes("Your team still sees the old name and icon."));
+    await until("the word about her team", async () => (await words(builder.locator("body"))).includes("Your team still sees the old name."));
     await asha.picture("2-tell-the-team");
     await until("her own Mini", async () => { const go = asha.view.getByRole("dialog").getByRole("button", { name: /^(Rename|Install|Update)$/ }); if (await go.count()) await go.last().click({ timeout: 1000 }).catch(() => {}); return (await row(asha))?.manifest.name === "Customers"; });
     must((await row(ben)).manifest.name === "Leads", "Ben has the new name before she shared it");
@@ -58,6 +58,7 @@ await run(async () => {
     must((await icon(ben)) !== iconBefore, "the icon is the old one");
     must((await icon(ben)) === (await icon(asha)), "his icon is not hers");
     await until("the sidebar", async () => (await inSidebar(ben, "Customers").count()) && !(await inSidebar(ben, "Leads").count()));
+    must((now.manifest.views ?? []).every((v) => v.title !== "Leads"), "a view goes by the old name");
     await until("the picture", async () => (await ben.view.locator(`img[src*="/apps/${id}/icon?v=${now.iconMark}"]`).count()) > 0);
     must((await app(ben).getByLabel("Name").inputValue()) === "Cedar", "what he typed is gone");
     await until("the notice", async () => (await said(ben)).includes("A newer version of Customers is here"), 60000);
@@ -87,8 +88,14 @@ await run(async () => {
   });
 
   await check("a link from before the new name opens it", async () => {
+    const shown = () => ben.view.locator(`iframe[src*="/apps/${id}/"]`).last().isVisible();
     await ben.view.getByRole("button", { name: "Builder", exact: true }).first().click();
-    await ben.call("POST", "/links/open", { url: link }).catch((e) => { throw new Error(`the link: ${e.message}`); });
-    await until("the app", async () => (await inSidebar(ben, "Customers").count()) && app(ben));
+    await until("Builder in front", async () => !(await shown()));
+    await ben.view.keyboard.press("Control+K");
+    await ben.view.getByRole("dialog").last().locator("input").first().fill(link);
+    await until("the link's row", async () => (await words(ben.view.getByRole("dialog").last())).includes("Customers"));
+    await ben.picture("6-old-link");
+    await ben.view.keyboard.press("Enter");
+    await until("the app", shown);
   });
 });

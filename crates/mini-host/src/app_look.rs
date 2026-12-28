@@ -10,7 +10,7 @@
 //! `api::serve_icon` reads it. Both belong to one package: the app's next install or update brings its own, and they are dropped.
 use crate::apps;
 use crate::state::{sha256_hex, HostState};
-use mini_contract::{Event, InstalledApp};
+use mini_contract::{Event, InstalledApp, Manifest};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -106,8 +106,8 @@ pub(crate) fn follow(state: &HostState, visible: &[InstalledApp], entries: &[Val
             }
             continue;
         }
-        let mut manifest = (*app.manifest).clone();
-        manifest.name = next.as_ref().map_or_else(|| was.clone(), |(l, _)| l.name.clone());
+        let name = next.as_ref().map_or(&was, |(l, _)| &l.name);
+        let mut manifest = called(&app.manifest, name);
         // The layers are the old picture's. Without them the one picture is drawn.
         manifest.icon_layers = if next.as_ref().is_some_and(|(l, _)| l.icon.is_some()) { None } else { layers };
         let kept = match &next {
@@ -131,6 +131,31 @@ pub(crate) fn follow(state: &HostState, visible: &[InstalledApp], entries: &[Val
     }
     for id in moved {
         state.emit(Event::new("apps.changed", json!({ "appId": id, "change": "look" })));
+    }
+}
+
+/// The manifest under another name. Builder titles an app's one view, its widget and its search with the app's name, so a title that
+/// says exactly that follows; any other words are the version's own.
+fn called(manifest: &Manifest, name: &str) -> Manifest {
+    let mut all = serde_json::to_value(manifest).unwrap_or_default();
+    for path in ["/views", "/widgets"] {
+        for part in all.pointer_mut(path).and_then(Value::as_array_mut).into_iter().flatten() {
+            retitle(part, &manifest.name, name);
+            if let Some(preview) = part.get_mut("preview") {
+                retitle(preview, &manifest.name, name);
+            }
+        }
+    }
+    if let Some(search) = all.pointer_mut("/launcher/search") {
+        retitle(search, &manifest.name, name);
+    }
+    let mut out = serde_json::from_value(all).unwrap_or_else(|_| manifest.clone());
+    out.name = name.to_string();
+    out
+}
+fn retitle(part: &mut Value, from: &str, to: &str) {
+    if part.get("title").and_then(Value::as_str) == Some(from) {
+        part["title"] = json!(to);
     }
 }
 
@@ -193,7 +218,7 @@ mod tests {
 
     fn manifest(name: &str, version: &str) -> Value {
         json!({ "schema": "mini.app/v1", "id": ID, "name": name, "version": version, "publisher": { "id": "acme", "name": "Acme" },
-            "description": "x", "entry": { "ui": "ui/index.html" }, "views": [{ "id": "main", "title": "Main", "slots": ["pane"] }],
+            "description": "x", "entry": { "ui": "ui/index.html" }, "views": [{ "id": "main", "title": name, "slots": ["pane"] }, { "id": "all", "title": "All of them", "slots": ["pane"] }],
             "icon": "icon.svg", "iconLayers": ["icon/0.svg", "icon/1.svg"] })
     }
     fn package(name: &str, version: &str, icon: &str) -> Vec<u8> {
@@ -241,6 +266,7 @@ mod tests {
         go(&state, listed("Customers", "1.1.0", NEW));
         let after = app(&state);
         assert_eq!(after.manifest.name, "Customers");
+        assert_eq!(after.manifest.views.iter().map(|v| v.title.as_str()).collect::<Vec<_>>(), ["Customers", "All of them"]);
         assert_eq!(icon(&state, &after).as_deref(), Some(NEW));
         assert_eq!(after.manifest.icon_layers, None, "the layers are the old picture's");
         assert_eq!((&after.version, &after.sha256, after.installed_at, &after.dir), (&before.version, &before.sha256, before.installed_at, &before.dir));
@@ -278,7 +304,7 @@ mod tests {
         assert_eq!((app(&state).manifest.name.as_str(), icon(&state, &app(&state))), ("Clients", None));
         assert_eq!(row(&state)["nameBefore"], json!("Leads"));
         go(&state, listed("Leads", "1.0.0", OLD));
-        assert_eq!(app(&state).manifest.name, "Leads");
+        assert_eq!((app(&state).manifest.name.as_str(), app(&state).manifest.views[0].title.as_str()), ("Leads", "Leads"));
         assert_eq!(app(&state).manifest.icon_layers.as_ref().map(Vec::len), Some(2));
         assert!(looks(&state).is_empty());
     }

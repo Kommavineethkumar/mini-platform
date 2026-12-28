@@ -29,7 +29,7 @@ const press = (name: string) => { const b = button(name); if (!b) throw new Erro
 it("says the team still sees the old name, and shares the app from there", async () => {
   const share = vi.fn(), now = await rename(draftWith(["shared"]), { share: () => share });
   expect(now().name).toBe("Plants");
-  expect(document.body.textContent).toContain("Your team still sees the old name and icon.");
+  expect(document.body.textContent).toContain("Your team still sees the old name.");
   await act(async () => press("Share it now"));
   expect(share).toHaveBeenCalledOnce();
   expect(document.body.textContent).not.toContain("Your team still sees");
@@ -37,7 +37,7 @@ it("says the team still sees the old name, and shares the app from there", async
 
 it("says it without the button where the app is not open", async () => {
   await rename(draftWith(["shared"]));
-  expect(document.body.textContent).toContain("Share the app again");
+  expect(document.body.textContent).toContain("Share it again");
   expect(button("Share it now")).toBeUndefined();
 });
 

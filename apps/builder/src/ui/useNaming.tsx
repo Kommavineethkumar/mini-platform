@@ -80,7 +80,7 @@ export function useNaming(host: NamingHost, busy: boolean): NamingControl {
       await host.keep(after);
       // Other people have it too: they see the new name once it is shared again, and nobody but its maker can do that.
       const given = Boolean(givenVersion(after));
-      const team = () => { const share = host.share?.(after); setNote({ text: "Your team still sees the old name and icon.", sub: "Share the app again and everyone sees the new ones.", ...(share ? { share } : {}) }); };
+      const team = () => { const share = host.share?.(after); setNote({ text: `Your team still sees the old ${after.name === before.name ? "icon" : "name"}.`, sub: "Share it again to change theirs.", ...(share ? { share } : {}) }); };
       const there = host.install && await have(before);
       if (!there) { if (given) team(); return; }
       const copy = installedCopy(before, after, there.version);

@@ -86,7 +86,8 @@ stays as it is until they press Update. So for as long as that took, one person'
   **Share it now**. Nothing goes out by itself: sharing is the maker's step, as for any version (`builder-share.md`).
 - **The name and icon come first, the version when each person takes it.** Once the list an app came from holds a newer version under
   another name or icon, the installed copy goes by those (`crates/mini-host/src/app_look.rs`). Its code, what it asks for and its
-  version stay until Update. An app that is open is not reloaded.
+  version stay until Update. An app that is open is not reloaded. A view, widget or search whose title is exactly the app's name takes
+  the new one too; words with the name in them, and the app's own page, are the version's and come with it.
 - **Everything follows, since nothing keeps a second name.** The name is written on the install, so the sidebar, tabs, search, links,
   requests, notices, cards and widgets have it. Where an app has only another app's id, it asks Mini for the name
   (`noteAppNames` in `sdk/types/appNames.ts`, `followAppNames` in the SDK) in place of making one from the id, which holds the first name for good.
