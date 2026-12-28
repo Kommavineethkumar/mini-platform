@@ -691,10 +691,13 @@ describe("regular care", () => {
 
 describe("when nothing can be changed", () => {
   it("lets a viewer look and nothing else", async () => {
+    const who = vi.fn(); Object.assign(team.collab, { who });
     team.put("u1", "i:1", drill);
     await mount(team.scope("viewer"));
     await press("Studio");
     expect(text()).toContain("needs edit access to the workspace");
+    await press("Ask for access…");
+    expect(who).toHaveBeenCalledWith({ ask: true });
     await press("Drill");
     for (const no of ["Take it", "Add a shared thing", "More for Drill"]) expect(buttons().map(nameOf)).not.toContain(no);
     // A viewer has no things of their own here, and can still be reminded.

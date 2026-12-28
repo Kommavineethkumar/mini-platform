@@ -854,10 +854,13 @@ describe("a shared chore", () => {
 describe("when it cannot be changed or reached", () => {
   it("shows a viewer the list without a single control that changes it", async () => {
     team.say(team.scope({ role: "viewer" }));
+    const who = vi.fn(); Object.assign(team.collab, { who });
     await put("asha", factsId("bins1"), bins());
     await put("asha", doneId("bins1", "2026-12-23", "asha"), { name: "Asha" });
     await mount();
     expect(text()).toContain("You can look at these chores but not change them.");
+    await press("Ask for access…");
+    expect(who).toHaveBeenCalledWith({ ask: true });
     await press("Take out the bins");
     expect(buttons().map(nameOf).filter((n) => /^(mark|done|i did|not now|say|take turns|pass|leave|add|more for|change|ideas)/i.test(n))).toEqual([]);
   });

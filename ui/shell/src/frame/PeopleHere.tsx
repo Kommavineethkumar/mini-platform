@@ -18,7 +18,7 @@ import { theirTime } from "../state/teamZone";
 import { openTeam } from "../state/aboutStore";
 import { openWhoSees } from "../state/whoCanSeeStore";
 import { openAsk } from "../state/whoToAskStore";
-import { openCanDo } from "../state/canDoStore";
+import { looksOnly, openCanDo } from "../state/canDoStore";
 import { canGoAway, openAway } from "../state/coverStore";
 import { openGoals } from "../state/goalsStore";
 import { openRules } from "../state/teamRulesOpen";
@@ -194,7 +194,7 @@ function TeamMore({ onClose }: { onClose: () => void }) {
           <Button size="sm" kind="ghost" icon="eye" title="Who can see and change what is shared here" onClick={go(() => openWhoSees())}>Who can see this…</Button>
           {canHand.value && <Button size="sm" kind="ghost" icon="users" title="Give what you do here to a teammate" onClick={go(() => openHand())}>Hand over your work…</Button>}
           {canGoAway.value && <Button size="sm" kind="ghost" icon="cal" title="Say until when, and who covers for you" onClick={go(openAway)}>Going away…</Button>}
-          <Button size="sm" kind="ghost" icon="info" title="The everyday things a team does in Mini" onClick={go(() => openCanDo(scope))}>What your team can do…</Button>
+          <Button size="sm" kind="ghost" icon="info" title={looksOnly(scope) ? "What you can open, read and keep for yourself" : "The everyday things a team does in Mini"} onClick={go(() => openCanDo(scope))}>{looksOnly(scope) ? "What you can do…" : "What your team can do…"}</Button>
         </fieldset>
       )}
     </div>

@@ -310,6 +310,20 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     expect(kim.bar()).not.toContain("New since");
   }, 15_000);
 
+  it("somebody taken out of the workspace while offline hears it from Mini, with what they wrote", async () => {
+    const o = office(draft()), sam = o.person("Sam");
+    await says(sam, "Only you can see these records"); sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim"); await says(kim, "Sam shares"); kim.press("Open the shared records"); await says(kim, "Shared with Sales");
+    sam.add("Acme"); await see(kim.list, "Acme:New");
+    kim.portal = "down";
+    kim.add("From the train"); await see(kim.list, "Acme:New,From the train:New"); await says(kim, "You are offline.");
+    kim.portal = "gone";
+    kim.send({ type: "host.event", event: { type: "portal.resync", orgId: "org_1" } });
+    await says(kim, "You can no longer see the records");
+    expect(kim.toShell.filter((m) => m.type === "toast")).toEqual([{ mini: 1, type: "toast", tone: "error", text: expect.stringContaining("your change was not sent"), copy: "From the train" }]);
+    expect(o.text()).not.toContain("From the train");
+  }, 15_000);
+
   it("a shared record is one of the team's items: it is handed over from its page, and opened at by whoever gets it", async () => {
     const spec = SPECS.find((s) => s.id === "customers");
     if (!spec) throw new Error("no ready-made app");
