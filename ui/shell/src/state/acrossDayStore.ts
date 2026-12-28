@@ -22,8 +22,9 @@ import { activeContext, appById, contexts, openView } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import { orderedWorkspaces } from "./workspaceStepModel";
 
-/** While the page stays in front, it reads again after this long. */
+/** While the page stays in front, it reads again after this long, and sooner when something could not be read. */
 export const EVERY_MS = 5 * 60_000;
+const TICK_MS = 60_000;
 /** Coming back to the page or the window reads again, but not twice in a row. */
 const AGAIN_MS = 10_000;
 const EVENTS_MAX = 100;
@@ -39,6 +40,8 @@ export const acrossDay = computed(() => {
   const lanes = lanesOf(where.value.places, held.value, now.value, dayKey(now.value)), work = acrossWork.value;
   return lanes.some((l) => !l.place.here && hasEvents(l)) || workElsewhere(work.rows) ? { lanes, work, more: where.value.more } : null;
 });
+/** What could not be read, in words, also when there is nothing to show. */
+export const acrossUnread = computed(() => (mayRead.value ? acrossWork.value.note : ""));
 /** What it says already, for the parts of the page under it. */
 export const acrossListed = computed(() => listedWork(acrossDay.value?.work.rows ?? []));
 
@@ -60,21 +63,29 @@ async function readPlace(p: Place, apps: readonly ShellApp[] | null, t: number):
 
 let last = { front: "", at: 0, today: "" };
 let run = 0;
+/** The last read got an answer from everywhere. */
+let whole = true;
+let going: Promise<void> = Promise.resolve();
 /** Read every workspace, unless that was done less than `gap` ago in this workspace. What answered shows once all have, or ran out of time. */
 export async function readAcross(gap = AGAIN_MS): Promise<void> {
   const { places } = where.peek(), t = Date.now(), today = dayKey(t), front = places.map((p) => p.key).join("\n");
   if (!mayRead.peek() || document.visibilityState === "hidden" || (last.front === front && last.today === today && t - last.at < gap)) return;
   last = { front, at: t, today };
+  await (going = readNow(places, t, today));
+}
+
+async function readNow(places: readonly Place[], t: number, today: string): Promise<void> {
   const n = ++run;
   // Each workspace's apps are read once for all of it.
   const known = new Map<string, Promise<readonly ShellApp[] | null>>();
   const apps = (p: Place) => { const had = known.get(p.key) ?? appsIn(p); known.set(p.key, had); return had; };
   const [read, showWork] = await Promise.all([Promise.all(places.map(async (p) => [p.key, await readPlace(p, await apps(p), t)] as const)), readWork(places, apps, t)]);
-  if (n !== run) return; // a later read is on its way
+  if (n !== run) return going; // a later read is on its way, and it is what shows
   const mine = new Set(orderedWorkspaces(contexts.peek()).map((w) => w.context.workspace));
   const next = new Map([...held.peek()].filter(([key]) => mine.has(key.slice(0, key.lastIndexOf("|")))));
   for (const [key, r] of read) if (mine.has(key.slice(0, key.lastIndexOf("|")))) next.set(key, hold(next.get(key), r, today));
   batch(() => { held.value = next; showWork(); });
+  whole = !acrossWork.peek().note && !read.some(([, r]) => r === "failed");
 }
 
 /** Keeps it read while the home page is drawn: at once, on a workspace switch, when the window comes back to the front, and every five minutes. */
@@ -91,7 +102,7 @@ export function useAcrossReads(): void {
     window.addEventListener("blur", left);
     window.addEventListener("focus", back);
     document.addEventListener("visibilitychange", seen);
-    const stop = visibleInterval(() => void readAcross(EVERY_MS), 60_000);
+    const stop = visibleInterval(() => void readAcross(whole ? EVERY_MS : TICK_MS / 2), TICK_MS);
     return () => {
       stop();
       window.removeEventListener("blur", left);
@@ -121,4 +132,4 @@ export function openWork(r: WorkRow, here: (appId: string, params?: unknown) => 
 }
 
 /** Tests: forget what was read. */
-export function resetAcrossForTests(): void { held.value = new Map(); resetAcrossWorkForTests(); last = { front: "", at: 0, today: "" }; run++; }
+export function resetAcrossForTests(): void { held.value = new Map(); resetAcrossWorkForTests(); last = { front: "", at: 0, today: "" }; whole = true; run++; going = Promise.resolve(); }

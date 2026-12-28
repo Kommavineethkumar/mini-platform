@@ -185,3 +185,19 @@ it("the command bar goes to it, and turns it on with a way back", async () => {
   act(() => { contexts.value = { ...(tree() as object), accounts: [] } as never; });
   expect(command.available()).toBe(false);
 });
+
+it("the command bar never says that nothing waits when a workspace did not answer", async () => {
+  vi.spyOn(shellIo, "saveCore").mockResolvedValue();
+  labAcrossDay.value = false; tasks = "fails"; notes = "fails";
+  await show();
+  await act(async () => { await showWorkEverywhere(); });
+  expect(section()).toBeNull();
+  expect(toasts.value.at(-1)?.text).toBe("Home now shows your work in every workspace. Tasks and requests in Acme couldn't be read just now.");
+  tasks = []; notes = [];
+  await act(async () => { await showWorkEverywhere(); });
+  expect(toasts.value.at(-1)?.text).toBe("Nothing of yours waits in another workspace right now.");
+  // A second read that starts meanwhile takes the first one's place, and the first waits for it.
+  notes = [given("Check the draft")];
+  await act(async () => { const first = readAcross(0); void readAcross(0); await first; });
+  expect(words()).toEqual(["Ben assigned you Check the draft | Design"]);
+});

@@ -1,6 +1,6 @@
 // "Show my work in every workspace" in the command bar: goes to Home and puts "Your work across workspaces" there, also when it was off or
 // hidden. Spread into frame/commands.ts.
-import { acrossDay, readAcross } from "../state/acrossDayStore";
+import { acrossDay, acrossUnread, readAcross } from "../state/acrossDayStore";
 import { shellIo } from "../state/fifteenStore";
 import { bringPartBack } from "../state/homeArrangeStore";
 import { labById, setLab } from "../state/labs";
@@ -23,9 +23,10 @@ export async function showWorkEverywhere(): Promise<void> {
   const wasOff = !labAcrossDay.peek();
   try { if (wasOff) await turn(true); } catch (e) { failToast(e, { lead: "Could not turn it on. " }); return; }
   await readAcross(0);
-  const nothing = !acrossDay.peek();
+  // What did not answer may hold something: only a whole read says that there is nothing.
+  const nothing = acrossDay.peek() ? "" : acrossUnread.peek() || "Nothing of yours waits in another workspace right now.";
   if (!wasOff && !nothing) return;
-  toast(`${wasOff ? "Home now shows your work in every workspace." : ""}${nothing ? `${wasOff ? " " : ""}Nothing of yours waits in another workspace right now.` : ""}`,
+  toast([wasOff ? "Home now shows your work in every workspace." : "", nothing].filter(Boolean).join(" "),
     { icon: "check", ...(wasOff ? { action: "Turn off", onAction: () => { void turn(false).catch((e) => failToast(e, { lead: "Could not turn it off. " })); } } : {}) });
 }
 
