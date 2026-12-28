@@ -35,11 +35,11 @@ export function NewTaskWords({ text, read, reading, day, people, meId, box, onTe
   text: string; read: WordsRead | null; reading: WordsReading; day: DueReading; people: Person[]; meId: string; box: RefObject<HTMLInputElement>; onText: (text: string) => void;
 }) {
   return <>
-    <DueRead read={read?.due ? { title: read.title, due: read.due } : null} onKeep={day.keep} />
-    {read?.who && <div class="due-read" aria-live="polite">
+    {(read?.due || read?.who) && <div class="words-read"><DueRead read={read.due ? { title: read.title, due: read.due } : null} onKeep={day.keep} />
+    {read.who && <div class="due-read" aria-live="polite">
       <span class="due">{read.who.id === meId ? "For you" : `For ${read.who.name}`}</span>
       <IconButton icon="x" size={12} label={`For nobody yet, keep “${read.who.words}” in the title`} onClick={() => { reading.keepWho(); box.current?.focus(); }} />
-    </div>}
+    </div>}</div>}
     <WhoCouldBe text={text} people={people} box={box} onText={onText} />
   </>;
 }

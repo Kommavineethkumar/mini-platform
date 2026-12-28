@@ -2,6 +2,7 @@
 .due-read { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; }
 .due-read .due { padding: 1px var(--sp-15); border-radius: var(--r-xs); background: var(--fill2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .panel-add .due-read { margin-top: var(--sp-15); }
-/* NewTaskWho.tsx: the people a name that is only begun could be. */
+/* NewTaskWho.tsx: the day and the person side by side, and the people a name that is only begun could be. */
+.words-read { display: flex; flex-wrap: wrap; column-gap: var(--sp-2); min-width: 0; }
 .who-could { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
 .who-could .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
