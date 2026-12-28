@@ -30,6 +30,10 @@
       "reason": "The CSS of generated apps, as in kit.ts: it is written into the app, not drawn in Mini."
     },
     {
+      "path": "apps/builder/src/core/app/kitRoom.ts",
+      "reason": "The CSS of generated apps, as in kit.ts: it is written into the app, not drawn in Mini."
+    },
+    {
       "path": "apps/builder/src/core/app/look.ts",
       "reason": "The look block Mini writes into each generated html app: its fallback palettes, shadows and font stacks are values for those apps' own pages, checked for contrast by code, not styles Builder itself uses."
     },
