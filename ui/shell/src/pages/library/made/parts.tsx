@@ -6,6 +6,7 @@ import type { MadeApp } from "./model";
 import { About } from "./About";
 import { Asks } from "./Asks";
 import { Keeper } from "./Keeper";
+import { News } from "./News";
 
 export interface PartProps {
   app: MadeApp;
@@ -22,6 +23,7 @@ export const PARTS: readonly MadePart[] = ([
   { id: "about", at: 10, Part: About },
   { id: "asks", at: 40, Part: Asks },
   { id: "keeper", at: 50, Part: Keeper },
+  { id: "news", at: 20, Part: News },
   // sorted:end
 ] satisfies MadePart[]).sort((a, b) => a.at - b.at);
 
