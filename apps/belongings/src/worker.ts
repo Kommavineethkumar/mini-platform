@@ -52,7 +52,7 @@ export type Actions = {
   "belongings.import.photo.v1": { input: { import: string; id: string; photo: string; thumb: string }; output: { added: boolean } };
   "belongings.import.last.v1": { input: Record<string, never>; output: { last: { id: string; name: string; at: number; things: number } | null } };
   "belongings.import.undo.v1": { input: { import: string }; output: { removed: number; message: string } };
-  "belongings.currency.set.v1": { input: { currency: string }; output: { currency: string; undo: Undo } };
+  "belongings.currency.set.v1": { input: { currency: string; expected?: Record<string, unknown> }; output: { currency: string; undo: Undo } };
   "belongings.kept.list.v1": { input: KeptListInput; output: KeptList };
   "belongings.dates.list.v1": { input: DatesInput; output: DatesList };
   "belongings.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
@@ -377,8 +377,9 @@ export default defineWorker<Actions>({
     const code = typeof input?.currency === "string" ? input.currency.trim().toUpperCase() : "";
     if (!isCurrency(code)) throw problem("Give the currency as its three letters, like INR, EUR or USD.");
     const was = await currencyIn(ctx);
+    if (!isStill(input?.expected, { currency: was.code })) throw problem("The currency was changed again since, so it was left as it is.", "conflict");
     await ctx.cap("storage.kv", "set", { key: MONEY, value: { v: 1, currency: code } });
-    return { currency: code, undo: { action: "belongings.currency.set.v1", input: { currency: was.code }, title: `Use ${currencyOf(was.code).name} again` } };
+    return { currency: code, undo: { action: "belongings.currency.set.v1", input: { currency: was.code, expected: { currency: code } }, title: `Use ${currencyOf(was.code).name} again` } };
   },
 
   async "belongings.kept.list.v1"(input, ctx) {
