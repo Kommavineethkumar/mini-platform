@@ -359,7 +359,7 @@ export const OTHERS_PREFIX = "records/v1/";
 export const TABLE_USE = /(?<![\w$.])mini\s*\.\s*table(?![\w$])/;
 
 /** The planner's line about tables (platform.ts `BUILT_IN`). */
-export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. A thing kept in another of their own apps (a customer) is a field "record: customer": Mini looks it up, shows and opens it. Plan no table for it. Types: ${PLAIN_TYPES.join(", ")}; a choice lists its words in order, first one the default; a text or number can be unique, so that no two records have the same (SKU, serial number). Mini then lets the Agent and other apps find, add, change and remove those records with their fields, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Mini's own Records button does import, export and backup: plan none. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. ${FILES_PLAN_TEXT} A web address is a url field, which a button can open with mini.open; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables, each of ${RECORD_LIMITS.rows.toLocaleString("en")} records. Settings and single values stay in localStorage.`;
+export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. A thing kept in another of their own apps (a customer) is a field "record: customer": Mini looks it up, shows and opens it. Plan no table for it. Types: ${PLAIN_TYPES.join(", ")}; a choice lists its words in order, first one the default; a text or number can be unique, so that no two records have the same (SKU, serial number). Mini then lets the Agent and other apps find, add, change and remove those records with their fields, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Mini's own Records button does import, export, lists on paper and backup: plan none. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. ${FILES_PLAN_TEXT} A web address is a url field, which a button can open with mini.open; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables, each of ${RECORD_LIMITS.rows.toLocaleString("en")} records. Settings and single values stay in localStorage.`;
 
 /** What a planner may promise a team (docs/design/builder-team-data.md). */
 export const TEAM_PLAN_TEXT = `- A team: the person can share an app's tables with their Mini workspace, and then everyone in it sees and changes the same records. Mini draws the line that turns this on and asks each teammate, so plan no sharing, invites or sign-in. When the request is for a team or a department (requests, leave, expenses, a pipeline, stock), plan for it: everything people keep together is in tables, with fields for who it is for, who does it and its status; Mini adds who added each record by itself and knows the names of the teammates who use the app, to suggest when giving work to someone, so offer "Mine" and "Everyone" and show that name. Settings and anything saved outside a table stay with each person. Who only looks, who adds and who changes everything is said in Mini, for the whole app: plan no roles or permissions. No record is hidden from some of them, so never plan pay, health or other private facts about people in such an app, and do not promise that only some may do a step. It has to work just as well for one person before anything is shared.`;
@@ -856,6 +856,8 @@ export interface RecordStore {
   comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null;
   /** The person has the page of this record open, or none any more: while records are shared, teammates see who has one open. */
   showing?(on: { table: string; id: string } | null, by: "page" | "sheet"): void;
+  /** The app was opened at a record that is not here. True: it may be in the records a teammate shares, and Mini's line above the app offers those. */
+  missing?(on: { table: string; id: string }): boolean;
   changeShared?(table: string, id: string, record: AppRecord | null): Promise<void>;
   /** The files kept on this computer: those of records that are shared go along. */
   ownFiles?: ReturnType<typeof fileKeeper>["own"];
@@ -1466,6 +1468,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const t = byName(String(name));
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
           return store?.comments?.(t.name, String(id)) ?? null;
+        },
+        // For Mini's own part that opens records (openRecord.ts).
+        missing: (name: unknown, id: unknown) => {
+          const t = byName(String(name));
+          return !!t && (store?.missing?.({ table: t.name, id: String(id) }) ?? false);
         },
         // `sheet`: Mini's own window of a record (openRecord.ts), which can stand over the page of another one.
         viewing: (name?: unknown, id?: unknown, sheet?: unknown) => {

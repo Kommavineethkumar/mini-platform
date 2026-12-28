@@ -821,6 +821,38 @@ describe("opened at a record a teammate sent", () => {
   });
 });
 
+describe("opened at a record that this page does not have", () => {
+  const at = async (first: Partial<TeamState>) => {
+    const f = fakeTeam(first), open = vi.fn();
+    Object.assign(f.team, { say: vi.fn(), checked: Promise.resolve() });
+    let ask: (at: { table: string; record: string }) => boolean = () => false;
+    off = mountTeamBar(f.team, document, undefined, { open, onMissing: (cb) => { ask = cb; } }); await tick();
+    const taken = ask({ table: "deals", record: "a" }); await tick();
+    return { ...f, open, taken };
+  };
+  it("offers the shared records to someone who uses their own, and brings it up once they are open", async () => {
+    const { open, taken } = await at({ shared: true, sharedBy: "Asha", undecided: true });
+    expect(taken).toBe(true);
+    expect(bar()?.textContent).toContain("What you opened is not in your own records.Look for it in the ones Asha shares with Design.");
+    await press("Open the shared records");
+    expect(open.mock.calls).toEqual([["deals", "a"]]);
+  });
+  it("waits while the shared records still open", async () => {
+    const { open, taken, to } = await at({ shared: true, using: "team", opening: true });
+    expect([taken, open.mock.calls.length]).toEqual([true, 0]);
+    to({ opening: false }); await tick();
+    expect(open).toHaveBeenCalledOnce();
+  });
+  it("leaves it to the app where it is really gone, or where this person may not see the shared ones", async () => {
+    for (const s of [{}, { shared: true, using: "team" }, { shared: true, barred: true }, { available: false }] as Partial<TeamState>[]) {
+      const { taken } = await at(s);
+      expect(taken, JSON.stringify(s)).toBe(false);
+      expect(bar()?.textContent ?? "").not.toContain("What you opened");
+      off?.();
+    }
+  });
+});
+
 describe("the bridge", () => {
   function bridge(collab?: unknown) {
     const on = new Map<string, (m: Record<string, unknown>) => void>(), posts: { type: string; payload: Record<string, unknown> }[] = [];
