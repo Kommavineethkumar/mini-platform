@@ -563,6 +563,8 @@ export interface InvokeRequest {
    * `outcome_unknown` or `idempotency_key_reused`). A host older than this field ignores it and runs the call.
    */
   idempotencyKey?: string;
+  /** Run it only if the action changes nothing: any other is `denied` with `error.detail.reason: "only_reads"`. An older host ignores this. */
+  onlyReads?: boolean;
   /** The person is in the chat this call comes from. Counted only for Mini's own Agent calling from its open view (CONTRACT § 4.2). */
   attended?: boolean;
 }

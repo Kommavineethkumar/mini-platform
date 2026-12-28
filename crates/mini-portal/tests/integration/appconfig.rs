@@ -259,6 +259,29 @@ fn the_dashboards_team_layout_works_without_uploading_the_app_and_is_checked_on_
     assert_eq!(v["values"]["layout"]["items"][0], json!({"widget": "builtin:needs-you", "size": "l"}));
 }
 
+#[test]
+fn a_team_layouts_custom_widgets_read_and_a_stored_one_is_served_that_way() {
+    let p = start();
+    let c = crew(&p);
+    let url = format!("/orgs/{}/apps/dev.mini.dashboard/config", c.w.org);
+    let layout = |action: &str| json!({"items": [{"widget": "builtin:clock"}, {"widget": "custom:w1"}],
+        "customs": {"w1": {"id": "w1", "title": "Bills", "template": "list", "map": {"items": "bills"}, "refreshSec": 300, "source": {"action": action, "input": {"days": 7}}}}});
+    let (st, e) = p.put(&url, &c.w.op, json!({"values": {"layout": layout("files.trash.empty.v1")}}));
+    assert_eq!(st, 400, "{e}");
+    assert!(e["error"]["message"].as_str().unwrap().contains("can use only actions that read"), "{e}");
+    let good = layout("bills.upcoming.v1");
+    p.ok(p.put(&url, &c.w.op, json!({"values": {"layout": good}})));
+    assert_eq!(p.ok(p.get(&url, &c.rahul))["values"]["layout"], good);
+
+    // One that an earlier version stored.
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    assert_eq!(db.execute("UPDATE app_config SET values_json = replace(values_json, 'bills.upcoming.v1', 'bills.delete.v1')", []).unwrap(), 1);
+    let v = p.ok(p.get(&url, &c.rahul));
+    for shown in [&v["values"]["layout"], &v["layers"]["org"]["layout"]] {
+        assert_eq!(*shown, json!({"items": [{"widget": "builtin:clock"}]}));
+    }
+}
+
 // ---------------------------------------------------------------- shareable layouts: the team's sidebar, top bar and panes
 
 #[test]
