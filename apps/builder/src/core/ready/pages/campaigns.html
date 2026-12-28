@@ -156,7 +156,7 @@ function outside(r) {
 
 function drawWhich() {
   const all = goingOn(), at = picked(), any = rows("campaigns").length > 0;
-  $("none").hidden = any;
+  $("none").hidden = any || view === "pictures";
   $("which").hidden = !any || !["work", "month"].includes(view);
   $("new").hidden = !any;
   for (const part of document.querySelectorAll('[data-tab="work"], [data-tab="month"]')) if (!any) part.hidden = true;
@@ -196,11 +196,13 @@ function drawOne(p) {
   $("one-acts").replaceChildren(makerOf(p), ...talk("pieces", p), changer("Change", "quiet", "pieces", p.id, () => edit("pieces", { id: p.id }), "change"));
   const act = (words, name, press) => changer(words, name, "pieces", p.id, press, words);
   const next = adder(d ? "New draft" : "Write the first draft", stage === "To make" || stage === "To change" ? "primary" : "quiet", "drafts", () => newDraft(p), "draft");
+  // Whose yes was for the draft as it was: a word was changed since, or somebody was offline.
+  const was = d ? [...new Set(partsOf("answers", "draft", d.id).filter((a) => !no(a) && a.seen !== print(d) && !answers.some((b) => same(a.who, b.who))).map((a) => a.who))] : [];
   const mineToSay = left.some(isMe) || !asked(p).length;
   const say = (words, name, how) => adder(words, name, "answers", () => ask(p, d, how), words);
   const [title, why, acts] = {
-    "To make": ["Nothing to read yet", p.brief ? "" : "Write what it has to do under Change, so that whoever makes it knows.", () => [next]],
-    "To say yes to": [left.length ? `${left.join(" and ")} ${left.length > 1 ? "have" : "has"} to say yes` : "Somebody has to say yes", left.length ? answers.length > 0 && `${answers.map((a) => a.who).join(" and ")} said yes` : "Nobody is named, so one yes will do.", () => [say("It can go out", mineToSay ? "primary" : "", "yes"), say("Change something", "", "no"), next]],
+    "To make": ["Nothing to read yet", p.brief || !may("edit", "pieces", p.id) ? "" : "Write what it has to do under Change, so that whoever makes it knows.", () => [next]],
+    "To say yes to": [left.length ? `${left.join(" and ")} ${left.length > 1 ? "have" : "has"} to say yes` : "Somebody has to say yes", line(was.length && `${was.join(" and ")} said yes before it was changed`, left.length ? answers.length > 0 && `${answers.map((a) => a.who).join(" and ")} said yes` : "Nobody is named, so one yes will do."), () => [say("It can go out", mineToSay ? "primary" : "", "yes"), say("Change something", "", "no"), next]],
     "To change": ["Something has to change", "A new draft is asked about again.", () => [next, say("It can go out", "quiet", "yes")]],
     "Ready to go out": [`${answers.map((a) => a.who).join(" and ")} said yes`, line(p.day && !late(p) && daysTo(p.day) > 0 ? `It waits for ${nearly(p.day)}` : "", "This app posts nothing: put it out the way you always do, then say so here."), () => [act("It is out", p.day && daysTo(p.day) > 0 ? "" : "primary", () => goOut(p)), d.words && button("Copy the words", "", () => copyText(p.piece, d.words), "words"), next]],
     Out: [p.down ? "It was taken down" : p.got === null || p.got === undefined ? "It is out" : `It brought ${p.got.toLocaleString()} ${c?.unit || ""}`.trim(), left.length || !answers.length ? "It went out without the yes that was asked for." : "", () => [act(p.got ? "Change what it brought" : "Write what it brought", p.got ? "quiet" : "primary", () => edit("pieces", { id: p.id, title: "It is out", why: "Where it can be seen, and what it brought so far." })), outside({ link: p.link }), act("It is not out", "quiet", () => changeAll("pieces", [[p.id, { done: false, down: false }]], `Not out: ${short(p.piece)}`))]],
@@ -289,7 +291,7 @@ function drawPictures() {
   for (const p of rows("pieces")) { const x = last(p)?.picture; if (x) used.set(x, [...(used.get(x) || []), p]); }
   $("pictures").replaceChildren(...(all.length ? upTo("pictures", all, (x) => make("section", "panel", x.files?.length > 0 && miniFile(x.files), make("h3", "", nameOf("pictures", x, x.name)),
     make("p", "sub", between([x.by && `by ${x.by}`, x.until ? make("span", daysTo(x.until) < 0 ? "bad" : "", `${daysTo(x.until) < 0 ? "Not to be used since" : "Until"} ${dateWords(x.until)}`) : "No end"])), x.rules && make("p", "words", x.rules),
-    used.has(x.id) && make("div", "toolbar", used.get(x.id).map((p) => button(p.piece, "quiet", () => openPiece(p), `in ${x.id} ${p.id}`))), make("div", "toolbar", outside(x), ...talk("pictures", x)))) : [make("p", "sub", "Nothing yet. Add a picture once, and everybody can put it in a draft.")]));
+    used.has(x.id) && make("p", "sub", "Used in ", used.get(x.id).map((p) => button(p.piece, "press", () => openPiece(p), `in ${x.id} ${p.id}`))), make("div", "toolbar", outside(x), ...talk("pictures", x)))) : [make("p", "sub", "Nothing yet. Add a picture once, and everybody can put it in a draft.")]));
 }
 
 // ---- Campaigns ----

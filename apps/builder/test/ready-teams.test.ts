@@ -305,6 +305,7 @@ describe("the ready-made apps for a team", () => {
       await by.press("Change With the changes");
       await by.fill({ words: "Pumpkin soup is back!" });
       expect(by.text("#one-stage")).toBe("To say yes to \u00b7 Draft 2");
+      expect(by.text("#verdict")).toMatch(/Ana and Lena Moss said yes before it was changed/);
       for (const who of ["Ana Costa", "Lena Moss"]) { await by.press("It can go out"); await by.fill({ "say-who": who }); }
       await by.press("Copy the words");
       expect((by.win.document.getElementById("copy-text") as unknown as HTMLTextAreaElement).value).toBe("Pumpkin soup is back!");
