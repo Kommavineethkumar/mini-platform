@@ -6,9 +6,10 @@ import type { SharedTo } from "@mini/types/sharedItem";
 import type { RecordLinks } from "@mini/types/recordLinks";
 import { namedIn, namePicker, type NamePicker } from "./atNames";
 import { sameData } from "./protocol";
+import { type ImportNews, withImports } from "./teamImports";
 import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
 
-type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk";
+type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk" | "files";
 /** Where the line is: the record whose comments are open and the list they were opened from, and what stands in the box now. */
 export interface BarAt { on?: { table: string; id: string }; from?: Panel; text?: () => string; /** Somebody sent this person a shared record while they use their own: puts that away. */ later?: () => void; /** The person's own comment after which they handed the record over. */ handed?: string;
   /** This person just put somebody's name on a shared record: which one, and what puts the offer to hand it over away. */ given?: { on: { table: string; id: string }; to: readonly Named[]; done(): void } }
@@ -21,7 +22,8 @@ export interface BarView { icon: "mine" | "team"; text: string; more?: string; c
 export interface NewsRow { /** Which change it is, also when it is drawn again. */ key: string; text: string; when: string; /** What it is now, field by field: "Status: Done". */ more?: string; open?: () => void; /** A press opens the comments on this record. */ on?: BarAt["on"];
   /** What can be done about it, beside it: something to do, or the comments to open. `puts`: goes back in the box once it is done. */ act?: { label: string; about: string; run?: () => Promise<void>; on?: BarAt["on"]; puts?: string } }
 /** What the app calls the records of a table: one of them in words, the field that names a record, and its fields with their kinds. */
-export type TableWords = Record<string, { one: string; many?: string; title: string; fields?: readonly { name: string; type: string; /** `link`: the table it names a record of. */ table?: string }[] }>;
+export type TableWords = Record<string, { one: string; many?: string; title: string; fields?: readonly { name: string; type: string; /** `link`: the table it names a record of. */ table?: string }[]; /** A record as the app reads it: a teammate's version may keep a field under another name or as another kind. Null: not a record. */ read?(value: unknown): Record<string, unknown> | null }>;
+const readAs = <V extends Record<string, unknown> | undefined>(w: TableWords[string] | undefined, value: V): V => (value && ((w?.read?.(value) ?? value) as V));
 /** What the line knows of the app it is in: its words, and how to open one of its records. */
 export interface BarApp { words?: TableWords; /** The version of the app that is open. */ version?: string; open?(table: string, id: string): void; /** Opens the place where a change to the app is suggested to whoever made it. */ suggest?(): Promise<void>;
   /** Something was done from the line itself, for the team's "What changed". */ did?(what: DidWhat, table: string | null): void; /** Mini opened the app from there: `cb` opens the list of what is new. */ onNews?(cb: () => void): void; /** The page asks for the comments on one record: `cb` opens them. */ onTalk?(cb: (table: string, id: string) => void): void;
@@ -88,7 +90,8 @@ function fieldsWith(person: string, w: TableWords[string] | undefined, now: Team
   const name = plainName(person);
   if (!name || !w?.fields) return [];
   const has = (v: unknown) => (Array.isArray(v) ? v.some((x) => plainName(x) === name) : plainName(v) === name);
-  return w.fields.filter((f) => f.name !== w.title && has(now[f.name]) && !has(was?.[f.name])).map((f) => f.name);
+  const is = readAs(w, now), had = readAs(w, was);
+  return w.fields.filter((f) => f.name !== w.title && has(is[f.name]) && !has(had?.[f.name])).map((f) => f.name);
 }
 /** The teammates whose names are on a record, each name once. */
 function peopleOn(team: Pick<TeamRecords, "people" | "me">, w: TableWords[string] | undefined, now: TeamChange["value"], was?: TeamChange["value"]): Named[] {
@@ -118,8 +121,8 @@ export function titleOfAll(tables: readonly string[], words: TableWords | undefi
 /** What a record of another table is called, or "" where it is not there. */
 type Linked = (table: string, id: unknown) => string;
 /** The fields that are not what they were, as they are now: "Status: Done, Due date: 4 Jan 2027". Up to `FIELDS` of them, one's own name first. */
-function fieldsOf(c: TeamChange, w: TableWords[string] | undefined, me: string, linked: Linked): string {
-  const { was } = c, mine = fieldsNaming(c, w, me);
+function fieldsOf(kept: TeamChange, w: TableWords[string] | undefined, me: string, linked: Linked): string {
+  const c = { ...kept, value: readAs(w, kept.value) }, was = readAs(w, kept.was), mine = fieldsNaming(c, w, me);
   if (!w?.fields || c.gone || c.back) return "";
   const to = (f: { name: string; type: string; table?: string }) => (f.type === "link" && f.table ? linked(f.table, c.value[f.name]) : "");
   const own = w.fields.filter((f) => mine.includes(f.name));
@@ -130,7 +133,7 @@ function fieldsOf(c: TeamChange, w: TableWords[string] | undefined, me: string, 
 }
 /** What a record is called, or what the app calls one. */
 export function titleOf(table: string, value: TeamChange["value"], words: TableWords | undefined): string {
-  const w = words?.[table], v = w ? value[w.title] : undefined, one = w?.one || "record";
+  const w = words?.[table], v = w ? readAs(w, value)?.[w.title] : undefined, one = w?.one || "record";
   return short(typeof v === "string" ? v : typeof v === "number" ? String(v) : "", 60) || `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`;
 }
 const othersOf = (team: Pick<TeamRecords, "people" | "me">): string[] => team.people().filter((p) => p.id !== team.me().id).map((p) => p.name);
@@ -161,6 +164,23 @@ export function newsRow(c: TeamChange, words: TableWords | undefined, now: numbe
   const text = c.gone ? `${who} removed ${title}` : c.back ? `${who} put back ${title}` : c.added ? `${who} added ${title}${also.length ? `, ${namesOf(also)} changed it` : ""}` : `${namesOf([who, ...also])} changed ${title}`;
   return { key: `${c.table}/${c.id}`, text, when: whenOf(c.at, now), ...(more ? { more } : {}) };
 }
+/** One spreadsheet in words: "Asha brought in 120 leads and 3 firms from a spreadsheet". The names of some of them stand under it. */
+export function importRow(x: ImportNews, words: TableWords | undefined, now: number): NewsRow {
+  const count = (all: readonly TeamChange[]) => {
+    const by = new Map<string, number>();
+    for (const c of all) by.set(c.table, (by.get(c.table) ?? 0) + 1);
+    return namesOf([...by].sort((a, b) => b[1] - a[1]).map(([t, many]) => { const w = words?.[t], one = w?.one || "record"; return `${many.toLocaleString()} ${many === 1 ? one : w?.many || `${one}s`}`; }));
+  };
+  const who = x.by || "Someone", first = x.removed.length ? x.removed : x.added.length ? x.added : x.changed.length ? x.changed : x.restored;
+  const text = x.removed.length ? `${who} removed ${count(x.removed)} that came from a spreadsheet${x.restored.length ? ` and put ${count(x.restored)} back as ${x.restored.length === 1 ? "it was" : "they were"}` : ""}`
+    : x.restored.length ? `${who} put ${count(x.restored)} back as ${x.restored.length === 1 ? "it was" : "they were"} before a spreadsheet`
+    : x.added.length ? `${who} brought in ${count(x.added)} from a spreadsheet${x.changed.length ? ` and updated ${count(x.changed)}` : ""}`
+    : `${who} updated ${count(x.changed)} from a spreadsheet`;
+  // The ones that the most came of: the leads, not the firms that came with them.
+  const table = [...new Set(first.map((c) => c.table))].sort((a, b) => first.filter((c) => c.table === b).length - first.filter((c) => c.table === a).length)[0];
+  const names = first.filter((c) => c.table === table).map((c) => titleOf(c.table, c.value, words)), rest = first.length - Math.min(names.length, 3);
+  return { key: x.key, text, when: whenOf(x.at, now), more: rest > 0 ? `${names.slice(0, 3).join(", ")} and ${rest.toLocaleString()} more` : namesOf(names) };
+}
 
 /**
  * Who works on the same records with another version of the app. A maker often has the next one before anyone else, so the line by
@@ -190,7 +210,7 @@ export function linksLine({ task, approval }: RecordLinks): string {
   ].filter(Boolean).join(" ");
 }
 /** What the line says and offers, as plain data. */
-export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack" | "comments" | "comment" | "uncomment" | "records" | "people" | "links">, app: BarApp = {}, now = Date.now(), most = ROWS, at: BarAt = {}): BarView | null {
+export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack" | "putAllBack" | "comments" | "comment" | "uncomment" | "records" | "people" | "files" | "links">, app: BarApp = {}, now = Date.now(), most = ROWS, at: BarAt = {}): BarView | null {
   const cancel: Choice = { label: "Cancel", go: "none" };
   const share = async (copy: boolean) => { await team.share({ copy }); app.did?.("shared", null); };
   const lost: Choice[] = s.unsent ? [{ label: "Send again", primary: true, run: () => team.resend() }, { label: "Let them go", danger: true, run: () => team.letGo() }] : [];
@@ -205,10 +225,16 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     if (panel === "news" && s.news) {
       // What has one's own name in it stands first; the rest stays newest first.
       const { open } = app, me = team.me().name, news = team.news(), names = othersOf(team), yours = news.filter((c) => namesMe(c, app.words, me, names));
-      const all = [...yours, ...news.filter((c) => !yours.includes(c))];
+      const all = [...yours, ...withImports(news.filter((c) => !yours.includes(c)))];
       return {
         icon: "team", text: "New since you were last here",
         rows: all.slice(0, most).map((c) => {
+          if ("removed" in c) {
+            const row = importRow(c, app.words, now);
+            return s.readOnly || s.offline || !c.removed.length ? row : { ...row, act: { label: c.removed.length === 1 ? "Put it back" : "Put them back", about: row.text, run: async () => {
+              for (const t of new Set(c.removed.map((x) => x.table))) { await team.putAllBack(t, c.removed.filter((x) => x.table === t).map((x) => x.id)); app.did?.("put back", t); }
+            } } };
+          }
           const row = newsRow(c, app.words, now, me, linked), on = { table: c.table, id: c.id };
           if (c.said) return { ...row, on };
           if (!c.gone) return { ...row, ...(open ? { open: () => open(c.table, c.id) } : {}), ...(s.talk && !s.readOnly ? { act: { label: "Comment", about: titleOf(c.table, c.value, app.words), on } } : {}) };
@@ -275,6 +301,12 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
         cancel,
       ],
     };
+    const held = team.files?.held() ?? 0, going = team.files?.going() ?? 0;
+    if (panel === "files" && held) return {
+      icon: "team", text: `Share ${n(held, "file")} with ${s.workspace}?`,
+      more: `${held === 1 ? "It is" : "They are"} in the shared records, but only this computer has ${held === 1 ? "it" : "them"}. Everyone who sees the records can open ${held === 1 ? "it" : "them"} then.`,
+      choices: [{ label: `Share ${n(held, "file")}`, primary: true, run: () => team.files?.shareHeld() ?? Promise.resolve() }, { label: held === 1 ? "Keep it here" : "Keep them here", run: () => team.files?.keepHeld() ?? Promise.resolve() }, cancel],
+    };
     if (panel === "manage") return {
       icon: "team", text: `Everyone in ${s.workspace} can see these records.`,
       more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them. Everyone here can see your name when you have the app open or change something.${versionsOf(team, app.version, s.readOnly).more}`,
@@ -295,9 +327,11 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     };
     const said = s.talk ? team.comments().length : 0;
     const peers = s.here.length ? `${namesOf(s.here)} ${s.here.length === 1 ? "has" : "have"} it open too.` : "";
-    const named = s.news ? team.news().filter((c) => namesMe(c, app.words, team.me().name, othersOf(team))).length : 0;
-    const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : [peers, versionsOf(team, app.version, s.readOnly).line].filter(Boolean).join(" ") || undefined;
-    return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: newOf(s.news, team.news().filter((c) => c.said).length) + (named ? `, ${s.news > 1 ? `${named} ` : ""}with your name` : ""), go: "news" as const }] : []), ...(s.talk && !s.opening && (!s.readOnly || said) ? [{ label: said ? n(said, "comment") : "Comment", go: "talks" as const }] : []), { label: "Manage", go: "manage" }] };
+    const fresh = s.news ? team.news() : [], yours = fresh.filter((c) => namesMe(c, app.words, team.me().name, othersOf(team))), named = yours.length;
+    // One spreadsheet is one change, as in the list.
+    const changes = s.news - fresh.length + yours.length + withImports(fresh.filter((c) => !yours.includes(c))).length;
+    const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : going ? `${n(going, "file")} ${going === 1 ? "is" : "are"} on the way to the team.` : [peers, versionsOf(team, app.version, s.readOnly).line].filter(Boolean).join(" ") || undefined;
+    return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: newOf(changes, fresh.filter((c) => c.said).length) + (named ? `, ${changes > 1 ? `${named} ` : ""}with your name` : ""), go: "news" as const }] : []), ...(s.talk && !s.opening && (!s.readOnly || said) ? [{ label: said ? n(said, "comment") : "Comment", go: "talks" as const }] : []), ...(held ? [{ label: `Share ${n(held, "file")}`, go: "files" as const }] : []), { label: "Manage", go: "manage" }] };
   }
   if (s.shared && at.later) return {
     icon: "team", text: `What you opened is in the records ${s.sharedBy ?? "someone"} shares with ${s.workspace}.`,
@@ -311,7 +345,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
   };
   if (panel === "share" && s.canShare) return {
     icon: "team", text: `Share this app's records with ${s.workspace}?`,
-    more: `Everyone in the workspace can see and change them. Guests and viewers can only look.${s.kept ? " Records shared before come back too." : ""}`,
+    more: `Everyone in the workspace can see and change them${mine && team.files ? ", with the pictures and files in them" : ""}. Guests and viewers can only look.${s.kept ? " Records shared before come back too." : ""}`,
     choices: [
       ...(mine ? [{ label: `Share with my ${n(mine, "record")}`, primary: true as const, run: () => share(true) }, { label: "Share without them", run: () => share(false) }]
         : [{ label: `Share with ${s.workspace}`, primary: true as const, run: () => share(false) }]),
@@ -578,9 +612,12 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     focusNext = false;
   }
 
+  // While the app starts, nothing says yet whether its records are shared: what was sent waits until that is known.
+  let known = false;
+  void Promise.resolve(team.checked).then(() => { known = true; });
   const bring = () => {
     const s = team.state();
-    if (gone || !toOpen || s.opening) return;
+    if (gone || !toOpen || s.opening || (!known && s.using !== "team")) return;
     if (s.using === "team") { const to = toOpen; toOpen = null; app.open?.(to.table, to.record); }
     else if (!s.shared && s.available) { toOpen = null; team.say("That record is not shared any more, so it cannot be opened here."); }
     else if (!s.available) toOpen = null;

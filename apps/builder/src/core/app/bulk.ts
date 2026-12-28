@@ -154,7 +154,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
         // Only this field: the others are not even written down again.
         if (same(next[f.name], from[f.name])) plan.already++;
         else {
-          const to = { ...from, [f.name]: next[f.name], updatedAt: Date.now() };
+          const to = { ...from, ...tools.along(t, { [f.name]: next[f.name] }, from), updatedAt: Date.now() };
           // Finished here like anywhere else. Set back, it is set back alone: Undo takes both.
           const got = tools.roll(t, from, to, (k) => now.get(k));
           plan.moves.push({ table: t.name, from, to: got.drop ? to : got.to });
@@ -283,8 +283,9 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     const going = new Set(others.map((r) => r.id));
     const edits = new Map<string, Move>();
     const edit = (table: string, r: AppRecord, fields: Record<string, unknown>) => {
-      const had = edits.get(`${table}:${r.id}`);
-      edits.set(`${table}:${r.id}`, { table, from: r, to: { ...(had?.to ?? r), ...fields, updatedAt: Date.now() } });
+      const now = edits.get(`${table}:${r.id}`)?.to ?? r;
+      const spec = tables.find((o) => o.name === table);
+      edits.set(`${table}:${r.id}`, { table, from: r, to: { ...now, ...(spec ? tools.along(spec, { ...fields }, now) : fields), updatedAt: Date.now() } });
     };
     if (Object.keys(filled).length > 0) edit(t.name, kept, filled);
     let links = 0;

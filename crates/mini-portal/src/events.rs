@@ -12,6 +12,7 @@
 //! workspace or project they cannot see.
 
 use crate::model::*;
+use crate::people_beats::{self, PeopleBeats};
 use crate::perm::{self, Perm, Target};
 use crate::service;
 use crate::store::{Store, Tx};
@@ -82,7 +83,7 @@ pub struct Event {
     /// for replay and never returned by the poll (`collab.presence`).
     pub ephemeral: bool,
     /// Lazily pre-encoded complete SSE wire frame (`Bytes` is Arc-backed: 0-copy clone across 100k+ streams).
-    sse_frame: std::sync::OnceLock<Bytes>,
+    pub(crate) sse_frame: std::sync::OnceLock<Bytes>,
 }
 
 /// Who may read one message, as the database said at one permission version: the conversation's scope, and for each
@@ -199,6 +200,11 @@ impl Event {
             "target": {"kind": self.target_kind.as_ref(), "id": self.target_id},
             "data": self.data,
         })
+    }
+
+    /// A copy whose frame is not encoded yet, so its `data` may be changed.
+    pub(crate) fn anew(&self) -> Self {
+        Self { sse_frame: std::sync::OnceLock::new(), ..self.clone() }
     }
 
     /// Zero-DOM single-buffer SSE frame serializer: writes canonical JSON directly into one `Vec<u8>`
@@ -1662,6 +1668,8 @@ struct OrgBus {
     /// Lock-free mirror of `log.tx.is_some()` so presence skips locking `log` when no legacy broadcast listener exists.
     has_legacy: std::sync::atomic::AtomicBool,
     active_conns: std::sync::atomic::AtomicUsize,
+    /// Who is here, for the next stream that opens. Goes with the bus, so only while somebody listens.
+    people: Mutex<PeopleBeats>,
 }
 
 impl OrgBus {
@@ -1672,6 +1680,7 @@ impl OrgBus {
             head: AtomicU64::new(head),
             has_legacy: std::sync::atomic::AtomicBool::new(false),
             active_conns: std::sync::atomic::AtomicUsize::new(0),
+            people: Mutex::new(PeopleBeats::default()),
         }
     }
 }
@@ -2376,6 +2385,11 @@ impl EventHub {
             ephemeral: true,
             sse_frame: std::sync::OnceLock::new(),
         });
+        if ev.target_id == people_beats::TARGET {
+            if let Some(bus) = &live_bus {
+                bus.people.lock().unwrap_or_else(|e| e.into_inner()).hear(&ev);
+            }
+        }
         if let Some(topics) = topics_guard {
             let eph_id = self.ephemeral_seq.fetch_add(1, Ordering::Relaxed);
             topics.dispatch(&ev, eph_id);
@@ -2486,6 +2500,17 @@ impl EventHub {
             log.buf.range(start..).cloned().collect()
         };
         (conn_id, conn, replay, head, resync)
+    }
+
+    /// Who is here now, as frames for a stream just registered: the last heartbeat of each window it would have been sent.
+    fn people_for(&self, org_id: &str, conn_id: u32, user_id: &str) -> Vec<Bytes> {
+        let OrgSlot::Live(bus) = self.slot(org_id) else { return Vec::new() };
+        let heard = bus.people.lock().unwrap_or_else(|e| e.into_inner()).others(user_id, now_ms());
+        if heard.is_empty() {
+            return Vec::new();
+        }
+        let topics = bus.topics.read().unwrap_or_else(|e| e.into_inner());
+        heard.iter().filter(|ev| topics.conn_sees_audience(conn_id, &ev.audience, ev)).map(Event::to_sse_bytes).collect()
     }
 
     fn unregister_stream(&self, org_id: &str, conn_id: u32) {
@@ -2712,6 +2737,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             "listing.decided"
         }
         "listing.request" | "listing.vibe" => "listing.requested",
+        "package.offer" | "package.offer_end" | "package.pass" | "package.retire" | "package.bring_back" => "package.keeping",
         "snapshot.create" => "snapshot.created",
         "snapshot.update" => "snapshot.updated",
         "snapshot.revoke" => "snapshot.revoked",
@@ -2911,6 +2937,34 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             return detail["asked"].as_array().into_iter().flatten().filter_map(Value::as_str)
                 .map(|u| one(org, kind, Audience::Owner { scope: Box::new(scope.clone()), owner: u.into() }, w.clone(), p.clone(), json!({"listingId": a.target_id})))
                 .collect();
+        }
+        // A shared app changed hands, or was retired or brought back: whoever has it there reads it again. That somebody was asked to
+        // look after it is only for them, for whoever asked and for its owner. It says which app, and the rest is read.
+        "package.keeping" => {
+            let data = json!({"packageId": a.target_id});
+            let mut out = Vec::new();
+            let mut to: Vec<&str> = detail["asked"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            to.extend(a.actor_user_id.as_deref());
+            if !matches!(a.action.as_str(), "package.offer" | "package.offer_end") {
+                for l in detail["places"].as_array().into_iter().flatten() {
+                    if let Some(people) = l["people"].as_array() {
+                        to.extend(people.iter().filter_map(Value::as_str));
+                        to.extend(str_of(l, "requestedBy"));
+                        continue;
+                    }
+                    let (audience, w, p) = match (str_of(l, "kind"), str_of(l, "id")) {
+                        (Some("workspace"), Some(id)) => (Audience::Workspace(id.into()), Some(id.to_string()), None),
+                        (Some("project"), Some(id)) => (Audience::Project(id.into()), None, Some(id.to_string())),
+                        (Some("org"), _) => (Audience::Org, None, None),
+                        _ => continue,
+                    };
+                    out.push(one(org, kind, audience, w, p, data.clone()));
+                }
+            }
+            to.sort_unstable();
+            to.dedup();
+            out.extend(to.into_iter().map(|u| one(org, kind, Audience::Owner { scope: Box::new(Audience::Org), owner: u.into() }, None, None, data.clone())));
+            return out;
         }
         // Membership, invites, blocked decisions and partner shares (ruling 20): each goes to whoever may read the changed
         // list by reloading it, through the same permission its read endpoint checks, and says only what kind of change
@@ -3730,6 +3784,10 @@ pub async fn stream(
     if resync {
         let reason = if sub_resync { "cursor" } else { "replay" };
         out.push_back(resync_frame(head, reason, hub.epoch()));
+    }
+    // Live from here on; who was heard before is told now, or each would show only at their next heartbeat.
+    if scopes.active {
+        out.extend(hub.people_for(&org_id, conn_id, &user.id));
     }
     let replay = match visible {
         Ok(list) if !list.is_empty() => Some(Box::new(ReplayState {

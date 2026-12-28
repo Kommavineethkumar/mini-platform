@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", async (load) => ({
     collab: {
       room: async (name: string) => ({
         name, scope: { key: "mine", kind: "personal", label: { workspace: "Me" }, self: { id: "me", name: "Rico" } }, status: "connected", readOnly: false, close: vi.fn(),
-        capabilities: { canRead: true },
+        capabilities: { canRead: true }, subscribe: () => () => {},
         get: (id: string) => mock.shared.find((e) => e.id === id), update: mock.update, batch: mock.batch,
       }),
       onScope: () => () => {},

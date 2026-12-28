@@ -8,6 +8,7 @@ import { updateReview } from "../state/updates";
 import { recipeLaunchId, recipeSaveOpen } from "../state/savedLayouts";
 import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { appReview } from "../state/inbox";
+import { keepRequest } from "../state/keepApp";
 import { walkOpen } from "../state/inboxWalk";
 import { switchSheet } from "../state/islandSwitch";
 import { launcher, launcherOpen } from "../state/launcher";
@@ -75,6 +76,7 @@ import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand 
 import { ContactPickMount } from "./ContactPick";
 import { PlaceCopyMount } from "./PlaceCopyPanel"; // Copy to another workspace (labs)
 import { AcrossPickMount } from "./sidebar/AcrossMenu"; // Move tabs to another workspace (labs.pagesacross)
+import { wireAppRecords } from "../state/appRecords";
 import { itemPick, wireItemPick } from "./itemPickFrames";
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
@@ -116,6 +118,7 @@ const WorkspaceEditDialog = lazyComponent(() => import("../pages/settings/Worksp
 // Settings › Models' shortest ways to a model, over the app that asked (`settings {section: "models", connect}`).
 const ConnectModelMount = lazyComponent(() => import("./ConnectModel").then((m) => m.ConnectModelMount));
 const AppReview = lazyComponent(() => import("./AppReview").then((m) => m.AppReview));
+const KeepApp = lazyComponent(() => import("../pages/library/KeepApp").then((m) => m.KeepAppNow));
 const CarryProjectMount = lazyComponent(() => import("./CarryProject").then((m) => m.CarryProjectMount));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
@@ -167,6 +170,7 @@ function DiscussionMount() {
 /** Choosing one of the team's items for the app that asked, in any window that shows apps. */
 function ItemPickMount() {
   useEffect(wireItemPick, []);
+  useEffect(wireAppRecords, []);
   const at = itemPick.value;
   return at && <ItemPick key={`${at.ctx.itemId} ${at.id}`} at={at} />;
 }
@@ -297,6 +301,7 @@ export function Overlays() {
       <BuilderDialog />
       {copySkillRequest.value && <CopySkillToPersonal key={copySkillRequest.value.name} request={copySkillRequest.value} />}
       {appReview.value && <AppReview />}
+      {keepRequest.value && <KeepApp />}
       <QuickStyleMount />
       <PastedHandMount />
       <PastedPerformMount />

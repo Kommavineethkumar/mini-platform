@@ -125,7 +125,7 @@ describe("what people would stop seeing", () => {
   });
   it("names a field or a list that is gone, or that is read another way", () => {
     expect(lost(page({ company: "text!", mobile: "text" }))).toEqual(["The phone of each lead"]);
-    expect(lost(page({ company: "text!", phone: "number" }))).toEqual(["The phone of each lead: it was words and is now a number"]);
+    expect(lost(page({ company: "text!", phone: "number" }))).toEqual(["The phone of each lead where it is not a number"]);
     expect(lost(`<script type="application/json" data-mini-tables>{"deals":{"one":"deal","title":"company","fields":{"company":"text"}}}</script>`)).toEqual(["The list of leads"]);
   });
   it("names a choice that can no longer be chosen, and a link that points elsewhere", () => {

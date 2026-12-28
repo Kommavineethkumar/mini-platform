@@ -3,7 +3,8 @@
 // Presence comes from the host's `portal.collab.presence` events. All the rules live in `inboxLogic.ts`.
 
 import { computed, effect, signal } from "@preact/signals";
-import type { AppListingNotification, Context, MiniEvent } from "@mini/types";
+import { isKeepingNotification, type AppListingNotification, type Context, type MiniEvent } from "@mini/types";
+import { keepRequest } from "./keepApp";
 import { api, explain } from "../api/client";
 import { announce } from "./announce";
 import { arrivalSentence, arrivals, applyPresence, hush, leadsTo, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, waiting, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
@@ -75,7 +76,7 @@ export async function refreshInbox(): Promise<void> {
   const seq = ++reading;
   inboxLoading.value = true;
   try {
-    const r = await api.portal<{ notifications?: InboxNote[] }>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/notifications?apps=1&news=1&away=1`);
+    const r = await api.portal<{ notifications?: InboxNote[] }>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/notifications?apps=1&news=1&away=1&keeping=1`);
     if (seq !== reading || inboxTeam.peek()?.org !== team.org) return;
     const incoming = hush(toItems(team.account, team.org, team.orgName, Array.isArray(r.notifications) ? r.notifications : []), noteWords.me?.(team.account));
     const merged = mergeOrg(inboxItems.peek(), team.account, team.org, incoming, locallyRead);
@@ -169,6 +170,13 @@ export function openItem(it: InboxItem, { conversation = false, from, seen }: { 
   const { key } = it, read = seen ?? ((which?: (n: InboxNote) => boolean) => void markInboxRead(key, undefined, which));
   // Letting someone share an app is one yes or no, asked where the person is.
   if (it.note.kind === "app_review") { inboxOpen.value = false; appReview.value = { account: it.account, org: it.org, note: it.note }; read(); return; }
+  // Who looks after an app, or that it was retired: said and answered in a window of its own.
+  if (isKeepingNotification(it.note)) {
+    inboxOpen.value = false;
+    keepRequest.value = { account: it.account, org: bareId(it.org), packageId: it.note.packageId, name: it.note.title?.trim() || "this app", ...(it.note.kind === "app_alone" || it.note.kind === "app_declined" ? { start: "handOver" as const } : {}) };
+    read();
+    return;
+  }
   // Already added since: open it.
   if (it.note.kind === "app_shared") {
     const own = appById.peek().get(it.note.packageId);

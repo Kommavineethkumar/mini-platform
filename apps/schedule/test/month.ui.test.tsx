@@ -26,7 +26,7 @@ vi.mock("@mini/sdk", async (load) => ({
     onActive: (fn: (active: boolean) => void) => { fn(true); return () => {}; },
     get settings() { return mock.settings; },
     on: () => () => {},
-    collab: { room: mock.room, onScope: () => () => {} },
+    collab: { room: (await import("./hearing")).hearing(mock.room), onScope: () => () => {} },
     ui: { setTitle: () => {}, openView: vi.fn() },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
     cap: mock.cap,

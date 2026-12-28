@@ -396,6 +396,8 @@ describe("what a built app could not save", () => {
     expect(m("unsaved", { on: false })).toEqual({ type: "unsaved", on: false });
     expect(m("unsaved", { on: "yes" })).toBeNull();
     expect(m("unsaved", {})).toBeNull();
+    expect(m("typing", { on: true, words: "x" })).toEqual({ type: "typing", on: true });
+    expect(m("typing", { on: 1 })).toBeNull();
   });
   it("hears an app made before 1.8.0, whose message is no envelope, and keeps none of its words", () => {
     const win = {}, old = (data: unknown, source: unknown = win, origin = "null") => parseAppMessage({ data, source, origin }, win, "http://127.0.0.1:7410");

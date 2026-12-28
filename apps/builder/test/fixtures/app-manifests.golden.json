@@ -1537,6 +1537,7 @@
         },
         "output": {
           "type": "object",
+          "x-shared": "k3y9k3y9",
           "properties": {
             "item": {
               "type": "object",
@@ -1665,6 +1666,7 @@
         },
         "output": {
           "type": "object",
+          "x-shared": "k3y9k3y9",
           "properties": {
             "item": {
               "type": "object",

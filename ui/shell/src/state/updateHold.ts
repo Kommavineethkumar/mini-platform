@@ -1,8 +1,22 @@
 // An open app that gets a new version is told to save before the new version takes its place (CONTRACT § 5, "Frame lifecycle": the
 // same `lifecycle discarding` and the same 300 ms a hidden frame gets before it is dropped). It holds for every way a version
 // changes under an open pane: the update icon, a review, an update made in another window, "Automatic when safe" and `mini app dev`.
-// Nothing asks the person anything, and nothing waits longer than SAVE_MS. The rule is pure; frame/AppFrame.tsx runs it.
+// Nothing waits longer than SAVE_MS, except for what the page could not save and for someone who is in the middle of typing. The rule is pure; frame/AppFrame.tsx runs it.
+import { signal } from "@preact/signals";
 import type { ShellApp } from "../api/client";
+
+/** Views whose new version waits because someone is in the middle of typing, and those where they pressed Open now (frame/FrameUpdate.tsx). */
+export const heldUpdates = signal<ReadonlySet<string>>(new Set());
+export const openNow = signal<ReadonlySet<string>>(new Set());
+const put = (of: typeof heldUpdates, id: string, on: boolean) => {
+  if (of.peek().has(id) === on) return;
+  const next = new Set(of.peek());
+  if (on) next.add(id); else next.delete(id);
+  of.value = next;
+};
+/** Waiting, or not any more. An Open now is for that one version. */
+export const setHeldUpdate = (id: string, on: boolean): void => { put(heldUpdates, id, on); if (!on) put(openNow, id, false); };
+export const setOpenNow = (id: string): void => put(openNow, id, true);
 
 /** How long an open pane has to save. */
 export const SAVE_MS = 300;

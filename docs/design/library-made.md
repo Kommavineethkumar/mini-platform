@@ -9,7 +9,9 @@ question about shared records.
 * **The list** (`library/made`), "Made in <workspace>": the apps that are ready to add, then those still in the making. Each card says who
   made it, what it is for and one thing more at most. Its button is Add, Update or Open; one in the making says Try it and opens in Builder.
 * **A page for each one** (`library/made/<package id>`): the app itself, running, so a person can press things before they add it. Beside it
-  is what it may do, in the words of the install review, and whether people share its records.
+  is what it may do, in the words of the install review, and whether people share its records, then who looks after it ([builder-share.md](builder-share.md), "Who looks after an app"), for those who may change that or when it needs somebody.
+* **One that was retired** leaves the list for **Retired here** at its foot. Its page stays for whoever comes by an old link: who retired it,
+  what to use instead, and a plain Add for the records in it.
 * **Add** is the Library's own: one review, then the app. An app whose records can be shared asks its own question when it opens.
 
 The ways in: "See all" beside "Shared with you" and on Builder's "Shown in <team>", the Library's menu, the last step of sharing an app, and

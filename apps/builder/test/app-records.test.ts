@@ -736,7 +736,7 @@ describe("removing a record others must have", () => {
     expect(changed).not.toHaveBeenCalled();
     await asked[0]?.("com.acme.pipeline.clients.remove-shared.v1", { id: "D" });
     expect(changed).toHaveBeenCalledWith("clients", "D", null);
-    const actions = [...recordManifestActions("a", "App", tablesOf(STOCK)), ...sharedManifestActions("a", "App", tablesOf(STOCK))];
+    const actions = [...recordManifestActions("a", "App", tablesOf(STOCK)), ...sharedManifestActions("a", "App", tablesOf(STOCK), "k3y1")];
     const said = (id: string) => actions.find((a) => a.id === id)?.description;
     for (const id of ["a.clients.remove.v1", "a.clients.remove-shared.v1"]) expect(said(id)).toContain("Refused while it still has projects or invoices: remove or move those first.");
     expect(said("a.projects.remove.v1")).not.toContain("Refused");

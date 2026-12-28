@@ -18,8 +18,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const rec = (id: string, fields: object) => ({ id, createdAt: 1, updatedAt: 1, ...fields });
 
 /** The page's boot and the app's script, over a storage and a Mini that opens it somewhere. */
-async function open(script: string, seed: Record<string, unknown> = {}, first?: OpenedAt) {
-  const html = page(script);
+async function open(script: string, seed: Record<string, unknown> = {}, first?: OpenedAt, html = page(script)) {
   const win = new Window();
   const posted: Array<{ type: string; message?: string }> = [];
   Object.defineProperty(win, "parent", { value: { postMessage: (m: { type: string }) => posted.push(m) } });
@@ -197,5 +196,40 @@ describe("a row of the widget", () => {
   });
   it("without tables nothing opens", () => {
     expect(JSON.stringify(widgetDataOf(saved, "Shop", limits))).not.toContain("open");
+  });
+});
+
+describe("the files of a record in Mini's own window", () => {
+  const FILED = { claims: { one: "claim", title: "what", fields: { what: "text!", receipt: "file", photo: "file" } } };
+  const html = `<!doctype html><html><head><title>Claims</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify(FILED)}</script><script>mini.table("claims");</script></body></html>`;
+  const PDF = { id: "abcdefgh12", name: "taxi.pdf", type: "application/pdf", size: 9 };
+  const PNG = { id: "abcdefgh34", name: "desk.png", type: "image/png", size: 4 };
+
+  it("are named, a picture small, and a press opens them in the viewer, which steps through both", async () => {
+    const a = await open('mini.table("claims");', { "tb:claims:c1": rec("c1", { what: "Taxi", receipt: PDF, photo: PNG }), [`fl:${PNG.id}:0`]: "data:image/png;base64,AAAA", [`fl:${PDF.id}:0`]: "data:application/pdf;base64,AAAA" }, undefined, html);
+    await a.at("claims", "c1");
+    const record = a.dialog();
+    expect(record.textContent).toContain("taxi.pdf");
+    expect(record.querySelector("img").src).toBe("data:image/png;base64,AAAA");
+    record.querySelector("[aria-label='Open taxi.pdf']").click();
+    await settle();
+    // The viewer is the last shadow root made.
+    expect(a.dialog().textContent).toContain("taxi.pdf");
+    expect(a.dialog().textContent).toContain("1 of 2");
+    expect(a.dialog().textContent).toContain("There is no preview for this kind of file");
+    a.press("Next file");
+    await settle();
+    expect(a.dialog().querySelector("img").alt).toBe("desk.png");
+    expect(a.dialog().querySelector("a").download).toBe("desk.png");
+  });
+
+  it("can be taken off in Edit, and only what was changed is saved", async () => {
+    const a = await open('mini.table("claims");', { "tb:claims:c1": rec("c1", { what: "Taxi", receipt: PDF, photo: PNG }) }, undefined, html);
+    await a.at("claims", "c1");
+    a.press("Edit");
+    a.press("Remove the receipt");
+    a.dialog().querySelector("form").dispatchEvent(new (a.win as any).Event("submit", { cancelable: true, bubbles: true }));
+    await settle(400);
+    expect(a.kv.get("tb:claims:c1")).toMatchObject({ what: "Taxi", receipt: null, photo: PNG });
   });
 });

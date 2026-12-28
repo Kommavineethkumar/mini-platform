@@ -25,6 +25,8 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - A change that put the person's own name in a field ("Owner: you") stands first, and the line says so before it is opened: **3 new
   changes, 1 with your name**. The name is the one `mini.people()` gives the app, compared as it is written. The field that names
   the record does not count, so a contact called Kim is not work for Kim.
+- A spreadsheet that someone brought in is one line ("Asha brought in 120 leads from a spreadsheet"), and so is taking it back, with
+  **Put them back** for all of them at once (`sdk/js/src/teamImports.ts`). What has the person's own name in it keeps its line.
 - When someone removed a record, the list says so ("Ben removed Acme") with **Put it back** beside it. That brings it back for
   everyone, as it was, and the others read who did, also whoever had removed it. A guest or viewer sees what was removed and has no button.
 
@@ -142,6 +144,22 @@ themselves. `sdk/js/src/teamShown.ts` looks the record up in the shared ones and
 window, and the window before the page. "Hand to a teammate" shows the record, waits for Mini's `shared.info` about it and then asks for the
 form (`shared.ask`); without an answer in 4 s the line says so. The key that comes back in `sharedItem` is another person's word: the page's boot
 only takes it apart (`installedRuntime.ts`), and the line opens it once the shared records are in use here.
+
+## Files
+
+A record holds a short note of its file (`builder-app-records.md`, "Files"). The file goes to the workspace after its record
+(`sdk/js/src/teamFiles.ts`):
+
+- **Where.** Each file has a room of its own, `<key>.f-<id>`, in pieces of 60,000 characters, and `<key>.files` lists what was sent,
+  so everything can be found when it has to go. The rooms keep the same levels as the records.
+- **When.** Saving a record never waits for its file. The file goes in the background, again after a lost connection, and when the app
+  is opened next. A teammate who opens it before it has arrived waits up to a minute, and is then told why it is not there.
+- **What was there before.** A file added to a shared record by an earlier Mini stayed on its owner's computer. It is not sent by
+  itself: the line above the app says "Share 3 files", and its owner chooses.
+- **Offline.** A device keeps the 60 files that were opened last, up to about 32 MB.
+- **When it ends.** Stopping with a copy brings the files along, and does not go on when one of them cannot be fetched. Deleting the
+  shared records deletes the files. A file that no record names is marked, and goes after a week, so putting a record back finds it.
+- **An older Mini** shows the name of a teammate's file, as before.
 
 ## Who can do what
 

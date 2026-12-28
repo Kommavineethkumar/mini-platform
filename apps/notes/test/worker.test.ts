@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { OFFER_CALL } from "@mini/sdk/offerData";
 import manifest from "../manifest.json";
 import worker, { OWN_NOTE } from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
@@ -6,7 +7,9 @@ import { fakeCtx } from "./fake-ctx";
 describe("manifest and worker agree", () => {
   it("implements every worker action and nothing undeclared", () => {
     const declared = manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort();
-    expect(Object.keys(worker).sort()).toEqual(declared);
+    // Mini itself asks for the data an app shares, so that one is not an action (docs/CONTRACT.md, "sharedData").
+    expect(manifest.sharedData.length).toBeGreaterThan(0);
+    expect(Object.keys(worker).sort()).toEqual([...declared, OFFER_CALL].sort());
   });
   it("declares its capabilities and the right side effects", () => {
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["shell.views", "model", "storage.kv", "device.microphone", "storage.docs", "shell.sidebar", "collab.messages", "actions.invoke"]);

@@ -8,7 +8,7 @@ type Task = { id: string; title: string; column: string; assignee: string | null
 const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, seq: 0, calls: [] as string[], refuse: 0, viewer: false, barred: false, before: null as (() => void) | null }));
 const lead = vi.hoisted(() => ({
   id: "local.leads.leads.list.v1", appId: "local.leads", appName: "Leads", sideEffect: "none", input: { type: "object", properties: { status: { type: "string", enum: ["New", "Talking", "Won"] } } },
-  output: { type: "object", "x-record": { one: "Lead", many: "Leads", title: "name", team: "k3y9k3y9", fields: { name: "text", status: "choice", call: "date", worth: "number", often: "choice" }, repeats: { field: "often", date: "call", status: "status", done: ["Won"], open: "New", clear: { worth: null } } }, properties: { items: { type: "array", items: { type: "object", properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } },
+  output: { type: "object", "x-record": { one: "Lead", many: "Leads", title: "name", team: "k3y9k3y9", fields: { name: "text", status: "choice", call: "date", worth: "number", often: "choice" }, repeats: { field: "often", date: "call", status: "status", done: ["Won"], open: "New", clear: { worth: null, photo: null } } }, properties: { items: { type: "array", items: { type: "object", properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } },
 }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
@@ -218,14 +218,14 @@ describe("changing a shared record from outside its app", () => {
 
   it("finishes one that comes back as the app itself does: the next one with it, and gone again when it is opened again", async () => {
     const all = room(APP, TABLE);
-    const start = () => { for (const k of Object.keys(all)) delete all[k]; record({ call: "2031-03-03", worth: 5, often: "Every week", addedBy: "Kim", addedById: "u_kim", createdAt: 1 }); };
+    const start = () => { for (const k of Object.keys(all)) delete all[k]; record({ call: "2031-03-03", worth: 5, often: "Every week", photo: { id: "f1" }, addedBy: "Kim", addedById: "u_kim", createdAt: 1 }); };
     start();
     expect(await setRecord(here(), APP, KEY, { status: "Won" })).toEqual({ ok: true, was: { status: "New" } });
     expect(said()).toMatchObject({ status: "Won", often: "Does not repeat", worth: 5, call: "2031-03-03" });
-    expect(said("r1_r2")).toEqual({ name: "Acme", status: "New", call: "2031-03-10", worth: null, often: "Every week", addedBy: "Ben", addedById: "u_ben", createdAt: expect.any(Number) });
+    expect(said("r1_r2")).toEqual({ name: "Acme", status: "New", call: "2031-03-10", worth: null, photo: null, often: "Every week", addedBy: "Ben", addedById: "u_ben", createdAt: expect.any(Number) });
     expect(await setRecord(here(), APP, KEY, { status: "New" })).toMatchObject({ ok: true });
     expect(Object.keys(all)).toEqual(["r1"]); expect(said()).toMatchObject({ status: "New", often: "Every week" });
-    // A comment on the next one, and it stays.
+    // Mini knows nothing of a photo, and the next one starts without it all the same. A comment on the next one, and it stays.
     await setRecord(here(), APP, KEY, { status: "Won" });
     room(APP, "k3y9k3y9.comments").c1 = { value: { t: "leads", r: "r1_r2", text: "Call before noon" }, seq: ++portal.seq, by: "u_ben", at: 1 };
     await setRecord(here(), APP, KEY, { status: "Talking" });

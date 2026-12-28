@@ -37,7 +37,7 @@ vi.mock("@mini/sdk", async (load) => ({
       set: async (key: string, value: unknown) => { mock.kv.set(key, JSON.stringify(value)); },
       delete: async (key: string) => { mock.kv.delete(key); },
     },
-    collab: { room: mock.room, onScope: () => () => {} },
+    collab: { room: (await import("./hearing")).hearing(mock.room), onScope: () => () => {} },
     ui: { setTitle: () => {}, openView: vi.fn(), get toast() { return mock.toast; } },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
     cap: mock.cap,

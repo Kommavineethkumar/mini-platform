@@ -14,7 +14,7 @@ vi.mock("@mini/sdk", async (load) => ({
   ...await load<typeof import("@mini/sdk")>(),
   mini: {
     get context() { return { account: "fixture", workspace: mock.workspace }; },
-    collab:{ room:mock.room, onScope:(cb:typeof mock.change) => { mock.change = cb; return () => { mock.change = undefined; }; } },
+    collab: { room: (await import("./hearing")).hearing(mock.room), onScope:(cb:typeof mock.change) => { mock.change = cb; return () => { mock.change = undefined; }; } },
     ui:{ setTitle:vi.fn() },
     activeInterval:() => () => {},
     cap:async () => ({}),

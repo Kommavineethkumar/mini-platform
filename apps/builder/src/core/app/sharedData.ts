@@ -18,7 +18,7 @@
 import type { RepairProblem } from "./prompt";
 import { attrsOf } from "./look";
 import { kindOf, tableKind } from "./recordKinds";
-import { RECORD_PREFIX, type TableField, type TableSpec } from "./records";
+import { RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec } from "./records";
 
 export const SHARED_ATTR = "data-mini-shared";
 /** `mini.shared` as a call or feature check, never `somemini.shared` or `x.mini.shared`. */
@@ -112,6 +112,7 @@ const toContractId = (raw: string): string => {
 const humanLabel = (name: string): string => {
   const words = name
     .replace(/[_-]+/g, " ")
+    .replace(/([a-z0-9])([A-Z])(?![A-Z])/g, (_all, before: string, next: string) => `${before} ${next.toLowerCase()}`)
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/\s+/g, " ")
     .trim();
@@ -145,7 +146,12 @@ export function stripComments(code: string): string {
 
 /** Fields that say how to reach or pay a person, or what only they should tell. Offered only when the app names them itself. */
 const PERSONAL = /(?:^|[^a-z])(?:e-?mail|phone|mobile|tel|whatsapp|address|birth(?:day|date)?|dob|salary|wage|pay|iban|bank|account|card|passport|ssn|tax|password|passcode|pin|secret|token|health|medical|diagnosis|allerg(?:y|ies)|private)(?![a-z])/i;
-const describesIt = (f: TableField): boolean => f.type !== "long" && f.type !== "email" && !PERSONAL.test(humanLabel(f.name)) && !PERSONAL.test(f.label ?? "");
+/** The same for a field that is called this and nothing more: "Contact next" is a date, "Contact" is somebody's number. */
+const PERSONAL_NAME = /^\s*(?:contacts?(?: details| info| number)?|food|diet|dietary needs|medicines?|medication|symptoms?)\s*$/i;
+const isPersonal = (name: string): boolean => PERSONAL.test(name) || PERSONAL_NAME.test(name);
+const describesIt = (f: TableField): boolean => f.type !== "long" && f.type !== "email" && !isPersonal(humanLabel(f.name)) && !isPersonal(f.label ?? "")
+  // Under another name it still holds what people put in before.
+  && !(f.moved ?? []).some((o) => o.type === "email" || isPersonal(humanLabel(o.name)));
 
 /** What the rows of a set from `table` are, when the set has the field that names one. */
 function recordOf(table: TableSpec, fields: readonly SharedFieldSpec[], said?: string): SharedRecordSpec | undefined {
@@ -160,7 +166,6 @@ const saysMore = (f: TableField, tables: readonly TableSpec[]): Pick<SharedField
   return { ...(to ? { names: { table: to.name, title: to.title } } : {}), ...(f.was ? { was: f.was } : {}) };
 };
 
-/** A table as a contract-valid `SharedSetSpec`: as its `shareData` says, or by itself. Trims field names within `NAMES_MAX`. */
 /** What a set holds, for the question Mini asks about it: "The name, city and stage of each customer." */
 function whatIsIn(fields: readonly SharedFieldSpec[], table: TableSpec): string {
   const said = fields.slice(0, 4).map((f) => lowerFirst(f.name));
@@ -170,6 +175,7 @@ function whatIsIn(fields: readonly SharedFieldSpec[], table: TableSpec): string 
 /** "Due date" in the middle of a sentence; a name in capitals stays as it is. */
 const lowerFirst = (s: string) => (/^[A-Z][^A-Z]*$/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
+/** A table as a contract-valid `SharedSetSpec`: as its `shareData` says, or by itself. Trims field names within `NAMES_MAX`. */
 function setFromTable(table: TableSpec, tables: readonly TableSpec[]): SharedSetSpec | null {
   const opt = table.shareData;
   if (opt === false) return null;
@@ -341,6 +347,18 @@ export function readOfferedSharedData(html: string, tables: readonly TableSpec[]
   return { sets, problems };
 }
 
+/**
+ * Whether the person's other apps can use a table, and what they get of it, for its switch (ui/FieldsPanel.tsx). Null when there is
+ * nothing to switch: it has only personal fields and long texts, or the app offers it in a block of its own (`data-mini-shared`).
+ */
+export function tableOffer(html: string, tables: readonly TableSpec[], name: string): { on: boolean; says: string } | null {
+  const fromIt = (shareData?: TableSpec["shareData"]) => readOfferedSharedData(html, tables.map((t) => (t.name === name ? { ...t, shareData } : t))).sets.find((s) => s.from.kind === "table" && s.from.table === name);
+  if (fromIt(false)) return null;
+  const now = tables.find((t) => t.name === name)?.shareData;
+  const set = fromIt(now === false ? undefined : now);
+  return set ? { on: now !== false, says: set.description } : null;
+}
+
 /** Contract-valid `manifest.sharedData` entries for an HTML app, or empty when it offers none. */
 export function sharedDataManifest(tables: readonly TableSpec[], html: string): Record<string, unknown>[] {
   return readOfferedSharedData(html, tables).sets.map((s) => ({
@@ -374,11 +392,14 @@ export function sharedDataWorkerSource(tables: readonly TableSpec[], html: strin
     sets,
   };
   const data = JSON.stringify(cfg).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-  return `(${sharedDataHost.toString()})(${data})`;
+  // A field with another name than before is read by the same rules as in the app (records.ts, "A field that changed").
+  const from = tables.filter((t) => t.fields.some((f) => f.moved) && sets.some((s) => s.from.kind === "table" && (s.from.table === t.name || s.fields.some((f) => f.names?.table === t.name))));
+  const read = from.length ? `,{tables:${JSON.stringify(from).replace(/</g, "\\u003c")},tools:(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)})}` : "";
+  return `(${sharedDataHost.toString()})(${data}${read})`;
 }
 
 /** Serialised into worker.js — must not reference anything outside its own body. */
-function sharedDataHost(cfg: SharedWorkerCfg) {
+function sharedDataHost(cfg: SharedWorkerCfg, moved?: { tables: TableSpec[]; tools: Pick<ReturnType<typeof recordTools>, "read"> }) {
   const coerce = (val: unknown, kind: string): string | number | boolean | null => {
     if (val === null || val === undefined) return null;
     if (kind === "text") {
@@ -494,6 +515,7 @@ function sharedDataHost(cfg: SharedWorkerCfg) {
         return out;
       };
       let rawRows: Record<string, unknown>[] = [];
+      const seen = (name: string, saved: Record<string, unknown>): Record<string, unknown> => { const t = moved?.tables.find((x) => x.name === name); return (t && moved?.tools.read(t, saved)) || saved; };
       // The names of the records other tables' rows are linked to, by table and id.
       const named: Record<string, Map<string, unknown>> = {};
       if (spec.from.kind === "table") {
@@ -502,7 +524,7 @@ function sharedDataHost(cfg: SharedWorkerCfg) {
         for (const f of spec.fields) {
           if (!f.names) continue;
           const { table, title } = f.names;
-          named[table] ??= new Map((await recordsOf(table, 5000)).map((rec) => [String(rec.id), rec[title]]));
+          named[table] ??= new Map((await recordsOf(table, 5000)).map((rec) => [String(rec.id), seen(table, rec)[title]]));
         }
       } else {
         const got = (await ctx.cap("storage.kv", "get", { key: cfg.ls + spec.from.key })) as { value?: unknown } | null;
@@ -525,7 +547,8 @@ function sharedDataHost(cfg: SharedWorkerCfg) {
             : [];
         rawRows = arr.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x));
       }
-      const rows = rawRows.slice(0, cfg.rowsMax).map((rec) => {
+      const rows = rawRows.slice(0, cfg.rowsMax).map((saved) => {
+        const rec = spec.from.kind === "table" ? seen(spec.from.table, saved) : saved;
         const row: Record<string, string | number | boolean | null> = {};
         for (const f of spec.fields) {
           let value = rec[f.source ?? f.id];
@@ -826,21 +849,25 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
 
 // ---- dynamic prompt guidance (injected in engine.ts only when relevant) -----------------------------------------------
 
-const SHARE_INTENT = /\b(?:share(?:d)?\s+data|live\s+data\s+(?:from|with|to)\s+other|expose\s+(?:to|for)\s+other\s+apps|other\s+apps?\s+can\s+(?:read|watch|subscribe)|mini\.shared|shareData|data-mini-shared)\b/i;
+const SHARE_INTENT = /\b(?:share(?:d)?\s+data|(?:to|with|from|for|by|in|out of|away from)\s+(?:my\s+|your\s+|the\s+|any\s+)?other\s+apps?|live\s+data\s+(?:from|with|to)\s+other|expose\s+(?:to|for)\s+other\s+apps|other\s+apps?\s+can\s+(?:read|watch|subscribe)|mini\.shared|shareData|data-mini-shared)\b/i;
 
 /** Concise guidance for offering and consuming live `shared.data`, injected only when relevant. */
 export function sharedDataPromptText(ask: string | undefined, knownSets: readonly ListedSharedSet[] = [], beforeHtml?: string): string {
   const already = Boolean(beforeHtml && (beforeHtml.includes(SHARED_ATTR) || beforeHtml.includes('"shareData"') || usesSharedDataRead(beforeHtml)));
   const wanted = Boolean(ask && SHARE_INTENT.test(ask));
-  if (!already && !wanted && knownSets.length === 0) return "";
+  // Sets without a kind of record are named here; a kind has its own words (recordsPrompt.ts).
+  const said = ` ${(ask ?? "").toLowerCase()} `;
+  const named = knownSets.filter((s) => !s.record && [s.appName, s.title].some((name) => name.length > 2 && said.includes(name.toLowerCase())));
+  if (!already && !wanted && named.length === 0) return "";
+  const shown = already || wanted ? knownSets : named;
   const lines = [
     "LIVE SHARED DATA BETWEEN MINI APPS",
-    '- Offer a table\'s rows live to other Mini apps by adding `"shareData": { "id": "upcoming", "title": "Upcoming items", "description": "One short sentence.", "fields": ["name", "date"] }` to that table in `<script type="application/json" data-mini-tables>`, or declare `<script type="application/json" data-mini-shared>[{"id":"items","title":"Items","description":"Short sentence.","from":"ls:myKey","fields":[{"id":"name","name":"Name","kind":"text"}]}]</script>` (field kinds: text, number, date, time, flag). Declaring shares nothing until the person approves each reading app.',
+    '- Each table in `<script type="application/json" data-mini-tables>` is offered to the person\'s other apps by itself, as its kind of record, without long texts, files and personal fields. To say it differently, add `"shareData": { "fields": ["name", "date"], "description": "One short sentence." }` to the table; `"shareData": false` keeps the table to this app. Rows that are not in a table: `<script type="application/json" data-mini-shared>[{"id":"items","title":"Items","description":"Short sentence.","from":"ls:myKey","fields":[{"id":"name","name":"Name","kind":"text"}]}]</script>` (field kinds: text, number, date, time, flag). Offering shares nothing until the person approves each reading app.',
     '- Read live data shared by another app with `mini.shared.watch(appId, setId, function (data) { ... }, function (says, why) { ... })` (returns a stop function) or once with `await mini.shared.read(appId, setId)`, or discover sets with `await mini.shared.list()`. Always guard: `if (typeof mini !== "undefined" && mini.shared)`.',
   ];
-  if (knownSets.length > 0) {
+  if (shown.length > 0) {
     lines.push("Shared sets currently offered on this Mini:");
-    for (const s of knownSets.slice(0, 12)) {
+    for (const s of shown.slice(0, 12)) {
       const f = s.fields.map((x) => `${x.id}:${x.kind}`).join(", ");
       lines.push(`- ${s.app} / ${s.set} (${s.appName} — ${s.title}): ${s.description} [${f}]`);
     }

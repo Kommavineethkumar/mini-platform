@@ -62,7 +62,7 @@ describe("the declaration", () => {
     for (const f of ["due", "repeats"]) expect(plan([f]), f).toBeUndefined();
   });
   it("is read back from what the app declares, so Mini goes by the same plan outside the app", () => {
-    const list = (draftToManifest(draftFor(html())) as { actions: object[] }).actions.map((x) => ({ ...x, appId: "dev.mini.made.visits", appName: "Visits" }));
+    const list = (draftToManifest(draftFor(html())) as { actions: object[] }).actions.map((x) => ({ ...x, appId: "local.visits", appName: "Visits" }));
     expect(madeTables(list as never).find((t) => t.table === "visits")?.repeats).toEqual(readTables(html()).tables[0]?.repeats);
   });
   it("brings no rules into an app whose records do not come back", () => {
@@ -141,6 +141,15 @@ describe("while the app is closed", () => {
     await run("visits.update", { id: "a", status: "Planned" });
     expect([...kv.keys()].filter((k) => k.startsWith("tb:"))).toEqual([key("a")]);
     expect(kv.get(key("a"))).toMatchObject({ repeats: "Every week", outcome: "Fine" });
+  });
+  it("keeps the names the fields had before right as well, so an older version of the app shows the same", async () => {
+    const moved = html({ visits: { ...VISITS, moved: { due: "when: date", repeats: "often: repeat: due" } }, notes: NOTES }), { due: when, repeats: often, ...old } = visit("a");
+    const kv = new Map<string, unknown>([[key("a"), { ...old, when, often }]]), run = worker(kv, moved);
+    expect(await run("visits.update", { id: "a", status: "Done" })).toMatchObject({ item: { due: "2030-01-07", repeats: "Does not repeat" }, next: { due: "2030-01-14", repeats: "Every week" } });
+    expect(kv.get(key("a"))).toMatchObject({ when: "2030-01-07", often: "Does not repeat" });
+    expect(kv.get(key("a_r2"))).toMatchObject({ when: "2030-01-14", often: "Every week" });
+    await run("visits.update", { id: "a", status: "Planned" });
+    expect(kv.has(key("a_r2"))).toBe(false); expect(kv.get(key("a"))).toMatchObject({ often: "Every week" });
   });
   it("leaves the next one when a note points at it", async () => {
     const kv = new Map<string, unknown>([[key("a"), visit("a")]]), run = worker(kv);
