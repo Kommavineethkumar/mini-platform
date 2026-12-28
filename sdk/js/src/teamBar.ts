@@ -458,9 +458,14 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     const spot = doc.querySelector("[data-mini-team]") ?? doc.querySelector(".page") ?? doc.body;
     if (spot && bar.parentNode !== spot) spot.prepend(bar);
   };
+  const plain = (e: unknown) => (e instanceof Error && e.message ? e.message : "That did not work. Try again.");
   const run = async (c: Choice) => {
     if (busy) return;
-    if (c.leaves) { await c.run?.(); await count(); draw(); return; }
+    if (c.leaves) {
+      error = "";
+      try { await c.run?.(); } catch (e) { error = plain(e); }
+      await count(); draw(); return;
+    }
     focusNext = true;
     error = "";
     // What is offered next names how many records there are now, not when the app opened.
@@ -484,7 +489,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
       // What was written on while it was being sent stays.
       if (c.sends && drafts.get(key) === sent) write(key, "");
     }
-    catch (e) { error = e instanceof Error && e.message ? e.message : "That did not work. Try again."; }
+    catch (e) { error = plain(e); }
     busy = false;
     await count();
     draw();
