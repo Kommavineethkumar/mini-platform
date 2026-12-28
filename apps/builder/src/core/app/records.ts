@@ -696,7 +696,13 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       const olds = f.moved ?? [];
       for (const k of beside(f)) delete out[k];
       if (from && equal(out[f.name], from[f.name])) continue;
-      if (from && !blank(from[kept(f.name)])) out[kept(f.name)] = null;
+      const said = from?.[kept(f.name)];
+      if (from && !blank(said)) {
+        // Several files, kept by a later version of the app, where this one shows the first: only that one changes, the others stay.
+        const id = (k: unknown) => (k as { id?: unknown } | null)?.id;
+        const others = f.type === "file" && !f.many && Array.isArray(said) ? said.filter((k) => id(k) !== undefined && id(k) !== id(from[f.name]) && id(k) !== id(out[f.name])) : [];
+        out[kept(f.name)] = others.length > 0 ? [...(blank(out[f.name]) ? [] : [out[f.name]]), ...others].slice(0, limits.files) : null;
+      }
       let here = f;
       for (const [i, old] of olds.entries()) {
         const v = turn(old, out[here.name]);
@@ -866,7 +872,11 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       const first = out[kept(f.name)];
       if (v !== undefined && !native(f, v)) {
         // Of another kind than the field is now. What was put in stays beside it, whether or not it could be read as this kind.
-        if (!blank(first) && native(f, first)) v = first;
+        if (!blank(first) && native(f, first)) {
+          // A version of the app from before there could be several put in one: it is with the others.
+          const one = f.many && !blank(v) && !(first as { id?: unknown }[]).some((k) => k?.id === (v as { id?: unknown }).id) ? turn(f, v) : [];
+          v = f.many ? [...((one as unknown[] | undefined) ?? []), ...(first as unknown[])].slice(0, limits.files) : first;
+        }
         else {
           if (!blank(v) && blank(first)) out[kept(f.name)] = v;
           v = turn(f, v);
