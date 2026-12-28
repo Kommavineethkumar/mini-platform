@@ -9,7 +9,7 @@ import { awayNow, awaySheet, closeAway, goAway, readCoverers, readMyDue } from "
 import { canHand, openHand } from "../state/handWorkStore";
 import { placeName } from "../state/starters";
 import { toast } from "../state/store";
-import { amAway, myStatus } from "../state/teamStatus";
+import { amAway, myStatus, toldAlso } from "../state/teamStatus";
 import { STATUS_MAX, endOn, monday, statusSays } from "../state/teamStatusLogic";
 import "./cover.css";
 
@@ -20,6 +20,8 @@ export function AwayDialog() {
 
 const NOBODY = "";
 const SHOWN = 4;
+/** Why the main button waits. */
+const WHY = "going-away-waits";
 /** `given`: the days they said in Schedule, when it was opened from there. */
 function Away({ scope, given }: { scope: CollabScope; given: Days | undefined }) {
   const [was] = useState(() => awayNow.peek()), [now] = useState(() => Date.now());
@@ -57,9 +59,11 @@ function Away({ scope, given }: { scope: CollabScope; given: Days | undefined })
     const same = people.filter((p) => p.name.toLowerCase() === named.name.toLowerCase());
     setWho(same.length === 1 ? same[0].id : NOBODY);
   }, [people, who, named]);
+  // Somebody is named, and it is not known yet whether they are here to ask. Nobody goes away thinking that they are asked.
+  const waits = who !== NOBODY && !known ? (named?.id === who ? named.name : "") || "the person you named" : null;
   const gone = people && known && !people.some((p) => p.id === known.id);
   const save = async () => {
-    if (busy) return;
+    if (busy || waits) return;
     if (!words.trim()) { setError("Say in a word or two that you are away."); return; }
     const until = endOn(day, Date.now());
     if (!until) { setError("Pick the day you are back: a day after today, within a year."); return; }
@@ -76,17 +80,17 @@ function Away({ scope, given }: { scope: CollabScope; given: Days | undefined })
   return (
     <Dialog class="going-away" title={was ? "Change your time away" : "Going away"} sub={`Everyone in ${placeName(scope)} sees this wherever they look for you. It goes by itself on the day you are back.`} width={520} onClose={busy ? undefined : closeAway} footer={<>
       <Button onClick={closeAway} disabled={busy}>Cancel</Button>
-      <Button kind="primary" busy={busy} disabled={busy} onClick={() => void save()}>{was && (!known || known.id === was.cover.id) ? "Save changes" : known ? `Ask ${known.name} to cover` : "Say you are away"}</Button>
+      <Button kind="primary" busy={busy} disabled={busy || !!waits} describedBy={waits ? WHY : undefined} onClick={() => void save()}>{waits ? `Ask ${waits} to cover` : was && (!known || known.id === was.cover.id) ? "Save changes" : known ? `Ask ${known.name} to cover` : "Say you are away"}</Button>
     </>}>
       {from && <p class="going-away-seen" role="status">Filled in from your days away in Schedule.</p>}
       <div class="going-away-two">
         <Field label="Back on" type="date" value={day} disabled={busy} onInput={(v) => { touched.current = true; setDay(v); setError(undefined); }} />
-        <Field label="In a few words" value={words} placeholder="Away" disabled={busy} onInput={(v) => { touched.current = true; setWords([...v].slice(0, STATUS_MAX).join("")); setError(undefined); }} />
+        <Field label="In a few words" value={words} placeholder="Away" hint={toldAlso.value ? `Also seen in ${toldAlso.value}.` : undefined} disabled={busy} onInput={(v) => { touched.current = true; setWords([...v].slice(0, STATUS_MAX).join("")); setError(undefined); }} />
       </div>
-      {unread ? <><ErrorNote error="Mini could not read who is here, so nobody else can be chosen yet." /><div><Button size="sm" onClick={() => setTurn(turn + 1)}>Try again</Button></div></> : (
+      {unread ? <><div id={WHY}><ErrorNote error={waits ? `Mini could not read who is here, so it cannot ask ${waits} to cover yet.` : "Mini could not read who is here, so nobody else can be chosen yet."} /></div><div class="going-away-again"><Button size="sm" onClick={() => setTurn(turn + 1)}>Try again</Button>{waits && <Button size="sm" kind="ghost" onClick={(e) => { touched.current = true; (e.currentTarget as HTMLElement).parentElement?.querySelector("button")?.focus(); setWho(NOBODY); }}>Nobody covers</Button>}</div></> : (
         <Select label="Who covers for you" value={who} disabled={busy || !people} onChange={(v) => { touched.current = true; setWho(v); setError(undefined); }}
-          hint={people && !people.length ? "Nobody else here can change things in this workspace yet." : unmet ? `You named ${named.name} in Schedule, who can’t cover here. Choose somebody else.` : undefined}
-          options={[{ value: NOBODY, label: people ? "Nobody" : "Looking for people" }, ...(gone ? [{ value: known.id, label: `${known.name} (not here any more)` }] : []), ...(people ?? [])
+          hint={waits ? <span id={WHY}>Looking whether {waits} is here to ask.</span> : people && !people.length ? "Nobody else here can change things in this workspace yet." : unmet ? `You named ${named.name} in Schedule, who can’t cover here. Choose somebody else.` : undefined}
+          options={[{ value: NOBODY, label: people || waits ? "Nobody" : "Looking for people" }, ...(waits && !people ? [{ value: who, label: waits }] : []), ...(gone ? [{ value: known.id, label: `${known.name} (not here any more)` }] : []), ...(people ?? [])
             .map((p) => ({ value: p.id, label: p.name }))]} />
       )}
       {known && <TextArea label={`What should ${known.name} know?`} rows={3} value={note} maxLength={NOTE_MAX} disabled={busy} onInput={setNote} placeholder="What may come up, who is waiting, where to look" hint={`Everyone in ${placeName(scope)} can read it.`} />}
