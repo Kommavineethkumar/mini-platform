@@ -3,6 +3,11 @@
 //
 //   ask:<person>:<frame>      a round: who is asked, and what was in the frame then (`framePrint`)
 //   answer:<person>:<frame>   what one person said, and what was in the frame when they said it
+//   back:<person>:<frame>     that person took back what they had said until then, also in a reply from their inbox. An entry of its
+//                             own: a Canvas that does not know it leaves it out, and sees that the answer is gone
+//
+// The newest ask is the round. Somebody else than whoever began it can ask again, or ask one more: theirs goes on with that round
+// (`began`), so it stays the one of the person who began it, who is told what is said.
 //
 // It is kept in a room beside the board. Everyone who may edit the board can write any entry of it, so one counts only when the writer
 // the Portal recorded is the person its id names.
@@ -22,10 +27,12 @@ export const LIMITS = { people: 20, line: 280, name: 120, earlier: 6 } as const;
 
 export type Says = "good" | "changes";
 export interface Person { id: string; name: string }
-/** `note`: the id of the chat line that told them. `earlier`: those of the rounds before, so a late reply to one is still understood. */
-export interface AskValue { v: 1; name: string; people: Person[]; print: string; note: string; earlier?: { note: string; print: string }[] }
+/** `note`: the id of the chat line that told them. `earlier`: those of the rounds before, so a late reply to one is still understood. `began`: whose round it is, when that is somebody else. */
+export interface AskValue { v: 1; name: string; people: Person[]; print: string; note: string; earlier?: { note: string; print: string }[]; began?: Person }
 export interface AnswerValue { v: 1; name: string; says: Says; line?: string; print: string; note?: string }
-export type LookValue = AskValue | AnswerValue;
+/** `note`: the line that told of the answer that was taken back, which still leads to its frame. */
+export interface BackValue { v: 1; note?: string }
+export type LookValue = AskValue | AnswerValue | BackValue;
 export interface LookEntry { id: string; value: unknown; by: string; at: number; seq: number; pending?: true }
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -37,15 +44,18 @@ const nameOf = (v: unknown): string => (typeof v === "string" && cut(oneLine(v),
 
 export const askId = (me: string, frame: ShapeId): string => `ask:${me}:${frame}`;
 export const answerId = (me: string, frame: ShapeId): string => `answer:${me}:${frame}`;
-const idParts = (id: string): { kind: "ask" | "answer"; who: string; frame: ShapeId } | null => {
-  const m = /^(ask|answer):([^:]{1,120}):(.+)$/.exec(id), frame = m?.[3];
-  return m && isShapeId(frame) ? { kind: m[1] as "ask" | "answer", who: m[2] as string, frame } : null;
+export const backId = (me: string, frame: ShapeId): string => `back:${me}:${frame}`;
+type Kind = "ask" | "answer" | "back";
+const idParts = (id: string): { kind: Kind; who: string; frame: ShapeId } | null => {
+  const m = /^(ask|answer|back):([^:]{1,120}):(.+)$/.exec(id), frame = m?.[3];
+  return m && isShapeId(frame) ? { kind: m[1] as Kind, who: m[2] as string, frame } : null;
 };
 
 /** Why a value cannot be kept, or null: what does not fit is refused on the way out and left out on the way in. */
 export function lookProblem(id: string, value: unknown): string | null {
   const at = idParts(id), v = rec(value);
   if (!at || v?.v !== 1) return "not a look at a frame";
+  if (at.kind === "back") return null;
   if (!short(v.print, 40)) return "print is a short text";
   if (at.kind === "answer") return v.says === "good" || v.says === "changes" ? null : "an answer says good or changes";
   return Array.isArray(v.people) && v.people.length > 0 && short(v.note, 100) ? null : "an ask needs its people and its note";
@@ -53,34 +63,48 @@ export function lookProblem(id: string, value: unknown): string | null {
 
 // ------------------------------------------------------------------ reading
 
-export interface Ask { frame: ShapeId; by: string; name: string; people: Person[]; print: string; note: string; earlier: { note: string; print: string }[]; at: number; seq: number; pending: boolean }
+/** `by`: whose round it is. `sender`: who wrote this ask, when that is somebody else. */
+export interface Ask { frame: ShapeId; by: string; name: string; sender?: Person; people: Person[]; print: string; note: string; earlier: { note: string; print: string }[]; at: number; seq: number; pending: boolean }
 /** One person's answer. `says` is null for a reply from the inbox in other words: they looked, and `line` is what they wrote. */
 export interface Look { says: Says | null; line: string; /** The frame is not as it was when they said it. */ earlier: boolean; at: number; /** Said by a reply to the notice, not here. */ chat?: true; pending?: true }
 export interface Round {
   frame: ShapeId; by: string; byName: string; at: number; pending: boolean; print: string; note: string;
+  /** Who asked again, or asked one more, when that is not whoever began it. */
+  sender?: Person;
   /** The frame changed after the round began. */
   changed: boolean;
   people: (Person & { look?: Look })[];
 }
 
-const askOf = (e: LookEntry): Ask | null => {
+type Written = Omit<Ask, "sender"> & { began?: Person };
+/** An ask as its writer wrote it. */
+const askOf = (e: LookEntry): Written | null => {
   const at = idParts(e.id), v = rec(e.value);
   if (at?.kind !== "ask" || !e.by || at.who !== e.by || lookProblem(e.id, v) || !v) return null;
-  const people = new Map<string, Person>();
+  const people = new Map<string, Person>(), began = rec(v.began);
   for (const raw of (v.people as unknown[]).slice(0, LIMITS.people * 2)) {
     const p = rec(raw);
-    if (short(p?.id, LIMITS.name) && p.id !== e.by && people.size < LIMITS.people) people.set(p.id, { id: p.id, name: nameOf(p.name) });
+    if (short(p?.id, LIMITS.name)) people.set(p.id, { id: p.id, name: nameOf(p.name) });
   }
-  if (!people.size) return null;
   const earlier = (Array.isArray(v.earlier) ? v.earlier : []).slice(-LIMITS.earlier).flatMap((raw) => { const x = rec(raw); return short(x?.note, 100) && short(x.print, 40) ? [{ note: x.note, print: x.print }] : []; });
-  return { frame: at.frame, by: e.by, name: nameOf(v.name), people: [...people.values()], print: v.print as string, note: v.note as string, earlier, at: e.at, seq: e.seq, pending: !!e.pending };
+  return {
+    frame: at.frame, by: e.by, name: nameOf(v.name), people: [...people.values()], print: v.print as string, note: v.note as string, earlier, at: e.at, seq: e.seq, pending: !!e.pending,
+    ...(short(began?.id, LIMITS.name) && began.id !== e.by ? { began: { id: began.id, name: nameOf(began.name) } } : {}),
+  };
 };
 const newer = (a: Pick<Ask, "pending" | "at" | "seq">, b: Pick<Ask, "pending" | "at" | "seq">): boolean => (a.pending !== b.pending ? a.pending : a.at !== b.at ? a.at > b.at : a.seq > b.seq);
 
 /** The round of each frame: the newest one, so that a teammate can ask others, or again. */
 export function asksOf(entries: readonly LookEntry[]): Map<ShapeId, Ask> {
-  const out = new Map<ShapeId, Ask>();
-  for (const e of entries) { const a = askOf(e), had = a && out.get(a.frame); if (a && (!had || newer(a, had))) out.set(a.frame, a); }
+  const out = new Map<ShapeId, Ask>(), all = entries.flatMap((e) => { const a = askOf(e); return a ? [a] : []; });
+  // Only somebody who did ask about this frame can have begun it, whatever a teammate's entry says.
+  const own = new Map(all.map((a) => [`${a.by} ${a.frame}`, a.name]));
+  for (const { began, ...a } of all) {
+    const name = began && own.get(`${began.id} ${a.frame}`), had = out.get(a.frame);
+    // Whoever asks is not one of those asked, unless they were asked in the round that they go on with.
+    const people = (name === undefined ? a.people.filter((p) => p.id !== a.by) : a.people).slice(0, LIMITS.people);
+    if (people.length && (!had || newer(a, had))) out.set(a.frame, { ...a, people, ...(began && name !== undefined ? { by: began.id, name, sender: { id: a.by, name: a.name } } : {}) });
+  }
   return out;
 }
 
@@ -96,7 +120,7 @@ export function readReply(body: string): { says: Says | null; line: string } | n
 }
 
 /** Only a print made the way this Canvas makes them can say that something changed (`changedSince`). */
-const differs = (then: string, now: string | null): boolean => !!now && then !== now && then.slice(0, then.indexOf(":")) === now.slice(0, now.indexOf(":"));
+export const differs = (then: string, now: string | null): boolean => !!now && then !== now && then.slice(0, then.indexOf(":")) === now.slice(0, now.indexOf(":"));
 type Line = Pick<ChatMessage, "from" | "body" | "at"> & { id?: string; clientId?: string; replyTo?: string; pending?: boolean };
 
 /** What was written in answer to a notice: by its id in the chat, the newest line of each person. */
@@ -118,23 +142,24 @@ export function roundsOf(entries: readonly LookEntry[], items: readonly Line[], 
   const asks = asksOf(entries), out = new Map<ShapeId, Round>();
   if (!asks.size) return out;
   const notes = new Map([...asks.values()].flatMap((a) => [...a.earlier, a].map((x) => [x.note, a.frame] as const))), replies = repliesTo(notes, items);
-  const answers = new Map<string, LookEntry>();
-  for (const e of entries) { const at = idParts(e.id); if (at?.kind === "answer" && e.by && at.who === e.by && !lookProblem(e.id, e.value)) answers.set(`${at.who} ${at.frame}`, e); }
+  const answers = new Map<string, LookEntry>(), backs = new Map<string, LookEntry>();
+  for (const e of entries) { const at = idParts(e.id); if (at && at.kind !== "ask" && e.by && at.who === e.by && !lookProblem(e.id, e.value)) (at.kind === "answer" ? answers : backs).set(`${at.who} ${at.frame}`, e); }
   for (const a of asks.values()) {
     const now = prints(a.frame), printOf = new Map([...a.earlier, a].map((x) => [x.note, x.print]));
     const people = a.people.map((p) => {
-      const e = answers.get(`${p.id} ${a.frame}`), v = e && rec(e.value);
+      const e = answers.get(`${p.id} ${a.frame}`), v = e && rec(e.value), back = backs.get(`${p.id} ${a.frame}`);
       let look: Look | undefined = e && v ? {
         says: v.says as Says, line: v.says === "changes" && typeof v.line === "string" ? cut(oneLine(v.line), LIMITS.line) : "", earlier: differs(v.print as string, now), at: e.at, ...(e.pending ? { pending: true as const } : {}),
       } : undefined;
       for (const r of replies.get(a.frame) ?? []) {
-        if (r.by !== p.id || (look && (look.pending || r.at <= look.at))) continue;
+        // Taken back is taken back: only what they write after that counts.
+        if (r.by !== p.id || (back && (back.pending || r.at <= back.at)) || (look && (look.pending || r.at <= look.at))) continue;
         const said = readReply(r.body);
         if (said) look = { ...said, earlier: differs(printOf.get(r.note) ?? a.print, now), at: r.at, chat: true };
       }
       return { ...p, ...(v && typeof v.name === "string" && v.name.trim() ? { name: nameOf(v.name) } : {}), ...(look ? { look } : {}) };
     }).sort((x, y) => x.name.localeCompare(y.name) || (x.id < y.id ? -1 : 1));
-    out.set(a.frame, { frame: a.frame, by: a.by, byName: a.name, at: a.at, pending: a.pending, print: a.print, note: a.note, changed: differs(a.print, now), people });
+    out.set(a.frame, { frame: a.frame, by: a.by, byName: a.name, ...(a.sender ? { sender: a.sender } : {}), at: a.at, pending: a.pending, print: a.print, note: a.note, changed: differs(a.print, now), people });
   }
   return out;
 }
@@ -145,7 +170,7 @@ export function framesByNote(entries: readonly LookEntry[]): Map<string, ShapeId
   for (const e of entries) {
     const at = idParts(e.id), v = rec(e.value), a = askOf(e);
     if (a) for (const x of [...a.earlier, a]) out.set(x.note, a.frame);
-    else if (at?.kind === "answer" && at.who === e.by && short(v?.note, 100)) out.set(v.note, at.frame);
+    else if (at && at.kind !== "ask" && at.who === e.by && short(v?.note, 100)) out.set(v.note, at.frame);
   }
   return out;
 }
@@ -201,10 +226,27 @@ export function stillOpen(comments: number, r: Round | undefined): string {
 
 // ------------------------------------------------------------------ writing
 
-export const askValue = (me: Person, people: readonly Person[], print: string, note: string, was?: Pick<Ask, "note" | "print" | "earlier">): AskValue => ({
-  v: 1, name: nameOf(me.name), people: people.filter((p) => p.id !== me.id).slice(0, LIMITS.people).map((p) => ({ id: p.id, name: nameOf(p.name) })), print, note,
+/** `began`: whose round this goes on with, when it is not this person's own. */
+export const askValue = (me: Person, people: readonly Person[], print: string, note: string, was?: Pick<Ask, "note" | "print" | "earlier">, began?: Person): AskValue => ({
+  v: 1, name: nameOf(me.name), people: people.filter((p) => began || p.id !== me.id).slice(0, LIMITS.people).map((p) => ({ id: p.id, name: nameOf(p.name) })), print, note,
   ...(was ? { earlier: [...was.earlier, { note: was.note, print: was.print }].slice(-LIMITS.earlier) } : {}),
+  ...(began ? { began: { id: began.id, name: nameOf(began.name) } } : {}),
 });
+/** Who is asked, and who of them is told, when `me` asks `people`. `round`: the one that is going on. */
+export function askPlan(me: Person, people: readonly Person[], round: Round | undefined): { people: Person[]; tell: Person[]; began?: Person } {
+  const others = people.filter((p) => p.id !== me.id), had = new Set(round?.people.map((p) => p.id)), added = others.filter((p) => !had.has(p.id));
+  // Somebody else's round goes on: those asked stay asked, this person too if they are one of them, and what was said stays.
+  const joins = !!round && round.by !== me.id, all = joins ? [...round.people.map(({ id, name }) => ({ id, name })), ...added] : others;
+  const rest = all.filter((p) => p.id !== me.id), waits = rest.filter((p) => !round?.people.some((x) => x.id === p.id && x.look && !x.look.earlier));
+  // Nobody is told of what they answered as it is now. While the frame is as it was, only those who are new to it are told, and the
+  // one who began the round can remind those who said nothing.
+  const tell = round && !round.changed && (added.length || joins) ? added : round && waits.length ? waits : rest;
+  return { people: all, tell, ...(joins ? { began: { id: round.by, name: round.byName } } : {}) };
+}
+/** Who can be asked again: somebody other than this person answered, and the frame changed after that. */
+export const canAskAgain = (r: Round, me: string): boolean => r.changed && r.people.some((p) => p.id !== me && p.look?.earlier);
+/** Who is told what this person says: whoever began the round, or who asked them if that is themselves. Null when nobody is left to tell. */
+export const tellsOf = (r: Pick<Round, "by" | "byName" | "sender">, me: string): Person | null => (r.by !== me ? { id: r.by, name: r.byName } : r.sender && r.sender.id !== me ? r.sender : null);
 export const answerValue = (me: Person, says: Says, line: string, print: string, note?: string): AnswerValue => {
   const words = says === "changes" ? cut(oneLine(line), LIMITS.line) : "";
   return { v: 1, name: nameOf(me.name), says, ...(words ? { line: words } : {}), print, ...(note ? { note } : {}) };

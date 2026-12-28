@@ -4,7 +4,7 @@ import { askState, withReplies } from "../src/asks";
 import { threadWords, isThreadLink, linkProblem, linkKey } from "../src/boardTasks";
 import type { ThreadView } from "../src/feedback";
 import {
-  answerNotice, answerValue, askNotice, askValue, framesByNote, LIMITS, lookProblem, names, pillWords, readReply, roundsOf, stillOpen, summaryWords, tallyOf, waitsForMe,
+  answerNotice, answerValue, askNotice, askPlan, askValue, backId, canAskAgain, framesByNote, LIMITS, lookProblem, names, pillWords, readReply, roundsOf, stillOpen, summaryWords, tallyOf, tellsOf, waitsForMe,
   type LookEntry, type Round,
 } from "../src/frameLooks";
 import { isShapeId, type ShapeId } from "../src/model";
@@ -59,6 +59,70 @@ describe("a round", () => {
   it("is the newest one that anybody began", () => {
     const r = round([ask("1:a", "n1", [BEN], 10), ask("1:a", "n2", [CHEN], 20, BEN)]);
     expect([r.by, r.people.map((p) => p.id)]).toEqual([BEN.id, [CHEN.id]]);
+  });
+});
+
+describe("asked again by somebody who did not begin it", () => {
+  const first = () => ask("1:a", "n1", [BEN, CHEN], 10), dana = { id: "usr_dana", name: "Dana" };
+  /** What `me` writes when they ask `people` while `entries` stand and the frame is `now`. */
+  const next = (me: typeof BEN, people: { id: string; name: string }[], entries: LookEntry[], now: string, note = "n2") => {
+    const r = round(entries, [], now), plan = askPlan(me, people, r);
+    return { plan, entries: [...entries, entry(`ask:${me.id}:${F}`, me.id, askValue(me, plan.people, now, note, { note: r.note, print: r.print, earlier: [] }, plan.began))] };
+  };
+
+  it("stays the round of who began it, with everyone still in it", () => {
+    const before = [first(), said(BEN, "changes"), said(CHEN, "good")], { plan, entries } = next(BEN, [BEN, CHEN], before, "1:b"), r = round(entries, [], "1:b");
+    // Ben is not told of what he did himself, and Asha is not asked about her own frame.
+    expect(plan.tell).toEqual([CHEN]);
+    expect([r.by, r.byName, r.sender, r.people.map((p) => p.id), r.note]).toEqual([ASHA.id, "Asha", BEN, [BEN.id, CHEN.id], "n2"]);
+    expect([waitsForMe(r, BEN.id), waitsForMe(r, CHEN.id)]).toEqual([true, true]);
+    // What Chen says next is told to Asha.
+    expect(tellsOf(r, CHEN.id)).toEqual(ASHA);
+    // Chen asks again after that: it is still Asha's.
+    const later = next(CHEN, r.people, [...entries, said(BEN, "good", "1:b")], "1:c", "n3");
+    expect(round(later.entries, [], "1:c")).toMatchObject({ by: ASHA.id, sender: CHEN });
+  });
+
+  it("asks one more without losing anybody's answer, and tells only that one", () => {
+    const { plan, entries } = next(CHEN, [dana], [first(), said(BEN, "good")], "1:a"), r = round(entries);
+    expect(plan.tell).toEqual([dana]);
+    expect([r.by, r.people.map((p) => [p.id, p.look?.says])]).toEqual([ASHA.id, [[BEN.id, "good"], [CHEN.id, undefined], [dana.id, undefined]]]);
+    // Whoever began it asks one more as well: only that one is told, and with nobody new, those who said nothing.
+    const own = round([first(), said(BEN, "good")]);
+    expect(askPlan(ASHA, [BEN, CHEN, dana], own)).toEqual({ people: [BEN, CHEN, dana], tell: [dana] });
+    expect(askPlan(ASHA, [BEN, CHEN], own).tell).toEqual([CHEN]);
+    // Nobody new, and it is not theirs: there is nothing to ask.
+    expect(askPlan(BEN, [CHEN], own).tell).toEqual([]);
+  });
+
+  it("can be asked for only while somebody else's answer is to an earlier version", () => {
+    expect(canAskAgain(round([ask("1:a", "n1", [BEN]), said(BEN, "good")], [], "1:b"), BEN.id)).toBe(false);
+    expect(canAskAgain(round([ask("1:a", "n1", [BEN]), said(BEN, "good")], [], "1:b"), ASHA.id)).toBe(true);
+    expect(canAskAgain(round([first(), said(CHEN, "good")], [], "1:b"), BEN.id)).toBe(true);
+  });
+
+  it("is nobody's but the writer's when the one it names never asked about this frame", () => {
+    const forged = round([entry(`ask:${BEN.id}:${F}`, BEN.id, askValue(BEN, [BEN, CHEN], "1:a", "n9", undefined, ASHA))]);
+    expect([forged.by, forged.sender, forged.people.map((p) => p.id)]).toEqual([BEN.id, undefined, [CHEN.id]]);
+    for (const began of [1, null, {}, { id: 4 }]) expect(round([first(), entry(`ask:${BEN.id}:${F}`, BEN.id, { ...askValue(BEN, [CHEN], "1:a", "n9"), began }, 99)]).by).toBe(BEN.id);
+  });
+});
+
+describe("an answer taken back", () => {
+  const notice = line("m1", ASHA.id, "Does it look good?", { clientId: "n1" } as never, 500), reply = line("m2", BEN.id, "Looks good", { replyTo: "m1" });
+  const back = (at: number, more: Partial<LookEntry> = {}) => ({ ...entry(backId(BEN.id, F), BEN.id, { v: 1, note: "a1" }, at), ...more });
+  it("does not leave an older reply from the inbox in its place, and a later one counts", () => {
+    const asked = ask("1:a", "n1", [BEN]);
+    expect(round([asked], [notice, reply]).people[0]?.look?.says).toBe("good");
+    const r = round([asked, back(2000)], [notice, reply]);
+    expect([r.people[0]?.look, tallyOf(r).allGood, waitsForMe(r, BEN.id)]).toEqual([undefined, false, true]);
+    expect(round([asked, back(0.5, { pending: true })], [notice, reply]).people[0]?.look).toBeUndefined();
+    expect(round([asked, back(2000)], [notice, reply, line("m3", BEN.id, "Needs changes: the logo", { replyTo: "m1" }, 3000)]).people[0]?.look).toMatchObject({ says: "changes", line: "the logo" });
+    expect(round([asked, back(2000), said(BEN, "good", "1:a", "", 3000)], [notice, reply]).people[0]?.look?.says).toBe("good");
+    // Only that person's own word counts, and the line that told of the answer still leads to the frame.
+    expect(round([asked, back(2000, { by: CHEN.id })], [notice, reply]).people[0]?.look?.says).toBe("good");
+    expect(framesByNote([back(2000)]).get("a1")).toBe(F);
+    expect(lookProblem(backId(BEN.id, F), { v: 1 })).toBeNull();
   });
 });
 

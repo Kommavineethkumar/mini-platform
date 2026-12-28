@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, ben, button, click, field, lab, me, openFolds, press, root, row, setUp, tearDown } from "./labsHarness";
+import { asha, ben, button, click, field, lab, me, openFolds, press, root, row, setUp, tearDown, type } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
@@ -145,4 +145,76 @@ it("makes the follow-up one family with its meeting: what that left is there, an
   expect(document.querySelector(".talk-steps h4")?.textContent).toBe("Since last time: 1 still open");
   expect(document.querySelector(".talk-step-words")?.textContent).toBe("Send the numbers · Ben");
   expect(button("Bring 1 point from last time")).toBeTruthy();
+});
+
+const closed = () => vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+const familyRows = () => lab.talk.rows.filter((r) => r.id.startsWith("f~"));
+
+it("is made all the same when what there is to talk about could not be loaded, before or while it is saved", async () => {
+  lab.talkError = new Error("no");
+  await start();
+  await openEvent("Review");
+  await press("Plan a follow-up");
+  await press("Create event");
+  await closed();
+  expect(lab.shared.rows.some((r) => (r.value as ScheduleEvent).title === "Follow-up: Review")).toBe(true);
+  expect(root.textContent).toContain("Its next steps stayed with the meeting before.");
+  // It stops being there while the form waits for it.
+  await act(async () => { render(null, root); });
+  lab.talkError = undefined;
+  lab.talk.status = "loading";
+  await start();
+  await openEvent("Later");
+  await act(async () => { vi.setSystemTime(on(7, 18)); });
+  await press("Cancel");
+  await openEvent("Later");
+  await press("Plan a follow-up");
+  await press("Create event");
+  await settle();
+  expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+  await act(async () => { lab.talk.status = "access-removed"; lab.talk.tell(); });
+  await closed();
+});
+
+it("made offline, is still one family with its meeting once it is sent", async () => {
+  await start();
+  await openEvent("Review");
+  await press("Plan a follow-up");
+  lab.shared.update.mockImplementationOnce(async (id, value) => { const r = { id, value, seq: 100.5, pending: true as const }; lab.shared.rows = [...lab.shared.rows, r]; lab.shared.tell(); return r; });
+  await act(async () => { lab.shared.status = lab.talk.status = "offline"; lab.shared.tell(); lab.talk.tell(); });
+  await press("Create event");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("The event is queued for syncing and has not been confirmed."));
+  const id = String(lab.shared.update.mock.calls[0]?.[0]);
+  expect(familyRows().map((r) => [r.id, r.value])).toEqual([[followId(id), place]]);
+  // Pressed again, nothing is written twice.
+  const writes = lab.talk.batch.mock.calls.length;
+  await press("Create event");
+  await settle();
+  expect([lab.talk.batch.mock.calls.length, familyRows().length]).toEqual([writes, 1]);
+});
+
+it("turned into an Only me event, has the next steps in its notes", async () => {
+  await start();
+  await openEvent("Review");
+  await press("Plan a follow-up");
+  const plain = "Follows the meeting on Wed, Feb 7.", full = `${plain}\n\nNext steps from it:\n- Send the numbers (Ben)\n\nNot reached:\n- Support hours`;
+  await press("Only me");
+  expect(field("Notes").value).toBe(full);
+  // Everyone finds them in the event itself, so nothing is copied for them.
+  await press("Everyone here");
+  expect(field("Notes").value).toBe(plain);
+  await press("Only me");
+  await press("Create event");
+  await closed();
+  expect(lab.mine.update.mock.calls[0]?.[1]).toMatchObject({ notes: full });
+  expect(familyRows()).toEqual([]);
+});
+
+it("keeps what somebody wrote in its notes when it turns into an Only me event", async () => {
+  await start();
+  await openEvent("Review");
+  await press("Plan a follow-up");
+  await type("Notes", "My own words");
+  await press("Only me");
+  expect(field("Notes").value).toBe("My own words");
 });

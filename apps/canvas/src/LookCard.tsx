@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ago, Avatar, Button, Checkbox, Dialog, ErrorNote, Field, Icon, LinkButton, Popover } from "@mini/kit";
 import type { Askable } from "./asks";
-import { LIMITS, looksWords, tallyOf, waitsForMe, type Person, type Round, type Says } from "./frameLooks";
+import { canAskAgain, LIMITS, looksWords, names, tallyOf, waitsForMe, type Person, type Round, type Says } from "./frameLooks";
 import type { ShapeId } from "./model";
 import "./lookCard.css";
 
@@ -41,13 +41,14 @@ export function LookCard(p: {
     acts.current?.querySelector<HTMLElement>("input, button:not(:disabled)")?.focus({ preventScroll: true });
   }, [line, busy, p.says]);
   const say = (says: Says | null, words = "") => run(async () => { if (await p.answer(says, words)) type(null); });
+  const asked = [{ id: r.by, name: r.byName }, ...(r.sender ? [r.sender] : [])].map((x) => ({ name: x.id === p.me ? "you" : x.name }));
   const answered = mine?.look && !mine.look.earlier && !mine.look.chat ? mine.look.says : null, now = mine?.look && !mine.look.earlier ? mine.look.says : null;
-  const again = p.canEdit && p.again && t.before > 0 && r.changed ? p.again : null, agree = p.canEdit && t.allGood && !waits;
+  const again = p.canEdit && p.again && canAskAgain(r, p.me) ? p.again : null, agree = p.canEdit && t.allGood && !waits;
   return (
     <Popover x={p.x} y={p.y} width={304} role="dialog" ownPlace label={`Who looked at “${p.name}”`} onClose={p.onClose}>
       <div class="look-card">
         <p class="look-sum" role="status">{p.says}</p>
-        <p class="look-by">Asked by {r.by === p.me ? "you" : r.byName}, {lower(ago(r.at))}.{r.changed ? " It has changed since." : ""}</p>
+        <p class="look-by">Asked by {names(asked)}, {lower(ago(r.at))}.{r.changed ? " It has changed since." : ""}</p>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         <ul role="list" aria-label="Asked to look">
           {r.people.map((x) => (
@@ -96,6 +97,10 @@ export function AskForLook(p: {
   name: string; where: string; people: readonly Askable[] | "loading" | "failed" | null; load(): void; online: boolean;
   /** Who was asked before: they are ticked already. */
   was: readonly Person[];
+  /** Somebody else's round goes on: who is in it stays in it. */
+  stays: boolean;
+  /** Who is told of these: not those who were asked already and have the frame as it was. */
+  tells(people: Person[]): readonly Person[];
   /** Why nobody was asked, or null. */
   ask(people: Person[]): Promise<string | null>;
   onClose(): void;
@@ -103,14 +108,15 @@ export function AskForLook(p: {
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(p.was.map((x) => x.id))), [find, setFind] = useState("");
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState<string | null>(null), box = useRef<HTMLFieldSetElement>(null), live = useRef(true);
   useEffect(() => { live.current = true; if (p.people === null) p.load(); return () => { live.current = false; }; }, []);
-  const list = Array.isArray(p.people) ? p.people : null, chosen = (list ?? []).filter((x) => picked.has(x.person.id)), n = chosen.length;
+  const list = Array.isArray(p.people) ? p.people : null, chosen = (list ?? []).filter((x) => picked.has(x.person.id)), picks = chosen.map((x): Person => ({ id: x.person.id, name: x.person.name })), n = chosen.length ? p.tells(picks).length : 0;
+  const fixed = (id: string) => p.stays && p.was.some((x) => x.id === id);
   // The people come after the dialog opened: the keyboard goes to the first of them, unless it went somewhere already.
   useEffect(() => { const at = document.activeElement; if (list?.length && (!at || at === document.body || at.closest(".look-ask-foot"))) box.current?.querySelector<HTMLElement>("input")?.focus(); }, [!!list]);
   const q = find.trim().toLowerCase(), shown = (list ?? []).filter((x) => !q || `${x.label} ${x.person.name}`.toLowerCase().includes(q));
   const go = async () => {
     if (busy || !n || !p.online) return;
     setBusy(true); setProblem(null);
-    const why = await p.ask(chosen.map((x) => ({ id: x.person.id, name: x.person.name })));
+    const why = await p.ask(picks);
     if (!live.current) return;
     if (why) { setBusy(false); setProblem(why); } else p.onClose();
   };
@@ -122,7 +128,7 @@ export function AskForLook(p: {
       <fieldset ref={box} class="look-ask">
         <legend>Who should look</legend>
         {(list?.length ?? 0) > MANY && <Field ariaLabel="Find a person" placeholder="Find a person" value={find} onInput={setFind} />}
-        {shown.map((x) => <Checkbox key={x.person.id} checked={picked.has(x.person.id)} disabled={busy || (!picked.has(x.person.id) && n >= LIMITS.people)} label={x.label}
+        {shown.map((x) => <Checkbox key={x.person.id} checked={picked.has(x.person.id)} disabled={busy || fixed(x.person.id) || (!picked.has(x.person.id) && chosen.length >= LIMITS.people)} label={x.label}
           onChange={(on) => setPicked((s) => { const next = new Set(s); if (on) next.add(x.person.id); else next.delete(x.person.id); return next; })} />)}
         {(p.people === "loading" || p.people === null) && <p role="status">Finding the people here…</p>}
         {p.people === "failed" && <p role="status">The people here could not be read. <LinkButton size="inline" onClick={p.load}>Try again</LinkButton></p>}

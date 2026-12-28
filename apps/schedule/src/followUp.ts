@@ -40,6 +40,9 @@ function besideSeries(e: ScheduleEvent, day: number, now: number): number | null
   return null;
 }
 
+/** The notes for each choice of who sees it: the form changes from one to the other as long as nobody wrote in them. */
+export const followNotesFor = (o: LeftOver & { when: string }): Record<Visibility, string> => ({ everyone: followNotes({ ...o, visibility: "everyone" }), me: followNotes({ ...o, visibility: "me" }) });
+
 /** The New event form for a follow-up: the same weekday of the next week still to come (a series: besideSeries), the same times and people. It never repeats. */
 export function followDraft(o: LeftOver & { event: ScheduleEvent; day: number; when: string; now: number; me: Person; visibility: Visibility }): Draft {
   const { repeat: _repeat, every: _every, until: _until, count: _count, skipped: _skipped, from: _from, about: _about, ...once } = o.event;

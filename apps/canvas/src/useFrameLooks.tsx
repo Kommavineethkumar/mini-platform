@@ -10,7 +10,7 @@ import { isCollabPermissionError, type CollabRoom, type MiniCollab } from "@mini
 import { useCollabRoom } from "@mini/kit";
 import type { CanvasRoom } from "./collab";
 import {
-  answerId, answerNotice, answerValue, askId, askNotice, asksOf, askValue, framesByNote, lookProblem, LOOKS_ROOM, names, roundCounts, roundsOf, summaryWords, tallyOf,
+  answerId, answerNotice, answerValue, askId, askNotice, askPlan, asksOf, askValue, backId, differs, framesByNote, LIMITS, lookProblem, LOOKS_ROOM, names, roundCounts, roundsOf, summaryWords, tallyOf, tellsOf,
   type LookEntry, type LookValue, type Person, type Round, type Says,
 } from "./frameLooks";
 import type { FrameState } from "./frameStands";
@@ -22,6 +22,7 @@ import type { Asks } from "./useAsks";
 
 /** The clocks of two people may differ by this much before a line that is not in the chat counts as not sent. */
 const CLOCK_MS = 5 * 60_000;
+const GONE = "This frame is no longer on the board, so nobody was asked.";
 const NOT_SAVED = "This could not be saved. Try again in a moment.";
 
 /** What asking needs of the board beside the marks. */
@@ -104,6 +105,8 @@ export function useFrameLooks(o: {
   // ---- telling
   /** What this window sends and has sent, by the id of the line. */
   const sent = useRef(new Map<string, "sending" | "told" | "not">()), [, repaint] = useState(0);
+  /** Whom each of them tells: one that did not go is sent again to the same. */
+  const meant = useRef(new Map<string, readonly Person[]>());
   const settle = (note: string, is: "sending" | "told" | "not") => { sent.current.set(note, is); repaint((n) => n + 1); };
   const send = async (note: string, body: string | null): Promise<boolean> => {
     if (!body) { settle(note, "not"); return false; }
@@ -114,7 +117,7 @@ export function useFrameLooks(o: {
   };
   const canTell = chat?.status === "ready" && chat.canWrite, online = !!live && state.status === "live" && !!host?.asks?.online;
   const untold = (r: Round): boolean => {
-    if (r.by !== self.id || r.pending || !chat || items?.some((m) => m.clientId === r.note)) return false;
+    if ((r.sender?.id ?? r.by) !== self.id || r.pending || !chat || items?.some((m) => m.clientId === r.note)) return false;
     const is = sent.current.get(r.note);
     if (is) return is === "not";
     // Not in what was read of the chat says nothing, unless that goes back to before they were asked.
@@ -125,21 +128,27 @@ export function useFrameLooks(o: {
   // ---- asking
   const refusal = (e: unknown): string => (isCollabPermissionError(e) ? "Your access to this board is view only, so nobody was asked." : NOT_SAVED);
   const ask = async (frame: ShapeId, people: readonly Person[]): Promise<string | null> => {
-    const at = h.current, was = room ? asksOf(room.entries() as unknown as LookEntry[]).get(frame) : undefined, again = !!was && was.print !== at.print(frame);
-    if (!room || !people.length) return NOT_SAVED;
+    const at = h.current, all = room ? room.entries() as unknown as LookEntry[] : [], was = asksOf(all).get(frame), again = !!was && differs(was.print, at.print(frame));
+    if (!room) return NOT_SAVED;
+    // As it is on the press and not as it was last drawn. A round that nobody waits for any more is not gone on with.
+    const plan = askPlan(self, people, roundCounts(at.stateOf(frame)) ? roundsOf(all, at.host?.chat.items ?? [], at.print).get(frame) : undefined);
+    // The mark is only touched once there is somebody to ask, and something to ask about.
+    if (!at.print(frame)) return GONE;
+    if (!plan.tell.length) return "Everyone here was asked about it as it is now.";
+    if (plan.people.length > LIMITS.people) return `${LIMITS.people} people can be asked at most. Choose fewer.`;
     if (!(await at.ready(frame))) return NOT_SAVED;
     const print = h.current.print(frame), note = crypto.randomUUID();
-    if (!print) return "This frame is no longer on the board, so nobody was asked.";
-    const value = askValue(self, people, print, note, was);
+    if (!print) return GONE;
+    meant.current.set(note, plan.tell);
     try {
-      const saved = await room.update(askId(self.id, frame), value);
+      const saved = await room.update(askId(self.id, frame), askValue(self, plan.people, print, note, was, plan.began));
       if (saved.pending) throw new Error("offline");
     } catch (e) { return refusal(e); }
     at.did("asked for a look");
-    const told = await send(note, askNotice({ people: value.people, frame: at.nameOf(frame), board: at.host?.board ?? "team", again }));
+    const told = await send(note, askNotice({ people: plan.tell, frame: at.nameOf(frame), board: at.host?.board ?? "team", again }));
     // Said here and not on the card, which may be closed by now.
-    if (told) h.current.host?.tell(`${names(value.people)} ${value.people.length === 1 ? "was" : "were"} asked to look at “${at.nameOf(frame)}”.`);
-    else h.current.say(`${names(value.people)} ${value.people.length === 1 ? "has" : "have"} not been told yet. Press the frame’s mark to tell them.`);
+    if (told) h.current.host?.tell(`${names(plan.tell)} ${plan.tell.length === 1 ? "was" : "were"} asked to look at “${at.nameOf(frame)}”.`);
+    else h.current.say(`${names(plan.tell)} ${plan.tell.length === 1 ? "has" : "have"} not been told yet. Press the frame’s mark to tell them.`);
     return null;
   };
   /** The line did not go: a new one, under an id of its own that the room has first, as an id is sent once. */
@@ -148,9 +157,11 @@ export function useFrameLooks(o: {
     settle(r.note, "sending");
     const now = asksOf(room.entries() as unknown as LookEntry[]).get(r.frame), note = crypto.randomUUID();
     if (now?.note !== r.note) { settle(r.note, "not"); return; }
-    try { await room.update(askId(self.id, r.frame), askValue(self, now.people, now.print, note, now)); }
+    const others = now.people.filter((p) => p.id !== self.id), silent = others.filter((p) => !r.people.some((x) => x.id === p.id && x.look && !x.look.earlier)), to = meant.current.get(r.note) ?? (silent.length ? silent : others);
+    meant.current.set(note, to);
+    try { await room.update(askId(self.id, r.frame), askValue(self, now.people, now.print, note, now, now.sender && { id: now.by, name: now.name })); }
     catch (e) { settle(r.note, "not"); h.current.say(refusal(e)); return; }
-    if (!(await send(note, askNotice({ people: now.people, frame: h.current.nameOf(r.frame), board: h.current.host?.board ?? "team", again: false })))) h.current.say("They could not be told. Try again in a moment.");
+    if (!(await send(note, askNotice({ people: to, frame: h.current.nameOf(r.frame), board: h.current.host?.board ?? "team", again: false })))) h.current.say("They could not be told. Try again in a moment.");
   };
 
   // ---- answering
@@ -162,20 +173,26 @@ export function useFrameLooks(o: {
       if (says && print) {
         const saved = await room.update(id, answerValue(self, says, line, print, note));
         if (saved.pending) { h.current.host?.tell("Your answer is kept, and goes out when you are back online."); return true; }
-      } else await room.remove(id);
+      } else {
+        // Said once more from the inbox before, that does not come back in its place: it was all taken back.
+        const had = room.get(id), told = (had?.value as { note?: unknown } | undefined)?.note;
+        await room.batch([...(had ? [{ op: "del" as const, id }] : []), { op: "set" as const, id: backId(self.id, r.frame), value: { v: 1 as const, ...(typeof told === "string" ? { note: told } : {}) } }]);
+      }
     } catch (e) { at.say(isCollabPermissionError(e) ? "Your access to this board is view only, so your answer was not kept." : NOT_SAVED); return false; }
     // Taking an answer back calls nobody.
     if (!says) return true;
     at.did(says === "good" ? "said a frame looks good" : "said a frame needs changes");
-    const told = await send(note, answerNotice({ to: r.by, frame: at.nameOf(r.frame), board: at.host?.board ?? "team", says, line }));
-    h.current.host?.tell(told ? `${r.byName} was told.` : "Your answer is on the board.");
+    const to = tellsOf(r, self.id);
+    if (!to) return true;
+    const told = await send(note, answerNotice({ to: to.id, frame: at.nameOf(r.frame), board: at.host?.board ?? "team", says, line }));
+    h.current.host?.tell(told ? `${to.name} was told.` : "Your answer is on the board.");
     return true;
   };
 
   const [asking, setAsking] = useState<{ frame: ShapeId; canvas: CanvasRoom | null } | null>(null);
   /** What is being typed about a frame, kept while its card is closed. */
   const drafts = useRef(new Map<ShapeId, string>());
-  useEffect(() => { drafts.current.clear(); sent.current.clear(); }, [room]);
+  useEffect(() => { drafts.current.clear(); sent.current.clear(); meant.current.clear(); }, [room]);
   const canAsk = !!live && o.canEdit && !state.readOnly && !!host?.asks && !!canTell;
   if (!team || !host || !live) return null;
   return {
@@ -184,6 +201,7 @@ export function useFrameLooks(o: {
     frameOf: (clientId) => (clientId ? byNote.get(clientId) : undefined),
     dialog: asking && asking.canvas === canvas && canAsk && host.asks && (
       <AskForLook key={asking.frame} name={o.nameOf(asking.frame)} where={host.where} people={host.asks.people} load={host.asks.load} online={online} was={all.get(asking.frame)?.people ?? []}
+        stays={(rounds.get(asking.frame)?.by ?? self.id) !== self.id} tells={(people) => askPlan(self, people, rounds.get(asking.frame)).tell}
         ask={(people) => ask(asking.frame, people)} onClose={() => setAsking(null)} />
     ),
     card({ frame, x, y, onClose, agree, change }) {
