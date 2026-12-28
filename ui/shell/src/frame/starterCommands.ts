@@ -51,7 +51,7 @@ STARTER_COMMANDS.canDo = () => { paletteOpen.value = false; openCanDo(); };
 // The offer after an update is a message that goes by itself: until the note is put away, it can still be opened from here.
 STARTER_COMMANDS.whatsNew = () => { paletteOpen.value = false; openWhatsNew(); };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
-  name: "appAsks", title: "What people ask for in this app…", sub: "Report a problem or ask for a change in the app in front, and see what was asked already",
+  name: "appAsks", title: "Report a problem or ask for a change in this app…", sub: "It goes to whoever made the app in front. See what was asked already, too",
   keywords: ["report", "problem", "bug", "wrong", "broken", "fix", "change", "suggest", "suggestion", "feedback", "request", "ask", "app", "maker", "idea"], icon: "chat", available: () => canAskAbout(appById.value.get(focused.value?.appId ?? "")),
 }, {
   name: "invitePeople", title: "Invite people…", sub: "Bring teammates into this workspace. You get an invite for each to send them",

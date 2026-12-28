@@ -10,10 +10,10 @@ import { appAsksSheet, closeAppAsks } from "../state/appAsksOpen";
 import { answerAsk, askApp, askList, followAsks, loadAsks, placeFor, readAskedApp, takeBack, wantAsk, type AskDraft, type AskedApp, type PlacedAsk } from "../state/appAsksStore";
 import { readUse, useWords, type AppUse } from "../state/appUse";
 import { nameIn, needNames } from "../state/askedRoom";
-import { canChangeApp, changeAskedInBuilder, hasLocalHome } from "../state/builderHook";
+import { builderInstalled, changeAskedInBuilder, hasLocalHome } from "../state/builderHook";
 import { activeTeamScope } from "../state/itemDiscussions";
 import { placeName } from "../state/starters";
-import { appById, toast } from "../state/store";
+import { toast } from "../state/store";
 import { LookOnly } from "./LookOnly";
 import "./teamSheet.css";
 import "./appAsks.css";
@@ -31,7 +31,7 @@ const KINDS: { value: AskKind; label: string }[] = [{ value: "problem", label: "
 /** What was typed, by app, for as long as the window lives. */
 const drafts = new Map<string, AskDraft>();
 
-function Sheet({ appId, name, list }: { appId: string; name: string; list: boolean }) {
+function Sheet({ appId, name: openedAs, list }: { appId: string; name: string; list: boolean }) {
   const [app, setApp] = useState<AskedApp | null>(null), [failed, setFailed] = useState(false), [tries, setTries] = useState(0);
   const [draft, setDraftNow] = useState<AskDraft>(() => drafts.get(appId) ?? { kind: "problem", text: "" }), [form, setForm] = useState<boolean | null>(list ? false : null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [all, setAll] = useState(false);
@@ -42,11 +42,11 @@ function Sheet({ appId, name, list }: { appId: string; name: string; list: boole
   useEffect(() => {
     let last = true, stop: (() => void) | undefined;
     setFailed(false);
-    readAskedApp(appId, name).then((a) => { if (last) { setApp(a); stop = followAsks(a); } }, () => { if (last) setFailed(true); });
+    readAskedApp(appId, openedAs).then((a) => { if (last) { setApp(a); stop = followAsks(a); } }, () => { if (last) setFailed(true); });
     return () => { last = false; stop?.(); };
   }, [appId, tries]);
 
-  const { status, asks } = askList.value, ready = !!app && status !== "loading";
+  const name = app?.name ?? openedAs, { status, asks } = askList.value, ready = !!app && status !== "loading";
   const who = app?.maker && !app.mine ? app.maker.name : null, place = app ? placeFor(app.places, activeTeamScope.value) : undefined;
   const mayList = !!place?.capabilities.canWrite && !!place.self, mayAsk = !!app && !app.mine && (mayList || !!app.maker) && !!place;
   const asking = form ?? (!!app && !app.mine), showForm = asking && mayAsk;
@@ -80,7 +80,7 @@ function Sheet({ appId, name, list }: { appId: string; name: string; list: boole
   });
   const again = (a: PlacedAsk) => { setError(undefined); setDraftNow({ kind: a.kind, text: a.text, again: a }); setForm(true); };
 
-  const inApp = appById.value.get(appId), canChange = !!app?.mine && !!inApp && hasLocalHome(appId) && canChangeApp(inApp);
+  const canChange = !!app?.mine && builderInstalled() && hasLocalHome(appId);
   // Under the form: what others ask, so that nobody asks twice, and what became of one's own.
   const shown = showForm ? asks.filter((a) => a.id !== draft.again?.id) : asks, open = shown.filter(isOpen), over = shown.filter((a) => !isOpen(a));
   const some = showForm ? open.slice(0, UNDER_FORM) : open, late = showForm ? over.filter((a) => a.by === a.place.self?.id).slice(0, 1) : all ? over : over.slice(0, OVER), rest = asks.length - some.length - late.length - (showForm && draft.again ? 1 : 0);
@@ -126,7 +126,8 @@ function Sheet({ appId, name, list }: { appId: string; name: string; list: boole
                 {status === "failed" && <div class="sheet-old" role="status"><span>{asks.length ? "This list may not be up to date." : "Mini could not read the team's list."}</span><Button size="sm" onClick={() => void loadAsks(app)}>Try again</Button></div>}
                 {status === "loading" ? <Waiting role="status" aria-label="Reading the list"><Skeleton width="70%" /></Waiting> : <>
                   {some.length > 0 && <section class="ask-part" aria-labelledby="asks-open"><h3 id="asks-open">{showForm ? "Asked already" : "Waiting"}</h3><ul class="ask-list">{some.map(row)}</ul></section>}
-                  {!showForm && !open.length && status === "ready" && <Empty icon="chat" title={over.length ? "Nothing is waiting" : "Nobody has asked for anything"} sub={app.mine ? "People ask from the app's menu in the sidebar. You get each one as a message too." : undefined} />}
+                  {!showForm && !open.length && over.length > 0 && status === "ready" && <p class="ask-line">Nothing is waiting.</p>}
+                  {!showForm && !shown.length && status === "ready" && <Empty icon="chat" title="Nobody has asked for anything" sub={app.mine ? "People ask from the app's menu in the sidebar. You get each one as a message too." : undefined} />}
                   {late.length > 0 && <section class="ask-part" aria-labelledby="asks-over"><h3 id="asks-over">{showForm ? "Answered for you" : "Answered"}</h3><ul class="ask-list">{late.map(row)}</ul></section>}
                   {rest > 0 && <Button size="sm" kind="ghost" class="flush asks-rest" onClick={() => { go.current = LIST; if (showForm) { setError(undefined); setForm(false); } else setAll(true); }}>{showForm ? `See all ${asks.length} that were asked` : `Show ${rest} more`}</Button>}
                 </>}
@@ -150,7 +151,7 @@ function Ask({ a, app, several, busy, canChange, answering, onAnswer, onChange, 
       <div class="ask-body">
         <p class="ask-head"><b>{by}</b><span class="ask-kind" data-kind={a.kind}><Icon name={a.kind === "problem" ? "warn" : "wand"} size={12} />{a.kind === "problem" ? "Problem" : "Change"}</span><span>{ago(a.at)}</span>{several && <span>{placeName(a.place)}</span>}{app.mine && a.kind === "problem" && a.version && <span>Version {a.version}</span>}</p>
         <p class="ask-text">{a.text}</p>
-        {others.length > 0 && <p class="ask-line">{listed(others)} {others.length === 1 && others[0] !== "You" ? "wants" : "want"} this too</p>}
+        {others.length > 0 && !(others.length === 1 && wanted && open) && <p class="ask-line">{listed(others)} {others.length === 1 && others[0] !== "You" ? "wants" : "want"} this too</p>}
         {answer && <p class="ask-line" data-answer="">{said?.is === "in" && <Icon name="check" size={13} />}{answer}</p>}
         {may && <div class="ask-acts">
           {app.mine && open && canChange && <Button size="sm" disabled={busy} label={`Change this in Builder: ${short}`} title="Opens the app in Builder with these words in its box. Nothing changes before you send them" onClick={onChange}>Change this…</Button>}

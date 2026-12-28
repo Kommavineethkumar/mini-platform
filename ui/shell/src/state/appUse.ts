@@ -3,7 +3,7 @@
 // teammates what they have open (state/peopleHere.ts) is not counted, and nothing is sent before that choice is known.
 import { effect } from "@preact/signals";
 import { HostError, api } from "../api/client";
-import { madeInBuilder } from "./builderHook";
+import { madeWithBuilder } from "./builderHook";
 import { activeTeamScope } from "./itemDiscussions";
 import { showOpen } from "./peopleHere";
 import { appById, connection, layout } from "./store";
@@ -30,7 +30,7 @@ export function countOpen(): void {
   if (!account || showOpen.peek() !== true || connection.peek() !== "online" || document.visibilityState === "hidden") return;
   for (const id of new Set(layout.peek().items.map((i) => i.appId))) {
     const app = appById.peek().get(id), key = `${account} ${id}`;
-    if (!app?.enabled || !madeInBuilder(app) || read().done.includes(key) || under.has(key)) continue;
+    if (!app?.enabled || !madeWithBuilder(app) || read().done.includes(key) || under.has(key)) continue;
     under.add(key);
     const took = () => { read().done.push(key); keep(); };
     // Not shared there, or a Portal that does not count: there is nothing to tell it today.
@@ -78,6 +78,6 @@ const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 /** What the numbers say, in one or two sentences. */
 export function useWords(u: AppUse): string {
   const [last, before] = u.weeks, now = u.now && (u.now.people || u.now.few) ? u.now : null;
-  if (!last) return now ? `${cap(people(now))} opened it so far this week.` : "Nobody has opened it yet.";
+  if (!last) return now ? `${cap(people(now))} opened it so far this week.` : "Nothing to count yet. Today's use shows here from tomorrow.";
   return `${cap(people(last))} opened it last week${before ? `, ${people(before)} the week before` : ""}.${now ? ` ${cap(people(now))} so far this week.` : ""}`;
 }

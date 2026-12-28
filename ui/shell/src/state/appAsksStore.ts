@@ -76,8 +76,10 @@ export async function readAskedApp(appId: string, name: string): Promise<AskedAp
       if (!isObj(pack)) continue;
       const by = isObj(pack.publisher) ? pack.publisher : {}, id = bare(String(by.id ?? "")), mine = pack.isPublisher === true;
       const listings = rows(isObj(versions) ? versions.versions : null).flatMap((v) => (v.blockedAt ? [] : rows(v.listings))).filter((l) => l.status === "approved"), places = placesOf(tree, account, listings);
+      // Not on this computer, as for whoever made it and only shared it: its name is the one it is shared under.
+      const called = !here && isObj(pack.package) && typeof pack.package.name === "string" ? pack.package.name.trim() : "";
       return {
-        ...app, account, mine, shared: listings.length > 0, places: places.length ? places : front ? [front] : [],
+        ...app, ...(called ? { name: called } : {}), account, mine, shared: listings.length > 0, places: places.length ? places : front ? [front] : [],
         maker: id ? { id, name: String(by.name || by.email || "whoever made it") } : null,
         ...(typeof pack.latestVersion === "string" ? { latest: pack.latestVersion } : {}),
       };
@@ -199,11 +201,13 @@ const newer = (a: string | undefined, b: string | undefined): boolean => {
   const at = x.findIndex((n, i) => n !== y[i]);
   return at >= 0 && x[at] > y[at];
 };
+/** In quotes, with a full stop after them: its own would be the second. */
+const quoted = (text: string): string => first(text).replace(/(?<!\.)\.$/, "");
 /** What those who asked read. When people cannot get it yet, it says that they get it with the next version. */
 export function answerWords(app: Pick<AskedApp, "name" | "latest" | "shared">, a: Pick<AppAsk, "text" | "version" | "kind">, to: { is: "in" } | { is: "no"; why: string }): string {
-  if (to.is === "no") return `Not now for ${app.name}: “${first(a.text)}”. ${to.why.trim()}`;
+  if (to.is === "no") return `Not now for ${app.name}: “${quoted(a.text)}”. ${to.why.trim()}`;
   const next = app.shared && a.version && !newer(app.latest, a.version) ? " You get it with the next version." : "";
-  return `${a.kind === "problem" ? "Fixed" : "Done"} in ${app.name}: “${first(a.text)}”.${next}`;
+  return `${a.kind === "problem" ? "Fixed" : "Done"} in ${app.name}: “${quoted(a.text)}”.${next}`;
 }
 /** Everybody who is told of an answer: whoever asked, then those who want it too. */
 const TELL = 10;

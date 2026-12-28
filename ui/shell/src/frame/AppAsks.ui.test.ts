@@ -46,7 +46,7 @@ vi.mock("../api/client", async (orig) => {
     if (path.endsWith("/versions")) return { versions: [{ version: portal.version, listings: [{ scopeKind: "workspace", scopeId: "acc/ws", status: "approved" }] }] };
     if (path.endsWith("/use")) { if (method === "POST") return { counted: true }; if (portal.use === null) throw err(404, "not_found"); return portal.use; }
     if (path === "health") return { features: ["app.use"] };
-    if (path.startsWith("packages/")) return { id: APP, latestVersion: portal.version, isPublisher: portal.me === portal.publisher, publisher: { id: portal.publisher, name: "Asha" } };
+    if (path.startsWith("packages/")) return { package: { id: APP, name: NAME }, latestVersion: portal.version, isPublisher: portal.me === portal.publisher, publisher: { id: portal.publisher, name: "Asha" } };
     if (path.endsWith("/conversations")) { if (portal.noMail) throw err(403, "forbidden", "Messages are off."); return { conversation: { id: String(body?.members?.[0]).slice(5) } }; }
     if (path.includes("/messages") && method === "POST") { portal.sent.push({ to: whoOf(path), body: String(body?.body), subject: String(body?.subject) }); return {}; }
     if (path.includes("/messages")) return { messages: [{ id: "m1", conversation: "c1", seq: 1, from: "user:u_ben", body: "Hi", hops: 0, at: 1, ...(portal.subject ? { subject: portal.subject } : {}) }] };
@@ -55,7 +55,7 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: call } };
 });
 const builder = vi.hoisted(() => ({ home: false, sent: [] as unknown[][], opens: true }));
-vi.mock("../state/builderHook", async (orig) => ({ ...(await orig<typeof import("../state/builderHook")>()), hasLocalHome: () => builder.home, canChangeApp: () => true, changeAskedInBuilder: (...a: unknown[]) => { builder.sent.push(a); return builder.opens; } }));
+vi.mock("../state/builderHook", async (orig) => ({ ...(await orig<typeof import("../state/builderHook")>()), hasLocalHome: () => builder.home, builderInstalled: () => true, changeAskedInBuilder: (...a: unknown[]) => { builder.sent.push(a); return builder.opens; } }));
 
 let root: HTMLElement;
 const flush = (ms = 8) => act(async () => { await new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 40; i++) await Promise.resolve(); });
@@ -116,7 +116,7 @@ describe("somebody who uses the app", () => {
     expect(dialog()?.textContent).toContain("Asked already");
     await click(button("I want this too: Sort by name"));
     expect(portal.room[`want~${ask("a", "u_leo")}~u_ben`]?.value).toEqual({ v: 1, ask: ask("a", "u_leo"), by: "Ben" });
-    expect(dialog()?.textContent).toContain("You want this too");
+    expect(button("I want this too: Sort by name")?.getAttribute("aria-pressed")).toBe("true");
     expect(portal.sent).toEqual([]);
     await click(button("I want this too: Sort by name"));
     expect(Object.keys(portal.room)).toEqual([ask("a", "u_leo")]);
@@ -158,6 +158,13 @@ describe("somebody who may only look", () => {
 });
 
 describe("whoever made it", () => {
+  it("needs no copy of the app: only shared from the Builder, it has its name and the way to change it", async () => {
+    asked("a", "u_ben", "Totals are off");
+    apps.value = [];
+    await enter("u_asha");
+    expect(dialog()?.textContent).toContain("What people ask for in Stock count");
+    expect(button("Change this in Builder: Totals are off")).toBeDefined();
+  });
   it("sees how much it is used as numbers, and takes an ask to the Builder", async () => {
     asked("a", "u_ben", "Totals are off", { kind: "problem", version: "0.1.0" }); wants("a", "u_ben", "u_leo");
     portal.use = { now: { from: 3, few: true }, weeks: [{ from: 2, people: 7 }, { from: 1, people: 4 }] };
@@ -190,7 +197,7 @@ describe("whoever made it", () => {
   it("says so when the numbers are not kept there, or nobody else has the app", async () => {
     portal.use = { now: null, weeks: [] };
     await enter("u_asha");
-    expect(dialog()?.querySelector(".ask-use")?.textContent).toContain("Nobody has opened it yet.");
+    expect(dialog()?.querySelector(".ask-use")?.textContent).toContain("Nothing to count yet. Today's use shows here from tomorrow.");
     expect(dialog()?.textContent).toContain("Nobody has asked for anything");
   });
   it("tells those who asked when the Builder answered, and nobody while it is only worked on", async () => {
@@ -213,6 +220,9 @@ describe("where it is asked, and in which words", () => {
   it("is for apps made with the Builder, by a person with a team account", () => {
     contexts.value = tree();
     expect(canAskAbout(made as never)).toBe(true);
+    // As a teammate has it: from the Portal it was shared through.
+    expect(canAskAbout({ ...made, source: "portal:acct_1" } as never)).toBe(true);
+    expect(canAskAbout({ ...made, source: "portal:acct_1", manifest: { ...made.manifest, publisher: { id: "someone" } } } as never)).toBe(false);
     expect(canAskAbout({ ...made, id: "dev.mini.notes" } as never)).toBe(false);
     contexts.value = { active: {}, local: [], accounts: [] } as never;
     expect(canAskAbout(made as never)).toBe(false);
@@ -232,6 +242,7 @@ describe("where it is asked, and in which words", () => {
     const app = { name: NAME, version: "0.1.0" }, a = { text: "x", version: "0.2.0", kind: "problem" as const };
     expect(askWords(app, { kind: "change", text: "Bigger" })).toBe("Could you change something in Stock count? Bigger");
     expect(answerWords({ name: NAME, shared: true, latest: "0.2.0" }, a, { is: "in" })).toBe("Fixed in Stock count: “x”. You get it with the next version.");
+    expect(answerWords({ name: NAME, shared: false }, { ...a, text: "It is slow." }, { is: "no", why: "In May" })).toBe("Not now for Stock count: “It is slow”. In May");
     expect(answerWords({ name: NAME, shared: true, latest: "0.10.0" }, a, { is: "in" })).toBe("Fixed in Stock count: “x”.");
   });
   it("finds the app in the subject of a message, and nothing in any other subject", () => {
