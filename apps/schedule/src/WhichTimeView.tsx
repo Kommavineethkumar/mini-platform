@@ -192,7 +192,7 @@ export function WhichTimeLine({ which, onOpen }: { which: WhichTime; onOpen: (id
           <li key={t.id} data-flip-key={t.id}>
             <Icon name={t.mine ? "cal" : "mail"} size={14} />
             <span class="which-row">
-              {t.mine ? <>You asked which time suits: <bdi class="which-title">{t.title}</bdi><span class="which-say"> · {t.pending ? "not sent yet, it goes out when you are back online" : progressSaid(t)}</span></>
+              {t.mine ? <>You asked which time suits: <bdi class="which-title">{t.title}</bdi><span class="which-say"> · {t.pending ? (which.offline ? "not sent yet, it goes out when you are back online" : "being sent") : progressSaid(t)}</span></>
                 : <><bdi>{t.asker.name}</bdi> asks which time suits: <bdi class="which-title">{t.title}</bdi></>}
             </span>
             {/* The event that comes of it has the same id, so focus finds it when this is gone (keepFocus.ts). */}
@@ -522,7 +522,7 @@ export function AskTimesDialog({ draft, chosen, me, known, audience, stored, sha
       <form ref={form} class="event-form which-form" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
         <Field label="Title" value={title} onInput={(v) => { setTitle(v); setFailure(null); }} placeholder="What is it?" error={tried ? titleProblem : undefined} disabled={asking} />
         <Field label="People" value={names} onInput={(v) => { setNames(v); setFailure(null); }} placeholder="Names, separated by commas"
-          hint={invited.length ? "They can answer in Schedule" : "Leave this empty to ask everyone here"} disabled={asking}
+          hint={invited.length ? "They are asked in Schedule and in their inbox" : "Leave this empty to ask everyone here"} disabled={asking}
           trailing={<PickContact disabled={asking} onPick={(name) => { setNames((v) => addName(v, name)); setFailure(null); }} />} />
         <div class="which-offer">
           <h3 class="lbl" id="which-offer">Times to offer</h3>
