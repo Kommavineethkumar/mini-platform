@@ -148,6 +148,7 @@ readable by pointer, arrow keys and screen reader), `picker` (a filter) and `und
 in `look.ts`; the `board` and `dashboard` structures show where each goes.
 
 `finder`, which searches, filters and sorts a table, also keeps what it shows under a name: [saved views](builder-app-views.md).
+`fields`, and with it `editor`, also keeps what a new record can start from: [templates](builder-app-starts.md).
 
 - **Where they are.** Not in the app's html. `preview.ts` `appPage` adds the ones the script calls after the script's own
   lines, for the preview, the smoke run and the installed page alike. So they cost none of the app's size, are never sent back

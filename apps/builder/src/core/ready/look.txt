@@ -143,7 +143,7 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 #back { justify-self: start; margin-inline-start: -10px; }
 #record-name { font-size: 22px; }
 #record-lead { display: grid; margin-inline-end: 6px; --size: 48px; }
-#record-lead:empty, #record-quick:empty, #record-figures:empty, #record-lists:empty { display: none; }
+#record-lead:empty, #record-why:empty, #record-quick:empty, #record-figures:empty, #record-lists:empty { display: none; }
 .result { align-content: start; }
 .panel > h2:has(+ .chart) { margin-bottom: 12px; }
 //#board
