@@ -141,7 +141,7 @@ function NewDialog({ now, onClose, onMade }: { now: Gathered; onClose: () => voi
   const every = ticked.size === parts.length;
   return (
     <Dialog title="New profile" sub="It holds your settings as they are now. Only the parts you tick change when you switch." width={520} onClose={onClose}
-      footer={<><Button kind="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={!ready} onClick={() => void make()}>{n ? `Keep ${settings(n)}` : "Keep"}</Button></>}>
+      footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={!ready} onClick={() => void make()}>{n ? `Keep ${settings(n)}` : "Keep"}</Button></>}>
       <div class="sfile">
         <div class="sprof-new">
           <Field label="Name" value={name} onInput={(v) => setName(v.slice(0, PROFILE_NAME_MOST))} placeholder="Work" autoFocus error={taken} onEnter={() => void make()} />
@@ -163,7 +163,7 @@ function NameDialog({ p, onClose, onName }: { p: Profile; onClose: () => void; o
   const taken = nameTaken(name, settingsProfiles.value.list, p.id), ready = !!name.trim() && !taken;
   const go = () => { if (ready) onName(name.trim()); };
   return (
-    <Dialog title={`Rename ${p.name}`} width={420} onClose={onClose} footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={go}>Rename</Button></>}>
+    <Dialog title={`Rename ${p.name}`} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={go}>Rename</Button></>}>
       <Field ariaLabel="Name" value={name} onInput={(v) => setName(v.slice(0, PROFILE_NAME_MOST))} autoFocus error={taken} onEnter={go} />
     </Dialog>
   );
@@ -178,7 +178,7 @@ function LookDialog({ p, isOn, look, busy, onClose, onGo, onUpdate }: { p: Profi
   const isOpen = (name: string) => shut.has(name) !== ids.length <= 8;
   return (
     <Dialog title={isOn ? `Changed since ${p.name}` : `Switch to ${p.name}`} sub={isOn ? "Each line says how it is now, and how the profile has it." : "Each line says how it is now, and how it would be."} width={560} onClose={onClose}
-      footer={<>{isOn ? <Button disabled={busy || !ids.length} onClick={onUpdate}>Keep these in {p.name}</Button> : <Button kind="ghost" disabled={busy} onClick={onClose}>Cancel</Button>}
+      footer={<>{isOn ? <Button disabled={busy || !ids.length} onClick={onUpdate}>Keep these in {p.name}</Button> : <Button disabled={busy} onClick={onClose}>Cancel</Button>}
         <Button kind="primary" busy={busy} disabled={busy || !ticked.size} onClick={() => onGo(ticked)}>{isOn ? `Put back ${settings(ticked.size)}` : `Switch, change ${settings(ticked.size)}`}</Button></>}>
       <div class="sfile">
         {!look ? <Loading rows={3} /> : !ids.length ? <p class="sfile-from">Everything is as {p.name} has it.</p>

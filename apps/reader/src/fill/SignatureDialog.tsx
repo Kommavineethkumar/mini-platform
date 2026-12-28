@@ -33,7 +33,7 @@ export function SignatureDialog({ desk, as, onClose }: { desk: FillDesk; as: Whi
   };
   return (
     <Dialog title={`Your ${what}`} width={544} onClose={onClose} class="fill-dialog"
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!now} onClick={() => { if (now) void desk.take(as, now, keep); }}>{desk.waiting?.at ? "Put it on the page" : "Use it"}</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!now} onClick={() => { if (now) void desk.take(as, now, keep); }}>{desk.waiting?.at ? "Put it on the page" : "Use it"}</Button></>}>
       {!again && now ? (
         <div class="sign-have">
           <div class="sign-paper"><LookView look={now} label={`Your ${what}`} /></div>

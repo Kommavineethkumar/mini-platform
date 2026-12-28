@@ -63,7 +63,7 @@ export function NoticeDialog({ id }: { /** One's own notice to change (its entry
   return (
     <Dialog title={title} width={480} onClose={() => close(true)}
       sub={id ? "New words or another link ask everyone for Got it again." : `Everyone in ${team.place()} sees it at the top of their Dashboard. You see who presses Got it.`}
-      footer={<><Button kind="ghost" onClick={() => close(false)}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void save()}>{id ? "Save" : "Put it up"}</Button></>}>
+      footer={<><Button onClick={() => close(false)}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void save()}>{id ? "Save" : "Put it up"}</Button></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: only listens for ⌘↵ in the boxes inside it */}
       <div class="nd" ref={box} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && !e.repeat) { e.preventDefault(); void save(); } }}>
         <TextArea label="Notice" rows={3} maxLength={TEXT_MAX} value={form.text} placeholder="Office closed on Friday" error={err("text")} onInput={(text) => set({ text })} />

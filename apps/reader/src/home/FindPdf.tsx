@@ -34,7 +34,7 @@ export function FindPdf({ home, excerpts }: { home: HomeApi; excerpts: number })
     <p class="find-pdf-note" role="status">{!found.length ? "No PDF has these words in its name or folder." : found.length > ROWS ? `The first ${ROWS} of ${found.length}. Search to see fewer.` : hunt.cut ? "Your folder is very large, so not every PDF is listed." : ""}</p>
   </>;
   return (
-    <Dialog title={`Find ${basename(hunt.path)}`} sub={goes} width={480} onClose={home.stopFinding} footer={<Button kind="ghost" onClick={home.stopFinding}>Cancel</Button>}>
+    <Dialog title={`Find ${basename(hunt.path)}`} sub={goes} width={480} onClose={home.stopFinding} footer={<Button onClick={home.stopFinding}>Cancel</Button>}>
       {hunt.busy ? <p class="find-pdf-wait" role="status"><Spinner size={12} />Looking in your workspace folder…</p>
         : hunt.failed ? <p role="alert">Couldn’t look in your workspace folder. <Button size="sm" onClick={() => home.find(hunt.path)}>Try again</Button></p>
         : !hunt.pdfs.length ? <p>There is no other PDF in your workspace folder. Put the file back there, then try again.</p>
