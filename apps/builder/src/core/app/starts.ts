@@ -108,8 +108,15 @@ export const STARTS_BLOCK = r`function miniStarts(o) {
         else { now = to; paint(); if (v) lay(one()); }
         (id || !v ? save : select).focus();
       },
-      gone: () => { now = ""; paint(); lay(null); (top.hidden ? save : select).focus(); },
-      back: (to) => { now = to; paint(); lay(one()); },
+      // Beside the button, since the page behind the form can't be reached.
+      tell: (text, undo) => {
+        saved.textContent = text;
+        const b = undo && miniEl("button", "button quiet", "Undo", { type: "button" });
+        if (b) { b.addEventListener("click", () => { saved.textContent = ""; undo(); }, { once: true }); saved.append(b); }
+        save.focus();
+      },
+      gone: () => { now = ""; paint(); lay(null); },
+      back: (to) => { now = to; paint(); lay(one()); select.focus(); },
     });
   };
   select.addEventListener("change", () => { now = select.value; paint(); lay(one()); });
