@@ -35,6 +35,12 @@ describe("what a table's records can be done with", () => {
     expect(plan({ kind: "choice: Blog | Video", size: "number", on: "date" })).toBeUndefined();
   });
 
+  it("never offers to say that something goes worse, or better", () => {
+    const health = { health: "choice: Good | Watch | At risk | Left", owner: "text" }, going = { status: "choice: On track | At risk | Done" };
+    for (const is of ["Good", "Watch", "At risk"]) expect(words(health, { health: is })).toEqual([]);
+    expect(words(going, { status: "On track" })).toEqual(["Done"]);
+  });
+
   it("moves no line of a log on, and nobody who is what the list is of", async () => {
     expect(quickPlans(tablesOf(declared({ logs: { line: "text!", what: "choice: Started | Stopped | Done" } })))).toEqual({});
     expect(quickPlans(tablesOf(declared({ member: { name: "text!", state: "choice: Member | Trying it out | Left" } })))).toEqual({});
