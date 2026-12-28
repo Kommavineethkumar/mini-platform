@@ -7,6 +7,7 @@ import * as MINI from "@mini/types/appIds";
 import { effect, signal } from "@preact/signals";
 import { atLeast, isLevel, isOwn, type TeamLevel } from "@mini/sdk/team-roles";
 import type { CollabScope, MiniEvent } from "@mini/types";
+import { recordTimes } from "@mini/types/recordTimes";
 import { APP_RECORDS, NO_APP_RECORDS, type AppFieldValue, type AppRecordKind, type AppRecordChanged, type AppRecordsRead } from "@mini/types/appRecords";
 import { api, req } from "../api/client";
 import { allFrames, handleCentrally, post, type FrameCtx } from "../frame/bridge";
@@ -205,7 +206,9 @@ export async function changeRecord(from: Asker, c: Change): Promise<AppRecordCha
     if (isLocked(list, now)) return no(own);
     const moved = movedOn(kind, now, c.expect);
     if (moved) { tell(list); return no(`Somebody changed “${moved.words.charAt(0).toUpperCase()}${moved.words.slice(1)}” of “${String(is.fields[kind.title] ?? kind.one).slice(0, 80)}” first. It is here now.`); }
-    const value = { ...(now.value as Record<string, unknown>), ...checked.fields, ...alongside(checked.fields, shared.moved) };
+    const times = recordTimes();
+    times.here(c.record, kept?.value as Record<string, unknown>);
+    const value = times.sent(c.record, { ...(now.value as Record<string, unknown>), ...checked.fields, ...alongside(checked.fields, shared.moved) });
     try {
       const r = await req<Partial<CoreAnswer> | null>("POST", path, { session, ops: [{ op: "set", id: c.record, value, ifSeq: now.seq }] }), took = Array.isArray(r?.applied) ? r.applied[0] : undefined;
       // Who may change what was chosen anew a moment ago: what is known here is not it any more.
