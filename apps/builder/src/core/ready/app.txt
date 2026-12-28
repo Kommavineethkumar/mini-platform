@@ -324,7 +324,6 @@ function drawList(name, v) {
     .sort(v.sort);
   now.views.shown(found);
   const box = $(`${name}-list`);
-  mini.listing?.(v.table, found, box);
   box.hidden = found.length === 0;
   box.replaceChildren(...firstOf(name, v.table, found, { group: v.group, cards: v.cards }));
   $(`${name}-empty`).hidden = all.length > 0;
