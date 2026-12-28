@@ -154,7 +154,8 @@ Somebody who has not opened the shared records in that app yet is asked to first
   changed it. It adds with `addRecord` and changes with `setRecord` (`ui/shell/src/state/madeRecords.ts`), so what a table refuses from a
   person it refuses from a rule. Its writes carry a session of their own, which is how every Mini knows not to start from them
   ([team-rules.md](team-rules.md)).
-- **The Agent** reads what the workspace has now, for a person who uses the shared records. It changes them with `<ns>.<table>.change-shared.v1`, which the
+- **The Agent** reads what the workspace has now, for a person who uses the shared records. It changes them with `<ns>.<table>.change-shared.v1`, or several
+  with `change-many-shared.v1` ([builder-agent-records.md](builder-agent-records.md)), which the
   app's page answers, or one Mini opens out of sight, after the person says yes. The plain add and change say so in their description, so the
   Agent does not ask for an OK to something that will be refused. It is not offered `<ns>.dates.list.v1`: dates are for Schedule and the person.
 

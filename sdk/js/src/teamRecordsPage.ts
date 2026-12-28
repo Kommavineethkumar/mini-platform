@@ -107,6 +107,8 @@ export interface PageStore {
   lost?(table: string, record: PageRecord, why: string): void;
   /** One change to a shared record, for a caller that waits to hear whether it held: the app's own actions. Null removes. */
   changeShared?(table: string, id: string, record: PageRecord | null): Promise<void>;
+  /** Whether the records are shared, once the Portal said so: a page opened just now has still to ask. */
+  sharedNow?(): Promise<boolean>;
   /** Who uses the shared records and may change them; nobody while they are private. */
   people?(): { name: string; me: boolean }[];
   /** The teammates' names to choose from in this field, when it is one that says who does something. */
@@ -289,6 +291,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       if (name !== undefined && shared() && team.may("edit", on.table, on.id)) fn(on.table, on.id, name);
     }) } : {}),
     ...(shown ? { showing: (on: RecordAt | null, by: "page" | "sheet") => shown.at(by, on) } : {}),
+    sharedNow: () => team.checked.then(shared),
     async changeShared(t, id, record) {
       // A page opened just for this has to know first whether sharing is still on and what this person may do.
       await team.checked;

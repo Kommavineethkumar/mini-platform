@@ -507,9 +507,53 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     await see(sam.list, "");
   });
 
+  it("many shared records with one yes: each person only as far as they may, what was left out is said, and the old values put it back", async () => {
+    const d = draft(), o = office(d, { levels: true }), sam = o.person("Sam");
+    type Said = { output?: { changed: number; added: number; leftCount: number; problems: { row: number; message: string }[]; before: Record<string, unknown>[]; addedIds: string[] }; error?: { message: string } };
+    const ask = async (p: typeof sam, records: unknown) => {
+      const id = `c${Math.random()}`;
+      p.send({ type: "command", id, name: `${d.id}.deals.change-many-shared.v1`, args: { records } });
+      return vi.waitFor(() => { const m = p.toShell.find((x) => x.re === id) as Said | undefined; if (!m) throw new Error("no answer"); return m; }, { timeout: 3000 });
+    };
+    await says(sam, "Only you");
+    expect((await ask(sam, [{ name: "X" }])).error?.message).toBe("These records are not shared.");
+    sam.add("Acme"); await see(sam.list, "Acme:New");
+    sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await see(kim.list, "Acme:New");
+
+    const first = await ask(kim, [{ name: "Birch" }, { id: "Acme", stage: "won" }, { id: "Acme", stage: "Lost" }, { id: "nobody", stage: "Won" }, { name: "Cedar", stage: "Won" }]);
+    expect(first.output).toMatchObject({ changed: 1, added: 2, leftCount: 2, problems: [{ row: 3, message: expect.stringContaining("New or Won") }, { row: 4 }], before: [{ stage: "New" }] });
+    await see(sam.list, "Acme:Won,Birch:New,Cedar:Won");
+    // What came back as "before" is what puts it back.
+    expect((await ask(kim, first.output?.before)).output).toMatchObject({ changed: 1, added: 0, before: [{ stage: "Won" }] });
+    await see(sam.list, "Acme:New,Birch:New,Cedar:Won");
+    // The same values again change nothing and send nothing.
+    const sent = o.portal.length;
+    expect((await ask(kim, [{ id: "Acme", stage: "New" }])).output).toMatchObject({ changed: 0, added: 0, leftCount: 0 });
+    expect(o.portal.length).toBe(sent);
+
+    // Kim may now add, and change what Kim added: Sam's record stays, the rest goes through.
+    o.say("Sam", "add");
+    await says(kim, "You can add, and change what you added.");
+    const some = await ask(kim, [{ id: "Acme", stage: "Won" }, { id: "Birch", stage: "Won" }, { name: "Dune" }]);
+    expect(some.output).toMatchObject({ changed: 1, added: 1, leftCount: 1, problems: [{ row: 1, message: "Someone else added it, and you may only change the ones you added." }] });
+    await see(sam.list, "Acme:New,Birch:Won,Cedar:Won,Dune:New");
+    expect((await ask(kim, [{ id: "Acme", stage: "Won" }])).error?.message).toBe("Someone else added it, and you may only change the ones you added.");
+
+    // Only looking: nothing leaves this computer.
+    o.say("Sam", "view");
+    await says(kim, "You can look but not change them.");
+    const before = o.portal.filter((c) => c.startsWith("Kim POST")).length;
+    expect((await ask(kim, [{ id: "Birch", stage: "New" }, { name: "Elm" }])).error?.message).toBe("You can look at these records but not change them.");
+    expect(o.portal.filter((c) => c.startsWith("Kim POST")).length).toBe(before);
+    expect(sam.list()).toBe("Acme:New,Birch:Won,Cedar:Won,Dune:New");
+    expect((await ask(sam, Array(51).fill({ name: "x" }))).error?.message).toMatch(/at most 50 shared deals/);
+  }, 15_000);
+
   it("an app that can share declares those changes as ones that reach others, so the Agent is asked in every mode", () => {
     const m = JSON.parse(unzipStored(installPackage(draft()))["manifest.json"] ?? "{}") as { actions: { id: string; sideEffect: string; handler: string }[] };
-    expect(m.actions.filter((a) => a.id.endsWith("-shared.v1")).map((a) => [a.id.split(".").at(-2), a.sideEffect, a.handler])).toEqual([["change-shared", "external", "ui"], ["remove-shared", "destructive", "ui"]]);
+    expect(m.actions.filter((a) => a.id.endsWith("-shared.v1")).map((a) => [a.id.split(".").at(-2), a.sideEffect, a.handler])).toEqual([["change-shared", "external", "ui"], ["change-many-shared", "external", "ui"], ["remove-shared", "destructive", "ui"]]);
   });
 
   it("in a personal workspace nothing about sharing shows and the Portal is never asked", async () => {
