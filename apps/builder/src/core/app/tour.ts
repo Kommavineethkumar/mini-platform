@@ -244,6 +244,8 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
   const run = (o: Run) => {
     const maker = !!o.step;
     const steps = o.steps ?? (cfg.steps.length ? cfg.steps : suggest());
+    // The last words of the one before may still be up.
+    for (const old of doc.querySelectorAll("mini-tour")) old.remove();
     const holder = doc.createElement("mini-tour"), root = holder.attachShadow({ mode: "open" });
     root.innerHTML = `<style>${CSS}</style><div class="dim" hidden></div><div class="ring" hidden></div><div class="card" role="dialog" aria-labelledby="t" aria-describedby="p" hidden><div aria-live="polite"><h2 id="t"></h2><p id="p"></p><p class="again" hidden>${AGAIN}</p></div><div class="row"><span class="count"></span><button type="button" class="skip">Skip</button><button type="button" class="back">Back</button><button type="button" class="go">Next</button></div></div><div class="note" role="status"></div>`;
     const get = <T extends HTMLElement>(q: string) => root.querySelector(q) as T;
