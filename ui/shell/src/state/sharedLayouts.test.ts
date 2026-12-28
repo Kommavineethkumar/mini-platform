@@ -375,6 +375,26 @@ describe("clone and propose", () => {
     expect(host.config.get("workspace")!.shellLayout).not.toHaveProperty("base"); // accept replaces; it is the team's now
   });
 
+  it("a widget with something typed in it is named before it is proposed, and nothing goes on a no", async () => {
+    const c1 = { id: "c1", title: "Late orders", template: "metric", source: { action: "tables.query.v1", input: { customer: "Asha" } }, map: { value: "$.n" }, refreshSec: 300 };
+    await publishTeam(targets.value[0] as (typeof targets.value)[number], bundle("Team"), "suggested");
+    as("usr_r");
+    await loadTeam();
+    const copy = { ...cloneTeam(), dashboard: { items: [{ widget: "custom:c1" }], customs: { c1 } } } as never;
+    const no = propose(copy);
+    await vi.waitFor(() => expect(confirmDlg.value?.list).toEqual(["Late orders: customer: Asha"]));
+    confirmDlg.value?.cancel?.();
+    expect(await no).toBeNull();
+    expect(host.convs).toEqual([]);
+    confirmDlg.value = null;
+    const yes = propose(copy);
+    await vi.waitFor(() => expect(confirmDlg.value).not.toBeNull());
+    void confirmDlg.peek()?.run();
+    expect((await yes)?.ok).toBe(true);
+    expect(host.convs[0]?.messages[0]?.body).toContain("Asha");
+    confirmDlg.value = null;
+  });
+
   it("the manager is told when the team layout changed since the copy", async () => {
     await publishTeam(targets.value[0], bundle("Team"), "suggested");
     as("usr_r");

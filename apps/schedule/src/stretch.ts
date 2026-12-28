@@ -25,6 +25,7 @@ const SHAPES: { re: RegExp; ends: (g: string[]) => Ends }[] = [
 const WEEKDAYS = new RegExp(`${START}((?:(?:this|next|coming)\\s+)?(?:${WEEKDAY}))${TO}(${WEEKDAY})(?![\\w'’]|\\s+\\d)`, "i");
 /** Words that say it comes back: then the days are not one stretch. */
 const AGAIN = /\b(?:every|each|daily|weekly|fortnightly|monthly|yearly|annually)\b/i;
+const PLURAL = /\b(?:mon|tues|wednes|thurs|fri|satur|sun)days\b/i;
 const CLOCK = /\d[:.]\d\d|\d\s*[ap]\.?m\b|\b(?:noon|midday|midnight)\b/i;
 
 export interface Stretch { /** The line without its days: a name, and its first day. */ typed: Typed; first: number; last: number }
@@ -36,19 +37,46 @@ export interface Stretch { /** The line without its days: a name, and its first 
  */
 export function readStretch(line: string, r: Reading): Stretch | null {
   if (line.length > 500 || AGAIN.test(line)) return null;
-  const today = startOfDay(r.now);
-  const day = (words: string, from: number): number | null => { const t = readLine(words, { ...r, now: from, names: [] }); return t.dayNamed && !t.title ? t.day : null; };
   const found = (m: RegExpExecArray, first: number | null, last: number | null): Stretch | null => {
     if (first === null || last === null || last <= first || daysBetween(first, last) >= LIMITS.maxDays) return null;
     const typed = readLine(`${line.slice(0, m.index)} ${dayKey(first)} ${line.slice(m.index + m[0].length)}`, r);
     return typed.start !== null || typed.day !== first || typed.repeat !== "none" || CLOCK.test(line.replace(m[0], " ")) ? null : { typed, first, last };
   };
+  const dates = datesIn(line, r);
+  if (dates) return found(dates.m, dates.first, dates.last);
+  const m = WEEKDAYS.exec(line);
+  if (!m) return null;
+  const first = dayOf(m[1] ?? "", r.now, r), last = first === null ? null : dayOf(m[2] ?? "", first, r);
+  return found(m, first, last);
+}
+
+/** "Swimming, Tuesdays 2pm, 12 January to 16 March": a line that comes back between two dates, with these as when it starts and ends. */
+export function readSeries(line: string, r: Reading): Typed {
+  const dates = line.length <= 500 && (AGAIN.test(line) || PLURAL.test(line)) ? datesIn(line, r) : null;
+  return readLine(dates && dates.first !== null && dates.last !== null && dates.last > dates.first
+    ? `${line.slice(0, dates.m.index)} from ${dayKey(dates.first)} until ${dayKey(dates.last)} ${line.slice(dates.m.index + dates.m[0].length)}` : line, r);
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "15/2 - 19/2" as "15 Feb to 19 Feb". One date in figures alone is read by typeEvent.ts. */
+export const numbersRead = (line: string, dayFirst: boolean): string => line.replace(new RegExp(`(?<![\\w:.,/])(\\d{1,2})/(\\d{1,2})(?:/((?:20)?\\d\\d))?${TO}${W}(\\d{1,2})/(\\d{1,2})(?:/((?:20)?\\d\\d))?(?![\\w/])`, "gi"),
+  (all: string, a: string, b: string, y: string | undefined, c: string, d: string, z: string | undefined) => {
+    const said = (one: string, two: string, year: string | undefined) => { const [day, month] = dayFirst ? [one, two] : [two, one], name = MONTHS[Number(month) - 1]; return name && `${day} ${name}${year ? ` ${year.length === 2 ? `20${year}` : year}` : ""}`; };
+    const from = said(a, b, y), to = said(c, d, z);
+    return from && to ? `${from} to ${to}` : all;
+  });
+
+const dayOf = (words: string, from: number, r: Reading): number | null => { const t = readLine(words, { ...r, now: from, names: [] }); return t.dayNamed && !t.title ? t.day : null; };
+/** The first and the last of two dates that a line names together, and where it does. */
+function datesIn(line: string, r: Reading): { m: RegExpExecArray; first: number | null; last: number | null } | null {
+  const today = startOfDay(r.now);
+  const found = (m: RegExpExecArray, first: number | null, last: number | null) => ({ m, first, last });
   for (const { re, ends } of SHAPES) {
     const m = re.exec(line);
     if (!m) continue;
     const { a, b, yearA, yearB } = ends(m.slice(1).map((x) => x ?? ""));
     if (/^20/.test(a)) return found(m, dayFromKey(a), dayFromKey(b));
-    const at = (words: string, year: number) => day(`${words.replace(/(\d)(?:st|nd|rd|th)$/i, "$1")}, ${year}`, r.now);
+    const at = (words: string, year: number) => dayOf(`${words.replace(/(\d)(?:st|nd|rd|th)$/i, "$1")}, ${year}`, r.now, r);
     const now = new Date(today).getFullYear();
     /** The two days with the first in this year; the second may be in the one after. */
     const pair = (year: number): [number | null, number | null] => {
@@ -58,12 +86,9 @@ export function readStretch(line: string, r: Reading): Stretch | null {
     if (yearA) return found(m, ...pair(Number(yearA)));
     if (yearB) { const [first, last] = pair(Number(yearB)); return found(m, first !== null && last !== null && first > last ? at(a, Number(yearB) - 1) : first, last); }
     for (const year of [now - 1, now, now + 1]) { const [first, last] = pair(year); if (first !== null && last !== null && last >= today) return found(m, first, last); }
-    return null;
+    return found(m, null, null);
   }
-  const m = WEEKDAYS.exec(line);
-  if (!m) return null;
-  const first = day(m[1] ?? "", r.now), last = first === null ? null : day(m[2] ?? "", first);
-  return found(m, first, last);
+  return null;
 }
 
 /** "Jan 5 – 9", with the weekdays: "Tue, Jan 5 to Sat, Jan 9". */
@@ -72,5 +97,5 @@ export const stretchSaid = (first: number, last: number, now: number): string =>
 /** A line a person types: read as ever, and as its whole days when it names several. */
 export function readTyped(line: string, r: Reading): Typed {
   const several = readStretch(line, r);
-  return several ? { ...several.typed, last: several.last } : readLine(line, r);
+  return several ? { ...several.typed, last: several.last } : readSeries(line, r);
 }

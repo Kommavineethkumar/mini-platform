@@ -2740,6 +2740,7 @@ async fn app_source_is_shell_only_and_rejects_symlinks() {
         &with_src,
         &[
             ("manifest.json", manifest("com.acme.standup", "acme", json!([]), json!([])).to_string().into_bytes()),
+            ("ui/tour.js", b"window.__mbTour={}".to_vec()),
             ("ui/index.html", br#"<script>boot((host),{"kv":true,"notify":false,"team":"k3y9k3y9"});</script><p>,{"kv":true,"notify":true,"team":"other"}</p>"#.to_vec()),
             ("worker.js", b"export default {}".to_vec()),
             ("builder-source.json", source.to_string().into_bytes()),
@@ -2759,8 +2760,10 @@ async fn app_source_is_shell_only_and_rejects_symlinks() {
     let rows = list["__body"].as_array().unwrap();
     let row = rows.iter().find(|a| a["id"] == "com.acme.standup").unwrap();
     assert_eq!(row["customisable"], json!(true));
+    assert_eq!(row["tour"], json!(true), "a made app says it has a tour");
     let plain_row = rows.iter().find(|a| a["id"] == "dev.test.plain").unwrap();
     assert!(plain_row.get("customisable").is_none());
+    assert!(plain_row.get("tour").is_none());
 
     // Shell reads editable source cleanly; apps without it answer 404.
     let (st, got) = t.get("/api/v1/apps/com.acme.standup/source", &t.shell).await;

@@ -5,7 +5,7 @@ import { mini } from "@mini/sdk";
 import type { ComponentChildren, JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Announce, Mode, Ref } from "../ui/types";
-import { CalmMode } from "./CalmMode";
+import { CalmMode } from "../later";
 import { isCalmKey } from "./key";
 import { FACES, LOOK, SIZES, WIDTHS, lookOf, type Look } from "./model";
 import "./calm.css";

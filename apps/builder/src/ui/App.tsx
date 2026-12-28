@@ -111,6 +111,7 @@ import { forLocalInstall, PublishMenu, type InstalledApp, randomHex } from "./Pu
 import { ShareButton, type SharePackage } from "./ShareButton";
 import { useShortcuts } from "./useShortcuts";
 import { useVersionHistory } from "./useVersionHistory";
+import { useTourEditor } from "./useTourEditor";
 import type { SmokeResult } from "../core/app/smoke";
 import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
@@ -167,7 +168,8 @@ import { reworded, type TeamWords, wordsAsk } from "../core/teamWords";
 import { withoutHanded } from "../core/teamHand";
 import { teamKeyFor } from "../core/app/team";
 import { otherPreferred } from "../core/teamPicks";
-import { IN_LINE_ASK, keepsLine } from "../core/teamRules";
+import { inLineWith, keepsLine } from "../core/teamRules";
+import { colourName, inTeamColour, otherwise, takesColour, withColour } from "../core/teamHabits";
 import type { PlaceHost } from "../core/vibe/place";
 import { fixOf, lookTurn } from "../core/vibe/fix";
 import { type PutRight, useStyles } from "./useStyles";
@@ -680,8 +682,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   /** What Builder keeps in mind with an ask in this app: the person's own notes for it, and their team's rules. */
   const minded = (d: Draft): Minded | undefined => {
     const notes = notesLab ? d.notes ?? [] : [], rules = d.noTeamRules ? [] : (teamNow.current?.rules() ?? []).map((r) => r.text);
+    const calls = d.noTeamRules ? [] : (teamNow.current?.calls() ?? []).map(({ say, not }) => ({ say, not })), colour = d.app || !styles.of(d).fit ? undefined : teamNow.current?.colour()?.hex;
     const style = styles.minded(d);
-    return rules.length || style ? { notes, rules, ...(style ? { style } : {}) } : notes.length ? notes : undefined;
+    return rules.length || calls.length || colour || style ? { notes, rules, ...(calls.length ? { calls } : {}), ...(colour ? { colour } : {}), ...(style ? { style } : {}) } : notes.length ? notes : undefined;
   };
   const [notesSkipped, setNotesSkipped] = useState<string | null>(null);
   // Labs: Ask without changing. Off unless the Builder setting `labsAskAbout` is on. Questions and answers live only while the app
@@ -1215,7 +1218,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(minded(base) ? { appNotes: minded(base) } : {}),
         ...(material ? { material } : {}),
         ...(!base.app && base.projectId && backgrounds.current.has(base.projectId) ? { background: backgrounds.current.get(base.projectId) } : {}),
-        ...(!base.app ? { house: styles.of(base) } : {}),
+        ...(!base.app ? { house: inTeamColour(styles.of(base), teamNow.current?.colour()?.hex) } : {}),
         model: model.complete,
         // Plan first: a new app is written from a full brief the model works out from the person's sentence.
         plan: true,
@@ -1465,10 +1468,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Start › Use this app: a ready-made app (core/ready) as a new app of the person's own, at version 1. No model takes part, so it is
   // there at once; its plan is kept with it, so a later change by asking knows what the app is.
   // `choices`: what the person made their own in the gallery (core/starterChoices.ts), on the page as it was tried there.
+  const madeHere = (html: string) => (styles.of(null).fit ? withColour(styles.made(html), teamNow.current?.colour()?.hex) : styles.made(html));
   const useReady = async (id: string, choices?: StarterChoices) => {
     try {
-      // Personal and team-shared starters keep the look they were kept with; built-in ready-made ones take that of the place.
-      const mine = starters.open(id), { plan, ...made } = await (mine ?? makeReady(id)), page = mine ? made : { ...made, html: styles.made(made.html) };
+      // Personal and team-shared starters keep the look they were kept with; built-in ready-made ones take that of the place and the team.
+      const mine = starters.open(id), { plan, ...made } = await (mine ?? makeReady(id)), page = mine ? made : { ...made, html: madeHere(made.html) };
       const { starterOffers, withChoices } = await import("../core/starterChoices");
       const got = choices ? withChoices(page, choices) : page;
       if ("problem" in got) throw new Error(got.problem);
@@ -1483,7 +1487,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     cancelPendingSave();
     if (stored.current !== base) await host.store.save(base);
     const name = readyName(header.name, (apps ?? []).map((a) => a.name));
-    const app = await commit(undefined, { html: renameInPage(how.dressed ? html : styles.made(html), [header.name], name), header: { ...header, name }, ask: how.ask, say: how.say, status: "done", plan, mine: true });
+    const app = await commit(undefined, { html: renameInPage(how.dressed ? html : madeHere(html), [header.name], name), header: { ...header, name }, ask: how.ask, say: how.say, status: "done", plan, mine: true });
     const fresh = withApp({ ...await host.store.create(name), name }, app);
     await host.store.save(fresh);
     if (how.rows && fresh.projectId) await keptRows.keep(fresh.projectId, how.rows);
@@ -1665,6 +1669,19 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setProblem(undefined);
       update(withApp(base, app));
       if (house.rules.length) { setSide("chat"); fillBox(inLineAsk(house)); }
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    }
+  };
+  // The colour that the team's apps have, for one made before it: one step, like another style.
+  const useTeamColour = async () => {
+    const base = currentDraft.current ?? draft, colour = teamNow.current?.colour()?.hex;
+    if (!base.app || runCtl.current || !takesColour(base.app.html, colour)) return;
+    try {
+      const app = await commit(base.app, { html: withColour(base.app.html, colour), ask: "Use our team's colour", say: `Changed the colour to ${colourName(colour).toLowerCase()}, as in the team's other apps.`, status: "done", mine: true });
+      if ((currentDraft.current ?? draft) !== base) return;
+      setProblem(undefined);
+      update(withApp(base, app));
     } catch (e) {
       setProblem(e instanceof Error ? e.message : String(e));
     }
@@ -1859,6 +1876,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const turnUndoable = !running && Boolean(draft.app && canUndo(draft.app));
   const turnRedoable = !running && Boolean(draft.app && canRedo(draft.app));
   const versionHistory = useVersionHistory({ draft, now: () => currentDraft.current, keep: (d) => { update(d); save(); setProblem(undefined); }, busy: running !== undefined, theme, sample: keptRows.few ?? sample });
+  const tourEditor = useTourEditor({ draft, now: () => currentDraft.current, keep: (d) => { update(d); save(); }, theme, sample: keptRows.few ?? sample });
   useShortcuts(working && !atStart && !teamKey, {
     save,
     undo: () => { if (turnUndoable) moveTurn("undo"); },
@@ -2158,9 +2176,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const teamShelfMod = useLazy(loadTeamShelf, atStart && Boolean(team?.list().length));
   // Asked for by the team: once there is something, or someone may ask.
   const teamAsksMod = useLazy(loadTeamAsks, atStart && Boolean(team && (team.canWrite() || team.asks().length)));
-  const teamRules = team?.rules() ?? [];
+  const teamRules = team?.rules() ?? [], teamCalls = team?.calls() ?? [];
   // Nothing about rules while nobody there has shown an app.
-  const rulesHere = atStart && Boolean(teamRules.length || (team?.canWrite() && team.list().length));
+  const rulesHere = atStart && Boolean(teamRules.length || teamCalls.length || team?.colour() || (team?.canWrite() && team.list().length));
   const teamRulesMod = useLazy(loadTeamRules, rulesOpen || rulesHere);
   const openShown = (a: TeamApp) => {
     if (!a.mine) { setTeamKey(a.key); return; }
@@ -2943,9 +2961,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     );
   }
 
+  // What the open app still says in other words than the team, read only for the window that says so.
+  const appSays = rulesOpen && !atStart && draft.app && team ? otherwise(draft.app.html, team.calls()) : [];
   const rulesWindow = rulesOpen && teamRulesMod && team && (
     <teamRulesMod.TeamRulesDialog team={team.name} rules={team} canWrite={team.canWrite()} onClose={() => setRulesOpen(false)}
-      {...(!atStart && draft.app ? { app: { name: activeTitle, keeps: !draft.noTeamRules, onKeep: keepRules, onInLine: () => { setRulesOpen(false); setSide("chat"); fillBox(IN_LINE_ASK); } } } : {})} />
+      {...(!atStart && draft.app ? { app: { name: activeTitle, keeps: !draft.noTeamRules, onKeep: keepRules, says: appSays, onInLine: () => { setRulesOpen(false); setSide("chat"); fillBox(inLineWith(appSays)); }, ...(running ? {} : takesColour(draft.app.html, team.colour()?.hex) ? { onColour: () => { setRulesOpen(false); void useTeamColour(); } } : {}) } } : {})} />
   );
   if (atStart) {
     const view = host.openView;
@@ -3071,7 +3091,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), starter: Boolean(draft.app && draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }} {...(host.addToTask && draft.projectId ? { onToTask: () => { void appOnTask(); } } : {})}
           {...(draft.app && host.model ? { vibe: styles.button(draft) } : {})}
-          {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} onMove={(html, ask) => { void keepFields(html, ask); }} go={shareGo} /> } : {})}
+          {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} onMove={(html, ask) => { void keepFields(html, ask); }} go={shareGo} onTour={tourEditor.show} /> } : {})}
           publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} {...(noCode && draft.app ? { pictures: pictures0, at: views.at, onShow: setPublishOpen } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
             install={host.install && ((name, base64, how) => host.install?.(name, base64, { ...how, ...(draft.projectId ? { row: rowOf(draft.projectId) } : {}) }))} installed={host.installed} {...(host.settle ? { settle: host.settle } : {})} onFix={send} onAsk={askInBox} onMove={(html, ask) => { void keepFields(html, ask); }} onPutBack={putBackVersion}
             onOut={(version, to) => { void keepOut(draft.id, version, to); if (to === "mini") void keptRows.bring(currentDraft.current ?? draft); }} onName={() => { void naming.open(); }} {...(host.share ? { onShare: () => shareGo.current?.() } : {})}
@@ -3144,7 +3164,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             } } : {})}
             {...(anotherLab && draft.app && canBranch(draft.app) ? { onAnother: () => setAnotherAt(draft.app?.head ?? null) } : {})}
             style={styles.line(draft, (house) => { void restyleApp(house); }, Boolean(running))}
-            {...(team && teamRules.length ? { rules: { line: keepsLine(team.name, teamRules.length, Boolean(draft.noTeamRules)), on: !draft.noTeamRules, onOpen: () => setRulesOpen(true) } } : {})}
+            {...(team && teamRules.length + teamCalls.length ? { rules: { line: keepsLine(team.name, teamRules.length + teamCalls.length, Boolean(draft.noTeamRules)), on: !draft.noTeamRules, onOpen: () => setRulesOpen(true) } } : {})}
             {...(notesLab ? { notes: {
               line: notesLine(draft.notes), count: draft.notes?.length ?? 0, onOpen: () => setNotesOpen(true),
               ...(offeredNote && lastTurn ? { offer: { note: offeredNote, onKeep: () => keepNotes([...(draft.notes ?? []), offeredNote]), onSkip: () => setNotesSkipped(lastTurn.id) } } : {}),
@@ -3172,7 +3192,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {draft.app
               ? (previewMod
                 ? <previewMod.AppStage key={draft.projectId} draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
-                    onWidth={setStageWidth} sample={keptRows.sample ?? (keepsRecords ? SAMPLES_ASKED : sample)} {...(keptRows.sample ? { dataName: "With your rows" } : {})}
+                    onWidth={setStageWidth} sample={keptRows.sample ?? (keepsRecords ? SAMPLES_ASKED : sample)} {...(keptRows.sample ? { dataName: keptRows.records ? "With its records" : "With your rows" } : {})}
                     {...(previewAnswer ? { answer: previewAnswer } : {})}
                     {...(ownReads ? { real: ownReads } : {})}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
@@ -3282,6 +3302,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {aboutOpen && draft.app && (
           <AppDetails {...(madeFrom ? { origin: <OriginRow origin={madeFrom} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {})} name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, names: views.names, onScreen: showScreen } : {})}
             onAsk={(ask) => { setSide("chat"); fillBox(ask); }} {...(fields ? { onFields: openFields } : {})} {...(handScreens ? { onScreens: openScreens } : {})}
+            {...(draft.tour ? { tour: draft.tour } : {})} onTour={tourEditor.show}
             // A copy to give away is a version like one that is shared: its own number, and kept, so a later one is an update to it.
             onDownload={() => {
               const d = currentDraft.current;
@@ -3298,6 +3319,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         <DownloadToast said={copyFile.said} quiet={aboutOpen} onGone={copyFile.clear} />
         {naming.view}
         {versionHistory.view}
+        {tourEditor.view}
         {starters.view}
         {/* Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back arrives at the app's screen, saying where it came from. */}
         <TrailArrive arrival={trailLab ? backArrival : null} target={workScreen} edge />

@@ -376,6 +376,7 @@ it.skipIf(off)("what came in: two people take one request at once, one has it, e
   await not.says(`With ${name}`);
   await until("the first is told it worked, the other that it did not", () => has.toasts.includes("“A poster” is with you now") && not.problems.length > 0);
   expect([has.problems, not.toasts]).toEqual([[], []]);
+  expect(not.problems).toEqual([`${name} was first: “A poster” is with them now.`]);
   await new Promise((r) => setTimeout(r, 1000));
   expect((await tasksOf(t, b, ben)).map((x) => x.assigneeLabel)).toEqual([name]);
   const told = async () => { const out: string[] = []; for (const c of await b.messages.conversations()) out.push(...(await b.messages.open(c.id).history()).map((m) => m.body)); return out.join("\n"); };

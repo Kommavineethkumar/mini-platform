@@ -17,7 +17,7 @@ import { countNotes, leftWords, resultWords, runJoin, runPins, runTags, runTrash
 import { joinNotes } from "./join";
 import type { JoinChoice } from "./JoinSheet";
 import { JobLine, JobProgress, PickBar } from "./PickFoot";
-import { TagPicker } from "./TagPicker";
+import { TagPicker } from "../later";
 import { changesTags, type TagChange } from "./tags";
 import { useJob } from "./useJob";
 import { useRecipeThese } from "../runs/recipeThis";

@@ -12,6 +12,8 @@ import { buildAppDoc } from "../preview";
 import type { FixtureRun, FixtureStep } from "../workshop";
 import { syntaxProblem } from "./check";
 import type { SmokeProblem } from "./engine";
+import { pageLanguage, wordsFor } from "./language";
+import { actionWords, saidThere } from "./words";
 import { byWeight, EASE_LIMITS, EASE_PASS, type EaseFinding, type EaseMode, type EaseReport, easeLine, easeProblems, easeScript, readEase } from "./ease";
 import { AS_IT_OPENS, CLEAR_LIMITS, CLEAR_PASS, clearLine, type ClearMode, type ClearPart, clearParts, clearScript } from "./clear";
 import { screenTabs } from "../screens";
@@ -203,11 +205,14 @@ export function smokeDoc(
     const cfg = { channel, part: mode.part, known: mode.known ?? [], opens: AS_IT_OPENS, ...timing, stepMs: Math.max(timing.stepMs, CLEAR_STEP_MS), showMs: EVERYDAY_SHOW_MS, ...CLEAR_LIMITS };
     return buildAppDoc(html, { theme: "light", kv: seed, smoke: clearScript(cfg, screenTabs.toString()), ...(mode.part === "slow" || mode.part === "look" ? { as: mode.part } : {}) }, channel);
   }
-  if (mode?.kind === "job")
-    return buildAppDoc(html, { theme: "light", kv: seed, smoke: jobScript({ channel, steps: mode.steps, ...timing, showMs: timing.stepMs === 0 ? 100 : JOB_SHOW_MS, maxValue: MAX_SAVED_VALUE, maxSaw: MAX_SAW_CHARS }) }, channel);
+  if (mode?.kind === "job") {
+    const code = wordsFor(pageLanguage(html));
+    const steps = mode.steps.map((s) => ({ ...s, or: s.kind === "press" ? saidThere(s.name, code) : "text" in s ? saidThere(s.text, code) : undefined }));
+    return buildAppDoc(html, { theme: "light", kv: seed, smoke: jobScript({ channel, steps, ...timing, showMs: timing.stepMs === 0 ? 100 : JOB_SHOW_MS, maxValue: MAX_SAVED_VALUE, maxSaw: MAX_SAW_CHARS }) }, channel);
+  }
   if (mode && mode.kind !== "narrow") {
     const showMs = timing.stepMs === 0 ? 100 : EVERYDAY_SHOW_MS;
-    return buildAppDoc(html, { theme: "light", kv: seed, smoke: everydayScript({ channel, mode, ...timing, showMs, maxValue: MAX_SAVED_VALUE }) }, channel);
+    return buildAppDoc(html, { theme: "light", kv: seed, smoke: everydayScript({ channel, mode, ...timing, showMs, maxValue: MAX_SAVED_VALUE, words: actionWords(wordsFor(pageLanguage(html))) }) }, channel);
   }
   const cfg: FrameConfig = {
     channel,
@@ -1069,9 +1074,15 @@ function smokeInFrame(
         }
       } else {
         said = step.kind === "expect" ? `the text "${step.text}" showing` : `the text "${step.text}" gone`;
+        // In an app in another language "1,234.50" and "1.234,50" are one number: the plan may have written it either way.
+        const figures = (t: string) => t.replace(/\d+(?:[.,'’ ]\d{3})*(?:[.,]\d{1,2})?(?!\d)/g, (n) => {
+          const rest = /[.,](\d{1,2})$/.exec(n);
+          return (rest ? n.slice(0, -rest[0].length) : n).replace(/\D/g, "") + (rest ? `.${rest[1]}` : "");
+        });
+        const other = !/^(?:en\b|$)/i.test(doc.documentElement.lang);
         const want = norm(step.text);
         for (let i = 0; i < 6 && !ok; i++) {
-          ok = pageText().includes(want) === (step.kind === "expect");
+          ok = (pageText().includes(want) || (other && step.kind === "expect" && /\d/.test(want) && figures(pageText()).includes(figures(want)))) === (step.kind === "expect");
           if (!ok) await wait(50);
         }
       }

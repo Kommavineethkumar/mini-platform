@@ -6,6 +6,8 @@ import { appColour, faceOf, reviveIcon, type IconChoice } from "./appIcon";
 import type { AppHeader } from "./app/format";
 import { reviveHeader } from "./app/history";
 import { deriveCaps } from "./app/permissions";
+import { callsAsNow } from "./app/siteCalls";
+import { reviveTour, type Tour } from "./app/tour";
 import type { AppDraft, Draft } from "./types";
 
 export const BUILDER_SOURCE_FILE = "builder-source.json";
@@ -22,6 +24,8 @@ export interface BuilderSource {
   name: string;
   about: string;
   icon?: IconChoice;
+  /** The maker's tour for new people, for a copy to begin with. */
+  tour?: Tour;
   header: AppHeader;
   html: string;
 }
@@ -47,6 +51,7 @@ export function builderSourceOf(draft: Draft, app: AppDraft, page: string): Buil
     name,
     about,
     ...(Object.keys(icon).length ? { icon } : {}),
+    ...(draft.tour ? { tour: draft.tour } : {}),
     header: {
       ...app.header,
       name: oneLine(app.header.name || name, 80) || name,
@@ -54,7 +59,7 @@ export function builderSourceOf(draft: Draft, app: AppDraft, page: string): Buil
       icon: oneLine(app.header.icon, 40),
       permissions: deriveCaps(page, [], []).caps,
     },
-    html: page,
+    html: callsAsNow(page),
   };
 }
 
@@ -76,7 +81,7 @@ export function parseBuilderSource(raw: unknown): BuilderSource | undefined {
   if (!appId || !header || !html.trim() || enc.encode(html).length > MAX_BUILDER_SOURCE_BYTES) return undefined;
   const name = oneLine(r.name, 80) || oneLine(header.name, 80) || "Untitled app";
   const about = oneLine(r.about, 400);
-  const icon = reviveIcon(r.icon);
+  const icon = reviveIcon(r.icon), tour = reviveTour(r.tour);
   return {
     format: BUILDER_SOURCE_FORMAT,
     version: BUILDER_SOURCE_VERSION,
@@ -85,6 +90,7 @@ export function parseBuilderSource(raw: unknown): BuilderSource | undefined {
     name,
     about,
     ...(icon ? { icon } : {}),
+    ...(tour ? { tour } : {}),
     header,
     html,
   };

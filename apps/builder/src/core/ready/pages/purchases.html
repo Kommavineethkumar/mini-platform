@@ -116,7 +116,7 @@ const closed = (key) => lists(key).some((m) => m.over);
 const going = () => rows("months").filter((m) => !closed(m.month)).sort(soonest("month"))[0];
 function monthNow() { let key = monthOf(today()); while (closed(key)) key = addMonths(key, 1); return key; }
 
-const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE = (navigator.language || "").split("-").pop();
+const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE = window.miniHome?.country || (navigator.language || "").split("-").pop();
 // Kept with the budgets, one for everybody.
 const currency = () => [...rows("budgets")].sort(oldest).find((b) => COINS.includes(b.currency))?.currency || COINS.find((c) => c.slice(0, 2) === HERE) || (/^(DE|FR|ES|IT|NL|IE|AT|PT)$/i.test(HERE) ? "EUR" : "USD");
 const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { minimumFractionDigits: 0, maximumFractionDigits: 0 }) }).format(n || 0);
@@ -185,12 +185,13 @@ function part(names, options) {
 }
 const ASKING = ["what", "budget", "cost", "where", "askedBy", "by", "why"], BUYING = ["what", "budget", "paid", "where", "askedBy", "who", "month", "receipt", "none"];
 const addBudget = (then, why = "") => edit("budgets", { given: { owner: me(), currency: currency() }, title: why ? "First, which budget is it from?" : "New budget", why, then });
+// With only the examples, a real request starts at a budget of one's own: nobody says yes for an example.
 function withBudget(then) {
-  const all = rows("budgets");
+  const all = rows("budgets").filter((b) => !b.demo);
   if (all.length) return then(all.length === 1 ? all[0].id : undefined);
   addBudget((b) => then(b.id), "Add the budget, and who says yes.");
 }
-on("ask", () => withBudget((budget) => part(ASKING, { given: { askedBy: me(), ...(budget && { budget }) }, title: "Ask to buy", why: "It goes to the one who looks after that budget.", then: (r) => { if (!r.demo) show("asks"); } })));
+on("ask", () => withBudget((budget) => part(ASKING, { given: { askedBy: me(), ...(budget && { budget }) }, title: "Ask to buy", why: "It goes to the one who looks after that budget.", then: () => show("asks") })));
 function change(r) {
   part(isBought(r) ? BUYING : r.state === "Approved" ? [...ASKING, "who"] : ASKING, { id: r.id, then: (now, was) => {
     const more = was.state === "Approved" && (now.cost > (was.asked ?? was.cost) || now.budget !== was.budget);
@@ -271,7 +272,7 @@ $("currency").addEventListener("change", (e) => { const to = e.target.value; if 
 on("add-budget", () => addBudget());
 on("add-bought", () => withBudget((budget) => {
   const key = shown || monthNow();
-  part(BUYING, { given: { askedBy: me(), who: me(), state: "Arrived", cost: 0, month: closed(key) ? monthNow() : key, ...(budget && { budget }) }, title: "Something bought", why: "For what is paid already, like a bill.", then: (r) => { TABLES.buys.update(r.id, { cost: price(r) }); if (!r.demo) show("spent"); } });
+  part(BUYING, { given: { askedBy: me(), who: me(), state: "Arrived", cost: 0, month: closed(key) ? monthNow() : key, ...(budget && { budget }) }, title: "Something bought", why: "For what is paid already, like a bill.", then: (r) => { TABLES.buys.update(r.id, { cost: price(r) }); show("spent"); } });
 }));
 
 // ---- Month end ----

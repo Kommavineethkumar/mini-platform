@@ -3,6 +3,7 @@
 import { Button, Segmented, ago } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { explain, req } from "../../api/client";
+import { agoWords } from "../../state/teamActivityLogic";
 import { useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { AppIcon } from "../common/ui";
@@ -25,7 +26,7 @@ export interface AppPair { app: string; appName: string; other: string; otherNam
 export const usePairs = (app?: string) => useLoad(() => req<{ pairs: AppPair[] }>("GET", `/api/v1/app-access${app ? `?app=${encodeURIComponent(app)}` : ""}`), [app]);
 
 /** A time inside a sentence: "just now", "yesterday", "5 min ago". */
-const since = (at: number): string => { const t = ago(at); return /^(Just now|Yesterday)$/.test(t) ? t.toLowerCase() : t; };
+export const since = (at: number): string => agoWords(ago(at));
 /** What stands under the name: what the choice means where it could be misread, then when it was last used. */
 export const kindSays = (k: KindRow, other: string): string => {
   if (!k.here) return `${other} does not have this any more`;

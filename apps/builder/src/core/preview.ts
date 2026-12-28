@@ -1,7 +1,10 @@
 // The sandboxed preview: a document for an `<iframe sandbox="allow-scripts" srcdoc=…>`. Opaque origin, no network, no access to the real
 // `mini`: the person's code talks to the pretend SDK of previewRuntime.ts. An html app (`draft.app`) is previewed as its own page
 // instead, by `buildAppDoc` (build plan §1.9).
+import type { Home } from "@mini/types/homeBoot";
 import { deriveCaps } from "./app/permissions";
+import { languageBoot, pageLanguage, wordsFor } from "./app/language";
+import { translate } from "./app/words";
 import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, PREVIEW_SAMPLE_NOTE, type PreviewReachConfig, previewReach, SLOW_ASK_MESSAGE, SLOW_FETCH_MESSAGE, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
 import { jobPageScripts } from "./app/jobs";
 import { readSamples } from "./app/samples";
@@ -14,6 +17,7 @@ import { appBootSource } from "./app/runtime";
 import { SAMPLES_KEY, samplesAtStartSource } from "./app/sampleRecords";
 import { runnableScript, sanitize } from "./app/sanitize";
 import { surfacesOf } from "./app/surfaces";
+import { bootTour, tourKit, type TourConfig } from "./app/tour";
 import { calledUses } from "./app/uses";
 import { blueprint, partsOf } from "./blueprints";
 import { appCapabilities, draftToManifest } from "./generate";
@@ -198,6 +202,8 @@ export interface AppPreviewOptions {
   watch?: boolean;
   /** Point at the part (Trail, Labs `labsTrail`): add the overlay that outlines the part a note is about (pointAt.ts). */
   pointAt?: boolean;
+  /** The tour for new people: add the script that shows the maker's steps in the app, and says what a step can point at (app/tour.ts). */
+  tour?: TourConfig;
   /** Test and fix: add the script that measures a copy, or rings a part in one that is looked at (testFrame.ts). */
   test?: Pick<TestFrameConfig, "run" | "smooth">;
   /** The app's screens (screens.ts): add the script that says which screens there are and opens one when Builder asks. */
@@ -279,11 +285,12 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const pointAt = o.pointAt && !o.smoke
     ? `\n(${inScript(bootPointAt.toString())})(window, ${asJson({ channel })}, ${inScript(partWords.toString())}, ${inScript(readPointAt.toString())}, ${inScript(findParts.toString())});`
     : "";
+  const tour = o.tour && !o.smoke ? `\n(${inScript(bootTour.toString())})(window, ${asJson({ channel })}, (${inScript(tourKit.toString())})(window, ${inScript(partWords.toString())}, ${asJson(o.tour)}));` : "";
   const screens = { channel, max: MAX_SCREENS, nameMax: MAX_SCREEN_NAME };
   const test = o.test && !o.smoke ? `\n(${inScript(bootTest.toString())})(window, ${asJson({ ...screens, ...o.test })}, ${inScript(screenTabs.toString())}, ${asJson(TEXT_VARS)});` : "";
   const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
   const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, ...(o.shots === "first" ? { settle: 40, wait: 60 } : { settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS }) })}, ${inScript(screenTabs.toString())});` : "";
-  const boot = `${room}\n${inScript(appBootSource(surfacesOf(page), page, o.kv?.[SAMPLES_KEY] ? samplesAtStartSource() : ""))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${test}${views}${shots}`;
+  const boot = `${room}\n${inScript(languageBoot(page, (!o.smoke && (globalThis as { miniHome?: Home }).miniHome) || null))}\n${inScript(appBootSource(surfacesOf(page), page, o.kv?.[SAMPLES_KEY] ? samplesAtStartSource() : ""))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${tour}${test}${views}${shots}`;
   // Changed by hand, each part of the page says which tag of it it is (core/hand.ts).
   const doc = appPage(pointer && o.hand ? markSource(page) : page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
   return real ? lockPage(doc, CSP_META) : doc;
@@ -313,7 +320,7 @@ export function appPage(source: string, head: string): string {
   // The model's script sat inside a <script> already, so it holds no closing tag of its own.
   const map = `{at:${lineAt(before, before.length)},from:${lineAt(page, script.bodyStart)}}`;
   // The blocks it calls (an edit form, a board, a calendar; app/blocks.ts), after its own lines so those keep their numbers.
-  const blocks = sizesByText(blocksFor(script.body));
+  const blocks = sizesByText(translate(blocksFor(script.body), wordsFor(pageLanguage(page))));
   return `${before}${script.body}\n${blocks ? `${blocks}\n` : ""}},${map})</script>${page.slice(script.end)}`;
 }
 

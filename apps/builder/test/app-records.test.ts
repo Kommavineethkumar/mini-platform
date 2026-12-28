@@ -108,7 +108,7 @@ async function app(mini: ReturnType<typeof fakeMini>, html = APP) {
     box.leads = m.table("leads");
     box.contacts = m.table("contacts");
   });
-  return { leads: box.leads as Table, contacts: box.contacts as Table, flush: () => mb.flush(), leave: () => win.dispatchEvent(new win.Event("pagehide")), posted };
+  return { leads: box.leads as Table, contacts: box.contacts as Table, flush: () => mb.flush(), leave: () => win.dispatchEvent(new win.Event("pagehide")), posted, away: (on: boolean) => win.document.documentElement.toggleAttribute("data-frame-hidden", on) };
 }
 
 /** The package's worker.js, read as the host reads it. */
@@ -206,6 +206,27 @@ describe("mini.table in the page", () => {
     expect(a.leads.all().map((r) => r.company)).toEqual(["C", "A", "B"]);
     (a.leads.all()[0] as Rec).company = "Changed";
     expect(a.leads.all()[0]?.company).toBe("C");
+  });
+
+  it("shows every change at once, though it keeps the order it read a table in", async () => {
+    const mini = fakeMini();
+    const a = await app(mini);
+    const names = () => a.leads.all().map((r) => r.company);
+    const [one, two] = ["A", "B"].map((company) => a.leads.add({ company }));
+    expect(names()).toEqual(["A", "B"]);
+    a.leads.update(one?.id as string, { company: "A2" });
+    expect(names()).toEqual(["A2", "B"]);
+    const gone = a.leads.remove(one?.id as string);
+    expect(names()).toEqual(["B"]);
+    a.leads.restore(gone as Rec);
+    expect(names()).toEqual(["A2", "B"]);
+    // A list taken from it is the app's own: putting it in another order changes nothing here.
+    a.leads.all().reverse().pop();
+    expect(names()).toEqual(["A2", "B"]);
+    await a.flush();
+    await worker(mini)("leads.update", { id: two?.id, company: "B2" });
+    await settle();
+    expect(names()).toEqual(["A2", "B2"]);
   });
 
   it("refuses what does not fit, in a sentence the app can show", async () => {
@@ -611,6 +632,33 @@ describe("files kept with a record (core/app/files.ts)", () => {
     expect((await openFiles(mini, was)).claims.get(claim.id)?.papers).toEqual(one);
   });
 
+  it("a version of the app that shows one file changes that one, and the others are still there for a later version", async () => {
+    const file = (id: string) => ({ id: `abcdefgh${id}`, name: `${id}.pdf`, type: "application/pdf", size: 1 });
+    const app = (type: string) => page({ claims: { one: "claim", title: "what", fields: { what: "text!", papers: type } } }, 'const claims = mini.table("claims"); mini.keepFile;');
+    const mini = fakeMini({ "tb:claims:A": { id: "A", what: "Taxi", papers: [file("1"), file("2"), file("3")], createdAt: 1, updatedAt: 1 } });
+    /** What a person with the version of one file does, and what one with the version of several has then. */
+    const then = async (patch: object) => {
+      const one = await openFiles(mini, app("file"));
+      const shown = one.claims.update("A", patch).papers;
+      await one.flush();
+      await settle();
+      return [shown, (await openFiles(mini, app("files"))).claims.get("A")?.papers];
+    };
+    expect(await then({ what: "Taxi home" })).toEqual([file("1"), [file("1"), file("2"), file("3")]]);
+    expect(await then({ papers: file("4") })).toEqual([file("4"), [file("4"), file("2"), file("3")]]);
+    expect(await then({ papers: null })).toEqual([null, [file("2"), file("3")]]);
+    expect(await then({ papers: file("5") })).toEqual([file("5"), [file("5"), file("2"), file("3")]]);
+    // One from before a file could be several knows nothing of the others, and puts its own in: it is with them.
+    mini.kv.set("tb:claims:A", { ...(mini.kv.get("tb:claims:A") as object), papers: file("6") });
+    expect((await openFiles(mini, app("files"))).claims.get("A")?.papers).toEqual([file("6"), file("5"), file("2"), file("3")]);
+    // The later version has the last word about all of them.
+    const many = await openFiles(mini, app("files"));
+    many.claims.update("A", { papers: [file("3")] });
+    await many.flush();
+    await settle();
+    expect(await then({ papers: null })).toEqual([null, []]);
+  });
+
   it("two people who change the files of one record both keep what they did", async () => {
     const file = (id: string) => ({ id: `abcdefgh${id}`, name: `${id}.pdf`, type: "application/pdf", size: 1 });
     const mini = fakeMini({ "tb:claims:A": { id: "A", what: "Taxi", papers: [file("1"), file("2")], createdAt: 1, updatedAt: 1 } });
@@ -702,6 +750,59 @@ async function pageOf(mini: ReturnType<typeof fakeMini>, html = STOCK) {
   await mb.start((_l, _s, m) => { api = m; });
   return { table: (n: string) => (api as Api).table(n), flush: () => mb.flush() };
 }
+
+describe("an app that nobody sees", () => {
+  /** A change made elsewhere, as Mini tells of it. */
+  const elsewhere = async (mini: ReturnType<typeof fakeMini>, value: number) => {
+    mini.kv.set("tb:leads:L", { id: "L", company: "Acme", stage: "New", value, notes: "", followUp: null, hot: false, contact: null, tags: [], createdAt: 1, updatedAt: value });
+    mini.tell(["tb:leads:L"]);
+    await settle();
+  };
+  const open = async () => {
+    const mini = fakeMini(), a = await app(mini), drawn: unknown[] = [];
+    a.leads.onChange((all) => drawn.push(all[0]?.value));
+    await elsewhere(mini, 1);
+    drawn.length = 0;
+    return { mini, a, drawn };
+  };
+
+  it("draws again for each change while it is on screen", async () => {
+    const { mini, drawn } = await open();
+    await elsewhere(mini, 2);
+    await elsewhere(mini, 3);
+    expect(drawn).toEqual([2, 3]);
+  });
+
+  it("holds changes made elsewhere while out of sight, has the records right all the same, and draws once the moment it is shown", async () => {
+    const { mini, a, drawn } = await open();
+    a.away(true);
+    await elsewhere(mini, 2);
+    await elsewhere(mini, 3);
+    expect(drawn).toEqual([]);
+    expect(a.leads.get("L")?.value).toBe(3);
+    a.away(false);
+    await settle();
+    expect(drawn).toEqual([3]);
+    a.away(true);
+    a.away(false);
+    await settle();
+    expect(drawn).toEqual([3]);
+  });
+
+  it("draws by itself after a while, for what it shows in other places, and at once for what its own page does", async () => {
+    const { mini, a, drawn } = await open();
+    a.away(true);
+    await elsewhere(mini, 2);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(drawn).toEqual([2]);
+    await elsewhere(mini, 3);
+    a.leads.update("L", { value: 4 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(drawn).toEqual([2, 4]);
+    await a.flush();
+  });
+});
 
 describe("fields a person changed by hand", () => {
   const CHANGED = page({

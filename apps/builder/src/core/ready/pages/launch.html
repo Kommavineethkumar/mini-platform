@@ -224,7 +224,7 @@ function openLaunch(id) { save("open", id); show("check"); scrollTo(0, 0); }
 function drawAll() {
   const all = inOrder();
   $("all-none").hidden = all.length > 0;
-  $("all").replaceChildren(...all.map((l) => {
+  $("all").replaceChildren(...upTo("all", all, (l) => {
     const said = verdictOf(l);
     return make("li", "item", make("div", "other grow", button(l.name, "press", () => openLaunch(l.id), `open ${l.id}`), make("span", "sub", dateWords(l.day))), make("span", `state ${said.tone || "none"}`, said.words));
   }));

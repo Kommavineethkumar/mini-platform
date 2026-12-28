@@ -17,6 +17,8 @@ export interface InstalledBuilderSource {
   name: string;
   about: string;
   icon?: Record<string, unknown>;
+  /** The tour its maker wrote. Builder reads it again before it keeps it. */
+  tour?: Record<string, unknown>;
   header: Record<string, unknown>;
   html: string;
 }
@@ -36,6 +38,7 @@ export function parseInstalledSource(raw: unknown): InstalledBuilderSource | nul
   const name = text(raw.name, 80) || text(raw.header.name, 80) || "Untitled app";
   const about = text(raw.about, 400) || text(raw.header.description, 400);
   const icon = isRecord(raw.icon) && sizeOf(raw.icon) <= 500 ? raw.icon : undefined;
+  const tour = isRecord(raw.tour) && sizeOf(raw.tour) <= 8000 ? raw.tour : undefined;
   return {
     format: BUILDER_SOURCE_FORMAT,
     version: 1,
@@ -44,6 +47,7 @@ export function parseInstalledSource(raw: unknown): InstalledBuilderSource | nul
     name,
     about,
     ...(icon ? { icon } : {}),
+    ...(tour ? { tour } : {}),
     header: raw.header,
     html,
   };
@@ -83,6 +87,7 @@ export function sourceToTakeInput(source: InstalledBuilderSource, versionSha: st
     name: source.name,
     about: source.about,
     ...(source.icon ? { icon: source.icon } : {}),
+    ...(source.tour ? { tour: source.tour } : {}),
     header: source.header,
     html: source.html,
     ...(same ? { same: { id: source.appId, version: source.appVersion, ...(typeof same.teamKey === "string" && same.teamKey ? { teamKey: same.teamKey } : {}) } } : {}),
