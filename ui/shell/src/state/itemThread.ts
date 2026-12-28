@@ -276,7 +276,7 @@ const TOO_LONG = "That is too long for one comment. Split it in two.";
 const newId = (): string => `itm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 /** Send one message, in a channel made for it when there is none yet, and note it in the index. */
-async function say(t: Thread, body: string, clientId: string, then: (m: Message, by: Actor) => DiscussionChange, subject?: string, via?: string): Promise<{ message: Message; noted: string | null }> {
+async function say(t: Thread, body: string, clientId: string, then: (m: Message, by: Actor) => DiscussionChange, subject?: string, via?: string, replyTo?: string): Promise<{ message: Message; noted: string | null }> {
   if (utf8Bytes(body) > MESSAGE_LIMITS.bodyBytes) throw new Error(TOO_LONG);
   const { item, ref } = t, by = meIn(item.scope);
   const open = thread.peek();
@@ -287,7 +287,7 @@ async function say(t: Thread, body: string, clientId: string, then: (m: Message,
     id = c.id;
     patch(ref, (now) => ({ conversation: c.id, names: { ...now.names, ...c.names } }));
   }
-  const r = await call<{ message?: unknown }>(item.scope, "POST", `conversations/${enc(id)}/messages`, { body, clientId, ...(subject ? { subject } : {}), ...(via ? { via } : {}) });
+  const r = await call<{ message?: unknown }>(item.scope, "POST", `conversations/${enc(id)}/messages`, { body, clientId, ...(subject ? { subject } : {}), ...(via ? { via } : {}), ...(replyTo ? { replyTo } : {}) });
   const message = parseMessage(r?.message);
   if (!message) throw new Error("The Portal did not answer properly.");
   patch(ref, (now) => ({ messages: withMessages(now, [message]) }));
@@ -325,10 +325,10 @@ export async function sendComment(t: Thread, d: Draft): Promise<Said> {
 }
 
 /** Send a comment's body, or a question's. `gone`: it is on the Portal, whatever else is to be said of it. */
-export async function sendWords(t: Thread, picked: readonly Person[], body: string, clientId: string, gone: (m: Message) => void, subject?: string): Promise<Said> {
+export async function sendWords(t: Thread, picked: readonly Person[], body: string, clientId: string, gone: (m: Message) => void, subject?: string, replyTo?: string): Promise<Said> {
   try {
     const known = !!untracked(() => entryOf(t.item));
-    const { message, noted } = await say(t, body, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }), subject);
+    const { message, noted } = await say(t, body, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }), subject, undefined, replyTo);
     gone(message);
     // When the index did not take it, the next person to open the discussion puts that right. For the first comment nobody can.
     if (noted && !known) return { ok: true, warning: `Your comment is sent, but teammates will not see this discussion listed. ${noted}` };
@@ -337,11 +337,14 @@ export async function sendWords(t: Thread, picked: readonly Person[], body: stri
   } catch (e) { return notSaid(e); }
 }
 
-/** Send a comment that waited, whether or not its item's sheet is open. */
-export async function sendKept(item: DiscussedItem, picked: readonly Person[], body: string, clientId: string): Promise<Said> {
+/** This person is in an item's discussion from now on: only who is in it may read what was said there. */
+export const joinTalk = async (item: DiscussedItem): Promise<void> => { await join(item); };
+
+/** Send a comment that waited, whether or not its item's sheet is open. `replyTo`: the message it answers, whose writer hears of it. */
+export async function sendKept(item: DiscussedItem, picked: readonly Person[], body: string, clientId: string, replyTo?: string): Promise<Said> {
   try {
     const open = thread.peek(), here = open?.ref === refOf(item) && open.status === "ready" && open.conversation;
-    return await sendWords(here ? { ...open, item } : quietThread(item, await join(item)), picked, body, clientId, () => {});
+    return await sendWords(here ? { ...open, item } : quietThread(item, await join(item)), picked, body, clientId, () => {}, undefined, replyTo);
   } catch (e) { return notSaid(e); }
 }
 

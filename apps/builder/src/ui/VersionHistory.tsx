@@ -10,6 +10,7 @@ import { buildAppDoc } from "../core/preview";
 import type { Draft } from "../core/types";
 import { byDay, canRestore, comparedFirst, differs, hiddenBy, madeFrom, stateWord, timelineOf, type TimelineVersion, versionName, versionSaid, versionTitle } from "../core/versionHistory";
 import { rowKey } from "../core/versions";
+import { motionNow } from "./motion";
 import { CompareLayer } from "./PreviewPane";
 import { firstScreen, keptPicture, pictureTaker } from "./readyPictures";
 import { drawFrame } from "./repaint";
@@ -86,7 +87,7 @@ function useRested<T>(value: T): T {
 function Running({ v, theme, sample, page, name }: { v: TimelineVersion; theme: "light" | "dark"; sample?: Record<string, string>; page?: number; name: string }) {
   const place = useRef<HTMLDivElement>(null);
   const { w, h } = useBox(place);
-  const doc = useMemo(() => (v.html === undefined ? "" : buildAppDoc(v.html, { theme, textScale: textScaleNow(), ...(sample ? { kv: sample } : {}) })), [v.html, theme, sample]);
+  const doc = useMemo(() => (v.html === undefined ? "" : buildAppDoc(v.html, { theme, textScale: textScaleNow(), motion: motionNow(), ...(sample ? { kv: sample } : {}) })), [v.html, theme, sample]);
   const scale = page && w > 0 && w < page ? w / page : 1;
   return (
     <div class="bd-vh-run" ref={place}>

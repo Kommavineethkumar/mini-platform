@@ -49,6 +49,7 @@ impl Can {
 }
 
 const SHARING: &str = "sharing";
+const COMMENTS: &str = "comments";
 const ROLES: &str = "roles";
 /// One person's level, with their id after it.
 const ROLE: &str = "role-";
@@ -167,6 +168,12 @@ impl Made {
     ) -> bool {
         if self.what == SHARING && ns == "e" {
             return self.may_say(user, key, was, value, tomb);
+        }
+        // What somebody said stands in their own words. Whoever may change the records can still take it away, which is how an app
+        // makes room for more.
+        let theirs = was.is_some_and(|row| row.by_user != user);
+        if self.what == COMMENTS && theirs && !tomb {
+            return false;
         }
         match self.can {
             Can::Nothing | Can::View => false,
@@ -478,6 +485,25 @@ mod tests {
             &Value::Null,
             true
         ));
+    }
+
+    #[test]
+    fn what_somebody_said_stays_in_their_own_words() {
+        let (hers, his) = (row(ANA, json!({"text": "Hi"})), row(BEN, json!({"text": "Hi"})));
+        let other = json!({"text": "Bye"});
+        for roles in [None, roles("add"), roles("edit"), roles("manage")] {
+            let talk = at("comments", [sharing(true), roles, None], BEN);
+            assert!(!talk.may(BEN, "e", "c-1", Some(&hers), &other, false));
+            assert!(talk.may(BEN, "e", "c-1", Some(&his), &other, false));
+            assert!(talk.may(BEN, "e", "c-1", None, &other, false));
+        }
+        // Neither does whoever looks after the app. They can take it away.
+        let talk = at("comments", [sharing(true), None, None], ANA);
+        assert!(!talk.may(ANA, "e", "c-1", Some(&his), &other, false));
+        assert!(talk.may(ANA, "e", "c-1", Some(&his), &Value::Null, true));
+        // A record is the team's, as before.
+        let table = at("t-leads", [sharing(true), None, None], BEN);
+        assert!(table.may(BEN, "e", "r1", Some(&hers), &other, false));
     }
 
     #[test]

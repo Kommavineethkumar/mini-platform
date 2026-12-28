@@ -28,7 +28,7 @@ async function open(script: string, seed: Record<string, unknown> = {}, first?: 
   // The window's own shadow root is closed to the page; the test holds on to it.
   let root: any = null;
   const attach = win.Element.prototype.attachShadow;
-  win.Element.prototype.attachShadow = function (this: unknown, init: any) { root = attach.call(this, init); return root; };
+  win.Element.prototype.attachShadow = function (this: unknown, init: any) { const made = attach.call(this, init); if (!(this as any).hasAttribute("data-mini-acted")) root = made; return made; };
   win.document.body.innerHTML = "<main>the app</main>";
   new Function("window", "document", appBootSource(surfacesOf(html), html))(win, win.document);
   const mb = (win as any).__mb;
@@ -429,5 +429,23 @@ describe("the window in an app of another language", () => {
       }
     }
     expect(windowWords("")).toBeNull();
+  });
+});
+
+describe("what happened by itself", () => {
+  const RULED = `<!doctype html><html><head><title>Deals</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify({ deals: { one: "deal", title: "name", rules: { "stage: Won": { followUp: "3 days after signed" } }, fields: { name: "text!", stage: "choice: New | Won", signed: "date", followUp: "date" } } })}</script><script>__box.deals = mini.table("deals");</script></body></html>`;
+  it("is said in Mini's own window of a record, with an Undo that leaves the stage", async () => {
+    const box: any = {};
+    vi.stubGlobal("__box", box);
+    const script = '__box.deals = mini.table("deals");';
+    const p = await open(script, { "tb:deals:d1": rec("d1", { name: "Roof", stage: "New", signed: "2030-01-07", followUp: null }) }, { table: "deals", record: "d1" }, RULED);
+    const deals = box.deals;
+    expect(p.shown()).not.toContain("so Follow up");
+    deals.update("d1", { stage: "Won" });
+    await settle(400);
+    expect(p.shown()).toContain("Stage became Won, so Follow up is 10 January 2030.");
+    p.press("Undo");
+    expect(deals.get("d1")).toMatchObject({ stage: "Won", followUp: null });
+    expect(p.shown()).not.toContain("so Follow up");
   });
 });

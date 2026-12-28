@@ -837,7 +837,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   /** The records as they will be, the changes in the ones that are here, and the rows that bring nothing. */
   const preview = (j: Job, p: Plan) => {
     const { t } = j;
-    const bulk = kit.bulk(tools, io.tables, io.rows);
+    const bulk = kit.bulk(tools, io.tables, io.rows, cfg.joined, () => io.sharing()?.me?.name ?? "");
     const coming = new Map(p.put.flatMap((x) => x.records.map((r) => [r.id, tools.title(io.tables.find((o) => o.name === x.table) as TableSpec, r)] as const)));
     const says = (f: TableField, v: unknown) => ((f.type === "link" && coming.get(String(v))) || bulk.show(f, v)).slice(0, 200);
     const fields = p.goes.map((g) => g.field).sort((a, b) => Number(b.name === t.title) - Number(a.name === t.title));
@@ -1040,7 +1040,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       }
     },
   };
-  const bulk = kit.bulk(tools, io.tables, io.rows, cfg.joined);
+  const bulk = kit.bulk(tools, io.tables, io.rows, cfg.joined, () => io.sharing()?.me?.name ?? "");
   const out = kit.out(win, io, lent, cfg, kit.sheet(tools, io.tables, io.rows), kit.print(win, cfg.ink), bulk);
   const screens = kit.screens(win, io, { ...lent, takeOut: out.open }, bulk);
 

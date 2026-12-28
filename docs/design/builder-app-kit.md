@@ -106,6 +106,27 @@ arrow (`SELECT_CSS`, also in the form blocks); a big number is small enough for 
 wide as what is in it; in a narrow window the title goes to a second line before a button does, except beside a field; and no table or board
 pushes the page sideways.
 
+## Calm motion
+
+What a press did can be seen, in every made app and with no word of it in the app's own code (`core/app/calm.ts`):
+
+| When | What moves |
+| --- | --- |
+| A dialog, a menu, a view or a record opens | It fades in, a few px from where it ends (130 to 200 ms) |
+| A row is added, or Undo brings it back | It eases into its place and is lit in the app's colour for a moment; the rows around it glide |
+| A row is saved | It is lit for a moment |
+| Something is ticked off | The tick settles, and the row eases into the list it now belongs to |
+| A row is removed | The others close the gap |
+| A share that is done changes (`.meter-bar`, `shareBar`) | The bar goes on from where it was |
+
+Made apps build every row again after each change, so the page is compared before and after a press by what the rows say. It leaves no
+class, attribute or style behind. Nothing moves for a tab, a filter, a search or another open record, when more than three rows came at
+once, on a page with over 250 rows, or for what changes without a press.
+
+**Holding still.** `STILL_CSS` stops everything that moves in a made app when Mini's own Motion setting is Reduced or Off, or the computer
+asks for less motion. Full in Mini wins over the computer. An app's own script that asks for `prefers-reduced-motion` hears the same
+answer. The preview in Builder follows the setting too. Never add a second rule for this in the kit: one without Mini's setting is wrong.
+
 ## The design review
 
 A new app that works is looked at once before it is handed over (`core/app/designReview.ts`). A model that takes text cannot see a picture,

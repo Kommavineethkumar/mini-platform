@@ -400,7 +400,8 @@ const reminders = (own) => {
     ...own("homes").filter((h) => h.until && !h.closed && isMe(h.lead)).map((h) => ({ at: at(addDays(h.until, -60)), text: `The rental ends in 60 days: ${h.home}` })),
   ].filter(Boolean);
 };
-function draw() { drawRequests(); drawHomes(); drawChecks(); }
+/** Only what is on the screen: a press on a tab draws again. */
+function draw() { ({ requests: drawRequests, homes: drawHomes, checks: drawChecks })[view](); }
 
 // ---- Examples ----
 TABLES.homes.examples([

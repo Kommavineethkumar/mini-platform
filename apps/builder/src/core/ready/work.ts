@@ -85,7 +85,7 @@ const desk: ReadySpec = {
   id: "desk", name: "Request desk", icon: "support", style: STYLES.desk,
   description: "Requests with who asked, how urgent they are, who has them and when they are due.",
   tables: {
-    requests: { one: "request", many: "requests", title: "request", fields: { request: "text!", askedBy: "text", urgency: "choice: Normal | Urgent | Can wait", takenBy: "text", status: "choice: New | In progress | Waiting | Done", due: "date", repeats: "repeat: due", details: "long", photos: "files" } },
+    requests: { one: "request", many: "requests", title: "request", rules: { "status: In progress": { "takenBy?": "me" } }, fields: { request: "text!", askedBy: "text", urgency: "choice: Normal | Urgent | Can wait", takenBy: "text", status: "choice: New | In progress | Waiting | Done", due: "date", repeats: "repeat: due", details: "long", photos: "files" } },
     notes: NOTES("request"),
   },
   main: "requests",
@@ -140,7 +140,7 @@ const mostUrgent = (a, b) => urgency(a) - urgency(b) || byDate("due")(a, b);`),
   },
   plan: {
     who: "A small team that gets asked for things and wants nothing to get lost. It works for one person too.",
-    features: ["Add, edit and remove requests, with Undo", "Open requests with the most urgent first; filter by person or status, and search", "Mine: the open requests of the person whose name is chosen; the choice is remembered", "Open a request to change its status or urgency, see its photos and add dated notes", "Let a request come back every week, month or year", "Finished requests have their own list"],
+    features: ["Add, edit and remove requests, with Undo", "Open requests with the most urgent first; filter by person or status, and search", "Mine: the open requests of the person whose name is chosen; the choice is remembered", "Open a request to change its status or urgency, see its photos and add dated notes; in a team, setting it to In progress puts your name on one nobody has", "Let a request come back every week, month or year", "Finished requests have their own list"],
     rules: ["Open means the status is not Done", "A request that comes back: when it is done, the next one is added with its next date", "Order: Urgent, Normal, Can wait, and inside each the soonest due date first"],
     widget: "open requests, the most urgent first", doneWhen: ["Setting a request's status to Done moves it from Open to Finished"],
   },
