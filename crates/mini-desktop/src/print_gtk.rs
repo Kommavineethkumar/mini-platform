@@ -8,10 +8,10 @@ use crate::ops::PdfOptions;
 use gtk::glib::translate::{from_glib_full, from_glib_none, ToGlibPtr};
 use gtk::prelude::*;
 use mini_contract::{MiniError, MiniResult};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
-use webkit2gtk::{PrintOperation, PrintOperationExt as _, WebView};
+use webkit2gtk::{PrintOperation, PrintOperationExt as _, UserContentManagerExt as _, WebView, WebViewExt as _};
 
 /// GTK's "Unix print" part, which the gtk crate does not wrap. It lives in libgtk-3 itself.
 mod ffi {
@@ -72,6 +72,57 @@ pub fn dialog(page: &WebView) -> MiniResult<()> {
     });
     dialog.show();
     Ok(())
+}
+
+/// What a page says just before it prints a wide list (`window.webkit.messageHandlers.miniPaper`), since WebKit here does not take
+/// `@page { size: landscape }`.
+const TURN_HANDLER: &str = "miniPaper";
+
+/// `window.print()` in one of Mini's own windows, an app's frame included: WebKit's print window opens as always, with the paper on
+/// its side when the page asked for that right before. It only chooses what stands there first; the person sees it and can change it.
+pub fn let_pages_turn_the_paper(view: &WebView) {
+    let Some(manager) = view.user_content_manager() else { return };
+    let sideways = Rc::new(Cell::new(false));
+    let asked = sideways.clone();
+    manager.connect_script_message_received(Some(TURN_HANDLER), move |_, said| {
+        asked.set(said.js_value().is_some_and(|v| v.to_string() == "landscape"));
+    });
+    if !manager.register_script_message_handler(TURN_HANDLER) {
+        return;
+    }
+    view.connect_print(move |_, operation| {
+        save_landscape_whole(operation);
+        // Asked for once: the next print, of another page perhaps, starts upright again.
+        if sideways.take() {
+            let setup = gtk::PageSetup::new();
+            setup.set_orientation(gtk::PageOrientation::Landscape);
+            operation.set_page_setup(&setup);
+        }
+        false
+    });
+}
+
+/// WebKit's print window leaves out what kind of file it writes, and then every page on its side is saved empty, also when the
+/// person turned the paper there. Its settings can be completed at one moment only, by a part of the window that is made for
+/// something else ("apply" comes after Print and before the first page). Nothing of it is seen. WebKit advises against such parts since GTK 4 and
+/// offers nothing in their place here.
+#[allow(deprecated)]
+fn save_landscape_whole(operation: &PrintOperation) {
+    use webkit2gtk::{PrintCustomWidget, PrintCustomWidgetExt as _};
+    operation.connect_create_custom_widget(|operation| {
+        let nothing = gtk::Label::new(None);
+        // The print window shows what it is given, with a tab for it.
+        nothing.connect_show(|it| it.hide());
+        let part = PrintCustomWidget::new(&nothing, "");
+        let operation = operation.downgrade();
+        part.connect_apply(move |_| {
+            let Some(settings) = operation.upgrade().and_then(|o| o.print_settings()) else { return };
+            if !settings.has_key(gtk::PRINT_SETTINGS_OUTPUT_FILE_FORMAT) {
+                settings.set(gtk::PRINT_SETTINGS_OUTPUT_FILE_FORMAT, Some("pdf"));
+            }
+        });
+        part
+    });
 }
 
 /// The page as a PDF. GTK's "Print to File" printer writes it into a private folder that is removed once it is read.

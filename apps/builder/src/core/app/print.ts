@@ -21,8 +21,14 @@ export const PRINT_CSS = [
   // What the part sits in keeps its place in the page's styles, and takes no room.
   "[data-mini-print-in]{display:block!important;position:static!important;inset:auto!important;transform:none!important;width:auto!important;height:auto!important;min-height:0!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;background:none!important;overflow:visible!important;opacity:1!important}",
   "[data-mini-print]{width:100%!important;max-width:none!important;max-height:none!important;margin:0!important;border:0!important;box-shadow:none!important;overflow:visible!important}",
-  "[data-mini-print] tr,[data-mini-print] li,[data-mini-print] img{break-inside:avoid}",
+  "[data-mini-print] tr,[data-mini-print] li,[data-mini-print] img,[data-mini-print] thead{break-inside:avoid}",
+  // The names of the columns come again on every page, a sum stands once, under the last row.
+  "[data-mini-print] thead{display:table-header-group}[data-mini-print] tfoot{display:table-row-group}",
+  // A list in a box that scrolls goes on the paper whole.
+  "[data-mini-print] :has(>table){overflow:visible!important;max-height:none!important}",
   "}",
+  // The copy that goes on the paper is out of sight on the screen.
+  "@media screen{[data-mini-print-copy]{position:fixed!important;top:0!important;left:-99999px!important;max-width:none!important}}",
 ].join("");
 
 /** The source the page runs before the app's script when the script uses `mini.print`, or "" (runtime.ts `appBootSource`). */
@@ -31,6 +37,111 @@ export const printBootSource = (html: string): string => (PRINT_USE.test(html) ?
 export function printer(win: Window, css: string) {
   const doc = win.document;
   let clean: (() => void) | null = null;
+  // WebKit on Linux, which Mini's windows are there: it names the columns on the first page only, and never turns the paper by itself.
+  const plain = () => /Linux/.test(win.navigator?.userAgent ?? "") && !/Chrome|Android|Firefox/.test(win.navigator.userAgent);
+  /** Mini's own window there turns it when asked right before (crates/mini-desktop/src/print_gtk.rs). */
+  const turner = () => (win as unknown as { webkit?: { messageHandlers?: { miniPaper?: { postMessage(s: string): void } } } }).webkit?.messageHandlers?.miniPaper;
+
+  /**
+   * A list looked over before it goes on paper: whether it needs the paper on its side, and in WebKit on Linux a copy whose long
+   * tables are parted, one for each page, each with the names of the columns. The app's own page is never changed for it.
+   */
+  const lists = (el: HTMLElement): { wide: boolean; copy: HTMLElement | null } => {
+    const own = "wide" in el.dataset;
+    if (!el.querySelector("table") || !el.parentElement) return { wide: own, copy: null };
+    const copy = el.cloneNode(true) as HTMLElement;
+    const pairs = <E extends Element>(q: string, each: (from: E, to: E) => void) => {
+      const to = copy.querySelectorAll<E>(q);
+      el.querySelectorAll<E>(q).forEach((from, i) => { const t = to[i]; if (t) each(from, t); });
+    };
+    pairs<HTMLSelectElement>("select", (from, to) => { to.selectedIndex = from.selectedIndex; });
+    pairs<HTMLTextAreaElement>("textarea", (from, to) => { to.value = from.value; });
+    pairs<HTMLCanvasElement>("canvas", (from, to) => { try { to.getContext("2d")?.drawImage(from, 0, 0); } catch { /* It stays empty. */ } });
+    // Two groups of radio buttons with one name would take each other's choice.
+    for (const input of Array.from(copy.querySelectorAll("input"))) input.removeAttribute("name");
+    copy.setAttribute("data-mini-print-copy", "");
+    const size = (w: number) => copy.style.setProperty("width", `${w}px`, "important");
+    size(674);
+    el.after(copy);
+    const box = (e: Element) => e.getBoundingClientRect();
+    const tables = Array.from(copy.querySelectorAll("table")).filter((t) => !t.parentElement?.closest("table"));
+    const wide = own || tables.some((t) => box(t).width > 720);
+    let parted = false;
+    if (plain() && box(copy).height > 0) {
+      // What fits on the shortest paper there is, US Letter, with the narrow margins that the print window starts with. The page is
+      // as many times longer than wide as the paper is, whatever its width, so a list that needs more room gets it both ways.
+      const [w, h] = wide && turner() ? [1000, 650] : [720, 900];
+      size(w);
+      let top = box(copy).top;
+      const breaks = (e: HTMLElement) => e.style.setProperty("break-before", "page", "important");
+      for (const table of tables) {
+        const head = table.tHead;
+        const rows = Array.from(table.tBodies).flatMap((b) => Array.from(b.rows));
+        const wideOf = (r: HTMLTableRowElement) => (Array.from(r.cells).some((c) => c.colSpan > 1) ? 0 : r.cells.length);
+        const model = [...Array.from(head?.rows ?? []), ...rows].reduce<HTMLTableRowElement | null>((a, r) => (wideOf(r) > (a ? wideOf(a) : 0) ? r : a), null);
+        const lead = /^H\d$/.test(table.previousElementSibling?.tagName ?? "") ? (table.previousElementSibling as HTMLElement) : table;
+        let flows = true;
+        for (let at = table.parentElement; at; at = at === copy ? null : at.parentElement) if (!/^(block|flow-root|list-item)$/.test(win.getComputedStyle(at).display)) flows = false;
+        // Cells over several rows can't be parted, and nothing starts a new page inside a grid.
+        if (!head || !model || !flows || rows.length === 0 || rows.some((r) => Array.from(r.cells).some((c) => c.rowSpan > 1))) continue;
+        const at = rows.map(box);
+        const foot = table.tFoot ? box(table.tFoot).height : 0;
+        const names = box(head);
+        const start = box(lead).top;
+        if (start > top && (at[0]?.bottom ?? 0) - top > h) {
+          breaks(lead);
+          parted = true;
+          top = start;
+        }
+        const cuts: number[] = [];
+        rows.forEach((_, i) => {
+          const r = at[i] as DOMRect;
+          if (i === 0 || r.bottom + (i === rows.length - 1 ? foot : 0) - top <= h) return;
+          cuts.push(i);
+          top = r.top - names.height;
+        });
+        if (cuts.length === 0) continue;
+        parted = true;
+        // The same columns on every page, as wide as they are in the whole list.
+        const cols = doc.createElement("colgroup");
+        for (const c of Array.from(model.cells)) {
+          const col = doc.createElement("col");
+          col.style.width = `${box(c).width}px`;
+          cols.append(col);
+        }
+        const full = box(table).width;
+        for (const old of Array.from(table.querySelectorAll(":scope>colgroup"))) old.remove();
+        head.before(cols);
+        table.style.setProperty("table-layout", "fixed", "important");
+        table.style.setProperty("width", `${full}px`, "important");
+        const end = table.tFoot;
+        let last = table;
+        cuts.forEach((from, n) => {
+          const next = table.cloneNode(false) as HTMLTableElement;
+          next.removeAttribute("id");
+          next.style.setProperty("margin-top", "0", "important");
+          breaks(next);
+          next.append(cols.cloneNode(true), head.cloneNode(true));
+          let was: Element | null = null;
+          let body: Element | null = null;
+          for (const r of rows.slice(from, cuts[n + 1])) {
+            if (r.parentElement !== was || !body) {
+              was = r.parentElement;
+              body = was?.cloneNode(false) as Element;
+              next.append(body);
+            }
+            body.append(r);
+          }
+          last.after(next);
+          last = next;
+        });
+        if (end) last.append(end);
+        top = box(last).top;
+      }
+    }
+    if (!parted) copy.remove();
+    return { wide, copy: parted ? copy : null };
+  };
 
   // Where a browser never sends `afterprint`, a press or a key in the page says that the print window is gone.
   const BACK = ["pointerdown", "keydown"];
@@ -42,17 +153,27 @@ export function printer(win: Window, css: string) {
     const style = doc.createElement("style");
     // WebKit on Linux counts a page's length without the margin a page asks for, so rows would be cut in two at the foot of every
     // page. There the print window's own margins hold.
-    const agent = win.navigator?.userAgent ?? "";
-    style.textContent = /Linux/.test(agent) && !/Chrome|Android|Firefox/.test(agent) ? css.replace(/@page\{margin:[^}]*\}/, "") : css;
+    // The figures of equal width that some fonts have, and a colon raised between figures, would be drawn without saying what they
+    // are: nobody could search a saved PDF for a number, or copy one out of it.
+    style.textContent = plain() ? `${css.replace(/@page\{margin:[^}]*\}/, "")}:is([data-mini-print],[data-mini-print-copy]),:is([data-mini-print],[data-mini-print-copy]) *{font-variant-numeric:normal!important;font-variant-ligatures:no-contextual!important}` : css;
     doc.head.append(style);
+    let { wide, copy: pages }: ReturnType<typeof lists> = { wide: "wide" in el.dataset, copy: null };
+    try {
+      ({ wide, copy: pages } = lists(el));
+    } catch {
+      // It is printed as it stands.
+      for (const left of Array.from(doc.querySelectorAll("[data-mini-print-copy]"))) left.remove();
+    }
+    if (wide) style.textContent += "@page{size:landscape}";
     const was = doc.title;
     const marked: Array<[Element, string]> = [];
     const mark = (e: Element, as: string) => {
       e.setAttribute(as, "");
       marked.push([e, as]);
     };
-    mark(el, "data-mini-print");
-    for (let at: Element = el; at !== doc.body && at.parentElement; at = at.parentElement) {
+    const sheet = pages ?? el;
+    mark(sheet, "data-mini-print");
+    for (let at: Element = sheet; at !== doc.body && at.parentElement; at = at.parentElement) {
       for (const other of Array.from(at.parentElement.children)) if (other !== at) mark(other, "data-mini-print-off");
       mark(at.parentElement, "data-mini-print-in");
     }
@@ -84,6 +205,7 @@ export function printer(win: Window, css: string) {
       for (const name of BACK) win.removeEventListener(name, isBack, true);
       isBack();
       for (const [e, as] of marked) e.removeAttribute(as);
+      pages?.remove();
       style.remove();
       doc.title = was;
     };
@@ -95,6 +217,12 @@ export function printer(win: Window, css: string) {
       win.addEventListener("focus", here);
     }
     try {
+      const turn = wide && turner();
+      if (turn) {
+        turn.postMessage("landscape");
+        // The word goes by another way than the print, which could overtake it.
+        await new Promise((r) => setTimeout(r, 100));
+      }
       win.print();
     } catch {
       // Said below: nothing began.
@@ -125,12 +253,12 @@ export function printer(win: Window, css: string) {
     // The theme bridge asks for Mini's own variables (sanitize.ts), which a page outside Mini does not have. Without it the kit's
     // and the app's own rules hold, on the light values set last. The page is marked light, whatever its reader's computer is set to.
     const styles = Array.from(doc.querySelectorAll("style:not([data-mini-bridge])")).map((s) => s.textContent ?? "").join("\n").replace(/<\/style/gi, "<\\/style");
-    const plain = doc.createElement("title");
-    plain.textContent = name;
+    const titled = doc.createElement("title");
+    titled.textContent = name;
     const font = (win.getComputedStyle(doc.body).fontFamily || "system-ui,sans-serif").replace(/[<>{};]/g, "");
     done();
     // style-ok: ink on paper. A printed or saved app is black on white whatever theme it is shown in
-    const page = `<!doctype html><html lang="${doc.documentElement.lang || "en"}" class="light" data-theme="light"><head><meta charset="utf-8">${plain.outerHTML}<style>${styles}</style><style>:root,:root.light{--page:#fff;--card:#fff;--text:#18181b;--muted:#52525b;--border:#d4d4d8;--accent:#2459d6;--on-accent:#fff;--danger:#b8232a;color-scheme:light}body{background:#fff;color:#18181b;font-family:${font};max-width:800px;margin:0 auto;padding:32px}</style></head><body>${copy.outerHTML}</body></html>`;
+    const page = `<!doctype html><html lang="${doc.documentElement.lang || "en"}" class="light" data-theme="light"><head><meta charset="utf-8">${titled.outerHTML}<style>${styles}</style><style>:root,:root.light{--page:#fff;--card:#fff;--text:#18181b;--muted:#52525b;--border:#d4d4d8;--accent:#2459d6;--on-accent:#fff;--danger:#b8232a;color-scheme:light}body{background:#fff;color:#18181b;font-family:${font};max-width:800px;margin:0 auto;padding:32px}</style></head><body>${copy.outerHTML}</body></html>`;
     const link = doc.createElement("a");
     link.href = URL.createObjectURL(new Blob([page], { type: "text/html" }));
     link.download = `${name}.html`;
@@ -138,7 +266,8 @@ export function printer(win: Window, css: string) {
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     return "saved";
   };
-  return print;
+  /** Whether a wide list can lie on its side here. */
+  return Object.assign(print, { turns: () => !plain() || turner() !== undefined });
 }
 
 export const PRINT_PLAN_TEXT = `one part of a view (an invoice, a label, a report) can be printed or saved as a PDF: a Print or save PDF button opens the computer's own print window for just that part, on white, without buttons. Plan it wherever people hand something over on paper or as a file; never plan a PDF drawn by the app itself.`;

@@ -221,12 +221,23 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
       const all = parts();
       if (all.length === 0) return void page.replaceChildren();
       const sheet = paper(all, how(), about(all), how() === "list" ? 40 : how() === "full" ? 8 : 1, io.file ? (img, file) => void load(img, file) : undefined);
-      // A page of 210 by 297 mm, with the edges the print has.
-      const [w, h] = sheet.dataset.wide === undefined ? [794, 1123] : [1123, 794];
+      // A page of 210 by 297 mm, with the edges the print has. One that is too wide for it lies on its side, as `print` has it.
+      const lay = (w: number, h: number) => {
+        const scale = Math.min(1, (desk.clientWidth - 32) / w || 1);
+        page.style.cssText = `width:${w * scale}px;height:${h * scale}px`;
+        sheet.style.cssText = `width:${w}px;padding:60px;transform:scale(${scale})`; // style-ok: the edges of paper
+        return scale;
+      };
       page.replaceChildren(sheet);
-      const scale = Math.min(1, (desk.clientWidth - 32) / w || 1);
-      page.style.cssText = `width:${w * scale}px;height:${h * scale}px`;
-      sheet.style.cssText = `width:${w}px;padding:60px;transform:scale(${scale})`; // style-ok: the edges of paper
+      let scale = lay(794, 1123);
+      if (print.turns() && (sheet.dataset.wide !== undefined || [...sheet.querySelectorAll("table")].some((t) => t.offsetWidth > 720))) scale = lay(1123, 794);
+      // A record that has no room left on the page is on the next one, not half on this one.
+      const end = page.getBoundingClientRect().bottom - 60 * scale;
+      for (const row of [...sheet.querySelectorAll<HTMLElement>("tbody tr,.one:not(:has(.l,img))")].slice(1)) if (row.getBoundingClientRect().bottom > end) {
+        row.style.visibility = "hidden";
+        // The lines of a table are its own: they would stay.
+        for (const c of row.querySelectorAll<HTMLElement>("td")) c.style.borderColor = "transparent";
+      }
     };
     redraw = () => {
       if (!desk.isConnected) redraw = null;
@@ -261,8 +272,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
       const made = sheet as HTMLElement | null;
       if (!made) return;
       // Beside the app's page, where an app that draws its page again does not take it away.
-      const away = el("div", {}, made);
-      away.style.display = "none";
+      const away = el("div", { style: "position:fixed;top:0;left:-99999px" }, made);
       doc.documentElement.append(away);
       try {
         if ((await print(made, name())) === "saved") again("The print window did not open here, so the page is in your downloads. Open it in a browser and print it there.");

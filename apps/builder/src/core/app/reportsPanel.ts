@@ -472,8 +472,8 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     const paper = el("div", { "data-mini-report": "" }, el("style", {}, cfg.paper), el("h1", {}, `${cfg.app}: ${report.title}`), el("p", {}, text), ...draw(all, 560, false));
     // The app's own accent, which it may have set on its body.
     paper.style.setProperty("--accent", win.getComputedStyle(doc.body).getPropertyValue("--accent"));
-    const away = el("div", {}, paper);
-    away.style.display = "none";
+    // Out of sight, not away: how long its lists are is worked out before it is printed.
+    const away = el("div", { style: "position:fixed;top:0;left:-99999px" }, paper);
     doc.body.append(away);
     try {
       if ((await print(paper, name)) === "saved") view(say("The print window did not open here, so the report is in your downloads. Open it in a browser and print it there."));

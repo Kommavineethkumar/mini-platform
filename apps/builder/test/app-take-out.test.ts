@@ -117,6 +117,26 @@ describe("the screen to print or save", () => {
     expect(h.p.win.document.title).toBe("Sales");
     expect(h.p.el("[data-mini-print-off],[data-mini-print-in]")).toBeNull();
   });
+  it("shows the first page as it prints: on its side where the paper can turn, and without a record that has no room on it", async () => {
+    const h = await start();
+    // Every row starts 400 lower than the one before it, on a page that ends at 1,000.
+    (h.p.win.Element.prototype as unknown as { getBoundingClientRect(this: Element): unknown }).getBoundingClientRect = function () {
+      const n = this.tagName === "TR" ? Array.from(this.parentElement?.children ?? []).indexOf(this) : -1;
+      return { top: 0, left: 0, width: 0, height: 0, bottom: n < 0 ? 1000 : 400 * (n + 1) };
+    };
+    const on = (value: string) => Object.defineProperty(h.p.win.navigator, "userAgent", { configurable: true, value });
+    on("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36");
+    const picture = () => h.all(".page > *")[0]?.style.width;
+    await h.press("Leads (3)");
+    await h.title("Print or save leads");
+    expect(picture()).toBe("1123px");
+    expect(h.all(".page tbody tr").map((r) => r.style.visibility)).toEqual(["", "", "hidden", "hidden"]);
+    // WebKit on Linux in a Mini that cannot turn its paper yet.
+    on("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15");
+    h.choose("On paper", "Each in full");
+    h.choose("On paper", "As a list");
+    expect(picture()).toBe("794px");
+  });
   it("prints each in full, and leaves columns out of the page and the file", async () => {
     const h = await start();
     await h.press("Leads (3)");

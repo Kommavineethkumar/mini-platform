@@ -63,6 +63,68 @@ describe("mini.print", () => {
     expect(await css("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toBe(true);
   });
 
+  // Every row is 40 high and the names 30, from 100 down: nothing lays a page out here.
+  const list = async (computer: string, { rows = 60, width = 600, turns = false, extra = "", spec = "" } = {}) => {
+    const { win, mini, $ } = await open();
+    Object.defineProperty(win.navigator, "userAgent", { value: computer });
+    const part = $("#invoice") as unknown as HTMLElement;
+    part.innerHTML = `<h2>Clients</h2><input type="radio" name="pick" aria-label="Pick" checked><table id="t"><thead><tr><th>Name</th><th>City</th></tr></thead><tbody>${Array.from({ length: rows }, (_, i) => `<tr><td${i === 3 ? spec : ""}>Client ${i + 1}</td><td>Oslo</td></tr>`).join("")}</tbody><tfoot><tr><td>Sum</td><td>${rows}</td></tr></tfoot></table>${extra}`;
+    const at = (top: number, height: number, w = width) => ({ top, height, bottom: top + height, width: w });
+    (win.Element.prototype as unknown as { getBoundingClientRect(this: Element): unknown }).getBoundingClientRect = function () {
+      if (this.tagName === "TR" && this.parentElement?.tagName === "TBODY") return at(130 + 40 * (Number(/\d+/.exec(this.textContent ?? "")?.[0]) - 1), 40);
+      if (this.tagName === "THEAD") return at(100, 30);
+      if (this.tagName === "TFOOT") return at(0, 40);
+      return this.tagName === "TABLE" ? at(100, 70 + 40 * rows) : this.tagName === "H2" ? at(60, 30) : at(0, 170 + 40 * rows);
+    };
+    // happy-dom's parts of a table know no rows, and its rows are given in the order of the page.
+    const proto = Object.getPrototypeOf(part.querySelector("tbody")) as object;
+    Object.defineProperty(proto, "rows", { configurable: true, get(this: Element) { return Array.from(this.children); } });
+    const said: string[] = [];
+    if (turns) (win as unknown as { webkit: unknown }).webkit = { messageHandlers: { miniPaper: { postMessage: (s: string) => said.push(s) } } };
+    const before = part.outerHTML;
+    let pages: string[][] = [];
+    let css = "";
+    let first: Element | null = null;
+    (win as unknown as { print(): void }).print = () => {
+      win.dispatchEvent(new win.Event("beforeprint"));
+      const sheet = $("[data-mini-print]") as unknown as HTMLElement;
+      first = sheet.querySelector("table");
+      pages = Array.from(sheet.querySelectorAll("table")).map((t) => Array.from(t.rows).map((r) => r.cells[0]?.textContent ?? ""));
+      for (const t of Array.from(sheet.querySelectorAll("table")).slice(1)) expect(t.getAttribute("style")).toContain("break-before: page");
+      css = Array.from(win.document.querySelectorAll("style")).map((s) => s.textContent).join("");
+      win.dispatchEvent(new win.Event("afterprint"));
+    };
+    expect(await mini.print?.(part)).toBe("printed");
+    expect(part.outerHTML).toBe(before);
+    expect($("[data-mini-print-copy]")).toBeNull();
+    return { pages, said, first: first as Element | null, sideways: css.includes("size:landscape") };
+  };
+  const GTK = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+  const CHROME = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+
+  it("names the columns on every page in WebKit on Linux, with every row whole and once, and never touches the app's own list", async () => {
+    const { pages, sideways } = await list(GTK);
+    expect(pages.length).toBe(3);
+    for (const p of pages) expect(p[0]).toBe("Name");
+    // 900 high: the first page has the heading too, and the last row keeps the sum with it.
+    expect(pages.map((p) => p.length - 1)).toEqual([19, 21, 21]);
+    expect(pages.flatMap((p) => p.slice(1))).toEqual([...Array.from({ length: 60 }, (_, i) => `Client ${i + 1}`), "Sum"]);
+    expect(sideways).toBe(false);
+  });
+  it("leaves a short list, a list with cells over several rows, and other browsers' lists in one piece", async () => {
+    expect((await list(GTK, { rows: 5 })).pages.length).toBe(1);
+    expect((await list(GTK, { spec: " rowspan=2" })).pages.length).toBe(1);
+    expect((await list(CHROME)).pages.length).toBe(1);
+  });
+  it("turns the paper for a list that is too wide for it, and asks Mini's window for that where WebKit does not", async () => {
+    expect((await list(CHROME, { width: 1100 })).sideways).toBe(true);
+    const turned = await list(GTK, { width: 1100, turns: true });
+    expect(turned.said).toEqual(["landscape"]);
+    expect(turned.pages.length).toBe(5);
+    const upright = await list(GTK, { turns: true });
+    expect(upright.said).toEqual([]);
+  });
+
   it("answers at the next press or key where the browser never says that its window closed", async () => {
     const { win, mini, $ } = await open();
     (win as unknown as { print(): void }).print = () => void win.dispatchEvent(new win.Event("beforeprint"));
