@@ -1082,7 +1082,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
 
   // The less used task actions sit in one More menu at the end of the footer; it is only there when it has a row.
   const draftProposal = !personal && !!task.projectId && canEdit && gate === "open";
-  const compareProposals = !personal && !!task.projectId && !!api.proposals;
+  const compareProposals = canEdit && !personal && !!task.projectId && !!api.proposals;
   const reviewEdits = canEdit && canReview;
   const closeSheetMenu = () => setSheetMenu(null);
   // Every step done: the next place is Done, or the review column where the board asks for a review first.

@@ -143,7 +143,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   };
   const words = () => picks.filter((p) => p.e.value).map((p) => p.e.selectedOptions[0].textContent), typed = () => box.value.trim();
   const views = savedViews({
-    table: s.key, show, draw: changed, clear: () => show({}),
+    table: s.key, show, keys: () => picks.map((p) => p.f.name), draw: changed, clear: () => show({}),
     now: () => {
       const by = picks.filter((p) => p.e.value).map((p) => [p.f.name, p.e.value]), also = own ? own.get() : undefined;
       return JSON.parse(JSON.stringify({ q: typed() || undefined, by: by.length ? Object.fromEntries(by) : undefined, sort, also: also ?? undefined }));

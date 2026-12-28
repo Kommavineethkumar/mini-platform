@@ -1625,7 +1625,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const mine = usePrivateWork({ enabled: !!data, store: prefs, storeKey: privateKey(ctx), workspace: ctx.workspace, tasks, isGone });
   const links = useMemo(() => allLinks(linked.links, mine.links), [linked.links, mine.links]);
   const privateLinks = useMemo(() => allLinks(NO_LINKS, mine.links), [mine.links]);
-  const copyTo = useCopyTo({ ctx, taskOpen: !!openId, board: data?.board.project?.name ?? data?.board.workspace?.name ?? "another board", store: prefs, link: mine.add });
+  const copyTo = useCopyTo({ ctx, taskOpen: !!openId, mayAdd: personal || can.write, board: data?.board.project?.name ?? data?.board.workspace?.name ?? "another board", store: prefs, link: mine.add });
   /** The task "Link something…" is open for. */
   const [linking, setLinking] = useState<string | null>(null);
   const linkingTo = linking !== null && linking === openId ? linking : null;
@@ -1644,7 +1644,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [freshWork, setFreshWork] = useState<string>();
   const cameFrom = useCallback((id: string) => origins.of(id), [origins.known]);
   const linkedCount = useCallback((id: string) => links.get(id)?.length ?? 0, [links]);
-  const canTalk = useCreativeHere(!!data && tasks.length > 0);
+  const canTalk = useCreativeHere(!!data && (personal || can.write) && tasks.length > 0);
   const surface = useBoardSurface({ scope: personal ? personalKey(ctx.workspace) : `org:${bare(ctx.workspace)}`, personal, data, setData, linkApi, openId, say });
   const currentChecks = (store: typeof checkStore) => !!store && liveBoardApi.current === api && checkScope.current === store;
   const forgetCheck = async (store: NonNullable<typeof checkStore>, entry: PendingCompletion) => {

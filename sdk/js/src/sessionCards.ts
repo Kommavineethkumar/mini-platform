@@ -112,10 +112,19 @@ const CREATIVE = MINI.creative;
 export interface SessionCardsHost {
   request(method: string, path: string): Promise<unknown>;
   ui: { openView(o: { app: string; view: string; params: unknown }): unknown };
+  collab?: { teamScope?(): { capabilities: { canWrite: boolean } } | undefined } | undefined;
 }
 
-/** Whether Creative is here and on, or null when the list of apps cannot be read. For showing the control only where it works. */
-export async function sessionCardsHere(host: Pick<SessionCardsHost, "request">): Promise<"on" | "off" | "missing" | null> {
+const viewOnly = (host: Pick<SessionCardsHost, "collab">): boolean => {
+  try { return host.collab?.teamScope?.()?.capabilities.canWrite === false; } catch { return false; /* not hosted yet */ }
+};
+
+/**
+ * Whether Creative is here, on, and open to this person's cards, or null when the list of apps cannot be read. For showing the
+ * control only where it works: "view only" is somebody who may join the sessions of this place, not add to them.
+ */
+export async function sessionCardsHere(host: Pick<SessionCardsHost, "request" | "collab">): Promise<"on" | "off" | "missing" | "view only" | null> {
+  if (viewOnly(host)) return "view only";
   const apps = await host.request("GET", "/api/v1/apps?context=current").catch(() => null);
   if (!Array.isArray(apps)) return null;
   const app = rec(apps.find((a) => rec(a)?.id === CREATIVE));
@@ -127,6 +136,7 @@ export async function sendToSession(host: SessionCardsHost, send: SessionCardsSe
   const params = sessionCardsParams(send);
   if (!(params.handoff.cards as unknown[]).length) return { ok: false, message: "There is nothing here to put on a card." };
   const here = await sessionCardsHere(host);
+  if (here === "view only") return { ok: false, message: "You can view the sessions here but not add to them, so no cards were sent." };
   if (here === "missing") return { ok: false, message: "Creative is not installed here. Install it from the Library, then try again." };
   if (here === "off") return { ok: false, message: "Creative is turned off. Turn it on in the Library, then try again." };
   try {

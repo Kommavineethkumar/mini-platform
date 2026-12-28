@@ -77,18 +77,17 @@ it("tells the team's other Schedules that they were begun, once, and goes by a t
   expect([marks().length, lab.openView.mock.calls.length]).toEqual([1, 2]);
 });
 
-it("offers who can only look the shared notes once there are some, and never to start them", async () => {
+it("starts none for somebody who can only view: it says when they show, and opens the ones a teammate began", async () => {
   lab.shared.readOnly = true;
   await openEvent("Workshop");
-  await vi.waitFor(() => expect(asked().length).toBeGreaterThan(0));
-  await settle();
-  expect([start(), button("Open shared notes")]).toEqual([undefined, undefined]);
-  expect(line()).toBe("Only you see these notes.");
-  await press("Close");
-  // A teammate began them, and Notes has not heard of it yet.
-  lab.talk.rows.push({ id: "sn~a", value: { name: "Asha", at: on(5, 7) }, by: asha.id, seq: 1 } as never);
+  await vi.waitFor(() => expect(line()).toBe("Shared notes show here once a teammate starts them. Only you see your own."));
+  expect(start()).toBeUndefined();
+  expect(button("Take notes")).toBeTruthy();
+  await act(async () => { render(null, root); });
+  answer = async () => ({ team: true, noteId: "n_meet1" });
   await openEvent("Workshop");
   await vi.waitFor(() => expect(button("Open shared notes")).toBeTruthy());
+  expect(line()).toBe("Everyone here sees the shared notes. Only you see your own.");
   await press("Open shared notes");
   expect(lab.openView).toHaveBeenCalledTimes(1);
 });

@@ -20,7 +20,7 @@ section[data-tab], #write { display: grid; grid-template-columns: minmax(0, 1fr)
 .night-button.lit { background: var(--lamp); border-color: var(--lamp); color: var(--night); }
 .night-button.lit:hover { filter: brightness(1.06); }
 .night-button:focus-visible, .answer:focus-visible, .team:focus-visible { outline: 3px solid var(--lamp); outline-offset: 3px; }
-.ticket { display: grid; grid-template-columns: max(64px, 4.6em) minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 16px 14px 0; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.ticket { display: grid; grid-template-columns: max(64px, 4.6em) minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 16px 14px 0; }
 .ticket + .ticket { margin-top: 10px; }
 .stub { display: grid; justify-items: center; align-self: stretch; align-content: center; border-inline-end: 2px dashed var(--border); color: var(--muted); font-size: 11px; }
 .stub strong { color: var(--accent); font-size: 26px; line-height: 1.1; }
@@ -221,7 +221,7 @@ function drawn(tag, attrs, svg) { const n = el(tag, attrs); n.innerHTML = svg; r
 const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const dateWords = (ms) => new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(ms));
 
-// ---- Quizzes ---------------------------------------------------------------------------------
+// ---- Quizzes ----
 
 const readyMade = () => READY_QUIZZES.map((z, i) => ({ id: uid(), name: z.name, about: z.about, used: 2 - i, questions: z.questions.map(([q, answers, right, why]) => ({ id: uid(), q, answers: [...answers], right, why })) }));
 if (!Array.isArray(quizzes)) { quizzes = load("seeded", null) ? [] : readyMade(); save("quizzes", quizzes); }
@@ -256,7 +256,7 @@ function drawQuizzes() {
   $("hero").replaceChildren(...(first ? [hero(first)] : []));
   $("shelf").replaceChildren(...all.slice(1).map((z) => {
     const n = playable(z).length, open = z.questions.length - n;
-    return el("article", { class: "ticket" },
+    return el("article", { class: "panel ticket" },
       el("div", { class: "stub" }, el("strong", null, String(n)), n === 1 ? "question" : "questions"),
       el("div", null, el("h3", null, nameOf(z)), el("p", { class: "sub" }, [z.about, open && `${open} not finished`, bestWords(z)].filter(Boolean).join(" \u00b7 "))),
       el("div", { class: "toolbar" }, el("button", { class: "button quiet", type: "button", "aria-label": `Change ${nameOf(z)}`, onclick: () => openWriting(z.id) }, "Change"), n > 0 && el("button", { class: "button", type: "button", "aria-label": `Play ${nameOf(z)}`, onclick: () => openStart(z.id) }, "Play")));
@@ -271,7 +271,7 @@ function hero(z) {
   return box;
 }
 
-// ---- Writing ---------------------------------------------------------------------------------
+// ---- Writing ----
 
 const freshQuestion = () => ({ id: uid(), q: "", answers: ["", ""], right: 0, why: "" });
 const written = () => quizzes.find((z) => z.id === writing);
@@ -370,7 +370,7 @@ $("new").addEventListener("click", newQuiz);
 $("empty-new").addEventListener("click", newQuiz);
 $("empty-ready").addEventListener("click", () => { quizzes = readyMade(); keepQuizzes(); drawQuizzes(); });
 
-// ---- Before it starts ------------------------------------------------------------------------
+// ---- Before it starts ----
 
 function openStart(id) {
   const z = quizzes.find((x) => x.id === id), n = playable(z).length;
@@ -407,7 +407,7 @@ $("start-form").addEventListener("submit", (e) => {
   begin(z.id, nameOf(z), playable(z), false);
 });
 
-// ---- On stage --------------------------------------------------------------------------------
+// ---- On stage ----
 
 function mixed(list) {
   const out = [...list];
@@ -555,7 +555,7 @@ $("resume-drop").addEventListener("click", () => {
   undoToast("Game ended", () => { run = was; save("run", run); drawQuizzes(); });
 });
 
-// ---- Results and views -----------------------------------------------------------------------
+// ---- Results and views ----
 
 function drawResults() {
   $("results-panel").hidden = results.length === 0;

@@ -1411,6 +1411,38 @@ describe("One of my own notes, asked for in a team workspace (a meeting's notes,
     expect(host.textContent).toContain("Shared plan");
     expect(byText("Back to the team's notes")).toBeUndefined();
   });
+  const start = async (args: object) => { await act(async () => { mocks.on.get("command")?.({ name: "view.params", args }); }); await tick(60); };
+  it("a viewer who asks for a new note writes one of their own, and nothing reaches the team", async () => {
+    mocks.api.create.mockImplementation(async (text: string) => ({ id: "n_new", note: note("n_new", text) }));
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Shared plan"));
+    await mount(teamScope("viewer"));
+    await start({ startWith: "note" });
+    expect(bar()?.textContent).toContain("Only you see them.");
+    expect(textarea().readOnly).toBe(false);
+    await type("A thought of mine");
+    await vi.waitFor(() => expect(mocks.api.create).toHaveBeenCalled());
+    expect(asha.entries().map((e) => e.id)).toEqual(["n_a"]);
+    await click(byText("Back to the team's notes"));
+    expect(titles()).toEqual(["Shared plan"]);
+    mocks.api.create.mockReset();
+  });
+  it("the named note beside a page is a viewer's own as well, and the view-only line offers one", async () => {
+    await mount(teamScope("viewer"));
+    await start({ startWith: "note", title: "Notes from the web" });
+    expect(textarea().value).toBe("Notes from the web\n\n");
+    await click(byText("Back to the team's notes"));
+    await click(byText("Note of my own"));
+    await tick(60);
+    expect(bar()).toBeTruthy();
+    expect(textarea().value).toBe("");
+  });
+  it("a member's new note stays among the team's", async () => {
+    await mount(teamScope("member"));
+    await start({ startWith: "note" });
+    expect(bar()).toBeNull();
+    expect(textarea().readOnly).toBe(false);
+  });
   it("leaves the team's notes in sight for a note that is nowhere, or in Trash", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Shared plan"));
