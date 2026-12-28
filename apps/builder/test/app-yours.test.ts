@@ -298,6 +298,14 @@ describe("whose a record is", () => {
       parts: [{ line: "1 valve", job: "jobs0", amount: 1, ...at }],
     })).toEqual(["soon Cold radiator 2027-01-12"]);
   });
+  it("keeps an idea with whoever builds it until it is out, and an interview until it is over", async () => {
+    const { default: research } = await import("../src/core/ready/pages/research");
+    expect(mineIn(tablesOf(composePage(research).html), {
+      ideas: [{ idea: "A tour", who: "Priya Nair", decision: "Build it" }, { idea: "An example", who: "Priya Nair", decision: "Build it", done: true }, { idea: "Colors", who: "Priya Nair", decision: "Not now" }],
+      talks: [{ who: "Noor", by: "Priya Nair", at: "2027-01-12T10:00" }, { who: "Leo", by: "Priya Nair", at: "2027-01-08T10:00" }],
+    })).toEqual(["soon Noor 2027-01-12T10:00", "rest A tour"]);
+    expect(more({ orders: { one: "order", title: "what", fields: { what: "text!", who: "text", state: "choice: Ordered | Delivered", paid: "yesno" } } }, { orders: [{ what: "Lamp", who: "Priya Nair", state: "Ordered", paid: true }] })).toEqual(["rest Lamp"]);
+  });
   it("knows a shift by the person it is linked to, a loan by who has it, and a helper's day by what they help with", () => {
     expect(more({
       people: { one: "person", many: "people", title: "name", fields: { name: "text!" } },

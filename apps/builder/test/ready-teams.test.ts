@@ -222,6 +222,34 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#one-stage")).toBe("Running");
     } finally { await close(); }
   });
+  it("asks for a new yes when one person said yes to a draft while another put a different text in it", { timeout: 60_000 }, async () => {
+    const { win, close } = await openApp(composePage(legal).html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS ="), { "app:me": JSON.stringify("Ana Costa") });
+    try {
+      type Rows = { add(v: object): { id: string }; all(): Array<Record<string, string> & { id: string }>; update(id: string, v: object): void };
+      const { drafts, answers } = (win as unknown as { kept: Record<"drafts" | "answers", Rows> }).kept, by = hands(win), stage = () => by.text("#one-stage");
+      await by.press("Ask for a contract");
+      await by.fill({ contract: "Office lease", other: "Hill Estates" });
+      await by.press("Add a draft");
+      await by.fill({ page: "https://example.com/lease" });
+      await by.press("Ask for a yes");
+      await by.fill({ who: "Ana Costa" });
+      await by.press("Yes: Ana Costa, Office lease");
+      expect(stage()).toMatch(/^To send/);
+      const draft = drafts.all().find((d) => d.page === "https://example.com/lease") as { id: string };
+      drafts.update(draft.id, { note: "Only the date" }); await drawn();
+      expect(stage()).toMatch(/^To send/);
+      drafts.update(draft.id, { page: "https://example.com/another-lease" }); await drawn();
+      expect(stage()).toMatch(/^Waits for a yes/);
+      expect(by.text("#yes")).toContain("said yes before the text changed");
+      await by.press("Yes: Ana Costa, Office lease");
+      expect(stage()).toMatch(/^To send/);
+      // One that was written down before a yes knew its text still counts.
+      const own = answers.all().filter((x) => x.read);
+      for (const x of own) answers.update(x.id, { read: "" });
+      await drawn();
+      expect(stage()).toMatch(/^To send/);
+    } finally { await close(); }
+  });
   it("lets somebody who may only add ask for a contract and answer for themselves, and nothing else of the desk", { timeout: 60_000 }, async () => {
     const { win, close } = await openApp(composePage(legal).html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS =").replace("mini.can?.(", "window.can?.("), { "app:me": JSON.stringify("Tom Reed") });
     try {

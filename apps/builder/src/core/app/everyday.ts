@@ -36,19 +36,36 @@ const css = {
 export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   editor: r`function editor(tableName, record, options) {
   miniCss("editor", ${css.editor});
-  const s = miniSpec(tableName), o = options || {}, table = mini.table(s.key), id = record && record.id, opened = id ? table.get(id) : null;
+  const s = miniSpec(tableName), o = options || {}, table = mini.table(s.key), id = record && record.id;
+  let opened = id ? table.get(id) : null;
   if (id && !opened) return null;
+  const had = id && document.querySelector("dialog[data-mini-editor][data-mini-beside][open]");
+  if (had && had.miniId === s.key + "/" + id) { had.querySelector("input, select, textarea, button").focus(); return had; }
   const d = miniEl("dialog", "dialog mk-edit", null, { "data-mini-editor": "", "aria-labelledby": "mini-editor-title" }), f = miniEl("form"), body = miniEl("div"), bar = miniEl("div", "toolbar mk-end");
   const cap = s.one.charAt(0).toUpperCase() + s.one.slice(1), name = (x) => String((x && miniPlain(x[s.title])) || cap);
   const cancel = miniEl("button", "button quiet", "Cancel", { type: "button" }), save = miniEl("button", "button primary", "Save", { type: "submit" });
   f.append(miniEl("h2", "", o.title || (opened ? "Edit " : "New ") + s.one, { id: "mini-editor-title" }), body, bar);
   d.append(f);
   document.body.append(d);
-  const form = fields(body, s.key, opened || record || {}, o.skip);
+  let form = fields(body, s.key, opened || record || {}, o.skip);
   const show = () => {
-    for (const x of document.querySelectorAll("dialog[data-mini-editor]")) if (x !== d) x.remove();
     if (!d.isConnected) document.body.append(d);
-    d.showModal();
+    // Beside the list a person can go on there, so a form they have not typed in follows its record.
+    const by = id && mini.beside && mini.beside(d, String(id));
+    for (const x of document.querySelectorAll("dialog[data-mini-editor]")) if (x !== d) {
+      if (x.open) x.dispatchEvent(new Event("cancel", { cancelable: true }));
+      x.remove();
+    }
+    if (by) {
+      d.miniId = s.key + "/" + id;
+      const off = table.onChange(() => {
+        if (!d.open || !d.isConnected) return off();
+        if (form.dirty()) return;
+        const now = table.get(id);
+        if (!now) return d.close();
+        if (JSON.stringify(now) !== JSON.stringify(opened)) form = fields(body, s.key, opened = now, o.skip);
+      });
+    } else d.showModal();
     form.focus();
   };
   const leave = (keep) => {

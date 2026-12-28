@@ -11,7 +11,7 @@ import { readTeamRoom, roomClosed } from "./coreRooms";
 import { membersIn } from "./firstDayStore";
 import { choiceKey, rowsMade, type AppChoice, type Followed } from "./inboxAppsLogic";
 import { appChoices, followed, keepFollowed, madeRead } from "./inboxApps";
-import { bare, type InboxItem } from "./inboxLogic";
+import { bare, madeOf, type InboxItem } from "./inboxLogic";
 import { eventIn } from "./itemDiscussions";
 import { placePath } from "./starters";
 import { contexts, eventTaps } from "./store";
@@ -23,7 +23,7 @@ const SOON_MS = 600;
 
 /** The room that says whether an app's records are shared, and how far each person goes with them (state/appRecords.ts reads the same). */
 const SHARING = ".sharing";
-const sharingRoom = (team: string): string => `${team}${SHARING}`;
+export const sharingRoom = (team: string): string => `${team}${SHARING}`;
 
 interface Team { account: string; org: string; orgName: string }
 const team = signal<Team | null>(null);
@@ -31,7 +31,7 @@ const found = signal<{ team: string; rows: InboxItem[] }>({ team: "", rows: [] }
 const keyOf = (t: Team | null): string => (t ? `${t.account}|${bare(t.org)}` : "");
 
 /** What was read of a room: kept while the team cannot be reached, and let go of when the room is closed to this person. */
-interface Room { scope: CollabScope; target: string; entries: CoreEntry[]; fresh: boolean; reading?: Promise<CoreEntry[]> }
+interface Room { scope: CollabScope; target: string; entries: CoreEntry[]; fresh: boolean; /** This person may not read it. */ closed?: boolean; reading?: Promise<CoreEntry[]> }
 const rooms = new Map<string, Room>();
 function entriesOf(scope: CollabScope, app: string, room: string): Promise<CoreEntry[]> {
   const target = `${app}/${room}`, key = `${scope.key} ${target}`, have = rooms.get(key);
@@ -40,15 +40,20 @@ function entriesOf(scope: CollabScope, app: string, room: string): Promise<CoreE
   const mine: Room = { scope, target, entries: have?.entries ?? [], fresh: true };
   mine.reading = readTeamRoom(scope, app, room).then(
     (entries) => { mine.entries = entries; return entries; },
-    (e: unknown) => { if (roomClosed(e)) mine.entries = []; else mine.fresh = false; return mine.entries; },
+    (e: unknown) => { if (roomClosed(e)) { mine.entries = []; mine.closed = true; } else mine.fresh = false; return mine.entries; },
   );
   rooms.set(key, mine);
   return mine.reading;
 }
+/** The same for who follows one record (recordFollows.ts), with whether the room is closed to this person, or did not answer just now. */
+export async function roomNow(scope: CollabScope, app: string, room: string): Promise<{ entries: CoreEntry[]; is: "open" | "closed" | "away" }> {
+  const entries = await entriesOf(scope, app, room), r = rooms.get(`${scope.key} ${app}/${room}`);
+  return { entries, is: r?.closed ? "closed" : r?.fresh ? "open" : "away" };
+}
 /** Who is in a workspace, for the names: asked again now and then, since somebody new may write. */
 const NAMES_MS = 10 * 60_000;
 const names = new Map<string, { at: number; who: Promise<ReadonlyMap<string, string>> }>();
-function namesIn(scope: CollabScope): Promise<ReadonlyMap<string, string>> {
+export function namesIn(scope: CollabScope): Promise<ReadonlyMap<string, string>> {
   const have = names.get(scope.key);
   if (have && Date.now() - have.at < NAMES_MS) return have.who;
   const who = membersIn(scope, placePath(scope)).then((all) => new Map(all.map((m) => [m.userId, m.name])), () => { names.delete(scope.key); return new Map<string, string>(); });
@@ -57,15 +62,15 @@ function namesIn(scope: CollabScope): Promise<ReadonlyMap<string, string>> {
 }
 
 const wanted = computed(() => { const t = team.value; return t ? appChoices.value.filter((c) => c.level === "all" && c.account === t.account && bare(c.org) === bare(t.org)) : []; });
+const keyOfRow = (it: InboxItem): string => choiceKey({ ...it, app: madeOf(it.note)?.app ?? "" });
+/** A row made here, read when it was read here. */
+export const asRead = (it: InboxItem, read: Readonly<Record<string, readonly string[]>>): InboxItem => (read[keyOfRow(it)]?.includes(it.note.id) ? { ...it, note: { ...it.note, readAt: it.note.createdAt } } : it);
 /** The rows made here for the team in front, newest first in each app, with what was read of them. */
 export const madeRows = computed((): InboxItem[] => {
   const t = team.value, { rows } = found.value;
   if (!t || found.value.team !== keyOf(t)) return [];
   const on = new Set(wanted.value.map(choiceKey)), read = madeRead.value;
-  return rows.flatMap((it): InboxItem[] => {
-    const app = "made" in it.note ? it.note.made?.app : undefined, k = app && choiceKey({ ...it, app });
-    return !k || !on.has(k) ? [] : [read[k]?.includes(it.note.id) ? { ...it, note: { ...it.note, readAt: it.note.createdAt } } : it];
-  });
+  return rows.filter((it) => on.has(keyOfRow(it))).map((it) => asRead(it, read));
 });
 
 /** The workspaces of the organisation, as this person is in each. */
@@ -108,7 +113,6 @@ const soon = (): void => {
 };
 
 function onEvent(ev: MiniEvent): void {
-  if (!untracked(() => wanted.value).length) return;
   if (ev.type === "portal.collab.ops") {
     const target = (ev.target as { id?: unknown } | undefined)?.id;
     // Who may see the records is written beside the switch, so all the rooms of that app are asked again after it.

@@ -177,6 +177,9 @@ describe("worker handlers", () => {
 describe("the manifest's widgets", () => {
   const m = manifest as any;
   it("pass the install checks", () => expect(checkManifest(m)).toEqual([]));
+  it("ask the person before another app or an outside agent reads the recent pages", () => {
+    expect(m.actions.find((a: any) => a.id === "browser.widget.recent.v1").reads).toBe("sealed");
+  });
   it("have none actions, valid previews under 8 KB, needs inside the app's capabilities, privacy and a refresh of 30 s or more", () => {
     expect(m.widgets.map((w: any) => w.id)).toEqual(["tabs", "recent", "team", "data", "updates"]);
     const caps = new Set(m.capabilities.map((c: any) => c.id));

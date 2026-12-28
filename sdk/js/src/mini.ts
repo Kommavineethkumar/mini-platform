@@ -137,6 +137,8 @@ export interface InvokeOptions {
   task?: string; waitMs?: number; context?: Context;
   /** The input carries text from these sites (TRUST-HOST.md Part 2): the host always asks, and offers only Allow once and Don't allow. */
   stain?: TrustStain;
+  /** Run it only if the action changes nothing (`sideEffect: "none"`). Any other is `denied` with `detail.reason: "only_reads"`. An older host ignores this. */
+  onlyReads?: boolean;
 }
 export interface InvokeOrWaitOptions extends InvokeOptions {
   /** Give up waiting for a person's decision after this long (default 10 minutes). */
@@ -1125,6 +1127,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (opts.waitMs !== undefined) body.waitMs = opts.waitMs;
     if (opts.context) body.context = opts.context;
     if (opts.stain) body.stain = opts.stain;
+    if (opts.onlyReads) body.onlyReads = true;
     // 200 ok / 202 pending / 403 denied all carry an InvokeResponse body: only other failures throw.
     const { status, statusText, data } = await http().requestJsonStatus("POST", "/api/v1/actions/invoke", body);
     if (isRecord(data) && (data.status === "ok" || data.status === "pending" || data.status === "denied")) return data as unknown as InvokeResponse;
@@ -1134,7 +1137,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   async function invokeOrWait(action: string, input?: unknown, opts: InvokeOrWaitOptions = {}): Promise<InvokeResponse> {
     const deadline = Date.now() + (opts.timeoutMs ?? 10 * 60_000);
     let context = opts.context;
-    let res = await invoke(action, input, { task: opts.task, context, waitMs: opts.waitMs ?? 0, ...(opts.stain ? { stain: opts.stain } : {}) });
+    const same = { task: opts.task, ...(opts.stain ? { stain: opts.stain } : {}), ...(opts.onlyReads ? { onlyReads: true } : {}) };
+    let res = await invoke(action, input, { ...same, context, waitMs: opts.waitMs ?? 0 });
     const cancelled = () => new MiniApiError("timeout", "Cancelled while waiting for a decision.");
     let told = "";
     while (res.status === "pending") {
@@ -1156,7 +1160,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       // The host records the resolved context on action approvals, including calls that omitted it.
       context = req.detail?.context ?? context;
       opts.onAllowed?.();
-      res = await invoke(action, input, { task: opts.task, context, waitMs: 0, ...(opts.stain ? { stain: opts.stain } : {}) });
+      res = await invoke(action, input, { ...same, context, waitMs: 0 });
     }
     return res;
   }
