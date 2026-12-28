@@ -23,7 +23,6 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 /** `list` tells of every page of the Browser, the person's tabs too: only an id from Mini's own list of held pages is ever closed. */
 const wv = (ctx: StoreCtx, op: string, args: Record<string, unknown>) => ctx.cap("host.webview", op, { ...args, viewInstance: API_VIEW });
 const evalIn = async (ctx: StoreCtx, id: string, script: string): Promise<unknown> => (await wv(ctx, "eval", { id, script }))?.result;
-const readWarm = async (ctx: StoreCtx): Promise<Warm[]> => { const w = await get<Warm[]>(ctx, API_KV.warm).catch(() => undefined); return Array.isArray(w) ? w : []; };
 const wrap = (v: unknown) => (v === undefined ? { present: false } : { present: true, value: v });
 /** Change the list of held pages, from the start again when another call changed it first: each call runs apart from the others. Null: as it is. */
 async function changeWarm<T>(ctx: StoreCtx, plan: (all: Warm[]) => { all: Warm[]; result: T }): Promise<T> {

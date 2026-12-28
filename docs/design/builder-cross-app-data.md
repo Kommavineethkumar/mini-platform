@@ -99,6 +99,27 @@ const stop = mini.watch("notes.list.v1", { limit: 5 }, function (answer, problem
 
 Code: `core/app/watch.ts`, `apps/builder/test/app-watch.test.ts`. On the real host: `tools/e2e/builder-shows-apps.api.e2e.mjs`.
 
+## Changing records in another app you made
+
+`const out = await mini.change("local.crm.clients.add.v1", { name: "Ada" })` adds, changes or removes one record in another app the
+person made. It is for made apps only: Mini's own apps are handed things with `mini.send`.
+
+- **What is offered** (`changeCatalog`): the add, change and remove actions that Builder gives every app with records, of other apps here.
+  The models see them, at most 700 tokens, only when the request is about such an app and about changing something.
+- **Refused when built** (`changeProblems`): an id that is worked out, one that is not in the list, more than 6, and any use in a job,
+  which runs with nobody there.
+- **The person is asked twice at most.** Builder says it before the version is kept ("It lets the app do "Add a client to CRM". Mini asks
+  you the first time."). Mini then asks at the first change of each kind of record. Settings, "Shared between apps", holds the choice:
+  nothing, only see, or see and change (`made_access.rs`).
+- **A team's records.** When the other app's records are shared with a team, its worker does not hold them. The page then calls the shared
+  form of the same action, which the other app's own open page carries out with that person's rights in that team. Someone who may only
+  look there changes nothing this way either.
+- **When it cannot be done** the promise rejects with a sentence that can be shown as it is: the app is off, gone or changed, or the person
+  said no.
+- **The preview** changes nothing and answers as the other app would.
+
+Code: `core/app/crossChange.ts`, `apps/builder/test/app-crosschange.test.ts`; `crates/mini-host/tests/integration/made_access.rs`.
+
 ## Verified on the real host
 
 `tools/e2e/builder-reads-apps.api.e2e.mjs` (no browser): an app is made by Builder's own modules from the actions

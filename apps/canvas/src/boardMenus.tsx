@@ -35,7 +35,7 @@ export function ShapePicker({ tool, shapes, onPick, onApps = null, onMore = null
           ))}
           {(onMore || onApps) && <MenuSep />}
           {onMore && <MenuItem icon="grid" onClick={() => { close(); onMore(); }}>More shapes and stickers…</MenuItem>}
-          {onApps && <><MenuItem icon="plus" onClick={() => { close(); onApps(); }}>Add from your apps…</MenuItem></>}
+          {onApps && <MenuItem icon="plus" onClick={() => { close(); onApps(); }}>Add from your apps…</MenuItem>}
         </Popover>
       )}
     </>

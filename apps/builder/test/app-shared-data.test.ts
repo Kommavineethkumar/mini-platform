@@ -82,7 +82,7 @@ if (typeof mini !== "undefined" && mini.shared) {
 
 function evalWorker(source: string): Record<string, (input: unknown, ctx: unknown) => Promise<unknown>> {
   const body = source.replace(/export\s+default\s+/, "return ");
-  // biome-ignore lint/security/noGlobalEval: test execution of generated worker source
+  // Test execution of generated worker source
   return new Function(body)() as Record<string, (input: unknown, ctx: unknown) => Promise<unknown>>;
 }
 
@@ -195,7 +195,7 @@ describe("Builder HTML apps live shared.data", () => {
     const iso = new HappyWindow();
     const win = iso as unknown as Window & { __mb?: { kv(h: unknown, o?: unknown): unknown; start(fn: (l: unknown, s: unknown, m: unknown) => unknown): Promise<void> } };
     const boot = appBootSource(surfacesOf(CONSUME_HTML), CONSUME_HTML);
-    // biome-ignore lint/security/noGlobalEval: test boot runtime
+    // Test boot runtime
     new Function("window", "document", "addEventListener", boot)(win, iso.document, iso.addEventListener.bind(iso));
 
     let pushEvent: ((ev: { watchId?: string; changed?: boolean; ended?: boolean }) => void) | undefined;
