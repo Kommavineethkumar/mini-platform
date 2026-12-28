@@ -939,9 +939,13 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (online) { online = false; emit({ k: "status", status: "offline" }); }
     schedule();
   };
+  /** When the host's live feed last came back. What fails right after that was sent on the connection from before. */
+  let feedBackAt = -Infinity;
   const schedule = () => {
     if (timer || closed || !visible || online || !scopeReadable) return;
-    timer = setTimeout(() => { timer = null; void sync(); }, Math.min(60_000, 5_000 * 2 ** retries++));
+    const once = Date.now() - feedBackAt < 30_000;
+    feedBackAt = -Infinity;
+    timer = setTimeout(() => { timer = null; void sync(); }, once ? 500 : Math.min(60_000, 5_000 * 2 ** retries++));
   };
   /** Set while the queue waits out a transient refusal (`isTransient`); nothing is sent before it fires. */
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1409,7 +1413,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   sub("portal.feed", (e) => {
     const d = isRecord(e.data) ? e.data : (e as Record<string, unknown>);
     if (d.account !== scope.account || typeof d.orgId !== "string" || !sameId(d.orgId, scope.orgId)) return;
-    if (d.open === true) backAgain(); else if (visible) void askNow();
+    if (d.open === true) { feedBackAt = Date.now(); backAgain(); } else if (visible) void askNow();
   });
   const network = globalThis as Partial<Pick<Window, "addEventListener" | "removeEventListener">>;
   if (network.addEventListener) {

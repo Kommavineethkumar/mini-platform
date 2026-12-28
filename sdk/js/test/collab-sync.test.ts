@@ -1398,6 +1398,24 @@ describe("presence", () => {
     room.close();
   });
 
+  it("sends a save that a sleep cut off again at once when the live feed is back already", async () => {
+    vi.useFakeTimers();
+    const scope = teamScope("member"), portal = fakePortal();
+    let cut: ((e: unknown) => void) | undefined, hang = false;
+    const h = fakeCollabHost(scope, { request: (...a: Parameters<typeof portal.request>) => (hang ? new Promise<never>((_, no) => { cut = no; hang = false; }) : portal.request(...a)) });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    hang = true;
+    void room.update("a", { title: "at waking" });
+    await vi.advanceTimersByTimeAsync(1_000);
+    h.hostEmit("portal.feed", { data: { account: scope.account, orgId: scope.orgId, open: true } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    cut!({ code: "upstream_error", message: "The connection to the portal was lost while this computer slept." });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(room.status).toBe("live");
+    expect(portal.entries.a?.value).toEqual({ title: "at waking" });
+    room.close();
+  });
+
   it("says it is offline when a save gets no answer, and keeps a later change to the same item", async () => {
     vi.useFakeTimers();
     const portal = fakePortal(), waiting: (() => void)[] = [];
