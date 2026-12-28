@@ -187,6 +187,7 @@ pane's header; the same words are in the pane's menu, the command bar (also foun
 - **What comes.** Which fields a teammate changed and what they hold now ("Status: Won; Due date: 5 Jan 2027"), what is said of the record, that it was removed
   and that it was put back, from the moment of the choice and for two weeks each. A long text, a file or a link is only named. One's own changes never come.
   Somebody who types on makes one row; another field makes it new again. The rows need no answer, so they never count as waiting.
+  Two changes that are both new stand in one row with what each of them did, a comment before a change.
 - **Where it is read.** From what the Portal keeps of the record's changes (`…/past?id=`) and the shared comments, as the person: nothing they could not open in the
   app. A Portal that keeps no changes still says who changed it last, without the fields. A record is read again only when something was written to it.
 - **Who can ask for it.** Everybody who can read the record: guests and viewers, who cannot comment, find it in the pane's menu and the command bar.

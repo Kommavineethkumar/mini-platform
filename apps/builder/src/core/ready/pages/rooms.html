@@ -293,7 +293,7 @@ function drawOne() {
   const weeks = named(make("select", "field", [1, 2, 3, 4, 8, 12, 26].map((n) => new Option(n === 1 ? "The week after" : `The next ${n} weeks`, n))), "How many weeks");
   weeks.value = "4";
   $("one-name").textContent = r.what;
-  $("one-is").replaceChildren(make("div", "", make("strong", "", `${nearWords(dayIs(r))}, ${times(r)}`), make("p", "", roomName(r.room)), r.note && make("p", "words", r.note), bad && make("p", "bad", bad)),
+  $("one-is").replaceChildren(make("div", "", make("strong", "", `${nearWords(dayIs(r))}, ${times(r)}`), make("p", "", roomName(r.room)), r.note && make("div", "words", mini.long(r.note)), bad && make("p", "bad", bad)),
     make("div", "toolbar", person(r.who), on && changer("It is free now", "", "uses", id, () => { $("one").close?.(); changeAll("uses", [[id, { until: timeOf(new Date()).slice(11) }]], `${roomName(r.room)} is free`); }, `free ${id}`), bad && elsewhere(r, "one"), change, ...talk("uses", r)),
     ...(may("add", "uses") ? [make("div", "toolbar", make("span", "", "The same again"), weeks, adder("Repeat it", "", "uses", () => { $("one").close?.(); repeat(r, Number(weeks.value)); }, `repeat ${id}`))] : []));
 }

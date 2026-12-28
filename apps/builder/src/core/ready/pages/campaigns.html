@@ -53,7 +53,7 @@ h3 { font-size: 16px; }
       <section class="panel pane-detail" id="one" aria-labelledby="one-name">
         <button class="button quiet back" type="button" id="back">Back</button>
         <div><h2 id="one-name"></h2><p class="far" id="one-stage"></p><p class="sub" id="one-where"></p></div>
-        <p class="note" id="one-brief"></p>
+        <div class="note" id="one-brief"></div>
         <div class="toolbar" id="one-acts"></div>
         <div class="verdict" id="verdict"></div>
         <div class="draft" id="draft"></div>
@@ -193,7 +193,7 @@ function drawWork() {
   }), ...more.map((b) => make("li", "", b)));
   if (p) drawOne(p);
 }
-const heard = (a) => [make("span", "", make("strong", "", a.who), no(a) ? " wants a change" : " said yes", a.addedBy && !same(a.addedBy, a.who) && make("span", "sub", `, written down by ${a.addedBy}`)), a.said && make("span", "words", a.said)];
+const heard = (a) => [make("span", "", make("strong", "", a.who), no(a) ? " wants a change" : " said yes", a.addedBy && !same(a.addedBy, a.who) && make("span", "sub", `, written down by ${a.addedBy}`)), a.said && make("div", "words", mini.long(a.said))];
 const countOf = (d) => (d.words ? count([...d.words].length, "character") : "");
 
 function drawOne(p) {
@@ -201,7 +201,7 @@ function drawOne(p) {
   $("one-name").textContent = p.piece;
   $("one-stage").textContent = line(p.down ? "Taken down" : stage, d && `Draft ${all.length}`);
   $("one-where").replaceChildren(...between([p.channel, c?.campaign, dayWords(p)]));
-  $("one-brief").textContent = [p.brief, c?.says && `Every piece says: ${c.says}`].filter(Boolean).join("\n\n");
+  $("one-brief").replaceChildren(mini.long([p.brief, c?.says && `Every piece says: ${c.says}`].filter(Boolean).join("\n\n")));
   $("one-brief").hidden = !$("one-brief").textContent;
   $("one-acts").replaceChildren(makerOf(p), ...talk("pieces", p), changer("Change", "quiet", "pieces", p.id, () => edit("pieces", { id: p.id }), "change"));
   const act = (words, name, press) => changer(words, name, "pieces", p.id, press, words);
@@ -225,8 +225,8 @@ function drawOne(p) {
 
   const files = [...(x?.files || []), ...(d?.files || [])];
   $("draft").hidden = !d;
-  $("draft").replaceChildren(...(d ? [make("div", "head", make("h3", "grow", nameOf("drafts", d, d.what)), make("span", "sub", countOf(d))), files.length > 0 && miniFile(files), x && make("p", "sub", line(x.name, x.by && `by ${x.by}`)), d.words && make("p", "words", d.words), outside(d), answers.length > 0 && make("ul", "lines", answers.map((a) => make("li", "", heard(a))))].filter(Boolean) : []));
-  $("before").replaceChildren(...all.slice(0, -1).map((o, i) => make("li", "", make("strong", "", `Draft ${i + 1}: ${o.what}`), saidOn(o).map(heard).map(([who, said]) => make("p", "sub", who, said && ": ", said)))).reverse());
+  $("draft").replaceChildren(...(d ? [make("div", "head", make("h3", "grow", nameOf("drafts", d, d.what)), make("span", "sub", countOf(d))), files.length > 0 && miniFile(files), x && make("p", "sub", line(x.name, x.by && `by ${x.by}`)), d.words && make("div", "words", mini.long(d.words)), outside(d), answers.length > 0 && make("ul", "lines", answers.map((a) => make("li", "", heard(a))))].filter(Boolean) : []));
+  $("before").replaceChildren(...all.slice(0, -1).map((o, i) => make("li", "", make("strong", "", `Draft ${i + 1}: ${o.what}`), saidOn(o).map(heard).map(([who, said]) => make("div", "sub", who, said && ": ", said)))).reverse());
 }
 /** The next draft starts from the one before it. */
 const newDraft = (p) => { const d = last(p); edit("drafts", { given: { piece: p.id, what: d ? "With the changes" : "First draft", words: d?.words, picture: d?.picture, files: d?.files, page: d?.page }, title: `${d ? "New" : "First"} draft: ${short(p.piece)}`, why: asked(p).length ? `${asked(p).join(" and ")} will be asked to say yes to it.` : "" }); };
@@ -304,7 +304,7 @@ function drawPictures() {
   const all = rows("pictures").sort((a, b) => b.createdAt - a.createdAt), used = new Map();
   for (const p of rows("pieces")) { const x = last(p)?.picture; if (x) used.has(x) ? used.get(x).push(p) : used.set(x, [p]); }
   $("pictures").replaceChildren(...(all.length ? upTo("pictures", all, (x) => make("section", "panel", x.files?.length > 0 && miniFile(x.files), make("h3", "", nameOf("pictures", x, x.name)),
-    make("p", "sub", between([x.by && `by ${x.by}`, x.until ? make("span", daysTo(x.until) < 0 ? "bad" : "", `${daysTo(x.until) < 0 ? "Not to be used since" : "Until"} ${dateWords(x.until)}`) : "No end"])), x.rules && make("p", "words", x.rules),
+    make("p", "sub", between([x.by && `by ${x.by}`, x.until ? make("span", daysTo(x.until) < 0 ? "bad" : "", `${daysTo(x.until) < 0 ? "Not to be used since" : "Until"} ${dateWords(x.until)}`) : "No end"])), x.rules && make("div", "words", mini.long(x.rules)),
     used.has(x.id) && make("p", "sub", "Used in ", upTo(`in ${x.id}`, used.get(x.id), (p) => button(p.piece, "press", () => openPiece(p), `in ${x.id} ${p.id}`))), make("div", "toolbar", outside(x), ...talk("pictures", x)))) : [make("p", "sub", "Nothing yet. Add a picture once, and everybody can put it in a draft.")]));
 }
 

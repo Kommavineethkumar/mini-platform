@@ -58,7 +58,7 @@ del { color: var(--muted); text-decoration-color: var(--danger); }
         <button class="button quiet back" type="button" id="back">Back</button>
         <div><h2 id="one-name"></h2><p class="far" id="one-stage"></p><p class="sub" id="one-where"></p></div>
         <div class="toolbar" id="one-people"></div>
-        <p class="note" id="one-brief"></p>
+        <div class="note" id="one-brief"></div>
         <div class="verdict" id="verdict"></div>
         <div class="toolbar" id="one-acts"></div>
         <div class="text" id="text"></div>
@@ -247,7 +247,7 @@ function drawOne(a) {
   $("one-stage").textContent = line(stage, d && `Version ${all.length}`, lengthWords(a));
   $("one-where").replaceChildren(...between([i ? `${i.issue}${i.day ? `, ${i.published ? "came out" : "comes out"} ${nearly(i.day)}` : ""}` : "Not on a release day yet", dueWords(a)]));
   $("one-people").replaceChildren(holder(a, "writer"), holder(a, "editor"), ...(a.reader || stage !== "Out" ? [holder(a, "reader")] : []));
-  $("one-brief").textContent = a.brief || "";
+  $("one-brief").replaceChildren(a.brief ? mini.long(a.brief) : "");
   $("one-brief").hidden = !a.brief;
   $("one-acts").replaceChildren(...talk("articles", a), changer("Change", "quiet", "articles", a.id, () => edit("articles", { id: a.id }), "change"));
   const write = (words, name) => adder(words, name, "versions", () => newVersion(a), "write");
@@ -265,7 +265,7 @@ function drawOne(a) {
   }[stage];
   $("verdict").className = `verdict ${(stage === "Out" && !open.length) || stage === "Ready" ? "good" : ""}`;
   $("verdict").replaceChildren(make("div", "", make("h3", "", title), why && make("p", "sub", why), ask.length > 0 && stage !== "Out" && make("p", "bad", `${ask.length > 1 ? `${ask.length} pictures` : ask[0].name}: nobody has said yet that you may use ${ask.length > 1 ? "them" : "it"}.`)),
-    ...(s?.said && (stage === "To change" || stage === "To edit" || stage === "To read last") ? [make("p", "words", make("strong", "", `${s.who}: `), s.said)] : []), make("div", "toolbar", acts()));
+    ...(s?.said && (stage === "To change" || stage === "To edit" || stage === "To read last") ? [make("div", "words", make("strong", "", `${s.who}:`), mini.long(s.said))] : []), make("div", "toolbar", acts()));
 
   // The text, or what changed in it. A version from somebody else opens with its changes.
   const old = d && (TABLES.versions.get(d.base) || all.at(-2)), differs = old && (old.words || "") !== (d.words || ""), marks = differs && load("marks", true), changes = differs ? changesIn(old.words || "", d.words || "") : [];
@@ -275,7 +275,7 @@ function drawOne(a) {
     ...beside.map((v) => make("div", "verdict", make("div", "", make("h3", "bad", `${v.by} changed the text at the same time`), make("p", "sub", `This is ${d.by === v.by ? "the newer version" : `${d.by}'s version`}. What ${v.by} changed is not in it yet:`)), marked(near(changesIn2(TABLES.versions.get(d.base)?.words || "", v.words || ""))), make("div", "toolbar", write("Put it in", "primary"), changer("It is all in now", "", "versions", d.id, () => changeAll("versions", [[d.id, { base: all.at(-2).id }]], "All in one version again"), `allin ${v.id}`)))),
     make("div", "head", make("div", "grow", make("h3", "", d.what), make("p", "sub", line(d.by, dateWords(dayOf(new Date(d.createdAt))), differs && changedWords(changes)))), differs && make("div", "toolbar", way("What changed", true), way("The text", false))),
     d.files?.length > 0 && miniFile(d.files),
-    marks ? marked(changes) : d.words && make("div", "read", mini.long?.(d.words) || make("p", "words", d.words)), outside(d.page, "Open the link")].filter(Boolean) : []));
+    marks ? marked(changes) : d.words && make("div", "read", mini.long(d.words)), outside(d.page, "Open the link")].filter(Boolean) : []));
 
   const fixes = wrongIn(a);
   $("wrong").hidden = !fixes.length;
@@ -285,7 +285,7 @@ function drawOne(a) {
 
   // Everything before, the newest first.
   const told = [...all.slice(0, -1).map((v, n) => ({ at: v.createdAt, el: () => make("li", "", make("strong", "", `Version ${n + 1}: ${v.what}`), make("span", "sub", line(v.by, dateWords(dayOf(new Date(v.createdAt))), v.words && count(wordsIn(v.words), "word"))), v.words && make("div", "toolbar", named(button("Read it", "quiet", () => copyText(`Version ${n + 1}: ${v.what}`, v.words), `old ${v.id}`), `Read version ${n + 1}`))) })),
-    ...steps.map((x) => ({ at: x.createdAt, el: () => make("li", "", make("span", "", make("strong", "", x.who), ` ${SAYS[x.step]}`, make("span", "sub", ` \u00b7 ${dateWords(dayOf(new Date(x.createdAt)))}`)), x.said && make("span", "words", x.said)) }))].sort((x, y) => y.at - x.at);
+    ...steps.map((x) => ({ at: x.createdAt, el: () => make("li", "", make("span", "", make("strong", "", x.who), ` ${SAYS[x.step]}`, make("span", "sub", ` \u00b7 ${dateWords(dayOf(new Date(x.createdAt)))}`)), x.said && make("div", "words", mini.long(x.said))) }))].sort((x, y) => y.at - x.at);
   $("before").replaceChildren(...(full ? told : told.slice(0, 5)).map((x) => x.el()), ...(told.length > 5 ? [make("li", "", button(full ? "Show less" : `Show all ${told.length}`, "quiet", () => { full = !full; redraw(); }, "full"))] : []));
 }
 /** One's own text goes on where it was. Once it was handed on, or is somebody else's, a new version starts from it. */
@@ -372,7 +372,7 @@ function drawDays() {
     return make("section", "panel issue", make("div", "head", make("div", "grow", make("h3", "", nameOf("issues", i, i.issue)), make("p", "sub", between([i.day ? make("span", !i.published && daysTo(i.day) < 0 ? "bad" : "", `${i.published ? "Came out" : daysTo(i.day) < 0 ? "Should have come out" : "Comes out"} ${nearly(i.day)}`) : "No day yet", !i.published && i.close && `texts ready by ${nearly(i.close)}`]))), taker("issues", i.id, i.lead, i.issue, () => changeAll("issues", [[i.id, { lead: me() }]], `Yours: ${short(i.issue)}`), "I put it together", "Nobody puts it together yet")),
       bar, make("p", "sub", between([some.length ? (i.published ? count(some.length, "article") : `${ready} of ${some.length} ready`) : "No articles yet", words > 0 && make("span", over ? "bad" : "", `${words.toLocaleString()}${i.room ? ` of ${i.room.toLocaleString()}` : ""} words${over ? `, ${(words - i.room).toLocaleString()} too many` : ""}`)])),
       some.length > 0 && make("ol", "list", some.map((a, n) => make("li", "item todo", make("span", "place", String(n + 1)), make("div", "grow", button(a.article, "press", () => openArticle(a), `go ${a.id}`), make("p", "sub", between([!i.published && stageOf(a), lengthWords(a), !i.published && dueWords(a), !i.published && notYet(a).length > 0 && make("span", "bad", "picture not cleared")]))), !i.published && turnName(a) && person(turnName(a)), !i.published && some.length > 1 && make("span", "talk", step(a, -1, "Earlier", "\u2191", !n), step(a, 1, "Later", "\u2193", n === some.length - 1))))),
-      i.after && make("p", "note", `Next time: ${i.after}`),
+      i.after && make("div", "note", make("strong", "", "Next time"), mini.long(i.after)),
       make("div", "toolbar", !i.published && adder("Add an article", some.length ? "" : "primary", "articles", () => newArticle({ issue: i.id }), `into ${i.id}`),
         !i.published && ready > 0 && changer(left ? `Out, without the ${left} not ready` : "It is out", i.day && daysTo(i.day) <= 0 ? "primary" : "", "issues", i.id, () => goOut(i), `out ${i.id}`),
         i.published && changer("It is not out", "quiet", "issues", i.id, () => { const done = []; for (const [table, r] of [["issues", i], ...some.map((a) => ["articles", a])]) done.push([table, r, TABLES[table].update(r.id, { published: false })]); undoToast(`Not out: ${short(i.issue)}`, () => takeBack(done)); }, `out ${i.id}`),
@@ -414,7 +414,7 @@ function drawTodo() {
 // ---- Pictures ----
 const mayWords = (x) => (x.may === "Agreed" ? make("span", "good", "You may use it") : make("span", "bad", { Refused: "You may not use it", Asked: "Asked, no answer yet" }[x.may] || "Not asked yet"));
 const setMay = (x, may, words, name = "") => changer(words, name, "pictures", x.id, () => changeAll("pictures", [[x.id, { may }]], `${words}: ${short(x.name)}`), `${may} ${x.id}`);
-const pictureParts = (x) => [x.files?.length > 0 && miniFile(x.files), make("strong", "", nameOf("pictures", x, x.name)), make("p", "sub", between([x.by ? `Picture: ${x.by}` : make("span", "bad", "Nobody to name yet"), mayWords(x), x.may !== "Agreed" && x.who && `${x.who} asks`])), x.caption && make("p", "words", x.caption),
+const pictureParts = (x) => [x.files?.length > 0 && miniFile(x.files), make("strong", "", nameOf("pictures", x, x.name)), make("p", "sub", between([x.by ? `Picture: ${x.by}` : make("span", "bad", "Nobody to name yet"), mayWords(x), x.may !== "Agreed" && x.who && `${x.who} asks`])), x.caption && make("div", "words", mini.long(x.caption)),
   make("div", "toolbar", x.may === "Agreed" ? "" : [setMay(x, "Agreed", "They said yes"), x.may !== "Asked" && x.may !== "Refused" && setMay(x, "Asked", "I have asked", "quiet"), x.may !== "Refused" && setMay(x, "Refused", "They said no", "quiet")], outside(x.page, "Open the link"), ...talk("pictures", x))];
 function drawPictures() {
   const all = rows("pictures").sort((a, b) => (a.may === "Agreed") - (b.may === "Agreed") || early(b, a));

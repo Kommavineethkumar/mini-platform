@@ -226,7 +226,7 @@ function drawRequest(r) {
   $("request").replaceChildren(...[back("requests", r.id),
     make("div", "", make("h2", "one-name", r.what), make("p", "far", line(stage, isOpen(r) && r.how)), make("p", "sub", go(homeName(r), "homes", h.id), r.told ? ` \u00b7 ${askedBy(r) || "Somebody"} told us ${nearly(r.told)}` : "")),
     make("div", "toolbar", takeRequest(r), talk("requests", r), changer("Change", "quiet", "requests", r.id, () => edit("requests", { id: r.id }), "change")),
-    r.details && make("p", "note", r.details), shots(r.photos, r.what), room && make("p", "sub", "Seen in ", go(`${room.room}, ${check?.name || "an inspection"}`, "checks", room.check)), room && shots(room.photos, room.room),
+    r.details && make("div", "note", mini.long(r.details)), shots(r.photos, r.what), room && make("p", "sub", "Seen in ", go(`${room.room}, ${check?.name || "an inspection"}`, "checks", room.check)), room && shots(room.photos, room.room),
     make("div", `verdict ${stage === "Done" ? "done" : ""}`, make("div", "", make("h3", "", title), why && make("p", "sub", why)), may("edit", "requests", r.id) && make("div", "toolbar", acts())),
     make("div", "", make("div", "head", make("h3", "grow", "What happened"), adder("Write something down", "quiet", "story", () => edit("story", { given: { request: r.id, on: today() }, title: short(r.what) }), "write")),
       make("ul", "story", partsOf("story", "request", r.id).sort((a, b) => b.createdAt - a.createdAt).map((s) => make("li", "", make("span", "words", nameOf("story", s, s.text)), make("span", "sub", line(dateWords(s.on), s.addedBy)))), make("li", "", make("span", "", "Written down"), make("span", "sub", line(dateWords(r.told), r.addedBy)))))].filter(Boolean));
@@ -314,7 +314,7 @@ function drawHome(h) {
     make("div", "", make("h2", "one-name", h.home), looming(h).length > 0 && make("p", "far", line(...looming(h)))),
     make("div", "toolbar", taker("homes", h.id, h.lead, h.home, () => changeAll("homes", [[h.id, { lead: me() }]], `Yours: ${short(h.home)}`), "I look after it", "Nobody looks after it yet"), talk("homes", h), changer("Change", "quiet", "homes", h.id, () => edit("homes", { id: h.id }), "change home")),
     facts([["Tenant", line(h.tenant, h.reach)], ["Rental ends", dateWords(h.until)], ["Getting in", h.entry], ["Owner", h.owner], ["Next inspection", next && line(dateWords(next), planned(h) ? planned(h).who : "not planned yet")], ["Repairs in 12 months", spent > 0 && money(spent)]]),
-    h.note && make("p", "note", h.note),
+    h.note && make("div", "note", mini.long(h.note)),
     make("div", "toolbar", adder("New request here", "primary", "requests", () => newRequest(h.id), "here"), adder("Plan an inspection", "", "checks", () => newCheck(h), "plan"), asked.length + checks.length > 0 && button("Copy for the owner", "quiet", () => copyText(`For the owner: ${h.home}`, forOwner(h)), "owner")),
     list("Open requests", inOrder(asked.filter(isOpen)), "requests", (r) => line(stageOf(r), r.who)),
     list("Inspections", checks, "checks", (c) => checkWords(c)),
@@ -346,7 +346,7 @@ function drawCheck(c) {
     make("div", "toolbar", taker("checks", c.id, c.who, c.name || c.kind, () => changeAll("checks", [[c.id, { who: me() }]], `Yours: ${short(c.name || c.kind)}`), "I do it", "Nobody does it yet"), talk("checks", c), changer("Change", "quiet", "checks", c.id, () => edit("checks", { id: c.id }), "change check")),
     make("ul", "rooms", names.flatMap((n) => { const some = roomsIn(c, n); return (some.length ? some : [undefined]).map((r) => drawRoom(c, n, r, base, done)); })),
     !done && adder("Add a room", "quiet", "rooms", () => edit("rooms", { given: { check: c.id } }), "room"),
-    done && facts([["Also there", c.there], ["Written down", line(dateWords(c.doneOn), c.who)]]), c.rest && make("p", "note", c.rest),
+    done && facts([["Also there", c.there], ["Written down", line(dateWords(c.doneOn), c.who)]]), c.rest && make("div", "note", mini.long(c.rest)),
     make("div", `verdict ${done ? "done" : ""}`, make("div", "", make("h3", "", done ? "Finished" : left ? `${count(left, "room")} still to look at` : "Ready to finish"), make("p", "sub", done ? "It is what you go by when somebody asks later." : "Write down how each room is. Two people can do it together.")),
       make("div", "toolbar", !done && changer("Finish it", left ? "" : "primary", "checks", c.id, () => ask(c, "check"), "finish"), (done || all > 0) && button("Copy as text", "", () => copyText(c.name || c.kind, report(c)), "report"), done && changer("Open it again", "quiet", "checks", c.id, () => changeAll("checks", [[c.id, { doneOn: "" }]], "Open again"), "again")))].filter(Boolean));
 }
