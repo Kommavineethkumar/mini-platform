@@ -64,7 +64,7 @@ export function linkManifestActions(ns: string, app: string, tables: readonly Ta
   if (cfg?.linked) out.push({
     id: cfg.linked, title: `What ${app} calls its shared records`, description: `The name of each shared record and how it stands, by its key or by words in its name.`,
     input: { type: "object", properties: { keys: { type: "array", maxItems: 100, items: { type: "string", maxLength: 300 } }, query: { type: "string", maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 20 }, unattended: { type: "boolean" } }, additionalProperties: false },
-    output: { type: "object", properties: { items: { type: "array", items: { type: "object" } } } }, sideEffect: "none", handler: "worker",
+    output: { type: "object", properties: { items: { type: "array", items: { type: "object" } }, live: { type: "boolean", description: "The workspace itself was read, not a copy on this device" } } }, sideEffect: "none", handler: "worker",
   });
   return out;
 }
@@ -127,8 +127,9 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
   };
 
   if (cfg.linked) out[cfg.linked] = async (input, ctx) => {
+    // The Board asks what the records on its tasks are called now; anybody else but the person and their assistants learns nothing.
     const run = typeof ctx.task === "string" && ctx.task !== "", kind = ctx.actor?.kind;
-    if (!((!run && (kind === "user" || (kind === "app" && ctx.actor?.appId === "dev.mini.platform"))) || kind === "agent" || kind === "external" || (run && kind === "user"))) throw no("Only you and your assistants can read what an item is called here.", "forbidden");
+    if (!((!run && (kind === "user" || (kind === "app" && (ctx.actor?.appId === "dev.mini.platform" || ctx.actor?.appId === "dev.mini.teamboard")))) || kind === "agent" || kind === "external" || (run && kind === "user"))) throw no("Only you and your assistants can read what an item is called here.", "forbidden");
     const q = (input && typeof input === "object" ? input : {}) as { keys?: unknown; query?: unknown; limit?: unknown };
     const keys = Array.isArray(q.keys) ? q.keys.filter((k): k is string => typeof k === "string").slice(0, 100) : null;
     const words = tools.text(q.query ?? "", 200, false).toLowerCase().split(" ").filter(Boolean);
@@ -145,7 +146,8 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
         if (items.length >= most) break;
       }
     }
-    return { items };
+    // Whether that is the workspace's own word: only then is a key that is left out a record that is gone.
+    return { items, live: read?.live() === true };
   };
   return out;
 }

@@ -43,6 +43,7 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: call, actions: async () => [lead] } };
 });
 
+import { linkOf, stored } from "../../../../apps/teamboard/src/linkedWork";
 import { recordAt, setFor, setRecord } from "./madeRecords";
 import { linksSettle, missed, opsHeard, recordShown, taskHeard } from "./recordLinks";
 import { activeTeamScope } from "./itemDiscussions";
@@ -147,6 +148,38 @@ describe("a record and its task on the Board", () => {
     expect(link()).toEqual({ v: 1, task: "t1", title: "Acme", column: "To do", done: false, project: "pr" });
   });
 
+  it("goes the whole round with the entry exactly as the Board keeps it, for a task that was there before", async () => {
+    record({ status: "New" }); task("doing");
+    const kept = linkOf("t1", { from: "made", title: "Acme", back: { app: APP, key: KEY } }, 5);
+    if (!kept) throw new Error("no link");
+    room("dev.mini.teamboard", "board.work")[kept.key] = { value: stored(kept), seq: ++portal.seq, by: "u_ben", at: 1 };
+    ops("dev.mini.teamboard/board.work", set(kept.key, stored(kept))); await rest();
+    // Linking says where the record is; it changes nothing in the app.
+    expect(said()?.status).toBe("New"); expect(portal.tasks.t1?.column).toBe("todo"); expect(link()).toMatchObject({ task: "t1", column: "To do" });
+    await moved("done"); expect(said()?.status).toBe("Won");
+    record({ status: "Talking" }); ops(`${APP}/${TABLE}`, set("r1", said())); await rest();
+    expect(portal.tasks.t1?.column).toBe("doing"); expect(link()).toMatchObject({ column: "Doing", done: false });
+    delete room("dev.mini.teamboard", "board.work")[kept.key]; ops("dev.mini.teamboard/board.work", del(kept.key)); await rest();
+    expect(link()).toBeUndefined(); expect(said()?.status).toBe("Talking");
+  });
+
+  it("goes with one task: another that has the record only shows it, and takes over once the first is gone", async () => {
+    record(); task(); await linked();
+    portal.tasks.t2 = { id: "t2", title: "Send contract", column: "done", assignee: null, updatedAt: 1 };
+    const second = { ...WORK, task: "t2" }, work = room("dev.mini.teamboard", "board.work");
+    work["w:2"] = { value: second, seq: ++portal.seq, by: "u_ben", at: 2 };
+    ops("dev.mini.teamboard/board.work", set("w:2", second)); await rest();
+    expect(link()).toMatchObject({ task: "t1" }); expect(portal.tasks.t2.column).toBe("done");
+    await moved("todo", "task.moved", { targetId: "t2" });
+    expect(said()?.status).toBe("New"); expect(portal.calls).toEqual([]);
+    delete portal.tasks.t1; delete work["w:1"]; ops("dev.mini.teamboard/board.work", del("w:1")); await rest();
+    expect(link()).toMatchObject({ task: "t2", title: "Send contract" }); expect(said()?.status).toBe("New");
+    // Both deleted, and what the Board keeps of them still there: nothing goes with it, and nothing turns in a circle.
+    work["w:1"] = { value: WORK, seq: ++portal.seq, by: "u_ben", at: 3 }; ops("dev.mini.teamboard/board.work", { ops: [] }, { mine: false });
+    delete portal.tasks.t2; await moved("", "task.deleted", { targetId: "t2" });
+    expect(link()).toBeUndefined();
+  });
+
   it("a record on show catches up with a task that no Mini moved, and its own status stays", async () => {
     record(); task(); await linked(); if (portal.tasks.t1) portal.tasks.t1.column = "done";
     const scope = activeTeamScope.peek();
@@ -166,7 +199,7 @@ describe("changing a shared record from outside its app", () => {
     expect((await recordAt(APP, KEY))?.table.many).toBe("leads");
     expect(await setRecord(here(), APP, KEY, { call: "2027-03-04" }, { call: "2027-03-01" })).toEqual({ ok: true, was: { call: "2027-03-01" } });
     expect(await setRecord(here(), APP, KEY, { call: "2027-03-05" }, { call: "2027-03-01" })).toMatchObject({ ok: false, moved: true });
-    for (const bad of [{ status: "Maybe" }, { secret: "x" }, { call: "soon" }, { name: null }]) expect(await setRecord(here(), APP, KEY, bad), JSON.stringify(bad)).toMatchObject({ ok: false });
+    for (const bad of [{ status: "Maybe" }, { secret: "x" }, { call: "soon" }, { name: null }] as Record<string, string | null>[]) expect(await setRecord(here(), APP, KEY, bad), JSON.stringify(bad)).toMatchObject({ ok: false });
     expect(await setRecord(here(), "local.other", KEY, { call: "2027-03-05" })).toMatchObject({ ok: false });
     expect(said()).toMatchObject({ call: "2027-03-04", status: "New" });
     expect(await setRecord(here(), APP, KEY, { call: null })).toEqual({ ok: true, was: { call: "2027-03-04" } });

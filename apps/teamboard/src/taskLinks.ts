@@ -8,21 +8,25 @@ import { TASK_LINK_INTENT, taskLinkTitle } from "@mini/sdk/taskLink";
 import { WORK_APPS, readBack, rec, siteOf } from "./linkedWork";
 import type { Work, WorkApp } from "./linkedWork";
 import type { Arrival } from "./arrive";
-import { mayLink, readPrivateBack } from "./privateWork";
+import { mayLink, readPrivateBack, recordOf } from "./privateWork";
 import type { AnyWork, PrivateWork } from "./privateWork";
 
 /** Not Schedule: what it sends this way may be an Only me event, and nothing here can tell. It is shared by its own "Add to a task…" (linkedWork.ts). */
 const SHARED = new Map<string, WorkApp>(Object.entries(WORK_APPS).flatMap(([key, app]) => (key === "schedule" ? [] : [[app.id, key as WorkApp]])));
 
 /**
- * The thing `back` opens in `app`: shared for the four apps whose things a team can open, private for any other. Null when the app
+ * The thing `back` opens in `app`: shared for the four apps whose things a team can open and for a shared record of a made app, private for any other. Null when the app
  * or the way back cannot be used. A page's address is first rid of a session, a password and trackers.
  */
 export function thingIn(app: unknown, back: unknown): Pick<Work, "from" | "back"> | Pick<PrivateWork, "app" | "back"> | null {
   const way = parseIntentBack(back);
   if (!way || !mayLink(app)) return null;
   const from = SHARED.get(app);
-  if (!from) { const mine = readPrivateBack(app, way); return mine && { app, back: mine }; }
+  if (!from) {
+    const mine = readPrivateBack(app, way), record = mine && recordOf({ app, title: "", back: mine });
+    // A record its app shares with the whole workspace is everyone's here too.
+    return record ? { from: "made", back: record } : mine && { app, back: mine };
+  }
   const params = from === "browser" && typeof way.params.url === "string" ? { ...way.params, url: sourceUrl(way.params.url) } : way.params;
   const read = way.view === "main" ? readBack(from, params) : null;
   return read && { from, back: read };

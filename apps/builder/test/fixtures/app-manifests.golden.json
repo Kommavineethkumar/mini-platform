@@ -1842,6 +1842,10 @@
               "items": {
                 "type": "object"
               }
+            },
+            "live": {
+              "type": "boolean",
+              "description": "The workspace itself was read, not a copy on this device"
             }
           }
         },

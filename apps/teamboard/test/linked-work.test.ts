@@ -4,6 +4,7 @@ import { ADD_WORK_MAX_AGE_MS, linkOf, linksByTask, openWork, readAddWork, readBa
 
 const NOW = 1_800_000_000_000;
 const ID = "abcdefgh12345678";
+const LEAD: Work = { from: "made", title: "Acme", back: { app: "local.leads", key: "record:leads:r1" } };
 const NOTE: Work = { from: "notes", title: "Launch notes", back: { noteId: "n1" } };
 const sent = (o: Record<string, unknown> = {}) => ({ addWork: { v: 1, id: ID, at: NOW, ...NOTE, ...o } });
 const read = (o: Record<string, unknown> = {}) => readAddWork(sent(o), NOW);
@@ -17,6 +18,7 @@ describe("what arrives", () => {
     expect(read({ from: "creative", back: { session: "c1", title: "Retro", kind: "review", card: "0f8fad5b-d9cb-469f-a165-70867728950e" } })).toMatchObject({ ok: true, work: { back: { card: "0f8fad5b-d9cb-469f-a165-70867728950e" } } });
     expect(read({ from: "creative", back: { session: "c1", title: "Retro", kind: "review", card: "l:n0123456789abcdef" } })).toMatchObject({ ok: true });
     expect(read({ from: "schedule", back: { eventId: "e1", day: "2028-02-29" } })).toMatchObject({ ok: true, work: { from: "schedule", back: { eventId: "e1", day: "2028-02-29" } } });
+    expect(read(LEAD as never)).toEqual({ ok: true, id: ID, work: LEAD });
     for (const none of [undefined, null, "x", {}, { taskId: "t1" }, { addWork: undefined }]) expect(readAddWork(none, NOW)).toBeNull();
   });
   it("refuses anything else in words that name the app when it is known", () => {
@@ -39,6 +41,15 @@ describe("what arrives", () => {
     }
     expect(read({ from: "toString" })).toMatchObject({ ok: false, message: expect.stringContaining("Try again from the app you came from.") });
     expect(readAddWork({ addWork: "x" }, NOW)).toMatchObject({ ok: false });
+  });
+  it("takes only a record's key of an app that is not Mini's own, and nothing beside it", () => {
+    const back = LEAD.back;
+    for (const bad of [{}, { app: "local.leads" }, { key: "record:leads:r1" }, { ...back, text: "x" }, { ...back, app: "dev.mini.notes" }, { ...back, app: "Leads" }, { ...back, app: "../x" }, { ...back, key: "leads:r1" }, { ...back, key: "record:leads:" },
+      { ...back, key: "record:leads:a b" }, { ...back, key: "mine:r1" }, { ...back, key: `record:leads:${"x".repeat(120)}` }, { ...back, key: 4 }, { noteId: "n1" }]) {
+      const r = read({ from: "made", back: bad } as never);
+      expect(r, JSON.stringify(bad)).toMatchObject({ ok: false, message: expect.stringContaining("Try again from the app you came from.") });
+    }
+    expect(read({ from: "notes", back } as never)).toMatchObject({ ok: false });
   });
   it("refuses what is older than ten minutes, or from a clock that far ahead", () => {
     expect(read({ at: NOW - ADD_WORK_MAX_AGE_MS })).toMatchObject({ ok: true });
@@ -71,6 +82,16 @@ describe("what is kept", () => {
     if (!link) throw new Error("no link");
     expect(readLink(link.key, stored(link))).toEqual(link);
   });
+  it("is one link for a record, whatever it is called now, and another for one of the same id in another table or app", () => {
+    const at = (back: { app: string; key: string }, title = "Acme"): Work => ({ from: "made", title, back });
+    const one = { app: "local.leads", key: "record:leads:r1" };
+    expect(workKey("t1", at(one))).toBe(workKey("t1", at(one, "Acme Ltd")));
+    expect(new Set([one, { ...one, app: "local.crm" }, { ...one, key: "record:deals:r1" }, { ...one, key: "record:leads:r2" }].map((b) => workKey("t1", at(b)))).size).toBe(4);
+    const link = linkOf("t1", at(one), 5);
+    if (!link) throw new Error("no link");
+    expect(stored(link)).toEqual({ t: "work", v: 1, task: "t1", from: "made", title: "Acme", back: one, at: 5 });
+    expect(readLink(link.key, stored(link))).toEqual(link);
+  });
   it("is one link for an event, whichever of its dates it was added from", () => {
     const meeting = (eventId: string, day: string): Work => ({ from: "schedule", title: "Standup", back: { eventId, day } });
     expect(workKey("t1", meeting("e1", "2027-01-15"))).toBe(workKey("t1", meeting("e1", "2027-01-22")));
@@ -99,6 +120,12 @@ it("opens the thing in its app, or says why not", async () => {
   expect(await to([{ id: "dev.mini.notes", enabled: true }])).toBeNull();
   expect(await to(new Error("offline"))).toBeNull();
   expect(openView.mock.calls).toEqual([[{ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } }], [{ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } }]]);
+  // A record: its app gets the key alone, as it does from a teammate's link.
+  openView.mockClear();
+  expect(await openWork(LEAD, { openView, request: async () => [{ id: "local.leads", name: "Leads", enabled: true }] })).toBeNull();
+  expect(openView.mock.calls).toEqual([[{ app: "local.leads", view: "main", params: { sharedItem: "record:leads:r1" } }]]);
+  expect(await openWork(LEAD, { openView, request: async () => [{ id: "local.leads", name: "Leads", enabled: false }] })).toBe("Leads is turned off. Turn it on in the Library, then try again.");
+  expect(await openWork(LEAD, { openView, request: async () => [] })).toContain("is not installed here.");
   // One card of a session: Creative gets the card beside the session.
   openView.mockClear();
   const back = { session: "s1", title: "Retro", kind: "review", card: "c1" };
