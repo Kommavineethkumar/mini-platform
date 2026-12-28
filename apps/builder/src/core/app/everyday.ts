@@ -17,6 +17,10 @@ export const EVERYDAY_PARTS: Readonly<Record<string, string>> = {
   });
   return { all: spec, key, one: t.one || words(key), title: t.fields[t.title] ? t.title : fields[0].name, fields };
 }`,
+  // A file and a record of another app are kept as `{ ref, name }`; people read, search and sort by the name.
+  miniPlain: r`function miniPlain(v) {
+  return v && typeof v === "object" && !Array.isArray(v) ? v.name || "" : v;
+}`,
 };
 
 const css = {
@@ -32,7 +36,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   const s = miniSpec(tableName), o = options || {}, table = mini.table(s.key), id = record && record.id, opened = id ? table.get(id) : null;
   if (id && !opened) return null;
   const d = miniEl("dialog", "dialog mk-edit", null, { "data-mini-editor": "", "aria-labelledby": "mini-editor-title" }), f = miniEl("form"), body = miniEl("div"), bar = miniEl("div", "toolbar mk-end");
-  const cap = s.one.charAt(0).toUpperCase() + s.one.slice(1), name = (x) => String((x && x[s.title]) || cap);
+  const cap = s.one.charAt(0).toUpperCase() + s.one.slice(1), name = (x) => String((x && miniPlain(x[s.title])) || cap);
   const cancel = miniEl("button", "button quiet", "Cancel", { type: "button" }), save = miniEl("button", "button primary", "Save", { type: "submit" });
   f.append(miniEl("h2", "", o.title || (opened ? "Edit " : "New ") + s.one, { id: "mini-editor-title" }), body, bar);
   d.append(f);
@@ -92,7 +96,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   for (const f of s.fields) if (f.shown && f !== title && !(o.skip && o.skip.includes(f.name)) && /^(date|datetime|number|worked)$/.test(f.type)) sorts.push([f.name, f.label + (/^date/.test(f.type) ? ", soonest first" : ", lowest first")], ["-" + f.name, f.label + (/^date/.test(f.type) ? ", latest first" : ", highest first")]);
   const titleOf = (f, id) => {
     const to = miniSpec(f.more), x = id ? mini.table(to.key).get(id) : null;
-    return x ? String(x[to.title] || "") : "";
+    return x ? String(miniPlain(x[to.title]) || "") : "";
   };
   const kept = () => {
     let x = o.sort || "";
@@ -159,7 +163,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   el.setAttribute("role", "search");
   el.replaceChildren(views.select, box, ...picks.map((p) => p.e), order, line);
   const value = (x) => {
-    const n = sort.replace(/^-/, ""), v = x[n];
+    const n = sort.replace(/^-/, ""), v = miniPlain(x[n]);
     return v === null || v === undefined || v === "" ? null : v;
   };
   const api = {
@@ -170,7 +174,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       const words = flat(box.value).split(/\s+/).filter(Boolean), out = records.filter((x) => {
         if (picks.some((p) => p.e.value && String(x[p.f.name] ?? (p.f.type === "yesno" ? false : "")) !== p.e.value)) return false;
         if (!words.length) return true;
-        const text = flat(s.fields.map((f) => f.type === "link" ? titleOf(f, x[f.name]) : f.type === "file" || f.type === "yesno" ? "" : Array.isArray(x[f.name]) ? x[f.name].join(" ") : x[f.name] ?? "").join(" ") + " " + (o.words ? o.words(x) : ""));
+        const text = flat(s.fields.map((f) => f.type === "link" ? titleOf(f, x[f.name]) : f.type === "file" || f.type === "yesno" ? "" : Array.isArray(x[f.name]) ? x[f.name].join(" ") : miniPlain(x[f.name]) ?? "").join(" ") + " " + (o.words ? o.words(x) : ""));
         return words.every((w) => text.includes(w));
       });
       const down = sort.startsWith("-") ? -1 : 1;
@@ -194,8 +198,8 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
 };
 
 export const EVERYDAY_NEEDS: Readonly<Record<string, readonly string[]>> = {
-  editor: ["miniEl", "miniCss", "miniSpec", "fields", "undoToast"],
-  finder: ["miniEl", "miniCss", "miniSpec", "savedViews"],
+  editor: ["miniEl", "miniCss", "miniSpec", "miniPlain", "fields", "undoToast"],
+  finder: ["miniEl", "miniCss", "miniSpec", "miniPlain", "savedViews"],
 };
 
 /** How the model calls them (look.ts `HELPER_SIGNATURES`). */

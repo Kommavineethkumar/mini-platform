@@ -29,6 +29,7 @@ import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import { OPEN_USE } from "./links";
 import { opensLink } from "./press";
 import { openRecordBootSource, recordWords } from "./openRecord";
+import { SHOW_RECORD } from "./sharedRecordLinks";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
 import { quickWords } from "./quickWords";
 import { SEND_USE } from "./sends";
@@ -501,6 +502,8 @@ export interface SurfaceManifest {
   launcher?: Record<string, unknown>;
   /** Live data sets offered by this app to other Mini apps (`sharedData.ts`). */
   sharedData?: Record<string, unknown>[];
+  /** Opens one record of this app for another made app that keeps a link to it (sharedRecordLinks.ts). */
+  intents?: Record<string, unknown>[];
 }
 
 /**
@@ -563,7 +566,9 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
       handler: "worker",
     });
   }
-  if (uses.tables) out.actions.push(...recordManifestActions(namespaceOf(d.id), name, uses.tables), ...(teamKeyFor(d, uses) ? sharedManifestActions(namespaceOf(d.id), name, uses.tables) : []));
+  const teamKey = teamKeyFor(d, uses);
+  if (uses.tables) out.intents = [{ intent: SHOW_RECORD, title: `Open in ${name}`, view: "main" }];
+  if (uses.tables) out.actions.push(...recordManifestActions(namespaceOf(d.id), name, uses.tables), ...(teamKey ? sharedManifestActions(namespaceOf(d.id), name, uses.tables, teamKey) : []));
   const launch = launcherManifest(namespaceOf(d.id), name, uses.tables ?? [], app.html);
   if (launch) {
     out.actions.push(...launch.actions);

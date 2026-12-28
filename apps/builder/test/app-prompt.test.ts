@@ -40,10 +40,12 @@ describe("systemPrompt", () => {
     expect(systemPrompt()).toMatchSnapshot();
   });
 
-  it("plans for a team where the app is for one, and promises no roles or hidden records", () => {
+  it("plans for a team where the app is for one, and leaves who may do what to Mini", () => {
     const plan = briefSystemPrompt();
     expect(plan).toContain("everyone in it sees and changes the same records");
-    expect(plan).toContain("There are no roles and no hidden records");
+    expect(plan).toContain("plan no roles or permissions");
+    expect(plan).toContain("No record is hidden from some of them");
+    expect(systemPrompt()).toContain('data-mini-needs="add leads"');
     expect(plan).not.toMatch(/Not there:[^\n]*several people/);
   });
 

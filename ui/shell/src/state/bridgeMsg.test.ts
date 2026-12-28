@@ -396,6 +396,8 @@ describe("what a built app could not save", () => {
     expect(m("unsaved", { on: false })).toEqual({ type: "unsaved", on: false });
     expect(m("unsaved", { on: "yes" })).toBeNull();
     expect(m("unsaved", {})).toBeNull();
+    expect(m("typing", { on: true, words: "x" })).toEqual({ type: "typing", on: true });
+    expect(m("typing", { on: 1 })).toBeNull();
   });
   it("hears an app made before 1.8.0, whose message is no envelope, and keeps none of its words", () => {
     const win = {}, old = (data: unknown, source: unknown = win, origin = "null") => parseAppMessage({ data, source, origin }, win, "http://127.0.0.1:7410");
@@ -559,5 +561,9 @@ describe("schedule.others", () => {
     for (const bad of [{ place: "local:me" }, { place: `${place}0` }, { id: "" }, { id: "a\nb" }, { id: "x".repeat(257) }, { day: "today" }, { day: undefined }]) {
       expect(ok({ mini: 1, type: "schedule.others.open", place, id: "e1", day: "2026-12-24", ...bad })).toBeNull();
     }
+  });
+  it("asks for \"Who can do what\" only with an app's team key", () => {
+    expect(ok({ mini: 1, type: "shared.roles", key: "k3y0fth1s", app: "dev.mini.notes" })).toEqual({ type: "shared.roles", key: "k3y0fth1s" });
+    for (const key of [undefined, "", "a", "Key", "a.sharing", "../x", "x".repeat(17)]) expect(ok({ mini: 1, type: "shared.roles", key })).toBeNull();
   });
 });

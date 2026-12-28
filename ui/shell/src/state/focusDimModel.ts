@@ -142,7 +142,7 @@ export function requestEntry(r: Pick<ApprovalRequest, "id" | "summary" | "kind">
  *  assignment, a bot's progress) waits silently for the digest. */
 export function inboxOutcome(n: Pick<InboxNote, "kind">): { kind: FocusKind; outcome: FocusOutcome; why?: string } {
   if (n.kind === "task" || n.kind === "message") return { kind: "mention", outcome: "dot", why: "It mentions you." };
-  if (n.kind === "app_review") return { kind: "approval", outcome: "dot", why: "It waits for your answer." };
+  if (n.kind === "app_review" || n.kind === "app_offer") return { kind: "approval", outcome: "dot", why: "It waits for your answer." };
   if (n.kind === "review_requested" || n.kind === "assigned_plan_revision_ready") return { kind: "approval", outcome: "dot", why: "It waits for your review." };
   return { kind: "inbox", outcome: "held" };
 }

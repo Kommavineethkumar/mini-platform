@@ -13,7 +13,7 @@ const NOT_KEPT = "What people add would not be kept";
 
 /** The first kind that matches by code, else by text, names the problem. */
 const KINDS: readonly Kind[] = [
-  [[], /mini\.(?:keepFile|fileUrl)\b/, "Files people add would not be kept"],
+  [[], /mini\.(?:keepFile|fileUrl|viewFile)\b/, "Files people add would not be kept"],
   [["html.storage"], /nothing is kept in them|declares no tables|block does not declare|reaches past localStorage/, NOT_KEPT],
   [["app.tables"], /\btable\b.*(?:fields?\b|declared twice|in it\b)|cannot be a table name|at most \d+ tables|is not a table of this app/, "The lists it keeps are not set up right"],
   [["js.syntax"], /^The script has a mistake/, "A mistake in its code stops the app from starting"],

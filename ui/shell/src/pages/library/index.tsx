@@ -35,6 +35,7 @@ import { AppSettings, focusAreas } from "./AppSettings";
 import { FileDialog } from "./FileDialog";
 import { OfflineNote, useOnline } from "./OfflineNote";
 import { ProbationNotes } from "./ProbationNotes";
+import { RetiredApps } from "./RetiredApps";
 import { CatalogSources, CatalogSourcesDialog } from "./CatalogSources";
 import { LibraryMenu } from "./LibraryMenu";
 import { leaveOff, pickUp } from "./leftOff";
@@ -655,11 +656,13 @@ export function LibraryPage(props: PageProps) {
     }
     const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} view={view} query={sought} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} isNew={isNew} lit={lit} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
     const part = (id: string, title: string, list: RichEntry[], all?: ComponentChildren) => list.length > 0 && <section class="lib-shared" aria-labelledby={id}>{all ? <div class="lib-shared-head"><h3 id={id}>{title}</h3>{all}</div> : <h3 id={id}>{title}</h3>}{grid(list, title)}</section>;
-    if (!sharedHere.length && !split) return grid(listed);
+    const gone = !filtersActive && <RetiredApps tree={tree.data} has={(id) => installedAll.some((x) => x.id === id)} onGet={get} />;
+    if (!sharedHere.length && !split) return <>{grid(listed)}{gone}</>;
     return <>
       {part("lib-shared-h", "Shared with you", sharedHere, team && <LinkButton size="sm" tone="muted" label="See all the apps your team made" onClick={() => goMade("all")}>See all</LinkButton>)}
       {split ? <>{part("lib-get-h", "Apps you can add", toGet)}{part("lib-have-h", "Apps you have", have)}</>
         : part("lib-rest-h", "Everything else", rest)}
+      {gone}
     </>;
   };
 

@@ -113,22 +113,40 @@ before use; the rest is changed by asking.
 
 ## Made for a team
 
-Most apps can be shared; four are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; seven are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads, what is known, and what to do
-after) and **Event day** (the plan minute by minute, with what is on now and one press to move the rest).
+after), **Event day** (the plan minute by minute, with what is on now and one press to move the rest) and **Access desk** (who asks for a system,
+who says yes, who sets it up, everything to take away when somebody leaves, and a review where each owner says what stays). Access desk only
+keeps the record: it gives and takes nothing by itself and says so with "To do by hand". The sixth is **Interviews** (who talks to each
+candidate, what everybody thinks, and what is decided and why). The seventh is **Support** (who asks for help and who answers, everything that
+was said, the answers worth keeping, and whether it gets better from week to week). It sends nothing: a reply is copied to paste where the
+person wrote.
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
   sharing from the line at the top, who added what, comments, handing over, mentions, the Agent and search.
 - **`together.ts` puts the shared part in.** A page says `/*together*/`, `<!--together-->` and `//together` where the styles, the form and the
   script go, and gives its tables (`TABLES`), what goes with a record that is removed (`PARTS`), the fields that hold a name (`WHO`), and the fields the app
   sets itself (`QUIET`). It gets a form for every table, Undo over several records, people with their initials, Only mine, copying as
-  text, views by keyboard, and the widget and reminders.
+  text, views by keyboard, and the widget and reminders. A helper that a page never names is left out of it, so the page stays small.
 - **Who somebody is comes from Mini** once the app is shared (`mini.people()`); before that a name is typed once. Names are suggested from the
   team and from the records, and a part nobody has says so.
 - **What nobody has can be taken with one press** ("Take it", "Be the buddy"), and what somebody may not do is not offered to them: buttons
   carry `data-mini-needs`, and the names, boxes and states of records ask `mini.can` where Mini has it. What was said stays readable.
+- **Mini's own apps work on them too.** What is planned is kept as a date, so it stands on Schedule; when something
+  was said is kept as text, so it doesn't. What ends has a state with "Over" or a yes or no called `done`, which the Board can
+  set, and the app never expects that its own button was pressed. A name in `who`, `lead` or `buddy` goes before anything the app would say.
+  The form of a record adds it to the Board where Mini offers that (`mini.links`), and what has a task there says how far it is.
+- **They look soft, like the icons of apps.** White cards with round corners and a gentle shadow on Mini's own page, one pale shade where the
+  eye should go first, bars and rings a little lighter than their colour, and a pale colour for each person that stays the same everywhere.
+  No thick edges, no coloured bands, no loud blocks. Words keep their contrast: a shade behind them is pale and the words on it are darker.
+- **Everybody thinks for themselves first.** In Interviews what the others answered shows once one has answered too, and a decision says how
+  many said yes, who has not answered, and why it was decided so. That is a courtesy on the screen and no lock: the page says that everybody who
+  uses the app can read what is written.
 - **Each says what everybody can read.** They keep names, dates and work, and nothing about health, pay or papers.
+- **Two people can do the same thing at once.** In Support, whoever writes a reply hears that somebody else has the request, or replied first.
+  What a record says of itself can be older than what stands with it (a teammate was offline, a task was moved on the Board), so where it
+  matters the app goes by what stands with it: nobody waits for somebody whose words came last.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
 ## What every one does

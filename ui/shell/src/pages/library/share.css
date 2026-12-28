@@ -5,8 +5,23 @@
 .sha-list { margin: 0; padding-inline-start: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-body); }
 .sha-people { display: flex; flex-direction: column; gap: var(--sp-2); margin-inline-start: var(--sp-6); }
 .sha-rows { display: flex; flex-direction: column; gap: var(--sp-2); max-height: 220px; overflow-y: auto; padding: var(--sp-1) var(--sp-05); }
-.sha-who { margin-top: calc(-1 * var(--sp-05)); display: inline-flex; align-items: center; gap: var(--sp-2); }
+.sha-who { display: inline-flex; vertical-align: top; align-items: center; gap: var(--sp-2); }
 .sha-now { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill2); font-size: var(--fs-body); }
-.sha-now > div { display: flex; flex-direction: column; min-width: 0; }
+.sha-now > div { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.sha-now > .btn { flex: none; }
 .sha-outside { margin-inline: calc(-1 * var(--sp-3)) auto; }
 .sha-again { display: flex; margin-top: var(--sp-1); }
+/* Who looks after a shared app (KeepApp.tsx, KeepLine.tsx, RetiredApps.tsx). */
+.keep-choice { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); font-size: var(--fs-body); }
+.keep-choice > div { display: flex; flex-direction: column; min-width: 0; }
+.keep-choice b { font-weight: var(--fw-semibold); }
+.keep-choice > .btn { flex: none; }
+.keep-choice + .keep-choice { padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.keep-note { margin: 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill2); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.keep-who { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); }
+.keep-gone { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.keep-gone li { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) 0; }
+.keep-gone li + li { border-top: 1px solid var(--line); }
+.keep-gone li > span { display: flex; flex-direction: column; flex: 1; min-width: 0; font-size: var(--fs-body); }
+/* The button is taller than the row: it takes no height of its own, so the words stay on the row's line. */
+.keep-who .btn { margin-block: calc(-1 * var(--sp-15)); }

@@ -18,6 +18,7 @@ import { isAppNotification } from "@mini/types";
 import { noteWords } from "../state/itemDiscussions";
 import { openAsk, type EveryoneAsk } from "../state/inboxEveryone";
 import { InboxAccess } from "./InboxAccess";
+import { InboxAppAsk } from "./InboxAppAsk";
 import { InboxAnswer, InboxPicks, answerable, offersAnswer } from "./InboxAnswer";
 import { Picks, askWords } from "./InboxEveryone";
 import "./inbox.css";
@@ -189,6 +190,7 @@ function Row({ s, v }: { s: Stop; v: InboxView }) {
         <div class="walk-answers">
           <InboxPicks it={it} who={v.who} fresh={fresh} says follow={answering} back={focusCard} />
           <InboxAccess it={it} fresh={fresh} />
+          <InboxAppAsk it={it} fresh={fresh} />
           <InboxAnswer it={it} who={v.who} fresh={fresh} follow={answering} back={focusCard} />
         </div>
       )}

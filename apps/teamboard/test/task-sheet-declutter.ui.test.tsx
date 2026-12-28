@@ -193,3 +193,12 @@ it("wraps a long title in full, and keeps it one line of text", async () => {
   expect(title.value).toBe("Release checklist");
   expect(title.parentElement?.getAttribute("data-title")).toBe("Release checklist"); // the copy that sizes the box
 });
+
+it("says a task to who may only read it as words, with the keyboard at its foot", async () => {
+  await show({ ...task, due: "2026-12-03", risk: "low" }, { write: false });
+  expect(root.querySelector('[aria-label="Due"]')).toBeNull();
+  expect(root.querySelector("time.due-read")?.textContent).toMatch(/Dec 3/);
+  expect(root.querySelector("#ts-col")?.closest(".kv")?.hasAttribute("data-read")).toBe(true);
+  expect(root.querySelector("#ts-notes")?.hasAttribute("data-read")).toBe(true);
+  await vi.waitFor(() => expect(document.activeElement?.closest(".df")).toBeTruthy());
+});

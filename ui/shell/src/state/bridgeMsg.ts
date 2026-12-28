@@ -27,6 +27,7 @@ import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, typ
 import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@mini/types/pageDrop";
 import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type FilesInto } from "@mini/types/fileDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
+import { isAppId, isFieldName, isRecordId, parseAppFields, type AppFieldValue } from "@mini/types/appRecords";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_NAMED_BYTES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import { pickTitle } from "@mini/types/sharedPick";
@@ -82,6 +83,8 @@ export type AppMessage =
   | { type: "shared.gone"; key: string }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
   | { type: "shared.ask"; act: SharedAsk; /** Whom to hand it to, as the app has it. */ to?: SharedTo }
+  /** Open Mini's own window for who can do what with the records this app shares, which are kept under its sharing key. */
+  | { type: "shared.roles"; key: string }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
   | { type: "shared.open"; app: string; key: string; context?: Context }
   /** The person chooses one of the team's items for the app: opens the shell's own list (frame/itemPickFrames.ts). */
@@ -271,6 +274,11 @@ export type AppMessage =
   // One thing of the app's own taken to a place the person chooses in the shell's dialog (state/takeStore.ts). Answered with
   // `places.take.result {re, answer}`.
   | ({ type: "places.take"; id: string } & TakeAsk)
+  // The records apps made in Builder share with the workspace, for the apps of Mini that show them together (state/appRecords.ts checks the
+  // app and the place). Answered with `appRecords.kinds.result {re, kinds}`, `.read.result {re, read}` and `.change.result {re, answer}`.
+  | { type: "appRecords.kinds"; id: string }
+  | { type: "appRecords.read"; id: string; app: string; table: string }
+  | { type: "appRecords.change"; id: string; app: string; table: string; record: string; fields: Record<string, AppFieldValue>; expect?: Record<string, AppFieldValue> }
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -298,6 +306,8 @@ export type AppMessage =
   | { type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
   /** An app made in Builder: its page holds changes that Mini has not stored (`on`), or everything is stored again. */
   | { type: "unsaved"; on: boolean }
+  /** An app made in Builder: someone is in the middle of typing in it (`on`), or no more. Only a new version of the app waits for it. */
+  | { type: "typing"; on: boolean }
   /**
    * An app made in Builder before 1.8.0 could not save, or not read what it had saved (`reading`). Its page says so to nobody else and
    * does not try again. The one message without `mini: 1`: those pages are in people's Mini as they are.
@@ -506,6 +516,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const to = act === "handOver" ? parseSharedTo(d.to) : undefined;
       return act ? { type: "shared.ask", act, ...(to ? { to } : {}) } : null;
     }
+    case "shared.roles": return typeof d.key === "string" && /^[a-z0-9]{2,16}$/.test(d.key) ? { type: "shared.roles", key: d.key } : null;
     case "shared.open": {
       const app = str(d.app, LIMITS.id), key = parseSharedKey(d.key), context = parseOpenContext(d.context);
       return app && app !== "core" && key && context !== null ? { type: "shared.open", app, key, ...(context ? { context } : {}) } : null;
@@ -880,6 +891,13 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return id && text ? { type: "room.paste", id, text } : null;
     }
     case "beside.list": return id ? { type: "beside.list", id } : null; // the answer is `beside.list.result {re}`
+    case "appRecords.kinds": return id ? { type: "appRecords.kinds", id } : null;
+    case "appRecords.read": return id && isAppId(d.app) && isFieldName(d.table) ? { type: "appRecords.read", id, app: d.app, table: d.table } : null; // both go into an address
+    case "appRecords.change": {
+      const fields = parseAppFields(d.fields), expect = d.expect === undefined ? undefined : parseAppFields(d.expect);
+      if (!id || !isAppId(d.app) || !isFieldName(d.table) || !isRecordId(d.record) || !fields || expect === null) return null;
+      return { type: "appRecords.change", id, app: d.app, table: d.table, record: d.record, fields, ...(expect ? { expect } : {}) };
+    }
     case "places.count": return id ? { type: "places.count", id } : null; // the answer is `places.count.result {re}`
     case "places.read": // a room name goes into an address and a storage key, so nothing but a plain one passes
       return id && typeof d.room === "string" && PLACE_ROOM.test(d.room) ? { type: "places.read", id, room: d.room } : null;
@@ -1021,6 +1039,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "unsaved":
       return typeof d.on === "boolean" ? { type: "unsaved", on: d.on } : null;
+    case "typing":
+      return typeof d.on === "boolean" ? { type: "typing", on: d.on } : null;
     case "toolbar.state": {
       if (d.state === null) return { type: "toolbar.state", state: null };
       const state = parseToolbarState(d.state);

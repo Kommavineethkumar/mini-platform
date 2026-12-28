@@ -1,4 +1,4 @@
-// ---- Small parts ----------------------------------------------------------------------
+// ---- Small parts ----
 const $ = (id) => document.getElementById(id);
 /** An element with a class and what is in it: make("p", "sub", "Nothing yet"). */
 function make(tag, name, ...inside) {
@@ -48,14 +48,14 @@ function lasts(minutes) {
   return count(Math.round(m / 1440), "day");
 }
 
-// ---- Records --------------------------------------------------------------------------
+// ---- Records ----
 const SAID = JSON.parse(document.querySelector("script[data-mini-tables]").textContent);
 const rows = (table) => TABLES[table].all();
 /** The records that belong to one: partsOf("areas", "launch", id). */
 const partsOf = (table, field, id) => rows(table).filter((r) => r[field] === id);
 const titleOf = (table, r) => r[SAID[table].title] || `Untitled ${SAID[table].one}`;
 
-/** Adds a record. What belongs to an example is one too, so the examples can be tried out and still go together. */
+/** Adds a record. What belongs to an example is an example too. */
 function add(table, values) {
   const [field, type] = Object.entries(SAID[table].fields).find(([, t]) => t.startsWith("link")) || [];
   if (!field || !TABLES[type.split(": ")[1]].get(values[field])?.demo) return TABLES[table].add(values);
@@ -71,15 +71,15 @@ function remove(table, id) {
   gone.push([table, TABLES[table].remove(id)]);
   undoToast(`Removed ${short(name)}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
 }
-/** Changes several records at once, with one Undo for all of them: [[id, values], ...]. */
+/** Changes several records with one Undo: [[id, values], ...]. */
 function changeAll(table, changes, said) {
   const was = changes.map(([id, values]) => [id, Object.fromEntries(Object.keys(values).map((k) => [k, TABLES[table].get(id)[k]]))]);
   for (const [id, values] of changes) TABLES[table].update(id, values);
   if (said) undoToast(said, () => { for (const [id, values] of was) if (TABLES[table].get(id)) TABLES[table].update(id, values); });
 }
 
-// ---- People ---------------------------------------------------------------------------
-/** The teammates who use this app, as Mini knows them, and everyone who is named in it (WHO). */
+// ---- People ----
+/** The teammates as Mini knows them, and everyone who is named here (WHO). */
 const teammates = () => (mini.people ? mini.people() : []);
 const everyone = () => [...new Set([...teammates().map((p) => p.name), ...Object.entries(WHO).flatMap(([table, fields]) => rows(table).flatMap((r) => fields.map((f) => r[f])))].filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const me = () => teammates().find((p) => p.me)?.name || load("me", "");
@@ -90,10 +90,12 @@ function face(name) {
   el.setAttribute("aria-hidden", "true");
   el.toggleAttribute("data-me", isMe(name));
   el.toggleAttribute("data-none", !name);
+  // Everyone keeps one colour, also when only their first name was typed.
+  el.style.setProperty("--hue", [...(name || "").trim().toLowerCase().split(/\s/)[0]].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 200));
   return el;
 }
 const person = (name, none = "Nobody yet") => make("span", "person", face(name), make("span", name ? "" : "sub", name || none));
-/** Whether the person here may do that with a record: some teammates may only look, or only add. */
+/** Some teammates may only look, or only add. */
 const may = (what, table, id) => mini.can?.(what, table, id) !== false;
 /** Mini hides what somebody may not do. */
 function needs(el, what, table, id) { el.dataset.miniNeeds = `${what} ${table}`; if (id) el.dataset.miniRecord = id; return el; }
@@ -119,7 +121,7 @@ function taker(table, id, name, what, take, words = "Take it", none, key = id) {
   el.append(face(""), make("span", "", words));
   return el;
 }
-/** Everyone's or only one's own. Who that is, Mini knows once the app is shared; before that a name is typed once. */
+/** Everyone's or only one's own. Before the app is shared, a name is typed once. */
 let mine = load("mine", false) === true;
 const forMe = (name) => !mine || isMe(name);
 function drawWhose(el) {
@@ -135,27 +137,37 @@ function drawWhose(el) {
   if (document.activeElement !== name) name.value = load("me", "");
 }
 /** Mini's own comments on a record and handing it over, once the records are shared. */
+/** Its task on the team's Board, once there is one. The form adds it. */
+function onBoard(table, r) {
+  const at = mini.links?.(table, r.id);
+  return at?.task && at.board && named(button(`Board: ${at.task.column}`, "quiet", at.board, `board ${r.id}`), `Open the task for ${titleOf(table, r)}, ${at.task.column} on the Board`);
+}
 function talk(table, r) {
   const said = mini.comments?.(table, r.id);
   if (!said) return [];
-  return [make("span", "talk",
+  return [make("span", "talk", onBoard(table, r),
     named(button(said.count ? count(said.count, "comment") : "Comment", "quiet", said.open, `talk ${r.id}`), `Comments on ${titleOf(table, r)}`),
     said.hand && named(button("Hand over", "quiet", said.hand, `hand ${r.id}`), `Hand over ${titleOf(table, r)}`))];
 }
 
-// ---- Adding and editing ---------------------------------------------------------------
+// ---- Adding and editing ----
 let editing = null, form = null;
-/** Opens the form: on a record with `id`, else on a new one that starts with `given`. `then` gets the record once it is saved. */
+/** Opens the form: on a record with `id`, else on a new one from `given`. `then` gets what was saved. */
 function edit(table, { id, given = {}, title, why = "", then } = {}) {
   const opened = id ? TABLES[table].get(id) : null;
   editing = { table, id, opened, given, then };
   $("editor-name").textContent = title || `${opened ? "Change" : "New"} ${SAID[table].one}`;
   $("editor-why").textContent = why;
   $("editor-remove").hidden = !opened;
+  const at = opened && mini.links?.(table, id), board = $("editor-board");
+  board.hidden = !at?.board;
+  board.textContent = at?.task ? "Open its task" : "Add to the Board";
+  board.onclick = () => { $("editor").close(); at.board(); };
   form = fields($("editor-fields"), table, opened || given);
   const input = (name) => $("editor-fields").querySelector(`[name="${name}"]`);
   // What the app sets itself is not asked for, and a name is suggested from the people who are here.
   for (const name of QUIET[table] || []) if (input(name)) input(name).closest(".label").hidden = true;
+  if (typeof MOMENTS !== "undefined") for (const [name, type] of Object.entries(MOMENTS[table] || {})) input(name).type = type;
   for (const name of WHO[table] || []) input(name)?.setAttribute("list", "people");
   $("editor").showModal();
   [...$("editor-fields").querySelectorAll(".field")].find((el) => !el.closest("[hidden]"))?.focus();
@@ -184,7 +196,7 @@ $("editor").addEventListener("cancel", (e) => {
   form.error("This is not saved yet. Press Save to keep it, or Cancel to leave it.");
 });
 
-// ---- Copying as text ------------------------------------------------------------------
+// ---- Copying as text ----
 function copyText(name, text) {
   $("copy-name").textContent = name;
   $("copy-text").value = text;
@@ -204,7 +216,7 @@ $("copy-go").addEventListener("click", async () => {
 });
 $("copy-close").addEventListener("click", () => $("copy").close());
 
-// ---- Drawing --------------------------------------------------------------------------
+// ---- Drawing ----
 const TABS = [...document.querySelectorAll('[role="tab"]')];
 let view = TABS.some((t) => t.dataset.view === load("view", "")) ? load("view", "") : TABS[0].dataset.view;
 function show(name) { view = name; save("view", name); redraw(); }
@@ -218,7 +230,7 @@ TABS.forEach((tab, i) => {
     next.focus();
   });
 });
-/** Everything on screen, from the records: after every change, by the person here, a teammate or Mini's Agent. */
+/** Everything on screen, from the records, after every change by anybody. */
 function redraw() {
   const held = document.activeElement?.dataset?.key;
   for (const tab of TABS) { const on = tab.dataset.view === view; tab.setAttribute("aria-selected", String(on)); tab.tabIndex = on ? 0 : -1; }

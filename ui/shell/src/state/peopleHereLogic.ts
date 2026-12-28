@@ -6,7 +6,7 @@
 import * as MINI from "@mini/types/appIds";
 import type { Context } from "@mini/types";
 import { parseSharedItem, type SharedItem } from "@mini/types/sharedItem";
-import { PRESENCE_TTL_MS, bare, type PresenceEvent, type Teammate } from "./inboxLogic";
+import { PRESENCE_TTL_MS, bare, heardAt, type PresenceEvent, type Teammate } from "./inboxLogic";
 import { CORE } from "./layout";
 
 export const PEOPLE_TARGET = "core/people";
@@ -108,9 +108,11 @@ export function applyPeople(book: PeopleBook, ev: PresenceEvent & { target?: { i
     next.delete(key);
     return next;
   }
+  const seenAt = heardAt(ev, now);
+  if (was && was.seenAt > seenAt) return book;
   const next = new Map(book);
   const live = parseLive((ev.data?.peer as { live?: unknown } | undefined)?.live, now);
-  next.set(key, { id, name: nameOf(ev.data?.peer?.name), session, account, org, workspace, project, seenAt: now, live });
+  next.set(key, { id, name: nameOf(ev.data?.peer?.name), session, account, org, workspace, project, seenAt, live });
   if (!was) {
     const theirs = [...next].filter(([, s]) => s.id === id && s.account === account && s.org === org);
     if (theirs.length > SESSIONS_MAX) next.delete(theirs.reduce((a, b) => (b[1].seenAt < a[1].seenAt ? b : a))[0]);
