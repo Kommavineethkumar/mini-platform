@@ -26,7 +26,7 @@ const few = (all, by = ", ") => (all.length > 3 ? `${all.slice(0, 2).join(by)} a
 /** What a table keeps now: kinds, a choice's words, names of fields, how one is shown. tableFields() is Mini's. */
 const keeps = (table) => tableFields(table, { date: dateWords, name: nameOf, link: typeof website === "function" ? website : String });
 
-// Dates are kept as "2026-03-31": they sort as text.
+// Dates are kept as "2026-03-31".
 const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return dayOf(d); };
 const today = () => inDays(0);
@@ -53,13 +53,13 @@ function nextWords(table, r) {
   return next ? `. Next: ${dateWords(SHOW[table].due(next))}` : "";
 }
 //#end
-/** The heading a date goes under, in a list in date order. */
+/** The heading a date goes under. */
 function dueGroup(date) {
   if (!date) return "No date";
   const n = daysTo(date);
   return n < 0 ? "Late" : n === 0 ? "Today" : n <= 7 ? "Next 7 days" : "Later";
 }
-/** One line of the widget. Its date is written out, to stay right while the app is closed. */
+/** One line of the widget. Its date stays right while the app is closed. */
 const glance = (title, subtitle, date, table, record) => ({ title, table, record, ...(subtitle ? { subtitle } : {}), ...(date ? { badge: dateWords(date), ...(daysTo(date) < 0 ? { tint: "warn" } : {}) } : {}) });
 const byDate = (field) => (a, b) => (a[field] || "9999").localeCompare(b[field] || "9999");
 const newestFirst = (field) => (a, b) => (b[field] || "").localeCompare(a[field] || "") || b.createdAt - a.createdAt;
@@ -84,7 +84,7 @@ const money = (n) => written(n, { style: "currency", currency: currency(), ...(n
 const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
 
 // ---- Records ----
-/** A big table is read once as the page is drawn, not for every row. */
+/** A table is read once for each drawing. */
 const { once, whileRead } = readsOnce();
 const rows = (table) => [...once(table, () => TABLES[table].all())];
 /** Records that belong to one: linked("tasks", "project", id). */
@@ -243,7 +243,7 @@ function row(table, r, from) {
   if (lead && !ticks) li.append(lead);
   if (!from && page?.id === r.id) li.setAttribute("aria-current", "true");
 //#notes
-  // A note has links to press, so it stands beside the button.
+  // Its links can be pressed, so a note stands beside the button.
   const said = show.words && mini.long(titleOf(table, r, from));
   if (said) li.append(said);
 //#end
@@ -281,7 +281,7 @@ const DRAW = { list: drawList/*#board*/, board: drawBoard/*#end*//*#month*/, mon
 
 /** A filter goes by a field or by a function. */
 const filterOf = (by) => (typeof by === "string" ? (r) => r[by] : by);
-/** What is typed and picked above a list, and how many rows it shows. */
+/** What is typed and picked above a list. */
 const asked = {};
 /** A long list, a part at a time. */
 function firstOf(key, table, records, how) {
@@ -488,7 +488,7 @@ function openRecord(table, id) {
 /** Pressed in Mini's search. With a form open, Mini shows it. */
 mini.onOpen((r, table) => {
   if ($("editor").open) return false;
-  // With no page of its own: that of the record it belongs to.
+  // Else it is on the page it belongs to.
   const on = PAGES[table] ? [] : Object.keys(PAGES).flatMap((t) => (PAGES[t].lists || []).filter((l) => l.table === table && TABLES[t].get(r[l.by])).map((l) => [t, r[l.by]]));
   openRecord(...(on[0] || [table, r.id]));
 });
@@ -500,6 +500,11 @@ function drawRecord() {
   $("record-name").textContent = titleOf(table, r);
   $("record-sub").textContent = about.sub ? about.sub(r) : "";
   $("record-lead").replaceChildren(...[SHOW[table].lead?.(r, "page")].filter(Boolean));
+//#why
+  // What Mini set by itself at a stage ("rules" in the declaration), and a way back.
+  const why = TABLES[table].why(id);
+  $("record-why").replaceChildren(...(why ? [`${why.text} `, ...(mini.can("edit", table, id) ? [button("Undo", "quiet link", () => why.undo())] : [])] : []));
+//#end
   $("record-quick").replaceChildren(...(about.quick || []).filter(keeps(table).has).map((field) => {
     const options = keeps(table).words(field);
     if (!options.includes(r[field])) options.push(r[field]);
@@ -584,7 +589,7 @@ let editing = null;
 let form = null;
 function edit(table, id, given = {}, then = null) {
 //#first
-  // A task needs a project: with none yet, that is asked for first.
+  // A task needs a project, asked for first.
   const first = !id && FIRST[table];
   if (first && !given[first.by] && !rows(first.table).some((r) => !r.demo)) return edit(first.table, null, {}, { table, by: first.by, given });
 //#end
@@ -636,7 +641,7 @@ $("quick-form").addEventListener("submit", (e) => {
 //#end
 
 // ---- Mini: the widget and the reminders ----
-/** From the person's own records, never the examples. */
+/** Never from the examples. */
 function tellMini() {
   const own = (table) => rows(table).filter((r) => !r.demo);
   if (Object.keys(TABLES).every((t) => own(t).length === 0) && !load("widget", null)) return;

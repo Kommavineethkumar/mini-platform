@@ -23,7 +23,7 @@ import { HandMade, HandPanel, type StageHand, useHand } from "./HandPanel";
 import { ScreenPanel, type ScreensAt, type StageScreens } from "./ScreenPanel";
 import { TestButton, TestView } from "./TestFix";
 import { type TestHost, useTestFix } from "./useTestFix";
-import { useCompareGlide, useStageSize } from "./motion";
+import { motionNow, useCompareGlide, useStageSize } from "./motion";
 import { drawFrame } from "./repaint";
 
 /** Try it: the app works as it will in Mini. Edit: a press on the app picks what to change. Map: every screen of the app at once. Data: what it has saved. */
@@ -813,7 +813,7 @@ export function CompareLayer({ before, theme, kv, sandbox, onClose, words }: {
   const { glide, stop } = useCompareGlide(earlier, line);
   /** A press that puts the line somewhere else: it travels there. */
   const slide = (to: number) => { glide(x, to); setX(to); };
-  const doc = useMemo(() => buildAppDoc(before.html, { theme, textScale: textScaleNow(), ...(kv ? { kv } : {}) }), [before.html, theme, kv]);
+  const doc = useMemo(() => buildAppDoc(before.html, { theme, textScale: textScaleNow(), motion: motionNow(), ...(kv ? { kv } : {}) }), [before.html, theme, kv]);
   useEffect(() => {
     // Escape, or Compare pressed again, gives the keyboard back to the button that opened it.
     const opener = document.activeElement;

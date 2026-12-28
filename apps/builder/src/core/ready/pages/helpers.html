@@ -230,7 +230,7 @@ function asText() {
 }
 $("for").addEventListener("change", (e) => { about = e.target.value; save("for", about); redraw(); });
 $("open-only").addEventListener("click", () => { openOnly = !openOnly; save("openOnly", openOnly); redraw(); });
-$("tell").addEventListener("click", () => copyText("Copy as text", asText()));
+$("tell").addEventListener("click", () => copyText("Copy as text", asText));
 function newJob() {
   const last = rows("jobs").filter((j) => !j.demo).sort((a, b) => b.createdAt - a.createdAt)[0];
   edit("jobs", { given: { needed: 2, at: last && !isOver(last) ? last.at : `${inDays(7)}T09:00`, lead: me(), ...(last && !isOver(last) && { until: last.until, where: last.where, for: last.for }) }, then: showJob });
@@ -265,7 +265,7 @@ function drawHelped() {
       named(adder("Plan it again", "quiet", "jobs", () => (jobs.length > 1 ? planAgain(name, jobs) : sameAgain(j)), `plan ${j.id}`), `Plan it again: ${name}`));
   }));
 }
-$("thank").addEventListener("click", () => { const people = helpedOnes(); copyText("Thank you", `Thank you to everybody who helped: ${list(people.map((p) => p.name))}.`); });
+$("thank").addEventListener("click", () => copyText("Thank you", () => `Thank you to everybody who helped: ${list(helpedOnes().map((p) => p.name))}.`));
 
 /** Every job of something that is over, on new days, as far apart as they were. */
 let planning = null;

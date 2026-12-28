@@ -56,7 +56,7 @@ United States.
 ## Left as it is
 
 - The window that opens one record from Mini speaks the app's language (`core/app/windowWords.ts`). The other windows around a made app
-  (Records, Reports, the team bar) stay in English.
+  (Records, Reports, the team bar), and the line about what a record did by itself, stay in English.
 - Chinese in traditional characters keeps the English words of Mini's pieces.
 - The browser draws a date field in the computer's own format; what it saves is the same.
 

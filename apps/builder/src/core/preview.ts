@@ -225,6 +225,8 @@ export interface AppPreviewOptions {
   noted?: boolean;
   /** Settings, General, Text size, as a multiple of the usual size (app/textRoom.ts). An installed app hears it from Mini. */
   textScale?: number;
+  /** Settings, General, Motion, as it comes out with the computer's own setting (app/calm.ts). An installed app hears it from Mini. */
+  motion?: "full" | "reduced";
 }
 
 /** How long a copy waits before its first picture, for an app that reads what it kept, and after opening each screen. */
@@ -257,7 +259,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const real = Boolean(o.real) && !o.smoke;
   const derived = deriveCaps(page, [], []);
   const notify = derived.caps.includes("notify");
-  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE, tried: o.tried && !o.together && !o.smoke && !real ? TRIED_CHARS : 0 };
+  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, motion: o.motion, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE, tried: o.tried && !o.together && !o.smoke && !real ? TRIED_CHARS : 0 };
   // The internet and the AI model (app/reach.ts): never the real thing here. The smoke run is offline and the same every time.
   const reachConfig: PreviewReachConfig = {
     channel,
@@ -332,7 +334,7 @@ const lines = (text: string) => text.split("\n").length - 1;
  * Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. Returns the
  * in-frame store, for `AppPreviewOptions.smoke`.
  */
-function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string; tried?: number }, reach?: unknown, share?: unknown) {
+function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; motion?: "full" | "reduced"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string; tried?: number }, reach?: unknown, share?: unknown) {
   const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>, sampleUse?: unknown): { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>; dump(): Record<string, unknown> } };
   const store = mb.memory(cfg.kv, (reach as { sampleUse?: unknown } | undefined)?.sampleUse);
   // What the app holds, after each save that follows a press or a key of the person's. What it fills itself with as it starts is not
@@ -358,10 +360,12 @@ function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" 
     root.dataset.theme = theme;
   };
   setTheme(cfg.theme);
+  if (cfg.motion) root.dataset.motion = cfg.motion;
   win.addEventListener("message", (e) => {
     const d = e.data;
     if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel) return;
     if (d.type === "theme" && (d.theme === "light" || d.theme === "dark")) setTheme(d.theme);
+    if (d.type === "motion" && (d.motion === "full" || d.motion === "reduced")) root.dataset.motion = d.motion;
     if (d.type === "text-size" && typeof d.scale === "number" && d.scale >= 0.75 && d.scale <= 1.6) root.style.setProperty("--text-scale", String(d.scale));
   });
   // `allow-modals` lets a broken app open dialogs forever (`setInterval(alert)`), and each one blocks Builder. Two dialogs in a row

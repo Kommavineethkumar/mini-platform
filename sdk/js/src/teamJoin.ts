@@ -1,6 +1,7 @@
 // What becomes of a change to a shared record that was made with no connection, when somebody changed the same record meanwhile
 // (docs/design/builder-team-data.md). The Portal takes a change whole or not at all. So the part nobody else touched is sent again
 // by itself, and only what both of them changed is kept here until this person says which of the two stays.
+import type { Acted } from "@mini/types/recordRules";
 import { STEP_KEY } from "@mini/types/recordSteps";
 import { mergeFields } from "./collab";
 import { isRecord, sameData } from "./protocol";
@@ -48,7 +49,14 @@ export interface TeamClash {
 
 /** Undefined stands for a field that is not there: it is not stored. */
 const tidy = (v: RecordValue): RecordValue => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined));
-const changedIn = (from: RecordValue, to: RecordValue): string[] => [...new Set([...Object.keys(from), ...Object.keys(to)])].filter((k) => !sameData(from[k] ?? null, to[k] ?? null));
+/** What Mini keeps beside a record starts with "_", which no field does: nobody is asked about it. */
+const own = (name: string) => name.startsWith("_");
+const changedIn = (from: RecordValue, to: RecordValue): string[] => [...new Set([...Object.keys(from), ...Object.keys(to)])].filter((k) => !own(k) && !sameData(from[k] ?? null, to[k] ?? null));
+/** The fields that the app set by itself in a record, and that are still so (sdk/types/recordRules.ts). */
+const bySelf = (v: RecordValue): string[] => {
+  const did = (v._auto as Acted | null | undefined)?.did;
+  return Array.isArray(did) ? did.flatMap((d) => Object.entries(d?.set ?? {}).filter(([k, s]) => sameData(v[k] ?? null, s?.is ?? null)).map(([k]) => k)) : [];
+};
 
 /** The most files one field of a record holds (Builder, `RECORD_LIMITS.files`). */
 const FILES = 12;
@@ -78,7 +86,9 @@ export function takeApart(from: RecordValue, made: RecordValue, theirs: RecordVa
   const same = (v: RecordValue) => ({ ...v, ...Object.fromEntries(fields.map((f) => [f, theirs[f]])) });
   const part = whole.ok ? whole : mergeFields(same(base), same(mine), theirs);
   const send = part.ok ? tidy(part.value) : undefined;
-  return { ...(send && !sameData(send, tidy(theirs)) ? { send } : {}), fields };
+  // What the app set by itself is nobody's wish: beside what the other has there it is not worth a question.
+  const itself = new Set(bySelf(mine));
+  return { ...(send && !sameData(send, tidy(theirs)) ? { send } : {}), fields: fields.filter((f) => !own(f) && !itself.has(f)) };
 }
 
 /** The most records that wait for an answer. Older ones go first. */

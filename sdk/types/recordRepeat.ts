@@ -115,7 +115,7 @@ export function repeatRules() {
   /** What an import wrote on the record it brought in: the next one was made here (apps/builder/src/core/app/broughtIn.ts). */
   const IMPORT = "broughtIn";
   // "~:s.": what was done of its steps (recordSteps.ts), which the next one has still to do.
-  const META = ["id", "createdAt", "updatedAt", "addedBy", "addedById", "mine", IMPORT, DAY];
+  const META = ["id", "createdAt", "updatedAt", "addedBy", "addedById", "mine", IMPORT, DAY, "_auto"];
   const two = (n: number) => String(n).padStart(2, "0");
   const parts = (v: unknown) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})(T\d{2}:\d{2})?/.exec(typeof v === "string" ? v : "");

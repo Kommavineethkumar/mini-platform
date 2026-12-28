@@ -89,6 +89,9 @@ const RECORD = `
       <button class="button" type="button" id="record-remind">Reminders…</button>
       <button class="button" type="button" id="record-edit">Edit</button></div>
     </header>
+//#why
+    <p class="sub" id="record-why"></p>
+//#end
     <div class="figures" id="record-figures"></div>
     <div id="record-steps"></div>
     <div class="record-body">
@@ -214,6 +217,7 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set
   }
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.notes))) uses.add("notes");
   if (spec.reminders) uses.add("remind");
+  if (tables.some((t) => t.rules)) uses.add("why");
   for (const show of Object.values(spec.show)) { if (show.tick || show.done) uses.add("tick"); if (show.tickOn) uses.add("tickon"); for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k); }
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.every))) uses.add("every");
   if (spec.own) uses.add("own");

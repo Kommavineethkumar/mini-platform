@@ -55,7 +55,7 @@ export function LinkedWork({ links, times = NO_TIMES, records = NO_RECORDS, toda
     const want = next.current;
     if (want === null) return;
     const to = [...(box.current?.querySelectorAll<HTMLElement>("[data-work]") ?? [])].find((el) => el.dataset.work === want)
-      // A meeting or a record that is gone has no Open button: its row's Remove takes the focus.
+      // A meeting or a record that is gone, or not for this person, has no Open button: its row's Remove takes the focus.
       ?? [...(box.current?.querySelectorAll<HTMLElement>("li[data-row]") ?? [])].find((el) => el.dataset.row === want)?.querySelector<HTMLElement>("button");
     if (to) { next.current = null; to.focus({ preventScroll: true }); }
   }, [links, removed]);
@@ -73,7 +73,7 @@ export function LinkedWork({ links, times = NO_TIMES, records = NO_RECORDS, toda
     try { await step(); } catch (e) { next.current = null; setError(messageOf(e)); }
     finally { busy.current = false; }
   };
-  const titleOf = (l: AnyLink): string => { const r = records.get(l.key); return r && r !== "gone" ? r.title : linkNow(l, times).title; };
+  const titleOf = (l: AnyLink): string => { const r = records.get(l.key); return r && typeof r !== "string" ? r.title : linkNow(l, times).title; };
   const goneNow = (l: AnyLink): boolean => times.get(l.key) === "gone" || records.get(l.key) === "gone";
   const remove = (link: AnyLink) => run(async () => {
     const said = { title: titleOf(link), gone: goneNow(link) };
@@ -95,7 +95,7 @@ export function LinkedWork({ links, times = NO_TIMES, records = NO_RECORDS, toda
               <WorkIcon face={face} />
               <span class="work-t"><span title={title}>{title}</span> <span class={at || record ? "work-meta work-when" : "work-meta"} title={at || record ? meta : undefined}>{meta}</span></span>
               {!personal && isPrivate(l) && <span class="work-mine muted" title="Nobody else on this board sees this link"><Icon name="lock" size={12} />Only you</span>}
-              {!goneNow(l) && <button type="button" class="btn sm" data-work={l.key} aria-label={`Open ${title} in ${face.name}`} title={`Open in ${face.name}`} onClick={() => void open(l)}>Open</button>}
+              {!goneNow(l) && record !== "closed" && <button type="button" class="btn sm" data-work={l.key} aria-label={`Open ${title} in ${face.name}`} title={`Open in ${face.name}`} onClick={() => void open(l)}>Open</button>}
               {mayChange(l) && <IconButton icon="x" size={12} label={`Remove ${title} from this task`} onClick={() => void remove(l)} />}
             </li>
           );

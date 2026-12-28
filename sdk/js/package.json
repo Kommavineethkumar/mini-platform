@@ -172,6 +172,10 @@
       "types": "./src/joinedRecords.ts",
       "default": "./src/joinedRecords.ts"
     },
+    "./commentTalk": {
+      "types": "./src/commentTalk.ts",
+      "default": "./src/commentTalk.ts"
+    },
     "./madeRecords": {
       "types": "./src/madeRecords.ts",
       "default": "./src/madeRecords.ts"
