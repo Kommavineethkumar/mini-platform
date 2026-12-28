@@ -80,6 +80,7 @@ const wordsOf = (f: TableField): FieldWord[] => (f.options ?? []).map((word) => 
 function rowOf(html: string, tables: readonly TableSpec[], t: TableSpec, f: TableField, added: boolean): FieldRow {
   const side = (s: WorkSide): RowSide => ("number" in s ? { typed: String(s.number) } : s);
   // What people typed in a field is still there: it never becomes one that is worked out, nor the other way round.
+  if (f.works?.op === "numbered") return { id: f.name, label: f.label ?? plainName(f.name), type: "numbered", kinds: [] };
   if (f.works) return { id: f.name, label: f.label ?? plainName(f.name), type: "worked", kinds: ["worked"], work: { a: side(f.works.a), op: f.works.op, b: side(f.works.b) } };
   // Its words are Mini's own (sdk/types/recordRepeat.ts): it has another name, or it goes.
   if (f.repeat) return { id: f.name, label: f.label ?? plainName(f.name), type: "choice", kinds: [], fixed: true, kindWords: "How often it comes back" };
@@ -147,6 +148,7 @@ function typeText(row: FieldRow, words: readonly string[], was: TableField | und
     const side = (s: RowSide | undefined): WorkSide => (s && "field" in s ? { field: keyOf(s.field) } : s && "typed" in s ? { number: Number(s.typed.trim()) } : { today: true });
     return workText({ a: side(row.work?.a), op: row.work?.op ?? "plus", b: side(row.work?.b) });
   }
+  if (row.type === "numbered") return was?.works ? workText(was.works) : "text";
   if (row.type === "choice") return `choice: ${words.join(" | ")}`;
   const need = row.required && row.type !== "yesno" && row.type !== "file" && row.type !== "files" ? "!" : "";
   if (row.type === "link") return `link${need}: ${was?.table ?? ""}`;
@@ -326,7 +328,7 @@ export function applyDeclared(html: string, next: readonly TableRows[]): FieldsR
 
 /** Every field each kept version of an app has or had, for `applyFields`. */
 export function takenIn(pages: readonly string[]): Set<string> {
-  return new Set(pages.flatMap((p) => readTables(p).tables.flatMap((t) => [...t.fields, ...(t.hidden ?? [])].map((f) => `${t.name}.${f.name} ${f.works ? "worked" : typeWord(f)}`))));
+  return new Set(pages.flatMap((p) => readTables(p).tables.flatMap((t) => [...t.fields, ...(t.hidden ?? [])].map((f) => `${t.name}.${f.name} ${f.works ? (f.works.op === "numbered" ? "numbered" : "worked") : typeWord(f)}`))));
 }
 
 interface Said { short: string; whole: string }

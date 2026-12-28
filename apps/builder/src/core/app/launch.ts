@@ -210,10 +210,10 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
   };
 
   const card = (t: TableSpec, r: AppRecord, linked: Map<string, Map<string, AppRecord>>, shared: "now" | "kept" | null): Row => {
-    const name = tools.title(t, r);
+    const name = tools.called(t, r);
     const title = one(name, 200) || `${cap(one(t.one, 40) || "record")} without ${an(tools.say(t.fields.find((f) => f.name === t.title) ?? t.title))}`;
     const filled = t.fields.map((f) => ({ f, v: said(f, r, linked) })).filter((x) => x.v !== "");
-    const rest = filled.filter((x) => x.f.name !== t.title && !["choice", "yesno", "long", "file"].includes(x.f.type));
+    const rest = filled.filter((x) => x.f.name !== t.title && x.f.works?.op !== "numbered" && !["choice", "yesno", "long", "file"].includes(x.f.type));
     // The second line: what it belongs to first, then what comes first in the declaration. A bare number or day needs its name.
     const second = [...rest.filter((x) => x.f.type === "link" || x.f.type === "record"), ...rest.filter((x) => x.f.type !== "link" && x.f.type !== "record")]
       .slice(0, 3)

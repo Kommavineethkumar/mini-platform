@@ -43,7 +43,7 @@ import { type TeamViews, VIEW_LIMITS, viewKeeper } from "./views";
 import { NEEDS_BUILD_TEXT, needsMarks } from "./needs";
 import { RECORD_LINK_TEXT } from "./sharedRecordLinks";
 import { REPORT_PREFIX, type ReportStore } from "./reports";
-import { readWork, settleWork, type Work, WORK_OPS, type WorkSide } from "./worked";
+import { readNumbered, readWork, settleWork, type Sum, type Work, WORK_OPS, type WorkSide } from "./worked";
 
 /** The attribute that marks the declaration block. */
 export const TABLES_ATTR = "data-mini-tables";
@@ -51,6 +51,8 @@ export const TABLES_ATTR = "data-mini-tables";
 export const RECORD_PREFIX = "tb:";
 /** localStorage key that says the person has records of their own, so examples are not shown again (smoke.ts `FRESH_SEED`). */
 export const SEEDED_KEY = "app:seeded";
+/** The highest number each table ever gave a record (docs/design/builder-record-numbers.md): one that was removed does not come again. */
+export const NUMBERS_KEY = "app:numbers";
 
 export const RECORD_LIMITS = {
   tables: 8,
@@ -238,6 +240,11 @@ export function readTables(html: string): TablesRead {
         problems.push(workProblem(given, f.name, got.wrong, got.at));
       }
     }
+    const numbered = fields.filter((f) => f.works?.op === "numbered");
+    for (const f of numbered.slice(1)) {
+      fields.splice(fields.indexOf(f), 1);
+      problems.push(`The table "${given}" numbers its records twice: "${numbered[0]?.name}" and "${f.name}". Keep one.`);
+    }
     // What a person changed by hand (core/fieldsEdit.ts). None of it can break an app: a part that does not fit is passed over.
     const was = isObject(def.was) ? def.was : {};
     for (const f of fields) {
@@ -373,6 +380,10 @@ export function readField(table: string, name: string, type: unknown, free = fal
     const works = readWork(type);
     return works ? { name, type: "number", required: false, works } : `${at} cannot be worked out like that. Write it as "worked: price times amount", with one of ${WORK_OPS.join(", ")} between two fields, or a field and a number or today.`;
   }
+  if (!free && typeof type === "string" && /^\s*numbered\b/.test(type)) {
+    const works = readNumbered(type);
+    return works ? { name, type: "text", required: false, works } : `${at} cannot be numbered like that. Write the first one: "numbered: INV-0001".`;
+  }
   const only = typeof type === "string" ? UNIQUE_RE.exec(type.trim()) : null;
   const m = only ? TYPE_RE.exec(`${only[1]}${only[2]}`) : typeof type === "string" ? TYPE_RE.exec(type.trim()) : null;
   const kind = m?.[1]?.toLowerCase();
@@ -422,14 +433,14 @@ export const OTHERS_PREFIX = "records/v1/";
 export const TABLE_USE = /(?<![\w$.])mini\s*\.\s*table(?![\w$])/;
 
 /** The planner's line about tables (platform.ts `BUILT_IN`). */
-export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. A thing kept in another of their own apps (a customer) is a field "record: customer": Mini looks it up, shows and opens it. Plan no table for it. Types: ${PLAIN_TYPES.join(", ")}; a choice lists its words in order, first one the default; a text or number can be unique (SKU, serial number). Say which numbers and dates fit (0 or more, end after start) and what a new record starts with (today, their name, the last one): Mini checks and fills those in, and keeps a form that was not saved. Work that comes back has a field for how often; Mini adds the next. When one reaches a stage, Mini can set a person, a date or a next step: plan which. Mini then lets the Agent and other apps find, add, change and remove those records, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Mini's own Records button does import, export, lists on paper and backup: plan none. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. ${FILES_PLAN_TEXT} A web address is a url field, which a button can open with mini.open; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables, each of ${RECORD_LIMITS.rows.toLocaleString("en")} records. Settings and single values stay in localStorage.`;
+export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. A thing kept in another of their own apps (a customer) is a field "record: customer": Mini looks it up, shows and opens it. Plan no table for it. Types: ${PLAIN_TYPES.join(", ")}; a choice lists its words in order, first one the default; a text or number can be unique (SKU, serial number); Mini can number each (INV-0042). Say which numbers and dates fit (0 or more, end after start) and what a new record starts with (today, their name, the last one): Mini checks and fills those in, and keeps a form that was not saved. Work that comes back has a field for how often; Mini adds the next. When one reaches a stage, Mini can set a person, a date or a next step: plan which. The Agent and other apps can then find, add, change and remove those records, also while the app is closed: plan nothing for that. Mini's own Records button does import, export, lists on paper and backup: plan none. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. ${FILES_PLAN_TEXT} A web address is a url field, which a button can open with mini.open; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables, each of ${RECORD_LIMITS.rows.toLocaleString("en")} records. Settings and single values stay in localStorage.`;
 
 /** What a planner may promise a team (docs/design/builder-team-data.md). */
 export const TEAM_PLAN_TEXT = `- A team: the person can share an app's tables with their Mini workspace, and then everyone in it sees and changes the same records. Mini draws the line that turns this on and asks each teammate, so plan no sharing, invites or sign-in. When the request is for a team or a department (requests, leave, expenses, a pipeline, stock), plan for it: everything people keep together is in tables, with fields for who it is for, who does it and its status; Mini adds who added each record by itself and knows the names of the teammates who use the app, to suggest when giving work to someone: show that name. The app opens with one's own work. Settings and anything saved outside a table stay with each person. Who only looks, who adds and who changes everything is said in Mini, for the whole app: plan no roles or permissions. No record is hidden from some of them, so never plan pay, health or other private facts about people in such an app, and do not promise that only some may do a step. It has to work just as well for one person before anything is shared.`;
 
 /** How the builder writes tables (prompt.ts, the system prompt). */
 export const RECORDS_BUILD_TEXT = `RECORDS (what the person keeps several of)
-Declare the tables once, before the app's script. A type is one of ${PLAIN_TYPES.join(", ")}; "!" right after it: must be given ("text!", "link!: clients"). A choice left out is its first word. No "!" on a time the app fills in; createdAt is there. "text! unique": no two the same (a SKU):
+Declare the tables once, before the app's script. A type is one of ${PLAIN_TYPES.join(", ")}; "!" right after it: must be given ("text!", "link!: clients"). A choice left out is its first word. No "!" on a time the app fills in; createdAt is there. "text! unique": no two the same (a SKU). "numbered: INV-0001": Mini numbers each, once; never set it:
 <script type="application/json" ${TABLES_ATTR}>
 {"contacts":{"one":"contact","title":"name","fields":{"name":"text!","email":"email"}},
  "leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Talking | Won","value":"number","followUp":"date","contact":"link: contacts","notes":"long"},
@@ -439,7 +450,7 @@ Declare the tables once, before the app's script. A type is one of ${PLAIN_TYPES
 In the script (not async; Mini saves):
 - const leads = mini.table("leads"); leads.all() -> copies, oldest first: id, createdAt, updatedAt and the fields. Empty is "" for text, null for a number, date or link, [] for a list or files. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
 - leads.get(id); leads.add({ company: "Acme" }) -> it; leads.update(id, { stage: "Won" }) sets only those; leads.remove(id) -> the record; leads.restore(record) is its Undo. A change's: leads.restore(was, saved), from get() before and update(); null: changed since, theirs stays. null or "" clears one not required; a choice keeps its word. People remove with mini.removeRecord("leads", id, (undo) => ...): it says what breaks.
-- add and update throw an Error saying what does not fit: show err.message. A form of your own saves with leads.update(id, values, opened), the record as it opened: what others changed stays.
+- add and update throw an Error saying what does not fit: show err.message. Your own form saves with leads.update(id, values, opened), the record as it opened: what others changed stays.
 - Work that comes back (the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date that moves on, then what the next starts without. It is a choice of ${REPEAT_OPTIONS.map((o) => `"${o}"`).join(", ")}. Mini adds the next once one is finished: show open ones apart. table.next(id) -> the one that followed, or null.
 - What a stage does by itself, beside "fields": "rules": {"stage: Won": {"owner": "me", "followUp": "in 3 days", "note?": "Call"}} ("?": if empty; "me": who changed it; also "same as askedBy", "2 days before due"). Mini says why, with Undo. leads.why(id) -> { text, undo() } or null, for its page.
 ${STEPS_BUILD_TEXT}
@@ -495,6 +506,9 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   const say = (f: string | Pick<TableField, "name" | "label">) =>
     typeof f !== "string" && f.label ? f.label : (typeof f === "string" ? f : f.name).replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase();
   const two = (n: number) => String(n).padStart(2, "0");
+  // The number of a record, for Mini alone to set, and the one its owner had for it before it was shared (sdk/js/src/teamNumbers.ts).
+  const noMark = "~:no";
+  const askMark = "~:ask";
   const or = (list: string[]) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} or ${list[list.length - 1]}`);
   const text = (v: unknown, max: number, lines: boolean): string => {
     let out = "";
@@ -543,8 +557,13 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     if (direct) return direct;
     // Ids first: reading every title of a large table is what takes time.
     if (!rows.get) for (const r of rows) if (r.id === key) return r;
+    const numbered = t.fields.some((f) => f.works?.op === "numbered");
     const all: AppRecord[] = [];
-    for (const r of rows) if (same(title(t, r), key)) all.push(r);
+    for (const r of rows) {
+      // A number is one record's alone: "INV-0042", with or without the name behind it.
+      if (numbered && numberOf(t, r) && (same(numberOf(t, r), key) || same(called(t, r), key))) return r;
+      if (same(title(t, r), key)) all.push(r);
+    }
     const named = newest(t, all);
     if (named.length > 1) throw new Error(`There are ${named.length} ${t.many} called "${key}". Use the id of the right one.`);
     const only = named[0];
@@ -682,9 +701,17 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       if (!f) return { v: null, why: told(1, `${upper(name(s.field))} is not kept here any more`, name(s.field)), lacks: [] };
       return f.works ? of(f.name, f.works) : { v: r[f.name], why: "", lacks: blank(r[f.name]) ? [f.name] : [] };
     };
-    const of = (field: string, { a, op, b }: Work): { v: unknown; why: string; lacks: string[] } => {
+    const of = (field: string, w: Work): { v: unknown; why: string; lacks: string[] } => {
       const had = got.get(field);
       if (had) return had;
+      if (w.op === "numbered") {
+        // A copy that the app holds has it under the field's name only.
+        const no = r[noMark] ?? r[field];
+        const given = { v: typeof no === "string" ? no : "", why: no ? "" : r.demo === true ? "An example has no number" : "It gets its number when Mini reaches the workspace", lacks: [] };
+        got.set(field, given);
+        return given;
+      }
+      const { a, op, b }: Sum = w;
       const x = side(a);
       const y = side(b);
       let v: unknown = null;
@@ -717,6 +744,52 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     };
     for (const f of t.fields) if (f.works && (only === undefined || f.name === only)) of(f.name, f.works);
     return got;
+  };
+  /** The number of a record, "" while it has none or its table gives none. */
+  const numberOf = (t: Pick<TableSpec, "fields">, r: Record<string, unknown>): string => {
+    const f = t.fields.find((x) => x.works?.op === "numbered");
+    const no = f && (r[noMark] ?? r[f.name]);
+    return typeof no === "string" ? no : "";
+  };
+  /** What Mini says of a record: its number before its name, "INV-0042 Harbor Coffee". */
+  const called = (t: TableSpec, r: Record<string, unknown>): string => `${numberOf(t, r)} ${title(t, r)}`.trim();
+  /** How the records of a table are numbered: the text of one, and what a text says. Null for a table without numbers. */
+  const numbers = (t: Pick<TableSpec, "fields">) => {
+    const w = t.fields.find((x) => x.works?.op === "numbered")?.works;
+    if (w?.op !== "numbered") return null;
+    /** Each year has numbers of its own where the lead says the year. */
+    const lead = (at: number) => w.lead.replace("YYYY", String(new Date(at).getFullYear()));
+    const read = (no: unknown): { lead: string; n: number } | null => {
+      const m = /^(.*?)(\d{1,12})$/s.exec(typeof no === "string" ? no : "");
+      return m ? { lead: m[1] ?? "", n: Number(m[2]) } : null;
+    };
+    return { lead, read, first: w.first, text: (lead: string, n: number) => `${lead}${String(n).padStart(w.width, "0")}` };
+  };
+  /**
+   * Numbers for a person's own records: each of `all` that has none gets the next, oldest first, and of two with the same one the
+   * later. `high`: the highest that was ever given, by lead, so that one that was removed never comes again; it is moved on here.
+   * Answers the records that changed. Shared records get theirs from the workspace instead (sdk/js/src/teamNumbers.ts).
+   */
+  const giveNumbers = (t: TableSpec, all: readonly AppRecord[], high: Record<string, number>): AppRecord[] => {
+    const by = numbers(t);
+    if (!by) return [];
+    const taken = new Set<string>();
+    const want: AppRecord[] = [];
+    for (const r of Array.from(all).sort(order)) {
+      const no = r[noMark];
+      const at = by.read(no);
+      if (at) high[at.lead] = Math.max(high[at.lead] ?? 0, at.n);
+      if (r.demo === true) continue;
+      if (typeof no === "string" && no && !taken.has(no)) taken.add(no);
+      else want.push(r);
+    }
+    return want.map((r) => {
+      const lead = by.lead(r.createdAt || Date.now());
+      const n = Math.max((high[lead] ?? by.first - 1) + 1, by.first);
+      high[lead] = n;
+      const { [askMark]: _ask, ...rest } = r;
+      return { ...rest, [noMark]: by.text(lead, n) } as AppRecord;
+    });
   };
   /** The record with the fields that work themselves out filled in; the same record when its table has none. Nothing here goes into what is kept. */
   const work = <R extends Record<string, unknown>>(t: Pick<TableSpec, "fields">, r: R): R => {
@@ -774,7 +847,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   const moneyIn = (t: Pick<TableSpec, "fields">) => t.fields.find((f) => ["choice", "text"].includes(f.type) && !f.works && ([f.name, f.label ?? ""].some((n) => /(?:currency|währung|waehrung|devise|moneda|moeda|valuta|waluta|para ?birimi|валюта|mata ?uang|loại tiền|tiền tệ|मुद्रा|நாணயம்|కరెన్సీ|عملة|通貨|통화|币种|货币)$/i.test(n.trim())) || moneys(f.options)));
   /** Whether a number is an amount of money: not how many, how long or how good. */
   const isMoney = (t: Pick<TableSpec, "fields">, f: TableField, deep = 0): boolean => /price|amount|cost|total|value|fee|budget|sum|paid|pay|revenue|income|expense|salary|rent|bill|invoice|deposit|balance|spen[dt]|charge|tax|preis|betrag|kosten|summe|umsatz|gebühr|miete|rechnung|prix|montant|co[uû]t|valeur|loyer|facture|precio|importe|monto|valor|factura|pre[cç]o|custo|fatura|prezzo|importo|fattura|bedrag|prijs|pris(?!m|o)|belopp|kostnad|cena|kwota|koszt|fiyat|tutar|ücret|цен|сумм|стоим|harga|biaya|giá|tiền|कीमत|राशि|मूल्य|விலை|தொகை|ధర|సొమ్ము|سعر|مبلغ|تكلفة|金額|価格|料金|费用|金额|价|가격|금액|비용/i.test(`${f.name} ${f.label ?? ""}`)
-    || (deep < 8 && !!f.works && f.works.op !== "days until" && [f.works.a, f.works.b].some((x) => { const o = "field" in x ? t.fields.find((y) => y.name === x.field) : undefined; return o?.type === "number" && isMoney(t, o, deep + 1); }));
+    || (deep < 8 && !!f.works && f.works.op !== "days until" && f.works.op !== "numbered" && [f.works.a, f.works.b].some((x) => { const o = "field" in x ? t.fields.find((y) => y.name === x.field) : undefined; return o?.type === "number" && isMoney(t, o, deep + 1); }));
   /** What each currency comes to, the most used first: "250 EUR", "4,000 INR". Empty where the amounts are in one, for only those are one number. */
   const apart = (t: Pick<TableSpec, "fields">, f: TableField, list: readonly Record<string, unknown>[], figure = (got: ReturnType<typeof total>) => got.sum, lang?: string): string[] => {
     const by = f.type === "number" && isMoney(t, f) ? moneyIn(t) : undefined, kinds = new Map<string, { name: string; of: Record<string, unknown>[] }>();
@@ -822,6 +895,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** Throws when `name` is a field that works itself out: what someone gives for it would be lost without a word. */
   const settable = (t: TableSpec, name: string) => {
     const f = t.fields.find((x) => x.name === name);
+    if (f?.works?.op === "numbered") throw new Error(`Mini gives each ${t.one} its ${say(f)}, once, so it cannot be set.`);
     if (f?.works) throw new Error(`The ${say(f)} of ${/^[aeiou]/i.test(t.one) ? "an" : "a"} ${t.one} is worked out from its other fields, so it cannot be set.`);
   };
 
@@ -1225,13 +1299,15 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   };
   /** What a change of a record comes to: what it does by itself, and where records come back (sdk/types/recordRepeat.ts) the next one, or that one gone again. */
   const roll = (t: TableSpec, from: AppRecord, to: AppRecord, there: (id: string) => AppRecord | undefined, me = "", quiet = false): Rolled<AppRecord> => {
+    /** The next one is another record, so it gets a number of its own. */
+    const fresh = ({ [noMark]: _no, [askMark]: _ask, ...r }: AppRecord) => r as AppRecord;
     // The next one starts from the record as people filled it in.
     const got: Rolled<AppRecord> = rules ? rules.roll(t.repeats, names(t), acts ? acts.plain(from) : from, to, there) : { to };
     // The next one has the same steps to do, and one where somebody has begun with them stays.
     if (steps && got.next) got.next = { ...got.next, ...steps.again(to) };
     if (steps && got.drop && steps.of(t.name, there(got.drop) ?? null)?.some((s) => s.at !== null)) { got.to = got.stays ?? to; delete got.drop; delete got.stays; }
     const done = (r: AppRecord) => act(t, from, spread(t, r, to), me, null, quiet);
-    return { ...got, to: done(got.to), ...(got.next ? { next: spread(t, got.next, to) } : {}), ...(got.drop ? { stays: done(got.stays ?? to) } : {}) };
+    return { ...got, to: done(got.to), ...(got.next ? { next: spread(t, fresh(got.next), to) } : {}), ...(got.drop ? { stays: done(got.stays ?? to) } : {}) };
   };
   /** When a record was archived and by whom (archived.ts); null where it was not. */
   const old = (r: AppRecord): { at: number; by: string } | null => {
@@ -1254,7 +1330,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, plain, title, pick, blank, empty, value, work, unworked, total, noTotal, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, older, start, id, order, read, act, roll, linked, nextId, newest, acts, old, shelve, steps };
+  return { say, text, or, same, plain, title, pick, blank, empty, value, work, unworked, total, noTotal, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, older, start, id, order, read, act, roll, linked, nextId, newest, acts, old, shelve, steps, numberOf, called, numbers, giveNumbers, noMark, askMark };
 }
 /** `kvRecordStore` for a page or a worker. */
 export const recordStoreSource = (): string => `((h,p,q,t)=>(${kvRecordStore.toString()})(h,p,q,t,(${timesHere.toString()})))`;
@@ -1438,7 +1514,7 @@ type CapHost = {
   /** Answers the app's own actions that need the page: `handler: "ui"`. */
   onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
   /** The store to work over when the workspace can share this app's records (runtime.ts `AppHost`). */
-  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; many?: string; title: string; fields?: { name: string; type: string }[]; read?(value: unknown): Record<string, unknown> | null }>): Promise<RecordStore>;
+  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; many?: string; title: string; number?: { lead: string; width: number; first: number }; fields?: { name: string; type: string }[]; read?(value: unknown): Record<string, unknown> | null }>): Promise<RecordStore>;
 } | null;
 
 /**
@@ -1584,6 +1660,8 @@ interface RecordBootConfig {
   tables: TableSpec[];
   prefix: string;
   seeded: string;
+  /** Where the highest numbers that were given are. */
+  numbers: string;
   rows: number;
   views: typeof VIEW_LIMITS;
   /** What a record says of the spreadsheet it came from (broughtIn.ts), and where the window that brings it in keeps its notes. */
@@ -1613,7 +1691,7 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
-  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER, quick: quickPlans(tables, tongueOf(code)) };
+  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, numbers: NUMBERS_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER, quick: quickPlans(tables, tongueOf(code)) };
   return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource(quickTexts(code))},(${handKeeper.toString()}));${more}})(${recordToolsSource(tables, words)});`;
 }
 
@@ -1723,6 +1801,50 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         }
       };
       if (any() || samples.size() > 0) settle();
+      // Numbers of the person's own records (`giveNumbers`). While the records are shared the workspace gives them.
+      const numbered = cfg.tables.filter((t) => tools.numbers(t));
+      const high: Record<string, Record<string, number>> = {};
+      try {
+        const saved = numbered.length ? (JSON.parse(local.getItem(cfg.numbers) ?? "{}") as Record<string, Record<string, unknown>> | null) : null;
+        for (const t of numbered) high[t.name] = Object.fromEntries(Object.entries(saved?.[t.name] ?? {}).filter((e): e is [string, number] => typeof e[1] === "number"));
+      } catch {
+        // Then the records themselves say how far it went.
+      }
+      const numbering = <R extends AppRecord>(t: TableSpec, r: R): R => {
+        const to = high[t.name];
+        if (!to || !real || r.demo === true || store?.sharing?.() || r[tools.noMark]) return r;
+        const [given] = tools.giveNumbers(t, [r], to);
+        keepHigh();
+        return (given as R | undefined) ?? r;
+      };
+      const keepHigh = () => {
+        try {
+          const said = JSON.stringify(high);
+          if (local.getItem(cfg.numbers) !== said) local.setItem(cfg.numbers, said);
+        } catch {
+          // Storage is full: the records themselves still say how far it went.
+        }
+      };
+      /** Records without a number get one: from before the table had numbers, or made while the app was closed. Of two alike the later one does. */
+      const renumber = () => {
+        if (!numbered.length || !real || store?.sharing?.()) return;
+        for (const t of numbered) {
+          const own = rows.get(t.name) as Map<string, AppRecord>;
+          if (own.size === 0) continue;
+          const given = tools.giveNumbers(t, Array.from(own.values()), high[t.name] as Record<string, number>);
+          for (const r of given) {
+            const from = own.get(r.id);
+            keep(t.name, r);
+            store?.put(t.name, r, from);
+          }
+          if (given.length) told(t.name);
+        }
+        keepHigh();
+      };
+      let renumbering: ReturnType<typeof setTimeout> | undefined;
+      const renumberSoon = () => {
+        if (numbered.length) renumbering ??= setTimeout(() => { renumbering = undefined; renumber(); }, 200);
+      };
       const byName = (name: string) => cfg.tables.find((t) => t.name === String(name).toLowerCase());
       /** A name typed for a record of another app is that record, where the page knows just one of that name (sharedRecordLinks.ts). */
       const known = <R extends Record<string, unknown>>(t: TableSpec, r: R): R => {
@@ -1862,7 +1984,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         tell(name);
       };
 
-      const save = (t: TableSpec, r: AppRecord, from?: AppRecord, follows = false) => {
+      const save = (t: TableSpec, given: AppRecord, from?: AppRecord, follows = false): AppRecord => {
+        const r = numbering(t, given);
         if (!rows.get(t.name)?.has(r.id) && (rows.get(t.name)?.size ?? 0) >= cfg.rows) throw new Error(`This app can keep ${cfg.rows} ${t.many}. Remove some first.`);
         removed.delete(r.id);
         keep(t.name, r);
@@ -1870,6 +1993,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         if (follows && store?.follow) store.follow(t.name, r).catch(() => undefined);
         else store?.put(t.name, r, from);
         tell(t.name);
+        return r;
       };
       const take = (t: TableSpec, r: AppRecord) => {
         live(t.name).delete(r.id);
@@ -1884,7 +2008,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const linked = f.type === "link" ? (examples.get(f.table ?? "")?.get(id) ?? samples.of(f.table ?? "").get(id)) : undefined;
           const to = cfg.tables.find((o) => o.name === f.table);
           if (!linked || !to || rows.get(to.name)?.has(linked.id)) continue;
-          const { demo: _demo, ...own } = linked;
+          const { demo: _demo, [tools.noMark]: _no, ...own } = linked;
           // Kept before what it points at is looked for: two may point at each other.
           save(to, own as AppRecord);
           keepLinked(to, own);
@@ -2028,10 +2152,10 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             const last = made.get(t.name) ?? 0;
             // Records made in the same moment keep the order they were made in.
             const r = tools.act(t, null, { ...known(t, fields), id: tools.id(), createdAt: Math.max(now, last < now + 60_000 ? last + 1 : now), updatedAt: now } as AppRecord, myName(), input);
-            save(t, r);
+            const got = save(t, r);
             drafts?.saved(t.name, "");
-            doing?.show(t, null, r, linkName, () => unruled(t, r.id));
-            return copy(r, t);
+            doing?.show(t, null, got, linkName, () => unruled(t, r.id));
+            return copy(got, t);
           }),
           update: asked((id: unknown, patch: unknown, opened?: unknown) => {
             try {
@@ -2146,11 +2270,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             if (real) return;
             const into = examples.get(t.name) as Map<string, AppRecord>;
             const now = Date.now();
+            const by = tools.numbers(t);
             list.slice(0, 50).forEach((given, i) => {
               const fields = tools.make(cfg.tables, t, given, null, rowsOf);
               const own = given && typeof given === "object" ? (given as { id?: unknown }).id : undefined;
               const id = typeof own === "string" && own ? own : tools.id();
-              into.set(id, { ...fields, id, demo: true, createdAt: now - 60_000 + i, updatedAt: now } as AppRecord);
+              into.set(id, { ...fields, id, demo: true, ...(by ? { [tools.noMark]: by.text(by.lead(now), by.first + i) } : {}), createdAt: now - 60_000 + i, updatedAt: now } as AppRecord);
             });
             tell(t.name);
           },
@@ -2199,10 +2324,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         if (late.size > 0 && !comes) comes = setTimeout(comeBack, 3000);
       };
       look();
+      renumber();
 
       // Changes made elsewhere: the Agent, another app, or this app open in a second pane.
       store?.watch((name, id, saved) => {
         look();
+        renumberSoon();
         if (!name || !id) {
           void load().then(() => {
             if (any()) settle();
@@ -2261,6 +2388,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           tellAll(true);
         };
         for (const m of moves) if (m.to) known(byName(m.table) as TableSpec, m.to);
+        if (!real && numbered.length) settle();
+        for (const m of moves) if (m.to) m.to = numbering(byName(m.table) as TableSpec, m.to);
         // Shown first, so the app draws once and not at every part that is saved.
         for (const m of moves) show(m, m.to);
         if (!real) settle();
@@ -2603,7 +2732,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       store = own;
       // Without a way to share, or when it fails, the app keeps its records here as it always did.
       // A shared record is stored without its id, which stands beside it: `read` takes none without one.
-      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type, ...(f.table ? { table: f.table } : {}), also: tools.beside(f), ...(f.moved?.length ? { was: f.moved.map((x) => x.name) } : {}), ...(f.was ? { renamed: f.was } : {}) })), read: (saved: unknown) => tools.read(t, saved && typeof saved === "object" ? { id: "-", ...saved } : saved) }]))).catch(() => own);
+      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, ...((w) => (w?.op === "numbered" ? { number: { lead: w.lead, width: w.width, first: w.first } } : {}))(t.fields.find((f) => f.works?.op === "numbered")?.works), fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type, ...(f.table ? { table: f.table } : {}), also: tools.beside(f), ...(f.moved?.length ? { was: f.moved.map((x) => x.name) } : {}), ...(f.was ? { renamed: f.was } : {}) })), read: (saved: unknown) => tools.read(t, saved && typeof saved === "object" ? { id: "-", ...saved } : saved) }]))).catch(() => own);
       store.handed?.((table, id, to) => { for (const fn of hands) fn(table, id, to); });
       // Not waited for: the app starts without it.
       if (await read(load)) {
@@ -2982,6 +3111,8 @@ export interface RecordWorkerConfig {
   once: string;
   /** kv prefix of what the person chose to look in for each kind of record other apps keep. */
   others: string;
+  /** kv key of the highest numbers that were given (`NUMBERS_KEY`, where the page keeps it). */
+  numbers: string;
   /** The app's name, for what a refusal says. */
   app: string;
   /** The action that takes a change back, and the kv prefix of what it needs for that (asked.ts). */
@@ -3004,6 +3135,7 @@ export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app
     importRows: IMPORT_ROWS,
     once: "tb-once:",
     others: OTHERS_PREFIX,
+    numbers: `ls:${NUMBERS_KEY}`,
     app,
     undo: recordUndoId(ns),
     undone: UNDO_PREFIX,
@@ -3101,6 +3233,26 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
     const pointing = new Map<string, readonly AppRecord[]>([[t.name, own]]);
     for (const o of cfg.tables) if (o.name !== t.name && o.fields.some((f) => f.type === "link" && f.table === t.name)) pointing.set(o.name, await rows.whole(o.name));
     return tools.linked(cfg.tables, t, got.drop, (name) => pointing.get(name) ?? []) ? { to: got.stays ?? to } : { to: got.to, next: got.next, drop: own.find((x) => x.id === got.drop) };
+  };
+  /** `fresh` with numbers, in a table that gives them: `own` is what is there. One there that still has none gets its own when the app is open. */
+  const numbering = async (ctx: WorkerCtx, t: TableSpec, own: readonly AppRecord[], fresh: readonly AppRecord[]): Promise<Map<string, AppRecord>> => {
+    if (!tools.numbers(t) || fresh.length === 0) return new Map();
+    let all: Record<string, Record<string, number>> = {};
+    try {
+      const saved = ((await ctx.cap("storage.kv", "get", { key: cfg.numbers })) as { value?: unknown } | null)?.value;
+      const said = typeof saved === "string" ? JSON.parse(saved) : saved;
+      if (said && typeof said === "object") all = said as typeof all;
+    } catch {
+      // Then the records themselves say how far it went.
+    }
+    const high = { ...all[t.name] };
+    for (const r of own) {
+      const at = tools.numbers(t)?.read(r[tools.noMark]);
+      if (at) high[at.lead] = Math.max(high[at.lead] ?? 0, at.n);
+    }
+    const got = tools.giveNumbers(t, fresh, high);
+    await ctx.cap("storage.kv", "set", { key: cfg.numbers, value: JSON.stringify({ ...all, [t.name]: high }) });
+    return new Map(got.map((r) => [r.id, r]));
   };
   for (const t of cfg.tables) {
     const ids = cfg.ids[t.name];
@@ -3254,7 +3406,9 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const res = (await ctx.cap("storage.kv", "list", { prefix: key("") })) as { keys?: unknown } | null;
       if (Array.isArray(res?.keys) && res.keys.length >= cfg.rows) throw new Error(`This app can keep ${cfg.rows} ${t.many}. Remove some first.`);
       const now = Date.now();
-      const r = tools.act(t, null, { ...fields, id: tools.id(), createdAt: now, updatedAt: now } as AppRecord, "", q);
+      const made = tools.act(t, null, { ...fields, id: tools.id(), createdAt: now, updatedAt: now } as AppRecord, "", q);
+      const numbered = await numbering(ctx, t, tools.numbers(t) ? await reader(ctx).whole(t.name) : [], [made]);
+      const r = numbered.get(made.id) ?? made;
       await ctx.cap("storage.kv", "set", { key: key(r.id), value: r });
       const item = show(r, linked, true);
       const named = nameOf(r);
@@ -3275,7 +3429,8 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const { id: _id, ...patch } = q;
       await linkOthers(ctx, t, [patch], true, from);
       const to = { ...from, ...tools.rules(t, tools.make(cfg.tables, t, patch, from, (name) => (name === t.name ? own : tools.over(linked.get(name) ?? none))), from), updatedAt: Date.now() } as AppRecord;
-      const { to: r, next, drop } = await turned(rows, t, from, to, own);
+      const { to: r, next: after, drop } = await turned(rows, t, from, to, own);
+      const next = after && ((await numbering(ctx, t, own, [after])).get(after.id) ?? after);
       if (next && own.length >= cfg.rows) throw new Error(`This app can keep ${cfg.rows} ${t.many}, and there is no room for the next one. Remove some first.`);
       if (next) await ctx.cap("storage.kv", "setMany", { entries: { [key(next.id)]: next, [key(r.id)]: r } });
       else await ctx.cap("storage.kv", "set", { key: key(r.id), value: r });
@@ -3320,7 +3475,8 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
         taker.take(row, item);
       });
       const { added, updated, after, skipped, problems } = taker.done();
-      const save = [...updated.map((u) => u.to), ...added, ...after];
+      const numbered = await numbering(ctx, t, own, [...added, ...after]);
+      const save = [...updated.map((u) => u.to), ...added, ...after].map((r) => numbered.get(r.id) ?? r);
       // A part at a time: one write takes 4 MB.
       for (let i = 0; i < save.length; ) {
         const part: Record<string, AppRecord> = {};

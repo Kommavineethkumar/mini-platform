@@ -20,6 +20,7 @@ import { CollabConflictError, CollabError, MiniApiError } from "./errors";
 import { ownWords } from "./ownWords";
 import { joinedFrom, joinedHomes } from "./joinedRecords";
 import { isRecord, sameData } from "./protocol";
+import { type NumberWords, onlyNumbered, teamNumbers } from "./teamNumbers";
 import { teamKept, type TeamKept } from "./teamKept";
 import { MEET_LIMITS, teamMeets, type TeamMeets } from "./teamMeet";
 import { teamFiles, type TeamFiles, type TeamFilesOptions } from "./teamFiles";
@@ -245,6 +246,8 @@ export interface TeamRecordsOptions {
   version?: string;
   /** Which fields hold a file, and where this device keeps those. */
   files?: TeamFilesOptions;
+  /** The tables whose records get a number, and how (teamNumbers.ts). */
+  numbers?: Readonly<Record<string, NumberWords>>;
   /** How the app reads a table's records, where that is not as they are stored. */
   reads?(table: string): TeamReads | undefined;
 }
@@ -502,13 +505,23 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     request,
     path: (room, action) => { if (!team) throw new Error(NO_TEAM); return path(team, room, action); },
     rows: () => (using === "team" && rooms ? [...rooms].flatMap(([table, room]) => room.entries().map((e) => ({ table, id: e.id, value: e.value, at: e.at, sent: !e.pending }))) : null),
-    open: () => using === "team" && !!rooms && !offline && known.canWrite === true && atLeast(level(), "add") && [...rooms.values()].every((r) => r.status === "live"),
+    open: () => canAdd(),
     edits: () => atLeast(level(), "edit"),
     offline: () => offline || [...(rooms?.values() ?? [])].some((r) => r.status === "offline"),
     changed: () => call(stateSubs),
     arrived: (t) => call(tableSubs.get(t) ?? []),
     say: (m) => { notice = m; call(stateSubs); },
   }) : undefined;
+
+  const canAdd = () => using === "team" && !!rooms && !offline && known.canWrite === true && atLeast(level(), "add") && [...rooms.values()].every((r) => r.status === "live");
+  const numbers = teamNumbers({
+    key, tables: opts.numbers ?? {}, request,
+    path: (room, action) => { if (!team) throw new Error(NO_TEAM); return path(team, room, action); },
+    rows: (t) => (using === "team" ? rooms?.get(t)?.entries().map((e) => ({ id: e.id, value: e.value, sent: !e.pending, own: isOwn(e.value, e.by, team?.self?.id ?? "") })) ?? null : null),
+    open: canAdd,
+    edits: () => atLeast(level(), "edit"),
+    async write(t, moves) { await rooms?.get(t)?.batch(moves.map((m) => ({ op: "set" as const, ...m }))); },
+  });
 
   // ---- what the Portal says about sharing
 
@@ -737,6 +750,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
 
   /** Each shared record as this device last had it, and what became of those others touched. By `<table>/<id>`. */
   let shown = new Map<string, RecordValue>(), was = new Map<string, Was>(), wasIn = "";
+  /** When a record that was here got its number, which is no news. */
+  const numbered = new Map<string, number>();
   /** The copy on this device was read, so what is not in `shown` was never here. */
   let recalled = false;
   let keeping: ReturnType<typeof setTimeout> | null = null;
@@ -861,6 +876,10 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (now) {
         // One's own change starts from what one saw: nothing about the record is new any more.
         if (now.pending || now.by === self) changed = was.delete(k) || changed;
+        // Mini gave it its number: that is nobody's change, whoever's Mini it was.
+        else if (had && onlyNumbered(had, now.value, sameData)) {
+          if (old) { was.set(k, { ...old, at: now.at }); changed = true; } else if (!madeSince(had, since)) numbered.set(k, now.at);
+        }
         else if (old?.gone) { was.set(k, { at: now.at, value: old.value, by: [now.by], back: true }); changed = true; }
         else if (old && old.at !== now.at) {
           // Put back, and then changed: what is new is the change, by whoever made it.
@@ -945,7 +964,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     if (using !== "team" || !rooms || !v || v.round !== known.sharing?.at) return [];
     const out: TeamChange[] = [];
     for (const [table, room] of rooms) for (const e of room.entries()) {
-      if (e.at <= v.since || !e.by || e.by === self || e.pending) continue;
+      if (e.at <= v.since || !e.by || e.by === self || e.pending || numbered.get(`${table}/${e.id}`) === e.at) continue;
       const w = was.get(`${table}/${e.id}`), maker = typeof e.value.addedById === "string" ? e.value.addedById : e.by;
       // New to this person only when a teammate made it: one's own that Sam changed is a change by Sam.
       const added = maker !== self && !w?.back && (w?.fresh === true || madeSince(e.value, v.since)), first = added ? maker : e.by;
@@ -993,6 +1012,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       const now = using === "team" ? JSON.stringify([news().map((n) => [n.said?.key ?? n.id, n.at]), here(), waiting().map((w) => [w.table, w.id, w.at]), clashes().map((c) => c.key), held.back]) : "";
       if (now !== said) { said = now; call(stateSubs); }
       files?.look();
+      numbers.look();
       if (visible && using === "team" && !seeing) seeing = setTimeout(() => { seeing = null; void seen(); }, SEEN_MS);
     });
   }
@@ -1017,6 +1037,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     rooms = null; talk = null; links = null;
     shown = new Map(); was = new Map(); clashing = new Map(); gone.clear(); joins.clear(); held.clear();
     files?.reset();
+    numbers.reset();
     for (const r of open) r.close();
     views.reset();
     starts.reset();
@@ -1026,7 +1047,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   /** Take the shared records off this device. Changes that never reached the Portal stay, for the SDK to settle. */
   async function forget(s: CollabScope) {
     const ws = workspace();
-    for (const room of [...tables.map(roomName), TALK, LINKS, REPORTS, VIEWS, STARTS, MEETS]) {
+    for (const room of [...numbers.rooms, ...tables.map(roomName), TALK, LINKS, REPORTS, VIEWS, STARTS, MEETS]) {
       const prefix = `collab/v1/t/${s.key}/${room}`;
       try {
         const rows = [...await readKvPrefix(host.kv, `${prefix}/e/`, ws), ...await readKvPrefix(host.kv, `${prefix}/a/`, ws)];
@@ -1319,7 +1340,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   }
   async function erase(s: CollabScope) {
     const left = "Sharing is off, but the shared records could not be deleted. Press Share to find Delete the ones shared before.";
-    try { await files?.erase(); for (const room of [TALK, LINKS, REPORTS, VIEWS, STARTS, MEETS, ...tables.map(roomName)]) await request("DELETE", path(s, room)); } catch { throw new Error(left); }
+    try { await files?.erase(); for (const room of [TALK, LINKS, REPORTS, VIEWS, STARTS, MEETS, ...numbers.rooms, ...tables.map(roomName)]) await request("DELETE", path(s, room)); } catch { throw new Error(left); }
     if (known.sharing && !(await write(s, { ...known.sharing, on: false, gone: true }).catch(() => false))) throw new Error(left);
     // Who could do what goes with the records: whoever shares next starts anew.
     if (known.roles) {
@@ -1725,6 +1746,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       for (const off of offs) off();
       closeRooms();
       files?.close();
+      numbers.close();
       stateSubs.clear(); scopeSubs.clear();
       for (const subs of tableSubs.values()) subs.clear();
     },

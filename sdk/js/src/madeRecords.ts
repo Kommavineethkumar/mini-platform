@@ -7,6 +7,7 @@ import { type RepeatPlan, readRepeatPlan } from "@mini/types/recordRepeat";
 import { readSteps, type Step, STEP_LIMITS } from "@mini/types/recordSteps";
 import { type RecordRule, readRules } from "@mini/types/recordRules";
 import { readSays, type Says, withWas } from "@mini/types/recordSays";
+import { numberIn } from "./teamNumbers";
 
 /** `tabId`, `created_at`, `HTMLText` → its words, lower case. */
 export function keyWords(key: string): string[] {
@@ -112,9 +113,10 @@ export const tableOf = (tables: readonly MadeTable[], appId: string, table: stri
 
 /** A record that a teammate may have written, as its table says it: a field that is not of its kind reads as empty. */
 export function recordName(t: Pick<MadeTable, "title" | "one"> & Partial<Pick<MadeTable, "fields">>, value: unknown): string {
-  const said = isRecord(value) ? value[t.title] : "";
+  const said = isRecord(value) ? value[t.title] : "", no = isRecord(value) ? numberIn(value) : "";
   // One named by a long text goes by its words, without the marks of its headings and lists.
-  return appLine(typeof said === "string" && t.fields?.some((f) => f.name === t.title && f.type === "long") ? plainLong(said) : said, 120) || `${upper(t.one)} without a name`;
+  const name = typeof said === "string" && t.fields?.some((f) => f.name === t.title && f.type === "long") ? plainLong(said) : said;
+  return appLine([no, name].filter((x) => typeof x === "string" && x).join(" "), 120) || `${upper(t.one)} without a name`;
 }
 /** What any record of a table is called, where not everyone may see which one: "A request". */
 export const anyName = (t: Pick<MadeTable, "one">): string => `${/^[aeiou]/i.test(t.one) ? "An" : "A"} ${t.one}`;

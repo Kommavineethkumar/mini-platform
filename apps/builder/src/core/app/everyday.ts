@@ -133,13 +133,13 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   const sorts = [["", "Newest first"], [s.title, title.label + ", A to Z"]];
   if (o.skip && o.skip.includes(String(o.sort || "").replace(/^-/, ""))) sorts.unshift([o.sort, "In order"]);
   const dated = (f) => /^date/.test(f.type) || (f.type === "worked" && /(day|month)s (after|before) /.test(f.more));
-  for (const f of s.fields) if (f.shown && f !== title && !(o.skip && o.skip.includes(f.name)) && /^(date|datetime|number|worked)$/.test(f.type)) sorts.push([f.name, f.label + (dated(f) ? ", soonest first" : ", lowest first")], ["-" + f.name, f.label + (dated(f) ? ", latest first" : ", highest first")]);
+  for (const f of s.fields) if (f.shown && f !== title && !(o.skip && o.skip.includes(f.name)) && /^(date|datetime|number|.*ed)$/.test(f.type)) sorts.push([f.name, f.label + (dated(f) ? ", soonest first" : ", lowest first")], ["-" + f.name, f.label + (dated(f) ? ", latest first" : ", highest first")]);
   // An order the app asks for and nobody could pick: text by the alphabet, a choice as its options go.
   const optionsOf = (f) => f.more.split("|").map((x) => x.trim()), first = o.sort || "", asked = known(first.replace(/^-/, ""));
   if (first === "createdAt") sorts.push([first, "Oldest first"]);
   else if (asked && !/^(files?|list|long|yesno)$/.test(asked.type) && !sorts.some((x) => x[0] === first)) {
     const down = first[0] === "-", a = asked.type === "choice" ? optionsOf(asked)[0] : "A", z = asked.type === "choice" ? optionsOf(asked).pop() : "Z";
-    sorts.push([first, asked.label + (dated(asked) ? down ? ", latest first" : ", soonest first" : /^(number|worked)$/.test(asked.type) ? down ? ", highest first" : ", lowest first" : asked.type === "choice" || down ? ": " + (down ? z : a) + " → " + (down ? a : z) : ", A to Z")]);
+    sorts.push([first, asked.label + (dated(asked) ? down ? ", latest first" : ", soonest first" : /^(number|.*ed)$/.test(asked.type) ? down ? ", highest first" : ", lowest first" : asked.type === "choice" || down ? ": " + (down ? z : a) + " → " + (down ? a : z) : ", A to Z")]);
   }
   const hand = mini.hand ? mini.hand(s.key) : null;
   if (hand) {
