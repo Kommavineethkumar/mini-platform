@@ -10,6 +10,8 @@ import { STARTER_APPS } from "./starterApps";
 import { eventTaps, isRuntimeWindow } from "./store";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/** What was written, also where the message leaves that out. */
+const whole = (ev: MiniEvent) => import("./heardOps").then((m) => m.heardOps(ev));
 const hub = () => import("./recordLinks");
 const talk = () => import("./recordTalk"), approval = () => import("./recordApproval");
 let loaded = false;
@@ -37,14 +39,14 @@ export function mayBeSaid(ev: MiniEvent): (() => Promise<void>) | null {
   if (ev.type !== "portal.collab.ops") return null;
   if (target === "core/picks") return () => approval().then((m) => m.picksHeard(ev));
   const [, app, key] = (mine && COMMENTS.exec(target)) || [];
-  return app && key && app !== "core" ? () => talk().then((m) => m.commentsHeard(ev, app, key)) : null;
+  return app && key && app !== "core" ? () => Promise.all([talk(), whole(ev)]).then(([m, told]) => m.commentsHeard(told, app, key)) : null;
 }
 
 function onEvent(ev: MiniEvent): void {
   const said = mayBeSaid(ev);
   if (said) { void said().catch(() => undefined); return; }
   // What others did is only news for what is kept of a room.
-  if (mayBeRecords(ev)) { if (loaded || ev.mine === true) void hub().then((m) => { loaded = true; m.opsHeard(ev); }, () => undefined); }
+  if (mayBeRecords(ev)) { if (loaded || ev.mine === true) void Promise.all([hub(), whole(ev)]).then(([m, told]) => { loaded = true; m.opsHeard(told); }, () => undefined); }
   else if (mayBeLinked(ev)) void hub().then((m) => { loaded = true; m.taskHeard(ev); }, () => undefined);
   else if (loaded && (ev.type === "portal.resync" || ev.type === "events.lagged")) void hub().then((m) => m.missed(ev), () => undefined);
 }

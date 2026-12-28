@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Entry = { value: unknown; seq: number; by: string; at: number };
 type Task = { id: string; title: string; column: string; assignee: string | null; updatedAt: number };
-const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, seq: 0, calls: [] as string[], refuse: 0, viewer: false, before: null as (() => void) | null }));
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, seq: 0, calls: [] as string[], refuse: 0, viewer: false, barred: false, before: null as (() => void) | null }));
 const lead = vi.hoisted(() => ({
   id: "local.leads.leads.list.v1", appId: "local.leads", appName: "Leads", sideEffect: "none", input: { type: "object", properties: { status: { type: "string", enum: ["New", "Talking", "Won"] } } },
   output: { type: "object", "x-record": { one: "Lead", many: "Leads", title: "name", team: "k3y9k3y9", fields: { name: "text", status: "choice", call: "date", worth: "number" } }, properties: { items: { type: "array", items: { type: "object", properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } },
@@ -21,6 +21,7 @@ vi.mock("../api/client", async (orig) => {
     const b = portal.before; portal.before = null; b?.();
     const applied: object[] = [], rejected: object[] = [];
     (body?.ops ?? []).forEach((op, i) => {
+      if (portal.barred) { rejected.push({ i, code: "not_yours" }); return; }
       if (op.ifSeq !== undefined && op.ifSeq !== (room[op.id]?.seq ?? 0)) { rejected.push({ i, code: "conflict" }); return; }
       if (op.op === "set") room[op.id] = { value: op.value, seq: ++portal.seq, by: "u_ben", at: 1 }; else delete room[op.id];
       portal.calls.push(`${op.op} ${name} ${op.id}`); applied.push({ i, seq: portal.seq });
@@ -77,7 +78,7 @@ const moved = async (column: string, action = "task.moved", o: object = {}) => {
 
 beforeEach(() => {
   vi.useFakeTimers(); linksSettle.ms = 10;
-  Object.assign(portal, { rooms: {}, tasks: {}, seq: 0, calls: [], refuse: 0, viewer: false, before: null });
+  Object.assign(portal, { rooms: {}, tasks: {}, seq: 0, calls: [], refuse: 0, viewer: false, barred: false, before: null });
   status.value = "online" as never; toasts.value = []; contexts.value = tree();
   missed({ type: "portal.resync" } as never);
 });
@@ -108,6 +109,14 @@ describe("a record and its task on the Board", () => {
     expect(link()).toMatchObject({ column: "Done", done: true });
     portal.calls = []; await moved("done");
     expect(portal.calls).toEqual([]);
+  });
+
+  it("where the team lets only some change the record, the task moves alone, and who asks for the change is told at once", async () => {
+    record(); task(); await linked(); portal.barred = true;
+    await moved("done");
+    expect(said()?.status).toBe("New"); expect(portal.tasks.t1?.column).toBe("done");
+    const scope = activeTeamScope.peek();
+    expect(scope && (await setRecord(scope, APP, KEY, { status: "Won" }))).toEqual({ ok: false, why: "In Leads, you can't change this lead. Whoever manages the app says who can." });
   });
 
   it("leaves the record as it is when the Board says no, and says why", async () => {

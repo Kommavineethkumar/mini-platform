@@ -11,6 +11,7 @@ import type { RecordWhen } from "@mini/types/ruleRecords";
 import type { Rule } from "@mini/types/teamRules";
 import { recordName } from "@mini/sdk/madeRecords";
 import { readTeamRoom } from "./coreRooms";
+import { heardOps } from "./heardOps";
 import { teamOfRow } from "./itemDiscussions";
 import { byRule, readRecord, recordAt, ruledHere, sharedTables } from "./madeRecords";
 import { toast } from "./store";
@@ -116,7 +117,7 @@ async function again(r: Room, copy: Copy | undefined, rules: readonly RecordRule
 /** One thing after the other, or what a record was before would be what it is now. */
 let line: Promise<unknown> = Promise.resolve();
 const next = (work: () => Promise<unknown>): Promise<unknown> => { line = line.then(work).catch(() => undefined); return line; };
-export const recordsWritten = (ev: MiniEvent): Promise<unknown> => next(() => hear(ev));
+export const recordsWritten = (ev: MiniEvent): Promise<unknown> => next(async () => hear(await heardOps(ev)));
 
 /** Read the tables that rules wait for a change in, before there is one; with `anew`, also those read before, because the feed was away. */
 export const readyForRecords = (anew = false): Promise<unknown> => next(async () => {

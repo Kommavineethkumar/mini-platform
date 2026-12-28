@@ -21,9 +21,11 @@ export const world = {
   rooms: {} as Record<string, Record<string, Entry>>, talks: [] as Talk[], seq: 0, viewers: new Set<string>(), names: { ...NAMES } as Record<string, string>,
   /** Every write that was taken, as `who what where`. */
   did: [] as string[], events: [] as { by: string; ev: Record<string, unknown> }[], seen: {} as Record<string, number>, away: false, apps: ACTIONS as unknown[],
+  /** Somebody chose who can do what in the app: the feed says that something was written there, and not what. */
+  levels: false,
 };
 export function newWorld(): void {
-  Object.assign(world, { rooms: {}, talks: [], seq: 0, viewers: new Set(), names: { ...NAMES }, did: [], events: [], seen: {}, away: false, apps: ACTIONS });
+  Object.assign(world, { rooms: {}, talks: [], seq: 0, viewers: new Set(), names: { ...NAMES }, did: [], events: [], seen: {}, away: false, apps: ACTIONS, levels: false });
 }
 const happened = (by: string, ev: Record<string, unknown>) => { world.events.push({ by, ev: { orgId: "org", ...ev } }); };
 const WS = { kind: "workspace", workspaceId: "ws" };
@@ -43,7 +45,7 @@ export function write(by: string, app: string, name: string, ops: Op[]) {
     applied.push({ i, seq }); out.push({ ...op, seq, by, at: Date.now() });
     world.did.push(`${by} ${op.op} ${name} ${op.id}`);
   });
-  if (out.length) happened(by, { type: "portal.collab.ops", scope: WS, target: { id: `${app}/${name}` }, data: { head: world.seq, ops: out } });
+  if (out.length) happened(by, { type: "portal.collab.ops", scope: WS, target: { id: `${app}/${name}` }, data: { head: world.seq, ...(world.levels && app === APP ? {} : { ops: out }) } });
   return { applied, rejected };
 }
 
@@ -57,6 +59,8 @@ const conversation = (t: Talk) => ({
 export const req = async (method: string, path: string, body?: { ops: Op[] }): Promise<unknown> => {
   const [, name = "", write_] = /collab\/workspace\/[^/]+\/([a-z0-9.-]+)(\/ops)?\?/.exec(path) ?? [], app = /app_id=([^&]+)/.exec(path)?.[1] ?? "", by = /account=([^&]+)/.exec(path)?.[1] ?? "";
   if (!name) return NOT(404, "not_found");
+  const since = Number(/since=(\d+)/.exec(path)?.[1] ?? 0);
+  if (method === "GET" && since) return { head: world.seq, since, ops: Object.entries(roomOf(app, name)).filter(([, e]) => e.seq > since).map(([id, e]) => ({ op: "set", id, ...structuredClone(e) })) };
   if (method === "GET") return { head: world.seq, entries: structuredClone(roomOf(app, name)) };
   if (!write_) return {};
   // Whoever may only look can still answer what they were asked.
@@ -68,7 +72,9 @@ export const portal = async (by: string, method: string, path: string, sent: Rec
   if (path.endsWith("/members")) return { members: Object.entries(world.names).map(([userId, name]) => ({ userId, name, role: "member" })) };
   const [, id, rest = ""] = /^orgs\/org\/conversations(?:\/([^/?]+))?(.*)$/.exec(path) ?? [];
   if (!id) {
-    if (method === "GET") return { conversations: world.talks.filter((t) => t.members.has(`user:${by}`)).map(conversation) };
+    const since = Number(/since=(\d+)/.exec(path)?.[1] ?? 0);
+  if (method === "GET" && since) return { head: world.seq, since, ops: Object.entries(roomOf(app, name)).filter(([, e]) => e.seq > since).map(([id, e]) => ({ op: "set", id, ...structuredClone(e) })) };
+  if (method === "GET") return { conversations: world.talks.filter((t) => t.members.has(`user:${by}`)).map(conversation) };
     if (world.viewers.has(by)) return NOT(403, "read_only");
     let t = world.talks.find((x) => x.title === sent.title);
     if (!t) { t = { id: `cnv_${world.talks.length + 1}`, title: String(sent.title), members: new Set(), messages: [] }; world.talks.push(t); }

@@ -2,7 +2,7 @@
 // What a table keeps comes from the app's own declaration (sdk/js/src/madeRecords.ts), and a change is written as the person, into the
 // room the app itself keeps the record in. It asks for nothing the person could not do in the app: a viewer gets the Portal's no.
 import type { CollabScope, Context } from "@mini/types";
-import type { CoreEntry } from "@mini/types/coreRoom";
+import type { CoreAnswer, CoreEntry } from "@mini/types/coreRoom";
 import { commentsRoom, linkEntryOf, linksRoom, recordKeyOf, recordOfKey, recordsRoom, type RecordAt } from "@mini/types/recordLinks";
 import type { RecordFields, RecordSet } from "@mini/types/sharedItem";
 import { appLine, changesFor, type MadeAction, type MadeTable, madeTables, tableOf } from "@mini/sdk/madeRecords";
@@ -53,6 +53,8 @@ export async function readRecord(scope: CollabScope, table: SharedTable, id: str
 }
 
 const LOOK_ONLY = "You can look at this and not change it.";
+/** The team chose who can do what with an app's records, and this is past what this person may. Asking again changes nothing. */
+const barred = (r: CoreAnswer | null): boolean => !!r?.rejected.some((x) => x.code === "not_yours");
 const same = (a: unknown, b: unknown): boolean => (a ?? null) === (b ?? null);
 /** Change fields of one record. `fields` may come from an app or a teammate's rule: each is held to what the table declares. */
 export async function setRecord(scope: CollabScope, app: string, key: string, fields: RecordFields, expect?: RecordFields, doer: Doer = {}): Promise<RecordDone> {
@@ -75,6 +77,7 @@ export async function setRecord(scope: CollabScope, app: string, key: string, fi
       for (const f of emptied) delete value[f];
       const r = await writeTeamRoom(scope, table.appId, recordsRoom(table.team, table.table), doer.rule ? ruleSession : session, [{ op: "set", id: on.id, value, ifSeq: now.seq }]);
       if (r?.applied[0]) { if (doer.rule) wroteIt(table.appId, on.id, r.applied[0].seq); return { ok: true, was }; }
+      if (barred(r)) return no(`In ${table.app}, you can't change this ${table.one}. Whoever manages the app says who can.`);
     }
     return no(`Somebody is changing this ${table.one} right now. Try again.`, true);
   } catch (e) {
@@ -102,6 +105,7 @@ export async function addRecord(scope: CollabScope, app: string, table: string, 
     const done = { ok: true as const, key: recordKeyOf({ table, id }), name: String(set[t.title]) };
     const r = await writeTeamRoom(scope, t.appId, recordsRoom(t.team, t.table), doer.rule ? ruleSession : session, [{ op: "set", id, value, ifSeq: 0 }]);
     if (r?.applied[0]) { if (doer.rule) wroteIt(t.appId, id, r.applied[0].seq); return { ...done, seq: r.applied[0].seq }; }
+    if (barred(r)) return no(`In ${t.app}, you can't add ${t.many}. Whoever manages the app says who can.`);
     const there = await readRecord(scope, t, id);
     return there ? { ...done, seq: there.seq, there: true } : no(`${t.app} did not take the ${t.one}.`);
   } catch (e) {

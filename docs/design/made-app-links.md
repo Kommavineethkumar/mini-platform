@@ -119,3 +119,11 @@ key that is left out a record that is gone.
 - **The Agent** reads what the workspace has now, for a person who uses the shared records. It changes them with `<ns>.<table>.change-shared.v1`, which the
   app's page answers, or one Mini opens out of sight, after the person says yes. The plain add and change say so in their description, so the
   Agent does not ask for an OK to something that will be refused. It is not offered `<ns>.dates.list.v1`: dates are for Schedule and the person.
+
+## Where the team chose who can do what
+
+A made app can say who may only look, add, or change its records (`sdk/js/src/teamRoles.ts`). Everything here asks the Portal as the person, so it holds without a check of its own.
+
+- The Portal then tells a Mini that something was written in the app's room and leaves out what, since not everyone who hears of it may read it. The Mini of whoever wrote it asks for that (`ui/shell/src/state/heardOps.ts`) and goes on as usual, so tasks, rules and the inbox work the same.
+- A change past what the person may do comes back as `not_yours`. Mini says so at once and does not try again. Where the change was only to follow another one, such as a task that was moved on the Board, the record stays as it is and the task stays where the person put it.
+- Somebody who may not see the app's records gets "closed" from the Portal: a card says that it can't be shown, and its dates are not on their Schedule.

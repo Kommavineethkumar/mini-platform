@@ -45,6 +45,15 @@ describe("a comment on a record that names a teammate", () => {
     expect(toasts.value).toEqual([]);
   });
 
+  it("is the same where the team chose who can do what in the app", async () => {
+    world.levels = true;
+    comment("sara", "@Ben can you check this?"); await settleAll();
+    expect(words()).toEqual(["sara: @{user:ben} can you check this?"]);
+    say(discussion(), "ben", { body: "Yes, all good", clientId: "inbox-1" }); await settleAll();
+    comment("sara", "Thank you", "c-2"); await settleAll();
+    expect(words()).toEqual(["sara: @{user:ben} can you check this?", "ben: Yes, all good", "sara: Thank you"]); expect(said()).toHaveLength(3);
+  });
+
   it("goes once, however often it is heard of", async () => {
     comment("sara", "@Ben look"); await deliver("sara"); world.seen = {}; await settleAll(); world.seen = {}; await settleAll();
     expect(words()).toEqual(["sara: @{user:ben} look"]); expect(said()).toHaveLength(1);
