@@ -124,6 +124,8 @@ export const LOOK_CSS: readonly string[] = [
   ".panel.lead-panel{box-shadow:none}",
   // A card in a card is a second frame around the same thing.
   ".panel .panel:not(.lead-panel){padding:0;border:0;border-radius:0;background:none;box-shadow:none}",
+  // A record's name is not squeezed by the buttons beside it: they go under it first.
+  ".toolbar>.grow:has(>h2){flex-basis:calc(220px*var(--text-scale,1))}",
   // Buttons: the main one is lit, the others are a light wash of the colour, over whatever they stand on: also a panel in that colour.
   `.button:not(.primary,.quiet){border-color:transparent;background:${wash(11)}}`,
   `.button:not(.primary,.quiet):hover{background:${wash(16)}}`,

@@ -5,67 +5,87 @@ import { wordsOf } from "./words";
 
 const WINDOW_WORDS: readonly string[] = `{0} without a name|Back|Close|and {0} more|Nothing else is filled in yet.|1 comment|{0} comments|Comment|Hand to a teammate…|History|Edit|
 That could not be saved. Try again.|Choose files|Choose a file|Replace|Adding file {0} of {1}|One that was deleted|Wait a moment: the file is still being added.|
-It is no longer in this app.|That {0} was deleted`.split(/\|\n?/);
+It is no longer in this app.|That {0} was deleted|
+With your team|On the Board: {0}|On the Board: {0}, with {1}|Waiting for approval|Waiting for approval from {0}|Someone|{0} approved it|{0} asked for changes|Open its task|Add to the Board`.split(/\|\n?/);
 
 // Each in the order of WINDOW_WORDS.
 const SAID: Readonly<Record<string, string>> = {
   de: `{0} ohne Namen|Zurück|Schließen|und {0} weitere|Sonst ist noch nichts ausgefüllt.|1 Kommentar|{0} Kommentare|Kommentieren|An ein Teammitglied übergeben…|Verlauf|Bearbeiten|
 Das konnte nicht gespeichert werden. Bitte noch einmal versuchen.|Dateien auswählen|Datei auswählen|Ersetzen|Datei {0} von {1} wird hinzugefügt|Ein gelöschter Eintrag|Einen Moment: Die Datei wird noch hinzugefügt.|
-Der Eintrag ist nicht mehr in dieser App.|Gelöscht: {0}`,
+Der Eintrag ist nicht mehr in dieser App.|Gelöscht: {0}|
+Bei deinem Team|Auf dem Board: {0}|Auf dem Board: {0}, bei {1}|Wartet auf Freigabe|Wartet auf Freigabe von {0}|Jemand|{0} hat es freigegeben|{0} möchte Änderungen|Aufgabe öffnen|Zum Board hinzufügen`,
   fr: `{0} sans nom|Retour|Fermer|et {0} de plus|Rien d’autre n’est encore rempli.|1 commentaire|{0} commentaires|Commenter|Confier à un collègue…|Historique|Modifier|
 L’enregistrement a échoué. Réessayez.|Choisir des fichiers|Choisir un fichier|Remplacer|Ajout du fichier {0} sur {1}|Un élément supprimé|Un instant : le fichier est en cours d’ajout.|
-Cet élément n’est plus dans l’application.|Élément supprimé : {0}`,
+Cet élément n’est plus dans l’application.|Élément supprimé : {0}|
+Avec votre équipe|Sur le Board : {0}|Sur le Board : {0}, avec {1}|En attente d’approbation|En attente de l’approbation de {0}|Quelqu’un|Approuvé par {0}|Modifications demandées par {0}|Ouvrir sa tâche|Ajouter au Board`,
   es: `{0} sin nombre|Atrás|Cerrar|y {0} más|Todavía no hay nada más rellenado.|1 comentario|{0} comentarios|Comentar|Pasar a un compañero…|Historial|Editar|
 No se pudo guardar. Inténtalo de nuevo.|Elegir archivos|Elegir un archivo|Reemplazar|Añadiendo el archivo {0} de {1}|Uno que se eliminó|Un momento: el archivo aún se está añadiendo.|
-Ya no está en esta aplicación.|Se eliminó: {0}`,
+Ya no está en esta aplicación.|Se eliminó: {0}|
+Con tu equipo|En el Board: {0}|En el Board: {0}, con {1}|A la espera de aprobación|A la espera de la aprobación de {0}|Alguien|{0} lo aprobó|{0} pidió cambios|Abrir su tarea|Añadir al Board`,
   pt: `{0} sem nome|Voltar|Fechar|e mais {0}|Nada mais foi preenchido ainda.|1 comentário|{0} comentários|Comentar|Passar para um colega…|Histórico|Editar|
 Não foi possível salvar. Tente de novo.|Escolher arquivos|Escolher um arquivo|Substituir|Adicionando o arquivo {0} de {1}|Um que foi excluído|Um momento: o arquivo ainda está sendo adicionado.|
-Não está mais neste aplicativo.|Excluído: {0}`,
+Não está mais neste aplicativo.|Excluído: {0}|
+Com sua equipe|No Board: {0}|No Board: {0}, com {1}|Aguardando aprovação|Aguardando a aprovação de {0}|Alguém|{0} aprovou|{0} pediu mudanças|Abrir a tarefa|Adicionar ao Board`,
   it: `{0} senza nome|Indietro|Chiudi|e altri {0}|Nient’altro è ancora compilato.|1 commento|{0} commenti|Commenta|Passa a un collega…|Cronologia|Modifica|
 Salvataggio non riuscito. Riprova.|Scegli i file|Scegli un file|Sostituisci|Aggiunta del file {0} di {1}|Un elemento eliminato|Un momento: il file è ancora in fase di aggiunta.|
-Non è più in questa app.|Eliminato: {0}`,
+Non è più in questa app.|Eliminato: {0}|
+Con il tuo team|Sulla Board: {0}|Sulla Board: {0}, con {1}|In attesa di approvazione|In attesa dell’approvazione di {0}|Qualcuno|Approvato da {0}|Modifiche richieste da {0}|Apri la sua attività|Aggiungi alla Board`,
   nl: `{0} zonder naam|Terug|Sluiten|en nog {0}|Verder is er nog niets ingevuld.|1 opmerking|{0} opmerkingen|Reageren|Overdragen aan een teamgenoot…|Geschiedenis|Bewerken|
 Opslaan is niet gelukt. Probeer het opnieuw.|Bestanden kiezen|Een bestand kiezen|Vervangen|Bestand {0} van {1} wordt toegevoegd|Een verwijderd item|Een moment: het bestand wordt nog toegevoegd.|
-Het staat niet meer in deze app.|Verwijderd: {0}`,
+Het staat niet meer in deze app.|Verwijderd: {0}|
+Bij je team|Op het Board: {0}|Op het Board: {0}, bij {1}|Wacht op goedkeuring|Wacht op goedkeuring van {0}|Iemand|{0} heeft het goedgekeurd|{0} vroeg om wijzigingen|Taak openen|Aan het Board toevoegen`,
   sv: `{0} utan namn|Tillbaka|Stäng|och {0} till|Inget annat är ifyllt ännu.|1 kommentar|{0} kommentarer|Kommentera|Lämna över till en kollega…|Historik|Redigera|
 Det gick inte att spara. Försök igen.|Välj filer|Välj en fil|Ersätt|Lägger till fil {0} av {1}|En som har tagits bort|Ett ögonblick: filen läggs fortfarande till.|
-Den finns inte längre i appen.|Borttagen: {0}`,
+Den finns inte längre i appen.|Borttagen: {0}|
+Hos ditt team|På Board: {0}|På Board: {0}, hos {1}|Väntar på godkännande|Väntar på godkännande från {0}|Någon|{0} godkände det|{0} bad om ändringar|Öppna uppgiften|Lägg till på Board`,
   pl: `{0} bez nazwy|Wstecz|Zamknij|i jeszcze {0}|Nic więcej nie zostało jeszcze wypełnione.|1 komentarz|Komentarze: {0}|Skomentuj|Przekaż osobie z zespołu…|Historia|Edytuj|
 Nie udało się zapisać. Spróbuj ponownie.|Wybierz pliki|Wybierz plik|Zastąp|Dodawanie pliku {0} z {1}|Usunięta pozycja|Chwileczkę: plik jest jeszcze dodawany.|
-Nie ma już tego w tej aplikacji.|Usunięto: {0}`,
+Nie ma już tego w tej aplikacji.|Usunięto: {0}|
+W zespole|Na Board: {0}|Na Board: {0}, osoba: {1}|Czeka na zatwierdzenie|Czeka na zatwierdzenie, osoba: {0}|Ktoś|Zatwierdzone, osoba: {0}|Prośba o zmiany, osoba: {0}|Otwórz zadanie|Dodaj do Board`,
   tr: `Adsız {0}|Geri|Kapat|ve {0} tane daha|Henüz başka bir şey doldurulmadı.|1 yorum|{0} yorum|Yorum yap|Bir ekip arkadaşına devret…|Geçmiş|Düzenle|
 Kaydedilemedi. Tekrar deneyin.|Dosyaları seç|Dosya seç|Değiştir|Dosya ekleniyor: {0} / {1}|Silinmiş bir kayıt|Bir dakika: dosya hâlâ ekleniyor.|
-Artık bu uygulamada değil.|Silindi: {0}`,
+Artık bu uygulamada değil.|Silindi: {0}|
+Ekibinle|Board’da: {0}|Board’da: {0}, sorumlu: {1}|Onay bekliyor|Onayı beklenen: {0}|Biri|{0} onayladı|{0} değişiklik istedi|Görevini aç|Board’a ekle`,
   ru: `{0} без названия|Назад|Закрыть|и ещё {0}|Больше пока ничего не заполнено.|1 комментарий|Комментарии: {0}|Комментировать|Передать коллеге…|История|Изменить|
 Не удалось сохранить. Попробуйте ещё раз.|Выбрать файлы|Выбрать файл|Заменить|Добавляется файл {0} из {1}|Удалённая запись|Минуту: файл ещё добавляется.|
-Этого больше нет в приложении.|Удалено: {0}`,
+Этого больше нет в приложении.|Удалено: {0}|
+У вашей команды|На Board: {0}|На Board: {0}, у кого: {1}|Ждёт одобрения|Ждёт одобрения: {0}|Кто-то|Одобрено: {0}|Нужны изменения: {0}|Открыть задачу|Добавить на Board`,
   id: `{0} tanpa nama|Kembali|Tutup|dan {0} lagi|Belum ada lagi yang diisi.|1 komentar|{0} komentar|Komentari|Serahkan ke rekan tim…|Riwayat|Edit|
 Tidak dapat disimpan. Coba lagi.|Pilih file|Pilih file|Ganti|Menambahkan file {0} dari {1}|Yang sudah dihapus|Tunggu sebentar: file masih ditambahkan.|
-Sudah tidak ada di aplikasi ini.|Sudah dihapus: {0}`,
+Sudah tidak ada di aplikasi ini.|Sudah dihapus: {0}|
+Bersama tim Anda|Di Board: {0}|Di Board: {0}, oleh {1}|Menunggu persetujuan|Menunggu persetujuan dari {0}|Seseorang|{0} menyetujuinya|{0} meminta perubahan|Buka tugasnya|Tambahkan ke Board`,
   vi: `{0} chưa có tên|Quay lại|Đóng|và {0} mục nữa|Chưa điền thêm gì khác.|1 bình luận|{0} bình luận|Bình luận|Giao cho đồng nghiệp…|Lịch sử|Sửa|
 Không lưu được. Hãy thử lại.|Chọn các tệp|Chọn một tệp|Thay thế|Đang thêm tệp {0} trên {1}|Một mục đã bị xóa|Chờ một chút: tệp vẫn đang được thêm.|
-Mục này không còn trong ứng dụng.|Đã xóa: {0}`,
+Mục này không còn trong ứng dụng.|Đã xóa: {0}|
+Với nhóm của bạn|Trên Board: {0}|Trên Board: {0}, do {1} làm|Đang chờ duyệt|Đang chờ {0} duyệt|Ai đó|{0} đã duyệt|{0} yêu cầu chỉnh sửa|Mở công việc|Thêm vào Board`,
   hi: `बिना नाम: {0}|वापस|बंद करें|और {0}|अभी और कुछ नहीं भरा गया है।|1 टिप्पणी|{0} टिप्पणियाँ|टिप्पणी करें|टीम के साथी को सौंपें…|इतिहास|संपादित करें|
 यह सहेजा नहीं जा सका। फिर कोशिश करें।|फ़ाइलें चुनें|फ़ाइल चुनें|बदलें|फ़ाइल जोड़ी जा रही है: {1} में से {0}|एक हटाई गई प्रविष्टि|एक पल रुकें: फ़ाइल अभी जोड़ी जा रही है।|
-यह अब इस ऐप में नहीं है।|हटाया गया: {0}`,
+यह अब इस ऐप में नहीं है।|हटाया गया: {0}|
+आपकी टीम के साथ|Board पर: {0}|Board पर: {0}, जिनके पास: {1}|मंज़ूरी का इंतज़ार है|{0} की मंज़ूरी का इंतज़ार है|कोई|{0} ने मंज़ूरी दी|{0} ने बदलाव माँगे|इसका काम खोलें|Board में जोड़ें`,
   ta: `பெயரில்லாத {0}|பின்செல்|மூடு|மேலும் {0}|வேறு எதுவும் இன்னும் நிரப்பப்படவில்லை.|1 கருத்து|{0} கருத்துகள்|கருத்து சொல்|குழுவில் ஒருவரிடம் ஒப்படை…|வரலாறு|திருத்து|
 சேமிக்க முடியவில்லை. மீண்டும் முயலவும்.|கோப்புகளைத் தேர்ந்தெடு|கோப்பைத் தேர்ந்தெடு|மாற்று|கோப்பு சேர்க்கப்படுகிறது: {1} இல் {0}|நீக்கப்பட்ட ஒன்று|சற்று பொறுங்கள்: கோப்பு இன்னும் சேர்க்கப்படுகிறது.|
-இது இப்போது இந்தச் செயலியில் இல்லை.|நீக்கப்பட்டது: {0}`,
+இது இப்போது இந்தச் செயலியில் இல்லை.|நீக்கப்பட்டது: {0}|
+உங்கள் குழுவுடன்|Board இல்: {0}|Board இல்: {0}, பொறுப்பு: {1}|ஒப்புதலுக்குக் காத்திருக்கிறது|ஒப்புதலுக்குக் காத்திருக்கிறது: {0}|ஒருவர்|{0} ஒப்புதல் அளித்தார்|{0} மாற்றங்கள் கேட்டார்|இதன் பணியைத் திற|Board இல் சேர்`,
   te: `పేరు లేని {0}|వెనుకకు|మూసివేయి|ఇంకా {0}|ఇంకేమీ ఇంకా నింపలేదు.|1 వ్యాఖ్య|{0} వ్యాఖ్యలు|వ్యాఖ్యానించు|బృందంలో ఒకరికి అప్పగించు…|చరిత్ర|సవరించు|
 సేవ్ చేయడం కుదరలేదు. మళ్లీ ప్రయత్నించండి.|ఫైళ్లను ఎంచుకోండి|ఫైల్‌ను ఎంచుకోండి|మార్చు|ఫైల్ జోడిస్తోంది: {1} లో {0}|తొలగించినది|ఒక్క క్షణం: ఫైల్ ఇంకా జోడిస్తోంది.|
-ఇది ఇప్పుడు ఈ యాప్‌లో లేదు.|తొలగించబడింది: {0}`,
+ఇది ఇప్పుడు ఈ యాప్‌లో లేదు.|తొలగించబడింది: {0}|
+మీ బృందంతో|Board లో: {0}|Board లో: {0}, బాధ్యత: {1}|ఆమోదం కోసం వేచి ఉంది|ఆమోదం కోసం వేచి ఉంది: {0}|ఎవరో|{0} ఆమోదించారు|{0} మార్పులు అడిగారు|దీని పనిని తెరువు|Board కు జోడించు`,
   ar: `{0} بلا اسم|رجوع|إغلاق|و{0} أخرى|لم يُملأ أي شيء آخر بعد.|تعليق واحد|التعليقات: {0}|تعليق|تسليم إلى زميل…|السجل|تعديل|
 تعذّر الحفظ. حاول مرة أخرى.|اختيار ملفات|اختيار ملف|استبدال|جارٍ إضافة الملف {0} من {1}|عنصر محذوف|لحظة: ما زال الملف قيد الإضافة.|
-لم يعد موجودًا في هذا التطبيق.|تم الحذف: {0}`,
+لم يعد موجودًا في هذا التطبيق.|تم الحذف: {0}|
+مع فريقك|على Board: {0}|على Board: {0}، لدى {1}|بانتظار الموافقة|بانتظار موافقة {0}|أحد الأشخاص|تمت الموافقة من {0}|طُلبت تعديلات من {0}|فتح المهمة|إضافة إلى Board`,
   ja: `名前のない{0}|戻る|閉じる|ほか {0} 件|ほかにはまだ何も入力されていません。|コメント 1 件|コメント {0} 件|コメントする|メンバーに引き継ぐ…|履歴|編集|
 保存できませんでした。もう一度お試しください。|ファイルを選択|ファイルを選択|置き換える|ファイルを追加中（{0} / {1}）|削除された項目|お待ちください。ファイルを追加しています。|
-このアプリにはもうありません。|削除されました: {0}`,
+このアプリにはもうありません。|削除されました: {0}|
+チームとの連携|Board: {0}|Board: {0}（担当: {1}）|承認待ち|{0} の承認待ち|誰か|{0} が承認しました|{0} が変更を求めています|タスクを開く|Board に追加`,
   ko: `이름 없는 {0}|뒤로|닫기|외 {0}개|아직 입력된 다른 내용이 없습니다.|댓글 1개|댓글 {0}개|댓글 달기|팀원에게 넘기기…|기록|수정|
 저장하지 못했습니다. 다시 시도해 주세요.|파일 선택|파일 선택|바꾸기|파일 추가 중: {0}/{1}|삭제된 항목|잠시만요. 파일을 아직 추가하는 중입니다.|
-이 앱에 더 이상 없습니다.|삭제됨: {0}`,
+이 앱에 더 이상 없습니다.|삭제됨: {0}|
+팀과 함께|Board: {0}|Board: {0}, 담당: {1}|승인 대기 중|{0} 님의 승인 대기 중|누군가|{0} 님이 승인했습니다|{0} 님이 변경을 요청했습니다|작업 열기|Board에 추가`,
   zh: `未命名的{0}|返回|关闭|还有 {0} 项|其他内容尚未填写。|1 条评论|{0} 条评论|评论|交给团队成员…|历史记录|编辑|
 无法保存，请重试。|选择文件|选择文件|替换|正在添加文件 {0}/{1}|已删除的一项|请稍候：文件仍在添加中。|
-它已不在此应用中。|已删除：{0}`,
+它已不在此应用中。|已删除：{0}|
+与团队相关|在 Board 上：{0}|在 Board 上：{0}，负责人：{1}|等待批准|等待 {0} 批准|某人|{0} 已批准|{0} 要求修改|打开对应任务|添加到 Board`,
 };
 
 /** The window's English texts with those of the language `code`, and the sentences of a table that cannot keep something. */

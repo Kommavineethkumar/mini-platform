@@ -8,7 +8,9 @@
 // (`TOUR_FILE`), loaded when it is, so an app opens as fast as before.
 // Pure: no DOM at module level, no Preact.
 import { partWords } from "../pointAt";
+import { pageLanguage, wordsFor } from "./language";
 import { surfacesOf } from "./surfaces";
+import { type TourWords, tourWords } from "./tourWords";
 import type { Heard } from "../installedRuntime";
 
 export type TourKind = "tab" | "button" | "field" | "heading";
@@ -67,14 +69,15 @@ export const TOUR_NAME = "__mbTour";
 export const TOUR_KEY = "mn:tour";
 
 /** What the app says of itself, for a tour nobody wrote. `many`: what its one list is of. */
-export interface TourAbout { name: string; about: string; many?: string }
+export interface TourAbout { name: string; about: string; many?: string; /** What the tour says, in an app that is not in English. */ own?: TourWords }
 export interface TourConfig extends TourAbout { steps: TourStep[] }
 
 /** `page`: the app's own page, as `sanitize` leaves it. */
 export function tourAboutOf(draft: { name: string; description: string; app?: { header: { description?: string } } }, page: string): TourAbout {
   const tables = surfacesOf(page).tables ?? [];
+  const own = tourWords(wordsFor(pageLanguage(page)));
   const about = (draft.app?.header.description || draft.description).replace(/\s+/g, " ").trim();
-  return { name: draft.name.trim() || "this app", about: about.length > TOUR_LIMITS.text ? "" : about, ...(tables.length === 1 && tables[0] ? { many: tables[0].many } : {}) };
+  return { name: draft.name.trim() || "this app", about: about.length > TOUR_LIMITS.text ? "" : about, ...(tables.length === 1 && tables[0] ? { many: tables[0].many } : {}), ...(own ? { own } : {}) };
 }
 
 /** The tour, as the text of `TOUR_FILE`. */
@@ -156,7 +159,11 @@ export function tourWay(win: Window & typeof globalThis, cfg: TourWayConfig, cap
  */
 export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) => string | null, cfg: TourConfig) {
   const doc = win.document;
-  const AGAIN = "To see this again, open the Command bar and type “Show me around”.";
+  const say = (en: string, ...of: Array<string | number>) => (cfg.own?.said[en] ?? en).replace(/\{(\d)\}/g, (_, n) => String(of[+n]));
+  const AGAIN = say("To see this again, open the Command bar and type “Show me around”.");
+  /** A word of these begins with one the app's language has for something. Chinese and Japanese put no spaces between words. */
+  const has = (words: string, own: readonly string[] | undefined) =>
+    !!own?.some((w) => new RegExp(`(?:^|[^\\p{L}\\p{M}])${w}`, "u").test(words.toLowerCase()) || (w.length > 1 && /[\u3040-\u30ff\u4e00-\u9fff]/.test(w) && words.includes(w)));
   const same = (s: string) => s.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
   const text = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
   const PARTS = "h1,h2,h3,button,input,textarea,select,[role=tab]";
@@ -202,15 +209,15 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
     const screens = here.filter((p) => p.kind === "tab").map((p) => p.words);
     if (screens.length > 1) {
       const some = screens.slice(0, 3).map((s) => `“${s}”`);
-      out.push({ title: "Its screens", text: `Change between ${screens.length > 3 ? `${some.join(", ")} and more` : `${some.slice(0, -1).join(", ")} and ${some[some.length - 1]}`} here.`, at: { kind: "tab", words: screens[0] ?? "" } });
+      out.push({ title: say("Its screens"), text: screens.length > 3 ? say("Change between {0} and more here.", some.join(", ")) : say("Change between {0} and {1} here.", some.slice(0, -1).join(", "), some[some.length - 1] ?? ""), at: { kind: "tab", words: screens[0] ?? "" } });
     }
-    const add = here.find((p) => p.kind === "button" && /^\+?\s*(new|add|create|log|plan|book|request)\b.*\w/i.test(p.words) && p.words.length < 40);
-    if (add) out.push({ title: add.words.replace(/^\+\s*/, ""), text: "Start here when you have something to add.", at: only(add) });
-    const search = all().find((el) => kindOf(el) === "field" && (el.getAttribute("type") === "search" || /\b(search|find)\b/i.test(nameOf(el))));
-    if (search) out.push({ title: "Find something", text: "Type a few letters here to see only what matches.", at: { kind: "field", words: nameOf(search) } });
+    const add = here.find((p) => p.kind === "button" && (/^\+?\s*(new|add|create|log|plan|book|request)\b.*\w/i.test(p.words) || has(p.words, cfg.own?.add)) && p.words.length < 40);
+    if (add) out.push({ title: add.words.replace(/^\+\s*/, ""), text: say("Start here when you have something to add."), at: only(add) });
+    const search = all().find((el) => kindOf(el) === "field" && (el.getAttribute("type") === "search" || /\b(search|find)\b/i.test(nameOf(el)) || has(nameOf(el), cfg.own?.find)));
+    if (search) out.push({ title: say("Find something"), text: say("Type a few letters here to see only what matches."), at: { kind: "field", words: nameOf(search) } });
     const list = cfg.many ? here.find((p) => p.kind === "heading" && same(p.words).includes(same(cfg.many ?? ""))) : undefined;
-    if (list) out.push({ title: list.words, text: `The ${cfg.many} are kept here.`, at: only(list) });
-    if (cfg.about) out.unshift({ title: `Welcome to ${cfg.name}`.slice(0, 60), text: cfg.about });
+    if (list) out.push({ title: list.words, text: say("The {0} are kept here.", (cfg.own ? list.words : cfg.many) ?? ""), at: only(list) });
+    if (cfg.about) out.unshift({ title: say("Welcome to {0}", cfg.name).slice(0, 60), text: cfg.about });
     return out.slice(0, 5);
   };
 
@@ -222,18 +229,18 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
     ".ring,.dim{position:fixed;pointer-events:none;z-index:2147483640}", // style-ok: over all that the app draws, whatever it uses
     ".dim{inset:0;background:rgb(0 0 0/.16)}", // style-ok: dims the app alike in its light and its dark look
     ".ring{border-radius:var(--r-lg,10px);box-shadow:0 0 0 2px var(--accent,Highlight),0 0 0 6px color-mix(in srgb,var(--accent,Highlight) 24%,transparent),0 0 0 200vmax rgb(0 0 0/.16)}", // style-ok: as above
-    ".card,.note{position:fixed;z-index:2147483641;border:1px solid var(--border,var(--hair,currentColor));border-radius:var(--r-2xl,16px);background:var(--card,Canvas);color:var(--text,CanvasText);box-shadow:var(--pop-shadow,0 8px 30px rgb(0 0 0/.18));font:400 var(--fs-title,14px)/1.5 var(--font-ui,system-ui,sans-serif)}", // style-ok: over the ring
-    ".card{width:min(320px,calc(100vw - 24px));padding:var(--sp-4,16px);display:grid;gap:var(--sp-3,12px)}",
-    "h2{margin:0;font-size:var(--fs-head,16px);font-weight:600;line-height:1.3;overflow-wrap:anywhere}",
+    ".card,.note{position:fixed;z-index:2147483641;border:1px solid var(--border,var(--hair,currentColor));border-radius:var(--r-2xl,16px);background:var(--card,Canvas);color:var(--text,CanvasText);box-shadow:var(--pop-shadow,0 8px 30px rgb(0 0 0/.18));font:400 var(--fs-title,calc(14px*var(--text-scale,1)))/1.5 var(--font-ui,system-ui,sans-serif)}", // style-ok: over the ring
+    `.card{width:min(${cfg.own ? 368 : 320}px,calc(100vw - 24px));padding:var(--sp-4,16px);display:grid;gap:var(--sp-3,12px)}`, // room for longer words than the English ones
+    "h2{margin:0;font-size:var(--fs-head,calc(16px*var(--text-scale,1)));font-weight:600;line-height:1.3;overflow-wrap:anywhere}",
     "p{margin:var(--sp-1,4px) 0 0;overflow-wrap:anywhere}",
-    ".again{color:var(--muted,inherit);font-size:var(--fs-sm,13px)}",
-    ".row{display:flex;align-items:center;gap:var(--sp-2,8px)}",
-    ".count{flex:1;color:var(--muted,inherit);font-size:var(--fs-sm,13px);font-variant-numeric:tabular-nums}",
+    ".again{color:var(--muted,inherit);font-size:var(--fs-sm,calc(13px*var(--text-scale,1)))}",
+    ".row{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--sp-2,8px)}",
+    ".count{flex:1 0 auto;color:var(--muted,inherit);font-size:var(--fs-sm,calc(13px*var(--text-scale,1)));font-variant-numeric:tabular-nums}",
     "button{font:inherit;font-weight:500;color:inherit;cursor:pointer;min-height:34px;padding:0 var(--sp-3,12px);border:1px solid transparent;border-radius:var(--r-lg,10px);background:transparent}",
     "button:hover{background:color-mix(in srgb,var(--text,CanvasText) 6%,transparent)}",
     "button.go{background:var(--accent,Highlight);color:var(--on-accent,HighlightText)}button.go:hover{filter:brightness(1.06)}",
     "button:focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:2px}",
-    ".note{inset:auto 12px 12px;margin:0 auto;width:fit-content;max-width:min(460px,calc(100vw - 24px));padding:var(--sp-2,8px) var(--sp-4,16px);font-size:var(--fs-sm,13px)}",
+    ".note{inset:auto 12px 12px;margin:0 auto;width:fit-content;max-width:min(460px,calc(100vw - 24px));padding:var(--sp-2,8px) var(--sp-4,16px);font-size:var(--fs-sm,calc(13px*var(--text-scale,1)))}",
     ".note:empty{display:none}",
     "@media (pointer:coarse){button{min-height:44px}}",
     "@media (prefers-reduced-motion:no-preference){.ring{transition:left var(--dur-enter,.17s) ease-out,top var(--dur-enter,.17s) ease-out,width var(--dur-enter,.17s) ease-out,height var(--dur-enter,.17s) ease-out}.card{animation:in var(--dur-enter,.17s) ease-out}@keyframes in{from{opacity:0}}}",
@@ -253,7 +260,7 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
     // The last words of the one before may still be up.
     for (const old of doc.querySelectorAll("mini-tour")) old.remove();
     const holder = doc.createElement("mini-tour"), root = holder.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>${CSS}</style><div class="dim" hidden></div><div class="ring" hidden></div><div class="card" role="dialog" aria-labelledby="t" aria-describedby="p" hidden><div aria-live="polite"><h2 id="t" dir="auto"></h2><p id="p" dir="auto"></p><p class="again" hidden>${AGAIN}</p></div><div class="row"><span class="count"></span><button type="button" class="skip">Skip</button><button type="button" class="back">Back</button><button type="button" class="go">Next</button></div></div><div class="note" role="status"></div>`;
+    root.innerHTML = `<style>${CSS}</style><div class="dim" hidden></div><div class="ring" hidden></div><div class="card" role="dialog" aria-labelledby="t" aria-describedby="p" hidden><div aria-live="polite"><h2 id="t" dir="auto"></h2><p id="p" dir="auto"></p><p class="again" hidden>${AGAIN}</p></div><div class="row"><span class="count"></span><button type="button" class="skip">${say("Skip")}</button><button type="button" class="back">${say("Back")}</button><button type="button" class="go">${say("Next")}</button></div></div><div class="note" role="status"></div>`;
     const get = <T extends HTMLElement>(q: string) => root.querySelector(q) as T;
     const dim = get(".dim"), ring = get(".ring"), card = get(".card"), note = get(".note"), next = get<HTMLButtonElement>(".go"), back = get<HTMLButtonElement>(".back"), skip = get<HTMLButtonElement>(".skip");
     const came = doc.activeElement as HTMLElement | null, tabFirst = openTab() ? nameOf(openTab() as Element) : "";
@@ -293,7 +300,7 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
       if (back && !maker && (!doc.activeElement || doc.activeElement === doc.body || !!doc.activeElement.closest("[data-mini-team-bar]"))) next.focus({ preventScroll: true });
       shownAt = at;
     };
-    const say = () => {
+    const write = () => {
       const s = steps[at];
       if (!s) return;
       const left = maker ? steps.map((_, n) => n) : mine(), i = left.indexOf(at), last = i === left.length - 1;
@@ -301,11 +308,11 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
       put("h2", s.title);
       put("#p", s.text);
       get(".again").hidden = !last;
-      put(".count", left.length > 1 ? `${i + 1} of ${left.length}` : "");
+      put(".count", left.length > 1 ? say("{0} of {1}", i + 1, left.length) : "");
       get(".count").hidden = false;
       back.hidden = i < 1;
       skip.hidden = last;
-      next.textContent = last ? "Got it" : "Next";
+      next.textContent = last ? say("Got it") : say("Next");
     };
     const wait = (ms: number) => new Promise((r) => win.setTimeout(r, ms));
     const show = async (k: number): Promise<boolean> => {
@@ -329,7 +336,7 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
         if (r.top < 0 || r.bottom > win.innerHeight || r.left < 0 || r.right > win.innerWidth) el.scrollIntoView?.({ block: "center", inline: "nearest" });
       }
       card.hidden = false;
-      say();
+      write();
       place();
       o.step?.(k, false);
       return true;
@@ -343,7 +350,7 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
         gone.add(k);
       }
       if (by < 0 && at >= 0) return void go(at, 1);
-      finish(at < 0 && o.asked ? "There is nothing to point at on this screen." : "");
+      finish(at < 0 && o.asked ? say("There is nothing to point at on this screen.") : "");
     };
     const finish = (words: string) => {
       if (over) return;
@@ -386,7 +393,7 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
           return;
         }
       }
-      say();
+      write();
       place();
     };
     function soon() { if (!due) due = win.setTimeout(look, 30); }

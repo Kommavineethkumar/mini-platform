@@ -9,6 +9,7 @@
 //
 // Everything here is pure: the words, the phases, which cards are waiting, which arrived, what a clash is and what each
 // choice writes. Steady.tsx turns it into the pill, the marks on the cards and the two-versions sheet.
+import { withRecord } from "./cardRecord";
 import type { Card, Person } from "./model";
 
 /** Creative's own Labs switch, in its manifest (default off). */
@@ -229,11 +230,11 @@ export function planOf(c: Clash, choice: Choice, me: Person, now: number): Plan 
   if (c.kind === "gone") {
     // Put back as a new card with the words written here; who first wrote it stays theirs.
     const { t, text, lane, by, label } = c.mine;
-    return { do: "add", card: { t, text, lane, at: now, ...(by ? { by } : { by: me }), ...(label !== undefined ? { label } : {}) } };
+    return { do: "add", card: { t, text, lane, at: now, ...(by ? { by } : { by: me }), ...(label !== undefined ? { label } : {}), ...withRecord(c.mine) } };
   }
   if (choice === "both" && c.kind === "words") {
     // Mine goes beside theirs, in the lane theirs is in now, as this person's own card.
-    return { do: "add", card: { t: "card", text: c.mine.text, lane: c.theirs.lane, by: me, at: now, ...(c.mine.label != null ? { label: c.mine.label } : {}) } };
+    return { do: "add", card: { t: "card", text: c.mine.text, lane: c.theirs.lane, by: me, at: now, ...(c.mine.label != null ? { label: c.mine.label } : {}), ...withRecord(c.mine) } };
   }
   const fields: Partial<Pick<Card, "text" | "lane" | "label">> = {};
   if (c.mine.text !== c.theirs.text) fields.text = c.mine.text;

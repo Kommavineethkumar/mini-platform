@@ -13,12 +13,17 @@ A team makes an app in Builder, shares its records, and works on them from Mini'
 | Inbox | A comment that names someone, a record handed over and an ask for approval are answered there | Mini writes the answer beside the record |
 | Team rules, Agent | A rule starts with a record or changes one; the Agent reads what everyone reads | The person whose work set the rule off |
 
+Two apps the team made work together by a team rule as well: a sale in one lowers the stock in the other
+([team-rules.md](team-rules.md), "One made app reacts to another").
+
 ## Where it is kept
 
 The app's own rooms in the workspace (`sdk/js/src/teamRecords.ts`): `<key>.t-<table>` for records, `<key>.comments`, and `<key>.links` for
 what Mini's apps know of a record (`sdk/types/recordLinks.ts`): `task:<table>:<id>` and `approval:<table>:<id>`. The Board keeps its side in
 `board.work`, as for anything else a task was made of. Everyone who may change the records may write these, so each reader checks an entry
 as someone else's word.
+
+`<key>.forms` and `<key>.requests` belong to request forms ([request-forms.md](request-forms.md)).
 
 `<key>` and what a table keeps come from the app's own list action (`x-record`, read by `sdk/js/src/madeRecords.ts`).
 
@@ -49,6 +54,9 @@ as someone else's word.
   which is for Mini's own apps only.
 - **Once.** The Mini of whoever did something does the rest of it. Others only hear of the result.
 - **Never in a circle.** A side is changed only while the two do not `agree`. A team with more options than columns keeps its finer word.
+- **Who touched nothing changes nothing.** A phone, an agent or an older Mini sets one side and leaves the other, so the two can differ for a
+  while. `task:<table>:<id>` keeps what the record's own status was when they were last brought together (`says`), so new words on the
+  task or a new date on the record undo nothing that a teammate said in between.
 - **The record is the workspace's, a project is not.** A task on a project's board is told of by the record's own name and its column,
   never by the task's title or who has it.
 - **A no stays a no.** When the Board asks for a review first, the record keeps what the person said, and Mini says why the task did not move.
@@ -84,6 +92,13 @@ permission for it, and a teammate who may not read a record is told only that.
 - **Notes** (`apps/notes/src/teamrecords/`) draws a line that is only a link to a record as its card, in Preview. The text stays a link, so an
   export, a print and an older Notes have an ordinary one. This needs no switch, since looking writes nothing. "Record from a team app" in
   the "/" menu comes with that menu (`labsQuickInsert`), in a team's workspace.
+- **Creative** (`apps/creative/src/cardRecord.ts`, `RecordBlock.tsx`) draws it under the words of a card: on the board, on screen, in Full view, in
+  Card details and in "Present a board". Which record it is and what its app is called are kept, and its name never is: the card's own words
+  are "A record in Sales", and each person's Mini draws the record's name in their place. Words somebody writes instead stay, with the
+  name under them. It comes from "Bring in from other apps…", `Records`, or as a pasted link. This needs no switch.
+
+Apps that draw records share how they keep them as they are now: `@mini/sdk/recordWatch` (`sdk/js/src/recordWatch.ts`) asks for the ones on show,
+asks again when one changed and once a minute, changes a status with Undo, and tells only what draws that record.
 
 ## Asked and answered in the inbox
 
@@ -104,6 +119,17 @@ of the answer in the discussion, and so in their inbox. Someone who may only loo
 **Taken in the inbox.** "I have this" stands with the comments. A text field for who has the record (owner, assignee, taken by…) gets their name when it is empty
 or still has the name of whoever handed it over. Somebody else's name stays.
 
+**How much an app sends** is each person's own choice, for each app and organisation, kept on their computer (`ui/shell/src/state/inboxApps.ts`; the rules
+are in `inboxAppsLogic.ts`). It is made in one window, opened from a row's "…", the app's menu, the command bar and Settings > Notifications.
+
+- *Only what is for you*, what it is when nothing was chosen: mentions, answers, what was handed over and what needs a yes. The Portal's rows, as always.
+- *Everything*: also each comment, and what teammates add. Mini makes these rows itself (`inboxAppsAll.ts`) from the shared records and comments the person can
+  read, from the moment they chose it, for two weeks each and only while the app is shared. What the Portal told already is not told twice, one person's many additions in a row are one line, and
+  "read" is kept on the computer. They need no answer, so they never count as waiting.
+- *Nothing*: unread rows wait under Muted at the end of the inbox, uncounted, and come back with another choice. Nothing is deleted, and the sender is not told.
+
+A new way for an app to tell somebody asks `appReaches(scope, app)` first, and needs no choice of its own.
+
 Not brought along: what an agent wrote for somebody, and what was written where no Mini with this ran (a phone, an older Mini), though an approval is caught
 up when the record is next on show. Asking again does not set the record's own field back.
 
@@ -113,6 +139,11 @@ up when the record is next on show. Asking again does not set the record's own f
 dates, with the way to move each, and `<ns>.linked.items.v1` (developer/linked-items.md) when the records can be shared. The
 Board may read the second too, for the records on its tasks. `live` in that answer says that the workspace itself was read: only then is a
 key that is left out a record that is gone.
+
+## Found from the launcher
+
+A record is found by what it says and opens in its app, also with the app closed ([builder-app-surfaces.md](builder-app-surfaces.md), "Everywhere in Mini"). What each person finds is what the Portal gives them then.
+Somebody who has not opened the shared records in that app yet is asked to first, and then the record opens.
 
 ## Team rules and the Agent
 

@@ -519,6 +519,28 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
     await expect(run("leads.list", { stage: "Chatting" })).rejects.toThrow(/Talking/);
   });
 
+  it("what the workspace has now also says its times on this person's clock", async () => {
+    vi.stubEnv("TZ", "Europe/London");
+    try {
+      const mini = shared(), { cap } = mini.host;
+      const value = { company: "2026-12-29T02:30", "~at:company": "2026-12-29T02:30+05:30", createdAt: 5 };
+      mini.host.cap = async (capability, op, args) =>
+        capability !== "collab.room" ? cap(capability, op, args) : { live: true, entries: String(args?.room).endsWith(".t-leads") ? [{ id: "S", value, seq: 4 }] : [] } as never;
+      const run = worker(mini, { ...draft(), teamKey: "k3y9k3y9" });
+      expect((await run("leads.list")).items).toMatchObject([{ company: "2026-12-28T21:00" }]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("a look-up finds nothing where the workspace says no; the copy stands in only while it cannot be asked", async () => {
+    const mini = shared(), { cap } = mini.host;
+    let code = "forbidden";
+    mini.host.cap = async (capability, op, args) => { if (capability === "collab.room") throw Object.assign(new Error("no"), { code }); return cap(capability, op, args); };
+    const run = worker(mini, { ...draft(), teamKey: "k3y9k3y9" });
+    expect(await run("leads.list")).toMatchObject({ items: [], total: 0 });
+    code = "upstream_error";
+    expect((await run("leads.list")).items).toMatchObject([{ id: "S" }]);
+  });
+
   it("the actions tell the Agent whose the records are and which one changes shared ones", () => {
     const said = (team?: string) => Object.fromEntries(recordManifestActions("a", "App", tablesOf(APP), team).map((a) => [a.id, String(a.description)]));
     expect(said("k3y9")["a.leads.list.v1"]).toMatch(/the same for everyone in it, and a name in one may be a teammate's/);

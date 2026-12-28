@@ -88,11 +88,14 @@ function only(...names) {
 }
 
 // ---- Shifts ----
-const shifts = () => rows("shifts").filter((s) => s.end > s.start).sort((a, b) => a.start.localeCompare(b.start));
-const onCall = () => shifts().filter((s) => s.start <= now() && s.end > now());
+const shifts = () => once("in order", () => rows("shifts").filter((s) => s.end > s.start).sort((a, b) => a.start.localeCompare(b.start)));
+const onCall = () => once("on call", () => { const at = now(); return shifts().filter((s) => s.start <= at && s.end > at); });
+const hourOf = (at) => Math.floor(ms(at) / 3600000);
+/** The shifts that end within an hour of a moment. */
+const endingAt = (at) => { const by = once("ends", () => partsBy(shifts(), (s) => hourOf(s.end))), n = hourOf(at); return [n - 1, n, n + 1].flatMap((h) => by.get(h) || []); };
 /** The shift that ends as this one begins, of somebody else. */
-const before = (s) => shifts().filter((x) => x.start < s.start && !same(x.who, s.who) && Math.abs(ms(s.start) - ms(x.end)) < 3600000).pop();
-const waits = (s) => !s.taken && !!before(s) && ms(s.start) - Date.now() < 3600000;
+const before = (s) => endingAt(s.start).filter((x) => x.start < s.start && !same(x.who, s.who) && Math.abs(ms(s.start) - ms(x.end)) < 3600000).sort((a, b) => a.start.localeCompare(b.start)).pop();
+const waits = (s) => !s.taken && ms(s.start) - Date.now() < 3600000 && !!before(s);
 const open = () => rows("points").filter((p) => !p.done).sort((a, b) => a.createdAt - b.createdAt);
 /** Whoever begins has what is still open, and the times say when that really was. */
 function takeOver(s) {
@@ -135,7 +138,7 @@ function drawNow() {
   $("handed-by").textContent = last ? `What ${first(last.who)} handed over` : "";
   $("handed-note").textContent = last?.note || "";
   const all = open(), done = rows("points").filter((p) => p.done && Date.now() - p.updatedAt < 86400000);
-  $("points").replaceChildren(...[...all, ...done].map(pointRow));
+  $("points").replaceChildren(...upTo("points", [...all, ...done], pointRow));
   $("points-none").hidden = all.length + done.length > 0;
 }
 /** What it is about is kept in the team's app for incidents. Pressed, it opens there. */
@@ -153,10 +156,10 @@ function pointRow(p) {
 const hours = (s) => `${clock(s.start)} to ${dayIn(s.end) === dayIn(s.start) ? clock(s.end) : whenIn(s.end)}`;
 function drawAhead() {
   drawWhose($("whose"));
-  const every = shifts().filter((s) => s.end > now()), all = every.filter((s) => forMe(s.who));
+  const at = now(), every = shifts().filter((s) => s.end > at), all = every.filter((s) => forMe(s.who));
   let until = now(), day = "";
   $("ahead-name").textContent = every.length ? "Who is on call when" : "No shifts yet";
-  $("ahead").replaceChildren(...(mine ? all : every).flatMap((s) => {
+  $("ahead").replaceChildren(...upTo("ahead", mine ? all : every, (s) => {
     const gap = !mine && s.start > until && make("li", "item", make("span", "bad", `Nobody from ${whenIn(until)} to ${whenIn(s.start)}`)), at = dayIn(s.start), head = at !== day && make("li", "day", nearWords(at));
     const early = gap && dayIn(until) !== at;
     if (s.end > until) until = s.end;
@@ -168,7 +171,7 @@ function drawAhead() {
   $("week").hidden = !shifts().length;
 }
 function drawPast() {
-  const all = shifts().filter((s) => s.end <= now()).reverse().slice(0, 60);
+  const at = now(), all = shifts().filter((s) => s.end <= at).reverse().slice(0, 60);
   $("past").replaceChildren(...all.map((s) => make("li", "item", make("div", "grow", person(s.who), make("p", "sub", line(nearWords(dayIn(s.start)), hours(s))), make("p", s.note ? "note" : "sub", s.note || "Nothing was written down")), changer(s.note ? "Change" : "Write it down", "quiet", "shifts", s.id, () => handOver(s), `past ${s.id}`))));
   $("past-none").hidden = all.length > 0;
 }

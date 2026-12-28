@@ -95,11 +95,15 @@ function takeBack(done) {
 
 /** A long list, a hundred at a time. */
 const upTo = inParts(() => redraw());
+/** The same for one that stands in groups: the records to draw now, and the button for more. */
+function firstOf(key, all) { const some = upTo(key, all, (r) => [r]); return [some, some.length && some.at(-1) instanceof Element ? [some.pop()] : []]; }
+/** A record as it is, looked up once while the page is drawn. */
+const get = (table, id) => once(`${table}/${id}`, () => TABLES[table].get(id));
 
 // ---- People ----
 /** The teammates as Mini knows them, and everyone who is named here (WHO). */
 const teammates = () => (mini.people ? mini.people() : []);
-const everyone = () => [...new Set([...teammates().map((p) => p.name), ...Object.entries(WHO).flatMap(([table, fields]) => rows(table).flatMap((r) => fields.map((f) => r[f])))].filter(Boolean))].sort(new Intl.Collator().compare);
+const everyone = () => once("everyone", () => [...new Set([...teammates().map((p) => p.name), ...Object.entries(WHO).flatMap(([table, fields]) => rows(table).flatMap((r) => fields.map((f) => r[f])))].filter(Boolean))].sort(new Intl.Collator().compare));
 const me = () => once("me", () => teammates().find((p) => p.me)?.name || load("me", ""));
 /** "Priya" and "Priya Nair" are the same person. */
 const isMe = (name) => { const [a, b] = [name, me()].map((x) => (x || "").trim().toLowerCase()); return !!a && !!b && (a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `)); };
@@ -169,6 +173,11 @@ function talk(table, r) {
 
 // ---- Adding and editing ----
 let editing = null, form = null;
+/** What is added to an example is one too. So the first of one's own starts with what it belongs to: `start` opens that form. */
+function withOwn(table, start, then) {
+  if (rows(table).some((r) => !r.demo)) then();
+  else start((r) => then(r.id));
+}
 /** Opens the form on record `id`, or a new one from `given`. `then` gets what was saved. */
 function edit(table, { id, given = {}, title, why = "", then } = {}) {
   const opened = id ? TABLES[table].get(id) : null;
@@ -199,6 +208,7 @@ $("editor-form").addEventListener("submit", (e) => {
     if (wrong) throw new Error(wrong);
     const saved = id ? TABLES[table].update(id, values, opened) : add(table, { ...given, ...values });
     $("editor").close();
+    if (!id && saved.demo) undoToast("Added to the examples, so only you see it");
     then?.(saved, opened);
   } catch (err) {
     form.error(err.message);

@@ -33,6 +33,8 @@ export interface TeamBuildUi {
   /** What teammates made that is neither in the app nor in this person's, newest first. */
   changes: BuildChange[];
   here: Builder[];
+  /** People use a version of this app, by what its maker's Builder says. */
+  used: boolean;
   look: Look | null;
   onLook: (l: Look | null) => void;
   retry: () => void;
@@ -60,13 +62,15 @@ export interface TeamBuildHost {
   now: () => { draft: Draft | null; busy: boolean };
   /** What is being asked for now. */
   asking?: string;
+  /** People use a version that was shared from here. */
+  used?: boolean;
   update: (d: Draft) => void;
   store: { projects(): Promise<{ id: string }[]>; project(id: string): Promise<Draft>; create(name: string): Promise<Draft>; save(d: Draft): Promise<unknown>; remove(id: string): Promise<unknown> };
 }
 
 const BUSY = "Builder is still making a change to your app. Do this when that is done.", MOVED = "Your app was changed just now. Try again.";
 
-export function useTeamBuild({ team, draft, now, asking, update, store }: TeamBuildHost): TeamBuildUi {
+export function useTeamBuild({ team, draft, now, asking, used, update, store }: TeamBuildHost): TeamBuildUi {
   const [build, setBuild] = useState<TeamBuild | null>(null), [mod, setMod] = useState<Own | null>(null);
   const [failed, setFailed] = useState<string>(), [unseen, setUnseen] = useState<string>(), [tries, setTries] = useState(0);
   const [look, onLook] = useState<Look | null>(null), [, redraw] = useState(0);
@@ -110,6 +114,9 @@ export function useTeamBuild({ team, draft, now, asking, update, store }: TeamBu
     return () => clearTimeout(t);
   }, [build, mod, live, sha, base, standing?.changed, standing?.note, Boolean(asking), versions.length > 0]);
   useEffect(() => { build?.doing(asking ?? null); }, [build, asking]);
+  // The others hear what a change means for people too, once its maker's Builder said that there are some. Not worth a word when it
+  // doesn't go: it is tried again the next time.
+  useEffect(() => { if (used && live && versions.length > 0) void build?.setUsed().catch(() => {}); }, [build, used, live, versions.length > 0]);
 
   /** The app as it is now, for a step that changes it. */
   const still = (b: TeamBuild | null): { d: Draft & { app: NonNullable<Draft["app"]> }; m: Own; b: TeamBuild } => {
@@ -219,7 +226,7 @@ export function useTeamBuild({ team, draft, now, asking, update, store }: TeamBu
   };
   const retry = useCallback(() => setTries((n) => n + 1), []);
   return {
-    on, build, ended: on && Boolean(team?.ready()) && !there, ...(failed && there ? { failed } : {}), ...(unseen ? { unseen } : {}), ...(standing ? { standing } : {}), changes, here: build?.here() ?? [],
+    on, build, ended: on && Boolean(team?.ready()) && !there, ...(failed && there ? { failed } : {}), ...(unseen ? { unseen } : {}), ...(standing ? { standing } : {}), changes, here: build?.here() ?? [], used: build?.used() ?? false,
     look: build ? look : null, onLook, retry, read, add, bringIn, take, addTheirs, start, mine, join, stop,
   };
 }

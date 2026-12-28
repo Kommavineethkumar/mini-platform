@@ -11,6 +11,7 @@ const tables = tablesOf(`<script type="application/json" data-mini-tables>${JSON
   risks: { one: "risk", title: "risk", fields: { risk: "text!", chance: "choice: Low | Medium | High", harm: "choice: Low | Medium | High", raised: "date", dueOn: "date" }, labels: { dueOn: "Due" } },
   people: { one: "person", many: "people", title: "name", fields: { name: "text!", birthday: "date" } },
   checks: { one: "check", title: "result", fields: { customer: "link!: customers", on: "date!", result: "choice: Fine | Not safe" } },
+  orders: { one: "order", title: "item", fields: { item: "text!", sent: "date", amount: "number", twice: "worked: amount plus amount", due: "worked: amount days after sent" } },
   days: { one: "day", title: "day", fields: { day: "date!", meals: "long" } },
 })}</script>`);
 const read = quickWords(recordTools(RECORD_LIMITS));
@@ -40,6 +41,11 @@ describe("the pieces of a line", () => {
   });
   it("a number that could be either of two, and a name two records share, are not guessed", () => {
     expect(as("visits", "Measure, Bo Lind, 40")).toMatchObject({ values: { what: "Measure, Bo Lind, 40" }, missing: [{ name: "customer" }], fits: false });
+  });
+  it("a field that works itself out is never filled in, whatever the line says", () => {
+    expect(values("orders", "Chairs, 40, tomorrow")).toEqual({ item: "Chairs", amount: 40, sent: "2026-12-25" });
+    expect(Object.keys(values("orders", "Chairs, twice 80, due friday") ?? {})).not.toContain("twice");
+    expect(Object.keys(values("orders", "Chairs, twice 80, due friday") ?? {})).not.toContain("due");
   });
   it("words around a day stay when they say something of their own", () => {
     expect(values("customers", "Ana Ruiz, send the quote Friday")).toEqual({ name: "Ana Ruiz", contactNext: "2026-12-25", about: "send the quote Friday" });

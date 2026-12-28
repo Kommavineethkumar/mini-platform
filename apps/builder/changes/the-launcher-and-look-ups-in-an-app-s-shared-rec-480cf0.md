@@ -1,0 +1,1 @@
+minor: The launcher and look-ups in an app's shared records read what the workspace has now, for each person what they may see; opening a shared record from outside asks to open the shared records even the first time

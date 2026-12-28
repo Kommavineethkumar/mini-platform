@@ -283,7 +283,7 @@ const accounts: ReadySpec = {
   },
   main: "accounts",
   views: {
-    accounts: { kind: "list", label: "Accounts", about: "every account by its health, those at risk first", table: "accounts", search: js('(r) => [r.name, r.owner, r.why, r.contact, r.about, ...linked("meetings", "account", r.id).flatMap((m) => [m.about, m.who, m.said])]'), filters: { Owner: js("(r) => r.owner"), Spoken: js('(r) => (stays(r) ? (quiet(r) > 30 ? "Over 30 days ago" : "Last 30 days") : "")') }, sort: js('(a, b) => HEALTH.indexOf(a.health) - HEALTH.indexOf(b.health) || byName("name")(a, b)'), group: js("(r) => r.health"), empty: ["No accounts yet", "Add a customer you look after, then when they renew."] },
+    accounts: { kind: "list", label: "Accounts", about: "every account by its health, those at risk first", table: "accounts", search: js('(r) => [r.name, r.owner, r.why, r.contact, r.about, ...linked("meetings", "account", r.id).flatMap((m) => [m.about, m.who, m.said])]'), filters: { Owner: js("(r) => r.owner"), "Last meeting": js('(r) => (stays(r) ? (quiet(r) > 30 ? "Over 30 days ago" : "Last 30 days") : "")') }, sort: js('(a, b) => HEALTH.indexOf(a.health) - HEALTH.indexOf(b.health) || byName("name")(a, b)'), group: js("(r) => r.health"), empty: ["No accounts yet", "Add a customer you look after, then when they renew."] },
     todo: { kind: "list", label: "Follow-ups", about: "what the team still has to do for its customers, late ones first", table: "followups", keep: js("(r) => !r.done"), search: js('(r) => [r.what, r.who, nameOf("accounts", r.account)]'),
       filters: { Person: js("(r) => r.who") }, sort: js('byDate("due")'), group: js("(r) => dueGroup(r.due)"), empty: ["Nothing to do", "Add what you promised, with who does it and by when."] },
     renewals: { kind: "list", label: "Renewals", about: "what renews next, by date, with what it is worth", table: "renewals", keep: js("isOpen"), search: js('(r) => [r.plan, nameOf("accounts", r.account), r.notes]'),
@@ -292,7 +292,7 @@ const accounts: ReadySpec = {
       sort: js('newestFirst("date")'), group: js('(r) => (daysTo(r.date) > 0 ? "Coming up" : written(asDate(r.date), { month: "long", year: "numeric" }))'), empty: ["No meetings yet", "Write down a call or a meeting while you still remember it."] },
   },
   show: {
-    accounts: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.owner, stays(r) && spoken(r), r.why)"), side: js("(r) => { const next = nextOf(r); return next && stays(r) ? `renews ${nearWords(next.renewsOn)}` : \"\"; }"), tag: js("(r) => r.health"), done: js("(r) => !stays(r)") },
+    accounts: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.owner, stays(r) && spoken(r), r.why)"), side: js("(r) => { const next = nextOf(r); return next && stays(r) ? `renews ${nearWords(next.renewsOn)}` : \"\"; }"), done: js("(r) => !stays(r)") },
     renewals: { title: js('(r, from) => (from === "accounts" ? r.plan : line(nameOf("accounts", r.account), r.plan))'), sub: js('(r, from) => line(from !== "accounts" && ownerOf(r), !settled(r) && r.status, r.yearlyValue !== null && `${money(r.yearlyValue)} a year`)'),
       due: js("(r) => r.renewsOn"), done: js("settled"), tick: js('(r) => ({ status: settled(r) ? "In talks" : "Renewed" })'), tickWord: "Renewed" },
     followups: { lead: js("(r) => face(r.who)"), sub: js('(r, from) => line(from !== "accounts" && nameOf("accounts", r.account), r.who, often(r.repeats))'), due: js("(r) => r.due"), done: js("(r) => r.done"), tick: js("(r) => ({ done: !r.done })"), tickWord: "Done" },

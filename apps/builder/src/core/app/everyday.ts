@@ -29,7 +29,7 @@ const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   editor: JSON.stringify(".mk-edit form{display:grid;gap:16px}.mk-edit .mk-end{justify-content:flex-end}.mk-edit .mk-end>.danger{margin-inline-end:auto}"),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:1 1 180px;width:auto;min-width:0}.mk-find>select{flex:0 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}.mk-found.none{gap:8px 12px;padding:8px 0;color:var(--text);font-size:14px}.mk-found.none .button{padding:0 12px;font-size:14px}"),
+  finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:1 1 180px;width:auto;min-width:0}.mk-find>select{flex:0 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-find>.mk-sum{flex:1 0 100%;margin:0;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.mk-find>.mk-sum[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}.mk-found.none{gap:8px 12px;padding:8px 0;color:var(--text);font-size:14px}.mk-found.none .button{padding:0 12px;font-size:14px}"),
 };
 
 export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
@@ -99,7 +99,8 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   const by = (o.by || s.fields.filter((f) => f.shown && f.type === "choice").slice(0, 2).map((f) => f.name)).map(known).filter((f) => f && /^(choice|link|yesno)$/.test(f.type));
   const sorts = [["", "Newest first"], [s.title, title.label + ", A to Z"]];
   if (o.skip && o.skip.includes(String(o.sort || "").replace(/^-/, ""))) sorts.unshift([o.sort, "In order"]);
-  for (const f of s.fields) if (f.shown && f !== title && !(o.skip && o.skip.includes(f.name)) && /^(date|datetime|number|worked)$/.test(f.type)) sorts.push([f.name, f.label + (/^date/.test(f.type) ? ", soonest first" : ", lowest first")], ["-" + f.name, f.label + (/^date/.test(f.type) ? ", latest first" : ", highest first")]);
+  const dated = (f) => /^date/.test(f.type) || (f.type === "worked" && /(day|month)s (after|before) /.test(f.more));
+  for (const f of s.fields) if (f.shown && f !== title && !(o.skip && o.skip.includes(f.name)) && /^(date|datetime|number|worked)$/.test(f.type)) sorts.push([f.name, f.label + (dated(f) ? ", soonest first" : ", lowest first")], ["-" + f.name, f.label + (dated(f) ? ", latest first" : ", highest first")]);
   const inOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   let typing = false, names = null;
   // Looked up once for each redraw: many records link to the same few, and a full table asks for thousands.
@@ -144,6 +145,8 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     changed();
   });
   const line = miniEl("div", "mk-found"), says = miniEl("span", "", "", { role: "status" }), clear = miniEl("button", "button quiet", "Clear", { type: "button" });
+  const switched = typeof recordViews === "function", ways = (as) => { if (switched) miniWay(s.key, as, true); };
+  if (switched) document.addEventListener("mini-way", () => { if (el.isConnected) changed(); });
   const show = (s) => {
     box.value = s.q || "";
     for (const p of picks) {
@@ -153,16 +156,17 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     }
     sort = order.value = sorts.some((x) => x[0] === s.sort) ? s.sort : kept();
     if (own) own.set(s.also ?? base);
+    ways(s.as);
   };
   const words = () => picks.filter((p) => p.e.value).map((p) => p.e.selectedOptions[0].textContent), typed = () => box.value.trim();
   const views = savedViews({
     table: s.key, show, keys: () => picks.map((p) => p.f.name), draw: changed, clear: () => show({}),
     now: () => {
       const by = picks.filter((p) => p.e.value).map((p) => [p.f.name, p.e.value]), also = own ? own.get() : undefined;
-      return JSON.parse(JSON.stringify({ q: typed() || undefined, by: by.length ? Object.fromEntries(by) : undefined, sort, also: also ?? undefined }));
+      return JSON.parse(JSON.stringify({ q: typed() || undefined, by: by.length ? Object.fromEntries(by) : undefined, sort, also: also ?? undefined, as: switched ? miniWay(s.key) || "first" : undefined }));
     },
     name: () => [...words(), typed()].filter(Boolean).join(", ").slice(0, 40),
-    words: (x) => [...picks.filter((p) => (x.by || {})[p.f.name]).map((p) => p.f.label + ": " + ([...p.e.options].find((n) => n.value === x.by[p.f.name]) || { textContent: x.by[p.f.name] }).textContent), x.q ? '"' + x.q + '"' : "", (sorts.find((n) => n[0] === x.sort) || [])[1]].filter(Boolean).join(" · "),
+    words: (x) => [...picks.filter((p) => (x.by || {})[p.f.name]).map((p) => p.f.label + ": " + ([...p.e.options].find((n) => n.value === x.by[p.f.name]) || { textContent: x.by[p.f.name] }).textContent), x.q ? '"' + x.q + '"' : "", (sorts.find((n) => n[0] === x.sort) || [])[1], { board: "Board", month: "Calendar" }[x.as]].filter(Boolean).join(" · "),
   });
   clear.addEventListener("click", () => {
     views.leave();
@@ -171,13 +175,14 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   });
   line.append(says, views.keys, clear);
   line.hidden = true;
+  const sum = o.total ? miniEl("p", "mk-sum") : null;
   box.addEventListener("input", () => {
     typing = true;
     try { changed(); } finally { typing = false; }
   });
   el.classList.add("mk-find");
   el.setAttribute("role", "search");
-  el.replaceChildren(views.select, box, ...picks.map((p) => p.e), order, ...views.more, line);
+  el.replaceChildren(views.select, box, ...picks.map((p) => p.e), order, ...views.more, line, ...(sum ? [sum] : []));
   const value = (x) => {
     const n = sort.replace(/^-/, ""), v = miniPlain(x[n]);
     return v === null || v === undefined || v === "" ? null : v;
@@ -215,6 +220,20 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       line.classList.toggle("none", none);
       clear.classList.toggle("quiet", !none);
       if (clear.textContent !== way) clear.textContent = way;
+      if (sum) {
+        const say = "Total ", english = /^(en|$)/i.test(document.documentElement.lang);
+        sum.textContent = [].concat(o.total).flatMap((n) => {
+          // A name that is no number says nothing here: the list goes on as it was.
+          try {
+            const got = table.total(n, out), name = known(n).label;
+            if (!got.count) return [];
+            // "Total price" is a total by its own name already.
+            const head = name.toLowerCase().startsWith(say.trim().toLowerCase()) ? name : say + (english ? name.toLowerCase() : name);
+            return [head + ": " + (got.sum === null ? got.text : got.sum.toLocaleString()) + (got.sum !== null && got.missing ? " (" + got.missing + " empty" + ")" : "")];
+          } catch { return []; }
+        }).join(" · ");
+        sum.hidden = !sum.textContent;
+      }
       return out;
     },
   };
@@ -260,20 +279,21 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
 
 export const EVERYDAY_NEEDS: Readonly<Record<string, readonly string[]>> = {
   editor: ["miniEl", "miniCss", "miniSpec", "miniPlain", "fields", "undoToast"],
-  finder: ["miniEl", "miniCss", "miniSpec", "miniPlain", "savedViews"],
+  finder: ["miniEl", "miniCss", "miniSpec", "miniPlain", "miniWay", "savedViews"],
   longList: ["miniEl"],
 };
 
 /** How the model calls them (look.ts `HELPER_SIGNATURES`). */
 export const EVERYDAY_SIGNATURES: readonly string[] = [
-  'editor("leads", lead) opens the whole dialog to change one record; editor("leads") or editor("leads", { stage: "New" }) adds one, with those values filled in. It has the form, checks, Save, Cancel and Remove with Undo, and the table\'s onChange redraws. A third argument may give { title: "Log a call", skip: ["position"] for what the app sets itself, check: (values) => "The room is taken then" or "", onDone: (lead) => ... }. Use it for every table and write no such dialog yourself',
-  'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as records that link to it; skip: ["position"]); each redraw then does longList(ul or tbody, found.apply(leads.all()), (lead) => li), which draws 100 at a time; to join tables, group one into a Map by its link first. It says itself when nothing matches: while found.active, leave your own empty state hidden. It also keeps what is shown as a named view, for the person or for everyone who shares the records, and has a button to select several and change or delete them together: write neither yourself, and give a filter of your own beside it (such as only mine) as also: { get: () => who, set: (x) => { who = x || ""; } }, so that a view keeps it too',
+  'editor("leads", lead) opens the dialog to change a record; editor("leads") or editor("leads", { stage: "New" }) adds one, with those filled in. It has the form, checks, Save, Cancel and Remove with Undo, and onChange redraws. A third argument: { title: "Log a call", skip: ["position"] for what the app sets itself, check: (values) => "The room is taken then" or "", onDone: (lead) => ... }. Use it for every table and write no such dialog',
+  'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as linked records; skip: ["position"]); each redraw then does longList(ul or tbody, found.apply(leads.all()), (lead) => li), which draws 100 at a time; to join tables, group one into a Map by its link first. It says when nothing matches: hide your empty state while found.active. total: "value" adds a line with its total. It also keeps named views, for one person or the team, and has a button to select several and change or delete them: write neither, and give a filter of your own (only mine) as also: { get: () => who, set: (x) => { who = x || ""; } }',
 ];
 
 /** What every app that keeps records does, whether or not the person asked. Goes in the build prompt under RECORDS. */
 export const EVERYDAY_TEXT = `EVERYDAY USE (of every app that keeps records, seldom asked for)
 - Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
 - A list that can pass ten records has a finder and longList(), its filters and first sort chosen for the job: due, open or largest first.
+- Records with a stage or a day: recordViews beside their list, not a second view.
 - What one press changes (done, next stage) changes in place, shows at once and can be pressed back.
 - Work that is not a table (a text, a drawing) saves with save() after each change and has its own Undo button.
 - Opened again, the app is as it was left: every record, setting and the open view.`;

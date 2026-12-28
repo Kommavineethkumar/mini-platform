@@ -37,6 +37,8 @@ tracing = { workspace = true }
 # Upstream calls of the org model gateway proxy (`gateway_proxy`).
 ureq = { workspace = true }
 url = "2.5.9"
+# Gives freed memory back to the system (`give_back`).
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = { workspace = true }
