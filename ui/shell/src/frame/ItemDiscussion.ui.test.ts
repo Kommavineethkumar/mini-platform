@@ -1169,7 +1169,8 @@ describe("somebody who may only look", () => {
     expect(must(button("Hand over", sheet())).disabled).toBe(true);
     expect(row("radio", "Omar").textContent).toContain("Can only look here");
     expect(row("radio", "Dev").querySelector("input")?.disabled).toBe(false);
-    await act(async () => { must(button("Cancel", sheet())).click(); }); await flush(); await open();
+    await act(async () => { must(button("Cancel", sheet())).click(); }); await flush(); await open(); await flush(200);
+    expect(sheet().textContent).toContain("can read what is said here, also those who do not see this record.");
     await fromAsk("Ask for a look…"); await flush(200);
     expect(row("check", "Priya").textContent).toBe("PriyaCannot see this, so cannot be asked");
     expect(row("check", "Priya").querySelector("input")?.disabled).toBe(true);

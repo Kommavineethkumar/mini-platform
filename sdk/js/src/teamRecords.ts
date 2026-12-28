@@ -155,7 +155,7 @@ export interface TeamRecords {
    * Many changes at once, for a caller that says how it went. Refused whole when they do not fit or cannot go out now; `saved`
    * hears which ones the Portal has, by their place, also when a later part fails.
    */
-  many(table: string, ops: { id: string; value: RecordValue | null; base?: RecordValue }[], saved: (index: number) => void): Promise<void>;
+  many(table: string, ops: { id: string; value: RecordValue | null; base?: RecordValue }[], saved: (index: number) => void): Promise<number[]>;
   /** A record changed with no connection that the Portal would not take later, as it was written, and why. What came before anyone listened is told first. */
   onLost(cb: (table: string, id: string, value: RecordValue, why: string) => void): () => void;
   /** The changes that wait on this device for a connection, newest first. */
@@ -681,12 +681,13 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       room.subscribe("waiting", look);
       room.subscribe("unsent", (e) => { for (const w of e.writes) { const k = `${room.name}/${w.id}/${w.at}`; if (!stoodAt.has(k)) stoodAt.set(k, room.get(w.id)?.seq ?? 0); } });
       // The change on this device was not kept: what it said is not what the record was.
-      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); if (!backing.has(k) && !alike(e.mine, (e.theirs ?? there)?.value)) notice = wasFirst(there); call(stateSubs); });
+      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); if (!backing.has(k) && !alike(e.mine, (e.theirs ?? there)?.value) && !settled(k, there, e.mine)) notice = wasFirst(there); call(stateSubs); });
       // Changed with no connection, and not taken now: `set` settled long ago, so nobody else has the words any more.
       room.subscribe("refused", (e) => {
         for (const w of e.writes) {
           held.refused(t, w.id);
           if (w.code === "conflict" && w.op === "set" && alike(w.value, room.get(w.id)?.value)) continue;
+          if (w.code === "conflict" && w.op !== "arr" && !w.base && settled(`${t}/${w.id}`, room.get(w.id), w.op === "set" ? w.value : undefined)) continue;
           if (w.code === "conflict" && (w.op === "del" ? clashed(t, w.id) : w.op === "set" && isRecord(w.value) && isRecord(w.base) && clashed(t, w.id, w.value, w.base))) { if (notice?.endsWith(FIRST)) notice = undefined; continue; }
           const why = w.code === "conflict" ? wasFirst(room.get(w.id)) : w.code === "forbidden" ? `${READ_ONLY} What you changed while offline was not saved.` : w.code === "not_yours" ? `${notYours()} What you changed while offline was not saved.` : w.code === "too_large" ? "This record is too large to share." : "What you changed while offline was not saved.";
           if (w.code !== "conflict") notice = why;
@@ -768,6 +769,10 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     await clashesKept;
     host.post?.("collab.local", { room: CONTROL, scopeKey: s.key, payload: { k: "clash" } });
   }
+  /** A record as everyone had it when this person removed it. */
+  const stood = new Map<string, RecordValue>();
+  /** Somebody was first, and nothing of this person's is lost by it: both removed it, or it was removed here and put back as it was. */
+  const settled = (k: string, there: unknown, mine: unknown) => (mine === undefined ? !there : alike(mine, stood.get(k)));
   /** A change was not taken because somebody else changed the same record. True when it is looked after here, and nothing has to be given back. */
   function clashed(t: string, id: string, value?: RecordValue, base?: RecordValue): boolean {
     const room = rooms?.get(t), there = room?.get(id), k = `${t}/${id}`, self = team?.self?.id;
@@ -776,7 +781,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     if (!value || !base) {
       if (!there) return true;
       // Only this person changed it since, on another device: they wanted it gone.
-      if (by === self) { room.remove(id).catch(() => {}); return true; }
+      if (by === self) { room.remove(id, { seen: true }).catch(() => {}); return true; }
       void keepClashes(addClash(clashing, { table: t, id, op: "del", mine: gone.get(k) ?? there.value, fields: [], ...who }));
       return true;
     }
@@ -1211,13 +1216,16 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         if (theirs(t, id)) throw new Error(OWN_ONLY);
         const k = `${t}/${id}`, had = room.get(id);
         if (had) gone.set(k, had.value);
+        if (had && !had.pending) stood.set(k, had.value); else stood.delete(k);
         try {
           // As this person saw it: when it goes out later and somebody changed it meanwhile, they are asked.
-          try { await room.remove(id, { seen: true }); }
+          for (let times = 0; ; times++) try { await room.remove(id, { seen: true }); break; }
           catch (e) {
-            // What stands in the way is their own last change.
-            if (!(e instanceof CollabConflictError) || (room.get(id)?.by ?? "") !== team?.self?.id) throw e;
-            await room.remove(id);
+            const there = room.get(id);
+            if (!(e instanceof CollabConflictError) || (there && (times > 2 || there.by !== team?.self?.id))) throw e;
+            // What stands in the way is their own last change: as they see it now, then. Or somebody else removed it too: it is gone, as this person wants it.
+            if (notice?.endsWith(FIRST)) { notice = undefined; call(stateSubs); }
+            if (!there) break;
           }
         }
         // Not taken: it was never gone, so nobody put it back.
@@ -1503,10 +1511,34 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       }
       if (ops.some((o) => o.value) && (after.size > ROOM_ROWS || [...after.values()].reduce((n, x) => n + x, 0) > ROOM_BYTES)) throw new Error(`A shared table holds ${ROOM_ROWS.toLocaleString("en-US")} records and 4 MB, and this is more. Bring in fewer.`);
       for (const o of ops) if (o.value) files?.wrote(t, o.value, o.base);
+      // Somebody was there first: with one that is to go, or to come back, and stands otherwise than this act took it to be.
+      const beaten: number[] = [], ask = ops.flatMap((o, i) => {
+        const there = room.get(o.id);
+        if (o.value ? there && !o.base : !there || (o.base && !sameData(there.value, o.base))) { beaten.push(i); return []; }
+        return [{ i, op: o.value ? { op: "set" as const, id: o.id, value: o.value, ...(o.base ? { base: o.base } : { ifSeq: 0 }) } : { op: "del" as const, id: o.id, seen: true as const } }];
+      });
+      const send = async (list: typeof ask) => {
+        const refused: { i: number; e: Error }[] = [];
+        if (list.length) await room.batch(list.map((x) => x.op), { onApplied: (n) => { const x = list[n]; if (x) saved(x.i); }, onRefused: (n, e) => { const x = list[n]; if (x) refused.push({ i: x.i, e }); } });
+        const other = refused.find((r) => !(r.e instanceof CollabConflictError));
+        if (other) throw other.e;
+        return refused.map((r) => r.i);
+      };
       try {
-        await room.batch(ops.map((o) => (o.value ? { op: "set" as const, id: o.id, value: o.value, ...(o.base ? { base: o.base } : {}) } : { op: "del" as const, id: o.id })), { onApplied: saved });
+        // Where both changes fit, both are kept, as in `set`. What stands in the way of a removal may be this person's own last change.
+        const again = (await send(ask)).flatMap((i): typeof ask => {
+          const o = ops[i], there = o && room.get(o.id), both = o?.value && o.base && there ? takeApart(o.base, o.value, there.value) : undefined;
+          if (there && both?.send && !both.fields.length) return [{ i, op: { op: "set", id: there.id, value: both.send, base: there.value } }];
+          if (there && !o?.value && there.by === team?.self?.id) return [{ i, op: { op: "del", id: there.id, seen: true } }];
+          beaten.push(i);
+          return [];
+        });
+        beaten.push(...(await send(again)));
         files?.look();
       } catch (e) { throw plain(e); }
+      // Whoever asked for all this says how many stayed.
+      finally { if (notice?.endsWith(FIRST)) { notice = undefined; call(stateSubs); } }
+      return beaten;
     },
     sent(t, id) { const room = roomOf(t); return !!room && !offline && live(room) && !room.get(id)?.pending; },
     news, waiting, clashes,
