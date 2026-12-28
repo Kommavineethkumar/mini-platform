@@ -93,7 +93,6 @@ const visits: ReadySpec = {
 }`),
   helpers: js(`/** Your name, once shared. */
 const named = () => mini.people?.().find((p) => p.me)?.name || "";
-/** Fixed, signed off or not. */
 const over = (r) => r.state === "To check" || r.state === "Done";
 const planned = (v) => v.result === "Planned";
 const visitsTo = (place) => linked("visits", "place", place.id).sort(newestFirst("date"));

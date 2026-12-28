@@ -167,7 +167,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
   const part = (comment: string, name: string, value: unknown) => `${value && typeof value === "object" && !Object.keys(value).length ? "" : `// ${comment}\n`}const ${name} = ${print(value)};`;
   return [
     "// ---- What this app keeps, and how each thing looks ----",
-    `// The tables and their fields are declared above (${declared}). Keep "labels", "hidden", "was" and "added" there: the person's own changes`,
+    `// The tables and their fields are declared above (${declared}). Keep "labels", "hidden", "was" and "added" there: the person's changes`,
     '// to the fields. A name in "hidden" is taken. A new field goes there and in PAGES.',
     `const TABLES = {\n${Object.keys(spec.tables).map((t) => `  ${t}: mini.table(${JSON.stringify(t)}),\n`).join("")}};`,
     `const MAIN = ${JSON.stringify(spec.main)};`,
@@ -175,21 +175,21 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
     part("One and many of each, and the field that names it.", "WORDS", Object.fromEntries(Object.entries(spec.tables).map(([t, d]) => [t, { one: d.one, ...(Object.values(first).some((f) => f.table === t) ? { a: `${/^[aeiou]/i.test(d.one) ? "an" : "a"} ${d.one}` } : {}), many: d.many, title: d.title }]))),
     ...(spec.helpers ? [`// What this app works out.\n${spec.helpers.js.trim()}`] : []),
     ...(tables.some((t) => t.fields.some((f) => f.type === "url")) ? [WEBSITE] : []),
-    part("How a record looks in a list: its picture (lead), its second line, its label, the date it is due, and what ticking it changes.", "SHOW", spec.show),
+    part("A record in a list: its picture (lead), second line, label, due date, and what ticking it changes.", "SHOW", spec.show),
     part('Labels that are not in the accent: "hot" needs attention, "wait" is held up, "calm" is over.', "TONES", spec.tones ?? {}),
-    part("The colour of a word, from 0 to 359 on the colour wheel; null is grey. One that is not here is in the accent, or as TONES says.", "HUES", spec.hues ?? {}),
+    part("The colour of a word, 0 to 359 on the colour wheel; null is grey. Any other has the accent, or as TONES says.", "HUES", spec.hues ?? {}),
     ...(spec.marks ? [part('The picture of a kind of thing: the symbols "mark-…" at the end of the page.', "MARKS", spec.marks)] : []),
     part("The views, in the order of their tabs.", "VIEWS", views),
-    part("The page a record opens on. A table that is not here opens in the form.", "PAGES", pages),
-    part("What a new record starts with, what cannot be right, and what else changes with a change, by table.", "FRESH", spec.fresh ?? {}),
+    part("A record's page. A table that is not here opens in the form.", "PAGES", pages),
+    part("By table: what a new record starts with, what cannot be right, what else changes with a change.", "FRESH", spec.fresh ?? {}),
     `const CHECK = ${print(spec.check ?? {})};`,
     `const AFTER = ${print(spec.after ?? {})};`,
     ...(spec.own ? [part("What the app fills in itself.", "OWN", spec.own)] : []),
-    ...(Object.keys(first).length ? [part("What has to be there before one of these can be added, and the field that points at it.", "FIRST", first)] : []),
+    ...(Object.keys(first).length ? [part("What has to be there first, and the field that points at it.", "FIRST", first)] : []),
     ...(quick ? [part("The record a typed line becomes.", "QUICK", quick.makes)] : []),
     `/** The line under the app's name. */\nconst headline = ${spec.headline.js.trim()};`,
     `/** What the widget shows, from the person's own records: own("${spec.main}"). */\nconst widget = ${spec.widget.js.trim()};`,
-    ...(spec.reminders ? [`/** What to be reminded of: the day, when that was last changed, and the words. */\nconst reminders = ${spec.reminders.js.trim()};`] : []),
+    ...(spec.reminders ? [`/** Reminders: the day, when it was last changed, the words. */\nconst reminders = ${spec.reminders.js.trim()};`] : []),
   ].join("\n\n");
 }
 
