@@ -802,8 +802,8 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view:
                 Actor::External { .. } | Actor::Agent { .. } => call.actor.clone(),
                 _ => Actor::App { app_id: call.app_id.clone().unwrap_or_default() },
             };
-            let mode = dispatch::call_mode(&call.args);
-            let resp = Box::pin(dispatch::invoke_from_app(state, actor, req, mode, app)).await?;
+            let terms = dispatch::CallTerms::of(&call.args);
+            let resp = Box::pin(dispatch::invoke_from_app(state, actor, req, terms, app)).await?;
             Ok(CapOutput::Json(serde_json::to_value(resp).map_err(|e| MiniError::internal(e.to_string()))?))
         }
         "list" => {

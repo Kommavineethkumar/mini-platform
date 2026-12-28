@@ -603,8 +603,9 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     },
     /** One change that is not kept and will not be by itself, with what the person typed. */
     say: (more: string, value?: unknown) => {
-      if (said.some((s) => s.more === more)) return;
       const copy = value === undefined ? "" : lines(value);
+      // Said once, but what was typed in another change is not the same.
+      if (said.some((s) => s.more === sentence(more) && (s.copy ?? "") === copy)) return;
       said.push({ head: "That wasn't saved", more: sentence(more), ...(copy ? { copy } : {}) });
       if (said.length > 5) said.splice(1, 1);
       draw();

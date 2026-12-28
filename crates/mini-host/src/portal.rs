@@ -983,6 +983,7 @@ pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
     accounts_changed();
     crate::orgdata::forget_account(state, id);
     crate::portal_gateway::forget_account(state, id);
+    state.live_entries.forget_all(state);
     forget_event_sync(state, id);
     let ctx = state.current_context()?;
     if ctx.account.as_deref() == Some(id) {
@@ -5031,6 +5032,42 @@ mod tests {
             watching(state, "acct_again")
         })
         .await;
+    }
+
+    #[tokio::test]
+    async fn removing_an_account_empties_the_live_entries_and_tells_the_shell() {
+        let (_dir, host) = sync_host();
+        let state = &host.state;
+        org_member(state, "acct_live", "http://127.0.0.1:9");
+        let say = |id: &str, op: Value| {
+            let mut payload = json!({ "v": 1, "appId": "dev.a", "id": id });
+            payload.as_object_mut().unwrap().extend(op.as_object().unwrap().clone());
+            state.emit(Event::new("island.activity", payload).for_app("dev.a"));
+        };
+        let start = |title: &str| json!({ "op": "start", "activity": { "kind": "timer", "title": title, "priority": "normal" } });
+        say("up", start("Review the plan"));
+        say("over", start("Team call"));
+        say("over", json!({ "op": "end", "final": {}, "dismissAfterMs": 1 }));
+        let kept = || {
+            let now = state.live_entries.now(mini_contract::now_ms());
+            (now["activities"].as_array().unwrap().len(), now["ended"].as_array().unwrap().len())
+        };
+        assert_eq!(kept().1, 1);
+        assert!(state.live_entries.is_up("dev.a", "up"));
+
+        let mut rx = state.events.subscribe();
+        disconnect(state, "acct_live").await.unwrap();
+        assert_eq!(kept(), (0, 0));
+        let saved = state.store.kv_get("core:live", "entries").unwrap().unwrap();
+        assert_eq!((&saved["up"], &saved["ended"]), (&json!([]), &json!([])));
+        loop {
+            let e = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.expect("island.ended").unwrap();
+            if e.kind == "island.ended" {
+                break;
+            }
+        }
+        say("up", start("Focus"));
+        assert!(state.live_entries.is_up("dev.a", "up"), "what starts next is kept as before");
     }
 
     /// `open` of the next `portal.feed`, for the account under test (this host has no apps, so only the shell's copy goes out).

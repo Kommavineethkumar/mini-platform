@@ -233,7 +233,7 @@ const part = (table, field, id) => TABLES[table].all().filter((r) => r[field] ==
  * same time never change the same record, and a class of thirty stays small for years. */
 const LINE = /^(\d{1,2}) (Here|Late|Away|Excused|Not marked)(?:: (.*))?$/;
 const LETTER = Object.fromEntries(KINDS.map(([k, word]) => [word, k]));
-const monthsOf = (id, month) => part("months", "person", id).filter((r) => !month || r.month === month).sort((a, b) => a.updatedAt - b.updatedAt);
+const monthsOf = (id, month) => part("months", "person", id).filter((r) => !month || r.month === month).sort((a, b) => a.updatedAt - b.updatedAt || b.createdAt - a.createdAt);
 /** What the lines say: { "2026-12-08": { m: "a", n: "Left at four" } }. Of two records for one month the later word counts. */
 function readMonths(records) {
   const out = {};
@@ -247,15 +247,20 @@ function now() {
   const all = TABLES.groups.all(), r = all.find((g) => g.id === groupId) || all[0];
   if (!r) return null;
   const g = { id: r.id, name: r.name, demo: r.demo === true, people: part("people", "group", r.id).sort((a, b) => (a.place || 0) - (b.place || 0) || a.createdAt - b.createdAt), days: {} };
-  const at = (key) => (g.days[key] ||= { m: {}, n: {}, note: "" });
+  const at = (key) => (g.days[key] ||= { m: {}, n: {}, two: {}, note: "" });
   const own = new Map(g.people.map((p) => [p.id, []]));
   for (const x of TABLES.months.all()) own.get(x.person)?.push(x);
-  for (const [id, records] of own) for (const [key, said] of Object.entries(readMonths(records.sort((a, b) => a.updatedAt - b.updatedAt)))) { if (said.m) at(key).m[id] = said.m; if (said.n) at(key).n[id] = said.n; }
-  for (const x of part("days", "group", r.id)) at(x.day).note = x.note;
+  for (const [id, all] of own) {
+    const records = all.sort((a, b) => a.updatedAt - b.updatedAt || b.createdAt - a.createdAt);
+    for (const [key, said] of Object.entries(readMonths(records))) { if (said.m) at(key).m[id] = said.m; if (said.n) at(key).n[id] = said.n; }
+    // Two leaders with no connection may each have marked the same day. The other mark is shown beside the later one until somebody chooses.
+    if (records.length > 1) for (const x of records) for (const [key, said] of Object.entries(readMonths([x]))) if (said.m && said.m !== at(key).m[id]) at(key).two[id] = { m: said.m, by: x.addedBy || "" };
+  }
+  for (const x of part("days", "group", r.id).sort((a, b) => a.createdAt - b.createdAt)) { const d = at(x.day); if (!d.note.includes(x.note)) d.note = d.note ? `${d.note}; ${x.note}` : x.note; }
   return (known = g);
 }
 /** The register of a day; it is written down only once something is in it. */
-const sheet = (g = now(), key = day) => g.days[key] || { m: {}, n: {}, note: "" };
+const sheet = (g = now(), key = day) => g.days[key] || { m: {}, n: {}, two: {}, note: "" };
 
 // Every change says what it did, so that one press takes all of it back: [table, before, after].
 /** What belongs to an example is an example too, so it can be tried out. */
@@ -285,14 +290,16 @@ function say(p, { m, n }) {
   if (m || text) said[day] = { m, n: text }; else delete said[day];
   const marks = Object.keys(said).sort().map((k) => `${Number(k.slice(8))} ${said[k].m ? WORD[said[k].m] : "Not marked"}${said[k].n ? `: ${said[k].n}` : ""}`).join("\n");
   if (!records.length) return marks ? [add("months", { person: p.id, month, marks })] : [];
-  // Two leaders who began the same month at once made two records: the first one keeps all of it from here on.
+  // Two leaders who began the same month at once made two records: the first one keeps all of it from here on. Only what they marked
+  // differently on another day stays in the other, until somebody chooses there too.
   const [first, ...more] = records.sort((a, b) => a.createdAt - b.createdAt);
-  return [change("months", first.id, { marks }), ...more.filter((r) => r.marks && may("edit", "months", r.id)).map((r) => change("months", r.id, { marks: "" }))];
+  const open = (r) => r.marks.split("\n").filter((line) => { const [[key, own] = []] = Object.entries(readMonths([{ month, marks: line }])); return key && key !== day && own.m && own.m !== said[key]?.m; }).join("\n");
+  return [...more.filter((r) => r.marks && may("edit", "months", r.id)).map((r) => [r, open(r)]).filter(([r, left]) => left !== r.marks).map(([r, left]) => change("months", r.id, { marks: left })), change("months", first.id, { marks })];
 }
 function noteDay(text) {
-  const g = now(), r = part("days", "group", g.id).find((x) => x.day === day), note = text.trim();
-  if (note === (r?.note || "")) return [];
-  return [!r ? add("days", { group: g.id, day, note }) : note ? change("days", r.id, { note }) : take("days", r.id)];
+  const g = now(), [r, ...more] = part("days", "group", g.id).filter((x) => x.day === day).sort((a, b) => a.createdAt - b.createdAt), note = text.trim();
+  if (note === sheet().note) return [];
+  return [!r ? add("days", { group: g.id, day, note }) : note ? change("days", r.id, { note }) : take("days", r.id), ...more.filter((x) => may("remove", "days", x.id)).map((x) => take("days", x.id))];
 }
 function tallyOf(g, key) {
   const s = sheet(g, key), t = { h: 0, l: 0, a: 0, e: 0, none: 0 };
@@ -331,13 +338,14 @@ function tellMini() {
 
 function setMark(p, kind) {
   const s = sheet();
-  say(p, { m: s.m[p.id] === kind ? "" : kind, n: s.n[p.id] });
+  say(p, { m: s.m[p.id] === kind && !s.two[p.id] ? "" : kind, n: s.n[p.id] });
 }
 function lineOf(p) {
-  const s = sheet(), mark = s.m[p.id], note = s.n[p.id] || "", can = canMark(p);
+  const s = sheet(), mark = s.m[p.id], note = s.n[p.id] || "", two = s.two[p.id], can = canMark(p);
   const node = el("div", { class: "line", "data-person": p.id, role: "group", "aria-label": p.name },
     el("span", { class: "no", "aria-hidden": "true" }, String(now().people.findIndex((x) => x.id === p.id) + 1)),
     el("div", { class: "who" }, el("strong", null, p.name),
+      two && el("p", { class: "sub", "data-two": "" }, `${two.by || "Somebody else"} marked ${WORD[two.m]}.${can ? " Press the one that is right." : ""}`),
       !can ? note && el("p", { class: "sub" }, note) : el("button", { class: "remark", type: "button", "data-remark": "", "data-key": `note ${p.id}`, "data-has": note ? true : null, "aria-label": note ? `Note for ${p.name}: ${note}. Change it` : `Add a note for ${p.name}`, onclick: () => { writing = p.id; drawLine(p); lineNode(p).querySelector(".field").focus(); } }, note || "Add a note")),
     !can ? el("div", { class: "key" }, icon(mark), WORD[mark] || "Not marked") : el("div", { class: "picks" }, KINDS.map(([k, word]) => el("button", { class: "pick", type: "button", "data-kind": k, "data-key": `${k} ${p.id}`, style: `--c:var(--${k})`, title: word, "aria-pressed": String(mark === k), "aria-label": `${p.name}: ${word}`, onclick: () => setMark(p, k) }, icon(k), el("span", null, word)))));
   if (writing === p.id) {

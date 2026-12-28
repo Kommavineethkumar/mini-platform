@@ -209,7 +209,7 @@ const guests: ReadySpec = {
   id: "guests", name: "Guest list", icon: "ticket", style: STYLES.guests,
   description: "Who is invited, who is coming, what they eat and where they sit.",
   tables: {
-    guests: { one: "guest", many: "guests", title: "name", fields: { name: "text!", howMany: "number", reply: "choice: No answer yet | Coming | Not coming", table: "link: tables", food: "text", contact: "text", notes: "long", arrived: "yesno" }, labels: { arrived: "they are here" } },
+    guests: { one: "guest", many: "guests", title: "name", fields: { name: "text!", howMany: "number", reply: "choice: No answer yet | Coming | Not coming", table: "link: tables", food: "text", contact: "text", notes: "long", arrived: "yesno" } },
     tables: { one: "table", many: "tables", title: "name", fields: { name: "text!", seats: "number" } },
   },
   main: "guests",

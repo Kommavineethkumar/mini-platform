@@ -92,8 +92,8 @@ del { color: var(--muted); text-decoration-color: var(--danger); }
   <div class="toolbar"><button class="button primary" id="say-go"></button><button class="button quiet" type="button" id="say-cancel">Cancel</button></div>
 </form></dialog>
 <script type="application/json" data-mini-tables>
-{"issues":{"one":"release day","many":"release days","title":"issue","fields":{"issue":"text!","day":"date","close":"date","lead":"text","room":"number","after":"long","done":"yesno"},"labels":{"issue":"what comes out?","day":"comes out on","close":"day all texts have to be ready","lead":"who puts it together","room":"how many words fit, if there is a limit","after":"what we do differently next time","done":"it is out"}},
- "articles":{"one":"article","many":"articles","title":"article","fields":{"article":"text!","issue":"link: issues","writer":"text","editor":"text","reader":"text","due":"date","size":"number","brief":"long","link":"url","place":"number","done":"yesno"},"labels":{"article":"what is it called?","issue":"comes out with","writer":"who writes it","editor":"who edits it","reader":"who reads it last (leave out for no last read)","due":"first text by","size":"how long, in words","brief":"what it is about","link":"where it can be read","done":"it is out"}},
+{"issues":{"one":"release day","many":"release days","title":"issue","fields":{"issue":"text!","day":"date","close":"date","lead":"text","room":"number","after":"long","published":"yesno"},"labels":{"issue":"what comes out?","day":"comes out on","close":"day all texts have to be ready","lead":"who puts it together","room":"how many words fit, if there is a limit","after":"what we do differently next time","published":"it is out"}},
+ "articles":{"one":"article","many":"articles","title":"article","fields":{"article":"text!","issue":"link: issues","writer":"text","editor":"text","reader":"text","due":"date","size":"number","brief":"long","link":"url","place":"number","published":"yesno"},"labels":{"article":"what is it called?","issue":"comes out with","writer":"who writes it","editor":"who edits it","reader":"who reads it last (leave out for no last read)","due":"first text by","size":"how long, in words","brief":"what it is about","link":"where it can be read","published":"it is out"}},
  "versions":{"one":"version","many":"versions","title":"what","fields":{"article":"link!: articles","words":"long","files":"files","page":"url","by":"text!","what":"text!","base":"text"},"labels":{"words":"the text","files":"or the text as a file","page":"or a link to it","by":"written by","what":"in a few words, what is new?"}},
  "steps":{"one":"step","many":"steps","title":"who","fields":{"who":"text!","article":"link!: articles","step":"choice: Handed in | Edited | Read | Sent back","said":"long","seen":"text"},"labels":{"who":"who says so","said":"what to do"}},
  "pictures":{"one":"picture","many":"pictures","title":"name","fields":{"name":"text!","article":"link: articles","files":"files","page":"url","by":"text","may":"choice: Not asked yet | Asked | Agreed | Refused","who":"text","caption":"long"},"labels":{"name":"what does it show?","files":"the picture","page":"or where it is kept","by":"who made it, as it has to be named","may":"may we use it?","who":"who gets their yes","caption":"the words under it"}},
@@ -106,7 +106,7 @@ const TABLES = { issues: mini.table("issues"), articles: mini.table("articles"),
 const PARTS = { articles: [["versions", "article"], ["steps", "article"], ["pictures", "article"], ["fixes", "article"]] };
 const WHO = { issues: ["lead"], articles: ["writer", "editor", "reader"], versions: ["by"], steps: ["who"], pictures: ["who"], fixes: ["who"] };
 const HOLDS = { issues: "lead", articles: (a) => TURN[stageOf(a)] || "writer", pictures: "who", fixes: "who" };
-const QUIET = { issues: ["done"], articles: ["place", "done"], versions: ["article", "base"], fixes: ["article", "done"] };
+const QUIET = { issues: ["published"], articles: ["place", "published"], versions: ["article", "base"], fixes: ["article", "done"] };
 const CHECK = {
   issues: (v) => (v.day && v.close && v.close > v.day ? "The texts have to be ready before the day it comes out." : v.room !== null && v.room <= 0 ? "Give a number above 0, or leave it out." : ""),
   articles: (v) => (v.size !== null && v.size <= 0 ? "Give a number above 0, or leave it out." : ""),
@@ -131,7 +131,7 @@ const STAGES = ["To change", "To read last", "To edit", "To write", "Ready", "Ou
 /** Who has it at each stage, and what "Edited" and the others lead to. */
 const TURN = { "To change": "writer", "To write": "writer", "To edit": "editor", "To read last": "reader" };
 const stageOf = (a) => once(`stage ${a.id}`, () => {
-  if (issueOf(a)?.done) return "Out";
+  if (issueOf(a)?.published) return "Out";
   const d = last(a), s = stepsOf(a).pop();
   if (!d || !s) return "To write";
   if (s.step === "Sent back") return "To change";
@@ -152,7 +152,7 @@ const lengthWords = (a) => { const n = lengthOf(a); return n ? `${n.toLocaleStri
 const notYet = (a) => picturesOf(a).filter((x) => x.may !== "Agreed");
 const byPlace = (a, b) => (a.place ?? 1e9) - (b.place ?? 1e9) || early(a, b);
 const byDay = (a, b) => (a.day || "9").localeCompare(b.day || "9") || early(a, b);
-const coming = () => rows("issues").filter((i) => !i.done).sort(byDay);
+const coming = () => rows("issues").filter((i) => !i.published).sort(byDay);
 const inIssue = (i) => partsOf("articles", "issue", i.id).sort(byPlace);
 /** The day a text has to be there: its own first, then the one of its release day. */
 const dueOf = (a) => { const s = stageOf(a), i = issueOf(a); return s === "Out" || s === "Ready" ? "" : (s === "To write" && a.due) || i?.close || i?.day || ""; };
@@ -161,7 +161,7 @@ const between = (parts) => parts.filter(Boolean).flatMap((x, i) => (i ? [" \u00b
 const dueWords = (a) => { const day = dueOf(a); return day && make("span", late(a) ? "bad" : "", `${late(a) ? "Was due" : "Due"} ${nearly(day)}`); };
 const NONE = "none";
 const picked = () => { const id = load("issue", ""); return id === NONE ? NONE : TABLES.issues.get(id) || null; };
-const chosen = () => { const i = picked(); return rows("articles").filter((a) => (i === NONE ? !issueOf(a) : i ? a.issue === i.id : !issueOf(a)?.done)); };
+const chosen = () => { const i = picked(); return rows("articles").filter((a) => (i === NONE ? !issueOf(a) : i ? a.issue === i.id : !issueOf(a)?.published)); };
 const shown = () => chosen().sort((a, b) => STAGES.indexOf(stageOf(a)) - STAGES.indexOf(stageOf(b)) || (dueOf(a) || "9").localeCompare(dueOf(b) || "9") || byPlace(a, b));
 const current = () => { const all = shown(); return all.find((a) => a.id === load("open", "")) || all[0]; };
 const stageCount = (all) => line(...STAGES.map((s) => [all.filter((a) => stageOf(a) === s).length, s.toLowerCase()]).filter(([n]) => n).map(([n, s]) => `${n} ${s}`));
@@ -212,8 +212,8 @@ const marked = (all) => make("div", "words read", all.map(([kind, p]) => (kind ?
 
 // ---- Articles ----
 function drawWhich() {
-  const at = picked(), all = coming(), over = rows("issues").filter((i) => i.done).sort((a, b) => byDay(b, a));
-  const pick = named(make("select", "field", new Option("Everything that is not out", ""), [...all, ...over].map((i) => new Option(line(i.issue, i.done && "out"), i.id, false, i.id === at?.id)), new Option("Not on a release day yet", NONE, false, at === NONE)), "Which articles");
+  const at = picked(), all = coming(), over = rows("issues").filter((i) => i.published).sort((a, b) => byDay(b, a));
+  const pick = named(make("select", "field", new Option("Everything that is not out", ""), [...all, ...over].map((i) => new Option(line(i.issue, i.published && "out"), i.id, false, i.id === at?.id)), new Option("Not on a release day yet", NONE, false, at === NONE)), "Which articles");
   pick.dataset.key = "issue";
   pick.addEventListener("change", () => { save("issue", pick.value); redraw(); });
   $("which").replaceChildren(pick, make("span", "sub", stageCount(chosen())));
@@ -245,7 +245,7 @@ function drawOne(a) {
   const all = versionsOf(a), d = all.at(-1), steps = stepsOf(a), s = steps.at(-1), stage = stageOf(a), i = issueOf(a), beside = besides(a), open = wrongIn(a).filter((f) => !f.done), ask = notYet(a), since = changedSince(a);
   $("one-name").textContent = a.article;
   $("one-stage").textContent = line(stage, d && `Version ${all.length}`, lengthWords(a));
-  $("one-where").replaceChildren(...between([i ? `${i.issue}${i.day ? `, ${i.done ? "came out" : "comes out"} ${nearly(i.day)}` : ""}` : "Not on a release day yet", dueWords(a)]));
+  $("one-where").replaceChildren(...between([i ? `${i.issue}${i.day ? `, ${i.published ? "came out" : "comes out"} ${nearly(i.day)}` : ""}` : "Not on a release day yet", dueWords(a)]));
   $("one-people").replaceChildren(holder(a, "writer"), holder(a, "editor"), ...(a.reader || stage !== "Out" ? [holder(a, "reader")] : []));
   $("one-brief").textContent = a.brief || "";
   $("one-brief").hidden = !a.brief;
@@ -355,27 +355,27 @@ const nextAfter = (i) => coming().find((x) => x.id !== i.id && (x.day || "9") >=
 function goOut(i) {
   const all = inIssue(i), left = all.filter((a) => stageOf(a) !== "Ready"), next = nextAfter(i), done = [];
   const set = (table, id, values) => done.push([table, TABLES[table].get(id), TABLES[table].update(id, values)]);
-  set("issues", i.id, { done: true, day: i.day && daysTo(i.day) <= 0 ? i.day : today() });
+  set("issues", i.id, { published: true, day: i.day && daysTo(i.day) <= 0 ? i.day : today() });
   // An article keeps it too, so that Mini's own lists of what is somebody's leave it out.
-  for (const a of all) set("articles", a.id, left.includes(a) ? { issue: next?.id || null, place: null } : { done: true });
+  for (const a of all) set("articles", a.id, left.includes(a) ? { issue: next?.id || null, place: null } : { published: true });
   undoToast(line(`Out: ${short(i.issue)}`, left.length && `${count(left.length, "article")} not ready ${left.length > 1 ? "wait" : "waits"} for ${next ? short(next.issue) : "another day"}`), () => takeBack(done));
 }
 const inOrder = (i) => [i.issue, line(i.day && dateWords(i.day), i.lead), "", ...inIssue(i).map((a, n) => `${n + 1}. ${line(a.article, a.writer, lengthWords(a), stageOf(a).toLowerCase(), a.link)}`)].join("\n");
 const fill = (all) => all.reduce((n, a) => n + (lengthOf(a) || a.size || 0), 0);
 function drawDays() {
-  const all = rows("issues").sort((a, b) => a.done - b.done || (a.done ? byDay(b, a) : byDay(a, b))), loose = rows("articles").filter((a) => !issueOf(a));
+  const all = rows("issues").sort((a, b) => a.published - b.published || (a.published ? byDay(b, a) : byDay(a, b))), loose = rows("articles").filter((a) => !issueOf(a));
   $("no-days").hidden = all.length > 0;
   $("days").replaceChildren(...upTo("days", all, (i) => {
-    const some = inIssue(i), ready = some.filter((a) => stageOf(a) === "Ready").length, words = fill(some), over = i.room && words > i.room, bar = !i.done && some.length > 0 && named(make("div", "meter-bar"), `${ready} of ${some.length} ready`), left = some.length - ready;
+    const some = inIssue(i), ready = some.filter((a) => stageOf(a) === "Ready").length, words = fill(some), over = i.room && words > i.room, bar = !i.published && some.length > 0 && named(make("div", "meter-bar"), `${ready} of ${some.length} ready`), left = some.length - ready;
     if (bar) { bar.style.setProperty("--v", String(ready / some.length)); bar.setAttribute("role", "img"); }
     const step = (a, by, words, sign, off) => { const el = named(changer(sign, "quiet", "articles", a.id, () => moveBy(i, a, by), `${words} ${a.id}`), `${words}: ${a.article}`); el.disabled = off; return el; };
-    return make("section", "panel issue", make("div", "head", make("div", "grow", make("h3", "", nameOf("issues", i, i.issue)), make("p", "sub", between([i.day ? make("span", !i.done && daysTo(i.day) < 0 ? "bad" : "", `${i.done ? "Came out" : daysTo(i.day) < 0 ? "Should have come out" : "Comes out"} ${nearly(i.day)}`) : "No day yet", !i.done && i.close && `texts ready by ${nearly(i.close)}`]))), taker("issues", i.id, i.lead, i.issue, () => changeAll("issues", [[i.id, { lead: me() }]], `Yours: ${short(i.issue)}`), "I put it together", "Nobody puts it together yet")),
-      bar, make("p", "sub", between([some.length ? (i.done ? count(some.length, "article") : `${ready} of ${some.length} ready`) : "No articles yet", words > 0 && make("span", over ? "bad" : "", `${words.toLocaleString()}${i.room ? ` of ${i.room.toLocaleString()}` : ""} words${over ? `, ${(words - i.room).toLocaleString()} too many` : ""}`)])),
-      some.length > 0 && make("ol", "list", some.map((a, n) => make("li", "item todo", make("span", "place", String(n + 1)), make("div", "grow", button(a.article, "press", () => openArticle(a), `go ${a.id}`), make("p", "sub", between([!i.done && stageOf(a), lengthWords(a), !i.done && dueWords(a), !i.done && notYet(a).length > 0 && make("span", "bad", "picture not cleared")]))), !i.done && turnName(a) && person(turnName(a)), !i.done && some.length > 1 && make("span", "talk", step(a, -1, "Earlier", "\u2191", !n), step(a, 1, "Later", "\u2193", n === some.length - 1))))),
+    return make("section", "panel issue", make("div", "head", make("div", "grow", make("h3", "", nameOf("issues", i, i.issue)), make("p", "sub", between([i.day ? make("span", !i.published && daysTo(i.day) < 0 ? "bad" : "", `${i.published ? "Came out" : daysTo(i.day) < 0 ? "Should have come out" : "Comes out"} ${nearly(i.day)}`) : "No day yet", !i.published && i.close && `texts ready by ${nearly(i.close)}`]))), taker("issues", i.id, i.lead, i.issue, () => changeAll("issues", [[i.id, { lead: me() }]], `Yours: ${short(i.issue)}`), "I put it together", "Nobody puts it together yet")),
+      bar, make("p", "sub", between([some.length ? (i.published ? count(some.length, "article") : `${ready} of ${some.length} ready`) : "No articles yet", words > 0 && make("span", over ? "bad" : "", `${words.toLocaleString()}${i.room ? ` of ${i.room.toLocaleString()}` : ""} words${over ? `, ${(words - i.room).toLocaleString()} too many` : ""}`)])),
+      some.length > 0 && make("ol", "list", some.map((a, n) => make("li", "item todo", make("span", "place", String(n + 1)), make("div", "grow", button(a.article, "press", () => openArticle(a), `go ${a.id}`), make("p", "sub", between([!i.published && stageOf(a), lengthWords(a), !i.published && dueWords(a), !i.published && notYet(a).length > 0 && make("span", "bad", "picture not cleared")]))), !i.published && turnName(a) && person(turnName(a)), !i.published && some.length > 1 && make("span", "talk", step(a, -1, "Earlier", "\u2191", !n), step(a, 1, "Later", "\u2193", n === some.length - 1))))),
       i.after && make("p", "note", `Next time: ${i.after}`),
-      make("div", "toolbar", !i.done && adder("Add an article", some.length ? "" : "primary", "articles", () => newArticle({ issue: i.id }), `into ${i.id}`),
-        !i.done && ready > 0 && changer(left ? `Out, without the ${left} not ready` : "It is out", i.day && daysTo(i.day) <= 0 ? "primary" : "", "issues", i.id, () => goOut(i), `out ${i.id}`),
-        i.done && changer("It is not out", "quiet", "issues", i.id, () => { const done = []; for (const [table, r] of [["issues", i], ...some.map((a) => ["articles", a])]) done.push([table, r, TABLES[table].update(r.id, { done: false })]); undoToast(`Not out: ${short(i.issue)}`, () => takeBack(done)); }, `out ${i.id}`),
+      make("div", "toolbar", !i.published && adder("Add an article", some.length ? "" : "primary", "articles", () => newArticle({ issue: i.id }), `into ${i.id}`),
+        !i.published && ready > 0 && changer(left ? `Out, without the ${left} not ready` : "It is out", i.day && daysTo(i.day) <= 0 ? "primary" : "", "issues", i.id, () => goOut(i), `out ${i.id}`),
+        i.published && changer("It is not out", "quiet", "issues", i.id, () => { const done = []; for (const [table, r] of [["issues", i], ...some.map((a) => ["articles", a])]) done.push([table, r, TABLES[table].update(r.id, { published: false })]); undoToast(`Not out: ${short(i.issue)}`, () => takeBack(done)); }, `out ${i.id}`),
         named(adder("Plan the next one", "quiet", "issues", () => again(i), `next ${i.id}`), `Plan the one after ${i.issue}`),
         some.length > 0 && named(button("Copy the order", "quiet", () => copyText(i.issue, inOrder(i)), `order ${i.id}`), `Copy the order of ${i.issue}`), ...talk("issues", i)));
   }), ...(loose.length ? [make("section", "panel", make("h2", "", "Not on a release day yet"), make("ul", "list", loose.map((a) => make("li", "item", make("div", "grow", button(a.article, "press", () => openArticle(a), `loose ${a.id}`), make("p", "sub", line(stageOf(a), lengthWords(a)))), changer("Give it a day", "quiet", "articles", a.id, () => edit("articles", { id: a.id }), `day ${a.id}`)))))] : []));
@@ -423,12 +423,12 @@ function drawPictures() {
 
 // ---- Around it ----
 const newArticle = (given = {}) => {
-  const i = given.issue ? TABLES.issues.get(given.issue) : picked() && picked() !== NONE && !picked().done ? picked() : null;
+  const i = given.issue ? TABLES.issues.get(given.issue) : picked() && picked() !== NONE && !picked().published ? picked() : null;
   edit("articles", { given: { issue: i?.id, writer: me(), editor: i?.lead && !isMe(i.lead) ? i.lead : "", place: i ? inIssue(i).length + 1 : null, ...given }, then: openArticle });
 };
 function openArticle(a) {
   const i = picked();
-  if (!chosen().some((x) => x.id === a.id)) save("issue", issueOf(a)?.done ? a.issue : "");
+  if (!chosen().some((x) => x.id === a.id)) save("issue", issueOf(a)?.published ? a.issue : "");
   save("open", a.id); $("panes").dataset.view = "detail"; full = false; show("work"); scrollTo(0, 0);
 }
 function openRecord(table, r) {
@@ -449,14 +449,14 @@ const widget = () => {
 const reminders = (own) => {
   const at = (date) => +new Date(`${date}T09:00`);
   return [...own("articles").filter((a) => a.due && isMe(a.writer) && stageOf(a) === "To write").map((a) => ({ at: at(a.due), text: `Your text is due today: ${a.article}` })),
-    ...own("issues").filter((i) => !i.done && isMe(i.lead)).flatMap((i) => [i.close && { at: at(i.close), text: `Every text has to be ready today: ${i.issue}` }, i.day && { at: at(i.day), text: `Comes out today: ${i.issue}` }].filter(Boolean))];
+    ...own("issues").filter((i) => !i.published && isMe(i.lead)).flatMap((i) => [i.close && { at: at(i.close), text: `Every text has to be ready today: ${i.issue}` }, i.day && { at: at(i.day), text: `Comes out today: ${i.issue}` }].filter(Boolean))];
 };
 function draw() { drawWhich(); drawWork(); drawDays(); drawTodo(); drawPictures(); }
 
 // ---- Examples ----
 TABLES.issues.examples([
   { id: "i1", issue: "Issue 12", day: inDays(9), close: inDays(5), lead: "Ana Costa", room: 2400 },
-  { id: "i0", issue: "Issue 11", day: inDays(-19), close: inDays(-23), lead: "Ana Costa", done: true, after: "Ask for the pictures two weeks before." },
+  { id: "i0", issue: "Issue 11", day: inDays(-19), close: inDays(-23), lead: "Ana Costa", published: true, after: "Ask for the pictures two weeks before." },
 ]);
 TABLES.articles.examples([
   { id: "a1", article: "The baker who starts at two", issue: "i1", writer: "Tom Reed", editor: "Lena Moss", reader: "Ana Costa", size: 900, brief: "A night in the bakery on Mill Street. Let the baker talk.", place: 1 },

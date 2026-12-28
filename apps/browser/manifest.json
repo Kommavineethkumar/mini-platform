@@ -4340,6 +4340,7 @@
         ]
       },
       "sideEffect": "none",
+      "reads": "sealed",
       "handler": "worker"
     },
     {

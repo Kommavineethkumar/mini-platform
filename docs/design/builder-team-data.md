@@ -40,7 +40,7 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - **With no connection** the app stays as it is and everything can be changed. The line counts what waits: "You are offline. 3 changes wait and
   are sent when you are back." **3 waiting** lists them ("You changed Acme", "Stage: Won") with **Take back** beside each. Back online it says
   how it went, for 20 seconds: "You are back. 3 changes were sent, and 2 from others came in."
-- **When a teammate changed the same record meanwhile**, what only one of them touched is joined by itself, and so are the photos both put in one field of it. Only what both of them changed is asked about,
+- **When a teammate changed the same record meanwhile**, what only one of them touched is joined by itself, and so are the photos both put in one field of it, and the entries both put in one list (two labels, two terms somebody paid). Only what both of them changed is asked about,
   and what the teammate did stays until then: "You and Asha both changed Acme." **Choose** shows both beside each other. The fields of one record are
   one question, so "Approved" never ends up under the name of the one who sent it back; a long text is asked about by itself. For a field that is
   **Use mine** or **Keep Asha's**, and for a long text also **Keep both**, one under the other. For a record that one of them removed and the other changed it is
@@ -125,6 +125,7 @@ ones Team board uses, always in the scope of the workspace, also when the app is
 - An app gets a random key once (`Draft.teamKey`), carried in its package, so two apps with one id never meet.
 - Rooms: `<key>.comments` holds what people say about records. `<key>.reports` holds the reports people share (`builder-app-reports.md`). `<key>.sharing` holds who shared, when, and whether it is on. `<key>.t-<table>` holds one table, an entry per record.
 - `<key>.views` holds the views the team shares ([saved views](builder-app-views.md)).
+- `<key>.starts` holds the templates a new record can start from ([templates](builder-app-starts.md)).
 - `<key>.meets` holds where the team's meetings are in the records ([going through them together](builder-app-meetings.md)). What is decided is a comment on the record.
 - `mini.table` is the same for the app either way. A record in a room is the record of `builder-app-records.md` without its
   `id` (the entry's own) and `updatedAt` (the time of the entry).
@@ -145,6 +146,11 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   leaves `opened` out can still put an older value back; the model is told to give it.
 - Undo of a change is `restore(was, saved)`: it puts the record back only while the fields that were changed still read as saved, and is null
   when a teammate changed one of them since or removed the record. The ready-made apps then say "What somebody changed since stays".
+- An act on many records (an import, a change of the ticked ones, taking one back, an Undo) names for each record what it was when the act was
+  worked out, and the Portal refuses only the ones a teammate changed since. Those stay as the teammate has them, the rest is done, the
+  page says how many stayed, and Undo leaves them alone. An act that only makes sense whole (joining two records, deleting one and emptying
+  the links to it) is taken back instead, with "Nothing was changed". `store.many()` answers with the places that were refused.
+  No removal goes out without the revision the person last saw. `apps/builder/test/app-at-once.test.ts` plays two people in any order.
 - Offline, the shared records are still there, and changes go out when the Portal is back. Sharing, and stopping, need the Portal.
   The Portal takes a change whole or not at all. So one it refuses because a teammate changed the same field is taken apart on this device
   (`sdk/js/src/teamJoin.ts`): the fields nobody else touched are sent again from what is there now, and the rest is kept as a question,
@@ -239,6 +245,7 @@ another one for single people.
 | `edit` | also change and remove anyone's records |
 | `manage` | also choose who can do what, stop sharing, and take out what others said |
 
+- A comment is changed only by whoever wrote it. `manage` can take it out, and `edit` can once the record it is about is gone.
 - Nothing set means `edit` for everybody, as before there were levels. So does an app shared earlier.
 - Whoever shares keeps `manage`, and so do the workspace's admins and owners. Guests and viewers never get past `view`, whatever is set.
   `manage` is given to a person, never to everybody.
@@ -303,6 +310,7 @@ People see who changed what and when, and take a mistake back without taking a t
   every device, the Agent and other apps. What one person does to one record within three minutes is one change, ten minutes at most.
 - **Who sees it**: whoever sees the records sees what happened to them. Someone who only looks is not told what was removed. Putting
   back needs the level that the change itself needs. **Delete this history…** and **Delete for good…** are for `manage`, and are in the audit log.
+  With a removed record that goes for good, the comments on it go too.
 - **A field that an update gave another name** ([builder-updates.md](builder-updates.md), "When a field changes") is told under the name it
   has now, and goes back with what the record keeps beside it (`also`), so the earlier version shows it too.
 - **Files** are told by name and go back with their record. A file that no record names is kept for a week, and the window says so when it may be gone.
@@ -356,7 +364,7 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
   the change waited. An app published before this joins nothing by itself and drops the later change with a message, until it is published again.
 - An app published before this does not say its version, so nobody is told that someone has that one. Guests and viewers write nothing, so theirs is not known either.
 - An app published before this names no record to Mini, and one opened from a hand-over just opens. It is up to date once it is published again.
-- A comment can be taken back by whoever wrote it, not by an admin; an admin can delete the shared records with all of them.
+- The comments offer **Take back** only to whoever wrote one. An admin can delete the shared records with all of them.
 - A level is for the whole app, not for one table or record: whoever can see the app's records sees all of them, and what is said about them. There is no "only my manager sees this one": do not share salaries this way.
 
 ## Other ways, and what a switch would take

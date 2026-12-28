@@ -7,6 +7,7 @@ import { inboxTeam } from "../state/inbox";
 import { chooseApp } from "../state/inboxApps";
 import { isMadeApp } from "../state/inboxAppsLogic";
 import { chooseWords } from "../state/inboxAppsWords";
+import { follow, followable, followed } from "../state/recordFollows";
 import { copyItemLink, linkOf } from "../state/itemLinks";
 import { sharedInfoOf, sharedViews, type SharedView } from "../state/sharedItems";
 import { appById, focused, paletteOpen } from "../state/store";
@@ -18,7 +19,9 @@ export const LOOK = "discuss.look";
 export const COPY_LINK = "discuss.copyLink";
 /** What the made app in front sends to the inbox (state/inboxApps.ts). */
 export const APP_SENDS = "discuss.appSends";
-export const DISCUSSION_NAMES: readonly string[] = [DISCUSS, HAND_OVER, LOOK, COPY_LINK, APP_SENDS];
+/** What is new on the made app's record in front, to the inbox (state/recordFollows.ts). */
+export const FOLLOW = "discuss.follow";
+export const DISCUSSION_NAMES: readonly string[] = [DISCUSS, HAND_OVER, LOOK, COPY_LINK, APP_SENDS, FOLLOW];
 
 /** What a pane shows, when its team can open it too and there is somebody in the team. */
 export function shareable(itemId: string | undefined): SharedView | null {
@@ -41,6 +44,8 @@ export function handable(itemId: string | undefined): SharedView | null {
   return v?.scope.capabilities.canWrite && !nobodyIn(v.scope) ? v : null;
 }
 const front = () => discussable(focused.value?.id);
+/** The same, when it is a record somebody can hear about: also for one who may only look. */
+const toHear = (): SharedView | null => { const v = shareable(focused.value?.id); return v && followable(v) ? v : null; };
 /** The app in front, when somebody here made it and there is a team to hear from. */
 const madeInFront = () => { const app = focused.value && isMadeApp(focused.value.appId) ? appById.value.get(focused.value.appId) : undefined; return app && inboxTeam.value ? app : null; };
 const toHand = () => handable(focused.value?.id);
@@ -65,7 +70,12 @@ export function discussionPaletteCommands(): Row[] {
   const words = (v ?? l)?.title.toLowerCase().split(/\s+/) ?? [];
   const link = l ? [{ name: COPY_LINK, title: `Copy link to ${l.title}`, sub: "Send it to a teammate, who opens the same thing", keywords: ["copy", "link", "url", "share", "send", ...words], icon: "link", available: () => !!linkable() }] : [];
   const made = madeInFront(), sends = made ? [{ name: APP_SENDS, title: chooseWords(made.manifest.name), sub: "To your inbox: only what is for you, everything, or nothing", keywords: ["inbox", "notifications", "mute", "quiet", "updates", "everything", "nothing", "bell", "send", "app"], icon: "bell", available: () => !!madeInFront() }] : [];
-  if (!v) return [...link, ...sends];
+  const h = toHear(), on = !!h && followed(h);
+  const hear = h ? [{
+    name: FOLLOW, title: on ? `Stop telling me what is new in ${h.title}` : `Tell me what is new in ${h.title}`, sub: on ? "Its changes no longer come to your inbox" : "What teammates change and say comes to your inbox",
+    keywords: ["follow", "unfollow", "watch", "subscribe", "notify", "tell me", "changes", "inbox", "bell", ...h.title.toLowerCase().split(/\s+/)], icon: "bell", available: () => !!toHear(),
+  }] : [];
+  if (!v) return [...hear, ...link, ...sends];
   return [
     ...(talkable(focused.value?.id) ? [{ name: DISCUSS, title: `Discuss ${v.title}`, sub: "Open its comments beside it", keywords: ["discuss", "comment", "comments", "talk", "mention", ...words], icon: "chat", available: () => !!talkable(focused.value?.id) }] : []),
     ...(toHand() ? [{
@@ -75,11 +85,11 @@ export function discussionPaletteCommands(): Row[] {
       name: LOOK, title: `Ask for a look at ${v.title}…`, sub: "See who says it looks good and who has not looked",
       keywords: ["ask", "look", "review", "check", "approve", "approval", "sign off", "sign-off", "feedback", "teammate", ...words], icon: "eye", available: () => !!toHand(),
     }] : []),
-    ...link, ...sends,
+    ...hear, ...link, ...sends,
   ];
 }
 
-/** Run one of the four names above. True when it did something. */
+/** Run one of the names above. True when it did something. */
 export function runDiscussionCommand(name: string): boolean {
   if (name === COPY_LINK) {
     const l = linkable();
@@ -93,6 +103,13 @@ export function runDiscussionCommand(name: string): boolean {
     if (!made || !team) return false;
     paletteOpen.value = false;
     chooseApp({ account: team.account, org: team.org, app: made.id, name: made.manifest.name });
+    return true;
+  }
+  if (name === FOLLOW) {
+    const h = toHear();
+    if (!h) return false;
+    paletteOpen.value = false;
+    void follow(h, !followed(h));
     return true;
   }
   const v = front();
