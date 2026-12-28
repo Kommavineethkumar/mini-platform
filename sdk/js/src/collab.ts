@@ -893,16 +893,22 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   /** On a full load: finish an unfinished re-send; otherwise the epoch rule (only when the host supplied an epoch). */
   async function checkOpen(now: number | undefined, doc: Record<string, unknown>) {
     if (closed || restorePending || storageBlocked) return;
-    if ((await host.kv.get(owedKey, ctx.workspace).catch(() => undefined)) === true) {
+    // Asked for together, so they are one request.
+    const [owed, was] = await Promise.all([
+      host.kv.get(owedKey, ctx.workspace).catch(() => undefined),
+      num(now) ? host.kv.get(epochKey, ctx.workspace).then((v) => ({ v }), (e: unknown) => ({ e })) : undefined,
+    ]);
+    if (owed === true) {
       if (closed || restorePending) return;
       restorePending = true;
       void resynced();
       return;
     }
-    if (num(now)) await checkEpoch(now, doc);
+    if (!num(now) || !was) return;
+    if ("e" in was) throw was.e;
+    await checkEpoch(now, was.v, doc);
   }
-  async function checkEpoch(now: number, doc: Record<string, unknown>) {
-    const was = await host.kv.get(epochKey, ctx.workspace);
+  async function checkEpoch(now: number, was: unknown, doc: Record<string, unknown>) {
     if (was === now || closed || restorePending) return;
     if (!num(was) || !missingWrites(await loadSent(), doc).length) { void rememberEpoch(now); return; }
     if (closed || restorePending) return;
@@ -1294,7 +1300,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const r = await request<Record<string, unknown>>("GET", `${base}${qs({ since })}`);
         if (closed || !online) return;
         if (version !== snapshotVersion) continue;
-        if (differentGeneration(r) || isRecord(r?.doc) || isRecord(r?.entries)) { readReplacement(); return; }
+        // A room nothing was ever written in has no cursor to read on from: the portal answers with the whole of it, still empty.
+        const stillEmpty = since === 0 && head === 0 && r?.head === 0 && num(r.restoreEpoch) && r.restoreEpoch === epochRead;
+        if (differentGeneration(r) || (!stillEmpty && (isRecord(r?.doc) || isRecord(r?.entries)))) { readReplacement(); return; }
         if (Array.isArray(r?.ops)) {
           const ops = r.ops.filter(validOp);
           applyDelta(ops, since, r.head);
