@@ -65,7 +65,8 @@ as someone else's word.
 ## A record on a Board task
 
 - "Add to the Board" opens the Board with the record, and the person picks a task or makes one. "Link something…" on a task finds a record
-  by its name. A record that is on a task of that board already leads to that task.
+  by its name. A record that is on a task of that board already leads to that task. So does one a teammate
+  puts on a task while the dialog is open.
 - The task shows the record's name and status as the app says them now, and opens it. A record that is gone says so, and the task stays.
   From a copy on this device, or with no answer, it shows as it was added.
 - **One task goes with a record.** A record can be on more tasks, and those only show it. When the first is deleted, or the record is taken
