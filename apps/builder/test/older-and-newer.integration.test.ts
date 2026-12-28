@@ -4,6 +4,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Window } from "happy-dom";
 import { afterAll, describe, expect, it } from "vitest";
 import type { RecordStore, RecordValue, TeamRecords, TeamRecordsOptions } from "../../../sdk/js/src/teamRecords";
 import type { CollabHost } from "../../../sdk/js/src/collab";
@@ -11,6 +12,11 @@ import type * as Package from "../src/core/package";
 import type * as Blueprints from "../src/core/blueprints";
 import type * as History from "../src/core/app/history";
 import type * as Ready from "../src/core/ready/index";
+import type * as Runtime from "../src/core/app/runtime";
+import type * as Surfaces from "../src/core/app/surfaces";
+import type { OwnFiles } from "../../../sdk/js/src/teamFiles";
+import { BROUGHT_IN, importBook } from "../src/core/app/broughtIn";
+import { type AppRecord, readTables, recordTools } from "../src/core/app/records";
 import { hasOlder, moduleOf, team, until, type Version } from "../../../tools/e2e/two-people";
 
 const APP = "local.deals", VERSIONS: Version[] = ["newer", "older"], WAIT = 60_000;
@@ -34,15 +40,17 @@ const packageOf = (v: Version) => {
 
 /** The records before anybody shares them: not what this is about. */
 const nothing: RecordStore = { load: async () => [], set: async () => {}, remove: async () => {}, subscribe: () => () => {}, readOnly: false };
+/** The files that somebody put on records, as their own device keeps them. */
+const filesOf = (all: Record<string, string>): OwnFiles => ({ ids: async () => Object.keys(all), read: async (id) => all[id] ?? null, write: async (id, a) => { all[id] = a; } });
 interface Seat { r: TeamRecords; lost: unknown[][]; rows(): Promise<Record<string, RecordValue>> }
 /** One person with the app open. `sdk`: the version of Builder the app was made with, whose records script is in its page. */
-async function sit(t: Team, who: string, opened: TeamRecords[], sdk?: Version): Promise<Seat> {
+async function sit(t: Team, who: string, opened: TeamRecords[], sdk?: Version, own?: Record<string, string>): Promise<Seat> {
   const p = t.of(who), m = await p.mini(APP), lost: unknown[][] = [];
   const { openTeamRecords } = await moduleOf<{ openTeamRecords(host: CollabHost, o: TeamRecordsOptions): Promise<TeamRecords> }>(sdk ?? p.version, "sdk/js/src/teamRecords.ts");
   const r = await openTeamRecords({
     kv: m.kv, scope: () => m.collab.scope(), workspace: () => p.context.workspace, appId: () => APP, onScope: () => () => {},
     request: (method: string, path: string, body?: unknown) => m.request(method, path, body), hostEvent: (type: string, cb: never) => m.on(type, cb),
-  } as unknown as CollabHost, { key: "k3y9", tables: ["deals"], mine: () => nothing });
+  } as unknown as CollabHost, { key: "k3y9", tables: ["deals"], mine: () => nothing, ...(own ? { files: { fields: { deals: ["photo"] }, own: filesOf(own) } } : {}) });
   opened.push(r);
   r.onLost?.((...a) => { lost.push(a); });
   await r.checked;
@@ -179,4 +187,104 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
     }
     await same("all of it at both", [a, b], { acme: row("Acme", "Meanwhile"), beta });
   }), 240_000);
+
+  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==", photo = (id: string) => ({ id, name: `${id}.png`, type: "image/png", size: 16 });
+  it.each(VERSIONS)("files on records, with a Portal that is %s: a teammate from before them loses none, and theirs come once they are updated", (portal) => withTeam({ ben: "older", portal }, async (t, opened) => {
+    const his = { mb0photo02: PNG }, a = await sit(t, "Asha", opened, undefined, { mb0photo01: PNG }), b = await sit(t, "Ben", opened, undefined, his), ben = t.of("Ben");
+    await a.r.share({ copy: false });
+    const acme = { ...row("Acme"), photo: photo("mb0photo01") }, beta = { ...row("Beta"), photo: photo("mb0photo02") };
+    await a.r.store("deals").set("acme", acme);
+    await joined(b);
+    await same("Acme at Ben's", [b], { acme });
+    // He changes a word of a record with a file, and puts one of his own on another.
+    await b.r.store("deals").set("acme", { ...acme, note: "Seen" }, acme);
+    await b.r.store("deals").set("beta", beta);
+    const all = { acme: { ...acme, note: "Seen" }, beta };
+    await same("both, each with its file named", [a, b], all);
+    b.r.close();
+    await ben.update("newer");
+    const again = await sit(t, "Ben", opened, undefined, his);
+    await same("both after the update", [again], all);
+    expect(await again.r.files?.url(acme.photo)).toBe(PNG);
+    // What he put there before is his to send: nothing goes by itself.
+    await until("his own file to be offered", () => again.r.files?.held() === 1, WAIT);
+    await again.r.files?.shareHeld();
+    await until("it at Asha's", async () => (await a.r.files?.url(beta.photo).catch(() => "")) === PNG, WAIT);
+    expect([a.lost, b.lost, again.lost]).toEqual([[], [], []]);
+  }), 240_000);
+});
+
+// The records script of a page is the one of the Builder it was made with. Two teammates with two versions of one app, each made by
+// another Builder, work over the same records: here over one storage, as the shared ones are read and written.
+describe.skipIf(!hasOlder)("two versions of one app, made by an older and a newer Builder, over the same records", () => {
+  type Rec = Record<string, unknown> & { id: string };
+  interface Table { all(): Rec[]; add(r: object): Rec; update(id: string, patch: object): Rec; remove(id: string): Rec | null; restore(r: object): Rec }
+  const page = (fields: Record<string, string>, more: object = {}) =>
+    `<!doctype html><html><head><title>Leads</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify({ leads: { one: "lead", title: "company", ...more, fields } })}</script><script>mini.table("leads");</script></body></html>`;
+  const WAS = page({ company: "text!", phone: "text", client: "text", notes: "long" });
+  const NOW = page({ company: "text!", mobile: "text", customer: "record: customer", notes: "long", photo: "file" }, { moved: { mobile: "phone", customer: "client: text" } });
+  const storage = () => {
+    const kv = new Map<string, unknown>(), copy = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+    return { kv, host: { watch: () => undefined, cap: async (_c: string, op: string, args: Record<string, unknown> = {}) => {
+      const starts = [...kv.keys()].filter((k) => k.startsWith(String(args.prefix ?? ""))).sort();
+      if (op === "getPrefix") return { entries: starts.map((key) => ({ key, value: copy(kv.get(key)) })) };
+      if (op === "list") return { keys: starts };
+      if (op === "get") return { value: copy(kv.get(String(args.key))) };
+      if (op === "getMany") return { values: Object.fromEntries((args.keys as string[]).filter((k) => kv.has(k)).map((k) => [k, copy(kv.get(k))])) };
+      if (op === "set") kv.set(String(args.key), copy(args.value));
+      if (op === "setMany") for (const [k, v] of Object.entries(args.entries as object)) kv.set(k, copy(v));
+      if (op === "delete") kv.delete(String(args.key));
+      return { ok: true };
+    } } };
+  };
+  type Storage = ReturnType<typeof storage>;
+  /** Opens the app as that Builder makes it, does something in it and closes it again. */
+  async function run<T>(s: Storage, by: Version, act: (leads: Table) => T): Promise<T> {
+    const { appBootSource } = await moduleOf<typeof Runtime>(by, "apps/builder/src/core/app/runtime.ts"), { surfacesOf } = await moduleOf<typeof Surfaces>(by, "apps/builder/src/core/app/surfaces.ts");
+    const win = new Window();
+    Object.defineProperty(win, "parent", { value: { postMessage: () => undefined } });
+    new Function("window", "document", appBootSource(surfacesOf(by === "older" ? WAS : NOW)))(win, win.document);
+    const mb = (win as unknown as { __mb: { kv(h: unknown): void; start(fn: (l: unknown, s: unknown, m: { table(n: string): Table }) => void): Promise<void>; flush(): Promise<void> } }).__mb;
+    mb.kv(s.host);
+    let out: T | undefined;
+    await mb.start((_l, _s, m) => { out = act(m.table("leads")); });
+    await mb.flush();
+    return out as T;
+  }
+  const one = (l: Table) => l.all()[0] as Rec;
+
+  it("a field with another name: each sees what the other put in, and nothing beside it goes", async () => {
+    const s = storage(), { id } = await run(s, "older", (l) => l.add({ company: "Acme", phone: "1", client: "Birch Ltd", notes: "Call" }));
+    expect(await run(s, "newer", one)).toMatchObject({ company: "Acme", mobile: "1", notes: "Call" });
+    await run(s, "newer", (l) => l.update(id, { mobile: "2", photo: { id: "mb0photo01", name: "a.png", type: "image/png", size: 16 } }));
+    expect(await run(s, "older", one)).toMatchObject({ phone: "2" });
+    await run(s, "older", (l) => l.update(id, { notes: "Called" }));
+    expect(await run(s, "newer", one)).toMatchObject({ mobile: "2", notes: "Called", photo: { id: "mb0photo01" } });
+    await run(s, "older", (l) => l.update(id, { phone: "3" }));
+    expect(await run(s, "newer", one)).toMatchObject({ mobile: "3", photo: { id: "mb0photo01" } });
+    await run(s, "older", (l) => l.restore(l.remove(id) as Rec));
+    expect(await run(s, "newer", one)).toMatchObject({ mobile: "3", photo: { id: "mb0photo01" } });
+  });
+
+  it("a word that became a record of another app: the older version goes on with its name", async () => {
+    const s = storage(), { id } = await run(s, "older", (l) => l.add({ company: "Acme", client: "Birch Ltd" })), birch = { ref: "local.crm/customers/c1", name: "Birch & Co" };
+    expect(await run(s, "newer", one)).toMatchObject({ customer: { ref: "", name: "Birch Ltd" } });
+    await run(s, "newer", (l) => l.update(id, { customer: birch }));
+    const seen = await run(s, "older", one);
+    expect(seen.client).toBe("Birch & Co");
+    // A form there saves every field it shows.
+    await run(s, "older", (l) => l.update(id, { client: seen.client, notes: "Seen" }));
+    expect(await run(s, "newer", one)).toMatchObject({ customer: birch, notes: "Seen" });
+  });
+
+  it("an import is taken back whole, and what somebody with the older version changed since stays", async () => {
+    const s = storage(), { tables } = readTables(NOW), tools = recordTools({ record: 60_000, text: 5_000, rows: 5_000 } as never), book = importBook(tools, tables, BROUGHT_IN);
+    const moves = ["Acme", "Birch"].map((company, i) => ({ table: "leads", from: null, to: { id: `r${i}`, createdAt: i + 1, updatedAt: i + 1, company, mobile: `${i}`, customer: null, notes: "", photo: null } as unknown as AppRecord }));
+    for (const m of book.stamp(moves)) s.kv.set(`tb:leads:${m.to?.id}`, m.to);
+    await run(s, "older", (l) => l.update("r1", { notes: "Rang them" }));
+    const rows = () => [...s.kv].filter(([k]) => k.startsWith("tb:leads:")).map(([, v]) => tools.read(tables[0] as never, v)).filter((r) => r !== null);
+    const [brought] = book.list(rows), back = book.back(brought?.id ?? "", rows, () => true);
+    expect(back.moves.map((m) => [m.from?.company, m.to])).toEqual([["Acme", null]]);
+    expect(back.later.map((x) => x.r.company)).toEqual(["Birch"]);
+  });
 });

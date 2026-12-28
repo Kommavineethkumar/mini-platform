@@ -327,6 +327,11 @@ describe("a field of words that now holds a record of another app", () => {
     expect((await run(mini, page({ company: "text!", client: "text" }), only)).client).toBe("Acme");
     expect(lossesBetween(was, page({ company: "text!", client: "record: supplier" })).length).toBeGreaterThan(0);
   });
+  it("asks for a new name for it: a version made before such records would read one under the old name as words", () => {
+    const [loss] = lossesBetween(WORDS, page({ company: "text!", customer: "record: customer" }));
+    expect(loss).toMatchObject({ what: "The customer of each lead, for whoever still has the version before this one", keep: expect.stringContaining('"moved": {"<new name>": "customer: text"}') });
+    expect(lossesBetween(WORDS, LINKED)).toEqual([]);
+  });
   it("is shown by name in Mini's own list of a team's apps, which leaves choosing to the app", () => {
     const t = tablesOf(LINKED);
     const [d] = declaredKinds("com.acme.leads", "Leads", [...recordManifestActions("leads", "Leads", t), ...sharedManifestActions("leads", "Leads", t, "k3y1")]);
