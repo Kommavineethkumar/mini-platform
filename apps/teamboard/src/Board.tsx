@@ -62,7 +62,7 @@ import { edgeScroll, type EdgeScroll } from "@mini/sdk/dragging";
 import { useBoardMotion, useLineGlide } from "./boardMotion";
 import { UNDO_DELETE_MS, UNDO_MS, addedBack, addedLeft, addedWords, moveAnnouncement, planUndo, undoAnnouncement, undoFor, undoLive, undoMessage } from "./undo";
 import type { UndoAdded, UndoDelete, UndoDue, UndoTitle, UndoProject, UndoStep } from "./undo";
-import { onlySamples, untouchedSample, type ProjectPlan } from "./projectPlan";
+import { offersTemplate, onlySamples, untouchedSample, type ProjectPlan } from "./projectPlan";
 import type { ListItem, UnsureItem } from "./TasksFromList";
 import { BringTasks, exportTasks, NoImport } from "./BringTasks";
 import { IMPORT_VIA } from "./bringBoard";
@@ -2644,7 +2644,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       <Button size="sm" disabled={retryingMilestones} onClick={() => void retryMilestones()}>{retryingMilestones ? "Checking milestones…" : "Retry milestones"}</Button>
     </div>
   ) });
-  if (data && data.board.onboarded === false && canConfigure) notices.push({ key: "template", node: (
+  if (data && offersTemplate(data.board, tasks) && canConfigure) notices.push({ key: "template", node: (
   <div class="tb-tpl" key="template"><ChooseTemplateCard api={api} board={data.board} can={can} onDone={() => void load()} /></div>
   ) });
   if (since.asking) notices.push({ key: "since", node: <SinceNotice key="since" since={since} onShow={() => { showAllTasks(); since.show(); if (noPicks) chooseView("board"); }} /> });

@@ -39,12 +39,14 @@ function Title({ children, from }: { children: ComponentChildren; from?: string 
 const Back = ({ text, onClick }: { text: string; onClick: () => void }) => <div class="made-back"><Button size="sm" kind="ghost" icon="left" onClick={onClick}>{text}</Button></div>;
 const Icon = ({ app, size }: { app: MadeApp; size: number }) => <AppIcon icon={app.entry.icon} appId={app.member.app ? app.id : undefined} packId={app.id} name={app.name} category={app.entry.category} size={size} />;
 
+const canOpen = (here: MadeApp["member"]["app"]) => Boolean(here?.enabled && here.manifest.views?.length);
+
 /** The one thing to do with an app now. Nothing when it can't be had: its line says why. */
 function MainButton({ app, primary, onGet, onUpdate }: { app: MadeApp; primary?: boolean } & Pick<Common, "onGet" | "onUpdate">) {
   const { state, alone, app: here } = app.member, look = primary ? { kind: "primary" as const } : { size: "sm" as const };
   if (state === "update") return <Button {...look} label={`Update ${app.name}`} onClick={() => onUpdate(app.entry)}>Update</Button>;
   if (state === "add" || alone) return <Button {...look} label={`Add ${app.name}`} onClick={() => onGet(app.entry)}>{alone ? "Add anyway" : "Add"}</Button>;
-  if (here?.enabled && here.manifest.views?.length) return <Button {...look} label={`Open ${app.name}`} onClick={() => openApp(here)}>Open</Button>;
+  if (here && canOpen(here)) return <Button {...look} label={`Open ${app.name}`} onClick={() => openApp(here)}>Open</Button>;
   return null;
 }
 
@@ -105,18 +107,18 @@ function useDraftIcon(d: MadeDraft): string | undefined {
 
 function DraftCard({ draft: d, canWrite }: { draft: MadeDraft; canWrite: boolean }) {
   const src = useDraftIcon(d), here = builderInstalled();
-  const act = d.mine ? "Open" : "Try it";
+  const act = d.mine ? "Open" : "Try it", open = () => { openTeamAppInBuilder(d.key); };
   return (
     <li class="made-card" data-draft={d.key}>
       {src ? <img class="made-face" src={src} alt="" aria-hidden="true" draggable={false} width={44} height={44} /> : <AppIcon name={d.name} size={44} />}
       <div class="made-card-t">
-        <span class="made-card-n">{d.name}</span>
+        {here ? <button type="button" class="made-card-n" onClick={open}>{d.name}</button> : <span class="made-card-n">{d.name}</span>}
         <span class="muted made-sm num">{d.mine ? "You" : d.by} · {ago(d.at)}</span>
       </div>
       <p class="made-card-about">{d.about}</p>
       <div class="made-card-foot">
         <span class="made-sm made-line">{!here ? "Add Builder to try it." : !d.mine && d.question ? `“${d.question}”` : ""}</span>
-        {here && <Button size="sm" label={`${act}: ${d.name}`} title={d.mine ? "Open it in Builder" : canWrite ? "Try it in Builder and say what you think" : "Try it in Builder"} onClick={() => { openTeamAppInBuilder(d.key); }}>{act}</Button>}
+        {here && <Button size="sm" label={`${act}: ${d.name}`} title={d.mine ? "Open it in Builder" : canWrite ? "Try it in Builder and say what you think" : "Try it in Builder"} onClick={open}>{act}</Button>}
       </div>
     </li>
   );
@@ -128,7 +130,7 @@ export function MadeOne({ id, ...p }: { id: string } & Common) {
   if (!app) return <div class="made-page">{back}{p.loading ? <p class="muted" role="status">Loading…</p>
     : <Empty icon="grid" title="This app is not shared here" sub="It may have been taken back, or it is in another workspace." action={<Button onClick={p.onAll}>See all your team’s apps</Button>} />}</div>;
   // One that they have is opened, not tried; its next version can be.
-  const line = cardLine(app), tries = app.member.state === "add" || app.member.state === "update";
+  const line = cardLine(app), { state, app: here } = app.member, tries = state === "add" || state === "update";
   return (
     <div class="made-page">
       {back}
@@ -138,6 +140,8 @@ export function MadeOne({ id, ...p }: { id: string } & Common) {
           <Title key={app.id}>{app.name}</Title>
           <span class="muted num">{entryByline(app.entry, around.tree)} · Version {app.version}</span>
         </div>
+        {/* An update is an offer: the version they have can still be opened from here. */}
+        {state === "update" && here && canOpen(here) && <Button label={`Open ${app.name}`} onClick={() => openApp(here)}>Open</Button>}
         <MainButton app={app} primary onGet={p.onGet} onUpdate={p.onUpdate} />
       </header>
       {line && <p class="made-note" data-tone={line.tone} role="status">{line.text}</p>}

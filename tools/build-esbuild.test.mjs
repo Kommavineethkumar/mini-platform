@@ -132,6 +132,31 @@ test("a name that only a library of the workspace asks for is in the runtime", a
   assert.ok(scripts(files, /^(?!index-)/).includes("kit-unused-code"));
 });
 
+test("a file that does something when it is read is there once, also for an app that asks for it, or for one that uses it, by its path", async (t) => {
+  const w = workspace(t, {
+    one: { runtime: "small", main: `import { days } from "@mini/sdk/days";\nimport { mini } from "@mini/sdk";\nconsole.log(days(), mini.today());` },
+    two: { runtime: "small", main: `import { days, type Day } from "@mini/sdk/days";\nimport("./later").then((m) => console.log(m.later()));\nconsole.log(days());` },
+  });
+  const json = join(w.root, "node_modules/@mini/sdk/package.json"), sdk = JSON.parse(readFileSync(json, "utf8"));
+  w.put("node_modules/@mini/sdk/package.json", JSON.stringify({ ...sdk, sideEffects: ["days.js"], exports: { ...sdk.exports, "./days": "./days.js", "./weeks": "./weeks.js", "./plain": "./plain.js" } }));
+  w.put("node_modules/@mini/sdk/days.js", `export const days = () => "days-code";`);
+  w.put("node_modules/@mini/sdk/weeks.js", `import { days } from "./days.js";\nexport const weeks = () => [days(), "weeks-code", "${"weeks ".repeat(4000)}"];`);
+  w.put("node_modules/@mini/sdk/index.js", `import { days } from "./days.js";\nexport const mini = { name: "sdk-code", today: () => days() };`);
+  w.put("node_modules/@mini/sdk/plain.js", `export const plain = () => "plain-code";`);
+  w.put("apps/two/src/plain.ts", `import { plain } from "@mini/sdk/plain";\nexport { plain };`);
+  w.put("apps/two/src/later.ts", `import { weeks } from "@mini/sdk/weeks";\nimport { plain } from "./plain";\nexport const later = () => [weeks(), plain()];`);
+  await Promise.all(["one", "two"].map((a) => buildAppWithEsbuild(w.dir(a))));
+  for (const name of ["one", "two"]) {
+    const files = w.assets(name);
+    assert.equal(scripts(files, /./).split("days-code").length, 2, name);
+    assert.ok(scripts(files, /^small-|^chunk-/).includes("days-code"), name);
+  }
+  assert.ok(!scripts(w.assets("one"), /./).includes("weeks-code"), "what only the other app asks for");
+  assert.ok(!atStart(w.html("two"), w.assets("two")).includes("weeks-code") && scripts(w.assets("two"), /./).includes("weeks-code"), "what a later part asks for comes later");
+  assert.ok(!Object.entries(w.assets("two")).some(([f, text]) => text.includes("plain-code") && f in w.assets("one")), "a file that does nothing stays with the app that asks for it");
+  assert.deepEqual(runtimeNames([w.dir("one"), w.dir("two")])["@mini/sdk/days"], ["days"]);
+});
+
 /** A kit of several files behind an `index.ts`, as the real one is. */
 function kitOfFiles(w, sideEffects = ["src/runs.ts", "**/*.css"]) {
   // Big enough for a file of its own (a small part goes with the rest, for a file fewer to read).

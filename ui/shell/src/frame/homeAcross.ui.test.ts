@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// "Today across your workspaces" on the home page (labs.acrossDay): a lane a workspace on one line of hours, a clash said in words, each
+// "Your work across workspaces" on the home page (labs.acrossDay), its line of hours: a lane a workspace on one line of hours, a clash said in words, each
 // event opened in its own workspace; the same as one list in a narrow pane; and nothing read or drawn when it must not be.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -26,15 +26,14 @@ vi.mock("../state/sidebar", async (orig) => {
 vi.mock("./layer/FrameLayer", () => ({ FrameSlot: () => null, FrameLayer: () => null }));
 
 const NOW = new Date(2026, 11, 9, 11, 20).getTime(), DAY = "2026-12-09";
-const SCHEDULE = "dev.mini.schedule", BOARD = "dev.mini.teamboard", EVENTS = "schedule.events.list.v1", TASKS = "teamboard.tasks.list.v1";
+const SCHEDULE = "dev.mini.schedule", EVENTS = "schedule.events.list.v1";
 const app = (id: string, name: string, action: string) => ({ id, enabled: true, scope: { kind: "user" }, manifest: { id, name, category: "productivity", capabilities: [], actions: [{ id: action, title: name, sideEffect: "none" }], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
-const both = () => [app(SCHEDULE, "Schedule", EVENTS), app(BOARD, "Board", TASKS)];
+const own = () => [app(SCHEDULE, "Schedule", EVENTS)];
 const tree = (extra = 0) => ({ active: { workspace: "local:me" }, local: [{ id: "local:me", name: "Personal" }, ...Array.from({ length: extra }, (_, i) => ({ id: `local:${i}`, name: `Side ${i}` }))], accounts: [{ id: "acc", user: { id: "me", name: "Ana" }, orgs: [{ id: "org", name: "Org", role: "member", workspaces: [{ id: "acc/ws", name: "Acme", role: "member", projects: [] }] }] }] }) as never;
 const ACME = { account: "acc", org: "org", workspace: "acc/ws" };
 const ev = (title: string, from: string, to: string, more: object = {}) => ({ id: `e-${title}`, title, start: `${DAY}T${from}`, end: `${DAY}T${to}`, day: DAY, ...more });
-const task = (id: string) => ({ id, title: id, due: DAY, columnId: "todo" });
 
-let days: Record<string, object[] | "fails">, due: Record<string, object[]>, calls: InvokeRequest[], root: HTMLElement;
+let days: Record<string, object[] | "fails">, calls: InvokeRequest[], root: HTMLElement;
 const plain = (s: string | null | undefined) => (s ?? "").replace(/\s/g, " ");
 /** Reads start in an effect, so they are waited for after the drawing. */
 const wait = () => act(async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0)); });
@@ -50,16 +49,17 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   now.value = NOW; winW.value = 1600; layoutMode.value = "shell"; layout.value = emptyLayout();
-  apps.value = both(); pendingRequests.value = []; recents.value = []; contexts.value = tree(); labAcrossDay.value = true;
+  apps.value = own(); pendingRequests.value = []; recents.value = []; contexts.value = tree(); labAcrossDay.value = true;
   resetAcrossForTests(); resetOtherWorkspaceForTests();
-  calls = []; due = {};
+  calls = [];
   days = { "local:me": [ev("Dentist", "15:00", "15:30", { private: true })], "acc/ws": [ev("Design review", "15:00", "16:00", { yours: true }), ev("Stand-up", "09:00", "09:15")] };
-  vi.spyOn(api, "shellApps").mockImplementation(async () => both());
+  vi.spyOn(api, "shellApps").mockImplementation(async () => own());
+  vi.spyOn(api, "portal").mockImplementation(async () => ({ tasks: [], notifications: [] }));
   vi.spyOn(api, "invoke").mockImplementation(async (r) => {
     calls.push(r);
     const ws = r.context?.workspace ?? "", events = days[ws] ?? [];
     if (events === "fails") throw new Error("no");
-    return { status: "ok", invocation: "i", output: r.action === EVENTS ? { events, now: "", truncated: false } : { board: { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, tasks: due[ws] ?? [] } };
+    return { status: "ok", invocation: "i", output: { events, now: "", truncated: false } };
   });
   root = document.createElement("div"); document.body.appendChild(root);
 });
@@ -69,29 +69,22 @@ afterEach(() => {
 });
 
 it("a lane a workspace, the one in front first, and the clash said in words", async () => {
-  due["acc/ws"] = [task("a"), task("b"), { ...task("c"), columnId: "done" }];
   await show();
-  expect(section()?.querySelector("h3")?.textContent).toBe("Today across your workspaces");
-  expect(lanes().map((l) => l.querySelector(".ha-head")?.textContent)).toEqual(["Personal Here", "Acme2 tasks due"]);
+  expect(section()?.querySelector("h3")?.textContent).toBe("Your work across workspaces");
+  expect(lanes().map((l) => l.querySelector(".ha-head")?.textContent)).toEqual(["Personal Here", "Acme"]);
   expect([...root.querySelectorAll(".ha-event")].map((b) => b.textContent)).toEqual(["Dentist", "Design review"]);
   expect(plain(block("Design review").getAttribute("aria-label"))).toBe("Design review, 3:00 PM to 4:00 PM, Acme. Overlaps with Dentist in Personal");
   expect(block("Design review").querySelector("svg")).not.toBeNull();
   expect([...root.querySelectorAll(".ha-clashes li")].map((l) => plain(l.textContent))).toEqual(["Dentist in Personal and Design review in Acme are both at 3:00 PM."]);
-  // Asked as the person, in each workspace's own context; a personal board is not asked whose its tasks are.
-  expect(calls.filter((c) => c.action === EVENTS).map((c) => [c.context, c.input])).toEqual([[{ workspace: "local:me" }, { from: DAY, to: DAY, limit: 100 }], [ACME, { from: DAY, to: DAY, limit: 100 }]]);
-  expect(calls.filter((c) => c.action === TASKS).map((c) => (c.input as { assignee?: string }).assignee)).toEqual([undefined, "me"]);
+  // Asked as the person, in each workspace's own context.
+  expect(calls.map((c) => [c.context, c.input])).toEqual([[{ workspace: "local:me" }, { from: DAY, to: DAY, limit: 100 }], [ACME, { from: DAY, to: DAY, limit: 100 }]]);
 });
 
-it("an event opens in Schedule in its own workspace, and tasks due open Board there", async () => {
-  due["acc/ws"] = [task("a")];
+it("an event opens in Schedule in its own workspace", async () => {
   await show();
   act(() => { block("Design review").click(); });
   expect(other()).toEqual({ context: ACME, app: SCHEDULE, view: "main", params: { eventId: "e-Design review", day: DAY } });
   expect(contexts.value?.active.workspace).toBe("local:me");
-  act(() => { layout.value = emptyLayout(); });
-  await wait();
-  act(() => { must(root.querySelector<HTMLButtonElement>("button.ha-sub")).click(); });
-  expect(other()).toMatchObject({ context: ACME, app: BOARD });
   act(() => { layout.value = emptyLayout(); });
   await wait();
   act(() => { block("Dentist").click(); });
@@ -148,7 +141,7 @@ it("reads again only after its time, and says how many workspaces are left out",
   expect(lanes()).toHaveLength(6);
   expect(section()?.textContent).toContain("And 3 more workspaces");
   const n = calls.length;
-  expect(n).toBe(12);
+  expect(n).toBe(6);
   vi.setSystemTime(NOW + EVERY_MS - 1);
   await act(async () => { await readAcross(EVERY_MS); });
   expect(calls).toHaveLength(n);
@@ -174,6 +167,6 @@ it("draws and asks nothing with the lab off, in the only workspace, or while pre
 it("is not there when only the workspace in front has something left", async () => {
   days["acc/ws"] = [ev("Stand-up", "09:00", "09:15")];
   await show();
-  expect(calls).toHaveLength(4);
+  expect(calls).toHaveLength(2);
   expect(section()).toBeNull();
 });

@@ -182,6 +182,8 @@ What is different from `kept.items`:
 3. **No amounts, codes or addresses.** A calendar is often on a shared screen. A provider gives a name and a day.
 4. **A press goes home.** Each date says a view and params of the provider's own app; Schedule opens that app, whatever an
    answer says.
+5. **Home asks too, for apps that are not from Mini.** With the Labs switch "Your work across workspaces" on, Home asks them as the
+   person for the next seven days and lists what is theirs. In a team's workspace that is only what says `yours: true`.
 
 | situation | what happens |
 | --- | --- |

@@ -15,6 +15,7 @@ import { placeOf, setDecided, type NameOf } from "./ItemOutcomes";
 import { useMentions } from "./MentionList";
 import { AnswerFields, Answers, useEnd } from "./QuestionAnswers";
 import { StatusHint } from "./StatusHint";
+import { onlyLookWords, useWhoLooks } from "./useWhoLooks";
 
 // ---------------------------------------------------------------- at the top, while it waits
 
@@ -144,6 +145,8 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
   useEffect(() => { const wait = setTimeout(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }, 0); return () => clearTimeout(wait); }, []);
   const change = (d: Partial<AskDraft>) => { const next = { ...draft, ...d }; setDraft(next); keepAsk(t.ref, next); };
   const at = useMentions({ t, item: t.item, field, words: { text: draft.text, picked: draft.people, items: draft.items }, change: (d) => change({ text: d.text, people: d.picked, items: d.items }) });
+  const asked = draft.people.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }));
+  const mute = onlyLookWords(asked, useWhoLooks(t.item.scope, asked.length > 0), "pick an answer");
   const ready = readyQuestion(draft.text, draft.answers, draft.several), times = closeChoices(Date.now());
   const cancel = () => {
     // Only a question so far is a comment again, unless another one was begun.
@@ -177,7 +180,8 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
       <Segmented kind="choice" label="How many answers a person can pick" value={draft.several ? "several" : "one"} onChange={(v) => change({ several: v === "several" })} items={[{ value: "one", label: "One answer" }, { value: "several", label: "Several" }]} />
       <Select label="Closes" value={times.some((c) => c.id === draft.closes) ? (draft.closes ?? "") : ""} disabled={busy} onChange={(v) => change({ closes: v || undefined })} options={[{ value: "", label: "When I close it" }, ...times.map((c) => ({ value: c.id, label: c.label }))]} />
       <p class="idisc-quiet" role="status">{"why" in ready && ready.why ? ready.why : `Everyone in ${placeOf(t)} sees who picked what.`}</p>
-      <StatusHint scope={t.item.scope} item={t.item} people={draft.people.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
+      <p class="idisc-quiet" role="status" hidden={!mute}>{mute}</p>
+      <StatusHint scope={t.item.scope} item={t.item} people={asked} />
       {failed && <ErrorNote error={`Not asked. ${failed}`} />}
       <div class="idisc-send">
         <Button size="sm" onClick={cancel}>Cancel</Button>
