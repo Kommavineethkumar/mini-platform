@@ -264,7 +264,7 @@ function clearInFrame(win: Window & typeof globalThis, cfg: ClearConfig, tabsOf:
     else if (fleeting && !by) add("failed", what, "", news[0]?.[1], "only a note says so, which goes away by itself");
     if (news.length === 0) return;
     // Again: the button that asked, or one that asks when it is pressed.
-    if (by && by.isConnected && shown(by) && enabled(by)) return;
+    if (by?.isConnected && shown(by) && enabled(by)) return;
     const near = news[0]?.[1].closest("section, article, .panel, .card, .empty, dialog") ?? news[0]?.[1].parentElement ?? undefined;
     if (!(await ask(new Set(), near))) add("again", what, "", news[0]?.[1]);
   };
