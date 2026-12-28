@@ -10,6 +10,7 @@ import { collabScopeKey } from "@mini/types";
 import { PRIVATE_ROOM, type Person, type ScheduleEvent, type Stored } from "../src/model";
 import { LEAD_MIN, ME_KEY, REMINDER_ACTIVITY_ID, dueReminders, eventIdOfJoin, joinActionId, ownOccurrences, pruneSent, reminderCard, reminderText, readMeIds, remindersOn, withMe } from "../src/reminders";
 import { App } from "../src/App";
+import { standInRoom } from "./standInRoom";
 
 // The app is drawn at the end of this file with a stand-in for the host: `mini` and the collab room hook are replaced.
 const host = vi.hoisted(() => ({
@@ -36,7 +37,7 @@ vi.mock("@mini/sdk", async (load) => ({
       host.onSettings = cb;
       return () => { host.onSettings = undefined; };
     },
-    collab: { room: host.room, onScope: (fn: typeof host.onScope) => { host.onScope = fn; return () => { host.onScope = undefined; }; } },
+    collab: { room: (...asked: unknown[]) => standInRoom(host.room(...asked)), onScope: (fn: typeof host.onScope) => { host.onScope = fn; return () => { host.onScope = undefined; }; } },
     ui: { setTitle: () => {}, openView: () => {} },
     activeInterval: () => () => {},
     cap: host.cap,
