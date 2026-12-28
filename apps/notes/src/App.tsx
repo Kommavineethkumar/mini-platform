@@ -1908,7 +1908,7 @@ export function App() {
           onDelete={askDelete}
           onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: withoutFilePlaces(liveParts.written(draft).text), also: liveParts.written(draft).from, org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
           onAddToTask={canAddWork({ at: ctx, saved: !!current && sel.kind === "note", teamNote: team && !personalCopy && !!room }) ? () => void addToTask() : undefined}
-          onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: withoutFilePlaces(liveParts.written(draft).text) }); setBriefOwner(briefIdentity); }}
+          onShareBrief={() => { const { text, from } = liveParts.written(draft); setBriefShare({ title: draftTitle || "Untitled", text: withoutFilePlaces(text), also: from }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeWithUndo={(...change) => { cards.forget(); return listAgain.change(...change); }} tickTodo={todos.tick} onConnections={connections.show}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
           start={(more) => notes && <StartPage key={workspace.current} notes={notes} shared={team && !personalCopy} startNew={startNew} more={more} open={(id) => void openNote(id, true)} openTodo={(t) => void openNote(t.noteId, true).then((ok) => { if (ok) showTodo(refs, t.noteId, t); })}
