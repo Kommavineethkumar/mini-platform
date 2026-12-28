@@ -18,6 +18,7 @@ FEATURES:
 - See how many of the people said each finding, with their own words
 - Give up to three votes to the open ideas, and take a vote back
 - Decide Build it, Later or Not now with why, then say when it is out and tick off that the people who asked for it know
+- An idea taken over into Product roadmap says here where it stands, where the person allows it
 - Copy the findings and decisions as text
 RULES:
 - A person who says the same thing twice counts once.

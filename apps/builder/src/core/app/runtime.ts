@@ -25,6 +25,7 @@
 // must not reference anything outside its own body: constants come in through `config`.
 
 import { calmBootSource } from "./calm";
+import { endsBootSource } from "./ends";
 import { printBootSource } from "./print";
 import { easeBootSource } from "./easeHelp";
 import { pressBootSource } from "./press";
@@ -118,7 +119,7 @@ export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders"
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts),
   // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts), `mini.web` (webData.ts), `mini.shared` (sharedData.ts), `mini.records` (sharedRecords.ts) or `mini.change` (crossChange.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${surfaces?.sharedRead ? sharedDataBootSource(html) : ""}${sharedRecordsBootSource(html, usesRecordLinks(html, surfaces?.tables ?? []) ? [recordLinksPart()] : [])}${siteBootSource(html)}${changeBootSource(html)}${agentWorkBootSource(html)}${pressBootSource(html)}${easeBootSource()}${calmBootSource()}`;
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${endsBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${surfaces?.sharedRead ? sharedDataBootSource(html) : ""}${sharedRecordsBootSource(html, usesRecordLinks(html, surfaces?.tables ?? []) ? [recordLinksPart()] : [])}${siteBootSource(html)}${changeBootSource(html)}${agentWorkBootSource(html)}${pressBootSource(html)}${easeBootSource()}${calmBootSource()}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;

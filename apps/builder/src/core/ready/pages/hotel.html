@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guest rooms</title>
+<style>
+/*together*/
+.button.primary { background-image: linear-gradient(145deg, var(--accent-lit), var(--accent)); }
+.head .field.find { width: 190px; }
+.gone { height: 8px; border-radius: 4px; background: var(--rest); overflow: hidden; }
+.gone i { display: block; height: 100%; border-radius: 4px; background: color-mix(in srgb, var(--accent) 62%, var(--card)); }
+.groups { display: grid; gap: 22px; }
+.groups h3 { display: flex; gap: 8px; margin-bottom: 10px; font-size: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.tile { --tone: var(--muted); width: 100%; height: 100%; display: grid; align-content: start; gap: 4px; padding: 12px 14px; border: 0; border-radius: 16px; background: color-mix(in srgb, var(--tone) 11%, var(--card)); color: inherit; font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
+.tile:hover { background: color-mix(in srgb, var(--tone) 17%, var(--card)); }
+.tile[aria-current] { box-shadow: inset 0 0 0 2px var(--accent); }
+.tile .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tile strong { font-size: 20px; line-height: 26px; overflow-wrap: anywhere; }
+.tile[data-tone="now"] { --tone: var(--accent); }
+.tile[data-tone="look"] { --tone: var(--wait); }
+.tile[data-tone="good"] { --tone: var(--good); }
+.tile[data-tone="bad"] { --tone: var(--danger); }
+.one-name { font-size: 28px; line-height: 1.2; overflow-wrap: anywhere; }
+.far { color: var(--accent); font-weight: 600; }
+.note { padding: 12px 16px; border-radius: 14px; background: var(--faint); }
+.note, .words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.verdict { display: grid; gap: 12px; padding: 16px; border-radius: 16px; background: var(--accent-soft); }
+.verdict h3 { font-size: 16px; }
+.shots { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.shot { width: 72px; height: 56px; padding: 0; border: 0; border-radius: 12px; background: var(--faint); color: inherit; font: inherit; font-size: 11px; cursor: pointer; overflow: hidden; }
+.shot img { display: block; width: 72px; height: 56px; object-fit: cover; }
+.item.long { align-items: flex-start; }
+.item[data-done] .grow { color: var(--muted); }
+#say textarea { min-height: 64px; }
+#say-more { display: grid; gap: 14px; }
+</style>
+</head>
+<body>
+<main class="page wide">
+  <header class="toolbar"><div class="grow"><h1>Guest rooms</h1><p class="sub">Which rooms are ready, what guests asked for, and what was found</p></div><button class="button" type="button" id="stands">Copy for the next shift</button><button class="button primary" type="button" id="new" data-mini-needs="add asks">New request</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add rooms of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="rooms">Rooms</button>
+    <button type="button" role="tab" data-view="asks">Requests</button>
+    <button type="button" role="tab" data-view="things">Lost and found</button>
+  </nav>
+
+  <section class="view" data-tab="rooms">
+    <div class="head"><div class="grow"><h2 id="rooms-sum"></h2><p class="sub" id="rooms-wait"></p></div><input class="field find" type="search" id="find-rooms" placeholder="Find a room" aria-label="Find a room"><div class="whose" id="whose"></div></div>
+    <div class="gone" id="gone" aria-hidden="true"><i></i></div>
+    <div class="toolbar" id="rooms-acts"><button class="button" type="button" id="plan" data-mini-needs="edit rooms">Plan today</button><button class="button" type="button" id="share" data-mini-needs="edit rooms">Share out the rooms</button><button class="button quiet" type="button" id="add-rooms" data-mini-needs="add rooms">Add rooms</button></div>
+    <div class="panel empty" id="rooms-none"><h2></h2><p></p></div>
+    <div class="panes" id="rooms-panes">
+      <section class="pane-index groups" id="rooms" aria-label="Rooms"></section>
+      <section class="panel pane-detail" id="room" aria-label="The room"></section>
+    </div>
+  </section>
+  <section class="view" data-tab="asks" hidden>
+    <div class="head"><h2 class="grow" id="asks-sum"></h2><div class="whose" id="whose-asks"></div></div>
+    <div class="panel"><ul class="list" id="asks"></ul><p class="sub" id="asks-none"></p></div>
+    <section class="panel" id="asks-past-box"><h2>Done in the last 7 days</h2><ul class="list" id="asks-past"></ul></section>
+    <p class="sub">Everybody who can open this app reads all of it. Write room numbers, not the names of guests, and nothing about their health.</p>
+  </section>
+  <section class="view" data-tab="things" hidden>
+    <div class="head"><h2 class="grow" id="things-sum"></h2><input class="field find" type="search" id="find-things" placeholder="Find a thing or a place" aria-label="Find a thing or a place"><button class="button" type="button" id="looked" data-mini-needs="add things">A guest looks for something</button><button class="button" type="button" id="found" data-mini-needs="add things">Something was found</button></div>
+    <section class="panel" id="wanted-box"><h2>Guests look for</h2><ul class="list" id="wanted"></ul></section>
+    <section class="panel" id="here-box"><h2>We keep</h2><ul class="list" id="here"></ul><p class="sub" id="here-none"></p></section>
+    <section class="panel" id="gone-box"><h2>Not here any more</h2><ul class="list" id="gone-list"></ul></section>
+  </section>
+</main>
+<!--together-->
+<dialog class="dialog" id="say" aria-labelledby="say-name"><form id="say-form" autocomplete="off">
+  <div><h2 id="say-name"></h2><p class="sub" id="say-hint"></p></div>
+  <div id="say-more"></div>
+  <p class="form-error" id="say-error" role="alert" hidden></p>
+  <div class="toolbar"><button class="button primary" id="say-go">Save</button><button class="button quiet" type="button" id="say-cancel">Cancel</button></div>
+</form></dialog>
+<script type="application/json" data-mini-tables>
+{"rooms":{"one":"room","many":"rooms","title":"room","fields":{"room":"text!","floor":"text","kind":"text","note":"long","plan":"choice: Empty | Stays | Leaves | Leaves, new guest | New guest","planFor":"text","state":"choice: Ready | Guest still in | To clean | Being cleaned | Not now | To check | Not wanted","who":"text","at":"text","again":"long"},"labels":{"room":"number or name","floor":"floor or house","kind":"what kind of room it is","note":"good to know","plan":"today","state":"how far it is","who":"who cleans it","again":"what is missing"}},
+ "asks":{"one":"request","many":"requests","title":"what","fields":{"what":"text!","room":"link: rooms","place":"text","by":"datetime","who":"text","stop":"yesno","details":"long","photos":"files","done":"yesno","on":"text"},"labels":{"what":"what does the guest want, or what is broken?","room":"for which room","place":"or where else","by":"by when","who":"who sees to it","stop":"the room can't be used until this is done","details":"what to know"}},
+ "things":{"one":"thing","many":"things","title":"what","fields":{"what":"text!","side":"choice: Found | Looked for","place":"text!","day":"text!","who":"text","kept":"text","photos":"files","until":"text","reach":"text","details":"long","state":"choice: Here | Given back | Sent | Passed on | Not found","to":"text","on":"text"},"labels":{"what":"what is it? Colour and make help","place":"where","day":"on which day","who":"who found it or was asked","kept":"where it is kept","until":"keep it until","reach":"how to tell the guest","details":"what else to know"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { rooms: mini.table("rooms"), asks: mini.table("asks"), things: mini.table("things") };
+/** What goes with a record, its fields with a name of a person, who holds it, what a box takes in, and the fields the app sets itself. */
+const PARTS = { rooms: [["asks", "room"]] };
+const WHO = { rooms: ["who"], asks: ["who"], things: ["who"] };
+const HOLDS = { rooms: "who", asks: "who" };
+const MOMENTS = { things: { day: "date", until: "date" } };
+const QUIET = { rooms: ["plan", "planFor", "state", "who", "at", "again"], asks: ["done", "on"], things: ["side", "state", "to", "on"] };
+/** How many days a found thing is kept, until the team has kept one for longer or shorter. */
+const KEEP = 90;
+const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+const CHECK = {
+  rooms: (v) => { if (roomCalled(v.room, editing.id)) return `Room ${v.room.trim()} is already here.`; if (editing.opened) Object.assign(v, live(editing.opened)); return ""; },
+  asks: (v) => (v.stop && !v.room ? "Choose the room that can't be used." : ""),
+  things: (v) => (v.day > today() ? "That day is still to come." : ""),
+};
+
+//together
+
+const brief = (at) => clock(at).replace(/:00(?=\s?[ap])/i, "");
+const now = () => timeOf(new Date());
+const names = (text) => text.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
+
+// ---- A room today ----
+const roomCalled = (name, but) => rows("rooms").find((r) => r.id !== but && !r.demo && same(r.room, name));
+const byNumber = new Intl.Collator(undefined, { numeric: true }).compare;
+const leaves = (r) => live(r).plan.startsWith("Leaves"), arrives = (r) => /new guest/i.test(live(r).plan);
+/** The plan is for one day. After it, a room with a guest is to clean again, and any other is empty until the desk says more. */
+function live(r) {
+  const { plan, state, who, at, again } = r, planFor = today();
+  if (r.planFor === planFor || !r.planFor) return { plan, state, who, at, again, planFor };
+  if (plan === "Stays" || /new guest/i.test(plan)) return { plan: "Stays", state: "To clean", who: "", at: "", again: "", planFor };
+  return { plan: "Empty", state: state === "Ready" || state === "Not wanted" ? "Ready" : state === "To check" ? state : "To clean", who: "", at, again, planFor };
+}
+const asksOf = (r) => partsOf("asks", "room", r.id).filter((a) => !a.done);
+const isStopped = (r) => asksOf(r).some((a) => a.stop);
+const isReady = (r) => ["Ready", "Not wanted"].includes(live(r).state);
+/** What stands over the rooms, in this order, with the colour of its tiles. */
+const STAGES = { "To check": "look", "To clean": "now", "Being cleaned": "now", "Not now": "look", "Guest still in": "", "Can't be used": "bad", Ready: "good", "Done, the guest stays": "good" };
+const stageOf = (r) => (isStopped(r) ? "Can't be used" : isReady(r) ? (live(r).plan === "Stays" ? "Done, the guest stays" : "Ready") : live(r).state);
+/** One a new guest waits for comes first, then the ones somebody left. */
+const haste = (r) => (arrives(r) ? 0 : leaves(r) ? 1 : 2);
+const rooms = () => once("rooms in order", () => rows("rooms").sort((a, b) => Object.keys(STAGES).indexOf(stageOf(a)) - Object.keys(STAGES).indexOf(stageOf(b)) || haste(a) - haste(b) || byNumber(a.room, b.room)));
+const planWords = (r) => ({ Empty: "Nobody in it", Stays: "The guest stays", Leaves: "The guest leaves", "Leaves, new guest": "Leaves, and a new guest comes", "New guest": "A new guest comes" })[live(r).plan];
+const roomName = (r) => (/^\d/.test(r.room) ? `Room ${r.room}` : r.room);
+/** A step of a room. What the day before left behind is put right with it. */
+function step(r, values, said) { changeAll("rooms", [[r.id, { ...live(r), at: now(), ...values }]], said && `${roomName(r)}: ${said}`); }
+/** Somebody else looks at a room before a new guest comes, once there is somebody else. */
+function finish(r) { const look = leaves(r) && teammates().length > 1, who = live(r).who || me(); step(r, { state: look ? "To check" : "Ready", who, again: "" }, look ? "to check" : "done"); }
+
+function drawRooms() {
+  drawWhose($("whose"));
+  const every = rooms(), q = $("find-rooms").value.trim().toLowerCase(), all = every.filter((r) => (!mine || (isMe(live(r).who) && !isReady(r))) && `${r.room} ${r.floor} ${r.kind} ${live(r).who} ${stageOf(r)}`.toLowerCase().includes(q));
+  const some = every.filter((r) => live(r).plan !== "Empty" || !isReady(r)), done = some.filter((r) => isReady(r) && !isStopped(r)).length, wait = every.filter((r) => arrives(r) && (!isReady(r) || isStopped(r))).length;
+  const unsaid = every.length > 0 && !every.some((r) => r.planFor === today());
+  $("rooms-sum").textContent = !every.length ? "No rooms yet" : some.length ? `${done} of ${count(some.length, "room")} done` : "Nothing to clean";
+  $("rooms-wait").textContent = unsaid ? "Nobody has said yet who leaves and who arrives today." : wait ? `${count(wait, "new guest")} ${wait === 1 ? "waits" : "wait"} for a room` : some.some(arrives) ? "Every new guest has a room" : "";
+  $("gone").hidden = !some.length;
+  $("gone").firstChild.style.width = `${some.length ? Math.round((100 * done) / some.length) : 0}%`;
+  $("plan").classList.toggle("primary", unsaid);
+  $("plan").hidden = $("share").hidden = !every.length;
+  $("share").disabled = !toShare().length;
+  $("rooms-none").hidden = all.length > 0;
+  $("rooms-panes").hidden = !all.length;
+  if (!all.length) {
+    const [title, why] = every.length ? ["Nothing here", mine && !q ? "No room waits for you at the moment." : "No room fits those words."] : ["Which rooms do you have?", "Add them all at once, such as 101-112."];
+    $("rooms-none").firstElementChild.textContent = title;
+    $("rooms-none").lastElementChild.textContent = why;
+    return;
+  }
+  const open = all.find((r) => r.id === load("open", "")) || all[0];
+  $("rooms").replaceChildren(...Object.keys(STAGES).flatMap((stage) => {
+    const group = all.filter((r) => stageOf(r) === stage);
+    if (!group.length) return [];
+    const [here, more] = firstOf(`rooms ${stage}`, group);
+    return [make("div", "", make("h3", "", stage, make("span", "sub", String(group.length))), make("ul", "tiles", here.map((r) => tile(r, r === open))), more)];
+  }));
+  if (view === "rooms") mini.viewing?.("rooms", open.id);
+  drawRoom(open);
+}
+function tile(r, on) {
+  const l = live(r), stage = stageOf(r), n = asksOf(r).length, el = button("", "", () => openRoom(r.id), `room ${r.id}`);
+  el.className = "tile";
+  el.dataset.tone = STAGES[stage];
+  el.append(...[make("span", "top", make("strong", "", r.room), l.who && !isReady(r) && face(l.who)), make("span", "", planWords(r)), l.again && make("span", "bad", "Sent back"), n > 0 && make("span", "sub", count(n, "request"))].filter(Boolean));
+  if (on) el.setAttribute("aria-current", "true");
+  return make("li", "", el);
+}
+function openRoom(id) { save("open", id); $("rooms-panes").dataset.view = "detail"; show("rooms"); if (innerWidth < 760) scrollTo(0, 0); }
+function drawRoom(r) {
+  const l = live(r), stage = stageOf(r), open = asksOf(r).sort(inTime), since = l.at && dayOf(new Date(l.at)) === today() ? brief(l.at) : nearly((l.at || "").slice(0, 10));
+  const act = (words, name, values, said = "") => changer(words, name, "rooms", r.id, () => (typeof values === "function" ? values() : step(r, values, said || values.state.toLowerCase())), words);
+  const mineNow = { who: l.who || me() };
+  const [title, why, ...acts] = {
+    "Guest still in": ["The guest is still in", "Say when they have left, so that it can be cleaned.", act("They have left", "primary", { state: "To clean" }, "they have left")],
+    "To clean": [l.who ? `${l.who} cleans it` : "Nobody has it yet", arrives(r) ? "A new guest comes today, so it goes first." : "", act("I start", "primary", { state: "Being cleaned", who: me() || l.who }), act("It is done", "", () => finish(r)), l.plan === "Stays" && act("Not now", "quiet", { state: "Not now", ...mineNow })],
+    "Being cleaned": [`${l.who || "Somebody"} is cleaning it`, since && `Since ${since}`, act("It is done", "primary", () => finish(r)), act("Not finished", "quiet", { state: "To clean" }, "not finished")],
+    "Not now": ["It was not a good time", since && `Asked at ${since}`, act("I start", "primary", { state: "Being cleaned", who: me() || l.who }), act("They want no cleaning", "", { state: "Not wanted", ...mineNow }, "no cleaning today")],
+    "To check": ["Have a look before the next guest", l.who && `${l.who} cleaned it${since ? `, ${since}` : ""}`, act("It is ready", "primary", { state: "Ready", again: "" }), act("Send it back", "", () => ask({ name: `What is missing in ${roomName(r)}?`, hint: `${l.who || "Whoever cleans it"} sees it on the room.`, fields: { again: ["In a few words", "textarea"] }, go: (v) => { if (!v.again) return "Write what is missing."; step(r, { state: "To clean", again: v.again }, "sent back"); return ""; } }))],
+    "Can't be used": ["It can't be used", open.filter((a) => a.stop).map((a) => a.what).join(", ")],
+  }[stage] || [l.state === "Not wanted" ? "No cleaning today, as they asked" : stage, isReady(r) && since ? line(`Since ${since}`, l.who) : "", act("Clean it again", "quiet", { state: "To clean" }, "to clean")];
+  const back = button("Back", "quiet", () => { delete $("rooms-panes").dataset.view; document.querySelector(`[data-key="room ${r.id}"]`)?.focus(); }, "back");
+  back.classList.add("back");
+  $("room").replaceChildren(...[back,
+    make("div", "", make("h2", "one-name", roomName(r)), make("p", "far", planWords(r)), make("p", "sub", line(r.floor && (/^\d+$/.test(r.floor) ? `Floor ${r.floor}` : r.floor), r.kind))),
+    make("div", "toolbar", !isReady(r) && taker("rooms", r.id, l.who, roomName(r), () => step(r, { who: me() }, "yours"), "I clean it"), !isReady(r) && changer(l.who ? "Somebody else" : "Give it to somebody", "quiet", "rooms", r.id, () => give(r), "give"), talk("rooms", r), changer("Change", "quiet", "rooms", r.id, () => edit("rooms", { id: r.id }), "change")),
+    l.again && make("p", "note bad", `Sent back: ${l.again}`), r.note && make("div", "note", mini.long(r.note)),
+    make("div", "verdict", make("div", "", make("h3", "", title), why && make("p", "sub", why)), acts.some(Boolean) && may("edit", "rooms", r.id) && make("div", "toolbar", acts)),
+    make("div", "", make("div", "head", make("h3", "grow", "Asked for, or broken"), adder("Write something down", "quiet", "asks", () => newAsk(r), "write")), open.length ? make("ul", "list", open.map((a) => askRow(a, "room"))) : make("p", "sub", "Nothing is open for this room."))].filter(Boolean));
+}
+const give = (r) => ask({ name: `Who cleans ${roomName(r)}?`, fields: { who: ["Name", "text", live(r).who, "people"] }, go: (v) => { step(r, { who: v.who, at: live(r).at }, v.who || "nobody has it"); return ""; } });
+
+// ---- The plan of a day ----
+/** "101-112, 201": the names, and a range written out. */
+const spread = (text) => names(text).flatMap((x) => { const m = /^(\d+)\s*(?:-|\u2013|to)\s*(\d+)$/i.exec(x), n = m ? m[2] - m[1] : -1; return n >= 0 && n < 200 ? Array.from({ length: n + 1 }, (_, i) => String(+m[1] + i).padStart(m[1].length, "0")) : [x]; });
+/** The ids of the rooms that are named, and the words that are none. "101 104" is two rooms when no room is called so. */
+function roomsIn(text) {
+  const all = rows("rooms"), at = (x) => all.find((r) => same(r.room, x) || same(roomName(r), x)), found = [], wrong = [];
+  for (const x of names(text)) for (const y of at(x) ? [x] : spread(x).length > 1 ? spread(x).filter(at) : x.split(/\s+/)) { const r = at(y); if (r) found.push(r.id); else wrong.push(y); }
+  return [found, wrong];
+}
+function planDay() {
+  const list = (fits) => rooms().filter(fits).map((r) => r.room).sort(byNumber).join(", ");
+  ask({ name: "Who leaves and who arrives today?", hint: "Write the numbers with commas between. A room in both gets a new guest after it is cleaned. The rest is empty.",
+    fields: { out: ["Leaves today", "textarea", list(leaves)], into: ["New guest today", "textarea", list(arrives)], stay: ["The guest stays", "textarea", list((r) => live(r).plan === "Stays")] },
+    go: (v) => {
+      const [[out, a], [into, b], [stay, c]] = [v.out, v.into, v.stay].map(roomsIn), wrong = [...a, ...b, ...c];
+      if (wrong.length) return `There is no room ${wrong.slice(0, 3).join(", ")}.`;
+      const both = stay.find((id) => into.includes(id) || out.includes(id));
+      if (both) return `${roomName(TABLES.rooms.get(both))} is under The guest stays and somewhere else too.`;
+      const changes = rows("rooms").flatMap((r) => {
+        const was = live(r), said = r.planFor === today(), gone = out.includes(r.id), plan = gone ? (into.includes(r.id) ? "Leaves, new guest" : "Leaves") : into.includes(r.id) ? "New guest" : stay.includes(r.id) ? "Stays" : "Empty";
+        if (said && plan === was.plan) return [];
+        // Who leaves is still in until somebody says otherwise. A room somebody was in is to clean.
+        const state = gone ? (said && leaves(r) ? was.state : "Guest still in") : plan === "Stays" ? (was.plan === "Stays" ? was.state : "To clean") : was.plan === "Stays" || was.state === "Guest still in" ? "To clean" : was.state;
+        return [[r.id, { ...was, plan, state, ...(state === was.state ? {} : { at: "", again: "" }) }]];
+      });
+      if (changes.length) changeAll("rooms", changes, "Today is planned");
+      return "";
+    } });
+}
+/** The rooms nobody has, in the order of their numbers. */
+const toShare = () => rooms().filter((r) => !live(r).who && !isStopped(r) && ["Guest still in", "To clean"].includes(live(r).state)).sort((a, b) => byNumber(a.room, b.room));
+/** The shifts of an app that keeps them, such as Branch shifts. They are only read. */
+const plans = mini.records("shift");
+let turns = [], asked = "";
+plans.watch((all, info) => {
+  turns = info.sample ? [] : all.map(({ values: v }) => ({ who: String(v.who || v.person || ""), at: +new Date(v.starts || v.start || NaN) })).filter((x) => x.who && x.at);
+  asked = ["choose", "asks"].includes(info.state) ? [...new Set(info.sources.map((x) => x.appName))].join(" or ") : "";
+  redraw();
+});
+function shareOut() {
+  const some = toShare(), onShift = [...new Set(turns.filter((x) => dayOf(new Date(x.at)) === today()).map((x) => x.who))];
+  const last = [...new Set(rows("rooms").map((r) => r.who).filter(Boolean))], from = onShift.length ? onShift : last;
+  ask({ name: `Who cleans the ${count(some.length, "room")} nobody has?`, hint: onShift.length ? "These people have a shift today. Take out who does something else." : asked ? `Write the names with commas between. ${asked} may know who works today.` : "Write the names with commas between. Each gets rooms side by side.",
+    fields: { who: ["Who cleans today", "textarea", from.join(", ")] }, more: asked && !onShift.length && ["Look there", () => plans.choose()],
+    go: (v) => {
+      const who = names(v.who), weight = some.map((r) => (leaves(r) ? 2 : 1)), sum = weight.reduce((a, b) => a + b, 0);
+      if (!who.length) return "Write at least one name.";
+      let before = 0;
+      const changes = some.map((r, i) => { const at = Math.min(who.length - 1, Math.floor(((before + weight[i] / 2) * who.length) / sum)); before += weight[i]; return [r.id, { ...live(r), who: who[at] }]; });
+      changeAll("rooms", changes, `${count(changes.length, "room")} shared out`);
+      return "";
+    } });
+}
+function addRooms() {
+  ask({ name: "Which rooms do you have?", hint: "Numbers or names with commas between, or from one to another.", fields: { list: ["Rooms", "textarea", "", "", "101-112, 201-212, Garden room"], kind: ["What kind they are (you can leave this out)", "text"] },
+    go: (v) => {
+      const all = [...new Set(spread(v.list))].filter((x) => !roomCalled(x));
+      if (!all.length) return v.list ? "All of these are here already." : "Write the numbers or the names of the rooms.";
+      if (all.length > 300) return "That is more than 300 rooms. Add them in parts.";
+      const added = all.map((room) => TABLES.rooms.add({ room, floor: /^\d{3,4}$/.test(room) ? String(+room.slice(0, -2)) : "", kind: v.kind, state: "Ready", plan: "Empty" }));
+      undoToast(`${count(added.length, "room")} added`, () => { for (const r of added) if (TABLES.rooms.get(r.id)) TABLES.rooms.remove(r.id); });
+      return "";
+    } });
+}
+
+// ---- What was asked for ----
+const inTime = (a, b) => (a.by || "9").localeCompare(b.by || "9") || a.createdAt - b.createdAt;
+const isLate = (a) => !a.done && !!a.by && a.by < now();
+const whereOf = (a) => (a.room && get("rooms", a.room) ? roomName(get("rooms", a.room)) : a.place);
+const byWords = (at) => line(at.slice(0, 10) === today() ? "" : nearWords(at.slice(0, 10)), brief(at));
+const newAsk = (r) => edit("asks", { given: { room: r?.id ?? null }, title: "New request", why: "What a guest wants, or what is broken." });
+function askRow(a, key) {
+  const room = a.room && get("rooms", a.room);
+  const li = make("li", "item long", ticker("asks", a, a.what, () => changeAll("asks", [[a.id, { done: !a.done, on: a.done ? "" : now(), ...(!a.done && !a.who && me() ? { who: me() } : {}) }]], !a.done && `Done: ${short(a.what)}`)),
+    make("div", "grow", nameOf("asks", a, a.what), a.details && make("div", "sub", mini.long(a.details)), make("p", isLate(a) ? "bad" : "sub", line(key !== "room" && whereOf(a), a.done ? a.on && `Done ${byWords(a.on)}` : a.by && `${isLate(a) ? "Was due" : "By"} ${byWords(a.by)}`, a.addedBy && `from ${a.addedBy}`)), a.stop && !a.done && make("p", "bad", "The room can't be used"), shots(a.photos, a.what)),
+    key !== "room" && room && !a.done && button("The room", "quiet", () => openRoom(a.room), `to ${a.id}`),
+    a.done ? person(a.who, "Somebody") : taker("asks", a.id, a.who, a.what, () => changeAll("asks", [[a.id, { who: me() }]], `Yours: ${short(a.what)}`), "Take it", "Nobody yet", `${key} ${a.id}`), ...(a.done || key === "room" ? [] : [talk("asks", a)].flat()));
+  li.toggleAttribute("data-done", a.done);
+  return li;
+}
+function drawAsks() {
+  drawWhose($("whose-asks"));
+  const open = rows("asks").filter((a) => !a.done).sort(inTime), some = open.filter((a) => forMe(a.who)), late = open.filter(isLate).length, past = rows("asks").filter((a) => a.done && a.on > timeOf(new Date(Date.now() - 7 * 86400000))).sort((a, b) => b.on.localeCompare(a.on));
+  document.querySelector('[data-view="asks"]').textContent = open.length ? `Requests (${open.length})` : "Requests";
+  $("asks-sum").textContent = open.length ? line(`${open.length} open`, late && `${late} late`) : "Nothing is open";
+  $("asks").replaceChildren(...upTo("asks", some, (a) => [askRow(a, "all")]));
+  $("asks-none").hidden = some.length > 0;
+  $("asks-none").textContent = open.length ? "None of these is yours." : "More towels, a taxi at six, a lamp that is out: it stays here until it is done.";
+  $("asks-past-box").hidden = !past.length;
+  $("asks-past").replaceChildren(...upTo("past", past, (a) => [askRow(a, "past")]));
+}
+
+// ---- Lost and found ----
+const seen = new Map();
+/** Small pictures. A press shows one large. */
+function shots(files, what) {
+  return files?.length > 0 && make("div", "shots", files.map((file) => {
+    const el = named(button("", "", () => mini.viewFile(file, files), `file ${file.id}`), `Look at ${file.name}, ${what}`), img = make("img"), put = (src) => { img.src = src; };
+    el.className = "shot";
+    if (!/^image\//.test(file.type)) { el.append(file.name); return el; }
+    img.alt = "";
+    el.append(img);
+    if (seen.has(file.id)) put(seen.get(file.id));
+    else mini.fileUrl(file).then((src) => { seen.set(file.id, src); put(src); }, () => el.replaceChildren(`${file.name} is not here yet`));
+    return el;
+  }));
+}
+const SMALL = new Set("with from that this have some black white blue green grey gray brown pink yellow small large room near under left".split(" "));
+const wordsOf = (t) => new Set((`${t.what}`.toLowerCase().match(/[\p{L}\d]{3,}/gu) || []).map((w) => w.replace(/(?<=...)s$/, "")).filter((w) => !SMALL.has(w)));
+const placeOf = (t) => t.place.toLowerCase().replace(/\broom\b/g, "").trim();
+/** What we keep that may be what a guest looks for: a word in common, or the same place, and not found before it was lost. */
+const maybe = (w) => { const words = wordsOf(w); return rows("things").filter((t) => t.side === "Found" && t.state === "Here" && t.day >= addDays(w.day, -1)).map((t) => [t, [...wordsOf(t)].filter((x) => words.has(x)).length * 2 + (placeOf(t) === placeOf(w) ? 1 : 0)]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t]) => t); };
+function newThing(side) {
+  const last = rows("things").filter((t) => t.side === "Found" && t.until && !t.demo).at(-1), keep = last ? Math.round((asDate(last.until) - asDate(last.day)) / 86400000) : KEEP, found = side === "Found";
+  edit("things", { given: { side, state: "Here", day: today(), who: me(), until: found ? inDays(keep) : "" }, title: found ? "What was found?" : "What does the guest look for?", why: found ? "Put it away first, then say where it is." : "Write how to tell them only if they want to hear from you." });
+  for (const name of found ? ["reach"] : ["kept", "until", "photos"]) $("editor-fields").querySelector(`[name="${name}"]`)?.closest(".label")?.setAttribute("hidden", "");
+}
+const WAYS = ["Given back", "Sent", "Passed on"];
+function letGo(t, w) {
+  ask({ name: `Where does it go? ${short(t.what)}`, hint: w ? "What the guest looked for is closed with it." : "Ask what it looks like before you hand it over.", fields: { state: ["How", WAYS], to: ["To whom", "text", w ? `The guest who asked on ${dateWords(w.day)}` : "", "", "The guest of room 204, the police, a charity"] },
+    go: (v) => {
+      if (!v.to) return "Write who has it now.";
+      changeAll("things", [[t.id, { state: v.state, to: v.to, on: today() }], ...(w ? [[w.id, { state: v.state, to: `Found: ${t.what}`, on: today() }]] : [])], `${v.state}: ${short(t.what)}`);
+      return "";
+    } });
+}
+function thingRow(t) {
+  const found = t.side === "Found", over = t.state !== "Here", past = found && !over && t.until && t.until < today();
+  const act = (words, name, press) => changer(words, name, "things", t.id, press, `${words} ${t.id}`);
+  const li = make("li", "item long", make("div", "grow", nameOf("things", t, t.what), t.details && make("div", "sub", mini.long(t.details)),
+    make("p", "sub", line(t.place, nearWords(t.day), t.who && `${found ? "found by" : "asked"} ${t.who}`, !found && !over && t.reach)),
+    over ? make("p", "sub", line(t.state, t.to, dateWords(t.on))) : found && make("p", past ? "bad" : "sub", line(t.kept ? `Kept in: ${t.kept}` : "Nobody said where it is kept", t.until && (past ? `was kept until ${dateWords(t.until)}` : `until ${dateWords(t.until)}`))), shots(t.photos, t.what),
+    !found && !over && maybe(t).map((x) => make("div", "toolbar", make("span", "good", `It may be: ${line(x.what, x.place, nearly(x.day))}`), changer("This is it", "", "things", x.id, () => letGo(x, t), `is ${t.id} ${x.id}`)))),
+    ...talk("things", t), over ? act("Take it back", "quiet", () => changeAll("things", [[t.id, { state: "Here", to: "", on: "" }]], `Here again: ${short(t.what)}`)) : found ? act("Give it back", "", () => letGo(t)) : act("We don't have it", "quiet", () => changeAll("things", [[t.id, { state: "Not found", to: "", on: today() }]], `Closed: ${short(t.what)}`)));
+  return li;
+}
+function drawThings() {
+  const q = $("find-things").value.trim().toLowerCase(), all = rows("things").filter((t) => `${t.what} ${t.place} ${t.kept} ${t.details} ${t.to}`.toLowerCase().includes(q)).sort((a, b) => b.day.localeCompare(a.day) || b.createdAt - a.createdAt);
+  const here = all.filter((t) => t.side === "Found" && t.state === "Here").sort((a, b) => (b.until < today()) - (a.until < today())), wanted = all.filter((t) => t.side !== "Found" && t.state === "Here"), over = all.filter((t) => t.state !== "Here").sort((a, b) => b.on.localeCompare(a.on)), old = here.filter((t) => t.until && t.until < today()).length;
+  $("things-sum").textContent = here.length ? line(`${count(here.length, "thing")} kept`, old && `${old} long enough`) : q ? "Nothing fits those words" : "Nothing was found";
+  for (const [box, list, some] of [["wanted-box", "wanted", wanted], ["here-box", "here", here], ["gone-box", "gone-list", over]]) { $(box).hidden = !some.length && box !== "here-box"; $(list).replaceChildren(...upTo(list, some, (t) => [thingRow(t)])); }
+  $("here-none").hidden = here.length > 0;
+  $("here-none").textContent = q ? "Try another word." : "What somebody leaves behind stands here with where it is kept, until it goes back.";
+}
+
+// ---- What is asked in a small window ----
+let asking = null;
+/** `fields`: name: [words, "text", "textarea" or the choices, what stands in it, the names to suggest, an example]. `go` says what is wrong, or "". */
+function ask({ name, hint = "", fields, more, go }) {
+  asking = { go, inputs: {} };
+  $("say-name").textContent = name;
+  $("say-hint").textContent = hint;
+  $("say-more").replaceChildren(...Object.entries(fields).map(([key, [words, type, value = "", list, example]]) => {
+    const el = make(type === "textarea" ? "textarea" : Array.isArray(type) ? "select" : "input", "field");
+    if (Array.isArray(type)) el.append(...type.map((x) => new Option(x, x)));
+    el.name = key;
+    el.value = value || (Array.isArray(type) ? type[0] : "");
+    if (list) el.setAttribute("list", list);
+    if (example) el.placeholder = example;
+    asking.inputs[key] = el;
+    return make("label", "label", words, el);
+  }), ...(more ? [button(more[0], "", () => { $("say").close(); more[1](); })] : []));
+  $("say-error").hidden = true;
+  $("say").showModal();
+  Object.values(asking.inputs)[0].focus();
+}
+$("say-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const wrong = asking.go(Object.fromEntries(Object.entries(asking.inputs).map(([k, el]) => [k, el.value.trim()])));
+  $("say-error").textContent = wrong;
+  $("say-error").hidden = !wrong;
+  if (!wrong) $("say").close();
+});
+$("say-cancel").addEventListener("click", () => $("say").close());
+
+// ---- Pressing and opening ----
+$("new").addEventListener("click", () => newAsk());
+$("plan").addEventListener("click", planDay);
+$("share").addEventListener("click", shareOut);
+$("add-rooms").addEventListener("click", addRooms);
+$("found").addEventListener("click", () => newThing("Found"));
+$("looked").addEventListener("click", () => newThing("Looked for"));
+for (const id of ["find-rooms", "find-things"]) $(id).addEventListener("input", redraw);
+$("stands").addEventListener("click", () => copyText("Where everything stands", () => {
+  const part = (title, all) => (all.length ? ["", title, ...all.map((x) => `- ${x}`)] : []), left = rooms().filter((r) => !isReady(r) || isStopped(r));
+  return [`Guest rooms, ${dateWords(today())}, ${brief(now())}`, $("rooms-sum").textContent, ...part("Rooms", left.map((r) => line(roomName(r), stageOf(r), planWords(r), live(r).who))), ...part("Requests", rows("asks").filter((a) => !a.done).sort(inTime).map((a) => line(a.what, whereOf(a), a.by && `${isLate(a) ? "was due" : "by"} ${byWords(a.by)}`, a.who || "nobody has it"))), ...part("Guests look for", rows("things").filter((t) => t.side !== "Found" && t.state === "Here").map((t) => line(t.what, t.place)))].join("\n");
+}));
+function openRecord(table, r) { if (table === "rooms") openRoom(r.id); else show(table); }
+let minute = now();
+setInterval(() => { if (document.hidden || minute === now()) return; minute = now(); redraw(); }, 1000);
+
+const widget = (own) => {
+  const some = own("rooms").filter((r) => live(r).plan !== "Empty" || !isReady(r)), left = some.filter((r) => !isReady(r) && (!me() || !live(r).who || isMe(live(r).who))), open = own("asks").filter((a) => !a.done && (!me() || !a.who || isMe(a.who))).sort(inTime);
+  return { label: "Guest rooms", value: `${some.filter((r) => isReady(r) && !isStopped(r)).length} of ${some.length}`, caption: "rooms done", items: [...open.map((a) => ({ title: a.what, subtitle: line(whereOf(a), a.by && byWords(a.by)), table: "asks", record: a.id })), ...left.map((r) => ({ title: roomName(r), subtitle: stageOf(r), table: "rooms", record: r.id }))].slice(0, 20) };
+};
+/** A quarter of an hour before one's own is due. */
+const reminders = (own) => own("asks").filter((a) => !a.done && a.by && isMe(a.who)).map((a) => ({ at: +new Date(a.by) - 900000, text: line(a.what, whereOf(a), `by ${brief(a.by)}`) }));
+function draw() { drawRooms(); drawAsks(); drawThings(); }
+
+// ---- Examples ----
+{
+  const early = (h, m) => `${today()}T${two(h)}:${two(m)}`, put = (room, plan, state, who = "", at = "", more = {}) => ({ id: `r${room}`, room, floor: room[0], kind: +room % 2 ? "Double" : "Twin", plan, planFor: today(), state, who, at, ...more });
+  TABLES.rooms.examples([
+    put("101", "Leaves, new guest", "Guest still in"), put("102", "Stays", "Ready", "Leo Marsh", early(9, 20)), put("103", "Leaves, new guest", "To check", "Leo Marsh", early(10, 5)), put("104", "Empty", "Ready"),
+    put("201", "Leaves, new guest", "To clean", "Sara Lind"), put("202", "Stays", "Not now", "Sara Lind", early(9, 45)), put("203", "Leaves", "Being cleaned", "Sara Lind", early(10, 10), { note: "The window sticks. Lift it a little first." }), put("204", "New guest", "Ready", "Leo Marsh"),
+    put("301", "Stays", "To clean"), put("302", "Empty", "Ready"), put("303", "New guest", "Ready", "Sara Lind"),
+  ]);
+  TABLES.asks.examples([
+    { id: "a1", what: "Two more pillows", room: "r102", by: `${today()}T21:00`, who: "" },
+    { id: "a2", what: "The shower does not drain", room: "r302", who: "Tom Reed", stop: true, details: "The part comes tomorrow morning." },
+    { id: "a3", what: "Taxi to the station", room: "r202", by: `${inDays(1)}T06:30`, who: "Ana Costa" },
+    { id: "a4", what: "The lamp by the lift is out", place: "Second floor", who: "Tom Reed" },
+    { id: "a5", what: "A cot for the night", room: "r204", who: "Leo Marsh", done: true, on: timeOf(new Date(Date.now() - 86400000)) },
+  ]);
+  TABLES.things.examples([
+    { id: "t1", what: "Grey wool scarf", side: "Found", place: "Room 203", day: inDays(-1), who: "Sara Lind", kept: "the blue box at the desk", until: inDays(89), state: "Here" },
+    { id: "t2", what: "Phone charger, white", side: "Found", place: "Breakfast room", day: inDays(-94), who: "Leo Marsh", kept: "the drawer at the desk", until: inDays(-4), state: "Here" },
+    { id: "t3", what: "A scarf, grey", side: "Looked for", place: "Room 203", day: inDays(-1), who: "Ana Costa", state: "Here", reach: "guest@example.com" },
+    { id: "t4", what: "Child's red shoe", side: "Found", place: "Lift", day: inDays(-9), who: "Tom Reed", state: "Given back", to: "The guest of room 201", on: inDays(-8) },
+  ]);
+}
+redraw();
+</script>
+</body>
+</html>

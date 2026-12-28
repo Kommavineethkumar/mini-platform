@@ -85,6 +85,7 @@ const CHECK = {
 };
 
 //together
+TABLES.shifts = mini.ends?.("shifts", "until", "starts") ?? TABLES.shifts;
 
 // ---- Branches and shifts ----
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();

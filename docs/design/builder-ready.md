@@ -241,6 +241,13 @@ User research stays the place for conversations, findings and votes.
 For a small construction firm there is **Site diary** (which crews were on each building site, what they did with photos, what held them up, and
 the materials a site still needs). Faults to put right stay in Site visits, and crews are planned in Branch shifts.
 
+For the team of a small hotel, a guest house or a hostel there is **Guest rooms** (which rooms are ready, what guests asked for or found broken,
+and lost property). The desk says once a day who leaves, who stays and who arrives; each room then has one next step, from "They have left" to a look
+by a second person before the next guest. The plan is for one day: on the next one a room with a guest is to clean again and any other is empty until
+the desk says more. A room can't be used while something open says so. Who works today is read from an app that plans shifts, and never written there.
+It takes no bookings and no payments, and it asks for room numbers instead of guests' names. Rooms stays the place for meeting rooms, Homes for rented
+homes, and Front desk for what a desk does every day.
+
 For people who plan trips for others there is **Client trips** (each trip with its bookings, which one is on hold until when, the papers of the
 travellers, and the changes the client must hear of). Mini's own Trips app is for people who go together; here the client and the travellers are
 not in the app. It books, pays and sends nothing: the plan and each change are copied for the client, without prices and notes.
@@ -275,7 +282,9 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   Event day does the same with guests (`mini.records("guest")`): how many come stands with the event that is next, how many are here on its day,
   and that number can be written down in the look back.
   Product roadmap does the same with ideas from Bugs and feedback (`mini.records("report")`): each comes over as a request in one press, and is
-  not offered again.
+  not offered again. What was decided as "Build it" in User research (`mini.records("idea")`) comes over the same way as an idea to place on
+  the roadmap, and one idea opens the other. User research looks back with the same call: the idea there says where it stands on the
+  roadmap, and once it is live, "It is out" is the next step, with the people to tell.
 - **What is over helps the next one.** A new event in Event day starts with the plan, the list and the suppliers of the last one, each on its new
   date and to be asked again, and shows what went wrong until somebody puts it on the list or leaves it. What is due after the day stands under After.
 - **They look soft, like the icons of apps.** White cards with round corners and a gentle shadow on Mini's own page, one pale shade where the
