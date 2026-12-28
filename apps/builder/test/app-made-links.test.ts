@@ -103,6 +103,11 @@ describe("the dates, for Schedule", () => {
     const rows = { items: { i: { name: "ThinkPad 14" } }, loans: { a: { who: "Ben", item: "i", since: "2027-03-01", dueBack: "2027-03-09" }, b: { who: "Priya", item: "gone", dueBack: "2027-03-10" } } };
     const said = ["Ben, ThinkPad 14: since", "Ben, ThinkPad 14: due back", "Priya: due back"];
     for (const a of [answers(rows, {}, draft(tables)), answers(null, rows, draft(tables))]) expect(parseDates(await a.call("dates.list", MARCH)).dates.map((d) => d.title)).toEqual(said);
+    // The same name where its record is linked, found by either word.
+    const a = answers(rows, {}, draft(tables)), named = async (query: string) => ((await a.call("linked.items", { query })) as { items: { title: string }[] }).items.map((i) => i.title);
+    expect(await named("ben")).toEqual(["Ben, ThinkPad 14"]);
+    expect(await named("thinkpad")).toEqual(["ThinkPad 14", "Ben, ThinkPad 14"]);
+    expect(await named("priya")).toEqual(["Priya"]);
   });
   it("of the workspace's records: each opens its record, and is moved and finished as the person", async () => {
     const read = parseDates(await answers(ROWS).call("dates.list", MARCH));

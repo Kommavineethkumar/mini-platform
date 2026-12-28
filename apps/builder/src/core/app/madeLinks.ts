@@ -87,6 +87,12 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
   type Row = NonNullable<ReturnType<typeof tools.read>>;
   const kept = (t: TableSpec, list: unknown[]) => list.map((v) => tools.read(t, v)).filter((r): r is Row => r !== null && r.demo !== true);
   const titled = (t: TableSpec, r: Row) => tools.title(t, r) || `${t.one.charAt(0).toUpperCase()}${t.one.slice(1)} without a name`;
+  /** A loan is called "Ben" and a renewal "Team plan", so outside the app they say of what as well: "Ben, ThinkPad". */
+  const ofWhat = async (t: TableSpec, load: (table: string) => Promise<unknown[]>) => {
+    const links = t.fields.filter((f) => f.type === "link"), on = links.length === 1 ? cfg.tables.find((o) => o.name === links[0]?.table) : undefined;
+    const names = new Map(!on ? [] : kept(on, await load(on.name).catch(() => [])).map((r) => [r.id, tools.title(on, r)] as const));
+    return (r: Row) => { const other = on ? names.get(String(r[links[0]?.name ?? ""])) : ""; return `${titled(t, r)}${other ? `, ${other}` : ""}`; };
+  };
   const stands = (t: TableSpec, r: Row): { label: string; done: boolean } | null => {
     const s = cfg.status[t.name];
     if (!s) return null;
@@ -110,12 +116,11 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
       const fields = cfg.dated[t.name];
       if (!fields) continue;
       const s = cfg.status[t.name];
-      // A loan is called "Ben", so its date says of what as well, and which one it is where a record has several: "Ben, ThinkPad: due back".
-      const links = t.fields.filter((f) => f.type === "link"), on = links.length === 1 ? cfg.tables.find((o) => o.name === links[0]?.table) : undefined;
-      const names = new Map(!on ? [] : kept(on, await (shared ? shared(on.name) : store.load(on.name)).catch(() => [])).map((r) => [r.id, tools.title(on, r)] as const));
+      // And which date it is where a record has several: "Ben, ThinkPad: due back".
+      const name = await ofWhat(t, (n) => (shared ? shared(n) : store.load(n)));
       const called = (r: Row, f: DateFields) => {
-        const other = on ? names.get(String(r[links[0]?.name ?? ""])) : "", which = fields.length > 1 ? `: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}` : "";
-        return `${titled(t, r)}${other ? `, ${other}` : ""}`.slice(0, 120 - which.length) + which;
+        const which = fields.length > 1 ? `: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}` : "";
+        return name(r).slice(0, 120 - which.length) + which;
       };
       for (const r of kept(t, shared ? await shared(t.name) : await store.load(t.name))) {
         for (const f of fields) {
@@ -160,8 +165,9 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
     for (const t of cfg.tables) {
       const start = `record:${t.name}:`;
       if (!read || items.length >= most || (keys && !keys.some((k) => k.startsWith(start)))) continue;
+      const name = await ofWhat(t, (n) => read(n));
       for (const r of kept(t, await read(t.name))) {
-        const key = `${start}${r.id}`, title = titled(t, r).slice(0, 120);
+        const key = `${start}${r.id}`, title = name(r).slice(0, 120);
         if (keys ? !keys.includes(key) : !words.every((w) => `${title} ${t.one}`.toLowerCase().includes(w))) continue;
         const how = stands(t, r), facts = (cfg.dated[t.name] ?? []).flatMap((f) => (dayOf(r[f.day]) ? [{ label: f.label.slice(0, 24), value: dayOf(r[f.day]) }] : [])).slice(0, 4);
         items.push({ key, title, kind: (t.one.charAt(0).toUpperCase() + t.one.slice(1)).slice(0, 24), ...(how ? { state: { label: how.label, tone: how.done ? "ok" : "progress" } } : {}), ...(facts.length ? { facts } : {}), ...(limited ? { limited: true } : {}) });
