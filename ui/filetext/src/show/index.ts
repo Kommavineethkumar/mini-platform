@@ -64,5 +64,3 @@ export function show({ name, bytes, into, fail }: ShowOptions): Shown {
   })().catch((e: unknown) => stop(OFFICE_WORDS[officeReadError(e)] ?? WORDS.damaged));
   return { end };
 }
-
-(globalThis as { miniDocuments?: { show: typeof show } }).miniDocuments = { show };

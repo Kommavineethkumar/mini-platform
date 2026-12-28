@@ -255,7 +255,8 @@ const SHARED_DOCUMENTS_FILE = "shared/documents.js";
 /** Mini's one copy of pdf.js, with what shows a document in a made app: a file on its own that the shell asks for too. */
 export async function buildSharedDocuments(shellDir, distDir) {
   await esbuild.build({
-    entryPoints: [join(shellDir, "../filetext/src/show/index.ts")],
+    // An app's page finds it by its name on the page: it loads the file with a script tag, which is what a page with no origin may do.
+    stdin: { contents: `export * from "./index";\nimport { show } from "./index";\nglobalThis.miniDocuments = { show };`, resolveDir: join(shellDir, "../filetext/src/show") },
     bundle: true,
     format: "esm",
     target: "es2022",

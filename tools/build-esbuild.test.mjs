@@ -239,13 +239,15 @@ test("pdf.js is once in the shell: in the script that shows documents, which the
   const root = resolve(import.meta.dirname, "..");
   await buildSharedDocuments(join(root, "ui/shell"), dist);
   const shared = readFileSync(join(dist, "shared/documents.js"), "utf8");
-  assert.match(shared, /miniDocuments/);
-  assert.equal(shared.split("WorkerMessageHandler:").length - 1, 1);
-  // Not one file loads another: an app's page may load this one alone.
-  assert.doesNotMatch(shared, /\bimport\s*\(\s*["']|\bfrom\s*["']\.|^import\b/m);
+  assert.ok(shared.includes("globalThis.miniDocuments="));
+  // Its parser and its worker, each with its licence.
+  assert.equal(shared.split("Mozilla Foundation").length - 1, 2);
+  // It loads no other file: this is the only one an app's page may load beside its own.
+  assert.deepEqual(readdirSync(join(dist, "shared")), ["documents.js"]);
+  assert.ok(!/(?:^|[;}])import\s*["'{*]|\bfrom\s*["']/.test(shared));
   const { build } = await import("esbuild");
   const own = await build({ entryPoints: [join(root, "ui/filetext/src/pdf.ts")], bundle: true, format: "esm", write: false, plugins: [sharedDocumentsPlugin], logLevel: "error" });
   const text = own.outputFiles.map((f) => f.text).join("");
   assert.ok(text.includes(`import("${SHARED_DOCUMENTS_HREF}")`));
-  assert.ok(!text.includes("WorkerMessageHandler:"));
+  assert.ok(!text.includes("Mozilla Foundation"));
 });
