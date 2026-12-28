@@ -7,30 +7,29 @@
 <style>
 /*together*/
 
-/* How it stands, large enough to read from across the room. */
-.now { display: grid; gap: 16px; padding: 24px; border-inline-start: 6px solid var(--tone); }
+/* How it stands, to be read from across the room. */
+.now { display: grid; gap: 16px; padding: 24px; background: linear-gradient(color-mix(in srgb, var(--tone) 9%, var(--card)), var(--card) 65%); }
 .now[data-level="Everything is down"] { --tone: var(--danger); }
 .now[data-level="Part of it is down"] { --tone: var(--wait); }
 .now[data-level="Slow or odd"] { --tone: var(--accent); }
 .now[data-over] { --tone: var(--good); }
-.now h2 { font-size: 26px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
-.now .state { color: var(--tone); }
+.now h2, .calm h2 { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+.now .state { width: fit-content; margin-bottom: 10px; padding: 4px 12px 4px 10px; border-radius: 99px; background: color-mix(in srgb, var(--tone) 13%, var(--card)); color: color-mix(in srgb, var(--tone) 85%, var(--text)); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px 20px; margin: 0; }
-.facts > div { min-width: 0; }
 .facts dt { color: var(--muted); font-size: 12px; }
 .facts dd { display: flex; align-items: center; min-height: 29px; margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .facts dd.large { font-size: 24px; line-height: 1.2; }
 .facts .person { font-size: inherit; }
 /* The four stages, as one line that fills. */
-.stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.stages button { display: flex; align-items: flex-start; min-height: 36px; padding: 8px 0 0; border: 0; border-top: 5px solid color-mix(in srgb, var(--text) 12%, transparent); background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
-.stages button:hover { color: var(--text); }
-.stages button[data-past] { border-top-color: var(--tone); }
-.stages button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
+.stages { display: grid; align-items: start; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.stages button { min-height: 34px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
+.stages button::before { content: ""; display: block; height: 8px; margin-bottom: 8px; border-radius: 4px; background: var(--rest); }
+.stages [data-past]::before { background: color-mix(in srgb, var(--tone) 65%, var(--card)); }
+.stages :is(:hover, [aria-pressed="true"]) { color: var(--text); }
+.stages [aria-pressed="true"] { font-weight: 600; }
 .calm { display: grid; justify-items: center; gap: 6px; padding: 36px 24px; text-align: center; }
 .calm .ok { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 6px; border-radius: 50%; background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
-.calm .ok svg { width: 28px; height: 28px; }
-.calm h2 { font-size: 24px; }
+.calm svg { width: 28px; }
 .calm .button { margin-top: 10px; }
 
 .post { display: grid; gap: 10px; }
@@ -48,7 +47,7 @@
 .line .part { margin: 0; font-weight: 600; }
 .line .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
 .line .day { display: block; font-size: 12px; }
-.cause { padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, var(--text) 4%, transparent); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cause { padding: 12px 16px; border-radius: 14px; background: var(--faint); white-space: pre-wrap; overflow-wrap: anywhere; }
 .running { display: flex; flex-wrap: wrap; gap: 8px; }
 .running:empty { display: none; }
 .item .press { font-weight: 600; }
@@ -113,43 +112,48 @@
 </main>
 <!--together-->
 <script type="application/json" data-mini-tables>
-{"incidents":{"one":"incident","many":"incidents","title":"title","fields":{"title":"text!","level":"choice: Everything is down | Part of it is down | Slow or odd","affects":"text","lead":"text","every":"number","began":"datetime!","state":"choice: Looking into it | Found the cause | Fix is in place | Over","over":"datetime","cause":"long"},"labels":{"title":"what is wrong","level":"how bad is it","affects":"who notices it","lead":"who leads","every":"tell everybody every (minutes)","over":"over since"}},
- "updates":{"one":"update","many":"updates","title":"text","fields":{"incident":"link!: incidents","at":"datetime!","text":"long!","state":"text","who":"text"},"labels":{"at":"when","text":"what happened","who":"who says so"}},
+{"incidents":{"one":"incident","many":"incidents","title":"title","fields":{"title":"text!","level":"choice: Everything is down | Part of it is down | Slow or odd","affects":"text","lead":"text","every":"number","start":"datetime!","state":"choice: Looking into it | Found the cause | Fix is in place | Over","end":"datetime","cause":"long"},"labels":{"title":"what is wrong","level":"how bad is it","affects":"who notices it","lead":"who leads","every":"tell everybody every (minutes)","start":"began","end":"over since"}},
+ "updates":{"one":"update","many":"updates","title":"text","fields":{"incident":"link!: incidents","at":"text","text":"long!","state":"text","who":"text"},"labels":{"at":"when","text":"what happened","who":"who says so"}},
  "todos":{"one":"thing to do","many":"things to do","title":"text","fields":{"incident":"link!: incidents","text":"text!","who":"text","due":"date","done":"yesno"},"labels":{"text":"what","due":"by when"}}}
 </script>
 <script>
-// ---- What this app keeps ----------------------------------------------------------------
+// ---- What this app keeps ----
 const TABLES = { incidents: mini.table("incidents"), updates: mini.table("updates"), todos: mini.table("todos") };
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { incidents: [["updates", "incident"], ["todos", "incident"]] };
 const WHO = { incidents: ["lead"], updates: ["who"], todos: ["who"] };
+// Kept as text, so that Schedule does not show every word that was said.
+const MOMENTS = { updates: ["at"] };
 const QUIET = { incidents: ["state"], updates: ["incident", "state"], todos: ["incident", "done"] };
 const CHECK = {
-  incidents: (v) => (v.every != null && !(v.every >= 1 && v.every <= 1440) ? "Give the minutes between two updates as a number from 1 to 1440." : v.over && v.over < v.began ? "It cannot be over before it began." : ""),
+  incidents: (v) => (v.every != null && !(v.every >= 1 && v.every <= 1440) ? "Give the minutes between two updates as a number from 1 to 1440." : v.end && v.end < v.start ? "It cannot be over before it began." : ""),
 };
 const STAGES = ["Looking into it", "Found the cause", "Fix is in place", "Over"];
 
 //together
 
-// ---- One incident -----------------------------------------------------------------------
+// ---- One incident ----
+const dayIn = (at) => at.slice(0, 10);
 const ms = (at) => +new Date(at);
-const minutesSince = (at) => (Date.now() - ms(at)) / 60000;
 const isOver = (i) => i.state === "Over";
-const open = () => rows("incidents").filter((i) => !isOver(i)).sort((a, b) => b.began.localeCompare(a.began));
-const past = () => rows("incidents").filter(isOver).sort((a, b) => b.began.localeCompare(a.began));
-const updatesOf = (i) => partsOf("updates", "incident", i.id).sort((a, b) => b.at.localeCompare(a.at) || b.createdAt - a.createdAt);
-/** The one on the screen: the one that was opened, else the newest that is still going on. */
+const open = () => rows("incidents").filter((i) => !isOver(i)).sort((a, b) => b.start.localeCompare(a.start));
+const past = () => rows("incidents").filter(isOver).sort((a, b) => b.start.localeCompare(a.start));
+const todosOf = (i) => partsOf("todos", "incident", i.id);
+const updatesOf = (i) => partsOf("updates", "incident", i.id).map((u) => ({ ...u, at: /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(u.at) ? u.at : timeOf(new Date(u.createdAt)) })).sort((a, b) => b.at.localeCompare(a.at) || b.createdAt - a.createdAt);
+/** The one that was opened, else the newest that is still going on. */
 const current = () => TABLES.incidents.get(load("open", "")) || open()[0];
-const took = (i) => (ms(i.over || timeOf(new Date())) - ms(i.began)) / 60000;
-const whenIn = (at) => `${nearly(at.slice(0, 10))}, ${clock(at)}`;
-const whenWords = (at) => line(nearWords(at.slice(0, 10)), clock(at));
-/** When everybody hears from this one again: the last update and the minutes that were promised. */
+// Its task on the Board can end it too, and then nobody has said when.
+const endOf = (i) => i.end || timeOf(new Date(i.updatedAt || Date.now()));
+const took = (i) => (ms(isOver(i) ? endOf(i) : timeOf(new Date())) - ms(i.start)) / 60000;
+const whenIn = (at) => `${nearly(dayIn(at))}, ${clock(at)}`;
+const whenWords = (at) => line(nearWords(dayIn(at)), clock(at));
+/** When the next word was promised. */
 function nextOf(i) {
   if (isOver(i) || !i.every) return null;
   const last = updatesOf(i)[0];
-  return ms(last && last.at > i.began ? last.at : i.began) + i.every * 60000;
+  return ms(last && last.at > i.start ? last.at : i.start) + i.every * 60000;
 }
-/** The parts of the screen that change by themselves, every second while somebody looks. */
+/** What changes by itself, every second while somebody looks. */
 function tickNow() {
   const i = current(), el = $("lasting");
   if (!i || !el) return;
@@ -159,11 +163,11 @@ function tickNow() {
   $("post-due").className = next !== null && left <= 0 ? "bad grow" : "sub grow";
 }
 
-/** Writes down what happened. The stage moves with it, and Undo takes both back. */
+/** Writes down what happened, and moves the stage. */
 function tell(i, text, state, who) {
-  const at = timeOf(new Date()), was = { state: i.state, over: i.over };
+  const at = timeOf(new Date()), was = { state: i.state, end: i.end };
   const said = add("updates", { incident: i.id, at, text, state: state === i.state ? "" : state, who });
-  if (state !== i.state) TABLES.incidents.update(i.id, { state, over: state === "Over" ? at : null });
+  if (state !== i.state) TABLES.incidents.update(i.id, { state, end: state === "Over" ? at : null });
   if (state === "Over") save("open", i.id);
   undoToast(state === i.state ? "Everybody sees it" : state === "Over" ? "It is over" : state, () => { TABLES.updates.remove(said.id); if (state !== was.state) TABLES.incidents.update(i.id, was); });
 }
@@ -180,17 +184,17 @@ function drawNow() {
   ].filter((x) => x && x.textContent) : []));
   if (!i) {
     const last = past()[0];
-    $("calm-since").textContent = last ? `Since ${whenIn(last.over)}, when “${short(last.title)}” was over` : "When something breaks, press the button. Everybody then sees who is on it.";
+    $("calm-since").textContent = last ? `Since ${whenIn(endOf(last))}, when “${short(last.title)}” was over` : "When something breaks, press the button. Everybody then sees who is on it.";
     return;
   }
   $("card").dataset.level = i.level;
   $("card").toggleAttribute("data-over", isOver(i));
-  $("one-level").textContent = isOver(i) ? `Over since ${whenIn(i.over)}` : i.level;
+  $("one-level").textContent = isOver(i) ? `Over since ${whenIn(endOf(i))}` : i.level;
   $("one-name").textContent = i.title;
   $("one-affects").textContent = i.affects;
   const fact = (name, value, large, id) => { const dd = make("dd", large ? "large digits" : "", value); if (id) dd.id = id; return make("div", "", make("dt", "", name), dd); };
   $("facts").replaceChildren(
-    fact(isOver(i) ? "It took" : "Going on for", lasts(took(i)), true, isOver(i) ? "" : "lasting"), fact("Began", whenWords(i.began)), fact("Who leads", isOver(i) ? person(i.lead) : taker("incidents", i.id, i.lead, i.title, () => changeAll("incidents", [[i.id, { lead: me() }]], "You lead this one"), "Lead it")));
+    fact(isOver(i) ? "It took" : "Going on for", lasts(took(i)), true, isOver(i) ? "" : "lasting"), fact("Began", whenWords(i.start)), fact("Who leads", isOver(i) ? person(i.lead) : taker("incidents", i.id, i.lead, i.title, () => changeAll("incidents", [[i.id, { lead: me() }]], "You lead this one"), "Lead it")));
   $("stages").replaceChildren(...STAGES.map((state, n) => {
     const el = button(state, "press", () => { if (state !== i.state) tell(i, $("post-text").value.trim() || WORDS[state], state, author()), $("post-text").value = ""; }, `stage ${state}`);
     el.className = "";
@@ -207,15 +211,15 @@ function drawNow() {
   $("post").hidden = isOver(i);
   if (document.activeElement !== $("post-who") && !$("post-who").value) $("post-who").value = me();
   $("post-who").hidden = teammates().some((p) => p.me);
-  let day = i.began.slice(0, 10);
-  const began = make("li", "", make("time", "", clock(i.began)), make("div", "", make("p", "part", "It began")));
+  let day = dayIn(i.start);
+  const began = make("li", "", make("time", "", clock(i.start)), make("div", "", make("p", "part", "It began")));
   const said = updatesOf(i);
   $("line").replaceChildren(...said.map((u) => {
-    const other = u.at.slice(0, 10) !== day;
-    return make("li", "", make("time", "", clock(u.at), other && make("span", "day", dateWords(u.at.slice(0, 10)))),
+    const other = dayIn(u.at) !== day;
+    return make("li", "", make("time", "", clock(u.at), other && make("span", "day", dateWords(dayIn(u.at)))),
       make("div", "", u.state && make("p", "part", u.state), make("p", "said", u.text), make("p", "sub", u.who, named(changer("Change", "press", "updates", u.id, () => edit("updates", { id: u.id }), `say ${u.id}`), `Change what was said at ${clock(u.at)}`))));
   }), began);
-  const todos = partsOf("todos", "incident", i.id);
+  const todos = todosOf(i);
   $("todo").replaceChildren(...todos.map((t) => todoRow(t)));
   $("todo-none").hidden = todos.length > 0;
   tickNow();
@@ -232,23 +236,23 @@ $("post").addEventListener("submit", (e) => {
   tell(current(), text, current().state, who);
 });
 
-/** Only what somebody outside needs: no names, no cause, nothing that was tried. */
+/** Only what somebody outside needs: no names and no cause. */
 function forCustomers(i) {
   const said = {
-    "Looking into it": "We are looking into it.", "Found the cause": "We know the cause and are working on the fix.", "Fix is in place": "A fix is in place, and we are watching if it holds.", Over: `It was over at ${i.over ? clock(i.over) : clock(timeOf(new Date()))}. Everything works again.`,
+    "Looking into it": "We are looking into it.", "Found the cause": "We know the cause and are working on the fix.", "Fix is in place": "A fix is in place, and we are watching if it holds.", Over: `It was over at ${clock(endOf(i))}. Everything works again.`,
   }[i.state], next = nextOf(i);
-  return [i.title, "", line(i.affects), `It began ${nearly(i.began.slice(0, 10))} at ${clock(i.began)}. ${said}`, next && next > Date.now() ? `You hear from us again by ${clock(next)}.` : "", isOver(i) ? "We are sorry for the trouble." : ""].filter((x, n) => x || n === 1).join("\n");
+  return [i.title, "", line(i.affects), `It began ${nearly(dayIn(i.start))} at ${clock(i.start)}. ${said}`, next && next > Date.now() ? `You hear from us again by ${clock(next)}.` : "", isOver(i) ? "We are sorry for the trouble." : ""].filter((x, n) => x || n === 1).join("\n");
 }
 function asText(i) {
-  return [i.title, line(i.level, i.affects, i.lead && `${i.lead} leads`), isOver(i) ? `Over. It took ${lasts(took(i))}, from ${dateWords(i.began.slice(0, 10))}, ${clock(i.began)}.` : `${i.state}. Going on for ${lasts(took(i))}.`, i.cause && `Why it happened: ${i.cause}`, "",
+  return [i.title, line(i.level, i.affects, i.lead && `${i.lead} leads`), isOver(i) ? `Over. It took ${lasts(took(i))}, from ${dateWords(dayIn(i.start))}, ${clock(i.start)}.` : `${i.state}. Going on for ${lasts(took(i))}.`, i.cause && `Why it happened: ${i.cause}`, "",
     ...[...updatesOf(i)].reverse().map((u) => `${clock(u.at)} ${line(u.state, u.text, u.who)}`),
-    ...(partsOf("todos", "incident", i.id).length ? ["", "To do after", ...partsOf("todos", "incident", i.id).map((t) => `- ${t.done ? "Done: " : ""}${line(t.text, t.who, dateWords(t.due))}`)] : [])].filter((x, n) => x || n > 3).join("\n");
+    ...(todosOf(i).length ? ["", "To do after", ...todosOf(i).map((t) => `- ${t.done ? "Done: " : ""}${line(t.text, t.who, dateWords(t.due))}`)] : [])].filter((x, n) => x || n > 3).join("\n");
 }
 
-// ---- To do after ------------------------------------------------------------------------
+// ---- To do after ----
 const isLate = (t) => !t.done && !!t.due && daysTo(t.due) < 0;
 function todoRow(t, withName) {
-  const li = make("li", "item", ticker("todos", t, t.text), make("div", "grow", nameOf("todos", t, t.text), make("p", "sub", line(withName && TABLES.incidents.get(t.incident)?.title, t.done ? "Done" : isLate(t) ? "" : nearWords(t.due)), isLate(t) && make("span", "bad", `${withName ? " \u00b7 " : ""}${count(-daysTo(t.due), "day")} late`))), t.done ? person(t.who) : taker("todos", t.id, t.who, t.text, () => changeAll("todos", [[t.id, { who: me() }]], `Yours: ${short(t.text)}`)));
+  const li = make("li", "item", ticker("todos", t, t.text), make("div", "grow", nameOf("todos", t, t.text), make("p", "sub", line(withName && TABLES.incidents.get(t.incident)?.title, t.done ? "Done" : isLate(t) ? "" : nearWords(t.due)), isLate(t) && make("span", "bad", `${withName ? " \u00b7 " : ""}${count(-daysTo(t.due), "day")} late`))), t.done ? person(t.who) : taker("todos", t.id, t.who, t.text, () => changeAll("todos", [[t.id, { who: me() }]], `Yours: ${short(t.text)}`)), onBoard("todos", t));
   li.toggleAttribute("data-done", t.done);
   return li;
 }
@@ -261,14 +265,14 @@ function drawAfter() {
   $("after-none").textContent = mine ? (me() ? "Nothing here is yours." : "Type your name to see what is yours.") : "What you decide to do after an incident is listed here until it is done.";
 }
 
-// ---- Past -------------------------------------------------------------------------------
+// ---- Past ----
 function drawPast() {
-  const all = past(), quarter = all.filter((i) => daysTo(i.began.slice(0, 10)) > -90), sum = (value, words) => make("div", "", make("strong", "digits", value), make("span", "sub", words));
+  const all = past(), quarter = all.filter((i) => daysTo(dayIn(i.start)) > -90), sum = (value, words) => make("div", "", make("strong", "digits", value), make("span", "sub", words));
   $("sums").hidden = !all.length;
-  $("sums").replaceChildren(sum(String(quarter.length), "in the last 90 days"), sum(quarter.length ? lasts(quarter.reduce((n, i) => n + took(i), 0) / quarter.length) : "None", "each took, on average"), sum(all.length ? count(Math.max(0, Math.floor(minutesSince(all[0].over || all[0].began) / 1440)), "day") : "", "since the last one"));
+  $("sums").replaceChildren(sum(String(quarter.length), "in the last 90 days"), sum(quarter.length ? lasts(quarter.reduce((n, i) => n + took(i), 0) / quarter.length) : "None", "each took, on average"), sum(all.length ? count(Math.max(0, Math.floor((Date.now() - ms(endOf(all[0]))) / 86400000)), "day") : "", "since the last one"));
   $("past").replaceChildren(...all.map((i) => {
-    const left = partsOf("todos", "incident", i.id).filter((t) => !t.done).length;
-    return make("li", "item", make("div", "grow", button(i.title, "press", () => openIncident(i.id), `past ${i.id}`), make("p", "sub", line(dateWords(i.began.slice(0, 10)), i.level, left && `${left} still to do`))), make("span", "digits", lasts(took(i))));
+    const left = todosOf(i).filter((t) => !t.done).length;
+    return make("li", "item", make("div", "grow", button(i.title, "press", () => openIncident(i.id), `past ${i.id}`), make("p", "sub", line(dateWords(dayIn(i.start)), i.level, left && `${left} still to do`))), make("span", "digits", lasts(took(i))));
   }));
   $("past-none").hidden = all.length > 0;
 }
@@ -276,33 +280,31 @@ function drawPast() {
 function openIncident(id) { save("open", id); show("now"); scrollTo(0, 0); }
 function openRecord(table, r) { openIncident(table === "incidents" ? r.id : r.incident); }
 function newIncident() {
-  edit("incidents", { given: { level: "Part of it is down", began: timeOf(new Date()), every: 30, lead: me() }, title: "Something is wrong", why: "Two lines are enough. Everybody who uses this app sees it at once.", then: (i) => { $("post-text").value = ""; openIncident(i.id); $("post-text").focus(); } });
-  for (const name of ["over", "cause"]) { const el = $("editor-fields").querySelector(`[name="${name}"]`); if (el) el.closest(".label").hidden = true; }
+  edit("incidents", { given: { level: "Part of it is down", start: timeOf(new Date()), every: 30, lead: me() }, title: "Something is wrong", why: "Two lines are enough. Everybody who uses this app sees it at once.", then: (i) => { $("post-text").value = ""; openIncident(i.id); $("post-text").focus(); } });
+  for (const name of ["end", "cause"]) { const el = $("editor-fields").querySelector(`[name="${name}"]`); if (el) el.closest(".label").hidden = true; }
 }
 $("new").addEventListener("click", newIncident);
 $("first").addEventListener("click", newIncident);
 $("add-todo").addEventListener("click", () => edit("todos", { given: { incident: current().id, due: inDays(7) }, title: "Something to do after" }));
-// The clock runs by itself. It only writes what changed, so nothing that is open or typed is touched.
 setInterval(() => { if (!document.hidden) tickNow(); }, 1000);
 
 const widget = (own) => {
   const going = own("incidents").filter((i) => !isOver(i)), todos = own("todos").filter((t) => !t.done);
-  if (going.length) return { label: "Going on now", caption: count(going.length, "incident"), items: going.map((i) => ({ title: i.title, subtitle: line(i.state, i.lead), time: ms(i.began), tint: i.level === "Everything is down" ? "danger" : "warn", table: "incidents", record: i.id })) };
+  if (going.length) return { label: "Going on now", caption: count(going.length, "incident"), items: going.map((i) => ({ title: i.title, subtitle: line(i.state, i.lead), time: ms(i.start), tint: i.level === "Everything is down" ? "danger" : "warn", table: "incidents", record: i.id })) };
   return { label: "Everything is working", value: "OK", caption: todos.length ? `${count(todos.length, "thing")} still to do after the last ones` : "No incident is going on" };
 };
-/** When the next word is due on an incident one leads, and at nine on the day of what one has to do after. */
 const reminders = (own) => [
   ...own("incidents").filter((i) => nextOf(i) && isMe(i.lead)).map((i) => ({ at: nextOf(i), text: `Tell everybody how it stands: ${i.title}` })),
   ...own("todos").filter((t) => !t.done && t.due && isMe(t.who)).map((t) => ({ at: +new Date(`${t.due}T09:00`), text: `Today: ${t.text}` })),
 ];
 function draw() { drawNow(); drawPast(); drawAfter(); }
 
-// ---- Examples ---------------------------------------------------------------------------
+// ---- Examples ----
 {
   const ago = (minutes) => timeOf(new Date(Date.now() - minutes * 60000));
   TABLES.incidents.examples([
-    { id: "i1", title: "Customers cannot pay by card", level: "Part of it is down", affects: "Everybody who orders on the website. Paying by invoice works.", lead: "Priya Nair", every: 30, began: ago(52), state: "Found the cause" },
-    { id: "i2", title: "The shop page was very slow", level: "Slow or odd", affects: "Visitors in the evening.", lead: "Jonas Berg", every: 60, began: ago(12 * 1440 + 95), over: ago(12 * 1440), state: "Over", cause: "A picture of 40 MB on the first page." },
+    { id: "i1", title: "Customers cannot pay by card", level: "Part of it is down", affects: "Everybody who orders on the website. Paying by invoice works.", lead: "Priya Nair", every: 30, start: ago(52), state: "Found the cause" },
+    { id: "i2", title: "The shop page was very slow", level: "Slow or odd", affects: "Visitors in the evening.", lead: "Jonas Berg", every: 60, start: ago(12 * 1440 + 95), end: ago(12 * 1440), state: "Over", cause: "A picture of 40 MB on the first page." },
   ]);
   TABLES.updates.examples([
     { incident: "i1", at: ago(47), text: "Three customers called. The card form says that something went wrong.", who: "Tom Reed" },

@@ -105,6 +105,26 @@ would not fit.
 Every extra turn is bounded (one each, with its own reply cap) and can fail safely: the build goes on with what it
 had. A Stop or a refusal from the host ends the turn as on any request.
 
+## Using the app before it is handed over
+
+A smoke run says that an app starts. It does not say that a person can use it, so the same run also uses it (`flows.ts`), in
+frames of its own: add one record under a made-up name, open the app again and see that it was kept, change it, search for it,
+remove it, take that back. It works by what a person sees (buttons, fields, dialogs, menus) and by what the app saved. Each step
+ends in "works", "broken", "none" (the app has no such thing) or "unclear"; only "broken" and errors on the way are faults
+(`everyday.*`), told as warnings, so an app that starts can always be kept.
+
+A fault gets a repair turn, at most two (`MAX_EVERYDAY_REPAIRS`), and each reply is checked and used again. One is kept only when
+fewer faults are left and nothing else broke. On a change to an app, the version before is used too, and a fault it already had is
+not this change's to mend. What is left is saved with the turn (`Turn.left`, `leftover.ts`), shown in the chat with `Fix it`, and
+told to the model on the next change. A small-memory model gets no repair turn; its faults are only told.
+
+The records' own parts are supplied so that few faults arise: `editor` (the dialog with Save, Cancel and Remove with Undo) and
+`finder` (search, filters, sorting) in `everyday.ts`, called by the made app like the other blocks. The planner writes `KEEPS`,
+what the app remembers in the person's words, which is shown with the plan.
+
+`node tools/builder-eval/use.mjs file.html` uses any made app the same way from the command line; `--ready` does it for every
+ready-made app.
+
 ## How large an app may be, and a reply that is cut off
 
 The planner and the builder are both told that the file stays well under 90 KB (`FILE_LIMIT_KB`): about what a reply of

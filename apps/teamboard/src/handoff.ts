@@ -2,7 +2,7 @@
 import { defangUntrusted } from "@mini/types";
 import { PERSONAL_COLUMNS, PERSONAL_FIELDS } from "./personal";
 import { agentGate, approverName, riskLabel } from "./plan";
-import { assigneeKind, assigneeName, isAssignedTo } from "./core";
+import { assignedUserId, assigneeKind, assigneeName, isAssignedTo } from "./core";
 import type { Board, Column, Milestone, Task } from "./core";
 import { linkedLines } from "./linkedPrompt";
 import type { PromptLinks } from "./linkedPrompt";
@@ -14,7 +14,7 @@ const MAX_NOTES = 4_000;
 type BoardShape = Partial<Pick<Board, "columns" | "fields" | "personal" | "reviewWorkflow">>;
 
 /** What else the Agent should know about the card: its milestone, the tasks it waits on, and what is linked to it. */
-export interface HandoffContext extends PromptLinks { milestone?: Milestone | null; /** Counted for the milestone line, e.g. "3 of 5 done". */ progress?: { done: number; total: number } | null }
+export interface HandoffContext extends PromptLinks { milestone?: Milestone | null; /** Counted for the milestone line, e.g. "3 of 5 done". */ progress?: { done: number; total: number } | null; /** The person may not change this board. */ lookOnly?: boolean }
 
 /** The column an agent leaves finished work in so a person can check it: "Review" (or similar) on a team board, else the last one. */
 export function reviewColumn(columns: Column[], personal: boolean | undefined): Column | undefined {
@@ -73,9 +73,10 @@ export function buildTaskPrompt(task: Task, board?: BoardShape, extra: HandoffCo
     "",
     "Start with a short plan, then do the work in this workspace. Ask me before anything destructive.",
     ...(open.length ? ["This task is waiting on the work above. Say so before you start, and do not mark anything it waits on as finished."] : []),
-    toReview
+    // The Agent acts with the person's own access, so it is not sent to a card they cannot move.
+    ...(extra.lookOnly ? ["I can only look at this board, so do not try to change or move the card, or comment on it. When you are done, tell me here what you found or made, in a form I can pass on."] : [toReview
       ? `When you are done, summarise what changed and what is left, and move the card to ${doneCol} with teamboard.task.update.v1 (id ${task.id}). Leave it in ${doneCol} for a person to verify: do not move it to ${finish?.name ?? "Done"}.`
-      : `When you are done, summarise what changed and what is left, and move the card to ${doneCol} with teamboard.task.update.v1 (id ${task.id}).`,
+      : `When you are done, summarise what changed and what is left, and move the card to ${doneCol} with teamboard.task.update.v1 (id ${task.id}).`]),
   ];
   return lines.join("\n");
 }
@@ -91,6 +92,14 @@ export function agentHandoff(task: Task, board?: BoardShape, extra: HandoffConte
     slot: "sidebar-panel" as const,
     params: { prompt: buildTaskPrompt(task, board, { ...extra, ownChat: true }), send: false, source: "teamboard", task: { title: task.title, labels: task.labels, notes: task.notes.slice(0, 4000) } },
   };
+}
+
+/** Whether the card's Agent button leads anywhere for this person: a teammate's own task is planned by them, and only who may write asks for approval. */
+export function mayHandOff(task: Task, o: { personal: boolean; canWrite: boolean; meId: string }): boolean {
+  if (o.personal) return true;
+  if (agentGate(task, false) !== "open") return o.canWrite;
+  const owner = assignedUserId(task);
+  return !owner || owner === o.meId;
 }
 
 /** Why a run is held back, in words, or null when the Agent may be started. */

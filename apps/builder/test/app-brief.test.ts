@@ -19,7 +19,7 @@ import {
   systemPrompt,
 } from "../src/core/app/prompt";
 import { storedBrief } from "../src/core/app/plan";
-import { ACCENTS, DEFAULT_STYLE, DENSITIES, DISPLAYS, LAYOUTS, parseStyle, readStyle, styleLine } from "../src/core/app/look";
+import { DEFAULT_STYLE, DENSITIES, LAYOUTS, parseStyle, readStyle } from "../src/core/app/look";
 import { tryLines } from "../src/core/app/planread";
 
 const BRIEF = `APP: Tally - Count things as they happen.

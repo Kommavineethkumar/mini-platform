@@ -12,7 +12,7 @@
     <button role="tab" data-view="calendar" aria-selected="false">Calendar</button>
     <button role="tab" data-view="money" aria-selected="false">Money</button>
   </nav>
-  <section data-tab="board"><div class="toolbar"><div id="filter"></div></div><br><div id="lanes"></div></section>
+  <section data-tab="board"><div class="toolbar"><div id="filter"></div><div id="find" class="grow"></div></div><br><div id="lanes"></div></section>
   <section data-tab="calendar" class="panel" hidden><div id="cal"></div></section>
   <section data-tab="money" hidden>
     <div class="form-grid">
@@ -22,10 +22,6 @@
       <section class="panel"><h2>Value by client</h2><br><div id="rows"></div></section>
     </div>
   </section>
-  <dialog class="dialog" id="edit" aria-labelledby="edit-title"><form id="job-form">
-    <h2 id="edit-title">Job</h2><br><div id="edit-fields"></div><br>
-    <div class="toolbar"><button class="button">Save</button><button class="button quiet" type="button" id="cancel">Cancel</button><span class="grow"></span><button class="button quiet danger" type="button" id="remove">Remove</button></div>
-  </form></dialog>
 </main>
 <script type="application/json" data-mini-tables>
 {"clients":{"one":"client","title":"name","fields":{"name":"text!","email":"email"}},
@@ -46,19 +42,13 @@ jobs.examples([
   { title: "Opening hours sticker", client: "c1", stage: "Done", value: 80, start: day(0) },
   { title: "Trade show banner", client: "c3", stage: "Doing", value: 640, start: day(0) },
 ]);
-let show = "All", at = day(0).slice(0, 7), opened = null, form = null;
+let show = "All", at = day(0).slice(0, 7);
 const client = (r) => { const c = clients.get(r.client); return c ? c.name : ""; };
 const total = (rows) => { let month = 0; for (const r of rows) month += r.value || 0; return month; };
-function open(id, start) {
-  opened = id ? jobs.get(id) : null;
-  $("edit-title").textContent = opened ? opened.title : "New job";
-  $("remove").hidden = !opened;
-  form = fields($("edit-fields"), "jobs", opened || (start ? { start } : {}));
-  $("edit").showModal();
-  form.focus();
-}
+const found = finder($("find"), "jobs", { by: ["stage", "client"], sort: "followUp", onChange: draw });
+const open = (id, start) => editor("jobs", id ? jobs.get(id) : { start });
 function draw() {
-  const all = jobs.all(), rows = all.filter((r) => show === "All" || (show === "Urgent" ? r.urgent : r.stage !== "Done"));
+  const all = jobs.all(), rows = found.apply(all).filter((r) => show === "All" || (show === "Urgent" ? r.urgent : r.stage !== "Done"));
   picker($("filter"), { options: ["All", "Open", "Urgent"], value: show, label: "Show", onPick: (v) => { show = v; draw(); } });
   board($("lanes"), { columns: STAGES, records: rows, by: "stage", title: (r) => r.title, sub: (r) => [client(r), r.value ? money.format(r.value) : ""].filter(Boolean).join(", "), onMove: (id, stage) => jobs.update(id, { stage }), onOpen: (id) => open(id) });
   month($("cal"), { records: all, date: "start", end: "followUp", title: (r) => r.title, at, onOpen: (id) => open(id), onDay: (d) => open(null, d), onMonth: (m) => { at = m; draw(); } });
@@ -69,12 +59,6 @@ function draw() {
   chart($("rows"), { rows: clients.all().map((c) => ({ label: c.name, value: total(all.filter((r) => r.client === c.id)) })), kind: "bars", format: (v) => money.format(v), label: "Value by client" });
 }
 $("add").addEventListener("click", () => open(null));
-$("cancel").addEventListener("click", () => $("edit").close());
-$("remove").addEventListener("click", () => { const gone = jobs.remove(opened.id); $("edit").close(); undoToast("Job removed", () => jobs.restore(gone)); });
-$("job-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  try { if (opened) jobs.update(opened.id, form.read(), opened); else jobs.add(form.read()); $("edit").close(); } catch (err) { form.error(err.message); }
-});
 $("tabs").addEventListener("click", (e) => {
   const to = e.target.dataset.view;
   if (!to) return;

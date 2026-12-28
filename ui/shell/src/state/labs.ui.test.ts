@@ -210,13 +210,14 @@ describe("labs", () => {
     expect(ROW_IDS.labs?.["keep on home"]).toBe(labRowId("keptonhome"));
   });
 
-  it("Today across your workspaces is a core switch, off by default, and found in Settings", () => {
+  it("Your work across workspaces is a core switch, off by default, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "acrossday");
-    expect(lab).toMatchObject({ name: "Today across your workspaces", switch: { kind: "core", key: "labs.acrossDay" } });
+    expect(lab).toMatchObject({ name: "Your work across workspaces", switch: { kind: "core", key: "labs.acrossDay" } });
     expect(lab?.defaultOn).toBeUndefined();
     expect(coreLabsFrom({ "labs.acrossDay": true }).acrossday).toBe(true);
-    expect(SECTION_KEYWORDS.labs).toContain("Today across your workspaces");
+    expect(SECTION_KEYWORDS.labs).toContain("Your work across workspaces");
     expect(ROW_IDS.labs?.["today across your workspaces"]).toBe(labRowId("acrossday"));
+    expect(ROW_IDS.labs?.["your work across workspaces"]).toBe(labRowId("acrossday"));
     expect(ROW_IDS.labs?.["events in all my workspaces"]).toBe(labRowId("acrossday"));
   });
 

@@ -720,6 +720,18 @@ describe("opened at a record a teammate sent", () => {
     to({ opening: false }); await tick();
     expect(open).toHaveBeenCalledOnce();
   });
+  it("is not lost while Mini still looks whether the records are shared", async () => {
+    const f = fakeTeam({ available: false }), open = vi.fn();
+    let know: () => void = () => {}, to: (at: typeof sent) => void = () => {};
+    Object.assign(f.team, { say: vi.fn(), checked: new Promise<void>((done) => { know = done; }) });
+    off = mountTeamBar(f.team, document, undefined, { open, onSent: (cb) => { to = cb; } });
+    to(sent); await tick();
+    f.to({ available: false }); await tick();
+    f.to({ available: true, shared: true, sharedBy: "Asha", undecided: true }); know(); await tick();
+    expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
+    await press("Open the shared records");
+    expect(open).toHaveBeenCalledWith("deals", "a");
+  });
   it("asks someone with records of their own first, and comes up when they open the shared ones", async () => {
     const { open, team } = await at({ shared: true, sharedBy: "Asha", undecided: true });
     expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
@@ -762,7 +774,7 @@ describe("the bridge", () => {
     h.onScope((s) => scopes.push(s.kind));
     h.hostEvent?.("portal.collab.ops", (e) => events.push(e.type));
     h.hostEvent?.("hello", (e) => events.push(e.type));
-    expect(posts).toEqual([{ type: "events.sub", payload: { types: ["portal.collab.ops", "portal.collab.presence", "portal.resync", "events.lagged"] } }]);
+    expect(posts).toEqual([{ type: "events.sub", payload: { types: ["portal.collab.ops", "portal.collab.presence", "portal.resync", "portal.feed", "events.lagged"] } }]);
     send("collab.scope", { scope: personalScope("ws_1") });
     send("host.event", { event: { type: "portal.collab.ops" } });
     send("host.event", { event: { type: "something.else" } });

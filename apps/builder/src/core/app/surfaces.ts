@@ -563,7 +563,8 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
       handler: "worker",
     });
   }
-  if (uses.tables) out.actions.push(...recordManifestActions(namespaceOf(d.id), name, uses.tables), ...(teamKeyFor(d, uses) ? sharedManifestActions(namespaceOf(d.id), name, uses.tables) : []));
+  const teamKey = teamKeyFor(d, uses);
+  if (uses.tables) out.actions.push(...recordManifestActions(namespaceOf(d.id), name, uses.tables), ...(teamKey ? sharedManifestActions(namespaceOf(d.id), name, uses.tables, teamKey) : []));
   const launch = launcherManifest(namespaceOf(d.id), name, uses.tables ?? [], app.html);
   if (launch) {
     out.actions.push(...launch.actions);

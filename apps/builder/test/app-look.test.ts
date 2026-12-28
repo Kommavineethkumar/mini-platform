@@ -199,7 +199,8 @@ describe("frameFor", () => {
     expect(m("focus")).toContain('class="result big"');
     expect(m("list-detail")).toMatch(/pane-index[\s\S]*pane-detail[\s\S]*class="button quiet back"/);
     // The board and the chart are drawn by Mini's own blocks, so the structure shows where, not a copy to finish by hand.
-    expect(m("board")).toMatch(/<div id="board"><\/div><!-- board\([\s\S]*fields\(/);
+    expect(m("board")).toMatch(/<div id="find"[^>]*><\/div>.*<\/div><!-- finder\([\s\S]*<div id="board"><\/div><!-- board\(/);
+    expect(m("list-detail")).toContain('<div id="find"></div><!-- finder(find, ...) -->');
     const dash = m("dashboard");
     expect(dash.indexOf('class="result"')).toBeLessThan(dash.indexOf("chart(perDay"));
     expect(dash.indexOf("chart(perDay")).toBeLessThan(dash.indexOf("<h2>History"));
