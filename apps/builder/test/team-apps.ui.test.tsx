@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SharedInfo } from "@mini/sdk";
 import type { AppHeader } from "../src/core/app/format";
 import { commit, withApp } from "../src/core/app/history";
+import { applyStyle, parseStyle } from "../src/core/app/look";
 import type { HostModel } from "../src/core/app/model";
 import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
@@ -860,6 +861,68 @@ describe("showing an app to the team", () => {
     await until("the window", dialog);
     expect(dialog()?.textContent).toContain("You can read them, but not change them.");
     expect(dialog()?.querySelector("input")).toBeNull();
+    await press(vic.button("Close", dialog() ?? document));
+  });
+  it("agrees on words and a colour, offered from the team's own apps, and brings an open app in line", async () => {
+    const complete = vi.fn(async function* (_: { role: string; content: string }[]) { yield { type: "done" as const }; });
+    const team = fakeTeam(), asha = await builder(team, "ua", "Asha", { model: { ...model, complete } }), vic = await builder(team, "uv", "Vic", {}, false), ben = await openTeamApps(team.person("ub", "Ben")) as TeamApps;
+    const about = (one: string) => page("Hi").replace("</main>", `</main><script type="application/json" data-mini-tables>${JSON.stringify({ [`${one}s`]: { one, title: "name", fields: { name: "text!" } } })}</script>`), mark = { glyph: "check", colour: "#2f9e58" };
+    await ben.show({ projectId: "b1", name: "Invoices", about: "", number: 1, mark, page: { header, html: about("customer") } });
+    await ben.show({ projectId: "b2", name: "Visits", about: "", number: 1, mark, page: { header, html: about("client") } });
+    const styled = applyStyle(page("Client list"), parseStyle("focus #2b7be9 regular sans soft @mini")), fresh = await asha.store.create("Clients");
+    const draft = { ...withApp(fresh, await commit(undefined, { html: styled, header: { ...header, name: "Clients" }, ask: "Clients", status: "done", at: 1 })), name: "Clients" };
+    await asha.store.save(draft);
+
+    // From what the two apps have in common: one press each.
+    await asha.start(draftOf("focus"));
+    await until("the way in", () => asha.button("Add the rules for Garden's apps"));
+    await press(asha.button("Add the rules for Garden's apps"));
+    await until("the words it found", () => asha.button("Say customer, not client", document));
+    await press(asha.button("Say customer, not client", document));
+    await until("the word", () => dialog()?.querySelector('[aria-label="Words"]')?.textContent?.includes("Say customer, not clientYou"));
+    expect(asha.button("Say customer, not client", document)).toBeUndefined();
+    expect(dialog()?.textContent).toContain("2 of the 2 apps here are green already.");
+    await press(asha.button("Use green", document));
+    await until("the colour", () => dialog()?.textContent?.includes("New apps in Garden are green, unless their maker asks for another colour. You chose it."));
+    expect(asha.button("Green", document)?.getAttribute("aria-pressed")).toBe("true");
+    // Typed ones; two ways of saying the same are refused in words.
+    const box = (name: string) => { const label = [...dialog()?.querySelectorAll("label") ?? []].find((l) => l.textContent?.trim() === name); return label?.querySelector("input") ?? document.getElementById(label?.htmlFor ?? "") as HTMLInputElement | null; };
+    await type(box("Say"), "client"); await press(asha.button("Add word", document));
+    await until("why not", () => dialog()?.querySelector('[role="alert"]')?.textContent?.includes("The team says “customer” and not “client”."));
+    await type(box("Say"), "site"); await type(box("Not"), "place, location"); await press(asha.button("Add word", document));
+    await until("the second", () => dialog()?.textContent?.includes("Say site, not place or location"));
+    await press(asha.button("Remove the word: site", document));
+    await until("the way back", () => document.activeElement?.textContent === "Put it back");
+    await press(asha.button("Close", dialog() ?? document));
+    expect(asha.root.querySelector(".bd-team-rules")?.textContent).toContain("New apps are green. Say customer, not client.");
+
+    // An app made before it: what it says otherwise, and its colour in one step.
+    await act(async () => { render(null, asha.root); }); await asha.start(draft);
+    const line = () => asha.root.querySelector<HTMLButtonElement>(".bd-notes-line");
+    await until("the line over her box", () => line()?.textContent === "Keeps to the rule for Garden's apps");
+    await press(line());
+    await until("what it says", () => dialog()?.textContent?.includes("This app says client where Garden says customer."));
+    await press(asha.button("Use the team's colour", document));
+    await until("the new colour", async () => (await asha.store.load(draft.projectId ?? ""))?.app?.html.includes("focus #2f9e58 regular sans soft @mini"));
+    await press(line());
+    await until("the window", dialog);
+    expect(asha.button("Use the team's colour", document)).toBeUndefined();
+    await press(asha.button("Bring this app in line…", document));
+    const words = asha.root.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea");
+    expect(words?.value).toContain("On its screens, say “customer” where it says “client”.");
+    await press(asha.button("Send"));
+    await until("the ask to be sent", () => complete.mock.calls.length > 0);
+    expect(JSON.stringify(complete.mock.calls[0][0])).toContain('- \\"customer\\", not \\"client\\"');
+    // Its colour is no question any more once an app is made.
+    expect(JSON.stringify(complete.mock.calls[0][0])).not.toContain("The colour of the team's apps");
+
+    // Somebody who may only look reads it all and changes nothing.
+    await vic.start(draftOf("focus"));
+    await until("it at Vic's", () => vic.button("See the rules for Garden's apps"));
+    await press(vic.button("See the rules for Garden's apps"));
+    await until("the window", dialog);
+    expect(dialog()?.textContent).toContain("Say customer, not client");
+    expect(dialog()?.querySelectorAll("input, .bd-soft-pick")).toHaveLength(0);
     await press(vic.button("Close", dialog() ?? document));
   });
   it("says, while someone describes an app, that a teammate has one like it or asked for one", async () => {

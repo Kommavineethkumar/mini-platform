@@ -37,10 +37,11 @@ export function TeamRulesDialog({ team, rules, canWrite, app, onClose }: TeamRul
   const all = rules.rules(), full = all.length >= MAX_RULES;
   const [text, setText] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState<string>(), [gone, setGone] = useState<string>();
   const add = useRef<HTMLDivElement>(null);
-  const run = async (work: () => Promise<void>): Promise<boolean> => {
+  // What went wrong is said where it was asked: at the top, or under the words.
+  const run = async (work: () => Promise<void>, say: (text?: string) => void = setError): Promise<boolean> => {
     if (busy) return false;
-    setBusy(true); setError(undefined);
-    try { await work(); return true; } catch (e) { setError(e instanceof Error ? e.message : "That didn't work. Try again in a moment."); return false; } finally { setBusy(false); }
+    setBusy(true); say(undefined);
+    try { await work(); return true; } catch (e) { say(e instanceof Error ? e.message : "That didn't work. Try again in a moment."); return false; } finally { setBusy(false); }
   };
   const toField = () => add.current?.querySelector("input")?.focus();
   const send = () => { if (text.trim()) void run(() => rules.addRule(text)).then((went) => { if (went) { setText(""); setGone(undefined); toField(); } }); };

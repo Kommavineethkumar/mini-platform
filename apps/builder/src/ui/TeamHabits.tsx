@@ -8,7 +8,7 @@ import type { TeamApps } from "../core/teamApps";
 import { TeamGone } from "./TeamGone";
 
 export type Shown = Pick<TeamApps, "list" | "page">;
-interface Props { team: string; habits: Habits & Shown; canWrite: boolean; busy: boolean; run: (work: () => Promise<void>) => Promise<boolean> }
+interface Props { team: string; habits: Habits & Shown; canWrite: boolean; busy: boolean; run: (work: () => Promise<void>, say?: (text?: string) => void) => Promise<boolean> }
 
 /** The newest few are read: what the team makes now, and no more pages on this device than that. */
 const READ = 6;
@@ -18,9 +18,10 @@ async function shownPages(team: Shown): Promise<string[]> {
   return (await Promise.all(apps.map((a) => team.page(a).then((p) => p.html, () => "")))).filter(Boolean);
 }
 
-export function TeamWordsPart({ team, habits, canWrite, busy, run }: Props) {
+export function TeamWordsPart({ team, habits, canWrite, busy, run: ask }: Props) {
   const all = habits.calls(), full = all.length >= MAX_TEAM_WORDS;
-  const [say, setSay] = useState(""), [not, setNot] = useState(""), [gone, setGone] = useState<TeamWord>(), [pages, setPages] = useState<string[]>([]);
+  const [say, setSay] = useState(""), [not, setNot] = useState(""), [gone, setGone] = useState<TeamWord>(), [pages, setPages] = useState<string[]>([]), [error, setError] = useState<string>();
+  const run = (work: () => Promise<void>) => ask(work, setError);
   const add = useRef<HTMLDivElement>(null), here = useRef(true);
   useEffect(() => { if (canWrite) void shownPages(habits).then((p) => { if (here.current) setPages(p); }); return () => { here.current = false; }; }, []);
   const toField = () => add.current?.querySelector("input")?.focus();
@@ -53,6 +54,7 @@ export function TeamWordsPart({ team, habits, canWrite, busy, run }: Props) {
           <Button disabled={busy || !say.trim()} onClick={send}>Add word</Button>
         </div>
       ))}
+      {error && <p class="bd-habits-no small" role="alert">{error}</p>}
       {offers.length > 0 && (
         <ChipGroup class="bd-rules-ideas" label={`From ${team}'s apps`}>
           {offers.map((o) => <Chip key={o.say} size="sm" disabled={busy} onClick={() => take(o)}>{callLine(o)}</Chip>)}
