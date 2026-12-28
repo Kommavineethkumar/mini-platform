@@ -285,6 +285,20 @@ describe("the same one twice", () => {
     await wait(() => expect(all(p)).toEqual(["a Done 2099-01-05", "Roof Planned 2099-01-05", "a Planned 2099-01-12"]));
     expect(api(p).visits.get("b")).toMatchObject({ outcome: "leaks", price: 10 });
   });
+  it("is one visit that comes back once, and only that one stands for the ones it was joined from", async () => {
+    const p = await alone([visit("a", { what: "Roof", repeats: "Every week" }), visit("b", { what: "roof", repeats: "Every week" })]), h = hand(p, "records");
+    await h.open();
+    await h.press("Open the table");
+    await h.title("Look after many at once");
+    await h.press("Find the same visit twice");
+    await h.press("Join into one");
+    await wait(() => expect(stored(p)).toHaveLength(1));
+    const [one] = stored(p) as Rec[], id = String(one?.id);
+    api(p).visits.update(id, { status: "Done" });
+    await wait(() => expect(stored(p)).toHaveLength(2));
+    expect(stored(p).filter((r) => (r as Rec)["~:joined"]).map((r) => (r as Rec).id)).toEqual([id]);
+    expect(api(p).visits.all().map((v: Rec) => [v.status, v.due])).toEqual([["Done", "2099-01-05"], ["Planned", "2099-01-12"]]);
+  });
 });
 
 describe("a worked-out field in the table of many", () => {
