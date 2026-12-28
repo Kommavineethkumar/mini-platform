@@ -144,6 +144,27 @@ describe("reports of an app one person uses", () => {
     expect(h.dialog().querySelectorAll(".parts li")).toHaveLength(2);
   });
 
+  it("keep nothing of one that nothing was put in", async () => {
+    const { p, h } = await alone();
+    await h.open();
+    await h.press("New report");
+    await h.title("New report");
+    h.dialog().close();
+    p.el("#name").focus();
+    await h.open();
+    await h.title("Reports");
+    expect(h.text()).not.toContain("You were making this report");
+  });
+
+  it("go light or dark with the app while the window is open", async () => {
+    const { p, h } = await alone();
+    await h.open();
+    const host = p.el("[data-mini-reports-window]") as unknown as HTMLElement, root = p.win.document.documentElement;
+    const was = host.style.colorScheme;
+    root.classList.remove("light", "dark"); root.classList.add(was === "dark" ? "light" : "dark");
+    await wait(() => expect(host.style.colorScheme).toBe(was === "dark" ? "light" : "dark"));
+  });
+
   it("leave out one that is damaged, and the parts of one about what the app no longer keeps", async () => {
     const { h } = await alone([...THREE, ["rp:x", "broken"], ["rp:y", { title: "Old", span: "all", parts: [{ table: "gone", look: "figure" }, { table: "deals", look: "figure" }] }]]);
     await h.open();

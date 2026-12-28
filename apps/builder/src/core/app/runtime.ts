@@ -142,6 +142,32 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
       // A detached frame has nowhere to report to.
     }
   };
+  // A browser may refuse a framed page the clipboard. What the app copies is then copied as a selection, so its own Copy works there too.
+  const clip = win.navigator?.clipboard as Clipboard | undefined, direct = clip?.writeText?.bind(clip);
+  const writeText = async (text: string) => {
+    try {
+      if (!direct) throw new Error("The clipboard is not available here.");
+      await direct(text);
+    } catch (err) {
+      const from = doc.activeElement as HTMLElement | null, box = doc.createElement("textarea");
+      box.value = String(text);
+      box.setAttribute("aria-hidden", "true");
+      box.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+      // Inside the dialog that is open, if one is: nothing outside it can be selected.
+      (Array.from(doc.querySelectorAll("dialog[open]")).pop() ?? doc.body).appendChild(box);
+      box.select();
+      const ok = doc.execCommand?.("copy") === true;
+      box.remove();
+      from?.focus?.({ preventScroll: true });
+      if (!ok) throw err;
+    }
+  };
+  try {
+    if (clip) Object.defineProperty(clip, "writeText", { value: writeText, configurable: true });
+    else Object.defineProperty(win.navigator, "clipboard", { value: { writeText }, configurable: true });
+  } catch {
+    // A browser that lets neither be set keeps its own.
+  }
   const errors: Array<{ message: string; line: number | null; trigger?: string }> = [];
   let lineMap: LineMap | null = null;
   let trigger = "";
