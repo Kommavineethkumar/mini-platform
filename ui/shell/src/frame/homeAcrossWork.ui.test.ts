@@ -100,6 +100,22 @@ it("tells an app that asks for it who is asking, and only in a team's workspace"
   expect(sent["local:me"]).toEqual({ from: DAY, to: "2026-12-16" });
 });
 
+it("the short list of apps does not say what an action takes: the app is told who asks, and asked again without when it refuses that", async () => {
+  const told = { from: DAY, to: "2026-12-16", shared: true, me: { id: "me", name: "Ana" } };
+  dates = { "acc/ws": [visit("Site visit", { yours: true })] };
+  await show();
+  expect(calls.filter((c) => c.action === DATES && c.context?.workspace === "acc/ws").map((c) => c.input)).toEqual([told]);
+  expect(calls.filter((c) => c.action === DATES && c.context?.workspace === "local:me").map((c) => c.input)).toEqual([{ from: DAY, to: "2026-12-16" }]);
+});
+
+it("an app that refuses to be told who asks is still asked", async () => {
+  const answer = must(vi.mocked(api.invoke).getMockImplementation());
+  vi.mocked(api.invoke).mockImplementation(async (r) => { const out = await answer(r); if (r.input && "me" in (r.input as object)) throw new Error("not a field"); return out; });
+  dates = { "acc/ws": [visit("Site visit", { yours: true })] };
+  await show();
+  expect(words()).toContain("Site visit | Design · Visits");
+});
+
 it("a row opens in its own workspace, a project's task on the board of its workspace", async () => {
   tasks = [task("Name it", { scope: { workspace: { id: "ws" }, project: { id: "p1" } } })]; notes = [];
   dates = { "acc/ws": [visit("Site visit", { yours: true })] }; own = [{ id: "own", title: "Buy paint", due: null, columnId: "todo" }];
