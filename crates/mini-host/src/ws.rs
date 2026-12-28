@@ -1366,7 +1366,7 @@ mod frame_tests {
             mini_contract::now_ms(),
         );
         let app = s.mint_token(TokenKind::App, Some("browser"), None, serde_json::json!({}), None).unwrap().0;
-        let sub = |topics: &str| Wire::Text(format!(r#"{{"id": 1, "method": "events.sub", "params": {{"topics": ["{topics}"]}}}}"#).into());
+        let sub = |topics: &str| Wire::Text(format!(r#"{{"type":"events.sub","types":["{topics}"]}}"#).into());
         let heard = |got: &[String]| got.iter().filter(|t| t.contains("portal.collab.presence") && t.contains("\"Ben\"") && t.contains("\"ago\"")).count();
         for (token, topics, want) in [(&host.shell_token, "*", 1), (&host.shell_token, "contexts.changed", 0), (&app, "*", 0)] {
             let mut ws = open(host.addr, token).await;
