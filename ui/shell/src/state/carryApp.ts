@@ -10,7 +10,7 @@ export const COPIES = "builder.app.copies.v1";
 
 /** The app as Builder hands it over (apps/builder/src/core/carry.ts `parcelOf`). */
 export interface CarryParcel {
-  project: string; name: string; about: string; picture: string; icon?: Record<string, unknown>; header: Record<string, unknown>; html: string;
+  project: string; name: string; about: string; picture: string; icon?: Record<string, unknown>; tour?: Record<string, unknown>; header: Record<string, unknown>; html: string;
   number: number; version: string; keeps: boolean; uses: string[]; fromTeam: boolean; shown: boolean;
   /** The app in another workspace that this one was copied from. */
   origin?: { workspace: string; app: string };
@@ -55,7 +55,7 @@ export function readParcel(v: Record<string, unknown>): CarryParcel | null {
     project: v.project, name: text(v.name, 40) || "Untitled app", about: text(v.about, 400),
     // Drawn as an image, where nothing in it can run or load anything.
     picture: typeof v.picture === "string" && v.picture.startsWith("data:image/svg+xml,") && v.picture.length <= MAX_PICTURE ? v.picture : "",
-    ...(isRecord(v.icon) && sizeOf(v.icon) <= 500 ? { icon: v.icon } : {}), header: v.header, html: v.html, number: v.number, version: v.version,
+    ...(isRecord(v.icon) && sizeOf(v.icon) <= 500 ? { icon: v.icon } : {}), ...(isRecord(v.tour) && sizeOf(v.tour) <= 8000 ? { tour: v.tour } : {}), header: v.header, html: v.html, number: v.number, version: v.version,
     keeps: v.keeps === true, fromTeam: v.fromTeam === true, shown: v.shown === true,
     uses: Array.isArray(v.uses) ? [...new Set(v.uses.filter((id): id is string => typeof id === "string" && id.length <= 120 && ACTION.test(id)))].slice(0, 16) : [],
     ...(isWorkspace(origin.workspace) && isApp(origin.app) ? { origin: { workspace: origin.workspace, app: origin.app } } : {}),

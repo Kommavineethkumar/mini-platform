@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { agentSetupOf } from "../core/app/agentSetup";
 import { problemLines } from "../core/app/problemWords";
 import type { SmokeResult } from "../core/app/smoke";
+import { stillWritten, type Tour } from "../core/app/tour";
 import type { AppFace } from "../core/appIcon";
 import { inMini, keptThings, reachOf, screensOf, whatItDoes } from "../core/appDetails";
 import type { AppDraft } from "../core/types";
@@ -51,6 +52,9 @@ export interface AppDetailsProps {
   onFields?: (list: string) => void;
   /** Opens the screens to change them by hand: one by its name, or a new one. Absent: a press starts an ask instead. */
   onScreens?: (at: { name?: string; add?: boolean }) => void;
+  /** The tour for new people, as its maker left it, and the way to it. */
+  tour?: Tour;
+  onTour?: () => void;
   /** Save the app as a file. */
   onDownload: () => void;
   /** The file is being made, or how that went. The message itself shows over the working screen (ui/useDownload.tsx). */
@@ -132,7 +136,7 @@ function Screens({ screens, pictures, onScreen, onChange, onAdd, starts }: {
 }
 
 /** What the app is, what it keeps, what it does in Mini, what it can use, a check and a copy to keep. */
-export function AppDetails({ name, face, version, description, app, pictures, names = [], onScreen, check, onAsk, onFields, onScreens, onDownload, downloading = false, downloaded, onName, origin, onClose }: AppDetailsProps) {
+export function AppDetails({ name, face, version, description, app, pictures, names = [], onScreen, check, onAsk, onFields, onScreens, tour, onTour, onDownload, downloading = false, downloaded, onName, origin, onClose }: AppDetailsProps) {
   const [state, setState] = useState<Check>({ kind: "idle" });
   const [all, setAll] = useState(false);
   const lines = useRef<HTMLUListElement>(null);
@@ -146,6 +150,7 @@ export function AppDetails({ name, face, version, description, app, pictures, na
   const setup = agentSetupOf(app.html);
   const { now, offers } = inMini(app);
   const reach = reachOf(app);
+  const lostSteps = tour?.off ? 0 : (tour?.steps ?? []).filter((s) => s.at && !stillWritten(app.html, s.at)).length;
   const ask = (text: string) => { onClose(); onAsk(text); };
   const changeScreen = (n: string) => { if (onScreens) { onClose(); onScreens({ name: n }); } else ask(`On the ${n} screen, `); };
   const addScreen = () => { if (onScreens) { onClose(); onScreens({ add: true }); } else ask("Add a screen that shows "); };
@@ -234,6 +239,19 @@ export function AppDetails({ name, face, version, description, app, pictures, na
             </div>
           )}
         </Section>
+        {onTour && (
+          <Section title="For new people">
+            <div class="bd-about-acts">
+              <div class="bd-about-act">
+                <div>
+                  <b>{tour?.off ? "No tour" : "A short tour"}</b>
+                  <span class="muted">{tour?.off ? "People who open it for the first time are not shown around." : lostSteps ? `${lostSteps === 1 ? "One step points" : `${lostSteps} steps point`} at a part the app no longer has, so people skip ${lostSteps === 1 ? "it" : "them"}.` : "Shown once, when someone opens an app you shared for the first time."}</span>
+                </div>
+                <Button size="sm" label="See or change the tour" onClick={() => { onClose(); onTour(); }}>{tour?.off ? "Change" : "See it"}</Button>
+              </div>
+            </div>
+          </Section>
+        )}
         <Section title="What it can use">
           {reach.length === 0
             ? <p class="muted">Nothing outside the app itself.</p>

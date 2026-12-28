@@ -3,6 +3,7 @@ import type { MiniTeamGlobal } from "@mini/sdk/team-records.global";
 import type { RecordStore } from "./app/records";
 import type { OpenAnswer } from "./app/links";
 import type { newsLine, NewsConfig } from "./app/news";
+import type { TourAsk, tourWay, TourWayConfig } from "./app/tour";
 import type { SendAnswer } from "./app/sends";
 import type { AppHost } from "./app/runtime";
 import type { CallHow } from "./app/saving";
@@ -52,6 +53,8 @@ export interface InstalledHost {
   opens(fn: (at: { table: string; record: string }) => void): void;
   /** Opens the app at one of its records, as if Mini had. */
   openAt(at: { table: string; record: string }): void;
+  /** Calls `fn` when it is time for the tour (core/app/tour.ts), or when the person asks for it. */
+  tour(fn: (ask: TourAsk) => void): void;
   /** Answers what Mini asks this view to do for the app's own `-shared` actions. Asked before `fn` is there, it waits. */
   commands(fn: (name: string, args: unknown) => Promise<unknown>): void;
   /** Subscribes to live `shared.data` change/ended notifications from Mini via the shell's multiplexed event stream. */
@@ -76,7 +79,16 @@ export function installedHost(): InstalledHost {
   // Only the question opens; an old press, as in a tab that Mini opens again, asks nothing.
   let sharePressed = 0;
   let onSharePressed: (() => void) | null = null;
+  // The same for "Show me around". Mini also says when it opened an app that somebody else shared: a new person gets the tour unasked.
+  let tour: TourAsk | null = null;
+  let onTour: ((ask: TourAsk) => void) | null = null;
+  const tourTime = (ask: TourAsk) => {
+    if (onTour) onTour(ask);
+    else tour = ask;
+  };
   const pressed = (params: unknown) => {
+    const around = params && typeof params === "object" && "tour" in params ? params.tour : 0;
+    if (typeof around === "number" && Math.abs(Date.now() - around) <= 120_000) tourTime({ why: "asked" });
     const at = params && typeof params === "object" && "shareRecords" in params ? params.shareRecords : 0;
     if (typeof at !== "number" || Math.abs(Date.now() - at) > 120_000) return;
     sharePressed = at;
@@ -260,7 +272,9 @@ export function installedHost(): InstalledHost {
         if ("view" in data && data.view && typeof data.view === "object" && "params" in data.view) {
           pressed(data.view.params);
           // `resume`: this page took the place of one that showed the record already, as after moving the view to a window.
-          if (!("resume" in data.view && data.view.resume === true)) opened(data.view.params);
+          const resumed = "resume" in data.view && data.view.resume === true;
+          if (!resumed) opened(data.view.params);
+          if (!resumed && !tour && "newcomer" in data.view && data.view.newcomer === true) tourTime({ why: "first", busy: !!(openedAt || sent || sharePressed || newsPressed) });
         }
         if ("visible" in data && data.visible === false)
           document.documentElement.setAttribute("data-frame-hidden", "");
@@ -412,6 +426,11 @@ export function installedHost(): InstalledHost {
       if (openedAt) fn(openedAt);
     },
     openAt: opened,
+    tour: (fn) => {
+      onTour = fn;
+      if (tour) fn(tour);
+      tour = null;
+    },
     commands: (fn) => resolveAnswerer(fn),
     onSharedEvent: (fn) => {
       const wrap = (m: Record<string, unknown>) => {
@@ -509,9 +528,10 @@ export function installedRuntime(
  * `caps.open` lets `mini.open` (app/links.ts) ask the shell to open a web address, and `caps.send` lets `mini.send`
  * (app/sends.ts) ask it to hand a task, a note or an event to another app, and `caps.show` lets `mini.show` (app/shows.ts) ask it to
  * open one thing in its own app.
+ * `way` and `tour`: the tour for someone who is new to the app (core/app/tour.ts).
  * `news` and `told`: what the app's maker says is new in this version, for someone who used an earlier one (core/app/news.ts).
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; shared?: boolean; records?: boolean; open?: boolean; send?: boolean; show?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }, news?: typeof newsLine, told?: NewsConfig) {
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; shared?: boolean; records?: boolean; open?: boolean; send?: boolean; show?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }, way?: typeof tourWay, tour?: TourWayConfig, news?: typeof newsLine, told?: NewsConfig) {
   const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean; uses?: string[] }): unknown } }).__mb;
 
   if (!mb) return;
@@ -571,6 +591,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
     // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
     { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length, uses: caps.uses ? [...caps.uses] : [] },
   );
+  if (way && tour) way(window, tour, (op, args) => fence().then(() => host.cap("storage.kv", op, args)), host.tour);
   // Outside Mini, or when Mini does not answer, there is nothing to tell.
   if (news && told) void fence().then(() => news(window, told, (op, args) => host.cap("storage.kv", op, args))).catch(() => undefined);
 }

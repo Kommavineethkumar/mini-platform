@@ -91,6 +91,8 @@ export interface Draft {
   style?: string;
   /** The icon the person chose (core/appIcon.ts). What it leaves out follows the app. */
   icon?: import("./appIcon").IconChoice;
+  /** The tour that someone new to the app gets, as its maker wants it (core/app/tour.ts). Absent: the app works one out. */
+  tour?: import("./app/tour").Tour;
   /** An icon drawn for this app before it was built, by the Agent in a chat (core/draftCreate.ts). The first build puts it in the app. */
   drawn?: import("@mini/draw").IconArt;
   /** What this app's shared records are kept under (core/app/team.ts). Made once and never changed: another key is another set of records. */
