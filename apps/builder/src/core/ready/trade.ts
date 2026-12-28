@@ -293,7 +293,7 @@ const accounts: ReadySpec = {
   },
   show: {
     accounts: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.owner, stays(r) && spoken(r), r.why)"), side: js("(r) => { const next = nextOf(r); return next && stays(r) ? `renews ${nearWords(next.renewsOn)}` : \"\"; }"), done: js("(r) => !stays(r)") },
-    renewals: { title: js('(r, from) => (from === "accounts" ? r.plan : line(nameOf("accounts", r.account), r.plan))'), sub: js('(r, from) => line(from !== "accounts" && ownerOf(r), !settled(r) && r.status, r.yearlyValue !== null && `${money(r.yearlyValue)} a year`)'),
+    renewals: { title: js('(r, from) => (from === "accounts" ? r.plan : line(nameOf("accounts", r.account), r.plan))'), sub: js('(r, from) => line(from !== "accounts" && ownerOf(r), !settled(r) && r.status, r.yearlyValue !== null && `${money(r.yearlyValue)} a year`, !r.comesBack && "only once")'),
       due: js("(r) => r.renewsOn"), done: js("settled"), tick: js('(r) => ({ status: settled(r) ? "In talks" : "Renewed" })'), tickWord: "Renewed" },
     followups: { lead: js("(r) => face(r.who)"), sub: js('(r, from) => line(from !== "accounts" && nameOf("accounts", r.account), r.who, often(r.repeats))'), due: js("(r) => r.due"), done: js("(r) => r.done"), tick: js("(r) => ({ done: !r.done })"), tickWord: "Done" },
     meetings: { lead: js("(r) => leaf(r.date)"), sub: js('(r, from) => { const left = linked("followups", "meeting", r.id).filter((f) => !f.done).length; return line(from !== "accounts" && nameOf("accounts", r.account), dateWords(r.date), r.who, left > 0 && `${left} to do`); }') },
