@@ -10,7 +10,9 @@ import { api, explain } from "../api/client";
 import { announce } from "./announce";
 import { besidePortal, holdApps, keptWords } from "./inboxAppsLogic";
 import { appChoices, keepMadeRead, wireInboxApps } from "./inboxApps";
-import { madeRows, wireMade } from "./inboxAppsAll";
+import { madeRows as appRows, wireMade } from "./inboxAppsAll";
+import { together } from "./recordFollowLogic";
+import { recordRows, wireFollows } from "./recordFollows";
 import { arrivalSentence, arrivals, applyPresence, contextOf, hush, leadsTo, madeOf, markRead, mergeOrg, onlineIn, packShares, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, waiting, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
 import { bellWaiting, wireBell } from "./inboxBell";
 import { inSight, keepBack, muteInSight } from "./inboxMuteLogic";
@@ -78,7 +80,9 @@ let teamKey = "";
 const locallyRead = new Set<string>();
 let reading = 0;
 
-/** The rows made here for the apps the person wants everything of, beside what the Portal said (inboxAppsAll.ts). */
+/** The rows made here: of the apps the person wants everything of (inboxAppsAll.ts), and of the records they asked for (recordFollows.ts). */
+const madeRows = computed(() => together(appRows.value, recordRows.value));
+/** Those, beside what the Portal said. */
 const madeBeside = (portal: readonly InboxItem[]): InboxItem[] => besidePortal(madeRows.peek(), portal, (it) => discussedIn(it)?.entry.conversation);
 /**
  * What is new is read out politely, when it counts and the inbox is not open. With no window in front it waits for the one catch-up
@@ -324,6 +328,7 @@ export function wireInbox(): void {
     if (team) void refreshInbox();
   });
   wireMade(() => inboxTeam.value);
+  wireFollows(() => inboxTeam.value);
   effect(() => { void madeRows.value; untracked(placeMade); });
   // A record that is open in front of the person tells its own news.
   effect(() => {
