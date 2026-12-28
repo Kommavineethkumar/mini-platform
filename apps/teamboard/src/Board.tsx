@@ -99,7 +99,7 @@ import { useTableEdits } from "./useTableEdits";
 import { patchFor, withSet, type CellSet } from "./tableCells";
 import { tidy, type GroupGives, type TableSetup } from "./tableSetup";
 import { dateOrder } from "@mini/kit/src/quickAdd";
-import { askedWith, formOfKey, type RequestForm } from "./forms";
+import { askedWith, formOfKey, requestFor, type RequestForm } from "./forms";
 import type { RequestFormsProps } from "./RequestForms";
 import { CameInButton, RequestBy, RequestChip, RequestMark, useRequestMarks } from "./requestMarks";
 import { useForms } from "./useForms";
@@ -1191,7 +1191,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const follows = useFollows({ on: !personal && !!data, ctx, meId, tasks, people, board: data?.board, isGone, canWrite: can.write });
   const covers = useCoverUi({ on: !!data, ctx, personal, canWrite: can.write, tasks, isGone, look });
   const forms = useForms({ on: !personal && !!data, ctx, meId, canWrite: can.write, tasks, isGone }), asked = useRequestMarks(tasks, forms.requests, columns, doneColumn);
-  hear.current = (h) => follows.hear(h, forms.requests.get(h.task.id)?.person);
+  hear.current = (h) => follows.hear(h, requestFor(forms.requests, h.task)?.person);
   const later = useAskedLater({ store: prefs, key: `teamboard.asked.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, sentAs: (id) => kept?.sentAs(id) ?? sentAway.current[id], ready: forms.mayAsk && follows.open,
     mark: async (task, form) => { const done = await forms.asked(task, form); if (done) follows.follow(task, true); return done; } });
   wentOut.current = later.look;
@@ -2119,7 +2119,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [data]);
   /** A request that was turned down is on the board again: nobody reads any more that it is not, and whoever asked hears of it. */
   const tookOn = (t: Task) => {
-    const asker = forms.refusals.has(t.id) ? forms.requests.get(t.id)?.person : undefined;
+    const asker = forms.refusals.has(t.id) ? requestFor(forms.requests, t)?.person : undefined;
     forms.takenBack(t.id);
     if (asker) follows.hear({ task: t, asker, back: true });
   };
@@ -2146,7 +2146,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const { id } = task, from = origins.of(id);
     focusBeside(id); origins.forget(id); since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d));
     // The bar says it was deleted and takes it back; a linked card's other places are more than the bar can say.
-    const asker = no === undefined ? undefined : forms.requests.get(id)?.person, deleted = surface.deleted(id);
+    const asker = no === undefined ? undefined : requestFor(forms.requests, task)?.person, deleted = surface.deleted(id);
     const linkedElsewhere = !!surface.linkOf(id), told = !!asker && follows.reaches(asker), words = asker ? `Turned down ${task.title}.${told ? ` ${task.createdBy.name} is told.` : ""}` : deleted;
     if (asker) {
       follows.hear({ task, asker, no: no ?? "" });
@@ -3014,7 +3014,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <TaskSheet presenceRoom={presenceRoom} reads={reads} cover={covers.band(open)} following={onlyHere(open.id) ? null : <><FollowTask follows={follows} taskId={open.id} people={people} meId={meId} />{covers.button(open)}<PeriodPick plan={plan} task={open} today={today} mayWrite={planning.mayWrite} onPick={(to) => void toPeriod(open, to)} onManage={() => setPeriodsOpen(true)} /></>} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} typed={typedHere} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
-            open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} asked={askedWith(forms.requests, open)} askerHears={follows.reaches(bare(open.createdBy.id))} origin={openFrom && <OriginLine from={openFrom} />} onLink={onlyHere(open.id) ? undefined : () => setLinking(open.id)}
+            open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} asked={askedWith(forms.requests, open)} asksKnown={forms.asksKnown && open.boardId === data.board.id} askerHears={follows.reaches(bare(open.createdBy.id))} origin={openFrom && <OriginLine from={openFrom} />} onLink={onlyHere(open.id) ? undefined : () => setLinking(open.id)}
           meetings={meetings} linkedWork={<><LinkedWork key={open.id} links={links.get(open.id) ?? []} times={meetings} today={today} canWrite={canLink} personal={personal} names={names} fresh={freshWork}
             onRemove={(l) => (isPrivate(l) ? mine.remove(l) : linked.remove(l))} onPutBack={(l) => (isPrivate(l) ? mine.putBack(l) : linked.putBack(l))}
             onOpen={(l) => openAny(linkNow(l, meetings), { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} /><TaskCode task={open} /></>} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} talk={talk} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}

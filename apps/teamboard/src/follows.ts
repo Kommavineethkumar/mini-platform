@@ -137,8 +137,8 @@ export function followNotices(h: Heard, o: NoticeOf): FollowNotice[] {
   if (!asker) return [followNotice(h, o)].flatMap((n) => n ?? []);
   const theirs = o.follows.filter((f) => f.person === asker.id), rest = o.follows.filter((f) => f.person !== asker.id);
   const own = theirs[0] ?? { t: "follow" as const, v: 1 as const, task: h.task.id, person: asker.id, at: 0 };
-  // Somebody who can only view the board has nothing to answer with.
-  const first = followNotice(h, { ...o, follows: [own] }, asker.role === "viewer" ? "" : ASKED_WORDS), others = followNotice(h, { ...o, follows: rest });
+  // Somebody who can only view the board has nothing to answer with, and whoever has the task does not judge their own work.
+  const first = followNotice(h, { ...o, follows: [own] }, asker.role === "viewer" || assignedUserId(h.task) === asker.id ? "" : ASKED_WORDS), others = followNotice(h, { ...o, follows: rest });
   return [...(first ? [{ ...first, asker: true as const }] : []), ...(others ? [others] : [])];
 }
 

@@ -76,6 +76,10 @@ it("asks whoever asked for it with a form whether it is what they needed, once i
   expect(all(done, "priya", ["priya"], "viewer")).toEqual([[true, "@{user:priya}: Finished: moved from Doing to Done."]]);
   expect(all(done, "ana", ["ana"])).toEqual([]);
   expect(all(done, "gone", ["asha"])).toHaveLength(1);
+  // Nor is somebody who has the task asked to judge their own work; they still hear that it is finished.
+  const own: Heard = { ...done, task: task({ column: "done", assignee: "user:priya" as Task["assignee"] }) };
+  expect(all(own, "priya", [])).toEqual([[true, "@{user:priya}: Finished: moved from Doing to Done."]]);
+  expect(all({ ...own, task: { ...own.task, assignee: "user:asha" as Task["assignee"] } }, "priya", [])).toEqual([[true, asked]]);
   // Any other change is told to who follows it, as before.
   expect(all({ task: task({ column: "doing" }), was: task(), sent: { column: "doing" } }, "priya", [])).toEqual([]);
   expect(all({ task: task({ column: "doing" }), was: task(), sent: { column: "doing" } }, "priya", ["priya"])).toEqual([[false, "@{user:priya}: Moved from To do to Doing."]]);
