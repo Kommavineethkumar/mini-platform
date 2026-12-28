@@ -168,6 +168,10 @@
       "types": "./src/atNames.ts",
       "default": "./src/atNames.ts"
     },
+    "./fieldWords": {
+      "types": "./src/fieldWords.ts",
+      "default": "./src/fieldWords.ts"
+    },
     "./joinedRecords": {
       "types": "./src/joinedRecords.ts",
       "default": "./src/joinedRecords.ts"

@@ -70,6 +70,7 @@ mod setup_page;
 pub mod store;
 pub mod sweep;
 pub mod tasks;
+mod team_widgets; // custom widgets in the Dashboard's team layout
 
 pub use http::{router, PortalState};
 pub use mini_contract;

@@ -1,0 +1,1 @@
+patch: In the ready-made Contract desk, a yes is to the text that was read: with another document or link in the same draft it is asked for again, also when that change came from somebody with no connection

@@ -222,3 +222,22 @@ updates("a computer whose Mini is from before keeps its own records and takes no
     await until("both, on both", async () => { if (c.bar().includes("Add this computer")) await c.press("Add this computer"); return [a, c].every((x) => x.list() === "Acme New -|Birch New -"); }, 30_000);
   } finally { await Promise.all(pages.map((p) => p.close().catch(() => {}))); await t.end(); rmSync(dir, { recursive: true, force: true }); }
 }, 300_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an app Kim keeps for one person alone is in the Library of the other computer and can be added there; Lee never sees it", async () => {
+  const t = await team({ people: ["Kim", "Lee"], apps: [] });
+  try {
+    const desk = t.of("Kim"), lee = t.of("Lee"), laptop = await t.join({ name: "Laptop", sameAs: "Kim" });
+    // What the Share window sends (ui/shell/src/pages/library/ShareApp.tsx).
+    const r = await desk.call("POST", "/packages/publish", { base64: Buffer.from(dealsApp()).toString("base64"), account: desk.account, scope: { kind: "user", id: desk.id } });
+    expect(r.listing).toMatchObject({ status: "approved", scopeKind: "user" });
+    const has = async (p: Person): Promise<Json> => ((await p.call("GET", "/catalog?context=current&refresh=1")) as Json[]).find((e) => e.packageId === APP);
+    const there = await until("the app in the other Library", () => has(laptop));
+    expect(there).toMatchObject({ scopeKind: "user", source: `portal:${laptop.account}` });
+    await laptop.add({ kind: "catalog", from: laptop.account, packageId: APP, version: "1.0.0" });
+    expect((await has(laptop)).installed).toBeTruthy();
+    expect(await has(lee)).toBeUndefined();
+    // Taken off again: a new computer no longer finds it, and the copy that was added stays.
+    await desk.call("POST", `/portal/${desk.account}/listings/${r.listing.id}/withdraw`, {});
+    await until("it is gone from the Library", async () => (await has(desk)) === undefined || (await has(desk)).source === "local");
+  } finally { await t.end(); }
+}, 240_000);

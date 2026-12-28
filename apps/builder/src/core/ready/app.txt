@@ -125,10 +125,10 @@ function ticked(table, done, what) {
 
 // ---- Colours and pictures ----
 const tint = tintsBy(HUES);
-/** For the eye only: the words beside it say the same. */
+/** The words beside it say the same. */
 const unread = (el) => { el.setAttribute("aria-hidden", "true"); return el; };
 //#face
-/** A person: a circle with initials. Nobody yet: an empty one. */
+/** A person as a circle with their initials, or an empty one. */
 function face(name) {
   const words = (name || "").replace(/^the /i, "").split(/[\s,&]+/).filter((w) => /^\p{L}/u.test(w));
   if (!words.length) return unread(make("span", "face nobody"));
@@ -204,6 +204,10 @@ function dueTag(date, done) {
   el.title = dateWords(date);
   return el;
 }
+//#press
+/** What people do most, by Mini. */
+const quick = (table, r, o) => mini.quick(table, r, { change: (...x) => change(table, ...x), ...o/*#acts*/, ...(PAGES[table]?.acts && { skip: ["next", "done"] })/*#end*/ });
+//#end
 //#steps
 /** A number changed one at a time, right where it stands. */
 function steps(table, r) {
@@ -257,7 +261,7 @@ function row(table, r, from) {
   open.addEventListener("click", () => openRecord(table, r.id));
   li.append(open);
   const side = [show.due && dueTag(show.due(r), done), show.side?.(r) && make("span", "due", show.side(r)), show.tag && tag(show.tag(r))/*#steps*/, show.steps && steps(table, r)/*#end*/, ticks && lead].filter(Boolean);
-  if (side.length) li.append(make("span", "ends", ...side));
+  if (side.length) li.append(make("span", "ends", ...side));/*#press*/ li.append(quick(table, r, ticks && { skip: ["done"] }));/*#end*/
   return li;
 }
 /** Rows, under headings by `group`. `all`: what the headings count. */
@@ -273,7 +277,7 @@ let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
 /** The record whose own page is open: { table, id }. */
 let page = null;
 /** Whether an open record stands beside its list, in a wide window. */
-const beside = () => !!page && VIEWS[view].kind === "list" && document.querySelector("main").clientWidth >= 940;
+const beside = () => !!page && document.body.clientWidth >= (VIEWS[view].kind === "list" ? 940 : 1180);
 /** The page that was open when its table went, as in sharing. */
 let wasAt = null;
 /** The button's own words, for a view of its records. */
@@ -381,7 +385,7 @@ function drawBoard(name, v) {
   for (const lane of box.querySelectorAll(".lane")) tint(lane, lane.dataset.lane, true);
   for (const card of box.querySelectorAll(".mk-card")) {
     const lead = SHOW[v.table].lead?.(TABLES[v.table].get(card.dataset.id), "board");
-    if (lead) card.querySelector(".mk-foot").prepend(lead);
+    if (lead) card.querySelector(".mk-foot").prepend(lead);/*#press*/ card.append(quick(v.table, TABLES[v.table].get(card.dataset.id), { skip: ["next", "done"] }));/*#end*/
   }
 }
 //#end
@@ -482,6 +486,10 @@ function openRecord(table, id) {
   page = { table, id };
   wasAt = null;
   draw();
+//#board
+  // The board is less wide now.
+  if (beside()) document.querySelector('.mk-card[aria-current]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+//#end
   if (beside()) return; // the list stays as it is
   scrollTo(0, 0);
   $("back").focus({ preventScroll: true });
@@ -518,7 +526,7 @@ function drawRecord() {
     select.disabled = !mini.can("edit", table, id);
     select.addEventListener("change", () => change(table, id, { [field]: select.value }));
     return tint(select, r[field], true);
-  })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*/);
+  })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*//*#press*/, quick(table, r, { most: 3, words: true })/*#end*/);
 //#acts
   // The next steps. One that asks for a reason opens the comments.
   if (mini.can("edit", table, id)) $("record-quick").prepend(...(about.acts?.(r) || []).map(([words, values, why], i) => {
@@ -605,7 +613,7 @@ function edit(table, id, given = {}, then = null) {
   $("editor-remove").hidden = !opened || !mine;
   $("editor-save").hidden = $("editor-fields").disabled = !mine;
   $("editor-cancel").textContent = mine ? "Cancel" : "Close";
-  form = fields($("editor-fields"), table, opened || { /*#money*/currency: currency(), /*#end*/...FRESH[table]?.(given), ...given }/*#own*/, OWN[table]/*#end*/);
+  form = fields($("editor-fields"), table, opened || { /*#money*/currency: currency(), /*#end*/...FRESH[table]?.(given), ...given }, /*#own*/OWN[table] || /*#end*/null, given);
 //#money
   for (const el of $("editor-fields").querySelectorAll('[name="currency"]')) el.closest(".label").hidden = true;
 //#end
@@ -659,7 +667,7 @@ function tellMini() {
 }
 
 // ---- Drawing ----
-/** Everything on screen, from the records, after every change. */
+/** Everything on screen, after every change. */
 function draw() {
   redraw();
   whileRead(tellMini);
@@ -683,7 +691,9 @@ function drawPage() {
   const v = VIEWS[view];
   $("headline").textContent = headline();
   const both = beside();
-  document.querySelector("main").classList.toggle("beside", both);
+  const { classList } = document.querySelector("main");
+  classList.toggle("beside", both);
+  classList.toggle("broad", both && v.kind !== "list");
   $("add").replaceChildren(v.table === ADD.table ? ADD.words : `New ${WORDS[v.table].one}`);
   const start = $(`${view}-empty`)?.querySelector("[data-add]");
   if (start) {
@@ -704,6 +714,9 @@ function drawPage() {
   mini.viewing?.(page?.table, page?.id);
   if (page) drawRecord();
   if (!page || both) DRAW[v.kind](view, v);
+//#board
+  if (both) document.querySelector(`.mk-card[data-id="${page.id}"]`)?.setAttribute("aria-current", "true");
+//#end
   // The control in use keeps the keyboard.
   if (held && document.activeElement?.dataset?.key !== held) document.querySelector(`[data-key="${held}"]`)?.focus({ preventScroll: true });
 }

@@ -1767,6 +1767,9 @@ fn finish_authorized_install(
     // of cannot be moved: both are refused before anything changes.
     migrate::check_before(state, previous.as_ref(), &pkg.manifest)?;
     let dir = unpack(state, &pkg)?;
+    if previous.is_none() && state.store.apps_by_id(&pkg.manifest.id)?.is_empty() {
+        crate::shareddata::provider_gone(state, &pkg.manifest.id)?;
+    }
     let old_grants: Vec<Grant> = state.store.grant_list(Some(&pkg.manifest.id))?.into_iter().filter(|g| g.scope == scope).collect();
     let app = InstalledApp {
         id: pkg.manifest.id.clone(),
@@ -2047,6 +2050,7 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
     if last_install {
         state.store.grants_delete_for_app(id, None)?;
         crate::made_access::removed(state, id)?;
+        crate::shareddata::provider_gone(state, id)?;
         // A request that was already authenticated when the first stop ran can still open a terminal or a
         // call before the rows went. Sweep once more now they are gone, before any file is removed.
         // The rows are already gone, so this sweep must not abort: a survivor is reported, not an error.

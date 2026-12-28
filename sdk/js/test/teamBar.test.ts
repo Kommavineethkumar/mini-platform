@@ -540,6 +540,11 @@ describe("comments on a record", () => {
     await press("Comment");
     expect(bar()?.querySelector("[role=alert]")).toBeNull();
     expect(comment).toHaveBeenLastCalledWith("deals", "a", "");
+    comment.mockRejectedValueOnce(new Error("Write your comment first."));
+    await press("Comment");
+    expect(bar()?.querySelector("[role=alert]")?.textContent).toBe("Write your comment first.");
+    await type("C");
+    expect(bar()?.querySelector("[role=alert]")).toBeNull();
     await type("Call them"); await key("Enter", { ctrlKey: true });
     expect(comment).toHaveBeenLastCalledWith("deals", "a", "Call them");
     expect(did).toHaveBeenLastCalledWith("commented on", "deals");
@@ -595,6 +600,7 @@ describe("comments on a record", () => {
     }
     /** The person goes on in the app. */
     const inApp = () => { const b = document.createElement("button"); document.body.append(b); b.focus(); return b; };
+    const buttons = () => [...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
     const about = () => /Comments on (Acme|Beta|Acorn)/.exec(bar()?.textContent ?? "")?.[1] ?? null;
 
     it("another record's page, and closed with the last one", async () => {
@@ -625,6 +631,9 @@ describe("comments on a record", () => {
       await p.page("b");
       await press("1 comment"); await press("Acme"); inApp();
       await p.page("b"); expect(about()).toBe("Acme");
+      // Another record's page is open: there is a way to this one. With its own page open there is nothing to open.
+      expect(buttons()).toContain("Open Acme");
+      await p.page("a"); expect(about()).toBe("Acme"); expect(buttons()).not.toContain("Open Acme");
       await p.page("c"); expect(about()).toBe("Acorn");
       await press("Back"); expect(rows()[0]).toContain("Acme");
     });
@@ -1376,6 +1385,13 @@ describe("changes made with no connection", () => {
     expect(settleClash).toHaveBeenLastCalledWith("deals/b", "theirs");
     expect(bar()?.querySelector("li")).toBeNull();
     expect(bar()?.textContent).toContain("Shared with Design");
+  });
+  it("names what the record belongs to, where its own name fits many", async () => {
+    const { team } = fakeTeam({ ...on, clashes: 1 }), w = { people: { one: "person", title: "name" }, months: { one: "month", title: "month", fields: [{ name: "marks", type: "long" }, { name: "person", type: "link", table: "people" }] } };
+    Object.assign(team, { records: () => [{ table: "people", id: "p", value: { name: "Kai" }, at: 1 }], clashes: () => [{ key: "months/a/marks", table: "months", id: "a", kind: "field", field: "marks", mine: "8 Late", theirs: "8 Away", value: { month: "2026-12", person: "p" }, by: "Sam Lee", at: 1 }] });
+    off = mountTeamBar(team, document, undefined, { words: w }); await tick();
+    await press("Choose");
+    expect(bar()?.querySelector("li")?.textContent).toContain("Marks of 2026-12 · Kai");
   });
   it("names both where it is about a record of another app, and offers no way to keep the two in one", async () => {
     const { team } = fakeTeam({ ...on, clashes: 1 }), w = { deals: { one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "customer", type: "record", was: ["client"] }] } };

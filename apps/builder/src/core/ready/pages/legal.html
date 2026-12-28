@@ -44,7 +44,7 @@ h3 { font-size: 16px; }
       <section class="panel pane-detail" id="one" aria-labelledby="one-name">
         <button class="button quiet back" type="button" id="back">Back</button>
         <div><h2 id="one-name"></h2><p id="one-stage"></p><p class="sub" id="one-where"></p></div>
-        <p class="words" id="one-brief"></p>
+        <div class="words" id="one-brief"></div>
         <div class="toolbar" id="one-acts"></div>
         <div class="verdict" id="verdict"></div>
         <div id="yes"></div>
@@ -64,7 +64,7 @@ h3 { font-size: 16px; }
 {"contracts":{"one":"contract","many":"contracts","title":"contract","fields":{"contract":"text!","other":"text!","kind":"choice: Other | Buying | Selling | Confidentiality | Work | Rent","worth":"text","need":"date","askedBy":"text","who":"text","brief":"long","signedOn":"text","signedBy":"text","signed":"file","goesOn":"choice: Ends on its last day | Goes on until somebody cancels | Has no last day","ends":"date","notice":"number","plan":"choice: Not decided | Keep | Cancel","told":"text","stopped":"text"},"labels":{"contract":"what is it for?","other":"with whom?","need":"needed by","askedBy":"who asks","who":"who looks after it","brief":"what we want, and must not agree to","signedOn":"signed on","signedBy":"who signed for us","signed":"the signed copy","goesOn":"after that","ends":"last day, or when it goes on","notice":"days of notice","stopped":"why it stops"}},
  "drafts":{"one":"draft","many":"drafts","title":"what","fields":{"contract":"link!: contracts","what":"text!","side":"choice: Ours | Theirs","file":"file","page":"url","note":"long","state":"choice: Here | With them | They agree | They want changes","sentOn":"text","answer":"date","said":"long"},"labels":{"what":"its name","side":"whose draft","file":"the document","page":"or a link to it","note":"what changed","answer":"answer by","said":"what they want changed"}},
  "asks":{"one":"yes to get","many":"yeses to get","title":"who","fields":{"draft":"link!: drafts","who":"text!","about":"text","closedOn":"text"},"labels":{"who":"who has to say yes?","about":"what they look at","closedOn":"no longer asked since"}},
- "answers":{"one":"answer","many":"answers","title":"who","fields":{"ask":"link!: asks","who":"text!","yes":"yesno","said":"long","day":"text"},"labels":{"said":"what has to change"}},
+ "answers":{"one":"answer","many":"answers","title":"who","fields":{"ask":"link!: asks","who":"text!","yes":"yesno","said":"long","day":"text","read":"text"},"labels":{"said":"what has to change","read":"which text they read"}},
  "duties":{"one":"promise","many":"promises","title":"duty","fields":{"contract":"link!: contracts","duty":"text!","who":"text","due":"date","done":"yesno"},"labels":{"duty":"what did we promise?","who":"who does it","due":"by when"}}}
 </script>
 <script>
@@ -102,7 +102,11 @@ const early = (a, b) => a.createdAt - b.createdAt;
 const draftsOf = (c) => partsOf("drafts", "contract", c.id).sort(early);
 const last = (c) => draftsOf(c).pop();
 const asksOf = (d) => partsOf("asks", "draft", d.id).sort(early);
-const answerOf = (a) => partsOf("answers", "ask", a.id).sort(early).pop();
+const lastAnswer = (a) => partsOf("answers", "ask", a.id).sort(early).pop();
+/** The text of a draft, in words that change when another document or link takes its place. */
+const textOf = (d) => line(d?.file?.name, d?.file?.size, d?.page) || "nothing yet";
+/** A yes is to the text that was read. Where the draft holds another one now, also when that came from somebody with no connection, it is asked for again. */
+const answerOf = (a) => { const x = lastAnswer(a); return x?.yes && x.read && x.read !== textOf(TABLES.drafts.get(a.draft)) ? undefined : x; };
 const dutiesOf = (c) => partsOf("duties", "contract", c.id).sort((a, b) => a.done - b.done || (a.due || "9").localeCompare(b.due || "9"));
 const ownerOf = (table, r) => (table === "contracts" ? r : r && (r.contract ? TABLES.contracts.get(r.contract) : ownerOf("", TABLES.drafts.get(r.draft) || TABLES.asks.get(r.ask))));
 const agreed = (d) => d.side === "Theirs" || d.state === "They agree";
@@ -176,7 +180,7 @@ function drawOne(c) {
   $("one-name").textContent = c.contract;
   $("one-stage").textContent = line(isSigned(c) ? lifeOf(c) : stage, d && !c.signedOn && `Draft ${n}`);
   $("one-where").textContent = line(c.other, c.kind, c.worth, needed(c), c.askedBy && `${c.askedBy} asks`);
-  $("one-brief").textContent = c.brief;
+  $("one-brief").replaceChildren(c.brief ? mini.long(c.brief) : "");
   $("one-brief").hidden = !c.brief;
   $("one-acts").replaceChildren(keeper(c), ...[...talk("contracts", c), changer("Change", "quiet", "contracts", c.id, () => ask("contracts", c.signedOn ? [...FIRST, ...AFTER] : FIRST, { id: c.id }), "change"),
     button("Copy", "quiet", () => copyText(c.contract, record(c)), "copy"),
@@ -252,13 +256,13 @@ function lifeNext(c) {
 const like = (a, b) => { const [x, y] = [a, b].map((n) => (n || "").trim().toLowerCase()); return !!x && (x === y || x.startsWith(`${y} `) || y.startsWith(`${x} `)); };
 const mayAnswer = (a) => may("add", "answers") && (isMe(a.who) || (runs() && !teammates().some((p) => like(p.name, a.who))));
 function answer(c, a, yes) {
-  const given = { ask: a.id, who: me() || a.who, day: today(), yes };
+  const given = { ask: a.id, who: me() || a.who, day: today(), yes, read: textOf(TABLES.drafts.get(a.draft)) };
   if (!yes) return ask("answers", ["said"], { given, title: "Not yet", why: c.contract, words: "Send it back", then: undone("answers", `Sent back: ${short(c.contract)}`) });
   undone("answers", `Yes: ${short(c.contract)}`)(add("answers", given));
 }
 function askRow(c, a, inTodo) {
   const x = answerOf(a), mine = mayAnswer(a) && !c.signedOn, name = `${a.who}, ${c.contract}`;
-  return make("li", "item row", make("div", "grow", inTodo ? button(c.contract, "press", () => open(c), `go ${a.id}`) : person(a.who), make("p", "sub", line(inTodo && c.other, a.about, x && nearly(x.day), x && !isMe(a.who) && !like(x.who, a.who) && `written down by ${x.who}`)), x && !x.yes && make("p", "words", x.said)),
+  return make("li", "item row", make("div", "grow", inTodo ? button(c.contract, "press", () => open(c), `go ${a.id}`) : person(a.who), make("p", "sub", line(inTodo && c.other, a.about, !x && lastAnswer(a) && "said yes before the text changed", x && nearly(x.day), x && !isMe(a.who) && !like(x.who, a.who) && `written down by ${x.who}`)), x && !x.yes && make("div", "words", mini.long(x.said))),
     !x && !mine && make("span", "state none", "Not answered"), x && !inTodo && make("span", `state ${x.yes ? "good" : "bad"}`, x.yes ? "Yes" : "Not yet"),
     inTodo && docOf(TABLES.drafts.get(a.draft)).filter(Boolean),
     mine && [(!x || !x.yes) && named(button(x ? "Yes after all" : "Yes", x ? "quiet" : "primary", () => answer(c, a, true), `yes ${a.id}`), `${x ? "Yes after all" : "Yes"}: ${name}`), (!x || x.yes) && named(button(x ? "Not after all" : "Not yet", "quiet", () => answer(c, a, false), `no ${a.id}`), `${x ? "Not after all" : "Not yet"}: ${name}`)].filter(Boolean),

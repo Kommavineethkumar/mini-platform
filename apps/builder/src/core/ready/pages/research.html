@@ -26,6 +26,7 @@
 .ask .label { width: 100%; }
 .ask textarea { min-height: 64px; }
 h3 { font-size: 16px; overflow-wrap: anywhere; }
+.sub + .heard { margin-top: 10px; }
 .heard > li { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--border); }
 .heard > li > :first-child { flex: 1 1 260px; }
 .heard select.field { min-height: 34px; font-size: 13px; }
@@ -34,9 +35,10 @@ h3 { font-size: 16px; overflow-wrap: anywhere; }
 .finding .meter-bar { max-width: 320px; }
 .said-by { display: grid; gap: 10px; }
 .said-by > li { padding-inline-start: 14px; border-inline-start: 3px solid var(--accent-soft); }
+.said-by .press { color: var(--muted); font-size: 13px; }
 .ideas > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .ideas > li > .grow { flex: 1 1 220px; min-width: 0; }
-.group h2 { padding: 14px 0 2px; font-size: 13px; }
+.group h2 { padding: 14px 0 8px; font-size: 13px; }
 .group:first-child h2 { padding-top: 0; }
 .votes { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 #say textarea { min-height: 72px; }
@@ -62,9 +64,9 @@ h3 { font-size: 16px; overflow-wrap: anywhere; }
       <section class="panel pane-detail" id="one" aria-labelledby="one-name">
         <button class="button quiet back" type="button" id="back">Back</button>
         <div><h2 id="one-name"></h2><p class="far" id="one-when"></p></div>
-        <p class="note" id="one-note"></p>
+        <div class="note" id="one-note"></div>
         <div class="toolbar" id="one-acts"></div>
-        <details id="guide" open><summary>What to ask</summary><p class="note" id="guide-text"></p></details>
+        <details id="guide" open><summary>What to ask</summary><div class="note" id="guide-text"></div></details>
         <form class="ask" id="hear" data-mini-needs="add notes"><label class="label">What did they say or do?<textarea class="field" id="hear-text" maxlength="1000" placeholder="One thing at a time, in their own words. Ctrl or Command and Enter adds it"></textarea></label><button class="button primary" id="hear-go">Add</button></form>
         <ul class="heard" id="heard"></ul>
       </section>
@@ -92,7 +94,7 @@ h3 { font-size: 16px; overflow-wrap: anywhere; }
 </form></dialog>
 <script type="application/json" data-mini-tables>
 {"studies":{"one":"question","many":"questions","title":"ask","fields":{"ask":"text!","lead":"text","people":"number","by":"date","guide":"long","closed":"yesno"},"labels":{"ask":"what do you want to find out?","lead":"who looks after it","people":"how many people to talk to","by":"answer by","guide":"what to ask everybody","closed":"it is answered"}},
- "talks":{"one":"interview","many":"interviews","title":"who","fields":{"who":"text!","study":"link!: studies","kind":"text","by":"text","at":"datetime","place":"text","note":"long"},"labels":{"who":"who do you talk to?","kind":"who they are to you","by":"who asks","at":"when","place":"where, or how","note":"good to know"}},
+ "talks":{"one":"interview","many":"interviews","title":"who","fields":{"who":"text!","study":"link!: studies","kind":"text","by":"text","at":"datetime","place":"text","note":"long"},"labels":{"who":"who do you talk to?","kind":"who they are to you","by":"who talks to them","at":"when","place":"where, or how","note":"good to know"}},
  "notes":{"one":"thing said","many":"things said","title":"said","fields":{"said":"long!","talk":"link!: talks","finding":"link: findings","by":"text"},"labels":{"said":"what they said or did","by":"written down by"}},
  "findings":{"one":"finding","many":"findings","title":"what","fields":{"what":"text!","study":"link!: studies","more":"long"},"labels":{"what":"what did you learn?","more":"what is behind it"}},
  "ideas":{"one":"idea","many":"ideas","title":"idea","fields":{"idea":"text!","finding":"link!: findings","size":"choice: Not known | Small | Medium | Large","who":"text","decision":"choice: Open | Build it | Later | Not now","why":"long","decidedBy":"text","decidedOn":"text","done":"yesno","told":"yesno"},"labels":{"idea":"what could you build?","size":"how much work","who":"who builds it","done":"it is out","told":"the people who said it know"}},
@@ -171,18 +173,18 @@ function drawTalks() {
 function drawOne(t, s) {
   $("one-name").textContent = t.who;
   $("one-when").textContent = line(whenOf(t), t.place, t.kind);
-  $("one-note").textContent = t.note;
+  $("one-note").replaceChildren(t.note ? mini.long(t.note) : "");
   $("one-note").hidden = !t.note;
   $("one-acts").replaceChildren(taker("talks", t.id, t.by, `the interview with ${t.who}`, () => changeAll("talks", [[t.id, { by: me() }]], `You ask ${short(t.who)}`), "I ask them", "Nobody asks them yet"), ...talk("talks", t), changer("Change", "quiet", "talks", t.id, () => edit("talks", { id: t.id }), "change"));
   // What is half typed belongs to its interview, and is there again after the window was closed.
   if ($("hear").dataset.talk !== t.id) { $("hear").dataset.talk = t.id; $("hear-text").value = load(`typed ${t.id}`, ""); }
   $("guide").hidden = !s.guide;
-  $("guide-text").textContent = s.guide;
+  $("guide-text").replaceChildren(s.guide ? mini.long(s.guide) : "");
   $("heard").replaceChildren(...heardFrom(t).map((n) => heardRow(n)));
 }
 function heardRow(n, from) {
   const all = findingsOf(study()), at = all.find((f) => f.id === n.finding), t = TABLES.talks.get(n.talk);
-  const words = may("edit", "notes", n.id) ? named(button(n.said, "press", () => edit("notes", { id: n.id }), `note ${n.id}${from ? " too" : ""}`), `Change: ${short(n.said)}`) : make("p", "", n.said);
+  const words = may("edit", "notes", n.id) ? named(button(n.said, "press", () => edit("notes", { id: n.id }), `note ${n.id}${from ? " too" : ""}`), `Change: ${short(n.said)}`) : mini.long(n.said);
   let where = at && make("span", "tag", at.what);
   if (may("edit", "notes", n.id)) {
     where = named(make("select", "field", new Option("Not sorted yet", ""), all.map((f) => new Option(short(f.what), f.id, false, f.id === at?.id)), may("add", "findings") && new Option("A new finding\u2026", "+")), `The finding for: ${short(n.said)}`);
@@ -229,8 +231,8 @@ function drawFindings() {
     const quotes = quotesOf(f), people = saidIt(f).length, few = wide.has(f.id) ? quotes : quotes.slice(0, 3), bar = named(make("div", "meter-bar"), ofAll(f));
     bar.setAttribute("role", "img");
     bar.style.setProperty("--v", heard ? people / heard : 0);
-    return make("section", "panel finding", make("div", "head", make("h3", "grow", nameOf("findings", f, f.what)), ...talk("findings", f)), f.more && make("p", "note", f.more), make("div", "", make("p", "sub", people ? ofAll(f) : "Nobody said it yet"), bar),
-      make("ul", "said-by", ...few.map((n) => make("li", "", make("p", "", n.said), button(TABLES.talks.get(n.talk).who, "press sub", () => openTalk(TABLES.talks.get(n.talk)), `from ${n.id}`)))),
+    return make("section", "panel finding", make("div", "head", make("h3", "grow", nameOf("findings", f, f.what)), ...talk("findings", f)), f.more && make("div", "note", mini.long(f.more)), make("div", "", make("p", "sub", people ? ofAll(f) : "Nobody said it yet"), bar),
+      make("ul", "said-by", ...few.map((n) => make("li", "", mini.long(n.said), button(TABLES.talks.get(n.talk).who, "press", () => openTalk(TABLES.talks.get(n.talk)), `from ${n.id}`)))),
       quotes.length > few.length && button(`Show all ${quotes.length}`, "quiet", () => { wide.add(f.id); redraw(); }, `all ${f.id}`),
       make("ul", "ideas", ...ideasOf(f).map((i) => make("li", "", make("span", "grow", nameOf("ideas", i, i.idea)), stateOf(i)))),
       make("div", "toolbar", adder("Add an idea", "", "ideas", () => newIdea(f), `idea ${f.id}`)));
@@ -276,7 +278,7 @@ function drawBuild() {
     const what = made(i), on = by.get(i.id) || [], my = mine.some((v) => v.idea === i.id), act = (words, name, press) => named(changer(words, name, "ideas", i.id, press, `${words} ${i.id}`), `${words}: ${i.idea}`), tell = what === "Out" && !i.told && toTell(i);
     const names = `${count(on.length, "vote")}: ${on.map((v) => v.who).join(", ")}`, faces = !what && !shut && on.length > 0 && named(make("span", "votes", ...on.slice(0, 6).map((v) => face(v.who)), count(on.length, "vote")), names);
     if (faces) { faces.setAttribute("role", "img"); faces.title = names; }
-    return make("li", "", make("div", "grow", nameOf("ideas", i, i.idea), make("p", "sub", line(findingOf(i).what, ofAll(findingOf(i)), i.size && i.size !== "Not known" && `${i.size} piece of work`)), i.why && make("p", "", i.why), what && make("p", "sub", line(i.decidedBy && `Decided by ${i.decidedBy}`, dateWords(i.decidedOn))), tell && make("p", "", tell.length ? `Tell ${tell.join(", ")}: they asked for it.` : "Nobody waits to hear it.")),
+    return make("li", "", make("div", "grow", nameOf("ideas", i, i.idea), make("p", "sub", line(findingOf(i).what, ofAll(findingOf(i)), i.size && i.size !== "Not known" && `${i.size} piece of work`)), i.why && mini.long(i.why), what && make("p", "sub", line(i.decidedBy && `Decided by ${i.decidedBy}`, dateWords(i.decidedOn))), tell && make("p", "", tell.length ? `Tell ${tell.join(", ")}: they asked for it.` : "Nobody waits to hear it.")),
       ...(what === "Build it" ? [taker("ideas", i.id, i.who, i.idea, () => change(i, { who: me() }, "You build it"), "I build it", "Nobody builds it yet")] : []), faces,
       ...(what ? [] : [my ? may("edit", "votes", mine.find((v) => v.idea === i.id).id) && named(button("Take my vote back", "quiet", () => unvote(i), `vote ${i.id}`), `Take my vote back: ${i.idea}`) : left > 0 && named(adder("Vote", "", "votes", () => vote(i), `vote ${i.id}`), `Vote: ${i.idea}`), act("Decide", my || !left ? "" : "quiet", () => ask(i))]),
       ...(what === "Build it" ? [act("It is out", "", () => change(i, { done: true }, "Out"))] : []), tell && tell.length > 0 && act("They know it", "", () => change(i, { told: true }, "Told")),

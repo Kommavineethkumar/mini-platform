@@ -21,7 +21,7 @@ with their workspace came along already (`builder-team-data.md`); this is for th
 | Two fields of one record | Both changes, without a question |
 | The same field | The other computer's value, and a question with both. What this one had is kept until they choose |
 | Removed on one, changed on the other | The changed record stays, and the app says so |
-| Two saved views | Both |
+| Two saved views, or two templates | Both |
 | The same saved view, or the same setting | The other computer's, and a question |
 
 Offline, the app goes on as before and says that the changes wait. They go when the connection is back.

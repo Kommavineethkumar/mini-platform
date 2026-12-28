@@ -20,8 +20,8 @@ export interface OwnKept {
   settings: string;
   /** What of those stays on each computer: marks that only mean something there. */
   stays?: readonly string[];
-  /** The settings that hold a list of saved views (`[{id, …}]`, as text): two lists are put together view by view. */
-  lists?: string;
+  /** Starts of the settings that hold a list of saved views or templates (`[{id, …}]`, as text): two lists are put together one by one. */
+  lists?: readonly string[];
   /** `fn` hears the storage keys that changed, by whom ever; null when some may have been missed. */
   watch?(fn: (keys: string[] | null) => void): void;
   /** Settled once what was typed a moment ago is stored. */
@@ -107,7 +107,7 @@ function joinRows(base: RecordValue | undefined, mine: RecordValue, theirs: Reco
   const { send, fields } = takeApart(base ? strip(base) : {}, made, now);
   return { value: { ...(send ?? now), [VIEW_TIME]: Math.max(Number(mine[VIEW_TIME]) || 0, Number(theirs[VIEW_TIME]) || 0) + 1 }, fields };
 }
-/** Two lists of saved views, view by view. A view that both changed stays as the other computer has it. */
+/** Two lists of saved views or templates, one by one. A view that both changed stays as the other computer has it. */
 function joinLists(base: unknown, mine: unknown, theirs: unknown): { value: unknown; lost: boolean } | null {
   const list = (v: unknown) => { const l = parsed(v); return Array.isArray(l) && l.every((x) => isRecord(x) && typeof x.id === "string") ? (l as { id: string }[]) : null; };
   const was = list(base) ?? [], here = list(mine), there = list(theirs);
@@ -288,7 +288,7 @@ export function openOwnDevices(host: OwnHost, o: { key: string; tables: readonly
             if (fields.length) lost.push({ table: p.table, id, mine: Object.fromEntries(fields.map((f) => [f, (l.value as RecordValue)[f]])), at: Date.now() });
             if (!same(value, r.value)) set(value);
           } else {
-            const { value, lost: gone } = joinSettings((b?.v as { v?: unknown } | undefined)?.v, (l.value as { v: unknown }).v, (r.value as { v: unknown }).v, !!kept.lists && l.name.startsWith(kept.lists));
+            const { value, lost: gone } = joinSettings((b?.v as { v?: unknown } | undefined)?.v, (l.value as { v: unknown }).v, (r.value as { v: unknown }).v, !!kept.lists?.some((x) => l.name.startsWith(x)));
             if (!(await bring(id, { v: value }, r.seq, l.raw))) return;
             // Two computers that never met: the layout of the ones that are on is what the person asked for.
             if (gone && b) lost.push({ table: "", id, mine: { v: (l.value as { v: unknown }).v }, at: Date.now() });

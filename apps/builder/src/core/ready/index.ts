@@ -195,6 +195,7 @@ const PAGES: Readonly<Record<string, () => Promise<{ default: ReadyPage }>>> = {
   helpers: () => import("./pages/helpers"),
   oncall: () => import("./pages/oncall"),
   frontdesk: () => import("./pages/frontdesk"),
+  homes: () => import("./pages/homes"),
   jobs: () => import("./pages/jobs"),
   notices: () => import("./pages/notices"),
   rooms: () => import("./pages/rooms"),
