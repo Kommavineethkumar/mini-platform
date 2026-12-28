@@ -7,6 +7,7 @@
 // page (`PANEL_FILE`), loaded once the app is up, so an app that keeps records opens as fast as before. Each lives in a shadow
 // root, so the app's styles and these do not meet, and the window sits beside <body>, where an app that draws its page again does
 // not take it away.
+import { typedAgain } from "@mini/types/plainLong";
 import { columnReader } from "../sheet/columns";
 import { SHEET_LIMITS, sheetReader, type Book, type Sheet } from "../sheet/read";
 import { cellReader, COPY_KIND, type Goes, recordWriter, type RowProblem, rowTaker, type Taken, type WordMeans } from "./bring";
@@ -142,6 +143,7 @@ interface PanelKit {
   columns: typeof columnReader;
   cells: typeof cellReader;
   taker: typeof rowTaker;
+  again: typeof typedAgain;
   writer: typeof recordWriter;
   bulk: typeof recordBulk;
   book: typeof importBook;
@@ -161,7 +163,7 @@ export const recordsWaySource = (): string => `(io)=>(${recordsWay.toString()})(
 /** The window, as the text of `PANEL_FILE`. */
 export function recordsPanelSource(app: string): string {
   const config: PanelConfig = { brought: BROUGHT_IN, joined: { field: JOINED_FROM, most: JOINED_MOST }, app, css: WINDOW_CSS, limits: SHEET_LIMITS, kind: COPY_KIND, paper: PAPER_CSS, ink: PRINT_CSS };
-  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()}),sheet:(${sheetWriter.toString()}),print:(${printer.toString()}),out:(${recordsOutScreen.toString()}),samples:(${sampleMaker.toString()}),ties:(${recordTies.toString()})}`;
+  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),again:(${typedAgain.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()}),sheet:(${sheetWriter.toString()}),print:(${printer.toString()}),out:(${recordsOutScreen.toString()}),samples:(${sampleMaker.toString()}),ties:(${recordTies.toString()})}`;
   return `// Mini's own: brings records in from a spreadsheet, prints them or saves them as one, keeps a copy, and looks after many at once.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
 }
 
@@ -738,7 +740,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     };
     const goes = cells.goes(t, j.map);
     const by = goes.find((g) => g.field.name === t.title && ["text", "long", "email", "url", "number"].includes(g.field.type));
-    const taker = kit.taker(tools, io.tables, t, rowsOf, { limit: io.limit(), whole: true, ...(by && j.found !== "all" ? { match: t.title, found: j.found } : {}) });
+    const taker = kit.taker(tools, io.tables, t, rowsOf, { limit: io.limit(), whole: true, again: kit.again, ...(by && j.found !== "all" ? { match: t.title, found: j.found } : {}) });
     const loose: RowProblem[] = [];
     const late: RowProblem[] = [];
     const unknown: Plan["unknown"] = [];
@@ -781,7 +783,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       return c?.assumed ? (j.order ?? c.order ?? "day") : (columns.dateOrder(j.read.rows.map((r) => cells.cellOf(g, r)))?.order ?? "day");
     });
     const names = new Map<string, AppRecord[]>();
-    for (const r of by ? rowsOf(t.name) : []) { const n = String(r[t.title] ?? "").trim().toLowerCase(), all = names.get(n); if (all) all.push(r); else names.set(n, [r]); }
+    for (const r of by ? rowsOf(t.name) : []) { const n = taker.sign(r[t.title]), all = names.get(n); if (all) all.push(r); else names.set(n, [r]); }
     let here = 0;
     const rows: Plan["rows"] = new Map();
     const passed: Plan["passed"] = [];
@@ -822,7 +824,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
         }
       });
       if (!fits) continue;
-      if (by && names.get(String(values[t.title] ?? "").trim().toLowerCase())?.some((r) => taker.belongs(r, values))) here++;
+      if (by && names.get(taker.sign(values[t.title]))?.some((r) => taker.belongs(r, values))) here++;
       const got = taker.take(at, { ...values });
       if (got === "skipped") passed.push({ row: at, values });
       else if (got !== "problem") rows.set(got.id, at);

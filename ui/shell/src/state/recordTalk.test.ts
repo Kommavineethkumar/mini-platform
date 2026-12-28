@@ -172,6 +172,14 @@ describe("what is said in the discussion", () => {
     expect(said()).toEqual(["Ben Ode: First\nthen @Sara Lind"]);
   });
 
+  it("still comes along when the record was made one with another since", async () => {
+    comment("sara", "@Ben can you check this?"); await settleAll();
+    lead({ name: "Acme Ltd", "~:joined": ["r1"] }, "r2"); write("sara", APP, `${TEAM}.t-leads`, [{ op: "del", id: "r1" }]); await settleAll();
+    say(discussion(), "ben", { body: "Yes, all good", clientId: "inbox-1" }); await settleAll();
+    // It keeps the name of the record it was said about, by which the one that stays finds it.
+    expect(comments().at(-1)).toMatchObject({ r: "r1", text: "Yes, all good", who: "ben" });
+  });
+
   it("leaves out questions and what an agent wrote for somebody", async () => {
     say(open(), "ben", { body: "When?\n1. Mon\n2. Tue", subject: "question" }); say(open(), "ben", { body: "Done", via: "Helper" }); await settleAll();
     expect(comments()).toEqual([]);

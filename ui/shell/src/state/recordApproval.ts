@@ -8,14 +8,15 @@
 import { parseMessage, type CollabScope, type Message, type MiniEvent } from "@mini/types";
 import { parseCoreDoc } from "@mini/types/coreRoom";
 import { LOOKS_GOOD, NEEDS_CHANGES, QUESTION_SUBJECT, askId, askValue, askedOf, isLook, lookSaid, parsePickSlot, parseQuestion, settledLook, tallyOf, withoutPeople, type Question, type Slot } from "@mini/types/itemQuestion";
-import { MOVED_ON, approvalEntry, approvalFieldOf, approvalValue, keptLink, linksRoom, markOf, readRecordApproval, statusFieldOf, type AskedPerson, type RecordApproval } from "@mini/types/recordLinks";
+import { MOVED_ON, approvalEntry, approvalFieldOf, approvalValue, keptLink, linksOf, linksRoom, markOf, readRecordApproval, recordKeyOf, statusFieldOf, type AskedPerson, type RecordApproval } from "@mini/types/recordLinks";
 import { api } from "../api/client";
 import { readCoreRoom, readTeamRoom, writeCoreRoom, writeTeamRoom } from "./coreRooms";
 import { plainWords } from "./inboxAnswerLogic";
 import { entryOf, indexOf, loadIndex, orgPath, talkScope } from "./itemDiscussions";
 import { lookOf } from "./itemLook";
 import { answerThread } from "./itemThread";
-import { readRecord, setRecord } from "./madeRecords";
+import { readRecord, recordAt, setRecord } from "./madeRecords";
+import { joinedFrom } from "@mini/sdk/joinedRecords";
 import { recordName } from "@mini/sdk/madeRecords";
 import { FROM_ANSWER, inLine, recordOf, withNames, workspaceIn, type TalkedRecord } from "./recordTalk";
 import type { SharedView } from "./sharedItems";
@@ -102,10 +103,9 @@ async function settle(scope: CollabScope, conversation: string, why: Why): Promi
   if (why === "filled" && (ask === "gone" || ask.m.from !== `user:${me}`)) return;
   if (ask !== "gone") await withNames(scope, r, [ask.m.from, ...ask.m.mentions]);
   const room = linksRoom(r.table.team), [entries, record] = await Promise.all([readTeamRoom(scope, r.item.appId, room), readRecord(scope, r.table, r.id)]);
-  // Made one with another: how it stands is said there, and what that one says of itself changes only with a new answer.
-  const at = record?.id ?? r.id, id = approvalEntry({ table: r.table.table, id: at });
-  if (at !== r.id && why !== "asked" && why !== "answered" && entries.some((e) => e.id === id)) return;
-  const was = entries.find((e) => e.id === id), had = readRecordApproval(was?.value);
+  // Made one with another: what was asked of each stays beside its own name, so neither takes the other's place. An older Mini wrote it down with the one that stayed.
+  const entry = (one: string) => { const id = approvalEntry({ table: r.table.table, id: one }), was = entries.find((e) => e.id === id); return { id, was, had: readRecordApproval(was?.value) }; };
+  const all = record ? [record.id, ...joinedFrom(record.value)].map(entry) : [], { id, was, had } = all.find((x) => ask !== "gone" && x.had?.ask === ask.m.id) ?? entry(r.id);
   let next = !record ? null : ask === "gone" ? (had?.state === "asked" ? null : undefined) : approvalNow(ask.m, ask.q, slots, ask.messages, r.nameOf, Date.now());
   const own = approvalFieldOf(r.table.fields)?.name, status = statusFieldOf(r.table.fields)?.name;
   if (next && record) next = readRecordApproval(keptLink(withMarks(next, had, record, [...new Set([own, status].flatMap((f) => f ?? []))])));
@@ -113,7 +113,8 @@ async function settle(scope: CollabScope, conversation: string, why: Why): Promi
   if (scope.capabilities.canWrite && next !== undefined && JSON.stringify(next) !== JSON.stringify(had) && (next || was)) {
     const w = await writeTeamRoom(scope, r.item.appId, room, session, [next ? { op: "set", id, value: keptLink(next), ifSeq: was?.seq ?? 0 } : { op: "del", id, ifSeq: was?.seq ?? 0 }]);
     // Somebody else's Mini was first with it: theirs also sees to the record's own field.
-    if (w?.applied.length && next && next.state !== had?.state && why !== "seen") {
+    // It is not approved while something else that was asked of it is open.
+    if (w?.applied.length && next && next.state !== had?.state && why !== "seen" && !(next.state === "approved" && all.some((x) => x.id !== id && x.had && x.had.state !== "approved"))) {
       const to = approvalValue(r.table.fields, next.state, own && record?.value[own]);
       if (to) await setRecord(scope, r.item.appId, r.item.key, { [to.field]: to.value });
     }
@@ -170,8 +171,24 @@ export async function approvalShown(view: Pick<SharedView, "scope" | "appId" | "
   const scope = talkScope(view);
   if (scope.kind !== "workspace" || !scope.capabilities.canWrite) return;
   if (indexOf(scope)?.status !== "ready") await loadIndex(scope);
-  const at = entryOf({ ...view, scope }), r = at && (await recordOf(scope, at.conversation));
-  if (r?.item.appId === view.appId && r.item.key === view.key) inLine(`${scope.key} ${r.conversation}`, () => settle(scope, r.conversation, "seen"));
+  const { on, was } = await joinedOf(scope, view);
+  for (const key of [view.key, ...was.map((id) => recordKeyOf({ table: on?.table ?? "", id }))]) {
+    const at = entryOf({ appId: view.appId, key, scope }), r = at && (await recordOf(scope, at.conversation));
+    if (r?.item.appId === view.appId && r.item.key === key) inLine(`${scope.key} ${r.conversation}`, () => settle(scope, r.conversation, "seen"));
+  }
+}
+/** The record as the team has it, and the ones it was joined from. */
+async function joinedOf(scope: CollabScope, view: Pick<SharedView, "appId" | "key">) {
+  const at = await recordAt(view.appId, view.key), record = at && (await readRecord(scope, at.table, at.on.id));
+  return { team: at?.table.team, on: at && { table: at.on.table, id: record?.id ?? at.on.id }, was: joinedFrom(record?.value) };
+}
+/** By which key the discussion is known where a record's ask is answered, or asked again: that of the one it was asked of, before the two were made one. */
+export async function askedAt(view: Pick<SharedView, "scope" | "appId" | "key">): Promise<string> {
+  const scope = talkScope(view), { team, on, was } = await joinedOf(scope, view);
+  if (!team || !on || !was.length) return view.key;
+  const entries = await readTeamRoom(scope, view.appId, linksRoom(team)), get = (id: string) => entries.find((e) => e.id === id)?.value, open = linksOf(get, on, was, scope.self?.id).approval;
+  const id = open && open.state !== "approved" && [on.id, ...was].find((x) => readRecordApproval(get(approvalEntry({ table: on.table, id: x })))?.ask === open.ask);
+  return id ? recordKeyOf({ table: on.table, id }) : view.key;
 }
 
 /** For tests. */
