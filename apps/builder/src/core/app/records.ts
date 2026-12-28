@@ -246,7 +246,7 @@ export function readTables(html: string): TablesRead {
     else if (often[0]) {
       const at = `"${plain(given, 40)}.${often[0].name}"`;
       const got = repeatPlanOf(fields, often[0], at);
-      if (typeof got === "string") problems.push(got);
+      if (typeof got === "string") { if (!hidden.includes(often[0])) problems.push(got); }
       // Without a field that somebody took away by hand the records just stop coming back.
       else if (![got.field, got.date, got.status].some((name) => hidden.some((f) => f.name === name))) repeats = got;
     }

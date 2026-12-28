@@ -77,7 +77,7 @@ const budget: ReadySpec = {
   description: "What you spend each month in each category, and what is left.",
   tables: {
     categories: { one: "category", many: "categories", title: "name", fields: { name: "text!", monthlyLimit: "number", currency: "text" } },
-    spending: { one: "expense", many: "expenses", title: "what", fields: { what: "text!", amount: "number!", date: "date!", category: "link: categories", currency: "text" } },
+    spending: { one: "expense", many: "expenses", title: "what", fields: { what: "text!", amount: "number!", date: "date!", category: "link: categories", currency: "text", receipts: "files" } },
   },
   main: "spending",
   views: {
@@ -158,7 +158,7 @@ function monthBar() {
   },
   plan: {
     who: "Someone who wants to know where the money goes, without a bank connection.",
-    features: ["Add, edit and remove expenses and categories, with Undo", "See what was spent and what is left this month, by category; step to other months", "Search expenses and filter them by category", "Choose the currency amounts are written in"],
+    features: ["Add, edit and remove expenses and categories, with Undo", "See what was spent and what is left this month, by category; step to other months", "Search expenses and filter them by category", "Keep the receipts with an expense", "Choose the currency amounts are written in"],
     rules: ["Spent: the sum of the expenses with a date in the month", "Left: the sum of the limits less what was spent"],
     widget: "how much of the month's limits is spent", doneWhen: ["Adding an expense of 10 raises Spent by 10 and lowers Left by 10"],
   },

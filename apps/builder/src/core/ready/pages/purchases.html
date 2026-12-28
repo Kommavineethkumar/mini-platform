@@ -73,7 +73,7 @@
 <!--together-->
 <script type="application/json" data-mini-tables>
 {"budgets":{"one":"budget","many":"budgets","title":"name","fields":{"name":"text!","owner":"text!","monthly":"number","about":"text","currency":"text"},"labels":{"owner":"who says yes","monthly":"for each month","about":"what it is for"}},
- "buys":{"one":"purchase","many":"purchases","title":"what","fields":{"what":"text!","budget":"link!: budgets","cost":"number!","paid":"number","where":"text","askedBy":"text!","who":"text","by":"date","receipt":"file","none":"yesno","why":"long","month":"text","state":"choice: Waiting | Approved | Ordered | Arrived | Sent back","asked":"number","answeredBy":"text","answer":"text"},"labels":{"what":"what to buy","cost":"what it costs, about","paid":"what it cost in the end","where":"where to buy it","askedBy":"who asks","who":"who buys it","by":"needed by","none":"there is no receipt","why":"what for","month":"month it counts in","asked":"amount that was approved","answer":"what was said"}},
+ "buys":{"one":"purchase","many":"purchases","title":"what","fields":{"what":"text!","budget":"link!: budgets","cost":"number!","paid":"number","where":"text","askedBy":"text!","who":"text","by":"date","receipt":"files","none":"yesno","why":"long","month":"text","state":"choice: Waiting | Approved | Ordered | Arrived | Sent back","asked":"number","answeredBy":"text","answer":"text"},"labels":{"receipt":"receipt, or several","what":"what to buy","cost":"what it costs, about","paid":"what it cost in the end","where":"where to buy it","askedBy":"who asks","who":"who buys it","by":"needed by","none":"there is no receipt","why":"what for","month":"month it counts in","asked":"amount that was approved","answer":"what was said"}},
  "months":{"one":"month","many":"months","title":"name","fields":{"name":"text!","month":"text!","due":"date!","over":"text","closedBy":"text"},"labels":{"month":"which month","due":"to be closed by","over":"closed on"}},
  "steps":{"one":"step","many":"steps","title":"step","fields":{"step":"text!","month":"link!: months","who":"text","due":"date","done":"yesno","doneBy":"text"},"labels":{"step":"what to do","who":"who does it"}}}
 </script>
@@ -144,7 +144,7 @@ function effect(r) {
   return make("p", then < 0 ? "bad" : "sub", `${b.name}: ${leftWords(left)} in ${monthWords(key)}, ${leftWords(then)} after this`);
 }
 const leftWords = (n) => (n < 0 ? `${money(-n)} over` : `${money(n)} left`);
-const missing = (r) => isBought(r) && !r.receipt && !r.none;
+const missing = (r) => isBought(r) && !r.receipt.length && !r.none;
 
 const set = (r, values, said) => changeAll("buys", [[r.id, values]], said, r);
 let saying = null;
@@ -244,7 +244,7 @@ function bar(spent, soon, whole) {
   const all = Math.max(whole || 0, spent + soon) || 1, piece = (n, name) => { const i = make("i", name); i.style.width = `${(n / all) * 100}%`; return i; };
   return make("div", "bar meter-bar", piece(spent, whole && spent > whole ? "over" : ""), piece(soon, "soon"));
 }
-const receipt = (r) => (r.receipt ? miniFile(r.receipt, true) : r.none ? make("span", "sub", "No receipt for it") : act("Add the receipt", "quiet", r, () => part(["receipt", "none"], { id: r.id, title: "The receipt", why: r.what })));
+const receipt = (r) => (r.receipt.length ? miniFile(r.receipt, true) : r.none ? make("span", "sub", "No receipt for it") : act("Add the receipt", "quiet", r, () => part(["receipt", "none"], { id: r.id, title: "The receipt", why: r.what })));
 const above = (r) => r.asked != null && price(r) > r.asked && make("span", "bad", ` \u00b7 ${money(price(r) - r.asked)} more than was approved`);
 const openBudget = (b) => { const used = rows("buys").some((r) => r.budget === b.id); edit("budgets", { id: b.id, why: used ? "It has purchases in it, so it is not removed." : "" }); if (used) stays(); };
 function drawSpent() {
