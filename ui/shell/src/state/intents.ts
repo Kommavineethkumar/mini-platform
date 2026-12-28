@@ -112,8 +112,14 @@ export const choiceDoing = (intent: string, data: Record<string, unknown>): stri
 
 /** What only shows one thing where it lives (`@mini/sdk/showItem`), as "No app here {opens notes} yet" says it. */
 const SHOWS_ONE: Readonly<Record<string, string>> = { "show.note": "opens notes", "show.task": "opens tasks", "show.event": "opens events" };
+/** One record of an app made in Builder, by its set and its id: only the app that keeps it can show it, so it is asked for by name (`to`). */
+export const SHOW_RECORD = "show.record";
+/** Who may show it: the app that was named, with a view. Another app that takes such records too has records of its own, never this one. */
+export const showsRecord = (handlers: readonly IntentHandler[], to: string | undefined): IntentHandler[] => handlers.filter((h) => !!to && h.appId === to && h.kind === "view");
+
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
+  if (intent === SHOW_RECORD) return "The app this is kept in is not here, or it is turned off.";
   const what = Object.hasOwn(SHOWS_ONE, intent) ? SHOWS_ONE[intent] : intent === "open.file" || intent === "open.table" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "find.text" ? "finds text in your files" : intent === "open.links" ? "opens links together" : intent === "task.link" ? "keeps links on tasks" : intent === "pick.dates" ? "takes dates from a page" : intent === "create.bill" ? "keeps bills" : intent === "pick.booking" ? "takes a booking from a page" : intent === "make.app" ? "makes apps" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
@@ -211,6 +217,7 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "show.note": { verb: "Open in", noun: "notes to open", one: "a note to open", doing: "opening notes" },
   "show.task": { verb: "Open in", noun: "tasks to open", one: "a task to open", doing: "opening tasks" },
   "show.event": { verb: "Open in", noun: "events to open", one: "an event to open", doing: "opening events" },
+  "show.record": { verb: "Open in", noun: "records to open", one: "a record to open", doing: "opening records" },
   "open.terminal": { verb: "Open a terminal in", noun: "terminals", one: "a folder", doing: "opening terminals" },
   "show.changes": { verb: "Show changes in", noun: "what changed", one: "what changed", doing: "showing what changed" },
   "open.places": { verb: "Open the places in", noun: "places in files", one: "places in files", doing: "opening places in files" },

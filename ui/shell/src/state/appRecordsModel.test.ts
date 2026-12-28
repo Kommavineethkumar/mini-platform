@@ -46,6 +46,15 @@ describe("a record", () => {
   it("carries the fields a list shows, and the first choice where the app added the field later", () => {
     expect(toRecord(kind, entry({ name: "Printer", takenBy: "", due: null, photo: { name: "a.png" }, secret: "x", urgent: true }))).toEqual({ id: "r1", fields: { name: "Printer", status: "New", takenBy: "", urgent: true } });
   });
+  it("shows a record of another app by its name, and leaves choosing another to the app", () => {
+    const actions = made(), says = (actions[0] as { output: Record<string, unknown> }).output;
+    says["x-record"] = { ...(says["x-record"] as object), elsewhere: ["takenBy"] };
+    const k = declaredKinds("local.repairs", "Repair desk", actions)[0]?.kind as AppRecordKind;
+    expect(k.fields.find((f) => f.name === "takenBy")).toEqual({ name: "takenBy", words: "taken by", type: "text", fixed: true });
+    expect(toRecord(k, entry({ name: "Printer", takenBy: { ref: "local.clients/clients/c1", name: "Acme" } }))?.fields.takenBy).toBe("Acme");
+    expect(toRecord(k, entry({ name: "Printer", takenBy: { ref: "local.clients/clients/c1" } }))?.fields.takenBy).toBe("");
+    expect(checkedFields(k, { takenBy: "Bolt" })).toEqual({ ok: false, says: "Change the taken by in Repair desk." });
+  });
   it("is none for the app's examples, or for what is no record", () => {
     expect(toRecord(kind, entry({ name: "Example", demo: true }))).toBeNull();
     expect(toRecord(kind, entry("x"))).toBeNull();

@@ -56,7 +56,7 @@ export function viewMarkup(name: string, v: ReadyView, first: boolean, many: boo
   return [
     open,
     ...(v.quick ? [
-      '    <form class="toolbar" id="quick-form">',
+      `    <form class="toolbar" id="quick-form" data-mini-needs="add ${v.table}">`,
       `      <input class="field grow" id="quick-text" aria-label="${text(v.quick.label)}" placeholder="${text(v.quick.hint)}" autocomplete="off">`,
       '      <button class="button primary">Add</button>',
       "    </form>",
@@ -95,7 +95,7 @@ const RECORD = `
 //#notes
       <section class="panel" id="notes">
         <h2>Notes</h2>
-        <form id="note-form">
+        <form id="note-form" data-mini-needs="add notes">
           <textarea class="field" id="note-text" rows="2" aria-label="New note" placeholder="What happened, or what to remember"></textarea>
           <button class="button">Add note</button>
         </form>
@@ -111,12 +111,12 @@ const EDITOR = `
 <dialog class="dialog" id="editor" aria-labelledby="editor-name">
   <form id="editor-form">
     <div><h2 id="editor-name"></h2><p class="sub" id="editor-why"></p></div>
-    <div id="editor-fields"></div>
+    <fieldset id="editor-fields"></fieldset>
     <div class="toolbar">
       <button class="button danger" type="button" id="editor-remove">Remove</button>
       <span class="grow"></span>
       <button class="button quiet" type="button" id="editor-cancel">Cancel</button>
-      <button class="button primary">Save</button>
+      <button class="button primary" id="editor-save">Save</button>
     </div>
   </form>
 </dialog>`;
@@ -163,7 +163,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
   const quick = Object.values(spec.views).find((v): v is ListView => v.kind === "list" && !!v.quick)?.quick;
   const part = (comment: string, name: string, value: unknown) => `// ${comment}\nconst ${name} = ${print(value)};`;
   return [
-    "// ---- What this app keeps, and how each thing looks --------",
+    "// ---- What this app keeps, and how each thing looks ----",
     `// The tables and their fields are declared above (${declared}). Keep "labels", "hidden", "was" and "added" there: the person's own changes`,
     '// to the fields. A name in "hidden" is taken. A new field goes there and in PAGES.',
     `const TABLES = {\n${Object.keys(spec.tables).map((t) => `  ${t}: mini.table(${JSON.stringify(t)}),\n`).join("")}};`,
@@ -190,7 +190,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
 
 /** Examples come in the order of the tables, so one that a link points at is there first. */
 const examples = (spec: ReadySpec) => [
-  "// ---- Examples --------",
+  "// ---- Examples ----",
   "// They show until the person adds a first record of their own, and are never saved.",
   ...Object.entries(spec.examples).map(([t, all]) => `TABLES.${t}.examples(${print(all)});`),
 ].join("\n");

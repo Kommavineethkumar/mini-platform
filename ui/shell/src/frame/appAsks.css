@@ -1,0 +1,31 @@
+/* What people ask of an app that a teammate made (frame/AppAsksDialog.tsx). */
+.asks { display: flex; flex-direction: column; gap: var(--sp-4); }
+.asks:focus { outline: none; }
+.ask-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ask-form > .mini-seg, .ask-tell > .mini-seg { align-self: flex-start; max-width: 100%; }
+.ask-part { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ask-part > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.ask-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.ask-list > li + li { border-block-start: var(--bw) solid var(--line); }
+.ask { display: flex; gap: var(--sp-25); padding-block: var(--sp-3); }
+.ask-body { display: flex; flex-direction: column; gap: var(--sp-1); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ask-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.ask-head > b { color: var(--ink); font-weight: var(--fw-semibold); }
+.ask-kind { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink2); }
+.ask-kind[data-kind="problem"] { color: var(--danger-ink); }
+.ask-text { margin: 0; font-size: var(--fs-body); line-height: var(--lh); white-space: pre-wrap; }
+.ask-line { display: flex; align-items: baseline; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+.ask-line[data-answer] { color: var(--ink2); }
+.ask-line > svg { align-self: center; flex: none; }
+.ask[data-is="in"] .ask-text, .ask[data-is="no"] .ask-text { color: var(--ink2); }
+.ask-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-block-start: var(--sp-1); }
+.ask-acts > .btn.ghost:first-child { margin-inline-start: calc(var(--sp-2) * -1); }
+.ask-tell { display: flex; flex-direction: column; gap: var(--sp-25); margin-block-start: var(--sp-1); padding: var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
+.ask-tell-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.ask-use { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-md); background: var(--wash); }
+.ask-use > [role="img"] { flex: none; }
+.ask-use > div:last-child { min-width: 0; }
+.ask-use p { margin: 0; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.ask-use .ask-line { margin-block-start: var(--sp-05); font-size: var(--fs-sm); }
+@media (max-width: 480px) { .ask-use { flex-direction: column; align-items: flex-start; } }
+@media (forced-colors: active) { .ask-use, .ask-tell { border: var(--bw) solid CanvasText; } }

@@ -990,6 +990,36 @@ describe("showing an app to the team", () => {
     await until("nothing left", () => !list(ben)?.querySelector(".bd-say"));
     expect([...team.of("team-apps").keys()].filter((k) => /^(ask|want|make)~/.test(k))).toEqual([]);
   });
+  it("takes an ask from the app itself into the app's box once, and tells Mini when it is answered", async () => {
+    let params: (p: unknown) => void = () => {};
+    const answered = vi.fn(), team = fakeTeam(), asha = await builder(team, "ua", "Asha", { onViewParams: (f) => { params = f; return () => {}; }, answered }), draft = await ashasApp(asha.store), id = draft.id;
+    // What Mini's own window writes when Ben reports it there, and another one that Chen asked for.
+    const his = team.person("ub", "Ben"), ben = await openTeamApps(his) as TeamApps, chen = await openTeamApps(team.person("uc", "Chen")) as TeamApps;
+    await ben.ask("Totals are off", { app: id, name: "Habits" }); await chen.ask("A map of it", { app: id, name: "Habits" });
+    const key = [...team.of("team-apps").keys()], first = key.find((k) => /^ask~.*~ub$/.test(k)) ?? "", second = key.find((k) => /^ask~.*~uc$/.test(k)) ?? "";
+    await asha.start(draftOf("focus"));
+    const box = () => asha.root.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea");
+    await act(async () => { params({ changeApp: id, words: "Totals are off", ask: first, once: "abcd1234abcd1234" }); });
+    await until("the words in the box", () => box()?.value === "Totals are off");
+    expect(asha.root.textContent).not.toContain("Ben suggests a change");
+    // The same view opened again brings the same words: they are not put in twice, over what she writes by then.
+    await type(box(), "Totals are off by one");
+    await act(async () => { params({ changeApp: id, words: "Totals are off", ask: first, once: "abcd1234abcd1234" }); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(box()?.value).toBe("Totals are off by one");
+    expect(answered).not.toHaveBeenCalled();
+    // The other one is not now, with the reason.
+    await press(asha.button("Apps"));
+    await until("the list", () => asha.button("Not now: A map of it"));
+    await press(asha.button("Not now: A map of it"));
+    await until("the reason", () => asha.root.querySelector(".bd-team-asks textarea"));
+    await type(asha.root.querySelector<HTMLTextAreaElement>(".bd-team-asks textarea"), "After the summer");
+    await press(asha.button("Tell Chen"));
+    await until("Mini told", () => answered.mock.calls.length);
+    expect(answered.mock.calls).toEqual([[id, second]]);
+    expect(team.of("team-apps").get(`make~${second}~ua`)?.value).toMatchObject({ no: "After the summer" });
+    ben.close(); chen.close();
+  });
   it("opens the box at once for someone who comes from the app itself, and the app for whoever makes it", async () => {
     let hers: (p: unknown) => void = () => {}, his: (p: unknown) => void = () => {};
     const team = fakeTeam(), asha = await builder(team, "ua", "Asha", { onViewParams: (f) => { hers = f; return () => {}; } }), draft = await ashasApp(asha.store), id = draft.id;

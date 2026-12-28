@@ -1,4 +1,4 @@
-// ---- Small parts --------
+// ---- Small parts ----
 const $ = (id) => document.getElementById(id);
 
 /** An element with a class and what is in it: make("p", "sub", "Nothing yet"). */
@@ -73,7 +73,7 @@ const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", curre
 //#end
 const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
 
-// ---- Records --------
+// ---- Records ----
 const rows = (table) => TABLES[table].all();
 /** The records of a table that belong to one record: linked("tasks", "project", id). */
 const linked = (table, field, id) => rows(table).filter((r) => r[field] === id);
@@ -85,7 +85,7 @@ function titleOf(table, r, from) {
   const show = SHOW[table];
   return (show.title ? show.title(r, from) : r[WORDS[table].title]) || `Untitled ${WORDS[table].one}`;
 }
-/** Every different value of a field, for a filter: people, topics, places. */
+/** Every different value of a field, for a filter. */
 const valuesOf = (records, of) => [...new Set(records.map(of).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
 /** Saves a change, and what goes with it (AFTER). */
@@ -109,7 +109,7 @@ function tick(table, r) {
   if (!was) undoToast(`${SHOW[table].tickWord}: ${short(titleOf(table, r))}`, () => TABLES[table].update(r.id, before));
 }
 
-// ---- Colours and pictures --------
+// ---- Colours and pictures ----
 /** Gives an element the colour of a word (HUES), or one that a name always gets; with `known`, only the first. */
 function tint(el, words, known) {
   const has = Object.hasOwn(HUES, words);
@@ -190,7 +190,7 @@ function mixBar(table, by, of = () => 1) {
 }
 //#end
 
-// ---- One record in a list --------
+// ---- One record in a list ----
 const tag = (words) => (words ? tint(make("span", `tag ${TONES[words] || ""}`, words), words, true) : null);
 function dueTag(date, done) {
   if (!date) return null;
@@ -220,7 +220,7 @@ function steps(table, r) {
     el.title = words;
     el.setAttribute("aria-label", `${words}: ${titleOf(table, r)}`);
     el.dataset.key = `${words} ${r.id}`;
-    el.disabled = by < 0 && n === 0;
+    el.disabled = (by < 0 && n === 0) || !mini.can("edit", table, r.id);
     return el;
   };
   return make("span", "steps", less && step("−", less, -1), make("strong", "digits", String(n)), step("+", more, 1));
@@ -239,6 +239,7 @@ function row(table, r, from) {
     const box = make("input", "tick");
     box.type = "checkbox";
     box.checked = done;
+    box.disabled = !mini.can("edit", table, r.id);
     box.dataset.key = `tick ${r.id}`;
     box.setAttribute("aria-label", `${show.tickWord}: ${titleOf(table, r, from)}`);
     box.addEventListener("change", () => tick(table, r));
@@ -269,7 +270,7 @@ function list(table, records, { group, from, cards, all = records } = {}) {
     make("ul", cards ? "list cards" : "list", ...some.map((r) => row(table, r, from)))));
 }
 
-// ---- Views --------
+// ---- Views ----
 let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
 /** The record whose own page is open: { table, id }. */
 let page = null;
@@ -330,7 +331,7 @@ function drawList(name, v) {
   $(`${name}-empty`).hidden = all.length > 0;
   $(`${name}-none`).hidden = all.length === 0 || found.length > 0;
 //#sweep
-  if (v.sweep) $(`${name}-sweep`).hidden = !all.some(SHOW[v.table].done);
+  if (v.sweep) $(`${name}-sweep`).hidden = !mini.can("remove", v.table) || !all.some(SHOW[v.table].done);
 //#end
 }
 function startList(name, v) {
@@ -366,6 +367,7 @@ function drawBoard(name, v) {
     columns: keeps(v.table).words(v.by), records: all, by: v.by,
     title: (r) => titleOf(v.table, r), sub: (r) => v.sub(r),
     onMove: (id, column) => change(v.table, id, { [v.by]: column }),
+    fixed: (r) => !mini.can("edit", v.table, r.id),
     onOpen: (id) => openRecord(v.table, id),
     empty: "Nothing here",
   });
@@ -383,7 +385,7 @@ function drawMonth(name, v) {
   month(box, {
     records: rows(v.table).filter((r) => !v.keep || v.keep(r)), date: v.date, end: v.end, title: (r) => titleOf(v.table, r), at: monthShown,
     onOpen: (id) => openRecord(v.table, id),
-    onDay: (date) => edit(v.table, null, v.day(date)),
+    onDay: mini.can("add", v.table) && ((date) => edit(v.table, null, v.day(date))),
     onMonth: (m) => { monthShown = m; draw(); },
   });
   if (!v.tint) return;
@@ -464,7 +466,7 @@ function madeSummary({ table, by, date, sum, money: isMoney }, all, at, over) {
 //#end
 const figure = ([words, value, note]) => make("p", "panel result", make("span", "sub", words), make("strong", "digits", String(value)), note ? make("span", "sub", note) : null);
 
-// ---- A record's own page --------
+// ---- A record's own page ----
 function openRecord(table, id) {
   if (!PAGES[table]) return edit(table, id);
   page = { table, id };
@@ -498,9 +500,11 @@ function drawRecord() {
     select.title = keeps(table).label(field);
     select.setAttribute("aria-label", keeps(table).label(field));
     select.dataset.key = `quick ${field}`;
+    select.disabled = !mini.can("edit", table, id);
     select.addEventListener("change", () => change(table, id, { [field]: select.value }));
     return tint(select, r[field], true);
   })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*/);
+  $("record-edit").hidden = !mini.can("edit", table, id);
   // Teammates: comments, handing it over.
   const said = mini.comments?.(table, id), talk = $("record-said"), hand = $("record-hand");
   talk.hidden = !said;
@@ -515,17 +519,18 @@ function drawRecord() {
     ...(facts.length ? [make("dl", "facts", ...facts.flatMap(([words, value]) => [make("dt", "", words), make("dd", "", value)]))] : []),
     ...texts.map(([words, text]) => make("div", "", make("h2", "small", words), make("p", "long", text))),
   );
-  if (!facts.length && !texts.length) $("record-facts").append(make("p", "sub", "Nothing more is written down yet. Press Edit to add it."));
+  if (!facts.length && !texts.length) $("record-facts").append(make("p", "sub", "Nothing more is written down yet."));
   $("record-facts").hidden = !facts.length && !texts.length && !!about.lists;
   $("record-lists").replaceChildren(...(about.lists || []).filter((l) => !l.notes).map((l, i) => {
     const all = linked(l.table, l.by, id).sort(l.sort);
     const words = WORDS[l.table];
     const add = button(`Add ${words.one}`, i || beside() ? "" : "primary", () => edit(l.table, null, { [l.by]: id }));
     add.dataset.key = `add ${l.table}`;
+    add.hidden = !mini.can("add", l.table);
     const head = make("div", "toolbar", make("h2", "grow", capital(words.many)), add);
 //#every
     // One press for all of them that are left, with Undo.
-    const left = l.every ? all.filter(l.every.keep) : [];
+    const left = l.every && mini.can("edit", l.table) ? all.filter(l.every.keep) : [];
     if (left.length > 1) add.before(button(l.every.words, "", () => {
       const was = left.map((r) => ({ ...r }));
       for (const r of left) change(l.table, r.id, l.every.makes(r));
@@ -556,7 +561,7 @@ $("note-form").addEventListener("submit", (e) => {
 });
 //#end
 
-// ---- Adding and editing --------
+// ---- Adding and editing ----
 /** What the form is open on: { table, id, opened }, and what to add after it: { table, by }. */
 let editing = null;
 let form = null;
@@ -568,9 +573,13 @@ function edit(table, id, given = {}, then = null) {
 //#end
   const opened = id ? TABLES[table].get(id) : null;
   editing = { table, id, opened, then };
-  $("editor-name").textContent = `${opened ? "Edit" : "New"} ${WORDS[table].one}`;
+  // Someone else's may be only to read.
+  const mine = !id || mini.can("edit", table, id);
+  $("editor-name").textContent = `${!opened ? "New" : mine ? "Edit" : "About this"} ${WORDS[table].one}`;
   $("editor-why").textContent = then ? `First ${WORDS[table].a}, then the ${WORDS[then.table].one}.` : "";
-  $("editor-remove").hidden = !opened;
+  $("editor-remove").hidden = !opened || !mine;
+  $("editor-save").hidden = $("editor-fields").disabled = !mine;
+  $("editor-cancel").textContent = mine ? "Cancel" : "Close";
   form = fields($("editor-fields"), table, opened || { ...(FRESH[table] ? FRESH[table]() : {}), ...given });
   $("editor").showModal();
   form.focus();
@@ -592,7 +601,7 @@ $("editor-form").addEventListener("submit", (e) => {
 });
 $("editor-cancel").addEventListener("click", () => $("editor").close());
 $("editor-remove").addEventListener("click", () => { $("editor").close(); remove(editing.table, editing.id); });
-// Escape does not throw away what was typed.
+// Escape keeps what was typed.
 $("editor").addEventListener("cancel", (e) => {
   if (!form.dirty()) return;
   e.preventDefault();
@@ -600,7 +609,7 @@ $("editor").addEventListener("cancel", (e) => {
 });
 
 //#quick
-// ---- Adding by typing --------
+// ---- Adding by typing ----
 $("quick-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("quick-text").value.trim();
@@ -611,7 +620,7 @@ $("quick-form").addEventListener("submit", (e) => {
 });
 //#end
 
-// ---- Mini: the widget and the reminders --------
+// ---- Mini: the widget and the reminders ----
 /** Both are worked out from the person's own records, never from the examples. */
 function tellMini() {
   const own = (table) => rows(table).filter((r) => !r.demo);
@@ -627,7 +636,7 @@ function tellMini() {
 //#end
 }
 
-// ---- Drawing --------
+// ---- Drawing ----
 /** Everything on screen, from the records. Called after every change, whoever made it. */
 function draw() {
   const held = document.activeElement?.dataset?.key;
@@ -646,10 +655,10 @@ function draw() {
   // The first one is added from the middle of the screen.
   const start = $(`${view}-empty`)?.querySelector("[data-add]");
   if (start) {
-    start.hidden = !!v.quick || rows(v.table).length > 0;
+    start.hidden = !!v.quick || rows(v.table).length > 0 || !mini.can("add", v.table);
     start.textContent = $("add").textContent;
   }
-  $("add").hidden = (!!page && !both) || !!v.quick || (!!start && !start.hidden);
+  $("add").hidden = (!!page && !both) || !!v.quick || (!!start && !start.hidden) || !mini.can("add", v.table);
   $("examples").hidden = !!page || !rows(MAIN).some((r) => r.demo);
   for (const tab of document.querySelectorAll("[data-view]")) tab.setAttribute("aria-selected", String(tab.dataset.view === view));
   for (const section of document.querySelectorAll("[data-tab]")) section.hidden = !!page || section.dataset.tab !== view;

@@ -217,7 +217,7 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
     while (pieces[0] && !pieces[0].whole && TAILS.test(pieces[0].text)) first.text += `, ${pieces.shift()?.text}`;
 
     // A visit goes by its result, or a day by its date: there every piece finds its field, the first one too.
-    const words = head.type === "text" || head.type === "long";
+    const words = head.type === "text" || head.type === "long" || head.type === "record";
     if (!words) pieces.unshift(first);
     const values: Record<string, unknown> = {};
     const said: { f: TableField; label: string; value: string }[] = [];
