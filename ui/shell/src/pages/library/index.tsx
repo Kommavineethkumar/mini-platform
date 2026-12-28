@@ -69,7 +69,7 @@ import { InstalledUseLine } from "./InstalledUseLine";
 import { InstalledChips, InstalledTidyBar, TidyBox, TidyEmpty, TidyWhy } from "./InstalledTidyBar";
 import { inTidyFilter, type TidyFacts } from "./installedTidy";
 import { useInstalledTidy } from "./useInstalledTidy";
-import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isSharedByMe, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isMine, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
 import { matchesPurpose, purposeChips, type PurposeFilter } from "./purposes";
 import { insteadWords } from "../../state/calmRows";
 import { bestFirst, findIn, hitsIn, meantSearch, whyFound } from "./findApps";
@@ -466,10 +466,10 @@ export function LibraryPage(props: PageProps) {
   const listed = useMemo(() => (tab !== "apps" ? shown : sort === "suggested" && query.trim() ? bestFirst(shown, sought) : sortCatalog(shown, sort, opens)), [shown, sort, opens, tab, query, sought]);
   // Apps people here share that are not added yet: on top of the Apps tab, where someone told about one looks first.
   const toAdd = (e: RichEntry) => !e.installed || added.has(e.packageId);
-  const sharedToAdd = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" && purpose === "all" ? listed.filter((e) => isShared(e) && toAdd(e)) : []), [listed, tab, query, scope, kind, purpose, added]);
-  const sharedHere = useMemo(() => sharedToAdd.filter((e) => !isSharedByMe(e, tree.data)), [sharedToAdd, tree.data]);
-  // What the person shares themselves and this computer does not have: they made it on another one, and find it here at once.
-  const mineElsewhere = useMemo(() => sharedToAdd.filter((e) => isSharedByMe(e, tree.data)), [sharedToAdd, tree.data]);
+  const sharedToAdd = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" && purpose === "all" ? listed.filter((e) => (isShared(e) || isMine(e, tree.data)) && toAdd(e)) : []), [listed, tab, query, scope, kind, purpose, tree.data, added]);
+  const sharedHere = useMemo(() => sharedToAdd.filter((e) => !isMine(e, tree.data)), [sharedToAdd, tree.data]);
+  // What the person shares, or keeps for themselves, and this computer does not have: they made it on another one, and find it here at once.
+  const mineElsewhere = useMemo(() => sharedToAdd.filter((e) => isMine(e, tree.data)), [sharedToAdd, tree.data]);
   // What came to the catalogue since this device first saw it: read from a full answer only, never from the quick local preview.
   const newHere = useMemo(() => (catalog.data ? noteSeen(catalog.data.entries.map((e) => e.packageId)) : new Set<string>()), [catalog.data]);
   const isNew = (e: RichEntry) => !e.installed && newHere.has(e.packageId);

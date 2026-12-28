@@ -34,6 +34,11 @@ the inbox one press adds it, for that person only, and the end offers Open and w
 On another computer of the person who shared it, the app stands at the very top of the Library under **Yours, from another computer**
 until it is added there. **Open in Builder** then goes on with that very app. Its own records follow as `builder-own-devices.md` says.
 
+An app nobody else should see goes the same way without being shared. At the foot of the Share window, "Only for yourself?" leads to
+**Put it on your other computers**: the person's own account keeps the app, only they find it, and the same window sends a newer
+version later or takes it off again. A copy that was added stays. It is not offered while the app is shared in that place, since it
+reaches their other computers already, nor to someone who is signed in nowhere.
+
 | Later | What happens |
 | --- | --- |
 | A newer version | Share says "They have an earlier version" and offers **Send this version**. People who added the app see the update sign on it and press it. Nobody gets a second inbox row for a version. When it would hide something they have put in, Share says so first (`builder-updates.md`) |

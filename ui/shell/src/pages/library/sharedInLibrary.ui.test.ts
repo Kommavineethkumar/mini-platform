@@ -87,6 +87,15 @@ it("what the reader shares themselves is said to be theirs, and is not offered t
   expect(root.textContent).toContain("Shared by you");
 });
 
+it("on another computer, an app kept for oneself alone stands on top too", async () => {
+  list(mini, entry({ publisher: "Ravi", scopeKind: "user" as never, scopeId: "me" }));
+  await show({ tab: "apps" });
+  const top = root.querySelector(".lib-shared");
+  expect(top?.querySelector("h3")?.textContent).toBe("Yours, from another computer");
+  expect(top?.textContent).toContain("Team lunch");
+  expect(root.textContent?.match(/Team lunch/g)).toHaveLength(1);
+});
+
 it("on another computer, what the reader shares stands on top as theirs, before what others share", async () => {
   list(mini, entry({ packageId: "com.asha.trips", name: "Trips" }), entry({ publisher: "Ravi" }));
   await show({ tab: "apps" });
