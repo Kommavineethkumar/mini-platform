@@ -7,30 +7,29 @@
 <style>
 /*together*/
 
-/* How it stands, large enough to read from across the room. */
-.now { display: grid; gap: 16px; padding: 24px; border-inline-start: 6px solid var(--tone); }
+/* How it stands, to be read from across the room. */
+.now { display: grid; gap: 16px; padding: 24px; background: linear-gradient(color-mix(in srgb, var(--tone) 9%, var(--card)), var(--card) 65%); }
 .now[data-level="Everything is down"] { --tone: var(--danger); }
 .now[data-level="Part of it is down"] { --tone: var(--wait); }
 .now[data-level="Slow or odd"] { --tone: var(--accent); }
 .now[data-over] { --tone: var(--good); }
-.now h2 { font-size: 26px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
-.now .state { color: var(--tone); }
+.now h2, .calm h2 { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+.now .state { width: fit-content; margin-bottom: 10px; padding: 4px 12px 4px 10px; border-radius: 99px; background: color-mix(in srgb, var(--tone) 13%, var(--card)); color: color-mix(in srgb, var(--tone) 85%, var(--text)); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px 20px; margin: 0; }
-.facts > div { min-width: 0; }
 .facts dt { color: var(--muted); font-size: 12px; }
 .facts dd { display: flex; align-items: center; min-height: 29px; margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .facts dd.large { font-size: 24px; line-height: 1.2; }
 .facts .person { font-size: inherit; }
 /* The four stages, as one line that fills. */
-.stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.stages button { display: flex; align-items: flex-start; min-height: 36px; padding: 8px 0 0; border: 0; border-top: 5px solid color-mix(in srgb, var(--text) 12%, transparent); background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
-.stages button:hover { color: var(--text); }
-.stages button[data-past] { border-top-color: var(--tone); }
-.stages button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
+.stages { display: grid; align-items: start; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.stages button { min-height: 34px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
+.stages button::before { content: ""; display: block; height: 8px; margin-bottom: 8px; border-radius: 4px; background: var(--rest); }
+.stages [data-past]::before { background: color-mix(in srgb, var(--tone) 65%, var(--card)); }
+.stages :is(:hover, [aria-pressed="true"]) { color: var(--text); }
+.stages [aria-pressed="true"] { font-weight: 600; }
 .calm { display: grid; justify-items: center; gap: 6px; padding: 36px 24px; text-align: center; }
 .calm .ok { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 6px; border-radius: 50%; background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
-.calm .ok svg { width: 28px; height: 28px; }
-.calm h2 { font-size: 24px; }
+.calm svg { width: 28px; }
 .calm .button { margin-top: 10px; }
 
 .post { display: grid; gap: 10px; }
@@ -48,7 +47,7 @@
 .line .part { margin: 0; font-weight: 600; }
 .line .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
 .line .day { display: block; font-size: 12px; }
-.cause { padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, var(--text) 4%, transparent); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cause { padding: 12px 16px; border-radius: 14px; background: var(--faint); white-space: pre-wrap; overflow-wrap: anywhere; }
 .running { display: flex; flex-wrap: wrap; gap: 8px; }
 .running:empty { display: none; }
 .item .press { font-weight: 600; }
@@ -141,20 +140,20 @@ const open = () => rows("incidents").filter((i) => !isOver(i)).sort((a, b) => b.
 const past = () => rows("incidents").filter(isOver).sort((a, b) => b.start.localeCompare(a.start));
 const todosOf = (i) => partsOf("todos", "incident", i.id);
 const updatesOf = (i) => partsOf("updates", "incident", i.id).map((u) => ({ ...u, at: /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(u.at) ? u.at : timeOf(new Date(u.createdAt)) })).sort((a, b) => b.at.localeCompare(a.at) || b.createdAt - a.createdAt);
-/** The one on the screen: the one that was opened, else the newest that is still going on. */
+/** The one that was opened, else the newest that is still going on. */
 const current = () => TABLES.incidents.get(load("open", "")) || open()[0];
 // Its task on the Board can end it too, and then nobody has said when.
 const endOf = (i) => i.end || timeOf(new Date(i.updatedAt || Date.now()));
 const took = (i) => (ms(isOver(i) ? endOf(i) : timeOf(new Date())) - ms(i.start)) / 60000;
 const whenIn = (at) => `${nearly(dayIn(at))}, ${clock(at)}`;
 const whenWords = (at) => line(nearWords(dayIn(at)), clock(at));
-/** When everybody hears from this one again: the last update and the minutes that were promised. */
+/** When the next word was promised. */
 function nextOf(i) {
   if (isOver(i) || !i.every) return null;
   const last = updatesOf(i)[0];
   return ms(last && last.at > i.start ? last.at : i.start) + i.every * 60000;
 }
-/** The parts of the screen that change by themselves, every second while somebody looks. */
+/** What changes by itself, every second while somebody looks. */
 function tickNow() {
   const i = current(), el = $("lasting");
   if (!i || !el) return;
@@ -164,7 +163,7 @@ function tickNow() {
   $("post-due").className = next !== null && left <= 0 ? "bad grow" : "sub grow";
 }
 
-/** Writes down what happened. The stage moves with it, and Undo takes both back. */
+/** Writes down what happened, and moves the stage. */
 function tell(i, text, state, who) {
   const at = timeOf(new Date()), was = { state: i.state, end: i.end };
   const said = add("updates", { incident: i.id, at, text, state: state === i.state ? "" : state, who });
@@ -237,7 +236,7 @@ $("post").addEventListener("submit", (e) => {
   tell(current(), text, current().state, who);
 });
 
-/** Only what somebody outside needs: no names, no cause, nothing that was tried. */
+/** Only what somebody outside needs: no names and no cause. */
 function forCustomers(i) {
   const said = {
     "Looking into it": "We are looking into it.", "Found the cause": "We know the cause and are working on the fix.", "Fix is in place": "A fix is in place, and we are watching if it holds.", Over: `It was over at ${clock(endOf(i))}. Everything works again.`,
@@ -287,7 +286,6 @@ function newIncident() {
 $("new").addEventListener("click", newIncident);
 $("first").addEventListener("click", newIncident);
 $("add-todo").addEventListener("click", () => edit("todos", { given: { incident: current().id, due: inDays(7) }, title: "Something to do after" }));
-// The clock runs by itself. It only writes what changed, so nothing that is open or typed is touched.
 setInterval(() => { if (!document.hidden) tickNow(); }, 1000);
 
 const widget = (own) => {
@@ -295,7 +293,6 @@ const widget = (own) => {
   if (going.length) return { label: "Going on now", caption: count(going.length, "incident"), items: going.map((i) => ({ title: i.title, subtitle: line(i.state, i.lead), time: ms(i.start), tint: i.level === "Everything is down" ? "danger" : "warn", table: "incidents", record: i.id })) };
   return { label: "Everything is working", value: "OK", caption: todos.length ? `${count(todos.length, "thing")} still to do after the last ones` : "No incident is going on" };
 };
-/** When the next word is due on an incident one leads, and at nine on the day of what one has to do after. */
 const reminders = (own) => [
   ...own("incidents").filter((i) => nextOf(i) && isMe(i.lead)).map((i) => ({ at: nextOf(i), text: `Tell everybody how it stands: ${i.title}` })),
   ...own("todos").filter((t) => !t.done && t.due && isMe(t.who)).map((t) => ({ at: +new Date(`${t.due}T09:00`), text: `Today: ${t.text}` })),

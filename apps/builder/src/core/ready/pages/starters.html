@@ -10,23 +10,23 @@
 /* Everybody who is arriving, each with how far their list is. */
 .who-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .who-list .part { padding: 10px 10px 2px; color: var(--muted); font-size: 12px; }
-.who-list button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.who-list button:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.who-list button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px; border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.who-list button:hover { background: var(--faint); }
 .who-list button[aria-current="true"] { background: var(--accent-soft); }
 .who-list strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
-.ring { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: radial-gradient(closest-side, var(--card) 80%, transparent 82%), conic-gradient(var(--accent) calc(var(--part) * 1%), color-mix(in srgb, var(--text) 10%, transparent) 0); font-size: 12px; font-weight: 600; }
+.ring { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: radial-gradient(closest-side, var(--card) 80%, transparent 82%), conic-gradient(color-mix(in srgb, var(--accent) 80%, var(--card)) calc(var(--part) * 1%), var(--rest) 0); font-size: 12px; font-weight: 600; }
 
 /* The way through the first weeks. */
 .top h2 { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
 .top .day { margin-top: 2px; color: var(--accent); font-weight: 600; }
 .pair { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .pair .person > :last-child span { color: var(--muted); }
-.note { padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--text) 4%, transparent); white-space: pre-wrap; overflow-wrap: anywhere; }
+.note { padding: 12px 16px; border-radius: 14px; background: var(--faint); white-space: pre-wrap; overflow-wrap: anywhere; }
 .path { margin: 4px 0 0; padding: 0; list-style: none; }
 .path > li { position: relative; padding: 0 0 18px 34px; }
 .path > li::before { content: ""; position: absolute; inset-block: 24px -2px; inset-inline-start: 10px; width: 2px; background: var(--border); }
 .path > li:last-child::before { display: none; }
-.path > li[data-done]::before { background: var(--accent); }
+.path > li[data-done]::before { background: color-mix(in srgb, var(--accent) 45%, var(--card)); }
 .stop { position: absolute; inset-inline-start: 0; top: 0; display: grid; place-items: center; width: 22px; height: 22px; border: 2px solid var(--border); border-radius: 50%; background: var(--card); color: var(--on-accent); }
 .stop svg { display: none; width: 12px; height: 12px; }
 [data-done] > .stop { border-color: var(--accent); background: var(--accent); }
