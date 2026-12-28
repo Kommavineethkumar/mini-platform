@@ -167,7 +167,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; sixteen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; seventeen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -188,6 +188,8 @@ answered, and after it is signed the last day to cancel and what was promised), 
 "Suppliers and contracts" (`trade.ts`) stays for whoever only wants a list of what is paid for and when it renews.
 The thirteenth is **Front desk** (what is done every day at opening, during the day and at closing, messages with who has read them, and what was
 left out in the last seven days), for a reception, a practice, a library or volunteers who take turns.
+The fourteenth is **Campaigns** (what goes out when and where, each piece from the first draft to a yes, the pictures with who made them and until
+when they may be used, and what it brought), for a marketing team. It publishes nothing: the words are copied to where they go out.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together
@@ -242,6 +244,10 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   at once. For somebody who is not in the team whoever looks after contracts writes the answer down, and it says so. Mini signs and sends
   nothing. The page says that everybody who can open the app reads every contract in it, and that a second copy of it, shared with fewer people, is the
   place for the others.
+- **A yes is for exactly one draft.** In Campaigns each yes keeps a short mark of the words, the picture and the files it was given to. When
+  any of them changes, also by somebody who was offline or in the same moment, the piece asks for the yes again and says why. Every draft and
+  every answer stays, and a change that was wanted is worked into the next draft, which starts from the words of the last one. Nobody is
+  offered a yes to their own piece unless they are the one who is asked, and a yes that somebody gave elsewhere is written down in their name.
 - **What people say is a record, so two at once both count.** In Branch stock nobody writes how many there are: what came in, went out, was
   sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
   take it" are answers of their own, so somebody who may only add can say them, and whoever plans gives the shift. A swap changes both
