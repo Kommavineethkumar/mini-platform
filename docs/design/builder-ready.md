@@ -234,7 +234,9 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   Event day does the same with guests (`mini.records("guest")`): how many come stands with the event that is next, how many are here on its day,
   and that number can be written down in the look back.
   Product roadmap does the same with ideas from Bugs and feedback (`mini.records("report")`): each comes over as a request in one press, and is
-  not offered again.
+  not offered again. What was decided as "Build it" in User research (`mini.records("idea")`) comes over the same way as an idea to place on
+  the roadmap, and one idea opens the other. User research looks back with the same call: the idea there says where it stands on the
+  roadmap, and once it is live, "It is out" is the next step, with the people to tell.
 - **What is over helps the next one.** A new event in Event day starts with the plan, the list and the suppliers of the last one, each on its new
   date and to be asked again, and shows what went wrong until somebody puts it on the list or leaves it. What is due after the day stands under After.
 - **They look soft, like the icons of apps.** White cards with round corners and a gentle shadow on Mini's own page, one pale shade where the
