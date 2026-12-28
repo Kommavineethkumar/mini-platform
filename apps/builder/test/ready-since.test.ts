@@ -15,6 +15,7 @@ import { composeApp } from "../src/core/ready/compose";
 import { gainedSince, SCRIPT_STEPS } from "../src/core/ready/since";
 import type { ReadySpec } from "../src/core/ready/spec";
 import { SPECS } from "../src/core/ready/specs";
+import old from "./fixtures/ready-list-script.txt?raw";
 
 const spec = (id: string): ReadySpec => { const s = SPECS.find((x) => x.id === id); if (!s) throw new Error(id); return s; };
 const name = (id: string) => readyById(id)?.name ?? id;
@@ -99,27 +100,27 @@ describe("an app taken before", () => {
 });
 
 describe("the script it was taken with", () => {
-  /** Today's page with the lines of a step as they were. */
-  const before = (html: string, key: string) => SCRIPT_STEPS.filter((s) => s.key === key).flatMap((s) => [...s.lines].reverse()).reduce((out, [was, now]) => {
-    if (now) { expect(out.split(now)).toHaveLength(2); return out.replace(now, () => was); }
-    // A line that went stood with the ones around it.
-    const at = was.includes("addEventListener") ? "  for (const select of bar.querySelectorAll" : "  for (const field of keeps(v.table).addedChoices)";
-    expect(out.split(at)).toHaveLength(2);
-    return out.replace(at, () => was + at);
-  }, html);
-  it.each(SPECS.filter((s) => Object.values(s.views).some((v) => v.kind === "list")).map((s) => s.id))("%s gets views and selecting several, as it has them today", (id) => {
-    const now = today(id), was = before(now, "views");
+  // The list of these apps as it was before views, word for word; every one of them had this text.
+  const shown = "  now.views.shown(found);\n";
+  const LIST = /function drawList\([\s\S]*?\n\}\n[\s\S]*?function startList\([\s\S]*?\n\}\n/;
+  const before = (html: string) => { expect(html).toMatch(LIST); return html.replace(LIST, () => `const PART = 100;\n${old}`); };
+  it.each(SPECS.filter((s) => Object.values(s.views).some((v) => v.kind === "list")).map((s) => s.id))("%s gets views and selecting several, and has both once", (id) => {
+    const now = today(id), was = before(now);
     expect(was).not.toContain("now.views");
     const got = gainedSince(was, now, name(id));
-    expect(got?.html).toBe(now);
     expect(got?.idea.ask).toBe("Save a list's search and filters as a view and select several at once");
+    for (const s of SCRIPT_STEPS) for (const [gone, line] of s.lines) {
+      expect(got?.html).not.toContain(line.includes(gone) ? "\0" : gone);
+      if (line) expect(got?.html.split(line)).toHaveLength(2);
+    }
+    expect(gainedSince(got?.html ?? "", now, name(id))).toBeNull();
     // Taken when it had views but no selecting yet.
-    const later = gainedSince(before(now, "select"), now, name(id));
-    expect(later?.html).toBe(now);
+    const later = gainedSince((got?.html ?? "").replace(shown, ""), now, name(id));
+    expect(later?.html).toBe(got?.html);
     expect(later?.idea.ask).toBe("Select several from a list at once");
   });
   it("is left alone where a line of it was changed, or it had them once", () => {
-    const was = before(today("desk"), "views");
+    const was = before(today("desk"));
     expect(gainedSince(was.replace("v.quick ? 15 : 4", "v.quick ? 15 : 0"), today("desk"), name("desk"))).toBeNull();
     expect(gainedSince(was, today("desk"), name("desk"), [today("desk")])).toBeNull();
   });
