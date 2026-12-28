@@ -46,8 +46,22 @@ describe("a time in a shared record", () => {
     expect(t.sent("a", { ...old, title: "New" })).toEqual({ ...old, title: "New" });
     const later = { start: "2026-12-29T04:00", "~at:start": "2026-12-29T02:30+05:30" };
     expect(t.here("b", later)).toEqual({ start: "2026-12-29T04:00" });
-    expect(t.sent("b", { start: "2026-12-29T04:00", done: true })).toEqual({ start: "2026-12-29T04:00", done: true });
+    // What stands beside it counts for nothing, and goes back as it came: a save is no change to it.
+    expect(t.sent("b", { start: "2026-12-29T04:00", done: true })).toEqual({ ...later, done: true });
     for (const odd of [5, "soon", "2026-12-29T02:30", "2026-12-29T02:30+99:99", null]) expect(timesHere({ start: "2026-12-29T02:30", "~at:start": odd })).toEqual(old);
+  });
+  it("can be changed again after a Mini from before changed, emptied or dropped it", () => {
+    at(LONDON);
+    const beside = { "~at:start": "2026-12-29T02:30+05:30" };
+    for (const left of [{ start: "2026-12-29T04:00", ...beside }, { start: null, ...beside }, { start: "", ...beside }, { ...beside }]) {
+      const t = recordTimes(), seen = t.here("a", left);
+      expect(seen).not.toHaveProperty("~at:start");
+      // What it was changed from is what the Portal has, so it takes the change for one and not for a clash.
+      expect(t.sent("a", seen)).toEqual(left);
+      expect(t.sent("a", { ...seen, title: "Two" })).toEqual({ ...left, title: "Two" });
+      expect(t.sent("a", { ...seen, start: "2026-12-30T09:00" })).toEqual({ start: "2026-12-30T09:00", "~at:start": "2026-12-30T09:00+00:00" });
+      expect(timesHere(t.sent("a", { ...seen, start: null }))).toEqual({ start: null });
+    }
   });
   it("is given back the same object while nothing changed, so a page that compares draws nothing twice", () => {
     at(LONDON);
