@@ -145,7 +145,9 @@ export function stripComments(code: string): string {
 
 /** Fields that say how to reach or pay a person, or what only they should tell. Offered only when the app names them itself. */
 const PERSONAL = /(?:^|[^a-z])(?:e-?mail|phone|mobile|tel|whatsapp|address|birth(?:day|date)?|dob|salary|wage|pay|iban|bank|account|card|passport|ssn|tax|password|passcode|pin|secret|token|health|medical|diagnosis|allerg(?:y|ies)|private)(?![a-z])/i;
-const describesIt = (f: TableField): boolean => f.type !== "long" && f.type !== "email" && !PERSONAL.test(humanLabel(f.name)) && !PERSONAL.test(f.label ?? "");
+const describesIt = (f: TableField): boolean => f.type !== "long" && f.type !== "email" && !PERSONAL.test(humanLabel(f.name)) && !PERSONAL.test(f.label ?? "")
+  // Under another name it still holds what people put in before.
+  && !(f.moved ?? []).some((o) => o.type === "email" || PERSONAL.test(humanLabel(o.name)));
 
 /** What the rows of a set from `table` are, when the set has the field that names one. */
 function recordOf(table: TableSpec, fields: readonly SharedFieldSpec[], said?: string): SharedRecordSpec | undefined {
@@ -375,7 +377,7 @@ export function sharedDataWorkerSource(tables: readonly TableSpec[], html: strin
   };
   const data = JSON.stringify(cfg).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   // A field with another name than before is read by the same rules as in the app (records.ts, "A field that changed").
-  const from = tables.filter((t) => sets.some((s) => s.from.kind === "table" && s.from.table === t.name) && t.fields.some((f) => f.moved));
+  const from = tables.filter((t) => t.fields.some((f) => f.moved) && sets.some((s) => s.from.kind === "table" && (s.from.table === t.name || s.fields.some((f) => f.names?.table === t.name))));
   const read = from.length ? `,{tables:${JSON.stringify(from).replace(/</g, "\\u003c")},tools:(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)})}` : "";
   return `(${sharedDataHost.toString()})(${data}${read})`;
 }
@@ -497,6 +499,7 @@ function sharedDataHost(cfg: SharedWorkerCfg, moved?: { tables: TableSpec[]; too
         return out;
       };
       let rawRows: Record<string, unknown>[] = [];
+      const seen = (name: string, saved: Record<string, unknown>): Record<string, unknown> => { const t = moved?.tables.find((x) => x.name === name); return (t && moved?.tools.read(t, saved)) || saved; };
       // The names of the records other tables' rows are linked to, by table and id.
       const named: Record<string, Map<string, unknown>> = {};
       if (spec.from.kind === "table") {
@@ -505,7 +508,7 @@ function sharedDataHost(cfg: SharedWorkerCfg, moved?: { tables: TableSpec[]; too
         for (const f of spec.fields) {
           if (!f.names) continue;
           const { table, title } = f.names;
-          named[table] ??= new Map((await recordsOf(table, 5000)).map((rec) => [String(rec.id), rec[title]]));
+          named[table] ??= new Map((await recordsOf(table, 5000)).map((rec) => [String(rec.id), seen(table, rec)[title]]));
         }
       } else {
         const got = (await ctx.cap("storage.kv", "get", { key: cfg.ls + spec.from.key })) as { value?: unknown } | null;
@@ -528,9 +531,8 @@ function sharedDataHost(cfg: SharedWorkerCfg, moved?: { tables: TableSpec[]; too
             : [];
         rawRows = arr.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x));
       }
-      const table = moved?.tables.find((t) => spec.from.kind === "table" && t.name === spec.from.table);
       const rows = rawRows.slice(0, cfg.rowsMax).map((saved) => {
-        const rec: Record<string, unknown> = (table && moved?.tools.read(table, saved)) || saved;
+        const rec = spec.from.kind === "table" ? seen(spec.from.table, saved) : saved;
         const row: Record<string, string | number | boolean | null> = {};
         for (const f of spec.fields) {
           let value = rec[f.source ?? f.id];

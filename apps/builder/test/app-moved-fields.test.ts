@@ -8,7 +8,7 @@ import { keepAsk, lossesBetween } from "../src/core/app/keeps";
 import { carryMoved, movedTo } from "../src/core/app/moved";
 import { type AppRecord, RECORD_LIMITS, recordTools, readTables, tablesOf } from "../src/core/app/records";
 import { appBootSource } from "../src/core/app/runtime";
-import { sharedDataWorkerSource } from "../src/core/app/sharedData";
+import { readOfferedSharedData, sharedDataWorkerSource } from "../src/core/app/sharedData";
 import { surfacesOf } from "../src/core/app/surfaces";
 
 const page = (fields: Record<string, string>, more: object = {}) =>
@@ -237,6 +237,26 @@ describe("other places that read records", () => {
     await run(mini, V1, (l) => l.add({ company: "Acme", phone: "1" }));
     const got = await host?.["shared.data.host.v1"]?.({ set: "leads" }, { cap: mini.host.cap });
     expect(got?.rows).toMatchObject([{ company: "Acme", mobile: "1" }]);
+  });
+});
+
+describe("what another app is offered by itself", () => {
+  const two = (leads: Record<string, string>, more: object) => page(leads, more).replace('data-mini-tables>{', `data-mini-tables>{"visits":${JSON.stringify({ one: "visit", title: "day", fields: { day: "date!", lead: "link: leads" } })},`);
+  it("gives the name of a linked record that is kept under its earlier name", async () => {
+    const html = two({ name: "text!" }, { title: "name", moved: { name: "company" } });
+    const mini = kept();
+    mini.kv.set("tb:leads:l1", { id: "l1", createdAt: 1, updatedAt: 1, company: "Acme" });
+    mini.kv.set("tb:visits:v1", { id: "v1", createdAt: 1, updatedAt: 1, day: "2026-12-01", lead: "l1" });
+    const { sets } = readOfferedSharedData(html, tablesOf(html));
+    const visits = sets.find((s) => s.from.kind === "table" && s.from.table === "visits");
+    const host = new Function(`return ${sharedDataWorkerSource(tablesOf(html), html) ?? "null"}`)() as Record<string, (i: unknown, c: unknown) => Promise<{ rows: unknown[] }>>;
+    const got = await host["shared.data.host.v1"]?.({ set: visits?.id }, { cap: mini.host.cap });
+    expect(got?.rows).toMatchObject([{ lead: "Acme" }]);
+  });
+  it("leaves out a field that held something personal under its earlier name", () => {
+    const offered = (html: string) => readOfferedSharedData(html, tablesOf(html)).sets.flatMap((s) => s.fields.map((f) => f.source ?? f.id));
+    expect(offered(page({ company: "text!", reach: "text" }))).toContain("reach");
+    expect(offered(page({ company: "text!", reach: "text" }, { moved: { reach: "phone" } }))).not.toContain("reach");
   });
 });
 
