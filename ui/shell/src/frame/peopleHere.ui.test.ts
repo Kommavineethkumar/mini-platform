@@ -67,6 +67,7 @@ beforeAll(async () => {
   root = document.createElement("div");
   contexts.value = { active: { account: "acc", org: "org", workspace: "acc/ws" }, local: [], accounts: [{ id: "acc", user: { id: "me", name: "Ana" }, orgs: [{ id: "org", name: "Org", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role: "member", projects: [] }] }] }] } as never;
   here.peopleOpen.value = true;
+  await import("./PeopleHere");
   draw(FrameInbox);
   await vi.waitFor(() => expect(dialog()).not.toBeNull());
   act(() => { here.peopleOpen.value = false; render(null, root); });
