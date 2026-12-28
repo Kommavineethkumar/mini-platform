@@ -7,8 +7,10 @@ import type { Person } from "./model";
 import { findShared, sharedNotesView } from "./sharedNotes";
 import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
 
-/** What the team's Schedules know of shared notes that were begun (begun.ts). */
-/** `may`: false for somebody who can only view this place: they open notes a teammate began, and begin none. */
+/**
+ * What the team's Schedules know of shared notes that were begun (begun.ts).
+ * `may`: false for somebody who can only view this place: they open notes a teammate began, and begin none.
+ */
 export interface BegunMarks { may: boolean; has: (key: string) => boolean; leave: (key: string) => void }
 
 /**
