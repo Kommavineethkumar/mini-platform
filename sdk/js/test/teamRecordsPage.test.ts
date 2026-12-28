@@ -58,6 +58,17 @@ describe("the page's store", () => {
     s.names.push({ id: "kim", name: "Kim" });
     expect(s.page.people?.()).toEqual([{ name: "Kim", me: false }, { name: "Sam", me: true }]);
   });
+  it("has the page drawn again when the names come after the records, and not for a state that changes none", async () => {
+    const s = setup(), seen = vi.fn();
+    s.use("team"); s.page.watch(seen); await tick();
+    seen.mockClear();
+    s.level("edit"); await tick();
+    expect(seen).not.toHaveBeenCalled();
+    s.names.push({ id: "usr_sam", name: "Sam" });
+    s.level("edit"); await tick();
+    expect(seen).toHaveBeenCalledOnce();
+    expect(seen).toHaveBeenCalledWith();
+  });
   it("says the same of each one changed together, and nothing of those that are new or removed", async () => {
     const after = vi.fn(), s = setup([{ id: "a", value: { name: "Acme", createdAt: 1 }, at: 1 }, { id: "b", value: { name: "Birch", createdAt: 1 }, at: 1 }], undefined, after);
     Object.assign(s.team, { many: async (_t: string, all: unknown[], saved: (i: number) => void) => { all.forEach((_, i) => { saved(i); }); } });

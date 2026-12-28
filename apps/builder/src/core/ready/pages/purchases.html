@@ -73,7 +73,7 @@
 <!--together-->
 <script type="application/json" data-mini-tables>
 {"budgets":{"one":"budget","many":"budgets","title":"name","fields":{"name":"text!","owner":"text!","monthly":"number","about":"text","currency":"text"},"labels":{"owner":"who says yes","monthly":"for each month","about":"what it is for"}},
- "buys":{"one":"purchase","many":"purchases","title":"what","fields":{"what":"text!","budget":"link!: budgets","cost":"number!","paid":"number","where":"text","askedBy":"text!","who":"text","by":"date","receipt":"files","none":"yesno","why":"long","month":"text","state":"choice: Waiting | Approved | Ordered | Arrived | Sent back","asked":"number","answeredBy":"text","answer":"text"},"labels":{"receipt":"receipt, or several","what":"what to buy","cost":"what it costs, about","paid":"what it cost in the end","where":"where to buy it","askedBy":"who asks","who":"who buys it","by":"needed by","none":"there is no receipt","why":"what for","month":"month it counts in","asked":"amount that was approved","answer":"what was said"}},
+ "buys":{"one":"purchase","many":"purchases","title":"what","fields":{"what":"text!","budget":"link!: budgets","cost":"number!","paid":"number","where":"text","askedBy":"text!","who":"text","by":"date","receipt":"files","none":"yesno","why":"long","month":"text","state":"choice: Waiting | Approved | Ordered | Arrived | Sent back","asked":"number","askedIn":"link: budgets","answeredBy":"text","answer":"text"},"labels":{"receipt":"receipt, or several","what":"what to buy","cost":"what it costs, about","paid":"what it cost in the end","where":"where to buy it","askedBy":"who asks","who":"who buys it","by":"needed by","none":"there is no receipt","why":"what for","month":"month it counts in","asked":"amount that was approved","askedIn":"budget it was approved for","answer":"what was said"}},
  "months":{"one":"month","many":"months","title":"name","fields":{"name":"text!","month":"text!","due":"date!","over":"text","closedBy":"text"},"labels":{"month":"which month","due":"to be closed by","over":"closed on"}},
  "steps":{"one":"step","many":"steps","title":"step","fields":{"step":"text!","month":"link!: months","who":"text","due":"date","done":"yesno","doneBy":"text"},"labels":{"step":"what to do","who":"who does it"}}}
 </script>
@@ -83,7 +83,7 @@ const TABLES = { budgets: mini.table("budgets"), buys: mini.table("buys"), month
 const PARTS = { months: [["steps", "month"]] };
 const WHO = { budgets: ["owner"], buys: ["askedBy", "who"], steps: ["who"] };
 const HOLDS = { buys: (r) => stateOf(r) === "Approved" && "who", steps: "who" };
-const QUIET = { budgets: ["currency"], buys: ["state", "asked", "answeredBy", "answer"], months: ["month", "over", "closedBy"], steps: ["month", "done", "doneBy"] };
+const QUIET = { budgets: ["currency"], buys: ["state", "asked", "askedIn", "answeredBy", "answer"], months: ["month", "over", "closedBy"], steps: ["month", "done", "doneBy"] };
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 const CHECK = {
   budgets: (v) => (rows("budgets").some((b) => b.id !== editing.id && !b.demo && same(b.name, v.name)) ? `There is a budget called ${v.name.trim()} already.` : v.monthly < 0 ? "For each month: write an amount of 0 or more." : ""),
@@ -123,8 +123,9 @@ const money = (n) => written(n || 0, { style: "currency", currency: currency(), 
 const total = (list) => Math.round(list.reduce((n, r) => n + price(r), 0) * 100) / 100;
 
 // ---- Words for a purchase ----
-/** A yes is to an amount. Where one gave it while another made it more, both away from each other, it waits for a new one. */
-const stateOf = (r) => (r.state === "Approved" && r.asked != null && r.cost > r.asked ? "Waiting" : r.state);
+/** A yes is to an amount from a budget. Where one gave it while another made it more or moved it, both away from each other, it waits for a new one. */
+const otherBudget = (r) => !!r.askedIn && r.askedIn !== r.budget;
+const stateOf = (r) => (r.state === "Approved" && ((r.asked != null && r.cost > r.asked) || otherBudget(r)) ? "Waiting" : r.state);
 const isBought = (r) => r.state === "Ordered" || r.state === "Arrived";
 const price = (r) => r.paid ?? r.cost ?? 0;
 const budgets = () => [...rows("budgets")].sort((a, b) => a.name.localeCompare(b.name));
@@ -200,7 +201,7 @@ function change(r) {
     toast(more ? "It needs a new yes" : "Asked again");
   } });
 }
-const approve = (r) => say("Approve", false, (by) => set(r, { state: "Approved", asked: r.cost, answeredBy: by, answer: "" }, `Approved: ${short(r.what)}`), r);
+const approve = (r) => say("Approve", false, (by) => set(r, { state: "Approved", asked: r.cost, askedIn: r.budget, answeredBy: by, answer: "" }, `Approved: ${short(r.what)}`), r);
 const sendBack = (r) => say("Send it back", true, (by, answer) => set(r, { state: "Sent back", answeredBy: by, answer }, "Sent back"), r);
 function order(r) {
   part(["paid", "where", "receipt", "none", "month"], { id: r.id, title: "It is ordered", why: r.what, then: (now, was) => undoToast(`Ordered: ${short(r.what)}`, () => takeBack([["buys", was, now]])) });
@@ -230,7 +231,7 @@ function drawAsks() {
   put("asks-name", forYou ? `${count(forYou, "request")} ${forYou === 1 ? "waits" : "wait"} for your yes` : waiting.length ? `${count(waiting.length, "request")} waiting` : "Nothing waits for a yes");
   fill("waiting", waiting, (r) => {
     const owner = ownerIn(r), other = owner && !isMe(owner) ? ` for ${first(owner)}` : "";
-    return buyRow(r, [`${r.askedBy} asks`, r.state === "Approved" && `${r.answeredBy || "somebody"} said yes to ${money(r.asked)}`], [needed(r), at(r)], make("p", "why", r.why), effect(r), !isMe(r.askedBy) && [act(`Approve${other}`, isMe(owner) ? "primary" : "", r, () => approve(r)), act("Send back", "quiet", r, () => sendBack(r))], person(owner, `Anybody but ${first(r.askedBy)}`));
+    return buyRow(r, [`${r.askedBy} asks`, r.state === "Approved" && `${r.answeredBy || "somebody"} said yes to ${money(r.asked)}${otherBudget(r) ? ` from ${budgetOf({ budget: r.askedIn }).name}` : ""}`], [needed(r), at(r)], make("p", "why", r.why), effect(r), !isMe(r.askedBy) && [act(`Approve${other}`, isMe(owner) ? "primary" : "", r, () => approve(r)), act("Send back", "quiet", r, () => sendBack(r))], person(owner, `Anybody but ${first(r.askedBy)}`));
   });
   fill("buy", buy, (r) => buyRow(r, [`${r.answeredBy || "Somebody"} said yes`, `for ${r.askedBy}`], [needed(r), at(r)], make("p", "why", r.why), act("It is ordered", "", r, () => order(r)), taker("buys", r.id, r.who, r.what, () => set(r, { who: me() }, `You buy ${short(r.what)}`), "I will buy it", "Nobody buys it yet")));
   fill("way", way, (r) => buyRow(r, [`for ${r.askedBy}`, r.who && `ordered by ${r.who}`], [needed(r), at(r)], act("It has arrived", "", r, () => arrived(r))));
