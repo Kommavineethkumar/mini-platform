@@ -186,7 +186,7 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
 const r = String.raw;
 const css = JSON.stringify(
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-view-keys{gap:8px}.mk-views[hidden]{display:none}.mk-view form{display:grid;gap:16px}.mk-view .mk-end{justify-content:flex-end}.mk-view .mk-end>.danger{margin-inline-end:auto}.mk-view p{margin:0}.mk-view [role=alert]{color:var(--danger)}",
+  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-view-keys{gap:8px}.mk-view-keys:empty{display:none}.mk-views[hidden]{display:none}.mk-view form{display:grid;gap:16px}.mk-view .mk-end{justify-content:flex-end}.mk-view .mk-end>.danger{margin-inline-end:auto}.mk-view p{margin:0}.mk-view [role=alert]{color:var(--danger)}",
 );
 
 /**
