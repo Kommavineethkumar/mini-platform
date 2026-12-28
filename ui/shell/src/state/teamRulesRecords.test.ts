@@ -254,6 +254,14 @@ describe("what a rule does in an app", () => {
     expect(said("r1")).toMatchObject({ stage: "Won" }); expect(said("r1")).not.toHaveProperty("call");
     await settle(); expect(runs()).toHaveLength(1);
   });
+  it("tells of a change no more than everybody may see, and then has nothing to take back", async () => {
+    room(APP, LEADS.replace(/\.t-.*$/, ".sharing")).roles = { value: { all: "edit", owner: { id: "u_ben", name: "Ben" } }, seq: ++portal.seq, by: "u_ben", at: 5 };
+    room(APP, LEADS.replace(/\.t-.*$/, ".sharing"))["role-u_vic"] = { value: { can: "none", name: "Vic" }, seq: ++portal.seq, by: "u_ben", at: 5 };
+    rule("won", { when: WON.when, does: [{ do: "set", ...LEAD, field: "call", words: "call", value: { days: 7 } }] }); await win();
+    expect(said("r1")).toMatchObject({ call: "2027-03-08" });
+    expect(did()).toEqual([["Changed its call"]]);
+    expect(JSON.stringify(runs())).not.toMatch(/2027-03-08|Mar 8|Acme|"back"/);
+  });
   it("links a new record to the one it is about, where that belongs to one, and says what is missing where it cannot", async () => {
     rule("won", { when: WON.when, does: [{ do: "record", app: LEAD.app, table: "notes", one: "note", title: "Call them", fields: [] }] }); await win();
     expect(Object.values(room("local.pipeline", "k3y9k3y9.t-notes")).map((e) => e.value)).toEqual([expect.objectContaining({ name: "Call them: Acme", lead: "r1" })]);

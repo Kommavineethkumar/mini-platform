@@ -291,6 +291,7 @@ async fn call_as(
     if cap == "storage.kv" && op == "compareExchangeMany" {
         crate::packet_presence::append_fact(state, &app, &mut call)?;
     }
+    let records = cap == "storage.kv" && side != SideEffect::None && crate::widgetrt::writes_records(&call.args);
     let entry = (cap == "notify" && op == "activity").then(|| call.args.get("id").and_then(Value::as_str).unwrap_or_default().to_string());
     let result = match cap {
         "shell.views" if op == "readPacketCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::Browser),
@@ -345,6 +346,9 @@ async fn call_as(
     // What this app shares may be another now: whoever watches it hears of it (shareddata.rs).
     if side != SideEffect::None && cap.starts_with("storage.") && result.is_ok() {
         crate::shareddata::wrote(state, &app.id, &ctx);
+    }
+    if records && result.is_ok() {
+        state.widgets.touched(&app.id);
     }
     if cap == "host.pty" && op == "spawn" && result.is_ok() {
         state.emit(Event::new("sessions.changed", json!({ "appId": app.id })));

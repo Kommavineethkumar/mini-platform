@@ -25,9 +25,11 @@ export const world = {
   levels: false,
   /** What was taken out of a room: the Portal says that too to whoever asks what is new. */
   gone: [] as { room: string; id: string; seq: number; by: string }[],
+  /** Who may change only what they added in the app ("Can add"), as the Portal holds them to it. */
+  adders: new Set<string>(),
 };
 export function newWorld(): void {
-  Object.assign(world, { rooms: {}, talks: [], seq: 0, viewers: new Set(), names: { ...NAMES }, did: [], events: [], seen: {}, away: false, apps: ACTIONS, levels: false, gone: [] });
+  Object.assign(world, { rooms: {}, talks: [], seq: 0, viewers: new Set(), names: { ...NAMES }, did: [], events: [], seen: {}, away: false, apps: ACTIONS, levels: false, gone: [], adders: new Set() });
 }
 const happened = (by: string, ev: Record<string, unknown>) => { world.events.push({ by, ev: { orgId: "org", ...ev } }); };
 const WS = { kind: "workspace", workspaceId: "ws" };
@@ -42,6 +44,7 @@ export function write(by: string, app: string, name: string, ops: Op[]) {
   ops.forEach((op, i) => {
     const now = room[op.id];
     if (op.ifSeq !== undefined && op.ifSeq !== (now?.seq ?? 0)) { rejected.push({ i, code: "conflict", current: now }); return; }
+    if (app === APP && now && now.by !== by && world.adders.has(by)) { rejected.push({ i, code: "not_yours" }); return; }
     const seq = ++world.seq;
     if (op.op === "set") room[op.id] = { value: structuredClone(op.value), seq, by, at: Date.now() }; else { delete room[op.id]; world.gone.push({ room: `${app}/${name}`, id: op.id, seq, by }); }
     applied.push({ i, seq }); out.push({ ...op, seq, by, at: Date.now() });

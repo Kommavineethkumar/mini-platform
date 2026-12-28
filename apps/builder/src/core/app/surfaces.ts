@@ -49,6 +49,7 @@ import { rowTaker } from "./bring";
 import { ASKED_LIMITS, recordSums, recordUndo } from "./asked";
 import { teamKeyFor } from "./team";
 import { linkAnswers, linkManifestActions, linkWorkerConfig } from "./madeLinks";
+import { liveAnswers, liveManifest, liveWorkerConfig } from "./liveWidget";
 
 /** The kv prefix the storage shim keeps localStorage under (runtime.ts `KV_PREFIX`; a test pins that they agree). */
 export const LS_PREFIX = "ls:";
@@ -559,7 +560,8 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
       {
         id: "summary",
         title: name,
-        description: `A glance at ${name}`,
+        // Beside the live view, it says how the two differ.
+        description: uses.tables?.length ? `What ${name} showed when it was last open` : `A glance at ${name}`,
         action: ids.widget,
         sizes: ["s", "m"],
         defaultSize: "s",
@@ -592,6 +594,11 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
     out.intents = [{ intent: SHOW_RECORD, title: `Open in ${name}`, view: "main" }];
     const team = teamKeyFor(d, uses), ns = namespaceOf(d.id);
     out.actions.push(...recordManifestActions(ns, name, uses.tables, team), ...(team ? sharedManifestActions(ns, name, uses.tables, team) : []), ...linkManifestActions(ns, name, uses.tables, team));
+    const live = liveManifest(ns, name, uses.tables);
+    if (live) {
+      out.actions.push(live.action);
+      out.widgets = [live.widget, ...(out.widgets ?? [])];
+    }
   }
   const launch = launcherManifest(namespaceOf(d.id), name, uses.tables ?? [], app.html);
   if (launch) {
@@ -635,7 +642,8 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   const uses = surfacesOf(app.html);
   // First what it does without being asked: the panels show the first few and fold the rest.
   const out: string[] = jobNotes(app.html);
-  if (uses.widget) out.push("It has a widget you can put on the Dashboard or in the sidebar.");
+  if (uses.tables?.length) out.push(`It can show its ${uses.tables[0]?.many} on your Dashboard, on Home or in the sidebar, kept up to date while it is closed.`);
+  else if (uses.widget) out.push("It has a widget you can put on the Dashboard or in the sidebar.");
   out.push(...recordNotes(uses.tables ?? []), ...launcherNote(uses.tables ?? []));
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
   if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn them on: Mini offers it right after the app is added.");
@@ -696,8 +704,9 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   if (config.tables) {
     const launch: LaunchWorkerConfig = { action: launcherActionId(namespaceOf(d.id)), shares: !!teamKeyFor(d, uses), records: config.tables, limits: LAUNCH_LIMITS };
     const links = linkWorkerConfig(namespaceOf(d.id), config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
+    const live = liveWorkerConfig(namespaceOf(d.id), d.id, config.name, config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
     // The actions, the launcher's screens and what Mini's own apps ask go by the same checks and read the same store.
-    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()}),{sums:(${recordSums.toString()})(tools,${ASKED_LIMITS.groups}),undo:(${recordUndo.toString()})(${data(config.tables)},tools,store,${data(ASKED_LIMITS)})}`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}))(${recordToolsSource(config.tables.tables)},${recordStoreSource()})`;
+    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()}),{sums:(${recordSums.toString()})(tools,${ASKED_LIMITS.groups}),undo:(${recordUndo.toString()})(${data(config.tables)},tools,store,${data(ASKED_LIMITS)})}`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}${live ? `,(${liveAnswers.toString()})(${data(live)},tools,store)` : ""}))(${recordToolsSource(config.tables.tables)},${recordStoreSource()})`;
   }
   if (extra.length === 0) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
   return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\nexport default Object.assign(${table},\n${extra.join(",\n")});\n`;

@@ -71,10 +71,22 @@ export const LOOK_NOTE_MAX = 200;
 /** The most people one look is asked of. */
 export const LOOK_PEOPLE_MAX = 8;
 
-export const lookQuestion = (people: readonly string[], note: string): Question => {
+// Said in the question itself, so that everyone who is asked reads it, in an older Mini too.
+const LOOK_WORDS = "Does this look good?";
+const ONE_YES = "One yes is enough.";
+/** `any`: of several people, the first who says it looks good settles it. */
+export const lookQuestion = (people: readonly string[], note: string, any = false): Question => {
   const more = questionText(note.replace(/\s+/g, " "), LOOK_NOTE_MAX);
-  return { text: `${people.map((id) => `@{user:${id}}`).join(" ")} Does this look good?${more ? ` ${more}` : ""}`, answers: [LOOKS_GOOD, NEEDS_CHANGES], several: false };
+  return { text: `${people.map((id) => `@{user:${id}}`).join(" ")} ${LOOK_WORDS}${any && people.length > 1 ? ` ${ONE_YES}` : ""}${more ? ` ${more}` : ""}`, answers: [LOOKS_GOOD, NEEDS_CHANGES], several: false };
 };
+/** What was asked beyond whether it looks good. */
+export function lookSaid(text: string): { any: boolean; note: string } {
+  const words = withoutPeople(text), rest = words.startsWith(LOOK_WORDS) ? words.slice(LOOK_WORDS.length).trim() : words, any = rest.startsWith(ONE_YES);
+  return { any, note: any ? rest.slice(ONE_YES.length).trim() : rest };
+}
+/** A look that one yes settles, and somebody who was asked said yes: nobody is waited for any more, closed or not. */
+export const settledLook = (m: Pick<Message, "from" | "mentions" | "body">, q: Question, good: readonly string[]): boolean =>
+  isLook(m, q) && lookSaid(q.text).any && askedOf(m).some((id) => good.includes(id));
 export const isLook = (m: Pick<Message, "from" | "mentions" | "body">, q: Question): boolean =>
   !q.several && q.answers.length === 2 && q.answers[0] === LOOKS_GOOD && q.answers[1] === NEEDS_CHANGES && askedOf(m).length > 0;
 
@@ -170,7 +182,7 @@ export function waiting(messages: Iterable<Message>, slots: Iterable<Slot>, me: 
   const all = [...slots], out = new Map<string, { m: Message; q: Question }>();
   for (const m of messages) {
     const q = me && m.from !== `user:${me}` ? parseQuestion(m) : null, t = q && tallyOf(m, q, all, now);
-    if (q && t?.open && !myPicks(t, me).length) out.set(m.id, { m, q });
+    if (q && t?.open && !myPicks(t, me).length && !settledLook(m, q, t.picked[0] ?? [])) out.set(m.id, { m, q });
   }
   return [...out.values()].sort((a, b) => b.m.seq - a.m.seq);
 }
