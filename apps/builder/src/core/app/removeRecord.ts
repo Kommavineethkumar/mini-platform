@@ -28,6 +28,8 @@ export interface Question {
 }
 interface Kept {
   all(): AppRecord[];
+  /** The ones out of the way: they hang on it as much as the rest. */
+  archived?(): AppRecord[];
   get(id: string): AppRecord | null;
   update(id: string, patch: Record<string, unknown>): AppRecord;
   remove?(id: string): AppRecord | null;
@@ -53,7 +55,7 @@ export function recordRemoval(tables: readonly TableSpec[], words: ReturnType<ty
     const may = (what: string, o: TableSpec, x: AppRecord) => mini().can?.(what, o.name, x.id) ?? true;
     const read = new Map<string, AppRecord[]>();
     // An example belongs to examples only, and the person's own to their own.
-    const all = (o: TableSpec) => read.get(o.name) ?? read.set(o.name, mini().table(o.name).all().filter((x) => x.demo === r.demo)).get(o.name) as AppRecord[];
+    const all = (o: TableSpec) => read.get(o.name) ?? read.set(o.name, [...mini().table(o.name).all(), ...(mini().table(o.name).archived?.() ?? [])].filter((x) => x.demo === r.demo)).get(o.name) as AppRecord[];
     const going = new Map<string, { t: TableSpec; r: AppRecord }>([[key(t.name, r.id), { t, r }]]);
     const along = parts.flatMap(([name, field]) => {
       const o = spec(name), f = o?.fields.find((x) => x.type === "link" && x.name === field);

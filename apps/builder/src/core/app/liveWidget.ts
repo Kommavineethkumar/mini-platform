@@ -138,7 +138,7 @@ export function liveAnswers(cfg: LiveWorkerConfig, tools: ReturnType<typeof reco
       const wants = [spec.title, t.status?.name, t.by?.name, t.fact, ...t.dates.flatMap((d) => [d.day, d.until])].filter((n): n is string => !!n);
       const slim = (saved: unknown): Row | null => {
         const r = tools.read(spec, saved);
-        if (!r || r.demo === true) return null;
+        if (!r || r.demo === true || tools.old(r)) return null;
         const out: Record<string, unknown> = { id: r.id, createdAt: r.createdAt, updatedAt: r.updatedAt, addedBy: r.addedBy };
         for (const n of wants) out[n] = r[n];
         return out as unknown as Row;

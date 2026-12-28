@@ -131,6 +131,13 @@ describe("removing a record", () => {
     expect(p.mini.table("clients").get("c1")).toBeNull();
   });
 
+  it("cannot be done while an archived one must have it", async () => {
+    const p = await open(HELD);
+    p.mini.table("visits").archive("v1");
+    p.remove("clients", "c1");
+    expect(p.says()).toContain("Birch Dental can’t be removed yet");
+  });
+
   it("takes along what the app says belongs to it, and what belongs to that", async () => {
     const p = await open(HELD);
     p.remove("clients", "c1", PARTS);

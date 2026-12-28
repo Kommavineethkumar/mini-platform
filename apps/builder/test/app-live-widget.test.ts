@@ -56,6 +56,7 @@ const LEADS: Rows = { leads: {
   c: { company: "Cedar", stage: "New", due: "2027-03-08", createdAt: 10 },
   d: { company: "Dune", stage: "New", city: "Oslo", createdAt: 40 },
   x: { company: "Example", stage: "New", demo: true, createdAt: 50 },
+  y: { company: "Archived", stage: "New", "~:old": { at: 60, by: "Asha" }, createdAt: 60 },
 } };
 
 beforeEach(() => { vi.useFakeTimers({ now: new Date(2027, 2, 10, 14, 30) }); });

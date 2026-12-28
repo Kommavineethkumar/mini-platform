@@ -179,6 +179,7 @@ function edit(table, { id, given = {}, title, why = "", then } = {}) {
   $("editor-name").textContent = title || `${opened ? "Change" : "New"} ${SAID[table].one}`;
   $("editor-why").textContent = why;
   $("editor-remove").hidden = !opened;
+  mini.archiver?.($("editor-remove"), table, id, undoToast);
   const at = opened && mini.links?.(table, id), board = $("editor-board");
   board.hidden = !at?.board;
   board.textContent = at?.task ? "Open its task" : "Add to the Board";

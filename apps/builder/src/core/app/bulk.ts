@@ -223,6 +223,21 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     return plan;
   };
 
+  // ---- out of the way (archived.ts)
+
+  /** Many archived by `by`, or with null brought back. What each says stays as it is, so nothing about it can be wrong. */
+  const archive = (t: TableSpec, ids: Iterable<string>, by: string | null): BulkPlan => {
+    const now = byId(t.name);
+    const some = Array.from(ids).flatMap((id) => now.get(id) ?? []);
+    const go = some.filter((r) => !!tools.old(r) !== (by !== null));
+    return { moves: go.map((from): Move => ({ table: t.name, from, to: tools.shelve(from, by) })), left: [], already: some.length - go.length, links: 0 };
+  };
+  /** Finished work that nobody touched for so many days. A sample is not the person's own. */
+  const idle = (t: TableSpec, over: (t: TableSpec, r: AppRecord) => boolean, days: number): AppRecord[] => {
+    const since = Date.now() - days * 86_400_000;
+    return rowsOf(t.name).filter((r) => r.updatedAt < since && !tools.old(r) && over(t, r));
+  };
+
   // ---- the same one twice
 
   const isPhone = (f: TableField) => f.type === "text" && /phone|mobil|m[oó]vil|\bcell|\btel(?!l)|whatsapp/i.test(tools.say(f));
@@ -239,7 +254,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
   const under = (t: TableSpec, r: AppRecord): string => t.fields.filter((f) => f.type === "link" && f.required).map((f) => ` ${String(r[f.name] ?? "")}`).join("");
   const twins = (t: TableSpec): Twins[] => {
     // One that comes back is there once for each time: only the newest can be the same one as another.
-    const rows = tools.newest(t, rowsOf(t.name));
+    const rows = tools.newest(t, rowsOf(t.name).filter((r) => !tools.old(r)));
     const up = rows.map((_, i) => i);
     const top = (i: number): number => {
       while (up[i] !== i) i = up[i] = up[up[i] as number] as number;
@@ -446,5 +461,5 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     return { moves: [...edits.values(), ...others.map((from): Move => ({ table: t.name, from, to: null }))], left: [], already: 0, links, filled, wrong };
   };
 
-  return { canSet, value, fold, show, text, changed, search, sort, change, remove, marks, twins, best, canPick, canBoth, sign, both, join };
+  return { canSet, value, fold, show, text, changed, search, sort, change, remove, archive, idle, marks, twins, best, canPick, canBoth, sign, both, join };
 }

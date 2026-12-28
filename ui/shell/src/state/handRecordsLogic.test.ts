@@ -75,7 +75,7 @@ describe("what is with somebody", () => {
   });
   it("reads a field that had another name before", () => {
     const moved = { ...of([f("owner")]), moved: { owner: ["holder"] } };
-    expect(heldIn({ of: moved, entries: [entry("a", { name: "A", holder: "Cal" })] }, isCal, "me")).toHaveLength(1);
+    expect(heldIn({ of: moved, entries: [entry("a", { name: "A", holder: "Cal" }), entry("b", { name: "B", holder: "Cal", "~:old": { at: 1, by: "" } })] }, isCal, "me").map((r) => r.id)).toEqual(["a"]);
   });
   it("can go to whoever may change records there", () => {
     const roles = { all: "view" as const, owner: { id: "o", name: "O" }, people: { ben: { can: "edit" as const, name: "Ben" }, vi: { can: "add" as const, name: "Vi" } } };

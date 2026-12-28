@@ -2,6 +2,7 @@
 // is read from its rooms with the person's own access, so the Portal decides what they find, and read again at each opening: a table that
 // is not theirs to see any more is gone from the list with what was held of it. Their own records are asked of each app's list
 // action, without the words typed. Nothing read here is stored or logged.
+import { ARCHIVED } from "@mini/types/archivedRecords";
 import type { ActionInfo, CollabScope, Context, MiniEvent } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { recordsRoom } from "@mini/types/recordLinks";
@@ -133,7 +134,7 @@ export function searchRecords(apps: readonly MadeApp[], scope: CollabScope | nul
       const records: FoundRecord[] = [];
       let usesTeam = false;
       for (let page = 0; page < PAGES && live; page++) {
-        const r = await asked.invoke({ action: s.t.list, input: { limit: PAGE, skip: page * PAGE, sort: "updatedAt", descending: true }, ...(context ? { context } : {}) });
+        const r = await asked.invoke({ action: s.t.list, input: { limit: PAGE, skip: page * PAGE, sort: "updatedAt", descending: true, [ARCHIVED]: true }, ...(context ? { context } : {}) });
         const out = r.status === "ok" && isObj(r.output) ? r.output : null;
         if (!out || !Array.isArray(out.items)) throw new Error("no list");
         usesTeam ||= typeof out.note === "string" && !!out.note;

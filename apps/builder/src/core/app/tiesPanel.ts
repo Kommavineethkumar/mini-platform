@@ -39,6 +39,8 @@ export function recordTies(io: RecordsIo, ui: PanelUi, some: (records: SomeRecor
   const one = (t: TableSpec) => {
     const rows = io.rows(t.name);
     const here = new Set(rows.map((r) => r.id));
+    // Archived ones are counted, since they hang together with the rest, but nothing is asked about them.
+    const now = rows.filter((r) => !tools.old(r));
     const out = linked(t);
     const others = t.fields.filter((f) => f.type === "record" && f.kind);
     const into = naming(t);
@@ -49,7 +51,7 @@ export function recordTies(io: RecordsIo, ui: PanelUi, some: (records: SomeRecor
     const sure = !io.sharing()?.problem;
     const trouble = !sure ? [] : out.flatMap((f) => {
       const there = new Set(io.rows(f.table as string).map((r) => r.id));
-      const lost = rows.filter((r) => held(r, f) && !there.has(held(r, f)));
+      const lost = now.filter((r) => held(r, f) && !there.has(held(r, f)));
       if (lost.length === 0) return [];
       const ours = f.required ? [] : lost.filter((r) => io.may("edit", t.name, r.id));
       const words = `“${label(f)}” of ${count(lost.length, t)} names one that is gone.`;
@@ -59,7 +61,7 @@ export function recordTies(io: RecordsIo, ui: PanelUi, some: (records: SomeRecor
         ours.length > 0 && button("Empty it", () => void empty(t, f, ours.map((r) => r.id)), "", { "aria-label": `Empty “${label(f)}” in ${count(ours.length, t)}` }))];
     });
     const used = new Set(into.flatMap(({ o, f }) => io.rows(o.name).map((r) => held(r, f))));
-    const free = into.length > 0 && sure ? rows.filter((r) => !used.has(r.id)) : [];
+    const free = into.length > 0 && sure ? now.filter((r) => !used.has(r.id)) : [];
     return el("section", {},
       el("h3", {}, `${capital(t.many)} (${num(rows.length)})`),
       el("dl", { class: "ties" },
@@ -76,7 +78,7 @@ export function recordTies(io: RecordsIo, ui: PanelUi, some: (records: SomeRecor
           ...from(false).filter(({ o, f }) => !f.required || o === t).map(({ o, f }) => (f.required ? `${capital(o.many)} stay as they are, and still name it.` : `${capital(o.many)} stay, with “${label(f)}” empty.`)),
         ])),
       ...trouble,
-      free.length > 0 && el("div", { class: "row" }, el("p", {}, `Nothing is linked to ${free.length === rows.length ? "any of them" : free.length === 1 ? "one of them" : `${num(free.length)} of them`}.`), free.length < rows.length && button(are(free.length, "Show it", "Show them"), () => some({ table: t.name, ids: free.map((r) => r.id) }), "", { "aria-label": `Show the ${t.many} that nothing is linked to` })));
+      free.length > 0 && el("div", { class: "row" }, el("p", {}, `Nothing is linked to ${free.length === now.length ? "any of them" : free.length === 1 ? "one of them" : `${num(free.length)} of them`}.`), free.length < now.length && button(are(free.length, "Show it", "Show them"), () => some({ table: t.name, ids: free.map((r) => r.id) }), "", { "aria-label": `Show the ${t.many} that nothing is linked to` })));
   };
 
   /** Worked out again when it is pressed: a teammate may have changed one meanwhile. */

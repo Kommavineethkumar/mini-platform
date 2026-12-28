@@ -209,7 +209,7 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
 const r = String.raw;
 const css = JSON.stringify(
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-order[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}.mk-order[hidden],.mk-few>:not(.mk-order){display:none!important}.mk-few{justify-content:flex-end}.mk-view-keys{gap:8px}.mk-view-keys:empty{display:none}.mk-views[hidden],[data-k=several][hidden]{display:none}",
+  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-order[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}.mk-order[hidden],.mk-few>:not(.mk-order){display:none!important}.mk-few{justify-content:flex-end}.mk-view-keys{gap:8px}.mk-view-keys:empty{display:none}.mk-views[hidden],[data-k=several][hidden]{display:none}.mk-old ul{display:grid;gap:4px;max-height:50vh;margin:0;padding:0;overflow:auto;list-style:none}.mk-old li .button{justify-content:flex-start;width:100%;text-align:start}.mk-old .toolbar{justify-content:flex-end}",
 );
 const named = JSON.stringify(
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
@@ -287,6 +287,36 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   const api = typeof mini !== "undefined" && mini.views ? mini.views(o.table) : null, where = "app:view:" + (o.at || o.table), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const several = typeof mini !== "undefined" && mini.several ? mini.several(o.table) : null, more = several ? [several.key] : [];
   const select = miniEl("select", "field mk-views", null, { "aria-label": "View", "data-k": "view", hidden: "" }), keys = miniEl("span", "cluster mk-view-keys");
+  // Finished work that was put away is not among the records of the page. A search says that it has some, and opens it from here.
+  const old = miniEl("button", "button quiet", "", { type: "button", "aria-haspopup": "dialog", hidden: "" });
+  let put = [];
+  old.addEventListener("click", () => {
+    const open = (x) => mini.showRecord(o.table, x.id), title = miniSpec(o.table).title;
+    if (put.length === 1) return open(put[0]);
+    const d = miniEl("dialog", "dialog mk-old", null, { "aria-labelledby": "mini-old-title" }), list = miniEl("ul"), end = miniEl("div", "toolbar"), off = miniEl("button", "button", "Cancel", { type: "button" });
+    for (const x of put.slice(0, 100)) {
+      const li = miniEl("li"), b = miniEl("button", "button quiet", String(miniPlain(x[title]) || "Untitled"), { type: "button" });
+      b.addEventListener("click", () => { d.close(); open(x); });
+      li.append(b);
+      list.append(li);
+    }
+    off.addEventListener("click", () => d.close());
+    d.addEventListener("close", () => { d.remove(); old.focus(); });
+    end.append(off);
+    d.append(miniEl("h2", "", "Archived", { id: "mini-old-title" }), list, end);
+    document.body.append(d);
+    d.showModal();
+  });
+  const gone = () => {
+    const table = typeof mini !== "undefined" && mini.showRecord && mini.table(o.table);
+    return table && table.archived ? table.archived() : [];
+  };
+  const away = (on, fits) => {
+    put = on ? gone().filter(fits) : [];
+    old.hidden = !put.length;
+    old.textContent = "Archived" + ": " + put.length;
+    return put;
+  };
   const hand = o.list && typeof mini !== "undefined" && mini.hand ? mini.hand(o.table) : null, order = hand ? [miniEl("button", "button quiet mk-order", "By hand", { type: "button", hidden: "", "data-key": "order " + o.at })] : [], spot = "app:order:" + o.at;
   // The team's order where there is one, until this person says otherwise. A page that does not ask for its order (made before) has no button.
   let picked = null;
@@ -319,7 +349,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     bar.addEventListener("change", () => { list.held = {}; }, true);
     box.addEventListener("input", () => { list.text = box.value; o.draw(); });
     bar.prepend(select);
-    bar.append(...order, ...more, keys);
+    bar.append(...order, ...more, old, keys);
   }
   let at = "", took = "", stood = null, first = null, drawn = "", newer = false;
   try { at = String(JSON.parse(localStorage.getItem(where)) || ""); } catch {}
@@ -382,7 +412,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   });
   if (api) api.onChange(() => o.draw());
   return {
-    select, keys, more,
+    select, keys, more, old, away,
     fresh: () => { first = null; },
     // For a ready-made page: its records with the pinned ones first and in the order by hand, the groups they fall in, and its rows once they are drawn.
     order: (records, of) => {
@@ -403,7 +433,13 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
         miniDress(ul, some, { hand, name: (x) => x.name, on: byHand() && some.length > 1 }, some.map((x) => x[1]));
       }
     },
-    shown: (records) => { if (several) several.look(records); if (typeof mini !== "undefined" && mini.listing) mini.listing(o.table, records, (o.bar || select.parentElement)?.parentElement); },
+    shown: (records) => {
+      if (o.list) {
+        const asked = o.list.text.toLowerCase().split(/\s+/).filter(Boolean);
+        away(asked.length, (x) => { const text = Object.entries(x).map(([k, v]) => /^(id|createdAt|updatedAt)$/.test(k) ? "" : Array.isArray(v) ? v.join(" ") : miniPlain(v) ?? "").join(" ").toLowerCase(); return asked.every((w) => text.includes(w)); });
+      }
+      if (several) several.look(records); if (typeof mini !== "undefined" && mini.listing) mini.listing(o.table, records, (o.bar || select.parentElement)?.parentElement);
+    },
     leave: () => { o.clear(); hold(""); },
     sync: () => {
       if (!first) first = now();
@@ -438,8 +474,9 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
         select.hidden = !list.length;
         keys.replaceChildren(...(!api ? [] : !v ? (moved ? [press("Save view", () => ask())] : []) : !moved ? (v.may ? [press("Edit view", () => ask(one()))] : []) : [...(newer ? [press("Show the new version", () => { const x = one(); o.clear(); if (x) take(x); o.draw(); select.focus(); })] : v.may ? [press(v.team ? "Save for everyone" : "Save changes", () => keep(one(), now()))] : []), press("Save as new view", () => ask())]));
       }
-      return Boolean(v || moved);
+      // Of the page's own list: a short one shows its search as well while some are archived, since that is where they are found.
+      return Boolean(v || moved || (o.list && gone().length));
     },
   };
 }`;
-export const VIEWS_NEEDS: readonly string[] = ["miniEl", "miniCss", "miniNamed", "undoToast", "miniInOrder", "miniDress", "miniPin"];
+export const VIEWS_NEEDS: readonly string[] = ["miniEl", "miniSpec", "miniPlain", "miniCss", "miniNamed", "undoToast", "miniInOrder", "miniDress", "miniPin"];

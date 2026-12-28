@@ -138,6 +138,11 @@ interface TableApi {
   check?(values: Record<string, unknown>, id: string): Record<string, string>;
   older?(id: string): Record<string, { message: string; was: string }>;
   onChange(fn: () => void): () => void;
+  /** Finished work out of the way (archived.ts). `archivedAt` says when and by whom, or null. */
+  archive?(id: string): AppRecord;
+  unarchive?(id: string): AppRecord;
+  archived?(): AppRecord[];
+  archivedAt?(id: string): { at: number; by: string } | null;
   why?(id: string): { text: string; undo(): unknown } | null;
 }
 type Api = { table(name: string): TableApi; quick?(table: string, record: AppRecord, o: QuickAsk): HTMLElement; beside?: Beside; written?(table: string, id?: string): Record<string, string> | null; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
@@ -170,7 +175,8 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       while (cfg.own && !handler && Date.now() < until) await wait(50);
       // Opened again meanwhile: only the last press counts.
       if (mine !== turn) return;
-      if (record && handler) {
+      // One that is out of the way opens in Mini's window, which says so and brings it back.
+      if (record && handler && !mini().table(t.name).archivedAt?.(record.id)) {
         const back = mini().front?.();
         try {
           if ((await handler(record, cfg.names[t.name] ?? t.name)) !== false) return sheet?.close();
@@ -196,6 +202,38 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       beside,
       // For Mini's own list of what is this person's (yours.ts): opens one as Mini's search does.
       showRecord: (table: unknown, record: unknown) => void open({ table: String(table), record: String(record) }),
+      // Beside Remove in the form of the ready-made apps: puts this record out of the way, or brings it back. It is drawn here, since their
+      // pages are near the usual size. Where a form has no Remove it is not there either. `toast` is the page's own: what happened, and how to take it back.
+      archiver: (remove: HTMLElement, table: string, id: string | undefined, toast: (said: string, undo: () => void) => void) => {
+        const t = cfg.tables.find((o) => o.name === (cfg.sets[table] ?? table.toLowerCase())), at = t && mini().table(t.name);
+        if (!t || !at?.archive) return;
+        let button = remove.nextElementSibling as HTMLElement | null;
+        if (!button?.dataset.archiver) {
+          button = win.document.createElement("button");
+          button.className = "button quiet";
+          button.setAttribute("type", "button");
+          button.dataset.archiver = "1";
+          remove.after(button);
+        }
+        const it = button;
+        it.hidden = true;
+        // The page may hide its Remove a line later.
+        queueMicrotask(() => { it.hidden = !id || remove.hidden; });
+        if (!id) return;
+        const back = () => void at.unarchive?.(id), old = at.archivedAt?.(id);
+        it.textContent = words.say(old ? "Bring back" : "Archive");
+        it.onclick = () => {
+          it.closest("dialog")?.close();
+          // Someone may have removed it while the form was open.
+          if (!at.get(id)) return;
+          try {
+            if (old) return back();
+            toast(`${words.say("Archived")}: ${words.title(t, at.archive?.(id) as AppRecord)}`, back);
+          } catch (err) {
+            fail(err);
+          }
+        };
+      },
       // For the `editor` block and Mini's ready-made apps: removes a record, and says first what hangs on it (removeRecord.ts).
       removeRecord: removal(cfg.tables, words, mini, shown),
     };
@@ -376,8 +414,31 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   /** The records of other apps that a field looks for (sharedRecordLinks.ts), when this page can look for them. */
   const others = (f: TableField) => (f.type === "record" ? mini().records?.(String(f.kind)) : undefined);
 
+  /** Out of the way or back, in one press. The window stays, with the way to undo it in it. */
+  const shelve = (act: () => unknown, by: HTMLElement) => {
+    try {
+      act();
+      draw();
+    } catch (err) {
+      const why = el("p", err instanceof Error && err.message && !own ? err.message : say("That could not be saved. Try again."), "error");
+      why.setAttribute("role", "alert");
+      by.after(why);
+    }
+  };
+
   const view = (t: TableSpec, r: AppRecord) => {
     const body = el("div", "", "body");
+    const may = mini().can?.("edit", t.name, r.id) ?? true;
+    const table = mini().table(t.name);
+    const old = table.archivedAt?.(r.id);
+    if (old) {
+      const at = new Date(old.at);
+      const on = words.day(`${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`);
+      const s = el("div", "", "draft");
+      s.append(el("span", old.by ? say("Archived by {0} on {1}", old.by, on) : say("Archived on {0}", on)));
+      if (may) s.append(button(say("Bring back"), () => shelve(() => table.unarchive?.(r.id), s)));
+      body.append(s);
+    }
     const list = el("dl");
     const long: HTMLElement[] = [], wrote = mini().written?.(t.name, r.id);
     for (const f of t.fields) {
@@ -423,11 +484,14 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     // What belongs to it: the visits of a customer.
     for (const o of tables) {
       const by = o.fields.filter((f) => f.type === "link" && f.table === t.name);
-      const held = by.length ? mini().table(o.name).all().filter((x) => by.some((f) => x[f.name] === r.id)).sort((a, b) => b.updatedAt - a.updatedAt) : [];
+      const of = mini().table(o.name);
+      const mine = (list: AppRecord[]) => list.filter((x) => by.some((f) => x[f.name] === r.id)).sort((a, b) => b.updatedAt - a.updatedAt);
+      // The archived ones last: what was done for this customer is still theirs.
+      const held = by.length ? [...mine(of.all()), ...mine(of.archived?.() ?? [])] : [];
       if (held.length === 0) continue;
       const s = el("section");
       s.append(el("h3", words.cap(o.many)));
-      for (const x of held.slice(0, 5)) s.append(button(nameOf(o.name, x.id), () => go(o, x.id), "link"));
+      for (const x of held.slice(0, 5)) s.append(button(`${nameOf(o.name, x.id)}${of.archivedAt?.(x.id) ? ` (${say("Archived")})` : ""}`, () => go(o, x.id), "link"));
       if (held.length > 5) s.append(el("span", say("and {0} more", held.length - 5), "more"));
       const sums = held.length > 1 ? words.totals(o, held) : [];
       if (sums.length) s.append(el("span", sums.join(" · "), "more"));
@@ -452,7 +516,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       body.append(s);
     }
     if (did && did.id !== r.id) did = null;
-    const acts = mini().quick?.(t.name, r, { most: 3, words: true, said: (text, undo) => { did = { id: r.id, text, undo }; if (trail.length) draw(); } });
+    // The next step is for work that goes on: an archived one is brought back first.
+    const acts = table.archivedAt?.(r.id) ? null : mini().quick?.(t.name, r, { most: 3, words: true, said: (text, undo) => { did = { id: r.id, text, undo }; if (trail.length) draw(); } });
     if (acts && (!acts.hidden || did)) {
       const line = el("div", "", "acts");
       line.append(acts);
@@ -475,7 +540,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     if (where?.board) foot.append(button(where.task ? say("Open its task") : say("Add to the Board"), () => where.board?.()));
     if (due?.remind) foot.append(button(say("Reminders…"), () => due.remind?.()));
     if (said?.history) foot.append(button(say("History"), () => said.history?.()));
-    if (mini().can?.("edit", t.name, r.id) ?? true) foot.append(button(say("Edit"), () => { editing = true; draw(); }, "main"));
+    if (may && table.archive && !old) foot.append(button(say("Archive"), () => shelve(() => table.archive?.(r.id), body)));
+    if (may) foot.append(button(say("Edit"), () => { editing = true; draw(); }, "main"));
     put(head(words.cap(t.one), words.title(t, r) || say("{0} without a name", words.cap(t.one))), body, foot);
   };
 
@@ -650,7 +716,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
         const options = f.type === "choice" ? (f.options ?? []).map((o) => [o, f.repeat ? say(o) : o]) : to ? mini().table(to.name).all().map((o) => [o.id, nameOf(to.name, o.id)]).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
         if (f.type === "link" && (!f.required || !v)) options.unshift(["", say("None")]);
         // A link to a record that is gone stays what it was until something else is picked.
-        if (f.type === "link" && v && !options.some((o) => o[0] === v)) options.unshift([String(v), say("One that was deleted")]);
+        if (f.type === "link" && v && !options.some((o) => o[0] === v)) options.unshift([String(v), nameOf(String(f.table), String(v)) || say("One that was deleted")]);
         for (const [value, text] of options) {
           const o = doc.createElement("option");
           o.value = String(value);

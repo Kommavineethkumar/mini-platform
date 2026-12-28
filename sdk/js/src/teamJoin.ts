@@ -1,6 +1,7 @@
 // What becomes of a change to a shared record that was made with no connection, when somebody changed the same record meanwhile
 // (docs/design/builder-team-data.md). The Portal takes a change whole or not at all. So the part nobody else touched is sent again
 // by itself, and only what both of them changed is kept here until this person says which of the two stays.
+import { ARCHIVED, isArchived } from "@mini/types/archivedRecords";
 import type { Acted } from "@mini/types/recordRules";
 import { STEP_KEY } from "@mini/types/recordSteps";
 import { mergeFields } from "./collab";
@@ -97,6 +98,11 @@ export function takeApart(from: RecordValue, made: RecordValue, theirs: RecordVa
     if (all) { mine[f] = all; base[f] = theirs[f]; }
     // Both did the same step before the record is finished (sdk/types/recordSteps.ts): it is done, by whoever was first.
     else if (f.startsWith(STEP_KEY) && !sameData(from[f] ?? null, made[f] ?? null) && !sameData(from[f] ?? null, theirs[f] ?? null)) mine[f] = base[f] = theirs[f];
+  }
+  // Archived by both, or by one and brought back by the other: nothing to ask, the last one to say so has it.
+  if (changedIn(from, made).includes(ARCHIVED) && changedIn(from, theirs).includes(ARCHIVED)) {
+    if (isArchived(made) && isArchived(theirs)) mine[ARCHIVED] = theirs[ARCHIVED];
+    if (ARCHIVED in theirs) base[ARCHIVED] = theirs[ARCHIVED]; else delete base[ARCHIVED];
   }
   const whole = mergeFields(base, mine, theirs);
   const fields = whole.ok ? [] : whole.fields;

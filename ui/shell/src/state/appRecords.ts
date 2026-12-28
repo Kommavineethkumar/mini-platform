@@ -3,6 +3,7 @@
 // own access, so the Portal decides what they may see and change, as in the app itself. Only the apps in `ASKERS` are answered: an app
 // somebody made reads other apps through `mini.sharedData`, which asks the person. Which workspace it is comes from the frame, never
 // from the message. Nothing read here is stored or logged, and the app's own examples are left out.
+import { isArchived } from "@mini/types/archivedRecords";
 import * as MINI from "@mini/types/appIds";
 import { effect, signal } from "@preact/signals";
 import { atLeast, isLevel, isOwn, readRoles, type TeamLevel, type TeamRoles } from "@mini/sdk/team-roles";
@@ -198,7 +199,7 @@ export async function readRecords(ctx: FrameCtx, of: { app: string; table: strin
   if (list.state !== "ready") await read(list);
   if (list.state === "unshared") return { ...NO_APP_RECORDS, state: "unshared" };
   if (list.state === "offline" && !list.head) return NO_APP_RECORDS;
-  const records = [...list.entries.values()].sort((a, b) => a.seq - b.seq).flatMap((e) => { const r = toRecord(shared.kind, settled(e, shared)); return r ? [isLocked(list, e) ? { ...r, locked: true as const } : r] : []; }).slice(-APP_RECORDS.records);
+  const records = [...list.entries.values()].filter((e) => !isArchived(e.value)).sort((a, b) => a.seq - b.seq).flatMap((e) => { const r = toRecord(shared.kind, settled(e, shared)); return r ? [isLocked(list, e) ? { ...r, locked: true as const } : r] : []; }).slice(-APP_RECORDS.records);
   return { state: list.state === "ready" && !isAway(scope) ? "ready" : "offline", records, mayWrite: mayWriteIn(list), people: [...new Set([...(await namesIn(scope)), ...shared.people])].slice(0, APP_RECORDS.people) };
 }
 

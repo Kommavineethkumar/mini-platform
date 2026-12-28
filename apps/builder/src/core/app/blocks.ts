@@ -213,7 +213,9 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     if (pick) {
       let list = more.split("|").map((o) => o.trim()).filter(Boolean).map((o) => [o, often ? miniOften(o) : o]);
       if (type === "link") {
-        const to = find(more) || { fields: {} }, title = to.fields[to.title] ? to.title : Object.keys(to.fields)[0], rows = host ? host.table(more).all() : [];
+        const to = find(more) || { fields: {} }, title = to.fields[to.title] ? to.title : Object.keys(to.fields)[0], rows = host ? host.table(more).all() : [], now = host && value ? host.table(more).get(value) : null;
+        // One that is archived is offered to nobody new, and stays where it is.
+        if (now && !rows.some((x) => x.id === now.id)) rows.push(now);
         list = rows.map((x) => [String(x.id), String(x[title] || "Untitled")]).sort((a, b) => a[1].localeCompare(b[1]));
         list.unshift(["", !rows.length ? "None yet" : need ? "Choose one" : "None"]);
       } else if (!value) value = list.length ? list[0][0] : "";

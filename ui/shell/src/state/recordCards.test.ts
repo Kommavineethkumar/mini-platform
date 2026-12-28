@@ -106,6 +106,11 @@ describe("finding records", () => {
     expect((await findFor(CANVAS, undefined, "acme", 8))?.records.map((r) => r.title)).toEqual(["Acmé", "Big Acme"]);
     expect((await findFor(CANVAS, undefined, "leads zeta", 8))?.records.map((r) => r.title)).toEqual(["Zeta"]);
     expect((await findFor(CANVAS, undefined, "", 2))?.records.map((r) => r.title)).toEqual(["Zeta", "Big Acme"]);
+    // One that is archived is found by its name, and not among the latest.
+    lead("r9", { name: "Finished", "~:old": { at: 1, by: "Kim" } }, 99);
+    tell({ type: "apps.changed" });
+    expect((await findFor(CANVAS, undefined, "", 2))?.records.map((r) => r.title)).toEqual(["Zeta", "Big Acme"]);
+    expect((await findFor(CANVAS, undefined, "finished", 2))?.records.map((r) => r.title)).toEqual(["Finished"]);
   });
   it("says which ones not everyone in the workspace may see, so that nobody else reads their names", async () => {
     lead("a");

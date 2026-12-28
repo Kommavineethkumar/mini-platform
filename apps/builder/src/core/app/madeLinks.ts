@@ -136,6 +136,7 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
         return name(r).slice(0, 120 - which.length) + which;
       };
       for (const r of kept(t, shared ? await shared(t.name) : await store.load(t.name))) {
+        if (tools.old(r)) continue; // finished and out of the way, as on the app's own page
         if (r[cfg.off[t.name] ?? ""] === true) continue;
         for (const f of fields) {
           const ends = f.until ?? f.clock, start = r[f.day], day = dayOf(start), said = f.clock ? String(r[f.clock] ?? "").trim() : "";
