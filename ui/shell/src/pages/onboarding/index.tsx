@@ -1348,19 +1348,18 @@ export function Done(c: Ctx & { /** They came with an invite: the team's workspa
   const [reviews, setReviews] = useState<InstallReview[] | undefined>();
   const [phase, setPhase] = useState<"idle" | "running" | "review" | "done">("idle");
   const started = useRef(false);
-  const installedIds = appsSignal.value.map((a) => a.id);
   // Quick start picks nothing by hand: the full starter pack.
   const wanted = c.picked ?? defaultSelection(localEntries(cat.data ?? []));
-  const todo: CatalogEntry[] = sortFirstParty((cat.data ?? []).filter((e) => e.source === "local" && wanted.includes(e.packageId) && !e.installed && !installedIds.includes(e.packageId)));
+  const todoOf = (all: CatalogEntry[], ids: string[]): CatalogEntry[] => sortFirstParty(all.filter((e) => e.source === "local" && ids.includes(e.packageId) && !e.installed && !appsSignal.peek().some((a) => a.id === e.packageId)));
 
   // A goal can be picked while the apps go in, and the person may be gone before the last one is: the queue goes on by itself.
   const queue = useRef<InstallQueue>();
   const here = useRef(true);
   useLayoutEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
-  useEffect(() => {
-    if (!cat.data || started.current) return;
+  const begin = (all: CatalogEntry[], ids: string[]) => {
+    if (started.current) return;
     started.current = true;
-    noteBundledApps(cat.data);
+    noteBundledApps(all);
     queue.current = installQueue({
       explain: humanError,
       // Bundled apps are trusted first-party installs.
@@ -1382,10 +1381,17 @@ export function Done(c: Ctx & { /** They came with an invite: the team's workspa
         })();
       },
     });
+    const todo = todoOf(all, ids);
     if (!todo.length) { setPhase("done"); return; }
     setPhase("running");
     queue.current.add(todo);
-  }, [cat.data]);
+  };
+  useEffect(() => { if (cat.data) begin(cat.data, wanted); }, [cat.data]);
+  // Somebody who opens their team's page before the list of apps is in would otherwise start there with no app at all.
+  const beginWithoutMe = () => {
+    if (started.current) return;
+    void api.catalog().then((all) => begin(all, c.picked ?? defaultSelection(localEntries(all))), () => c.toast("Your apps could not be added. Add them from the Library.", { label: "Open the Library", run: () => shellNavigate("library") }, "error"));
+  };
 
   // No catalog, nothing to install: finish anyway and say why, instead of turning for ever.
   useEffect(() => { if (cat.error && !cat.data && !started.current) setPhase("done"); }, [cat.error, cat.data]);
@@ -1541,7 +1547,7 @@ export function Done(c: Ctx & { /** They came with an invite: the team's workspa
     </>
   );
   if (c.team && inTeam()) {
-    return <TeamReady frame={Frame} busy={busy} total={total} settled={settled} progress={progressLine} problems={<>{refreshFailed}{problems}</>} keep={<RecoveryPill toast={c.toast} />} />;
+    return <TeamReady frame={Frame} busy={busy} total={total} settled={settled} progress={progressLine} onLeave={beginWithoutMe} problems={<>{refreshFailed}{problems}</>} keep={<RecoveryPill toast={c.toast} />} />;
   }
   if (goals.length > 0) {
     const art = (id: string) => { const e = cat.data?.find((x) => x.packageId === id); return <AppIcon icon={e?.icon} packId={id} name={e?.name ?? id} category={e?.category} size={32} />; };

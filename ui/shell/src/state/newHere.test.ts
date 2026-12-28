@@ -1,8 +1,20 @@
 // The rules of the welcome for someone new to a team's place: who is new, whom to name, and what to do first.
 import { describe, expect, it } from "vitest";
-import { JOINED_LATELY_MS, WELCOME_MS, begin, faces, greeted, isNews, known, parseBoard, parseBook, thingsFirst, type BoardTask, type Member } from "./newHere";
+import { JOINED_LATELY_MS, WELCOME_MS, begin, faces, greeted, isNews, known, parseBoard, parseBook, thingsFirst, welcomeWaits, type BoardTask, type Member } from "./newHere";
 
 const NOW = 1_800_000_000_000, DAY = 864e5;
+
+describe("where Mini starts for someone new", () => {
+  const tree = (active: object) => ({ active: { account: "acc", org: "org", workspace: "ws", ...active }, accounts: [{ id: "acc", portalUrl: "", user: { id: "me", name: "Me", email: "" }, orgs: [] }] });
+  const at = (m: object) => parseBook({ "acc|me": { known: [], since: {}, ...m } }), W = "w:acc/org/ws", P = "j:acc/org/ws/p1";
+  const waits = (book: ReturnType<typeof at>, active: object = {}, now = 2000) => welcomeWaits(book, tree(active), now);
+  it("is their welcome while it is up in the place in front, and nowhere else", () => {
+    const up = at({ since: { [W]: 1000 } });
+    expect([waits(up), waits(up, { project: "p1" }), waits(at({ since: { [P]: 1000 } }), { project: "p1" })]).toEqual([true, false, true]);
+    // Done with, over after three days, never shown yet, somebody else's, in a workspace of their own, or with nobody signed in.
+    expect([waits(at({ known: [W], since: { [W]: 1000 } })), waits(up, {}, 1000 + WELCOME_MS), waits(at({})), waits(parseBook({ "acc|you": { known: [], since: { [W]: 1000 } } })), waits(up, { account: undefined }), welcomeWaits(up, null, 2000)]).toEqual(Array(6).fill(false));
+  });
+});
 
 describe("who is new", () => {
   it("is someone who joined lately, in all of it", () => {
@@ -63,7 +75,7 @@ describe("what to do first", () => {
     expect(thingsFirst(board, [], "me", false, day)).toEqual([]);
   });
   it("reads the board as somebody else's word", () => {
-    expect(parseBoard({ board: { columns: [{ id: "todo" }, { id: "ok" }] }, tasks: [{ id: "a", title: "A", column: "todo", due: 5 }, { id: "b" }, null] })).toEqual({ done: "ok", tasks: [{ id: "a", title: "A", column: "todo", due: null, assignee: null }] });
+    expect(parseBoard({ board: { columns: [{ id: "todo" }, { id: "ok" }] }, tasks: [{ id: "a", title: "A", column: "todo", due: 5 }, { id: "b" }, null] })).toEqual({ done: "ok", first: "todo", tasks: [{ id: "a", title: "A", column: "todo", due: null, assignee: null }] });
     expect(parseBoard({ board: { columns: [{ id: "a" }], reviewWorkflow: { doneColumn: "z" } } }).done).toBe("z");
     expect(parseBoard("no")).toEqual({ tasks: [], done: null });
   });

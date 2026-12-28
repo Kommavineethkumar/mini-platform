@@ -24,7 +24,7 @@ import { externalReviewWords } from "../externalReview";
 import { useLive, useSession, type Session } from "../session";
 import { bare, workspaceDisplayNames } from "../util";
 import { Async, Failed, toast, type Resource, useResource } from "../kitx";
-import { mentionToast, newMentions, noticePill, noticeTitle } from "../inboxFilter";
+import { mentionToast, newMentions, noticePill, noticeTitle, rowWords } from "../inboxFilter";
 import { NEEDS_LIMIT, NEED_FILTERS, NEED_FILTER_LABEL, applyNeedFilter, needCounts, needFilters, whatNeedsMe, type NeedFilter, type NeedItem } from "../whatNeedsMe";
 import { isoDay } from "../projects";
 import { conversationsForHome } from "../messagesClient";
@@ -256,6 +256,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
     const destinationId = destination ? `${destinationPrefix}-${item.id}` : undefined;
     const opensTask = item.kind === "task_assigned" || item.kind === "task_work" || item.kind === "review_requested";
     const linked = item.kind === "message" && !isThanks(item) ? linkAtEnd(asRead(item).body) : null;
+    const wrote = rowWords(item, item.kind === "message" ? linked?.text ?? asRead(item).body : look?.note ?? progressRead(item.body), bare(s.me.user.id));
     const openLabel = linked ? `Open in ${appWords(linked.link.app)}` : isThanks(item) ? "See the thanks" : item.kind === "message" ? "Open message" : opensTask ? "Open in Board" : "Open thread";
     const sender = item.kind === "message" && typeof words.who === "string" ? words.who.trim() : "";
     const title = noticeTitle(item, itemOf(item));
@@ -272,7 +273,8 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         <div class="pt-need-body">
           <b>{words.who}</b>{item.kind === "task_assigned" && item.via ? ` via ${item.via}` : ""} {words.action} {item.kind === "message" && !item.title?.trim() ? item.why === "unsent" || isThanks(item) ? "a conversation" : "a direct message" : <b>{title}</b>}
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
-          {((item.kind === "task" && !helps && look?.note !== "") || item.kind === "message") && <p>{readable(item.kind === "message" ? linked?.text ?? asRead(item).body : look?.note ?? progressRead(item.body), namesOf(s))}</p>}
+          {((item.kind === "task" && !helps && look?.note !== "") || item.kind === "message") && <p>{readable(wrote.text, namesOf(s))}</p>}
+          {wrote.answers.length > 0 && <span class="pt-need-due">{wrote.answers.join(" · ")}</span>}
           {!!it.more && !item.readAt && <span class="pt-need-due">{moreWords(it.more)}</span>}
           <Told lines={answer.lines} over={answer.over} />
           {!!it.remindedAt && !item.readAt && <span class="pt-need-due">{remindedWords(it.remindedAt, Date.now())}</span>}

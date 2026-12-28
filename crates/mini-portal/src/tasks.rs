@@ -3806,7 +3806,10 @@ pub fn org_tasks(tx: &mut Tx<'_>, user: &User, org: &str, f: &TaskFilter) -> Min
         };
         v["scope"] = json!({"workspace": {"id": t.workspace_id, "name": ws_names[&t.workspace_id]}, "project": project});
         v["columnName"] = json!(column_name(board, &t.column_id));
-        v["done"] = json!(cfg.done_column() == Some(t.column_id.as_str()));
+        let done = cfg.done_column() == Some(t.column_id.as_str());
+        v["done"] = json!(done);
+        // It has left the first column, where tasks wait: somebody is on it. The list spans boards, so a reader has no columns to tell by.
+        v["begun"] = json!(!done && col_idx > 0 && col_idx != usize::MAX);
         out.push((t.created_at, col_idx, v));
     }
     let next = more.then(|| rows.last().map(|t| format!("{}:{}", t.created_at, t.id))).flatten();

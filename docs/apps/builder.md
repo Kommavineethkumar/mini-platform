@@ -120,6 +120,9 @@ Press the version in the header (or `H`, or More, `History`) for every version o
 the one you pick, `Compare` for any two, `Name this version`, and `Restore this version`, with Undo. Nothing is lost by restoring, and
 versions that a later change replaced stay there too ([more](../design/builder-versions.md)).
 
+A change leaves the rest of the app as it was. When one takes away more than you asked for, Builder puts it back by itself; if it
+can't, the chat says what went, with `Put it back` ([more](../design/builder-keeps-the-rest.md)).
+
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`, or `Bring back` on one that is undone. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
 ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all
