@@ -59,7 +59,7 @@ export function useKeptRows(host: { rows?: RowsHost; installed?: () => Promise<I
       const rows = await store.read(id);
       if (!rows) return;
       const say = (t: Omit<StackToast, "id">) => setToast({ id: `rows-${id}`, ...t });
-      say({ icon: "columns", text: `Bringing your ${rows.kept.count.toLocaleString()} rows into ${name}`, dismissible: false });
+      say({ icon: "columns", text: `Bringing your ${rows.kept.count.toLocaleString()} ${rows.kept.records ? "records" : "rows"} into ${name}`, dismissible: false });
       let brought: Awaited<ReturnType<typeof m.bringRows>> | undefined;
       let wrong: unknown;
       for (const ms of TRIES_MS) {
@@ -68,11 +68,11 @@ export function useKeptRows(host: { rows?: RowsHost; installed?: () => Promise<I
       }
       if (gone.current.has(id)) { setToast(null); return; }
       if (!brought) {
-        say({ kind: "warn", icon: "warn", text: `Your rows are not all in ${name} yet`, sub: `${wrong instanceof Error ? wrong.message : String(wrong)} They are still kept here.`, actions: [{ label: "Try again", run: () => { void bring(d); } }] });
+        say({ kind: "warn", icon: "warn", text: `Your ${rows.kept.records ? "records" : "rows"} are not all in ${name} yet`, sub: `${wrong instanceof Error ? wrong.message : String(wrong)} They are still kept here.`, actions: [{ label: "Try again", run: () => { void bring(d); } }] });
         return;
       }
       await store.drop(id);
-      const { text, sub } = m.broughtWords(brought, rows.kept.many, name);
+      const { text, sub } = m.broughtWords(brought, rows.kept, name);
       say({ kind: brought.left.length ? "warn" : "ok", icon: brought.left.length ? "info" : "check", text, ...(sub ? { sub } : { duration: 8000 }) });
     } catch { /* storage is away: looked at again the next time Builder shows */ } finally { going.current.delete(id); }
   }, []);
@@ -104,6 +104,8 @@ export function useKeptRows(host: { rows?: RowsHost; installed?: () => Promise<I
   return {
     /** Some of them, for the small pictures of its screens. */
     few,
+    /** They came along with a copy of an app, and are no rows of a spreadsheet. */
+    records: rows?.kept.records === true,
     /** The records of the app on screen, for its preview. Absent: it was not made from a spreadsheet, or they are in the app. */
     sample: sample && Object.keys(sample).length > 0 ? sample : undefined,
     /** Keeps the rows of an app that was just made. */
@@ -123,12 +125,13 @@ export function useKeptRows(host: { rows?: RowsHost; installed?: () => Promise<I
       await store.drop(id).catch(() => {});
       return had;
     },
-    /** A duplicate has the rows too, under a name of their own, so that both apps can take them. */
+    /** A duplicate has the rows too, under a name of their own, so that both apps can take them. Records keep theirs: their links are made of it,
+     *  and each app keeps for itself what it took in. */
     copy: async (from: string, to: string): Promise<void> => {
       if (!rowsHost) return;
       const store = new (await mod()).RowsStore(rowsHost.kv);
       const had = await store.read(from);
-      if (had) await store.keep(to, { ...had, kept: { ...had.kept, once: `sheet-${uniqueId()}` } });
+      if (had) await store.keep(to, { ...had, kept: { ...had.kept, ...(had.kept.records ? {} : { once: `sheet-${uniqueId()}` }) } });
     },
     putBack: async (id: string, had: HeldRows): Promise<void> => {
       gone.current.delete(id);

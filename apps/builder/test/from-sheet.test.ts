@@ -160,7 +160,7 @@ describe("the rows", () => {
     // The title may be missing in no row of this sheet, so the app needs one.
     expect(first.added).toBe(1233);
     expect(first.left).toEqual([{ row: 702, message: expect.stringContaining("Write what the artikel is") }]);
-    expect(broughtWords(first, "x", "Stock").text).toBe(`${(1233).toLocaleString()} rows are in Stock now`);
+    expect(broughtWords(first, { many: "x" }, "Stock").text).toBe(`${(1233).toLocaleString()} rows are in Stock now`);
     expect(app.rows()).toHaveLength(1233);
     const removed = [...app.store.data.keys()].find((k) => k.startsWith("tb:")) as string;
     app.store.data.delete(removed);

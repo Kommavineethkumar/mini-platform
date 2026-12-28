@@ -29,7 +29,7 @@ import { KeepBanner, KeeperValue } from "./KeepLine";
 import { keepPlace, useKeeping } from "./keepModel";
 import { HostAddOns } from "./AddOnLoad";
 import { asksLabel, canAskAbout, openAppAsks } from "../../state/appAsksOpen";
-import { canCarryOn, canChangeApp, canCustomiseApp, carryOnInBuilder, changeAppInBuilder, customiseAppInBuilder, hasLocalHome, nameAppInBuilder } from "../../state/builderHook";
+import { canCarryOn, canChangeApp, canCustomiseApp, carryOnInBuilder, changeAppInBuilder, customiseAppInBuilder, nameAppInBuilder } from "../../state/builderHook";
 import { AppAgentTouch } from "./AppAgentTouch";
 import { Pairs, usePairs } from "../shared/between";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
@@ -384,9 +384,9 @@ export function AppSettings(props: {
           {canChangeApp(a) && <Button onClick={() => { changeAppInBuilder(a.id); }}>Change in Builder</Button>}
           {mine && keeping && <Button onClick={() => { carryOnInBuilder(a.id, keeping.name, keeping.newest ?? ""); }}>Change in Builder</Button>}
           {canChangeApp(a) && <Button onClick={() => { nameAppInBuilder(a.id); }}>Name and icon</Button>}
-          {canCustomiseApp(a) && (!canChangeApp(a) || !hasLocalHome(a.id)) && (
+          {canCustomiseApp(a) && (
             <Button onClick={() => { customiseAppInBuilder(a); }}>
-              {canChangeApp(a) || mine ? "Customise a copy" : "Customise in Builder"}
+              Make a copy…
             </Button>
           )}
           {canAskAbout(a) && <Button onClick={() => { openAppAsks(a.id); }}>{asksLabel(a.id)}</Button>}

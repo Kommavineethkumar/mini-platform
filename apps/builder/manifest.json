@@ -363,6 +363,7 @@
             "required": ["id", "version"]
           },
           "token": { "type": "string", "maxLength": 60, "description": "The press that asks. Asked again with the same one, no second copy is made." },
+          "records": { "type": "object", "description": "The records that go along with a new copy, and the workspace they are of." },
           "took": { "type": "array", "maxItems": 100, "description": "Versions from this workspace that the other app took in, and when: what the two last had in common is worked out from it.", "items": { "type": "object" } },
           "since": { "type": "number", "description": "What the other app took in before this time is not known any more." }
         },
