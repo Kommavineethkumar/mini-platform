@@ -72,13 +72,13 @@ export function ShoppingTab({ list, shared, trips, side, onSide, desk, onList, h
         </>}
       {going && trips && <TripDialog trips={trips} desk={desk} onClose={() => setGoing(false)} />}
       {again && shared?.again && <BuyAgainDialog again={shared.again} desk={desk} onClose={() => setAgain(false)} />}
-      {moving && shared && <MoveDialog count={list.left} shared={shared} onMove={move} onClose={() => setMoving(false)} />}
+      {moving && shared && <MoveDialog count={list.left} costs={list.groups.some((g) => g.items.some((i) => i.from || i.cost !== undefined))} shared={shared} onMove={move} onClose={() => setMoving(false)} />}
     </>
   );
 }
 
 /** Before one's own list goes to the team: who will see it, and what of it. */
-function MoveDialog({ count, shared, onMove, onClose }: { count: number; shared: SharedShopping; onMove: () => Promise<void>; onClose: () => void }) {
+function MoveDialog({ count, costs, shared, onMove, onClose }: { count: number; costs: boolean; shared: SharedShopping; onMove: () => Promise<void>; onClose: () => void }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   async function go(): Promise<void> {
     if (busy) return;
@@ -89,7 +89,7 @@ function MoveDialog({ count, shared, onMove, onClose }: { count: number; shared:
     <Dialog title="Move to the shared list" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Moving…" disabled={!shared.live} onClick={() => void go()}>{`Move ${counted(count, "thing")}`}</BusyButton></>}>
       <div class="fields">
         <p data-tells>{`What is still to buy moves from your list. Everyone in ${shared.place} sees it, with the amounts and the dishes and days it is for.`}</p>
-        <p class="muted">Your dishes and your plan stay with you.</p>
+        <p class="muted">{costs ? "Your dishes, your plan, and where you buy things and what they cost stay with you." : "Your dishes and your plan stay with you."}</p>
         {!shared.live && <p role="status">{shared.offline ? "You are offline. Move it when you are back online." : "The shared list is still opening."}</p>}
         <ErrorNote error={error} />
       </div>

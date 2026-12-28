@@ -135,6 +135,8 @@ export function windowWords(code: string): WindowWords | null {
       "Changed meanwhile to “{0}”. Saving puts yours back.": `${k("Changed meanwhile")}${k(" to ")}“{0}”${k(". Saving puts yours back.")}`,
       "Changed meanwhile. It is empty there. Saving puts yours back.": `${k("Changed meanwhile")}${k(". It is empty there")}${k(". Saving puts yours back.")}`,
       "Your draft from {0} is back. Only you see it.": `${k("Your draft from ")}{0}${k(" is back. Only you see it.")}`,
+      "It was “{0}” before.": `${k(" It was “").trimStart()}{0}${k("” before.")}`,
+      "Some of this does not fit what is asked for now. It can stay as it is.": k("Some of this does not fit what is asked for now. It can stay as it is."),
       "Separate them with commas": k("Separate with commas"),
       "The {0} can hold up to {1} files, so not all of them were added.": `${k("The ")}{0}${k(" can hold up to ")}{1}${k(" files, so not all of them were added.")}`,
     },

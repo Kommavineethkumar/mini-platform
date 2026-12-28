@@ -120,6 +120,16 @@ describe("the first page of a shared app", () => {
     expect(h.count()).toBe("1");
   });
 
+  it("does not turn when the first thing somebody presses is the line that opens the shared records, and the next makes something theirs", async () => {
+    const { open } = await team({ fill: (a) => { a.tasks.add({ title: "Cups", owner: "Priya Nair" }); } });
+    const down = (p: P) => p.win.document.dispatchEvent(new p.win.Event("pointerdown"));
+    const ben = await open(undefined, down), h = at(ben);
+    down(ben);
+    api(ben).tasks.add({ title: "Chairs", owner: "Ben Ode" });
+    await wait(() => expect(h.count()).toBe("1"));
+    expect(h.shown()).toBe("all");
+  });
+
   it("gives way to the tour of the app, also when it would come up during it, and is there after", async () => {
     const { open } = await team();
     const says = (p: P, up: boolean) => p.win.document.dispatchEvent(new p.win.CustomEvent("mini-tour", { detail: up as never }) as never);

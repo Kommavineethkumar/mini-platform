@@ -533,6 +533,22 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
     await expect(run("leads.list", { stage: "Chatting" })).rejects.toThrow(/Talking/);
   });
 
+  it("once sharing was stopped each person's own records answer, also before the app is opened again", async () => {
+    const mini = shared(), { cap } = mini.host;
+    let on: boolean | null = false;
+    mini.host.cap = async (capability, op, args) => {
+      if (capability !== "collab.room") return cap(capability, op, args);
+      if (on === null) throw new Error("offline");
+      return { live: true, entries: String(args?.room).endsWith(".sharing") ? [{ id: "sharing", value: { on } }] : [{ id: "S", value: { company: "Acme", createdAt: 5 }, seq: 4 }] } as never;
+    };
+    const run = worker(mini, { ...draft(), teamKey: "k3y9k3y9" }), names = async () => (await run("leads.list")).items.map((r: { company: string }) => r.company);
+    expect(await names()).toEqual(["Private"]);
+    on = true;
+    expect(await names()).toEqual(["Acme"]);
+    on = null;
+    expect(await names()).toEqual(["Shared"]);
+  });
+
   it("what the workspace has now also says its times on this person's clock", async () => {
     vi.stubEnv("TZ", "Europe/London");
     try {
@@ -780,6 +796,43 @@ async function pageOf(mini: ReturnType<typeof fakeMini>, html = STOCK) {
   await mb.start((_l, _s, m) => { api = m; });
   return { table: (n: string) => (api as Api).table(n), flush: () => mb.flush() };
 }
+
+describe("shared records from before a rule", () => {
+  const NOW = page({ visits: { one: "visit", title: "what", fields: { what: "text!", phone: "text!", mail: "email", weight: "number", rating: "number", client: "link: clients" }, checks: { rating: "1 to 5" } }, clients: { one: "client", title: "name", fields: { name: "text!" } } }, 'mini.table("visits").all();mini.table("clients").all();');
+  /** Ben's page, over the records he shares with Asha, who added this one with the version before. */
+  const bens = async () => {
+    const mini = fakeMini({ "tb:visits:V": { id: "V", what: "Garden", mail: "asha at home", weight: "12 kg", rating: 9, client: "gone", createdAt: 1, updatedAt: 1 } });
+    const asked: Array<(name: string, args: unknown) => Promise<any>> = [];
+    const put = async (table: string, id: string, r: unknown) => { mini.kv.set(`tb:${table}:${id}`, JSON.parse(JSON.stringify(r))); mini.tell([`tb:${table}:${id}`]); await settle(); };
+    Object.assign(mini.host, { onCommand: (fn: (typeof asked)[number]) => asked.push(fn), share: async (own: object) => ({ ...own, sharedNow: async () => true, changeShared: put, saveAll: async (list: any[], saved: (part: unknown[]) => void) => { for (const m of list) await put(m.table, m.to.id, m.to); saved(list); } }) });
+    const p = await pageOf(mini, NOW);
+    return { p, visit: () => mini.kv.get("tb:visits:V") as Record<string, unknown>, agent: (what: string, args: unknown) => (asked[0] as (typeof asked)[number])(`com.acme.shop.visits.${what}-shared.v1`, args) };
+  };
+  const WAS = { mail: "asha at home", "~weight": "12 kg", rating: 9, client: "gone" };
+
+  it("are changed whole by a teammate and by the Agent, and nothing of them is lost", async () => {
+    const { p, visit, agent } = await bens(), visits = p.table("visits") as any;
+    visits.update("V", { ...visits.get("V"), what: "Garden and shed" });
+    await p.flush();
+    expect(visit()).toMatchObject({ ...WAS, what: "Garden and shed" });
+    await agent("change", { ...visits.get("V"), what: "Shed", createdAt: undefined, updatedAt: undefined });
+    expect(visit()).toMatchObject({ ...WAS, what: "Shed" });
+    await expect(agent("change", { id: "V", mail: "ben at home" })).rejects.toThrow("The mail must be an email address, like name@example.com.");
+    await expect(agent("change", { id: "V", rating: 8 })).rejects.toThrow("The rating must be from 1 to 5.");
+  });
+
+  it("are as they were after the Agent's change is taken back, one or many", async () => {
+    const { visit, agent } = await bens(), change = { id: "V", phone: "5550100", mail: "asha@example.com", weight: 12, rating: 4 };
+    const one = await agent("change", change);
+    expect(visit()).toMatchObject({ phone: "5550100", weight: 12, rating: 4 });
+    await agent("change", one.before);
+    expect(visit()).toMatchObject({ ...WAS, phone: "", weight: null });
+    const many = await agent("change-many", { records: [change] });
+    expect(many).toMatchObject({ changed: 1, leftCount: 0 });
+    expect(await agent("change-many", { records: many.before })).toMatchObject({ changed: 1, leftCount: 0 });
+    expect(visit()).toMatchObject({ ...WAS, phone: "", weight: null });
+  });
+});
 
 describe("an app that nobody sees", () => {
   /** A change made elsewhere, as Mini tells of it. */

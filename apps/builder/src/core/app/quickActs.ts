@@ -258,6 +258,19 @@ export function quickButtons(win: Window, io: QuickPageIo, acts: typeof quickAct
     }, 60);
     for (const ms of [400, 1200]) setTimeout(back, ms);
   };
+  /** Two people took it in the same moment and the other was first: it is not "yours" then. */
+  const taken = (table: ReturnType<QuickPageIo["table"]>, id: string, values: Record<string, unknown>, name: string, tell: NonNullable<QuickAsk["said"]>) => {
+    const [who = "", me] = Object.entries(values)[0] ?? [];
+    let over = false;
+    for (const ms of [300, 700, 1300, 2500, 5000]) setTimeout(() => {
+      if (over) return;
+      const now = table.get(id)?.[who];
+      if (now === me) return;
+      over = true;
+      // Empty again: they pressed Undo.
+      if (now && typeof now === "string") tell(`${now} already has ${name}`, null);
+    }, ms);
+  };
   const press = (t: TableSpec, id: string, act: QuickAct, o: QuickAsk) => {
     const key = `${t.name}/${id}`, now = Date.now();
     if (now - (lately.get(key) ?? 0) < 500) return;
@@ -270,6 +283,7 @@ export function quickButtons(win: Window, io: QuickPageIo, acts: typeof quickAct
       tell(act.kind === "take" ? `${name} is yours` : act.kind === "later" ? `${name} moved to tomorrow` : `${name}: ${act.words}`, () => {
         if (!table.restore(was, saved)) tell("What somebody changed since stays", null);
       });
+      if (act.kind === "take") taken(table, id, act.values, name, tell);
     } catch (err) {
       tell(err instanceof Error && err.message ? err.message : "That could not be saved. Try again.", null);
     }
