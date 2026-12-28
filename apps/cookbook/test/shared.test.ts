@@ -8,7 +8,7 @@ const asha = { id: "asha", name: "Asha" }, ben = { id: "ben", name: "Ben" };
 let at = 0;
 const entry = (id: string, value: unknown, by = "asha"): SharedEntry => ({ id, value: value as SharedValue, by, at: ++at });
 const line = (name: string, more = {}) => ({ name, group: "veg", at: 1, parts: [{ text: `2 ${name.toLowerCase()}`, n: 2, who: asha }], ...more });
-const list = (...lines: Line[]): Shopping => ({ lines: Object.fromEntries(lines.map((l) => [l.id, l])), meals: {}, groups: {} });
+const list = (...lines: Line[]): Shopping => ({ lines: Object.fromEntries(lines.map((l) => [l.id, l])), meals: {}, groups: {}, known: {} });
 const L = (id: string, name: string, more = {}): Line => ({ id, ...line(name), ...more }) as Line;
 
 describe("what is let into the room", () => {

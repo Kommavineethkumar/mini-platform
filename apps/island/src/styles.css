@@ -199,6 +199,8 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .row-more[aria-expanded="true"] svg { transform: rotate(180deg); }
 /* Nothing is running: one line that offers a timer. */
 .card.start { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--sp-15); padding: var(--sp-2) var(--sp-3); }
+/* Under the timer, a line of its own that begins where the words above it do. */
+.card.start .row-rest { width: calc(100% + 2 * var(--sp-2)); margin-inline: calc(-1 * var(--sp-2)); padding-inline: var(--sp-2); }
 .start-t { flex: 1 0 auto; font-weight: 600; white-space: nowrap; }
 .act.quiet { background: transparent; box-shadow: none; color: var(--ink2); }
 .act.quiet:hover { background: var(--hover); color: var(--ink); }

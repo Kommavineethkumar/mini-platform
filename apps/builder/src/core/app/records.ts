@@ -14,6 +14,7 @@
 // Like surfaces.ts this is one plain script on both sides, serialised with `toString()`: none of `recordTools`,
 // `kvRecordStore`, `bootRecords` and `recordActions` may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
+import { plainLong } from "@mini/types/plainLong";
 import { timesHere } from "@mini/types/recordTimes";
 import { REPEAT_OPTIONS, type RepeatPlan, repeatPlanOf, type RepeatRules, repeatRules, type Rolled } from "@mini/types/recordRepeat";
 import { readRules as readActs, type RecordRule, rulesText, type RuleTools, ruleTools } from "@mini/types/recordRules";
@@ -425,7 +426,7 @@ Declare the tables once, before the app's script. A type is one of ${PLAIN_TYPES
 "checks" is what fits: "1 to 5", "today or later", "after start" (a field), "3 to 20 characters". "defaults" is what a new one starts with: a value, "today", "me" (their name) or "last" (as before). Mini's forms say what does not fit and keep drafts.
 In the script (not async; Mini saves):
 - const leads = mini.table("leads"); leads.all() -> copies, oldest first: id, createdAt, updatedAt and the fields. Empty is "" for text, null for a number, date or link, [] for a list or files. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
-- leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), from get() before and from update(); null: changed since, theirs stays. null or "" clears one not required; a choice keeps its word. Links to a removed record stay: clear them too.
+- leads.get(id); leads.add({ company: "Acme" }) -> it; leads.update(id, { stage: "Won" }) sets only those; leads.remove(id) -> the record; leads.restore(record) is its Undo. A change's: leads.restore(was, saved), from get() before and update(); null: changed since, theirs stays. null or "" clears one not required; a choice keeps its word. People remove with mini.removeRecord("leads", id, (undo) => ...): it says what breaks.
 - add and update throw an Error that says what does not fit: show err.message beside it. A form of your own saves with leads.update(id, values, opened), the record as it opened: what others changed stays.
 - Work that comes back (the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date field that moves on, then what the next one starts without. It is a choice of ${REPEAT_OPTIONS.map((o) => `"${o}"`).join(", ")}, shown on the row. When one is finished, Mini adds the next: no code for it, show open ones apart. table.next(id) -> the one that followed, or null.
 - What a stage does by itself, beside "fields": "rules": {"stage: Won": {"owner": "me", "followUp": "in 3 days", "note?": "Call"}} ("?": if empty; "me": who changed it; also "same as askedBy", "2 days before due"). Mini says why, with Undo: no code for it. leads.why(id) -> { text, undo() } or null, for its page.
@@ -476,7 +477,7 @@ type Held = (f: TableField, value: unknown, but?: string) => AppRecord | undefin
  * What both sides do with a record, so the page and the Agent keep the same rules. Everything that does not fit is an
  * Error whose message is a plain sentence for the person. Serialised into both.
  */
-export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null, acts: RuleTools | null = null) {
+export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null, acts: RuleTools | null = null, plainer: typeof plainLong | null = plainLong) {
   /** A field as a person reads it: its label, else its name in words. */
   const say = (f: string | Pick<TableField, "name" | "label">) =>
     typeof f !== "string" && f.label ? f.label : (typeof f === "string" ? f : f.name).replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase();
@@ -493,8 +494,10 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   const blank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
   const empty = (f: TableField): unknown =>
     f.type === "choice" ? (f.options?.[0] ?? "") : f.type === "yesno" ? false : f.type === "list" || f.many ? [] : f.type === "number" || f.type === "date" || f.type === "datetime" || f.type === "link" || f.type === "file" || f.type === "record" ? null : "";
+  /** A long text without its marks (sdk/types/plainLong.ts). Nothing in the page makes it plain where no table has one. */
+  const plain = (v: unknown, file?: boolean): string => (plainer ? plainer(String(v ?? ""), file) : String(v ?? ""));
   const title = (t: TableSpec, r: Record<string, unknown>): string => {
-    const v = r[t.title];
+    const v = plainer && typeof r[t.title] === "string" && t.fields.some((f) => f.name === t.title && f.type === "long") ? plain(r[t.title]) : r[t.title];
     // A record named after a record of another app says that one's name.
     return v === null || v === undefined ? "" : text(typeof v === "object" && !Array.isArray(v) ? ((v as { name?: unknown }).name ?? "") : v, 120, false);
   };
@@ -1210,12 +1213,14 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, older, start, id, order, read, act, roll, linked, nextId, newest, acts };
+  return { say, text, or, same, plain, title, pick, blank, empty, value, work, unworked, total, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, older, start, id, order, read, act, roll, linked, nextId, newest, acts };
 }
 /** `kvRecordStore` for a page or a worker. */
 export const recordStoreSource = (): string => `((h,p,q,t)=>(${kvRecordStore.toString()})(h,p,q,t,(${timesHere.toString()})))`;
+/** What makes their long texts plain, or "null" where they have none. Whoever writes `recordTools` into an app says one of the two: its own default is only for Builder. */
+export const plainSource = (tables: readonly TableSpec[]): string => (tables.some((t) => t.fields.some((f) => f.type === "long")) ? `(${plainLong.toString()})` : "null");
 /** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
-export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}${tables.some((t) => t.repeats) ? `,(${repeatRules.toString()})()` : tables.some((t) => t.rules) ? ",null" : ""}${tables.some((t) => t.rules) ? `,(${ruleTools.toString()})()` : ""})`;
+export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)},${tables.some((t) => t.repeats) ? `(${repeatRules.toString()})()` : "null"},${tables.some((t) => t.rules) ? `(${ruleTools.toString()})()` : "null"},${plainSource(tables)})`;
 
 // ---- where records are kept --------------------------------------------------------------------------
 
@@ -1390,9 +1395,8 @@ type CapHost = {
  * `closed()`: the workspace answered that this person may not see it, so nothing is read, not from the copy either.
  * `away()`: it did not answer at all, so what is there cannot be said.
  * `can()`: how far this person goes with them, as the workspace said last ("none", "view", "add", "edit", "manage"); null where it said nothing.
- * `on()` asks whether the workspace still shares them; yes while it does not answer, so a copy stays as it was.
  */
-export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; can(): Promise<string | null>; closed(): boolean; away(): boolean; on(): Promise<boolean> };
+export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; can(): Promise<string | null>; closed(): boolean; away(): boolean };
 
 /**
  * Records in the app's own storage, one key each. With `team`, the app's key, shared ones are read from the workspace. Serialised into the page and the worker. `queue` is how a page saves (saving.ts);
@@ -1427,6 +1431,11 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
       const mark = ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
       const at = typeof mark === "string" ? mark : "";
       if (!at && !(always && team)) return null;
+      // The entry the app's page goes by, too (sdk/js/src/teamRecords.ts). Stopped records stay in their rooms, out of sight, also for who has not
+      // opened the app since. While the workspace cannot be asked, it is as it was.
+      const switched = team ? ((await host?.cap("collab.room", "read", { room: `${team}.sharing`, scope: "workspace" }).catch(() => null)) as { live?: unknown; entries?: unknown } | null | undefined) : null;
+      const says = switched?.live === true && Array.isArray(switched.entries) ? (switched.entries as Array<{ id?: unknown; value?: { on?: unknown } | null } | null>).find((e) => e?.id === "sharing")?.value : null;
+      if (says && says.on !== true) return null;
       let copies = 0, closed = false, away = false;
       let said: string | null = null;
       const can = async (): Promise<string | null> => {
@@ -1456,13 +1465,7 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
           return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...here(kept.value as Record<string, unknown>), id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
         });
       };
-      // The entry the app's page goes by, too (sdk/js/src/teamRecords.ts). Stopped records stay in their rooms, out of sight.
-      const on = async () => {
-        const room = (await host?.cap("collab.room", "read", { room: `${team}.sharing`, scope: "workspace" }).catch(() => null)) as { live?: unknown; entries?: unknown } | null | undefined;
-        if (room?.live !== true || !Array.isArray(room.entries)) return true;
-        return (room.entries as Array<{ id?: unknown; value?: { on?: unknown } | null } | null>).some((e) => e?.id === "sharing" && e.value?.on === true);
-      };
-      return Object.assign(read, { live: () => copies === 0, can, closed: () => closed, away: () => away, on });
+      return Object.assign(read, { live: () => copies === 0, can, closed: () => closed, away: () => away });
     },
     put: (table, record, from) => queue?.put(`${prefix}${table}:${record.id}`, record, from),
     drop: (table, id) => queue?.drop(`${prefix}${table}:${id}`),
@@ -1553,13 +1556,14 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini
 /**
  * The source the page runs before the app's script when it declares tables, or "" (runtime.ts `appBootSource` appends it).
  * `more` also gets `tools` (openRecord.ts). `panel` is the source of what draws the way into Mini's own Records window (recordsPanel.ts): an installed app has it, a preview does not.
+ * `code` is the language of Mini's own words (language.ts `wordsFor`).
  */
-export function recordBootSource(tables: readonly TableSpec[], more = "", panel = ""): string {
+export function recordBootSource(tables: readonly TableSpec[], more = "", panel = "", code = ""): string {
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER, quick: quickPlans(tables) };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource()},${quickSource()});${more}})(${recordToolsSource(tables)});`;
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource()});${more}})(${recordToolsSource(tables)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */

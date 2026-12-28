@@ -144,6 +144,8 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 #record-name { font-size: 22px; }
 #record-lead { display: grid; margin-inline-end: 6px; --size: 48px; }
 #record-lead:empty, #record-why:empty, #record-quick:empty, #record-figures:empty, #record-lists:empty { display: none; }
+/* What to do next with the open record stands in one line with its other buttons, as tall as they are. */
+@media not (pointer: coarse) { #record-quick .mini-quick button { min-height: 36px; padding-inline: 12px 14px; font-size: calc(14px * var(--text-scale, 1)); } }
 .result { align-content: start; }
 .panel > h2:has(+ .chart) { margin-bottom: 12px; }
 //#board

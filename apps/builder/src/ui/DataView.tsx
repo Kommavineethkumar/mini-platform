@@ -310,7 +310,7 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
       const text = sheets.csv({ t, fields: t.fields, records: all });
       const file = `${fileName(`${name} ${t.many}`)} ${today()}.csv`;
       saveFile(file, "text/csv;charset=utf-8", text);
-      setNote({ words: `Exported ${count(all.length, t)} to ${file}. Look in your downloads.` });
+      setNote({ words: `Exported ${count(all.length, t)} to ${file}. Look in your downloads.${t.fields.some((f) => f.type === "long" && all.some((r) => tools.plain(r[f.name], true) !== String(r[f.name] ?? ""))) ? " Notes are plain words in it, without the marks of headings and links." : ""}` });
     } catch (e) { setNote({ words: said(e), bad: true }); }
   };
   const exportAll = async () => {

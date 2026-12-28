@@ -48,6 +48,12 @@ describe("what a table's records can be done with", () => {
     expect(plan({ kind: "choice: Blog | Video", size: "number", on: "date" })).toBeUndefined();
   });
 
+  it("never offers to say that something goes worse, or better", () => {
+    const health = { health: "choice: Good | Watch | At risk | Left", owner: "text" }, going = { status: "choice: On track | At risk | Done" };
+    for (const is of ["Good", "Watch", "At risk"]) expect(words(health, { health: is })).toEqual([]);
+    expect(words(going, { status: "On track" })).toEqual(["Done"]);
+  });
+
   it("moves no line of a log on, and nobody who is what the list is of", async () => {
     expect(quickPlans(tablesOf(declared({ logs: { line: "text!", what: "choice: Started | Stopped | Done" } })))).toEqual({});
     expect(quickPlans(tablesOf(declared({ member: { name: "text!", state: "choice: Member | Trying it out | Left" } })))).toEqual({});
@@ -207,6 +213,16 @@ describe("two people on one app", () => {
     press(ben, "Take it: Book the hall");
     await wait(() => expect(api(priya).tasks.all()[0].owner).toBe("Ben Ode"));
     await wait(() => expect(names(priya)).toEqual(["Doing: Book the hall", "Done: Book the hall"]));
+  });
+
+  it("tell the second of two who take it in the same moment who has it", async () => {
+    const { priya, ben } = await team(), take = "Take it: Book the hall";
+    await wait(() => expect([names(ben)[0], names(priya)[0]]).toEqual([take, take]));
+    press(ben, take);
+    press(priya, take);
+    const said = (p: typeof ben) => doc(p).querySelector("[data-mini-quick-said]")?.textContent;
+    await wait(() => expect([said(ben), said(priya)]).toEqual(["Book the hall is yoursUndo", "Ben Ode already has Book the hall"]));
+    expect(api(priya).tasks.all()[0].owner).toBe("Ben Ode");
   });
 
   it("offer nothing to who can only look", async () => {
