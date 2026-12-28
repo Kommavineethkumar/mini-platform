@@ -477,6 +477,16 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
   /** The record `wanted` names: its id, or its title when only one record has it. */
+  /** Of records that come back, the newest of each row of them (`nextId`): what was finished before it goes by the same name and is another time. */
+  const newest = (t: TableSpec, rows: AppRecord[]): AppRecord[] => {
+    if (!rules || !t.repeats) return rows;
+    const last = new Map<string, { n: number; r: AppRecord }>();
+    for (const r of rows) {
+      const m = /^(.+)_r(\d{1,6})$/.exec(r.id), first = m?.[1] ?? r.id, n = Number(m?.[2] ?? 1);
+      if (n > (last.get(first)?.n ?? 0)) last.set(first, { n, r });
+    }
+    return Array.from(last.values(), (x) => x.r);
+  };
   const pick = (t: TableSpec, rows: RowList, wanted: unknown): AppRecord => {
     const key = text(wanted ?? "", 200, false);
     if (!key) throw new Error(`Say which ${t.one}.`);
@@ -484,8 +494,9 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     if (direct) return direct;
     // Ids first: reading every title of a large table is what takes time.
     if (!rows.get) for (const r of rows) if (r.id === key) return r;
-    const named: AppRecord[] = [];
-    for (const r of rows) if (same(title(t, r), key)) named.push(r);
+    const all: AppRecord[] = [];
+    for (const r of rows) if (same(title(t, r), key)) all.push(r);
+    const named = newest(t, all);
     if (named.length > 1) throw new Error(`There are ${named.length} ${t.many} called "${key}". Use the id of the right one.`);
     const only = named[0];
     if (!only) throw new Error(`There is no ${t.one} called "${key}".`);
@@ -898,7 +909,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, id, order, read, roll, linked, nextId };
+  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, id, order, read, roll, linked, nextId, newest };
 }
 /** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
 /** `kvRecordStore` for a page or a worker. */

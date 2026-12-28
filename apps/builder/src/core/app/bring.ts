@@ -53,7 +53,9 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
     if (!found) {
       found = { ids: new Map(), names: new Map() };
       indexes.set(spec.name, found);
-      for (const r of rowsOf(spec.name)) note(spec, found, r);
+      const rows = rowsOf(spec.name);
+      for (const r of rows) found.ids.set(r.id, r);
+      for (const r of tools.newest(spec, rows)) note(spec, found, r);
     }
     return found;
   };
@@ -75,8 +77,20 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
   };
 
   const by = t.fields.find((f) => f.name === o.match);
-  const matches = new Map<string, AppRecord | null>();
-  if (by) for (const r of rowsOf(t.name)) if (key(r[by.name])) matches.set(key(r[by.name]), matches.has(key(r[by.name])) ? null : r);
+  const matches = new Map<string, AppRecord[]>();
+  if (by) for (const r of rowsOf(t.name)) {
+    const said = key(r[by.name]), all = matches.get(said);
+    if (all) all.push(r);
+    else if (said) matches.set(said, [r]);
+  }
+  /** The one a row means. Of a record that came back it is the one with the row's date, and else the newest: null when it is not clear. */
+  const meant = (all: AppRecord[], values: Record<string, unknown>): AppRecord | null => {
+    if (all.length < 2 || !t.repeats) return all.length === 1 ? (all[0] ?? null) : null;
+    const f = t.fields.find((x) => x.name === t.repeats?.date);
+    const on = f && !tools.blank(values[f.name]) ? tools.value([...tables], f, values[f.name], () => []) : null;
+    const then = on ? all.filter((r) => f && r[f.name] === on) : [], last = then.length === 1 ? then : tools.newest(t, all);
+    return last.length === 1 ? (last[0] ?? null) : null;
+  };
 
   const out: Taken = { put: [], added: [], updated: [], after: [], skipped: 0, problems: [] };
   const made = new Map<string, AppRecord[]>();
@@ -96,8 +110,6 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
   };
 
   return {
-    /** The records of the table that have the same `match` value; null: several do. */
-    matches,
     linked,
     /** A new record of another table, for a link to point at. */
     link: (spec: TableSpec, values: Record<string, unknown>): AppRecord => {
@@ -131,8 +143,8 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
             out.skipped++;
             return "skipped";
           }
-          const has = said ? (matches.get(said) ?? fresh.get(said)) : undefined;
-          if (said && has === undefined && matches.has(said)) throw new Error(`Several ${t.many} have the ${tools.say(by)} "${tools.text(values[by.name], 80, false)}", so it is not clear which one is meant.`);
+          const there = matches.get(said), has = there ? meant(there, values) : fresh.get(said);
+          if (has === null) throw new Error(`Several ${t.many} have the ${tools.say(by)} "${tools.text(values[by.name], 80, false)}", so it is not clear which one is meant.`);
           from = has ?? null;
         }
         if (from) {

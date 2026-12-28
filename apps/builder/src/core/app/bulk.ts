@@ -225,7 +225,8 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     return digits.length < 6 ? "" : digits.slice(-9);
   };
   const twins = (t: TableSpec): Twins[] => {
-    const rows = rowsOf(t.name);
+    // One that comes back is there once for each time: only the newest can be the same one as another.
+    const rows = tools.newest(t, rowsOf(t.name));
     const up = rows.map((_, i) => i);
     const top = (i: number): number => {
       while (up[i] !== i) i = up[i] = up[up[i] as number] as number;

@@ -4,7 +4,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { withApp } from "../src/core/app/history";
 import { draftOf } from "../src/core/blueprints";
+import { installPackage } from "../src/core/package";
 import type { AppDraft, Draft } from "../src/core/types";
+import { unzipStored } from "../src/core/zip";
 import { office } from "./office";
 
 type Rec = Record<string, unknown> & { id: string; what: string; status: string };
@@ -151,6 +153,17 @@ describe("an import and records that come back", () => {
     expect(api(q).visits.get("a")).toMatchObject({ repeats: "Every week", photos: [{ id: "filefile1" }, { id: "filefile2" }] });
   });
 
+  it("changes the one a row means where the same visit is there several times", async () => {
+    const p = await alone([visit("a", { repeats: "Every week" })]);
+    api(p).visits.update("a", { status: "Done" });
+    await wait(() => expect(stored(p)).toHaveLength(2));
+    // Without a date it is the one that is still to be done; with the date of an earlier one, that one.
+    const h = await bring(p, "What,Due,Price\r\na,,30\r\na,2099-01-05,20\r\n", "Update them");
+    await h.press("Update 2");
+    await h.title("Done");
+    await wait(() => expect(api(p).visits.all().map((v) => [v.due, v.price])).toEqual([["2099-01-05", 20], ["2099-01-12", 30]]));
+  });
+
   it("does both with Undo at once", async () => {
     const p = await alone([WEEKLY]), h = await bring(p, "What,Status\r\na,Done\r\n", "Update them");
     await h.press("Update 1");
@@ -255,6 +268,26 @@ describe("Undo on a sample", () => {
   });
 });
 
+describe("the same one twice", () => {
+  it("is not a visit and the next time it comes back", async () => {
+    const p = await alone([visit("a", { repeats: "Every week" }), visit("b", { what: "Roof" }), visit("c", { what: "roof", price: null, outcome: "leaks" })]), h = hand(p, "records");
+    api(p).visits.update("a", { status: "Done" });
+    await wait(() => expect(stored(p)).toHaveLength(4));
+    await h.open();
+    await h.press("Open the table");
+    await h.title("Look after many at once");
+    await h.press("Find the same visit twice");
+    await h.say("These 2 have the same what.");
+    expect(h.text()).toContain("Roofroof");
+    // A total goes by what the one that is kept will hold.
+    expect(h.text()).toContain("Total20");
+    await h.press("Keep one, delete the other");
+    await h.say("No two visits have the same what.");
+    await wait(() => expect(all(p)).toEqual(["a Done 2099-01-05", "Roof Planned 2099-01-05", "a Planned 2099-01-12"]));
+    expect(api(p).visits.get("b")).toMatchObject({ outcome: "leaks", price: 10 });
+  });
+});
+
 describe("a worked-out field in the table of many", () => {
   it("is shown, found and sorted by, and cannot be set", async () => {
     const p = await alone([visit("a"), visit("b", { price: 3 }), visit("c", { price: 7, amount: 111 })]), h = hand(p, "records");
@@ -331,5 +364,43 @@ describe("a team", () => {
     for (const p of [a, b]) await wait(() => expect(all(p)).toEqual(["a Planned 2099-01-05", "a Planned 2099-01-12"]));
     api(b).visits.update("a", { status: "Done" });
     for (const p of [a, b]) await wait(() => expect(all(p)).toEqual(["a Done 2099-01-05", "a Planned 2099-01-12"]));
+  });
+});
+
+describe("while the app is closed", () => {
+  /** The package's worker over `kv`, as Mini's Agent calls it. */
+  const agent = (kv: Map<string, unknown>, html = page()) => {
+    const cap = async (_c: string, op: string, a: Record<string, unknown> = {}) => {
+      const keys = [...kv.keys()].filter((k) => k.startsWith(String(a.prefix ?? ""))).sort();
+      if (op === "getPrefix") return { entries: keys.map((key) => ({ key, value: structuredClone(kv.get(key)) })) };
+      if (op === "list") return { keys };
+      if (op === "get") return { value: structuredClone(kv.get(String(a.key)) ?? null) };
+      if (op === "getMany") return { values: Object.fromEntries((a.keys as string[]).filter((k) => kv.has(k)).map((k) => [k, structuredClone(kv.get(k))])) };
+      if (op === "set") kv.set(String(a.key), a.value);
+      if (op === "setMany") for (const [k, v] of Object.entries(a.entries as object)) kv.set(k, v);
+      if (op === "delete") kv.delete(String(a.key));
+      if (op === "deleteMany") for (const k of a.keys as string[]) kv.delete(k);
+      return { ok: true };
+    };
+    const text = unzipStored(installPackage(draft(html)))["worker.js"] ?? "";
+    const table = new Function(`return ${text.replace(/^\/\/.*\nexport default /, "").replace(/;\s*$/, "")}`)() as Record<string, (i: unknown, c: unknown) => Promise<unknown>>;
+    return (name: string, input: unknown) => { const id = Object.keys(table).find((k) => k.endsWith(`.visits.${name}.v1`)); if (!id) throw new Error(`no ${name}`); return table[id]?.(input, { cap, log: () => {} }); };
+  };
+  const BOILER = visit("v1", { what: "Boiler", repeats: "Every week" });
+  const kept = (kv: Map<string, unknown>) => [...kv].filter(([k]) => k.startsWith("tb:visits:")).map(([, v]) => v as Rec).sort((a, b) => (a.id < b.id ? -1 : 1));
+
+  it("the Agent finishes the visit that is to be done, also once there were earlier ones of that name", async () => {
+    const kv = new Map([BOILER]), run = agent(kv);
+    for (const due of ["2099-01-12", "2099-01-19"]) expect(await run("update", { id: "boiler", status: "Done" })).toMatchObject({ next: { due, repeats: "Every week" } });
+    expect(kept(kv).map((v) => [v.due, v.status])).toEqual([["2099-01-05", "Done"], ["2099-01-12", "Done"], ["2099-01-19", "Planned"]]);
+  });
+
+  it("the Agent brings rows in by the names that fields and words have now, over what was kept under the old ones", async () => {
+    const kv = new Map([BOILER]), run = agent(kv, LATER);
+    expect(await run("import", { match: "what", records: [{ what: "Boiler", state: "Finished", cost: 25 }, { what: "Roof", state: "Under way", when: "2099-03-01" }] })).toMatchObject({ added: 1, updated: 1 });
+    const p = await alone([...kv], LATER);
+    expect(api(p).visits.all()).toMatchObject([{ what: "Boiler", state: "Finished", cost: 25, when: "2099-01-05" }, { what: "Roof", state: "Under way" }, { what: "Boiler", state: "Planned", cost: 25, when: "2099-01-12", repeats: "Every week" }]);
+    // An older version of the app shows the same.
+    expect(kv.get("tb:visits:v1")).toMatchObject({ price: 25 });
   });
 });
