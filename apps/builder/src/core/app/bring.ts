@@ -104,7 +104,8 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
       note(spec, indexOf(spec), r);
       return r;
     },
-    take: (row: number, given: unknown): void => {
+    /** Answers with the record as it will be, or with what becomes of the row without one. */
+    take: (row: number, given: unknown): AppRecord | "skipped" | "problem" => {
       try {
         if (!given || typeof given !== "object" || Array.isArray(given)) throw new Error("This is not a record.");
         const values = { ...given } as Record<string, unknown>;
@@ -126,7 +127,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
           const said = tools.blank(values[by.name]) ? "" : key(tools.value([...tables], by, values[by.name], near));
           if (said && o.found === "skip" && matches.has(said)) {
             out.skipped++;
-            return;
+            return "skipped";
           }
           const has = said ? (matches.get(said) ?? fresh.get(said)) : undefined;
           if (said && has === undefined && matches.has(said)) throw new Error(`Several ${t.many} have the ${tools.say(by)} "${tools.text(values[by.name], 80, false)}", so it is not clear which one is meant.`);
@@ -140,7 +141,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
           const fields = tools.make([...tables], t, values, start, near, o.whole, held.find);
           if (t.fields.every((f) => JSON.stringify(fields[f.name]) === JSON.stringify(start[f.name]))) {
             out.skipped++;
-            return;
+            return "skipped";
           }
           const to = { ...start, ...fields, updatedAt: now } as AppRecord;
           keep(to);
@@ -149,14 +150,16 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
             out.added[mine] = to;
             if (by) fresh.set(key(to[by.name]), to);
           } else changed.set(from.id, { from: before?.from ?? from, to });
-          return;
+          return to;
         }
         const r = { ...tools.make([...tables], t, values, null, near, o.whole, held.find), id: tools.id(), createdAt: at++, updatedAt: now } as AppRecord;
         keep(r);
         out.added.push(r);
         if (by && o.each && key(r[by.name])) fresh.set(key(r[by.name]), r);
+        return r;
       } catch (err) {
         out.problems.push({ row, message: err instanceof Error ? err.message : String(err) });
+        return "problem";
       }
     },
     done: (): Taken => {
@@ -203,7 +206,8 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
     ["status", "state", "stage"],
     ["category", "type", "kind", "group"],
     ["tags", "labels", "keywords"],
-    ["owner", "assignee", "assigned to", "responsible", "who"],
+    ["owner", "assignee", "assigned", "assigned to", "responsible", "taken by", "who"],
+    ["priority", "urgency", "importance"],
   ];
 
   /** How sure it is that a column belongs to a field, 0 when it cannot. */
@@ -245,6 +249,10 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
       const to = t.fields.filter((f) => !used.has(f.name) && !f.works && (f.type === kind || (kind === "date" && f.type === "datetime")));
       if (from.length === 1 && to.length === 1) out[from[0] ?? 0] = to[0]?.name ?? null;
     }
+    // A column that only holds words of one free list belongs to that list, when no other column and no other list would do.
+    const lists = t.fields.filter((f) => f.type === "choice" && !used.has(f.name) && !out.includes(f.name) && !f.works);
+    const suits = cols.flatMap((c, i) => (out[i] === null && c.samples.length > 1 ? lists.filter((f) => c.samples.every((w) => (f.options ?? []).some((o) => wordOf(o) === wordOf(w)))).map((f) => ({ i, f })) : []));
+    for (const m of suits) if (suits.filter((o) => o.i === m.i || o.f === m.f).length === 1) out[m.i] = m.f.name;
     const title = t.fields.find((f) => f.name === t.title);
     if (title?.type === "text") {
       // "First name" and "Last name" make one name.

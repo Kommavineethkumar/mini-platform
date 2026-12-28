@@ -79,6 +79,15 @@ describe("columns to fields", () => {
     const t = sheetTable(readSheetText([head, ...rows].join("\n")));
     return cells.guess(leads, inferColumns([t.headers, ...t.rows], "en-GB"));
   };
+  it("knows a list by the words in the column, whatever it is called", () => {
+    const [desk] = tablesOf(`<script type="application/json" data-mini-tables>{"requests":{"one":"request","title":"request","fields":{"request":"text!","takenBy":"text","urgency":"choice: Normal | Urgent | Can wait","status":"choice: New | Waiting | Done"}}}</script>`) as [(typeof tables)[number]];
+    const of = (...rows: string[]) => { const t = sheetTable(readSheetText(rows.join("\n"))); return cells.guess(desk, inferColumns([t.headers, ...t.rows], "en-GB")); };
+    expect(of("Request,Assigned,Priority", "Badges,Ben,Urgent", "Desk,Priya,Normal")).toEqual(["request", "takenBy", "urgency"]);
+    expect(of("Request,How bad", "Badges,urgent", "Desk,can wait")).toEqual(["request", "urgency"]);
+    // One word that is not in the list, or two columns that would both do: it is left to the person.
+    expect(of("Request,How bad", "Badges,Urgent", "Desk,Terrible")).toEqual(["request", null]);
+    expect(of("Request,First,Second", "Badges,Urgent,Normal", "Desk,Normal,Urgent")).toEqual(["request", null, null]);
+  });
   it("guesses by name, by words that mean the same, and by what is in them", () => {
     expect(guess("Company;Status;Deal value;Next call;Contact;Labels;Comments;Card", "A;New;5;2026-01-02;Jo;x;y;z")).toEqual(["company", "stage", "value", "followUp", "contact", "tags", "notes", null]);
     expect(guess("Organisation,E-mail\nAcme,a@b.co")).toEqual(["company", null]);

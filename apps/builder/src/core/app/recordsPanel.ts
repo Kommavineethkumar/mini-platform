@@ -10,6 +10,7 @@
 import { columnReader } from "../sheet/columns";
 import { SHEET_LIMITS, sheetReader, type Book, type Sheet } from "../sheet/read";
 import { cellReader, COPY_KIND, type Goes, recordWriter, type RowProblem, rowTaker, type Taken, type WordMeans } from "./bring";
+import { BROUGHT_IN, type Import, importBook } from "./broughtIn";
 import { recordBulk } from "./bulk";
 import { BULK_CSS, recordsBulkScreens } from "./bulkPanel";
 import type { AppRecord, Move, RecordsIo, TableField, TableSpec } from "./records";
@@ -32,6 +33,7 @@ const WAY_CSS = [
   ".base{display:inline-flex;align-items:center;gap:var(--sp-2);min-height:28px;margin:0;padding:0 var(--sp-2);border:0;border-radius:var(--r-md);background:transparent;color:var(--muted,inherit);font-size:var(--fs-body,1em);white-space:nowrap;cursor:pointer}",
   ".base:hover{background:var(--accent-soft,transparent);color:var(--text,inherit)}",
   "svg{width:16px;height:16px;flex:none}",
+  ".over{position:fixed;inset:var(--sp-2);z-index:2147483000;display:grid;place-items:center;border:2px dashed var(--accent,currentColor);border-radius:var(--r-2xl);background:color-mix(in srgb,var(--card,Canvas) 88%,transparent);color:var(--text,CanvasText);font:500 var(--fs-title,14px)/1.5 var(--font-ui,system-ui,sans-serif);pointer-events:none}", // style-ok: over the whole app while a file is held above it
   "@media (pointer:coarse){.base{min-height:44px}}",
 ].join("");
 
@@ -88,11 +90,32 @@ const CSS = [
   "thead th{border-top:0;color:var(--muted,inherit);font-size:var(--fs-body,1em)}",
   "th:first-child{padding-left:0;text-align:left}",
   BULK_CSS,
+  // What will be there, row by row.
+  ".tabs{display:flex;flex-wrap:wrap;gap:var(--sp-1)}",
+  ".tabs button{min-height:32px;padding:0 var(--sp-3);border:0;border-radius:var(--r-md);background:transparent;color:var(--muted,inherit);cursor:pointer}",
+  ".tabs button:hover{background:var(--page,transparent)}",
+  '.tabs button[aria-pressed="true"]{background:var(--accent-soft,transparent);color:var(--text,inherit);font-weight:500}',
+  ".look{width:100%;max-height:320px;overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--r-lg)}",
+  ".look table{width:auto;min-width:100%;border-collapse:separate;border-spacing:0}",
+  ".look th,.look td{max-width:260px;padding:var(--sp-2) var(--sp-3);text-align:left;vertical-align:top;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+  ".look thead th{position:sticky;top:0;z-index:1;background:var(--card,Canvas);border-bottom:1px solid var(--border,currentColor)}", // style-ok: over the rows of its own list
+  ".look tbody tr:first-child>*{border-top:0}",
+  ".look .r{color:var(--muted,inherit);text-align:right}",
+  ".look .n{text-align:right}",
+  ".look tbody th:not(.r){font-weight:500}",
+  ".look del{color:var(--muted,inherit)}",
+  ".look ins{padding:0 var(--sp-1);border-radius:var(--r-xs,3px);background:var(--accent-soft,transparent);text-decoration:none}",
+  ".sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}",
+  ".past{display:grid;gap:0;width:100%}",
+  ".past li{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-3);padding:var(--sp-2) 0;border-top:1px solid var(--border,currentColor)}",
+  ".past li:first-child{border-top:0}",
+  ".past li>div{flex:1 1 220px;min-width:0}",
   "@media (max-width:480px){header{padding-left:var(--sp-4)}.body{padding:var(--sp-3) var(--sp-4) var(--sp-4)}footer{padding:var(--sp-3) var(--sp-4)}.map{grid-template-columns:minmax(0,1fr) minmax(0,150px)}}",
-  "@media (pointer:coarse){.b,select{min-height:44px}}",
+  "@media (pointer:coarse){.b,select,.tabs button{min-height:44px}}",
 ].join("");
 
 interface PanelConfig {
+  brought: string;
   /** The app's name, for file names and for whose copy it is. */
   app: string;
   css: string;
@@ -106,6 +129,7 @@ interface PanelKit {
   taker: typeof rowTaker;
   writer: typeof recordWriter;
   bulk: typeof recordBulk;
+  book: typeof importBook;
   screens: typeof recordsBulkScreens;
 }
 
@@ -116,8 +140,8 @@ export const recordsWaySource = (): string => `(io)=>(${recordsWay.toString()})(
 
 /** The window, as the text of `PANEL_FILE`. */
 export function recordsPanelSource(app: string): string {
-  const config: PanelConfig = { app, css: CSS, limits: SHEET_LIMITS, kind: COPY_KIND };
-  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),screens:(${recordsBulkScreens.toString()})}`;
+  const config: PanelConfig = { brought: BROUGHT_IN, app, css: CSS, limits: SHEET_LIMITS, kind: COPY_KIND };
+  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()})}`;
   return `// Mini's own: brings records in from a spreadsheet, saves them as one, keeps a copy, and looks after many at once.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
 }
 
@@ -126,16 +150,16 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
   const way = doc.createElement("div");
   way.setAttribute("data-mini-records", "");
   const shadow = way.attachShadow({ mode: "open" });
-  shadow.innerHTML = `<style>${cfg.css}</style><button type="button" class="base" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 10h16M4 15h16M10 10v10"/></svg><span></span></button>`;
-  const words = shadow.querySelector("span") as HTMLElement;
+  shadow.innerHTML = `<style>${cfg.css}</style><button type="button" class="base" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 10h16M4 15h16M10 10v10"/></svg><span></span></button><div class="over" hidden>Drop the spreadsheet to bring it in</div>`;
+  const words = shadow.querySelector("button span") as HTMLElement;
   const button = shadow.querySelector("button") as HTMLButtonElement;
   // Empty, it says what it is for. Later it is only there.
   const say = () => {
     words.textContent = io.tables.some((t) => io.any(t.name)) ? "Records" : "Bring in from a spreadsheet";
   };
 
-  const made = () => (win as unknown as Record<string, ((io: RecordsIo) => { open(): void }) | undefined>)[cfg.name];
-  let panel: { open(): void } | null = null;
+  const made = () => (win as unknown as Record<string, ((io: RecordsIo) => { open(file?: File): void }) | undefined>)[cfg.name];
+  let panel: { open(file?: File): void } | null = null;
   const load = (then: () => void) => {
     if (made()) return then();
     const script = doc.createElement("script");
@@ -146,7 +170,7 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
     };
     doc.head.append(script);
   };
-  button.addEventListener("click", () =>
+  const open = (file?: File) =>
     load(() => {
       const make = made();
       if (!make) {
@@ -155,9 +179,29 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
       }
       say();
       panel ??= make({ ...io, back: () => button.focus() });
-      panel.open();
-    }),
-  );
+      panel.open(file);
+    });
+  button.addEventListener("click", () => open());
+
+  // A spreadsheet dropped anywhere on the app is brought in, unless the app takes what is dropped there itself.
+  const over = shadow.querySelector(".over") as HTMLElement;
+  const isSheet = (file: File) => /\.(xlsx|xlsm|csv|tsv)$/i.test(file.name);
+  let left: ReturnType<typeof setTimeout> | undefined;
+  win.addEventListener("dragover", (e) => {
+    const items = Array.from(e.dataTransfer?.items ?? []);
+    if (e.defaultPrevented || items.length !== 1 || items[0]?.kind !== "file" || !/csv|tab-separated|excel|spreadsheet/i.test(items[0].type)) return;
+    e.preventDefault();
+    over.hidden = false;
+    clearTimeout(left);
+    left = setTimeout(() => { over.hidden = true; }, 300);
+  });
+  win.addEventListener("drop", (e) => {
+    over.hidden = true;
+    const file = e.dataTransfer?.files[0];
+    if (e.defaultPrevented || !file || !isSheet(file)) return;
+    e.preventDefault();
+    open(file);
+  });
 
   /** Beside the line that says who sees the records, where there is one; else at the top of the page, in the room above the title. */
   const place = () => {
@@ -199,6 +243,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const columns = kit.columns(win.navigator.language || "en");
   const cells = kit.cells(tools, columns);
   const writer = kit.writer(tools, cfg.kind);
+  const book = kit.book(tools, io.tables, cfg.brought);
 
   // ---- small things
 
@@ -327,6 +372,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     void during("Taking it back", async () => {
       const moves: Move[] = [];
       let kept = 0;
+      const stay = new Set<string>();
       for (const t of io.tables) {
         const now = new Map(io.rows(t.name).map((r) => [r.id, r]));
         for (const m of done.moves) {
@@ -344,9 +390,12 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
           if (back.length < mine.length || mine.length === 0) kept++;
         }
       }
-      await io.apply(moves);
+      // What a record that stays points to stays with it.
+      const all = book.keepNeeded(moves, io.rows);
+      for (const n of all.needed) stay.add(count(all.needed.filter((o) => o.t === n.t).length, n.t));
+      await io.apply(all.moves);
       last = null;
-      return () => back(`It is as it was before.${kept > 0 ? ` ${num(kept)} ${are(kept, "record was", "records were")} changed since, so ${are(kept, "it stays", "they stay")}.` : ""}`);
+      return () => back(`It is as it was before.${kept > 0 ? ` ${num(kept)} ${are(kept, "record was", "records were")} changed since, so ${are(kept, "it stays", "they stay")}${stay.size > 0 ? `, with the ${[...stay].join(" and ")} ${are(kept, "it needs", "they need")}` : ""}.` : ""}`);
     }, (message) => back(message, true));
   };
   const note = (back: (words: string, bad?: boolean) => void) => {
@@ -356,8 +405,22 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
 
   // ---- the first screen
 
+  let hurdle: string | undefined, looking = false;
+  /** The shared records opened, or the connection went or came back, while this screen stood there: what can be pressed follows. */
+  const follow = () => {
+    looking = false;
+    if (!dialog.open || busy || heading.textContent !== "Records" || !io.sharing()) return;
+    if (io.sharing()?.problem !== hurdle) return home();
+    looking = true;
+    setTimeout(follow, 700);
+  };
   const home = (word = "", bad = false) => {
     const with_ = io.sharing();
+    hurdle = with_?.problem;
+    if (with_ && !looking) {
+      looking = true;
+      setTimeout(follow, 700);
+    }
     const full = io.tables.filter((t) => io.rows(t.name).length > 0);
     const files = io.file && io.tables.some((t) => t.fields.some((f) => f.type === "file"));
     show("Records", [
@@ -366,9 +429,56 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       with_ && el("p", {}, with_.problem ?? `These records are shared with ${with_.workspace}. What you bring in, everyone there sees.`),
       full.length > 0 && el("section", {}, el("h3", {}, "Look after many at once"), el("p", { class: "sub" }, "Search, sort, change or delete them in a table, and find the same one twice."), button("Open the table", () => screens.open(), "go")),
       el("section", {}, el("h3", {}, "Bring in"), el("p", { class: "sub" }, "From Excel, Numbers, Google Sheets or a .csv file."), button("Bring in from a spreadsheet", () => bring(), full.length > 0 ? "" : "go", { disabled: !!with_?.problem })),
+      past(!!with_?.problem),
       full.length > 0 && el("section", {}, el("h3", {}, "Save as a spreadsheet"), el("p", { class: "sub" }, "A file you can open in Excel, Numbers or Google Sheets."), el("div", { class: "row" }, ...full.map((t) => button(`${capital(t.many)} (${num(io.rows(t.name).length)})`, () => home(`Saved as ${save(`${fileName(capital(t.many))} ${today()}.csv`, "text/csv;charset=utf-8", writer.csv(io.tables, t, io.rows))}. Look in your downloads.`), "", { "aria-label": `Save the ${t.many} as a spreadsheet` })))),
       el("section", {}, el("h3", {}, "Keep a copy"), el("p", { class: "sub" }, `One file with everything this app keeps${files ? ", pictures and files too" : ""}. Save one before a big change.`), el("div", { class: "row" }, full.length > 0 && button("Save a copy of everything", saveCopy), button("Put a copy back", () => pickFile(".json,application/json", restore), "", { disabled: !!with_?.problem }))),
     ]);
+  };
+
+  // ---- what came in before
+
+  let most = 3;
+  const sizes = (one: Import, what: "added" | "changed") => one.tables.filter((x) => x[what].length > 0).sort((a, b) => b[what].length - a[what].length).map((x) => count(x[what].length, x.t));
+  const and = (words: string[]) => tools.or(words).replace(" or ", " and ");
+  const day = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const whose = (one: Import) => (!one.by ? "" : one.by.id && one.by.id === io.sharing()?.me?.id ? "You" : one.by.name);
+  /** The imports that something is left of. Nothing is kept of one but what its records say themselves. */
+  const past = (stop: boolean) => {
+    const list = book.list(io.rows);
+    if (list.length === 0) return null;
+    return el("section", {}, el("h3", {}, "Brought in before"), el("ul", { class: "past", role: "list" }, ...list.slice(0, most).map((one) => {
+      const added = and(sizes(one, "added"));
+      const changed = and(sizes(one, "changed"));
+      const words = [added, changed && `${changed} updated`].filter(Boolean).join(", ");
+      const can = one.tables.some((x) => x.added.some((r) => io.may("remove", x.t.name, r.id)) || x.changed.some((r) => io.may("edit", x.t.name, r.id)));
+      return el("li", {}, el("div", {}, el("div", {}, words), el("div", { class: "sub" }, [whose(one), day(one.at)].filter(Boolean).join(", "))), can && button("Take back…", () => takeBack(one.id), "", { disabled: stop, "aria-label": `Take back ${words}, brought in ${day(one.at)}` }));
+    })), list.length > most && button(`Show ${num(Math.min(list.length - most, 20))} more`, () => { most += 20; home(); }));
+  };
+  /** What taking it back comes to, before it is done. */
+  const takeBack = (id: string, everything = false) => {
+    const one = book.list(io.rows).find((x) => x.id === id);
+    if (!one) return home("Nothing is left of it here.");
+    const p = book.back(id, io.rows, io.may, everything);
+    const with_ = io.sharing();
+    const gone = io.tables.map((t) => [t, p.moves.filter((m) => m.table === t.name && !m.to).length] as const).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+    const did = [gone.length > 0 && `${and(gone.map(([t, n]) => count(n, t)))} ${are(p.removed, "is", "are")} removed`, p.restored > 0 && `${num(p.restored)} ${are(p.restored, "goes", "go")} back to what ${are(p.restored, "it was", "they were")}`].filter(Boolean).join(" and ");
+    // Only a record that came with it can go although it was changed.
+    const could = everything ? 0 : p.later.filter(({ t, r }) => one.tables.some((x) => x.t === t && x.added.includes(r))).length;
+    const names = (items: { t: TableSpec; r: AppRecord }[]) => el("ul", { class: "list", tabindex: "0", role: "list" }, ...items.slice(0, 200).map(({ t, r }) => el("li", {}, tools.title(t, r) || `${capital(t.one)} without a name`)), items.length > 200 && el("li", { class: "sub" }, `And ${num(items.length - 200)} more.`));
+    show("Take this back?", [
+      el("p", { role: "status" }, el("strong", {}, `${did ? capital(did) : "Nothing changes"}.`), with_ && did && ` Everyone in ${with_.workspace} sees that.`),
+      (could > 0 || everything) && el("label", { class: "c" }, el("input", { type: "checkbox", checked: everything, onchange: () => takeBack(id, !everything) }), "Also remove the ones that were changed since"),
+      p.later.length > 0 && el("section", {}, el("h3", {}, `${num(p.later.length)} ${are(p.later.length, "was changed since and stays", "were changed since and stay")}`), names(p.later)),
+      p.needed.length > 0 && el("section", {}, el("h3", {}, `${num(p.needed.length)} ${are(p.needed.length, "stays, because another record needs it", "stay, because other records need them")}`), names(p.needed)),
+      p.theirs > 0 && el("p", { class: "sub" }, `${num(p.theirs)} ${are(p.theirs, "is", "are")} not yours to change and ${are(p.theirs, "stays", "stay")}.`),
+    ], [button("Back", () => home()), button("Take it back", () => during("Taking it back", async () => {
+      // Worked out again now: a teammate may have changed one while this was on the screen.
+      const now = book.back(id, io.rows, io.may, everything);
+      if (now.moves.length !== p.moves.length || now.later.length !== p.later.length || now.theirs !== p.theirs) return () => takeBack(id, everything);
+      await io.apply(now.moves);
+      move(`${capital(did)}.`.replace(/ (is|are) removed/, (_, w) => ` ${w === "is" ? "was" : "were"} removed`).replace(/ (goes|go) back to what (it was|they were)/, " went back to what $2"), now.moves);
+      return () => home();
+    }, (message) => home(message, true)), "stop", { disabled: p.moves.length === 0 })]);
   };
 
   // ---- bring in: 1, the file
@@ -388,7 +498,15 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     /** What unknown words of a field mean, by field and word; for a link one answer for all, under "". */
     words: Map<string, Map<string, WordMeans>>;
     found: "skip" | "update" | "all";
+    /** The columns go where the person sent them the last time. */
+    again?: boolean;
+    /** The rows that are looked at in the last step, and how many. */
+    look?: string;
+    most?: number;
   }
+  /** Where columns went the last time, per table and by the name of the column. "" is nowhere. */
+  let went: Record<string, Record<string, string>> = {};
+  void io.note?.get().then((v) => { if (v && typeof v === "object" && typeof (v as { went?: unknown }).went === "object") went = (v as { went: typeof went }).went ?? {}; }, () => undefined);
 
   const bring = (problem = "") => {
     const text = el("textarea", { rows: "3", placeholder: "Copy the cells in your spreadsheet, then paste them here", "aria-label": "Cells copied from a spreadsheet", oninput: () => { use.hidden = !text.value.trim(); } });
@@ -443,10 +561,20 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const cols = columns.columns(read);
     const fit = (t: TableSpec) => {
       const map = cells.guess(t, cols);
-      return { t, map, n: map.filter(Boolean).length - t.fields.filter((f) => f.required && !map.includes(f.name)).length };
+      const before = went[t.name] ?? {};
+      let again = false;
+      cols.forEach((c, i) => {
+        const to = Object.hasOwn(before, c.header) ? before[c.header] : undefined;
+        if (to === undefined || to === (map[i] ?? "") || (to && !t.fields.some((f) => f.name === to && f.type !== "file" && !f.works))) return;
+        again = true;
+        // A column that was only guessed to go there makes room.
+        map.forEach((name, k) => { if (to && name === to && before[cols[k]?.header ?? ""] !== to) map[k] = null; });
+        map[i] = to || null;
+      });
+      return { again, t, map, n: map.filter(Boolean).length - t.fields.filter((f) => f.required && !map.includes(f.name)).length };
     };
     const best = (j.t ? [j.t] : io.tables).map(fit).reduce((a, b) => (b.n > a.n || (b.n === a.n && b.t.fields.length > a.t.fields.length) ? b : a));
-    return { ...j, t: best.t, read, cols, map: best.map, words: new Map(), found: "skip" };
+    return { ...j, t: best.t, read, cols, map: best.map, again: best.again, words: new Map(), found: "skip" };
   };
 
   // ---- 2, which column goes where
@@ -463,7 +591,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const stop = tooMany ? `This sheet has more than ${num(cfg.limits.rows)} rows. Split it into smaller ones, and bring them in one after the other.` : rows === 0 ? "There are no rows under the names of the columns." : missing.length > 0 ? `Choose the column with the ${tools.or(missing.map((f) => tools.say(f))).replace(" or ", " and the ")} of each ${t.one}.` : "";
     const order = j.order ?? cols.find((c) => c.assumed)?.order ?? "day";
     show("Match the columns", [
-      el("p", { class: "sub" }, `${j.from ? `${j.from}: ` : ""}${num(rows)} ${are(rows, "row", "rows")}.${j.sheet.wide ? ` Only the first ${cfg.limits.columns} columns are read.` : ""}`),
+      el("p", { class: "sub" }, `${j.from ? `${j.from}: ` : ""}${num(rows)} ${are(rows, "row", "rows")}.${j.sheet.wide ? ` Only the first ${cfg.limits.columns} columns are read.` : ""}${j.again ? " The columns go where you sent them last time." : ""}`),
       (j.book.names.length > 1 || io.tables.length > 1) &&
         el("div", { class: "two" },
           j.book.names.length > 1 && el("label", {}, el("span", { class: "sub" }, "Sheet"), choose("Sheet", j.book.names.map((name, value) => ({ label: name || `Sheet ${value + 1}`, value })), j.which, (which) =>
@@ -498,6 +626,12 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     /** Values that do not fit and are left empty. */
     loose: RowProblem[];
     here: number;
+    /** Which row of the spreadsheet a record comes from. */
+    rows: Map<string, number>;
+    /** Rows that bring nothing new, and the changes that are not this person's to make. */
+    passed: { row: number; values: Record<string, unknown> }[];
+    theirs: { from: AppRecord; to: AppRecord }[];
+    goes: Goes[];
     unknown: { g: Goes; words: ReturnType<typeof cells.unknown> }[];
   }
   /** Works everything out without saving anything. It lets the page breathe, so many rows do not freeze it. */
@@ -555,6 +689,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     });
     const names = new Set(by ? rowsOf(t.name).map((r) => String(r[t.title] ?? "").trim().toLowerCase()) : []);
     let here = 0;
+    const rows: Plan["rows"] = new Map();
+    const passed: Plan["passed"] = [];
     for (let i = 0; i < j.read.rows.length; i++) {
       if (i % 200 === 199) await breathe();
       const row = j.read.rows[i] ?? [];
@@ -593,27 +729,77 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       });
       if (!fits) continue;
       if (by && names.has(String(values[t.title] ?? "").trim().toLowerCase())) here++;
-      taker.take(at, values);
+      const got = taker.take(at, { ...values });
+      if (got === "skipped") passed.push({ row: at, values });
+      else if (got !== "problem") rows.set(got.id, at);
     }
     const out = taker.done();
-    return { ...out, problems: [...late, ...out.problems].sort((a, b) => a.row - b.row), loose, here, unknown };
+    const theirs = out.updated.filter((u) => !io.may("edit", t.name, u.from.id));
+    if (theirs.length > 0) {
+      const not = new Set(theirs.map((u) => u.to));
+      out.updated = out.updated.filter((u) => !not.has(u.to));
+      out.put = out.put.map((x) => ({ ...x, records: x.records.filter((r) => !not.has(r)) })).filter((x) => x.records.length > 0);
+    }
+    return { ...out, rows, passed, theirs, goes, problems: [...late, ...out.problems].sort((a, b) => a.row - b.row), loose, here, unknown };
   };
 
   const listOf = (items: RowProblem[]) => el("ul", { class: "list", tabindex: "0", role: "list" }, ...items.slice(0, 200).map((p) => el("li", {}, `Row ${num(p.row)}: ${p.message}`)), items.length > 200 && el("li", { class: "sub" }, `And ${num(items.length - 200)} more.`));
 
+  /** The records as they will be, the changes in the ones that are here, and the rows that bring nothing. */
+  const preview = (j: Job, p: Plan) => {
+    const { t } = j;
+    const bulk = kit.bulk(tools, io.tables, io.rows);
+    const coming = new Map(p.put.flatMap((x) => x.records.map((r) => [r.id, tools.title(io.tables.find((o) => o.name === x.table) as TableSpec, r)] as const)));
+    const says = (f: TableField, v: unknown) => ((f.type === "link" && coming.get(String(v))) || bulk.show(f, v)).slice(0, 200);
+    const fields = p.goes.map((g) => g.field).sort((a, b) => Number(b.name === t.title) - Number(a.name === t.title));
+    type Line = { row: number | undefined; now: Record<string, unknown>; was?: Record<string, unknown> };
+    const changes = (list: Plan["updated"]) => list.map((u): Line => ({ row: p.rows.get(u.to.id), now: u.to, was: u.from }));
+    const kinds = ([
+      ["new", "New", p.added.map((r): Line => ({ row: p.rows.get(r.id), now: r }))],
+      ["changed", "Changed", changes(p.updated)],
+      ["same", j.found === "skip" ? "Here already" : "Nothing new", p.passed.map((x): Line => ({ row: x.row, now: x.values }))],
+      ["theirs", "Not yours to change", changes(p.theirs)],
+    ] as [string, string, Line[]][]).filter(([, , lines]) => lines.length > 0);
+    if (kinds.length === 0) return null;
+    const box = el("section", { "aria-label": "What will be there" });
+    const draw = () => {
+      const [kind, , lines] = kinds.find(([k]) => k === j.look) ?? (kinds[0] as (typeof kinds)[number]);
+      const most = j.most ?? 10;
+      const at = shadow.activeElement?.textContent;
+      const cell = (f: TableField, l: Line) => {
+        const now = says(f, l.now[f.name]);
+        const was = l.was ? says(f, l.was[f.name]) : now;
+        return now === was ? [now] : [was && el("del", {}, el("span", { class: "sr" }, "was "), was), was && " ", el("ins", {}, el("span", { class: "sr" }, "now "), now || "empty")];
+      };
+      const side = (f: TableField) => (f.type === "number" ? { class: "n" } : {});
+      box.replaceChildren(
+        ...(kinds.length > 1 ? [el("div", { class: "tabs", role: "group", "aria-label": "Rows to look at" }, ...kinds.map(([k, name, all]) => el("button", { type: "button", "aria-pressed": String(k === kind), onclick: () => { j.look = k; j.most = 10; draw(); } }, `${name} (${num(all.length)})`)))] : []),
+        el("div", { class: "look", tabindex: "0", role: "region", "aria-label": `${capital(t.many)}, as they will be` }, el("table", {},
+          el("thead", {}, el("tr", {}, el("th", { scope: "col", class: "r" }, "Row"), ...fields.map((f) => el("th", { scope: "col", ...side(f) }, label(f))))),
+          el("tbody", {}, ...lines.slice(0, most).map((l) => el("tr", {}, el("td", { class: "r" }, l.row === undefined ? "" : num(l.row)), ...fields.map((f, i) => el(i === 0 ? "th" : "td", { ...(i === 0 ? { scope: "row" } : {}), ...side(f), title: says(f, l.now[f.name]) || undefined }, ...cell(f, l)))))))),
+        ...(lines.length > most ? [el("div", { class: "row" }, el("span", { class: "sub", role: "status" }, `${num(most)} of ${num(lines.length)}`), button("Show more", () => { j.most = most + 50; draw(); }))] : []),
+      );
+      if (at) Array.from(box.querySelectorAll("button")).find((b) => b.textContent === at)?.focus();
+    };
+    draw();
+    return box;
+  };
+  /** Whether two looks at the same rows come to the same: somebody may have changed what is here in between. */
+  const comesTo = (p: Plan) => JSON.stringify([p.added.length, p.skipped, p.problems.length, p.theirs.length, p.updated.map((u) => [u.from.id, u.from.updatedAt]), p.put.map((x) => [x.table, x.records.length])]);
+
   let turn = 0;
-  const check = async (j: Job) => {
+  const check = async (j: Job, moved = false) => {
     const mine = ++turn;
     const { t } = j;
     // The answers stay on the screen while the numbers are worked out again.
-    if (heading.textContent !== "Check before you bring them in") show("Working it out", [el("p", { class: "sub", role: "status" }, "One moment.")]);
+    if (heading.textContent !== "Check before you bring them in") show("Working it out", [el("p", { class: "sub", role: "status" }, "One moment.")], [], true);
     await breathe();
     let p: Plan;
     try {
       p = await plan(j);
     } catch (err) {
       if (mine !== turn) return;
-      show("Check before you bring them in", [el("p", { class: "bad", role: "alert" }, said(err))], [button("Back", () => match(j))]);
+      show("Check before you bring them in", [el("p", { class: "bad", role: "alert" }, said(err))], [button("Back", () => match(j))], true);
       return;
     }
     if (mine !== turn || !dialog.open) return;
@@ -635,7 +821,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       }
       const usual = f.options?.[0] ?? "";
       const options: { label: string; value: WordMeans }[] = [{ label: usual, value: { empty: true } }, ...(f.options ?? []).slice(1).map((option) => ({ label: option, value: { option } }))];
-      return el("section", {}, el("h3", {}, `${num(list.length)} ${are(list.length, "word is", "words are")} not a ${tools.say(f)} here`), el("p", { class: "sub" }, `Choose what ${are(list.length, "it is", "they are")} in this app. Without a choice it is ${usual}, the first one.`),
+      return el("section", {}, el("h3", {}, `${num(list.length)} ${are(list.length, "word is", "words are")} not ${/^[aeiou]/i.test(tools.say(f)) ? "an" : "a"} ${tools.say(f)} here`), el("p", { class: "sub" }, `Choose what ${are(list.length, "it is", "they are")} in this app. Without a choice it is ${usual}, the first one.`),
         el("div", { class: "map" }, ...list.slice(0, 40).flatMap((w) => {
           const means = answers?.get(cells.wordOf(w.word));
           const now = means && "option" in means ? options.findIndex((o) => "option" in o.value && o.value.option === means.option) : 0;
@@ -644,32 +830,43 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     });
     const with_ = io.sharing();
     const linked = p.put.flatMap((x) => (x.table === t.name ? [] : [[x.records.length, io.tables.find((o) => o.name === x.table) as TableSpec] as const]));
-    const parts = [p.added.length > 0 && `${count(p.added.length, t)} ${are(p.added.length, "is", "are")} added`, p.updated.length > 0 && `${num(p.updated.length)} ${are(p.updated.length, "is", "are")} updated`, p.skipped > 0 && `${num(p.skipped)} ${are(p.skipped, "is", "are")} skipped`, p.problems.length > 0 && `${num(p.problems.length)} ${are(p.problems.length, "is", "are")} left out`].filter(Boolean) as string[];
+    const parts = [p.added.length > 0 && `${count(p.added.length, t)} ${are(p.added.length, "is", "are")} added`, p.updated.length > 0 && `${num(p.updated.length)} ${are(p.updated.length, "is", "are")} updated`, p.skipped > 0 && `${num(p.skipped)} ${are(p.skipped, "is", "are")} skipped`, p.problems.length > 0 && `${num(p.problems.length)} ${are(p.problems.length, "is", "are")} left out`, p.theirs.length > 0 && `${num(p.theirs.length)} ${are(p.theirs.length, "stays as it is", "stay as they are")}`].filter(Boolean) as string[];
     const total = p.added.length + p.updated.length;
+    const unread = j.cols.filter((c, i) => c.filled > 0 && !j.map[i]).map((c) => c.header);
     show("Check before you bring them in", [
+      moved && el("p", { class: "note", role: "alert" }, "Something here was changed in the meantime. This is what would happen now."),
       el("p", { role: "status" }, el("strong", {}, `${tools.or(parts).replace(" or ", " and ") || "Nothing is added"}.`), ...linked.map(([n, o]) => ` ${count(n, o)} ${are(n, "is", "are")} added too.`), with_ && ` Everyone in ${with_.workspace} sees them.`),
+      unread.length > 0 && el("p", { class: "sub" }, unread.length > 4 ? `${num(unread.length)} columns are not read: ${unread.slice(0, 3).join(", ")} and ${num(unread.length - 3)} more.` : `${unread.length > 1 ? `${unread.slice(0, -1).join(", ")} and ${unread[unread.length - 1]}` : unread[0]} ${are(unread.length, "is", "are")} not read. Go back to choose where ${are(unread.length, "it goes", "they go")}.`),
+      p.theirs.length > 0 && el("p", { class: "sub" }, `You can change the ${t.many} you added. ${num(p.theirs.length)} of these ${are(p.theirs.length, "was added by someone else, so it stays as it is", "were added by others, so they stay as they are")}.`),
       p.here > 0 && el("section", { role: "radiogroup", "aria-label": `${capital(t.many)} that are here already` }, el("h3", {}, `${num(p.here)} of these ${t.many} ${are(p.here, "is", "are")} here already`), ...([["skip", "Skip the ones already here"], ["update", "Update them with what the spreadsheet says"], ["all", "Add all, also the ones already here"]] as const).map(([value, words]) => el("label", { class: "c" }, el("input", { type: "radio", name: "found", checked: j.found === value, onchange: () => { j.found = value; void check(j); } }), words))),
       ...words,
+      preview(j, p),
       p.problems.length > 0 && el("section", {}, el("h3", {}, `${num(p.problems.length)} ${are(p.problems.length, "row does not fit and is left out", "rows do not fit and are left out")}`), listOf(p.problems)),
       p.loose.length > 0 && el("section", {}, el("h3", {}, `${num(p.loose.length)} ${are(p.loose.length, "value does", "values do")} not fit`), el("p", { class: "sub" }, "The rows are brought in, with these left empty or cut."), listOf(p.loose)),
-    ], [button("Back", () => match(j)), button(p.added.length === 0 && total > 0 ? `Update ${count(total, t)}` : `Bring in ${total > 0 ? count(total, t) : t.many}`, () => finish(j, p), "go", { disabled: total === 0 })]);
+    ], [button("Back", () => match(j)), button(p.added.length === 0 && total > 0 ? `Update ${count(total, t)}` : `Bring in ${total > 0 ? count(total, t) : t.many}`, () => finish(j, p), "go", { disabled: total === 0 })], true);
   };
 
   const move = (words: string, moves: Move[]) => {
     last = { words, at: new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), moves, shared: sharedNow() };
   };
-  const finish = (j: Job, p: Plan) =>
+  const finish = (j: Job, seen: Plan) =>
     during("Saving", async () => {
       const { t } = j;
+      // What is saved is what was on the screen: a teammate may have brought in the same ones since.
+      const p = await plan(j);
+      if (comesTo(p) !== comesTo(seen)) return () => void check(j, true);
       const were = new Map(p.updated.map((u) => [u.to, u.from]));
       const moves = p.put.flatMap((x) => x.records.map((to): Move => ({ table: x.table, from: were.get(to) ?? null, to })));
-      await io.apply(moves);
+      const stamped = book.stamp(moves, io.sharing()?.me);
+      await io.apply(stamped);
+      went = { ...went, [t.name]: Object.fromEntries([...Object.entries(went[t.name] ?? {}), ...j.cols.map((c, i) => [c.header, j.map[i] ?? ""] as const)].slice(-120)) };
+      void io.note?.set({ went }).catch(() => undefined);
       const parts = [p.added.length > 0 && `${count(p.added.length, t)} ${are(p.added.length, "was", "were")} brought in`, p.updated.length > 0 && `${count(p.updated.length, t)} ${are(p.updated.length, "was", "were")} updated`].filter(Boolean);
-      move(`${parts.join(" and ")}.`, moves);
+      move(`${parts.join(" and ")}.`, stamped);
       return () => show("Done", [
         el("p", { role: "status" }, last?.words),
         p.problems.length > 0 && el("section", {}, el("h3", {}, `${num(p.problems.length)} ${are(p.problems.length, "row was", "rows were")} left out`), listOf(p.problems)),
-        el("p", { class: "sub" }, "You can take this back until you close the app."),
+        el("p", { class: "sub" }, book.list(io.rows).length > 0 ? "You can also take this back later: open Records and look under Brought in before." : "You can take this back until you close the app."),
       ], [button("Undo", () => undo(home)), button("Done", close, "go")]);
     }, (message) => show("It was not saved", [el("p", { class: "bad", role: "alert" }, message)], [button("Back", () => void check(j))]));
 
@@ -755,7 +952,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     io.back?.();
   });
   return {
-    open: () => {
+    /** `file`: one that was dropped on the app. */
+    open: (file?: File) => {
       if (!host.isConnected) doc.documentElement.append(host);
       if (dialog.open) return;
       heading.textContent = "";
@@ -766,7 +964,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       const mode = doc.documentElement.classList;
       host.style.colorScheme = mode.contains("dark") || (!mode.contains("light") && win.matchMedia?.("(prefers-color-scheme:dark)").matches) ? "dark" : "light";
       dialog.showModal();
-      if (all() > 0 || io.sharing()?.problem) home();
+      if (file && !io.sharing()?.problem) take(file);
+      else if (all() > 0 || io.sharing()?.problem) home();
       else bring();
     },
   };
