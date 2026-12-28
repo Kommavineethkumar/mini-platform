@@ -5,6 +5,7 @@
 // One closed function, serialised with `toString()` into the window's file: nothing outside its own body.
 import type { Picked, recordBulk, Twins } from "./bulk";
 import type { AppRecord, Move, RecordsIo, SomeRecords, TableField, TableSpec } from "./records";
+import type { Say } from "./say";
 import type { OutAsk } from "./takeOutPanel";
 
 export const BULK_CSS = [
@@ -68,6 +69,8 @@ export const BULK_CSS = [
 type Child = Node | string | null | false | undefined;
 /** What the window lends its two screens (recordsPanel.ts). */
 export interface PanelUi {
+  /** Says a text in the app's language (say.ts). */
+  say: Say;
   el<K extends keyof HTMLElementTagNameMap>(tag: K, props?: Record<string, unknown>, ...children: Child[]): HTMLElementTagNameMap[K];
   button(text: string, run: () => unknown, look?: string, more?: Record<string, unknown>): HTMLButtonElement;
   choose<T>(name: string, options: { label: string; value: T }[], now: number, pick: (v: T) => unknown): HTMLSelectElement;
@@ -96,7 +99,7 @@ export interface BulkUi extends PanelUi {
 }
 
 export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk: ReturnType<typeof recordBulk>) {
-  const { el, button, choose, num, count, label } = ui;
+  const { el, button, choose, num, count, label, say } = ui;
   const { tools } = io;
   const are = (n: number, one: string, many: string) => (n === 1 ? one : many);
   const full = () => io.tables.filter((t) => io.any(t.name));

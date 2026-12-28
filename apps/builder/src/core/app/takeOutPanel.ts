@@ -89,7 +89,7 @@ type How = "list" | "full" | "alone";
 
 export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { app: string; paper: string }, sheets: ReturnType<typeof sheetWriter>, print: ReturnType<typeof printer>, bulk: ReturnType<typeof recordBulk>) {
   const doc = win.document;
-  const { el, button, choose, num, count, capital, label } = ui;
+  const { el, button, choose, num, count, capital, label, say } = ui;
   const { tools } = io;
   /** What was chosen for a table, while the app is open. */
   const kept = new Map<string, { off: Set<string>; how: How | null; open: boolean }>();

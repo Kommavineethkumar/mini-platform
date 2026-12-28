@@ -17,7 +17,9 @@ import { JOINED_FROM, JOINED_MOST } from "./joined";
 import { PRINT_CSS, printer } from "./print";
 import type { AppRecord, Move, RecordsIo, Several, SomeRecords, TableField, TableSpec } from "./records";
 import { sampleMaker } from "./sampleRecords";
+import { recordsSaid, waySaid } from "./recordsWords";
 import { REPORTS_FILE, REPORTS_NAME } from "./reports";
+import { type Say, sayerSource } from "./say";
 import { sheetWriter } from "./takeOut";
 import { OUT_CSS, PAPER_CSS, recordsOutScreen } from "./takeOutPanel";
 
@@ -136,6 +138,7 @@ interface PanelConfig {
   ink: string;
 }
 interface PanelKit {
+  say: Say;
   sheets: typeof sheetReader;
   columns: typeof columnReader;
   cells: typeof cellReader;
@@ -153,16 +156,16 @@ interface PanelKit {
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
 /** The button, as an expression for `recordBootSource`: a function of the records it is about. */
-export const recordsWaySource = (): string => `(io)=>(${recordsWay.toString()})(window,io,${json({ css: WAY_CSS, file: PANEL_FILE, name: PANEL_NAME, reports: { file: REPORTS_FILE, name: REPORTS_NAME } })})`;
+export const recordsWaySource = (code = ""): string => `(io)=>(${recordsWay.toString()})(window,io,${json({ css: WAY_CSS, file: PANEL_FILE, name: PANEL_NAME, reports: { file: REPORTS_FILE, name: REPORTS_NAME } })},${sayerSource(waySaid(code))})`;
 
-/** The window, as the text of `PANEL_FILE`. */
-export function recordsPanelSource(app: string): string {
+/** The window, as the text of `PANEL_FILE`. `code`: whose words it speaks (language.ts `wordsFor`). */
+export function recordsPanelSource(app: string, code = ""): string {
   const config: PanelConfig = { brought: BROUGHT_IN, joined: { field: JOINED_FROM, most: JOINED_MOST }, app, css: WINDOW_CSS, limits: SHEET_LIMITS, kind: COPY_KIND, paper: PAPER_CSS, ink: PRINT_CSS };
-  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()}),sheet:(${sheetWriter.toString()}),print:(${printer.toString()}),out:(${recordsOutScreen.toString()}),samples:(${sampleMaker.toString()})}`;
+  const kit = `{say:${sayerSource(recordsSaid(code))},sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()}),sheet:(${sheetWriter.toString()}),print:(${printer.toString()}),out:(${recordsOutScreen.toString()}),samples:(${sampleMaker.toString()})}`;
   return `// Mini's own: brings records in from a spreadsheet, prints them or saves them as one, keeps a copy, and looks after many at once.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
 }
 
-function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string; name: string; reports: { file: string; name: string } }): (table: string) => Several | null {
+function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string; name: string; reports: { file: string; name: string } }, say: Say): (table: string) => Several | null {
   const doc = win.document;
   const way = doc.createElement("div");
   way.setAttribute("data-mini-records", "");
@@ -174,7 +177,7 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
   button.after(reports);
   const wordsOf = (b: HTMLButtonElement) => b.querySelector("span") ?? b;
   // Empty, it says what it is for. Later it is only there.
-  const say = () => {
+  const label = () => {
     const some = io.tables.some((t) => io.any(t.name));
     wordsOf(button).textContent = some ? "Records" : "Bring in from a spreadsheet";
     // A person who may only look has nothing to bring.
@@ -206,7 +209,7 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
         wordsOf(from).textContent = "This could not be opened. Try again.";
         return;
       }
-      say();
+      label();
       opener = from;
       // One window whatever opened it, so that its Undo is there again from anywhere.
       const panel = panels.get(one) ?? make({ ...io, back: () => (opener.isConnected && !opener.hidden ? opener : button).focus() });
@@ -257,14 +260,14 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
     page.prepend(way);
   };
   const mount = () => {
-    say();
+    label();
     place();
     // An app that draws its page again takes it out with it.
     new MutationObserver(place).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "data-open"] });
     // Once the app is up: after a day in an open tab Mini may no longer hand this page its files.
     setTimeout(() => load(cfg, () => load(cfg.reports, () => undefined)), 3000);
   };
-  io.onChange(say);
+  io.onChange(label);
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", mount, { once: true });
   else setTimeout(mount, 0);
 
@@ -296,6 +299,7 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
 function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKit) {
   const doc = win.document;
   const { tools } = io;
+  const { say } = kit;
   const sheets = kit.sheets(cfg.limits);
   const columns = kit.columns((win as { miniHome?: { dates?: string } }).miniHome?.dates || win.navigator.language || "en");
   const cells = kit.cells(tools, columns);
@@ -1029,7 +1033,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     }, (message) => home(message, true));
 
   const lent = {
-    el, button, choose, show, close, home: () => home(), num, count, capital, label, said, breathe, note, during, save, fileName, today, left, leave: remember,
+    say, el, button, choose, show, close, home: () => home(), num, count, capital, label, said, breathe, note, during, save, fileName, today, left, leave: remember,
     act: async (words: string, moves: Move[]) => {
       busy = true;
       try {
