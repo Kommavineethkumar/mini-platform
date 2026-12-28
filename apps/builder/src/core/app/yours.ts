@@ -493,7 +493,7 @@ export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yo
       } else if (back && host) turn(true);
       if (!tour) back = false;
     });
-    for (const e of ["pointerdown", "keydown", "wheel"]) doc.addEventListener(e, () => { if (io.shared()) begun = true; }, { once: true, capture: true, passive: true });
+    for (const e of ["pointerdown", "keydown", "wheel"]) doc.addEventListener(e, () => { if (io.shared()) begun = true; }, { capture: true, passive: true });
     // An app that draws its page again takes the line out with it.
     new (win as Window & typeof globalThis).MutationObserver(() => {
       if (due || !host) return;

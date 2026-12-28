@@ -46,8 +46,9 @@ address is. When a link cannot be opened, the reason stands beside it. On paper 
 
 ## Names
 
-A name is marked, not told: naming somebody in a note sends them nothing. To hand a record to somebody or to write to them there are
-"Hand over" and "Comment" (`builder-room.md`). A name that nobody has any more reads as it was typed.
+A name is marked, and in a record the workspace shares it is told too: whoever is named there for the first time gets one notice in Mini's
+inbox, which opens the record ("Named in a note" in `made-app-links.md`). Mini does that and not the app, so apps made before do it as well.
+In a person's own records a name is only marked. To give a record to somebody there is "Hand over" (`builder-room.md`). A name that nobody has any more reads as it was typed.
 
 ## Safe by how it is made
 

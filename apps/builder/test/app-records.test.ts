@@ -533,6 +533,22 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
     await expect(run("leads.list", { stage: "Chatting" })).rejects.toThrow(/Talking/);
   });
 
+  it("once sharing was stopped each person's own records answer, also before the app is opened again", async () => {
+    const mini = shared(), { cap } = mini.host;
+    let on: boolean | null = false;
+    mini.host.cap = async (capability, op, args) => {
+      if (capability !== "collab.room") return cap(capability, op, args);
+      if (on === null) throw new Error("offline");
+      return { live: true, entries: String(args?.room).endsWith(".sharing") ? [{ id: "sharing", value: { on } }] : [{ id: "S", value: { company: "Acme", createdAt: 5 }, seq: 4 }] } as never;
+    };
+    const run = worker(mini, { ...draft(), teamKey: "k3y9k3y9" }), names = async () => (await run("leads.list")).items.map((r: { company: string }) => r.company);
+    expect(await names()).toEqual(["Private"]);
+    on = true;
+    expect(await names()).toEqual(["Acme"]);
+    on = null;
+    expect(await names()).toEqual(["Shared"]);
+  });
+
   it("what the workspace has now also says its times on this person's clock", async () => {
     vi.stubEnv("TZ", "Europe/London");
     try {
