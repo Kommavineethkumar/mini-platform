@@ -41,6 +41,9 @@
 //#cover
 .cover { position: relative; flex: none; display: grid; place-items: center; width: 34px; aspect-ratio: 3 / 4; border-radius: 3px 6px 6px 3px; background: linear-gradient(90deg, var(--dot) 5px, var(--fill) 5px); color: var(--ink); padding-inline-start: 5px; font-family: Georgia, "Times New Roman", serif; font-size: 17px; font-weight: 700; }
 //#end
+//#start
+.panel > .sub + .toolbar { margin-top: 12px; }
+//#end
 //#week
 .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 0; padding: 8px; list-style: none; }
 .week li { display: grid; justify-items: center; align-content: start; gap: 4px; min-height: 92px; padding: 8px 2px; border-radius: var(--r-field, 10px); }
@@ -48,6 +51,7 @@
 .week .now > :is(.sub, strong) { color: var(--accent); }
 .week strong { font-size: 17px; line-height: 1.2; }
 .week .faces { margin-top: 4px; }
+.week + .bar { margin-top: 12px; }
 @media (max-width: 640px) { .week .faces { display: grid; gap: 2px; justify-items: center; } .week .faces > * { margin: 0; } }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 //#end

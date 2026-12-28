@@ -102,12 +102,12 @@ const times = (r) => \`\${clock(r.starts)} to \${clock(endOf(r))}\`;
 /** The shifts a person has from today to the seventh day. */
 const coming = (person) => linked("shifts", "person", person.id).filter((r) => daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7);
 /** The shift a week on. */
-const weekOn = (r) => { const d = asDate(day(r.starts)); d.setDate(d.getDate() + 7); return { shift: r.shift, person: r.person, starts: dayOf(d) + r.starts.slice(10), hours: r.hours, notes: r.notes }; };
+const weekOn = (r) => { const d = asDate(day(r.starts)); d.setDate(d.getDate() + 7); return { shift: r.shift, person: nameOf("people", r.person) ? r.person : null, starts: dayOf(d) + r.starts.slice(10), hours: r.hours, notes: r.notes }; };
 /** The shifts of the next 7 days that are not there a week later. One somebody else has by then is there. */
 function notYet() {
   const there = rows("shifts").filter((r) => daysTo(day(r.starts)) >= 7 && daysTo(day(r.starts)) < 14);
   const has = (v, who) => { const i = there.findIndex((r) => r.shift === v.shift && r.starts === v.starts && (!who || r.person === v.person)); return i >= 0 && there.splice(i, 1).length > 0; };
-  return rows("shifts").filter((r) => daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7).sort(byDate("starts")).map(weekOn).filter((v) => !has(v, true)).filter((v) => !has(v));
+  return rows("shifts").filter((r) => !r.demo && daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7).sort(byDate("starts")).map(weekOn).filter((v) => !has(v, true)).filter((v) => !has(v));
 }
 /** Under the week: the same shifts for the week after, with one press. */
 function nextWeek() {

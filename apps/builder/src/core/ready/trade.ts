@@ -101,7 +101,7 @@ function sameAgain(order) {
   const last = rows("orders").filter((r) => r.id !== order.id && r.createdAt <= order.createdAt && r.customer.trim().toLowerCase() === who && itemsOf(r).length).sort((a, b) => b.createdAt - a.createdAt)[0];
   if (!last || !mini.can("add", "lines")) return null;
   const items = itemsOf(last).sort((a, b) => a.createdAt - b.createdAt);
-  const again = button("Same as last time", "primary", () => {
+  const again = button("Same as last time", "", () => {
     const added = items.map(({ item, amount, price }) => TABLES.lines.add({ order: order.id, item, amount, price }));
     undoToast(\`Added \${count(added.length, "item", "items")}\`, () => { for (const r of added) TABLES.lines.remove(r.id); });
   });

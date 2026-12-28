@@ -6,6 +6,7 @@ import { withApp } from "../src/core/app/history";
 import { draftOf } from "../src/core/blueprints";
 import { makeReady } from "../src/core/ready";
 import type { AppDraft, Draft } from "../src/core/types";
+import { gainedSince } from "../src/core/ready/since";
 import { office } from "./office";
 
 const wait = (what: () => void) => vi.waitFor(what, { timeout: 6000, interval: 10 });
@@ -41,6 +42,7 @@ function hands(p: Person) {
   };
   return self;
 }
+type Hands = ReturnType<typeof hands>;
 const alone = async (id: string) => {
   const h = hands(office(await draft(id)).person("Me", "member", { team: false }));
   await wait(() => expect(Object.values(h.kept).some((t) => t.all().length > 0)).toBe(true));
@@ -58,7 +60,7 @@ describe("what comes back in the ready-made apps", { timeout: 30_000 }, () => {
     await wait(() => expect(own(items)).toHaveLength(3));
     expect(own(items).filter((r) => r.item === "Milk").map((r) => [r.got, r.buyOn, r.amount, r.repeats])).toEqual([[true, null, "2 l", "Does not repeat"], [false, day(7), "2 l", "Every week"]]);
     await wait(() => expect(h.text()).toMatch(/1 thing left to buy/));
-    expect(h.toast()).toMatch(/In the basket: Milk\. Next: /);
+    await wait(() => expect(h.toast()).toMatch(/In the basket: Milk\. Next: /));
     await h.press("Later");
     await wait(() => expect(h.text()).toMatch(/Next 7 days.*Milk/));
     expect(h.text()).not.toContain("Batteries");
@@ -95,7 +97,7 @@ describe("what comes back in the ready-made apps", { timeout: 30_000 }, () => {
     const next = spending.get(`${rent.id}_r2`);
     expect(next).toMatchObject({ what: "Rent", amount: 700, category: home.id, paid: "To pay", repeats: "Every month" });
     expect(String(next?.date) > day(27)).toBe(true);
-    expect(h.toast()).toMatch(/Paid: Rent\. Next: /);
+    await wait(() => expect(h.toast()).toMatch(/Paid: Rent\. Next: /));
     await h.press("Overview");
     await wait(() => expect(h.text()).toMatch(/Spent ?\$740 ?2 expenses/));
     await h.press("Expenses");
@@ -155,5 +157,34 @@ describe("what comes back in the ready-made apps", { timeout: 30_000 }, () => {
     await wait(() => expect(h.can("Same again next week")).toBe(false));
     await h.press("Undo");
     await wait(() => expect(own(shifts)).toHaveLength(6));
+  });
+  it("rota: nothing to copy while it shows examples", async () => {
+    const h = await alone("rota");
+    expect(h.text()).toContain("These are examples");
+    expect(h.can("Same again next week")).toBe(false);
+  });
+  it("orders in a team: one delivers, the other fills the next, and whoever may only look is offered nothing", async () => {
+    const o = office(await draft("orders"), { levels: true });
+    const ana = o.person("Ana"), ben = o.person("Ben"), vic = o.person("Vic"), [a, b, v] = [ana, ben, vic].map(hands) as [Hands, Hands, Hands];
+    const bar = (p: Person, words: string) => wait(() => expect(p.bar()).toContain(words));
+    await bar(ana, "Only you"); ana.press("Share"); await bar(ana, "Share this app"); ana.press("Share with Sales"); await bar(ana, "Shared with Sales");
+    for (const p of [ben, vic]) { await bar(p, "Ana shares"); p.press("Open the shared records"); await bar(p, "Shared with"); }
+    o.say("Ana", "view", "Vic");
+    const orders = a.kept.orders as Table, theirs = b.kept.orders as Table, id = orders.add({ customer: "Harbour Hotel", deliverOn: day(0), repeats: "Every week" }).id;
+    (a.kept.lines as Table).add({ order: id, item: "Bread rolls", amount: 120, price: 0.6 });
+    await wait(() => expect([theirs.get(id)?.customer, (b.kept.lines as Table).all().filter((l) => l.order === id).length]).toEqual(["Harbour Hotel", 1]));
+    theirs.update(id, { status: "Delivered" });
+    const next = `${id}_r2`;
+    await wait(() => expect([orders, v.kept.orders as Table].map((t) => t.get(next)?.deliverOn)).toEqual([day(7), day(7)]));
+    for (const h of [a, v]) { await h.press("To deliver"); await h.press("Harbour Hotel"); await wait(() => expect(h.text()).toContain("Nothing in this order yet.")); }
+    expect(v.can("Same as last time")).toBe(false);
+    await a.press("Same as last time");
+    await wait(() => expect((b.kept.lines as Table).all().filter((l) => l.order === next).map((l) => l.item)).toEqual(["Bread rolls"]));
+    await wait(() => expect(v.text()).toContain("Bread rolls"));
+  });
+  it("offers it to an orders app somebody already has", async () => {
+    const { html } = await makeReady("orders"), was = html.replace(/"repeats": "repeat: deliverOn \| paid", ?/, "");
+    expect(was).not.toBe(html);
+    expect(gainedSince(was, html, "Orders and deliveries")?.idea.ask).toBe("Let an order come back every day, week or month");
   });
 });

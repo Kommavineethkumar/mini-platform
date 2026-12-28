@@ -114,6 +114,16 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 - **Customer accounts is for a team that looks after customers it already has.** An account has its health, renewals, meetings and follow-ups. A
   renewal set to Renewed adds the next one a year later (`Renewed` is one of the words in `sdk/types/recordLinks.ts` that finish a record), and a
   follow-up added on a meeting takes that meeting's account.
+- **What comes back at home and in a small business.** On the Shopping list something can be bought every week: once it is in the basket the next
+  one waits under Later until its day, so the list holds only what to buy now. In Monthly budget an expense is Paid or To pay; only what is paid
+  counts as spent, and paying the rent puts the next one under To pay. An expense written down as already paid can come back too. A standing
+  order comes back once it is delivered, not paid yet. What was in it stays with the delivered one, so an order with nothing in it offers
+  what that customer had the last time (`start` on a linked list: what stands under its words while it is empty).
+- **A rota copies its week instead.** It is planned ahead and no shift is ever "done", so nothing could start the next one. "Same again next
+  week" adds the shifts of these 7 days a week later, leaves out those that are there, and leaves the person out who has another shift then.
+- **Without work that comes back, on purpose:** apps where each record happens once (Customers, Hiring, Interviews, Job search, Decisions,
+  Feedback, Reading log, Leave, Guest list) and those with a way of their own (Plants counts the days since the last time, Members has terms,
+  Contracts has a day of notice).
 - **Site visits is the base for people who look after places.** A visit can be planned for a day to come; what is found on it is a repair
   with photos that keeps its place and its visit. A repair goes To fix → To check → Done in an app that is shared, with Send back in between,
   and straight to Done for one person. Who signed it off is written down. It is a courtesy, not a lock: whoever fixed it can sign it off too.
@@ -136,7 +146,7 @@ stays single when its script reads the field by name. Nothing is offered that wa
 
 | Keeps photos, files or papers | Can come back |
 | --- | --- |
-| Request desk, Follow-ups, Customers, Decisions, Equipment, Hiring, Content plan, Job search, Stock, Contracts, Budget, Feedback, Plants, Site visits; of the team's apps Purchases, Interviews and Support | Project tracker, Request desk, Follow-ups, Content plan, Lesson planner, Site visits |
+| Request desk, Follow-ups, Customers, Decisions, Equipment, Hiring, Content plan, Job search, Stock, Contracts, Budget, Feedback, Plants, Site visits; of the team's apps Purchases, Interviews and Support | Project tracker, Request desk, Follow-ups, Content plan, Lesson planner, Site visits, Orders and deliveries |
 
 ## Tools and games
 
