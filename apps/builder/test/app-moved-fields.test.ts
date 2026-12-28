@@ -68,6 +68,20 @@ describe("a field with another name", () => {
     expect((await run(mini, V1, (l) => l.all())).map((r) => [r.company, r.phone])).toEqual([["Acme", "555 200"], ["Birch", "555 300"]]);
   });
 
+  it("goes back to what a teammate wrote before, in both versions", async () => {
+    // Mini's history (sdk/js/src/teamPast.ts `putValue`) puts a field back with what else the record holds of it.
+    const mini = kept(), mobile = tablesOf(V2)[0]?.fields[1];
+    if (!mobile) throw new Error("no field");
+    const { id } = await run(mini, V1, (l) => l.add({ company: "Acme", phone: "1" }));
+    const was = structuredClone(mini.of(id));
+    await run(mini, V2, (l) => l.update(id, { mobile: "2", notes: "Seen" }));
+    const now = structuredClone(mini.of(id));
+    for (const k of ["mobile", ...recordTools(RECORD_LIMITS).beside(mobile)]) { if (k in was) now[k] = was[k]; else delete now[k]; }
+    mini.kv.set(`tb:leads:${id}`, now);
+    expect(await run(mini, V2, only)).toMatchObject({ mobile: "1", notes: "Seen" });
+    expect((await run(mini, V1, only)).phone).toBe("1");
+  });
+
   it("takes a change that someone with the earlier version makes, and one from the later version", async () => {
     const mini = kept();
     const { id } = await run(mini, V1, (l) => l.add({ company: "Acme", phone: "1" }));

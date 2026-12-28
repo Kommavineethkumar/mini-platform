@@ -17,7 +17,7 @@ pub mod sqlite;
 pub mod time_away;
 pub mod vibe;
 pub mod webhook_inbox;
-pub use sqlite::{app_keeping, deleted_tasks};
+pub use sqlite::{app_keeping, collab_past, deleted_tasks};
 
 use crate::events::EventHub;
 use crate::model::*;
