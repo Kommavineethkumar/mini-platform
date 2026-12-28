@@ -100,10 +100,14 @@ function remove(table, id) {
   undoToast(`Removed ${name}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
 }
 function tick(table, r) {
-  const was = SHOW[table].done(r);
-  const before = { ...r };
-  change(table, r.id, SHOW[table].tick(r));
-  if (!was) undoToast(`${SHOW[table].tickWord}: ${short(titleOf(table, r))}`, () => TABLES[table].update(r.id, before));
+  const was = SHOW[table].done(r), done = [[TABLES[table].get(r.id), change(table, r.id, SHOW[table].tick(r))]];
+  if (!was) ticked(table, done, short(titleOf(table, r)));
+}
+/** Says so, with Undo of [[before, after]]. */
+function ticked(table, done, what) {
+  undoToast(`${SHOW[table].tickWord}: ${what}`, () => {
+    if (done.filter(([was, now]) => !TABLES[table].restore(was, now)).length) undoToast("What somebody changed since stays");
+  });
 }
 
 // ---- One record in a list ----
@@ -426,12 +430,10 @@ function drawRecord() {
     add.hidden = !mini.can("add", l.table);
     const head = make("div", "toolbar", make("h2", "grow", capital(words.many)), add);
 //#every
-    // One press for all of them that are left, with Undo.
+    // One press for all that are left.
     const left = l.every && mini.can("edit", l.table) ? all.filter(l.every.keep) : [];
     if (left.length > 1) add.before(button(l.every.words, "", () => {
-      const was = left.map((r) => ({ ...r }));
-      for (const r of left) change(l.table, r.id, l.every.makes(r));
-      undoToast(`${SHOW[l.table].tickWord}: ${count(left.length, words.one, words.many)}`, () => { for (const r of was) TABLES[l.table].update(r.id, r); });
+      ticked(l.table, left.map((r) => [TABLES[l.table].get(r.id), change(l.table, r.id, l.every.makes(r))]), count(left.length, words.one, words.many));
     }));
 //#end
     return make("section", "panel", head, ...(all.length ? list(l.table, all, { from: table }) : [make("p", "sub", l.empty)]));

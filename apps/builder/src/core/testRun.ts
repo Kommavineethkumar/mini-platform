@@ -42,6 +42,20 @@ export type Kind = SeenKind | "vanish" | "error" | "start" | "check" | "chart" |
 export type Severity = "broken" | "hard" | "minor";
 export const SEVERITY_WORD: Record<Severity, string> = { broken: "Doesn't work", hard: "Hard to use", minor: "Could be better" };
 
+/** What the look with a keyboard and a screen reader found (app/ease.ts) that the copies do not see for themselves. */
+const EASE: Readonly<Record<string, readonly [says: string, means: string, severity: Severity]>> = {
+  "ease.reach": ["can be pressed with a mouse only", "Somebody who works with the keyboard can't get to it, and a screen reader does not say that it can be pressed.", "hard"],
+  "ease.keys": ["does nothing when Enter is pressed", "Somebody who works with the keyboard gets there and can't go on.", "hard"],
+  "ease.dialog": ["is hard to use from the keyboard", "Somebody who works with the keyboard or a screen reader may not get into it, or not out of it.", "hard"],
+  "ease.ring": ["looks the same when the keyboard is on it", "Somebody who works with the keyboard can't see where they are.", "hard"],
+  "ease.lost": ["loses the keyboard's place when it is pressed", "Somebody who works with the keyboard starts at the top of the page again.", "hard"],
+  "ease.said": ["is not said by a screen reader", "Somebody who can't see the screen does not hear that it worked.", "hard"],
+  "ease.state": ["does not say its state", "A screen reader can't say whether it is on, chosen or done.", "hard"],
+  "ease.picture": ["A picture has no words", "Somebody who can't see it does not hear what it shows.", "minor"],
+  "ease.order": ["is out of order for the Tab key", "The keyboard jumps about on the page.", "minor"],
+  "ease.heading": ["A screen has no heading", "A screen reader can't say what the screen is.", "minor"],
+};
+
 /** One thing one copy saw, as it came out of the frame and was checked. */
 export interface Seen {
   kind: SeenKind; screen: string; theme: Theme; opener?: string;
@@ -247,6 +261,11 @@ export function problemFindings(problems: readonly SmokeProblem[]): Finding[] {
     if (p.code === "app.timeout") return [{ ...base, key: "start", kind: "start", severity: "broken", title: "The app takes too long to start", means: "People see an empty window and close it.", exact }];
     if (p.code === "layout.plot" || p.code === "layout.nomarks") return [{ ...base, key: `chart|${p.message}`, kind: "chart", severity: "hard", title: p.code === "layout.plot" ? "Some words of a chart fall outside it" : "A chart shows no bars, lines or dots", means: "The chart can't be read as it is.", exact }];
     if (p.code === "try.failed") return [{ ...base, key: "example", kind: "example", severity: "hard", title: "An example did not come out as planned", means: "The app was tried with an everyday example, and the answer was another one than its plan says.", exact }];
+    const ease = EASE[p.code];
+    if (ease) {
+      const [says, means, severity] = ease, part = /^[^"]*"([^"]+)"/.exec(p.message)?.[1];
+      return [{ ...base, key: `${p.code}|${part ?? p.message}`, kind: "check", severity, title: /^A /.test(says) ? says : !part ? `A part ${says}` : `“${part}” ${says}`, means, exact }];
+    }
     if (p.severity === "warn" || p.code.startsWith("layout.") || p.code.startsWith("try.") || p.code.startsWith("data.")) return [];
     return [{ ...base, key: `check|${p.code}|${p.message}`, kind: "check", severity: "broken", title: problemWords(p).replace(/\.$/, ""), means: "This part does not work for the people who use the app.", exact }];
   });

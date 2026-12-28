@@ -64,13 +64,13 @@ const button = (name: string, from: ParentNode | null = dialog()) => [...must(fr
 const click = async (el: HTMLElement | null | undefined) => { await act(async () => { must(el).focus(); must(el).click(); }); await flush(); };
 const type = async (v: string, label?: string) => { const el = must([...must(dialog()).querySelectorAll("textarea")].find((t) => !label || t.labels?.[0]?.textContent?.includes(label))); await act(async () => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const pick = (name: string) => click([...must(dialog()).querySelectorAll<HTMLElement>("[role=radio]")].find((r) => r.textContent === name));
-const tree = (role = "member") => ({ active: { account: "acc", org: "org", workspace: "acc/ws" }, local: [], accounts: [{ id: "acc", status: "online", user: { id: portal.me, name: portal.me === "u_asha" ? "Asha" : "Ben" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role, projects: [] }, { id: "acc/two", name: "Sales", role, projects: [] }] }] }] }) as never;
+const tree = (role = "member", org = "member") => ({ active: { account: "acc", org: "org", workspace: "acc/ws" }, local: [], accounts: [{ id: "acc", status: "online", user: { id: portal.me, name: portal.me === "u_asha" ? "Asha" : "Ben" }, orgs: [{ id: "org", name: "Acme", role: org, workspaces: [{ id: "acc/ws", name: "Design", role, projects: [] }, { id: "acc/two", name: "Sales", role, projects: [] }] }] }] }) as never;
 const put = (id: string, value: unknown, by: string, at = Date.now()) => { portal.room[id] = { value, seq: ++portal.seq, by, at }; };
 const asked = (id: string, by: string, text: string, more = {}) => put(ask(id, by), { v: 1, text, by: by === "u_leo" ? "Leo" : "Ben", about: { app: APP, name: NAME }, ...more }, by);
 const wants = (id: string, of: string, by: string) => put(`want~${ask(id, of)}~${by}`, { v: 1, ask: ask(id, of), by: "x" }, by);
 const said = (id: string, of: string, more = {}, by = "u_asha") => put(`make~${ask(id, of)}~${by}`, { v: 1, ask: ask(id, of), by: "Asha", as: appKey(APP, by), ...more }, by);
 const made = { id: APP, enabled: true, version: "0.1.0", source: "file", manifest: { id: APP, name: NAME, version: "0.1.0", publisher: { id: "acme", name: "Acme" } } };
-const enter = async (who = "u_ben", role = "member") => { portal.me = who; builder.home = who === "u_asha"; await act(async () => { contexts.value = tree(role); render(h(AppAsksDialog, {}), root); openAppAsks(APP); }); await flush(); await flush(); };
+const enter = async (who = "u_ben", role = "member", org = "member") => { portal.me = who; builder.home = who === "u_asha"; await act(async () => { contexts.value = tree(role, org); render(h(AppAsksDialog, {}), root); openAppAsks(APP); }); await flush(); await flush(); };
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
@@ -154,6 +154,16 @@ describe("somebody who may only look", () => {
     expect(portal.writes).toBe(0);
     expect(portal.sent.map((s) => s.to)).toEqual(["u_asha"]);
     expect(dialog()).toBeNull();
+  });
+  it("gives a guest the words to send their own way, since a guest writes no messages here", async () => {
+    const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await enter("u_ben", "viewer", "guest");
+    expect(dialog()?.textContent).toContain("Guests cannot write messages here. Copy these words, and send them to Asha your own way.");
+    expect(button("Send")).toBeUndefined();
+    await type("Too small to read"); await click(button("Copy"));
+    expect(copied.mock.calls).toEqual([["Something is wrong in Stock count (version 0.1.0): Too small to read"]]);
+    expect([portal.writes, portal.sent.length, dialog()]).toEqual([0, 0, null]);
+    copied.mockRestore();
   });
 });
 
