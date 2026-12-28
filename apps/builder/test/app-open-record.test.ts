@@ -83,6 +83,12 @@ describe("an app with mini.onOpen", () => {
     vi.unstubAllGlobals();
   });
 
+  it("gets the record that stays when it is opened at one that was joined into it", async () => {
+    const p = await open(SILENT, { ...SEED, "tb:customers:c1": { ...SEED["tb:customers:c1"], "~:joined": ["old"] } }, { table: "customers", record: "old" });
+    expect(p.shown()).toContain("Bo Lind");
+    expect(p.shown()).not.toContain("joined");
+  });
+
   it("whose function fails is told so, and the record shows anyway", async () => {
     const p = await open(`${SILENT} mini.onOpen(function () { throw new Error("no such page"); });`, SEED, { table: "customers", record: "c1" });
     expect(p.posted.filter((m) => m.type === "app-error").map((m) => m.message)).toEqual(["no such page"]);
