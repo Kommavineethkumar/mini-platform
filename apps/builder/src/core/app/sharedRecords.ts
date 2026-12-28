@@ -447,7 +447,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
  */
 export function recordChooser(doc: Document, say: { one: string; many: string }, apps: Array<{ key: string; name: string; note: string; on: boolean }>): Promise<string[] | null> {
   const CSS = [
-    ":host{all:initial}",
+    ":host{all:initial;color-scheme:inherit}",
     "dialog{box-sizing:border-box;width:min(25rem,calc(100vw - 2rem));max-height:calc(100vh - 4rem);padding:0;border:1px solid var(--border,var(--hair));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,none);font:400 var(--fs-body,calc(13px*var(--text-scale,1)))/1.5 var(--font,system-ui,sans-serif);overflow:hidden}",
     "dialog[open]{display:flex;flex-direction:column}",
     "dialog::backdrop{background:var(--scrim-modal,transparent)}",
@@ -462,6 +462,8 @@ export function recordChooser(doc: Document, say: { one: string; many: string },
     "label b{font-weight:500;overflow-wrap:anywhere}",
     "label small{font-size:var(--fs-sm,calc(12px*var(--text-scale,1)));color:var(--muted);overflow-wrap:anywhere}",
     "input{flex:none;width:1.1rem;height:1.1rem;margin:0;accent-color:var(--accent);outline:none}",
+    // On Linux the browser draws an empty one white, also in the dark.
+    "input:not(:checked){appearance:none;border:1.5px solid var(--muted,GrayText);border-radius:4px;background:transparent}",
     "footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--sp-2,8px);padding:var(--sp-3,12px) var(--sp-4,16px);border-top:1px solid var(--border,var(--hair))}",
     "button{font:inherit;font-weight:500;color:inherit;cursor:pointer;min-height:2.25rem;padding:0 var(--sp-3,12px);border:1px solid var(--border,var(--hair));border-radius:var(--r-lg,10px);background:transparent}",
     "button:hover{border-color:var(--muted)}",
@@ -477,9 +479,6 @@ export function recordChooser(doc: Document, say: { one: string; many: string },
       return e;
     };
     const holder = doc.createElement("mini-record-apps");
-    // The ticks are the browser's own: they are dark on a dark page only when told.
-    const mode = doc.documentElement.classList;
-    holder.style.colorScheme = mode.contains("dark") || (!mode.contains("light") && doc.defaultView?.matchMedia?.("(prefers-color-scheme:dark)").matches) ? "dark" : "light";
     const root = holder.attachShadow({ mode: "closed" });
     const style = el("style", CSS);
     const dialog = doc.createElement("dialog");

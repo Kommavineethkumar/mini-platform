@@ -306,32 +306,32 @@ const members: ReadySpec = {
   },
   pages: {
     members: { sub: js("(r) => r.group"), quick: ["state"], facts: ["phone", "email", "family", "joined", "ownFee", ["Has paid for", js('rows("terms").filter((t) => isPaid(r, t)).sort(byDate("starts")).map((t) => t.name).join(", ")')], ["Has to pay for", js('rows("terms").filter((t) => t.starts <= soon() && owes(r, t)).sort(byDate("starts")).map((t) => t.name).join(", ")')]], texts: ["notes"] },
-    terms: { figures: js('(r) => [["Paid", paidFor(r).length, `of ${payers(r).length}`], ["Came in", money(cameIn(r))], ["Still to come", money(total(payers(r).filter((m) => !isPaid(m, r)), (m) => feeOf(m, r)))]]'), facts: ["starts", "fee"], texts: [] },
+    terms: { figures: js('(r) => [["Paid", paidFor(r).length, `of ${payers(r).length}`], ["Came in", money(cameIn(r))], ["Still to come", money(total(toPay(r), (m) => feeOf(m, r)))]]'), facts: ["starts", "fee"], texts: [] },
   },
   hues: { "Trying it out": HUE.blue, Left: HUE.grey, Member: HUE.green },
   headline: js(`() => {
-  const t = term(), left = t ? payers(t).filter((r) => !isPaid(r, t)).length : 0;
+  const t = term(), left = t ? toPay(t).length : 0;
   return line(count(rows("members").filter((r) => r.state === "Member").length, "member", "members"), t && (left ? \`\${left} to pay for \${t.name}\` : payers(t).length > 0 && \`Everybody has paid for \${t.name}\`));
 }`),
-  helpers: js(`/** The term picked above Fees. Until one is picked it is the one that goes on now, or that begins within a month. */
-let picked = null;
+  // Said here and not in the page, which is close to the usual size. `picked` is the term picked above Fees: until one is picked it is
+  // the one that goes on now, or that begins within a month. `names`: a payment is kept by the term's id, so a term can be renamed, and a
+  // list brought in may give its name. `owes`: whoever joined after a term was over does not pay for it, and nobody pays a fee of nothing.
+  // `termBar`, above Fees: which term it is about, and how to write to whoever still has to pay.
+  helpers: js(`let picked = null;
 const soon = () => inDays(30);
 const inOrder = () => rows("terms").sort(byDate("starts"));
 const term = () => TABLES.terms.get(picked) || inOrder().filter((t) => t.starts <= soon()).pop() || inOrder()[0];
-/** Kept by id, so a term can be renamed. A list brought in may give its name. */
 const names = (x, t) => x === t.id || x.toLowerCase() === t.name.toLowerCase();
 const isPaid = (r, t = term()) => !!t && (r.paid || []).some((x) => names(x, t));
 const feeOf = (r, t = term()) => r.ownFee ?? t.fee ?? 0;
-/** Whoever joined after a term was over does not pay for it, and nobody pays a fee of nothing. */
 const owes = (r, t = term()) => {
   const next = inOrder().find((x) => x.starts > t.starts);
   return r.state === "Member" && !isPaid(r, t) && r.ownFee !== 0 && !(next && (r.joined || "") >= next.starts);
 };
 const payers = (t) => rows("members").filter((r) => isPaid(r, t) || owes(r, t));
 const paidFor = (t) => rows("members").filter((r) => isPaid(r, t));
+const toPay = (t) => rows("members").filter((r) => owes(r, t));
 const cameIn = (t) => total(paidFor(t), (r) => feeOf(r, t));
-
-/** Above Fees: which term it is about, and how to write to whoever still has to pay. */
 function termBar() {
   const all = inOrder(), now = term();
   if (!now) return null;
@@ -341,7 +341,7 @@ function termBar() {
     el.disabled = !to;
     return el;
   };
-  const at = all.findIndex((t) => t.id === now.id), mails = [...new Set(payers(now).filter((r) => !isPaid(r, now)).map((r) => r.email).filter(Boolean))];
+  const at = all.findIndex((t) => t.id === now.id), mails = [...new Set(toPay(now).map((r) => r.email).filter(Boolean))];
   const copy = button("Copy emails of those to pay", "", () => navigator.clipboard.writeText(mails.join(", ")).then(() => undoToast(\`Copied \${count(mails.length, "address", "addresses")}\`)));
   copy.dataset.key = "copy";
   return make("div", "toolbar bar", make("h2", "grow", now.name), ...(mails.length ? [copy] : []), ...(all[1] ? [step("Term before", all[at - 1]), step("Next term", all[at + 1])] : []));

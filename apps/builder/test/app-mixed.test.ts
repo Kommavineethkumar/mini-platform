@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { withApp } from "../src/core/app/history";
 import { draftOf } from "../src/core/blueprints";
 import { installPackage } from "../src/core/package";
+import { recordsFor } from "../src/core/takeRecords";
 import type { AppDraft, Draft } from "../src/core/types";
 import { unzipStored } from "../src/core/zip";
 import { office } from "./office";
@@ -400,5 +401,188 @@ describe("while the app is closed", () => {
     expect(api(p).visits.all()).toMatchObject([{ what: "Boiler", state: "Finished", cost: 25, when: "2099-01-05" }, { what: "Roof", state: "Under way" }, { what: "Boiler", state: "Planned", cost: 25, when: "2099-01-12", repeats: "Every week" }]);
     // An older version of the app shows the same.
     expect(kv.get("tb:visits:v1")).toMatchObject({ price: 25 });
+  });
+});
+
+describe("an app in another language", () => {
+  const PRUEFUNGEN = {
+    one: "Prüfung", many: "Prüfungen", title: "was", labels: { faellig: "Fällig", waehrung: "Währung", wieder: "Wiederholt sich" }, defaults: { stand: "In Arbeit" },
+    fields: { was: "text!", faellig: "date", stand: "choice: Offen | In Arbeit | Erledigt", waehrung: "choice: EUR | INR", betrag: "number", wieder: "repeat: faellig" },
+  };
+  const deutsch = page(PRUEFUNGEN, 'window.form = () => fields(document.body.appendChild(document.createElement("div")), "visits", {});\n').replace("<html>", '<html lang="de">').replace(/v\.what/g, "v.was").replace("v.status", "v.stand");
+  const row = (id: string, more: object = {}): [string, unknown] => [`tb:visits:${id}`, { id, createdAt: 1, updatedAt: 1, was: id, faellig: "2099-01-05", stand: "Offen", waehrung: "EUR", betrag: 20, wieder: "Does not repeat", ...more }];
+
+  it("knows that work is finished, and starts the next one as its form does", async () => {
+    const p = await alone([row("Kessel", { wieder: "Every week" })], deutsch), { visits } = api(p);
+    visits.update("Kessel", { stand: "Erledigt" });
+    expect(visits.all()).toMatchObject([{ stand: "Erledigt", wieder: "Does not repeat" }, { stand: "In Arbeit", faellig: "2099-01-12", wieder: "Every week" }]);
+  });
+
+  it("says how often in its own words, and keeps what everything else goes by", async () => {
+    const p = await alone([], deutsch), form = (p.win as unknown as { form(): { read(): Rec } }).form();
+    const pick = [...p.win.document.querySelectorAll("select")].find((x) => x.name === "wieder") as unknown as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.textContent)).toContain("Jede Woche");
+    pick.selectedIndex = 3;
+    p.win.document.querySelector("#mini-field-1")?.setAttribute("value", "x");
+    (p.win.document.querySelector("#mini-field-1") as unknown as HTMLInputElement).value = "Kessel";
+    expect(form.read()).toMatchObject({ was: "Kessel", stand: "In Arbeit", wieder: "Every week" });
+  });
+
+  it("keeps the amounts of a report apart, whatever the field for the money is called", async () => {
+    for (const [name, label] of [["waehrung", "Währung"], ["geld", "Geld"]] as const) {
+      const { waehrung, ...rest } = PRUEFUNGEN.fields, spec = { ...PRUEFUNGEN, labels: { [name]: label }, fields: { ...rest, [name]: waehrung } };
+      const p = await alone([row("a", { [name]: "EUR" }), row("b", { [name]: "INR", betrag: 900 })], deutsch.replace(JSON.stringify(PRUEFUNGEN), JSON.stringify(spec))), h = hand(p, "reports");
+      await h.open();
+      await wait(() => expect(h.figures().length).toBeGreaterThan(1));
+      expect(h.figures().slice(1).map((f) => f[0])).toEqual([expect.stringContaining("EUR"), expect.stringContaining("INR")]);
+    }
+  });
+});
+
+describe("a copy that took its records along", () => {
+  it("still knows which visit is to be done", async () => {
+    const p = await alone([WEEKLY]), { visits } = api(p);
+    visits.update("a", { status: "Done" });
+    const got = recordsFor(page(), [{ table: "visits", rows: visits.all() }], "copy", true);
+    const rows = (got?.held?.parts ?? []).flatMap((x) => x.records) as Rec[];
+    expect(rows.map((r) => [r.what, r.status, r.repeats])).toEqual([["a", "Done", "Does not repeat"], ["a", "Planned", "Every week"]]);
+    const copy = await alone(rows.map((r, i) => visit(`copy-0-${i}`, { ...r, id: `copy-0-${i}`, createdAt: i + 1 }))), h = hand(copy, "records");
+    await h.open();
+    await h.press("Open the table");
+    await h.title("Look after many at once");
+    await h.press("Find the same visit twice");
+    await h.say("No two visits have the same what.");
+  });
+});
+
+describe("a form that was left half filled in", () => {
+  const FORM = 'window.form = (id) => { const h = document.body.appendChild(document.createElement("div")); return fields(h, "visits", id ? visits.get(id) : {}); };\n';
+  const form = (p: Person, id?: string) => (p.win as unknown as { form(id?: string): { read(): Rec } }).form(id);
+  const type = (p: Person, name: string, v: string) => {
+    const el = [...p.win.document.querySelectorAll(`[name="${name}"]`)].pop() as unknown as HTMLInputElement;
+    el.value = v;
+    el.dispatchEvent(new p.win.Event("input", { bubbles: true }) as never);
+    el.dispatchEvent(new p.win.Event("change", { bubbles: true }) as never);
+  };
+  it("has all of it back after fields and words got other names", async () => {
+    const p = await alone([visit("a")], page(VISITS, FORM));
+    form(p, "a");
+    for (const [name, v] of [["price", "33"], ["status", "Doing"], ["outcome", "half"], ["due", "2099-02-02"]] as const) type(p, name, v);
+    await wait(() => expect([...p.kv.keys()].filter((k) => k.startsWith("df:"))).toHaveLength(1));
+    form(p);
+    type(p, "what", "Roof");
+    type(p, "price", "7");
+    await wait(() => expect([...p.kv.keys()].filter((k) => k.startsWith("df:"))).toHaveLength(2));
+    const q = await again(p, page(NOW, FORM));
+    expect(form(q, "a").read()).toMatchObject({ cost: 33, state: "Under way", outcome: "half", when: "2099-02-02" });
+    expect(q.win.document.body.textContent).toContain("is back. Only you see it.");
+    expect(q.win.document.body.textContent).not.toContain("Changed meanwhile");
+    expect(form(q).read()).toMatchObject({ what: "Roof", cost: 7 });
+  });
+});
+
+describe("a list that says what fits and what a new one starts with", () => {
+  const CHECKED = page({ ...VISITS, checks: { due: "today or later", price: "1 or more" }, defaults: { status: "Doing", due: "in 7 days" } });
+  const OLD = visit("a", { due: "2020-01-06", price: 0, repeats: "Every week" });
+
+  it("lets Undo put back what would not fit today, and nothing else", async () => {
+    const p = await alone([OLD], CHECKED), { visits } = api(p);
+    visits.restore(visits.remove("a") as Rec);
+    const was = visits.get("a") as Rec, now = visits.update("a", { price: 5, due: "2099-01-05" }) as Rec;
+    expect(() => visits.update("a", { due: "2020-01-07" })).toThrow("The due cannot be before today.");
+    expect(visits.restore(was, now)).toMatchObject({ due: "2020-01-06", price: 0 });
+    // As a board and a calendar do it: they move the card back.
+    visits.update("a", { due: "2099-01-05" });
+    expect(visits.update("a", { due: "2020-01-06" })).toMatchObject({ due: "2020-01-06" });
+  });
+
+  it("makes the next one of a record from before the check, and takes it back", async () => {
+    const p = await alone([OLD], CHECKED), { visits } = api(p), was = visits.get("a") as Rec, done = visits.update("a", { status: "Done" }) as Rec;
+    expect(visits.all()).toMatchObject([{ status: "Done", price: 0 }, { status: "Doing", price: 0, repeats: "Every week" }]);
+    visits.restore(was, done);
+    expect(visits.all()).toMatchObject([{ status: "Planned", repeats: "Every week" }]);
+  });
+
+  it("gives rows of a spreadsheet that say no status the one a new record starts with, and guesses no date", async () => {
+    const p = await alone([], CHECKED), h = await bring(p, "what,price,status\nRoof,0,\nWall,4,Done\n");
+    await h.press("Bring in");
+    await wait(() => expect(all(p)).toEqual(["Roof Doing null", "Wall Done null"]));
+  });
+});
+
+describe("Mini's own window and what fits a field", () => {
+  const TRIPS = { one: "trip", title: "goingTo", fields: { goingTo: "text!", leaves: "date", backOn: "date", rating: "number", seats: "number", starts: "datetime", stage: "choice: Planned | Signed off", days: "number" },
+    checks: { goingTo: "at most 12 characters", leaves: "today or later", backOn: "after leaves", rating: "1 to 5", seats: "at most days", starts: "after now" }, defaults: { leaves: "in 3 days", rating: 4, stage: "Signed off" }, renamed: { stage: { "Signed off": "Done" } } };
+  const html = page(VISITS).replace('"visits":{', `"trips":${JSON.stringify(TRIPS)},"visits":{`);
+  it("says no to the same as the app's form does, in the same words, and starts a record the same", async () => {
+    const { draftToManifest } = await import("../src/core/generate"), { madeTables } = await import("@mini/sdk/madeRecords"), { misfit, startsWith } = await import("@mini/types/recordSays");
+    const { RECORD_LIMITS, recordTools, tablesOf } = await import("../src/core/app/records");
+    const d = { ...draft(html), teamKey: "k3y9k3y9" }, spec = tablesOf(html).find((t) => t.name === "trips");
+    const made = madeTables((draftToManifest(d) as unknown as { actions: object[] }).actions.map((a) => ({ ...a, appId: d.id, appName: "Trips" })) as never).find((t) => t.table === "trips");
+    if (!spec || !made) throw new Error("no trips");
+    expect(made.says).toMatchObject({ rating: { checks: [{ op: ">=" }, { op: "<=" }], start: 4 }, leaves: { start: "in 3 days" } });
+    const tools = recordTools(RECORD_LIMITS), own = (to: object, was: object | null) => { try { tools.rules(spec, { id: "a", ...to } as never, was as never); return null; } catch (e) { return (e as Error).message; } };
+    const day = (n: number, time = "") => { const at = new Date(); at.setDate(at.getDate() + n); return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}${time}`; };
+    const tries: [object, object | null][] = [[{ goingTo: "Constantinople" }, null], [{ goingTo: "Oslo" }, null], [{ leaves: day(-2) }, null], [{ leaves: day(-2) }, { leaves: day(-2) }], [{ leaves: day(2), backOn: day(2) }, null], [{ leaves: day(2), backOn: day(4) }, null],
+      [{ rating: 9 }, null], [{ rating: 0 }, { rating: 9 }], [{ rating: 5 }, null], [{ seats: 4, days: 2 }, null], [{ seats: 4, days: 4 }, null], [{ seats: 4 }, null], [{ starts: day(-1, "T10:00") }, null], [{ starts: day(1, "T10:00") }, null]];
+    const said = tries.map(([to, was]) => own(to, was));
+    expect(tries.map(([to, was]) => misfit(made.says, made.fields, to as never, was ? [was as never] : []))).toEqual(said);
+    expect(said.filter(Boolean)).toHaveLength(7);
+    const start = tools.start(spec, {}) as Record<string, unknown>;
+    expect(startsWith(made.says, made.fields)).toEqual({ leaves: start.leaves, rating: start.rating, stage: start.stage });
+  });
+});
+
+describe("what a list comes to, in more than one currency", () => {
+  const some = [visit("a"), visit("b", { currency: "INR", price: 3 }), visit("c", { currency: "INR", price: 7 }), visit("d", { price: null })];
+  it("is a figure for each: in the app's own words, on a record's page and under the table of many", async () => {
+    const p = await alone(some), h = hand(p, "records");
+    const table = api(p).visits as unknown as { total(f: string, of?: object[]): Record<string, unknown> };
+    expect(table.total("total")).toMatchObject({ sum: null, average: null, count: 3, missing: 1, text: "20 INR, 20 EUR (1 has no total)" });
+    expect(table.total("total", api(p).visits.all().filter((v) => v.currency === "INR"))).toMatchObject({ sum: 20, average: 10, text: "20" });
+    await h.open();
+    await h.press("Open the table");
+    await wait(() => expect(h.rows()).toHaveLength(4));
+    const foot = () => h.all(".foot > *").map((x) => x.textContent);
+    await wait(() => expect(foot()).toContain("20 INR, 20 EUR1 empty"));
+    h.choose("What the line under the numbers says", "Highest of 4");
+    await wait(() => expect(foot()).toContain("14 INR, 20 EUR1 empty"));
+    const { RECORD_LIMITS, recordTools, tablesOf } = await import("../src/core/app/records"), { recordWords } = await import("../src/core/app/openRecord");
+    const tools = recordTools(RECORD_LIMITS), spec = tablesOf(page()).find((t) => t.name === "visits");
+    if (!spec) throw new Error("no visits");
+    const list = api(p).visits.all() as never[];
+    expect(recordWords(tools).totals(spec, list)[0]).toBe("Total: 20 INR, 20 EUR (1 has no total)");
+    // Of what is no money there is one number, whatever the records are paid in.
+    const hours = { fields: [...spec.fields, { name: "hours", type: "number", required: false }] } as never;
+    expect(tools.apart(hours, { name: "hours", type: "number", required: false } as never, [{ hours: 1, currency: "EUR" }, { hours: 2, currency: "INR" }])).toEqual([]);
+  });
+});
+
+describe("a list that is a board and a calendar too", () => {
+  const WAYS = 'const ways = document.createElement("div"); document.querySelector("main").append(ways); const show = () => recordViews(ways, "visits", { list }); visits.onChange(show); show(); window.edit = (id) => editor("visits", visits.get(id));\n';
+  const buttons = (p: Person) => ([...p.win.document.querySelectorAll("button")] as unknown as HTMLElement[]).filter((b) => !b.closest("[hidden]"));
+  const press = (p: Person, words: string) => wait(() => { const b = buttons(p).find((x) => x.textContent === words); if (!b) throw new Error(`no ${words}`); b.click(); });
+  it("starts the next one when a card is moved to Done, and Undo takes both back", async () => {
+    const p = await alone([visit("a", { repeats: "Every week" })], page(VISITS, WAYS)), card = () => p.el("[data-k='o:a']");
+    await press(p, "Board");
+    for (const status of ["Doing", "Done"]) {
+      await wait(() => { if (!all(p).includes(`a ${status} 2099-01-05`)) card()?.dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "]", bubbles: true, cancelable: true }) as never); expect(all(p)).toContain(`a ${status} 2099-01-05`); });
+    }
+    await wait(() => expect(all(p)).toEqual(["a Done 2099-01-05", "a Planned 2099-01-12"]));
+    await press(p, "Undo");
+    await wait(() => expect(all(p)).toEqual(["a Planned 2099-01-05"]));
+  });
+  it.each([
+    ["es", { nombre: "text!", tipo: "choice: Casa | Taller", etapa: "choice: Nuevo | Hecho", nacimiento: "date", fechaInicio: "date", fechaFin: "date" }, "Nuevo"],
+    ["de", { nombre: "text!", art: "choice: Haus | Werk", fortschritt: "choice: Neu | Fertig", geburtstag: "date", beginn: "date", ende: "date" }, "Neu"],
+  ])("finds how far and when in an app whose fields have %s names", async (_lang, fields, first) => {
+    const [, , how, , from = "", to = ""] = Object.keys(fields);
+    const p = await alone([], page({ one: "visita", title: "nombre", fields }, `${WAYS}visits.add(${JSON.stringify({ nombre: "Asha", [from]: "2027-01-30", [to]: "2027-02-02" })});`));
+    await press(p, "Board");
+    await wait(() => expect(p.el(".mk-lanes").textContent).toContain(first));
+    expect(how).toBeTruthy();
+    await press(p, "Calendar");
+    await press(p, "Go to January 2027");
+    await wait(() => expect(p.el("[data-at='2027-01-31'] .mk-item")).toBeTruthy());
   });
 });

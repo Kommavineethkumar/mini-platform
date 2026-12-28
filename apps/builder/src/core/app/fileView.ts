@@ -1,6 +1,8 @@
 // A file of a record, opened: `mini.viewFile(kept, all)` in the page of a made app (docs/design/builder-app-records.md, "Files").
-// Pictures are shown large, text and spreadsheets saved as text can be read, and everything else has its name and Save. With `all`,
-// the files that stand beside it, one goes to the next. Mini draws it over the app, in a shadow root, in the app's own colours.
+// Pictures are shown large, text and spreadsheets saved as text can be read, and everything else has its name and Save. A PDF, a Word,
+// an Excel or a PowerPoint file is shown by a script that Mini serves to every app (ui/filetext/src/show), fetched when the first one
+// is opened: where there is none (Builder's preview, a page saved as a file, an older Mini) it has its name and Save. With `all`, the
+// files that stand beside it, one goes to the next. Mini draws it over the app, in a shadow root, in the app's own colours.
 //
 // A file's content comes from people: it is only ever a picture's address or text, never markup.
 //
@@ -95,6 +97,8 @@ export function fileViewer(doc: Document, address: (file: KeptFile) => Promise<s
   save.append(icon(ICONS.save), "Save");
   const close = () => {
     turn++;
+    shown?.end();
+    shown = null;
     if (dialog.open) dialog.close();
     holder.remove();
     hold.replaceChildren();
@@ -120,22 +124,38 @@ export function fileViewer(doc: Document, address: (file: KeptFile) => Promise<s
   /** Counts what was asked for: an answer that comes after the person went on is not shown. */
   let turn = 0;
   let opener: HTMLElement | null = null;
+  /** A document that is open, and what shows one (`/shared/v1/documents.js`). */
+  let shown: { end(): void } | null = null;
+  interface Documents { show(o: { name: string; bytes: Uint8Array; into: HTMLElement; fail(words: string): void }): { end(): void } }
+  let documents: Promise<Documents> | null = null;
+  const reader = () => documents ??= new Promise<Documents>((ready, no) => {
+    const script = doc.createElement("script");
+    script.type = "module";
+    // The page has no origin of its own.
+    script.crossOrigin = "anonymous";
+    script.onload = () => { const it = (doc.defaultView as unknown as { miniDocuments?: Documents }).miniDocuments; if (it) ready(it); else no(); };
+    script.onerror = () => { script.remove(); documents = null; no(); };
+    script.src = "/shared/v1/documents.js";
+    doc.head.append(script);
+  });
 
   const ending = (f: KeptFile) => (/\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1] ?? "").toLowerCase();
-  const kindOf = (f: KeptFile): "picture" | "sheet" | "text" | "" => {
+  const kindOf = (f: KeptFile): "picture" | "sheet" | "text" | "paper" | "" => {
     if (/^image\//.test(f.type)) return "picture";
     const end = ending(f);
+    if (f.type === "application/pdf" || ["pdf", "docx", "xlsx", "pptx"].includes(end)) return "paper";
     if (f.type === "text/csv" || end === "csv" || end === "tsv") return "sheet";
     if (/^text\/(?!html|calendar)/.test(f.type) || f.type === "application/json" || ["txt", "md", "json", "log"].includes(end)) return "text";
     return "";
   };
   const sized = (bytes: number) => (!(bytes > 0) ? "" : bytes < 1000 ? `${bytes} bytes` : bytes < 1_000_000 ? `${Math.round(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
-  const textOf = (src: string) => {
+  const bytesOf = (src: string) => {
     const comma = src.indexOf(",");
     const said = src.slice(comma + 1);
-    if (!/;base64$/i.test(src.slice(0, comma))) return decodeURIComponent(said);
-    const raw = atob(said);
-    const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+    return /;base64$/i.test(src.slice(0, comma)) ? Uint8Array.from(atob(said), (c) => c.charCodeAt(0)) : new TextEncoder().encode(decodeURIComponent(said));
+  };
+  const textOf = (src: string) => {
+    const bytes = bytesOf(src);
     const wide = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "";
     if (wide) return new TextDecoder(wide).decode(bytes);
     try {
@@ -227,8 +247,25 @@ export function fileViewer(doc: Document, address: (file: KeptFile) => Promise<s
     hold.replaceChildren(box);
   };
 
+  const paper = async (f: KeptFile, src: string, mine: number) => {
+    const wait = setTimeout(() => { if (mine === turn) say("Opening the file…"); }, 250);
+    try {
+      const it = await reader();
+      if (mine !== turn) return;
+      shown = it.show({ name: f.name, bytes: bytesOf(src), into: hold, fail: (words) => { if (mine === turn) say(words, icon(ICONS.file, 32)); } });
+      hold.tabIndex = 0;
+    } catch {
+      if (mine === turn) say("This file can't be shown here. Save it to open it in another app.", icon(ICONS.file, 32));
+    } finally {
+      clearTimeout(wait);
+    }
+  };
+
   const draw = async () => {
     const mine = ++turn;
+    shown?.end();
+    shown = null;
+    hold.setAttribute("aria-live", "polite");
     const f = files[at] as KeptFile;
     const kind = kindOf(f);
     name.textContent = f.name;
@@ -262,6 +299,7 @@ export function fileViewer(doc: Document, address: (file: KeptFile) => Promise<s
     save.hidden = false;
     try {
       if (kind === "picture") picture(f, src, mine);
+      else if (kind === "paper") await paper(f, src, mine);
       else if (kind) {
         const text = textOf(src);
         if (kind === "sheet") sheet(text.slice(0, TEXT * 5), ending(f));
@@ -308,6 +346,8 @@ export function fileViewer(doc: Document, address: (file: KeptFile) => Promise<s
     if (!holder.isConnected) {
       opener = doc.activeElement as HTMLElement | null;
       doc.body.append(holder);
+      // `all: initial` takes this with the rest: without it the scrollbars are light over a dark app.
+      holder.style.colorScheme = doc.defaultView?.getComputedStyle(doc.documentElement).colorScheme || "";
     }
     if (!dialog.open) dialog.showModal();
     void draw();

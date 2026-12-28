@@ -4,7 +4,7 @@
 // Pure; useFoundApps.ts reads the catalogue.
 import { isWord, plainer, queryWords } from "../../state/appWords";
 import { bestFirst, findIn, helpsWith, type Findable } from "../../pages/library/findApps";
-import { isEnginePack, kindOf, type RichEntry } from "../../pages/library/logic";
+import { isEnginePack, isShared, kindOf, type RichEntry } from "../../pages/library/logic";
 import { KIND_TITLE, type PaletteItem } from "../../state/rank";
 import type { PaletteGroup } from "./bar";
 
@@ -42,8 +42,10 @@ export function clearlyFound<T extends Findable>(from: readonly T[], query: stri
 export const gettable = <T extends RichEntry>(entries: readonly T[], has: (id: string) => boolean): T[] =>
   entries.filter((e) => !e.installed && !has(e.packageId) && !e.blocked && kindOf(e) === "app" && !isEnginePack(e));
 
-export const getItem = (e: Findable & { packageId: string; icon?: string }, query: string): PaletteItem => ({
-  id: `${GET_PREFIX}${e.packageId}`, kind: "view", title: `Get ${e.name}`, sub: e.summary || e.description || "",
+export const getItem = (e: Findable & { packageId: string; icon?: string; source?: string; scopeKind?: RichEntry["scopeKind"] }, query: string): PaletteItem => ({
+  id: `${GET_PREFIX}${e.packageId}`, kind: "view", title: `Get ${e.name}`,
+  // Whose it is comes first for one a teammate shares: two of those can have one name.
+  sub: [...(e.source && e.scopeKind && e.publisher && isShared({ source: e.source, scopeKind: e.scopeKind }) ? [`Shared by ${e.publisher}`] : []), e.summary || e.description || ""].filter(Boolean).join(" · "),
   data: { route: `library/show/${e.packageId}`, icon: e.icon, why: findIn(e, query)?.why },
 });
 /** An app, here or in the Library: a search that lists one first did find something. */

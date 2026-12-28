@@ -25,6 +25,7 @@ One data block in the app's own page, so history, undo, edits and the review of 
 - `one` is one of them in words, `many` (optional) several, `title` the field that names a record.
 - A type is one of `text`, `long`, `number`, `date`, `datetime`, `yesno`, `choice: A | B`, `link: <table>`, `email`, `url`,
   `list`, `file`, `files`, or `worked: price times amount`, which works itself out and is never kept (`builder-worked-out.md`). `!` means it must be given. A choice left out is its first option.
+- A `long` text takes headings, lists, links and teammates' names as a person types them: `builder-app-long-text.md`.
 - `checks` and `defaults` (optional) say what a number, a date or a text has to fit and what a new record starts with: `builder-app-forms.md`.
 - `unique` after a text, number, date, datetime, email or url ("text! unique") means no two records have the same value: a SKU, a
   serial number. Text is compared trimmed and without case, blanks are not compared, and a record keeps a value it already shared.
@@ -128,7 +129,7 @@ to "Every year" (`sdk/types/recordRepeat.ts`). The app puts it in its form like 
 - `mini.table("visits").next(id)` gives the page the record that came after, for a line such as "Back on 5 January".
 
 It needs a date and a choice with a finished answer among its options. Where one is missing, the check `app.tables` says which. A person can hide or
-rename the fields in Fields; the eight answers keep their words. The Data window in Builder's preview changes a record as it is, without a next one.
+rename the fields in Fields; the eight answers keep their words in the record, and an app in another language shows them in that language. The Data window in Builder's preview changes a record as it is, without a next one.
 
 ## Not here yet
 
@@ -147,9 +148,16 @@ A field of type `file` keeps a picture or a document with its record: a receipt,
 - `await mini.keepFile(file)` reads the file the person picked. A photo over 400 KB is drawn again as a JPEG of at most 1600 pixels.
   Anything over 2 MB after that is refused in a sentence. `await mini.fileUrl(kept)` gives the address for an `<img>` or a download.
 - `mini.viewFile(kept, all)` opens a file in Mini's own viewer (`core/app/fileView.ts`): a picture large, and at its full size on a
-  press; text and `.csv` to read; the name alone for the rest, since a made app's page may not draw a PDF or play a film. Save is
+  press; text and `.csv` to read; a PDF, a Word, an Excel or a PowerPoint file as below; the name alone for the rest. Save is
   always there. With `all`, the files beside it, the arrow keys go from one to the next. Mini's form (`fields`), a record's page in a
   ready-made app and Mini's own window of a record use it. A form takes a file, or several, from the button, a drop or a paste.
+- A PDF (page by page, with zoom, its words to select, and a field for its password), a Word, an Excel or a PowerPoint file (its
+  words, lists, tables, sheets, slides and pictures, not its layout) is shown by one script that Mini serves to every app:
+  `/shared/v1/documents.js`, made from
+  `ui/filetext/src/show`, with the only copy of pdf.js in the shell. An app carries none of it, so apps people have get a fix
+  with the next Mini. Where it is missing (Builder's preview, a page saved as a file, an older Mini) the viewer says so and offers Save.
+  A file is somebody else's: it is drawn or shown as text, never as markup. A PDF is read in a worker that ends with the
+  window and after 20 seconds without a page, so it cannot hold up the app; its links, forms and scripts do nothing. Hidden sheets are left out.
 - It is written when a record that names it is saved, so a cancelled form leaves nothing. A file no record names goes when the app
   opens a day or more later, so Undo still finds it. Nothing is cleaned up in an app whose records were ever shared.
 - The Agent and other apps read a file's name, type and size. They cannot read its content or set one, so a file field is never

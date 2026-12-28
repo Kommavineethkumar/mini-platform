@@ -231,6 +231,10 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   many said yes, who has not answered, and why it was decided so. That is a courtesy on the screen and no lock: the page says that everybody who
   uses the app can read what is written.
 - **Each says what everybody can read.** They keep names, dates and work, and nothing about health, pay or papers.
+- **They stay quick with thousands of records.** Every change by anybody draws the page again, so a page reads, sorts and groups a table once
+  for each drawing (`once`, `rows`, `partsOf`, `partsBy`, `get` in `together.txt`), never again for each row, and draws long lists a hundred at
+  a time (`upTo`, or `firstOf` where a list stands in groups). `node tools/builder-eval/big.mjs --ready <id>` says how long a new page takes
+  with 5,000 records: it should open in under a second.
 - **Two people can do the same thing at once.** In Support, whoever writes a reply hears that somebody else has the request, or replied first.
   What a record says of itself can be older than what stands with it (a teammate was offline, a task was moved on the Board), so where it
   matters the app goes by what stands with it: nobody waits for somebody whose words came last.
@@ -267,6 +271,10 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   who tick the same job at once count once, and somebody who was offline adds to the day instead of replacing it. Who is at the desk is read from the
   app that plans the shifts (`mini.records("shift")`) after one question; Front desk plans none itself. A message says who has read it, and the
   page says that everybody can read all of them, so nothing about a visitor's health or papers belongs there.
+- **What is read is each person's own line.** In Notices a person has one record with a line for each notice: its round and what they answered. So
+  people who may only add can say it, nobody writes over anybody else, and a notice that is sent round again gets a new round instead of a
+  time, since the clocks of two computers differ. Who has not read it is worked out from `mini.people()`, and whoever may only look puts a
+  notice away on their own computer and isn't counted. The page says that everybody can see who has read what.
 - **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
