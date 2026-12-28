@@ -182,6 +182,29 @@ describe("a team note somebody deleted", () => {
     await vi.waitFor(() => expect(live(net)).toEqual([]));
   });
 
+  const said = (net: Awaited<ReturnType<typeof open>>["net"]) => Object.values(net.comments.entries).filter((e) => !e.tomb).map((e) => (e.value as { text: string }).text);
+  const comment = (net: Awaited<ReturnType<typeof open>>["net"], id: string, on: string, text: string) => net.comments.set(`t.${id}`, { t: "thread", v: 1, note: on, about: { quote: "Food", before: "", after: "", at: 6, alone: true }, text, by: { id: "usr_other", name: "Priya" }, at: 5 });
+
+  it("keeps what was said about its words while it can be brought back, and lets go of it when it is deleted for good", async () => {
+    const { net } = await open({ past: [kept("gone", note("n_z", "Trip ideas"), "Priya")] });
+    net.comments.clock = Date.now() - 3_600_000;
+    comment(net, "aaaaaaaa", "n_a", "On the plan"); comment(net, "bbbbbbbb", "n_z", "On the trip");
+    await del(); await press("Delete");
+    await vi.waitFor(() => expect(net.text("n_a")).toBeUndefined());
+    await tick(60);
+    expect(said(net)).toEqual(["On the plan", "On the trip"]);
+    await press("Recently deleted"); await press("Delete Trip ideas for good"); await press("Delete Trip ideas for good");
+    await vi.waitFor(() => expect(said(net)).toEqual(["On the plan"]));
+  });
+
+  it("without a way back what was said goes at once", async () => {
+    const { net } = await open({ text: `Plan\n${"x".repeat(70 * 1024)}` });
+    comment(net, "aaaaaaaa", "n_a", "On the plan");
+    await del(); await press("Delete");
+    await vi.waitFor(() => expect(net.text("n_a")).toBeUndefined());
+    await vi.waitFor(() => expect(said(net)).toEqual([]));
+  });
+
   it("is deleted for good only after a second press", async () => {
     const { net } = await open({ past: [kept("gone", note("n_z", "Trip ideas"), "Priya")] });
     await press("Recently deleted"); await press("Delete Trip ideas for good");

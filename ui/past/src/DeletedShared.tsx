@@ -7,7 +7,7 @@ import "./past.css";
 const why = (e: unknown): string => (e instanceof Error && e.message ? e.message : "That did not work. Try again.");
 const low = (words: string): string => words.charAt(0).toLowerCase() + words.slice(1);
 
-export function DeletedShared<T>({ past, what, place, there, describe, mayForget = () => true, sure: warning = "Delete it for good, with its earlier versions? Nobody can bring it back then.", sub, onBack, onClose }: {
+export function DeletedShared<T>({ past, what, place, there, describe, mayForget = () => true, sure: warning = "Delete it for good, with its earlier versions? Nobody can bring it back then.", sub, onBack, onForgot, onClose }: {
   /** The past of a room, or what an app reads elsewhere, like a Portal's deleted tasks. */
   past: Pick<Past<T>, "state" | "canWrite" | "open" | "deleted" | "back" | "forget">;
   /** What the items are called together: "notes". */
@@ -26,6 +26,8 @@ export function DeletedShared<T>({ past, what, place, there, describe, mayForget
   sub?: string;
   /** Put it back in its room, where it is still gone. It rejects with words that can be shown. */
   onBack: (item: Gone<T>) => Promise<void>;
+  /** It was deleted for good: what the app keeps about it elsewhere can go too. */
+  onForgot?: (of: string) => unknown;
   onClose: () => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
@@ -57,7 +59,7 @@ export function DeletedShared<T>({ past, what, place, there, describe, mayForget
             <li key={g.of} data-flip-key={g.of}>
               <ListRow size="lg" wrap title={title} sub={sure === g.of ? warning : line ? `${who} · ${line}` : who}
                 actions={past.canWrite ? sure === g.of
-                  ? <><Button size="sm" onClick={() => setSure(null)}>Keep</Button><Button size="sm" kind="danger" disabled={!!busy} label={`Delete ${title} for good`} onClick={() => void act(g, () => past.forget(g.of), `Deleted for good: ${title}`)}>Delete for good</Button></>
+                  ? <><Button size="sm" onClick={() => setSure(null)}>Keep</Button><Button size="sm" kind="danger" disabled={!!busy} label={`Delete ${title} for good`} onClick={() => void act(g, async () => { await past.forget(g.of); onForgot?.(g.of); }, `Deleted for good: ${title}`)}>Delete for good</Button></>
                   : <><Button size="sm" disabled={!!busy} label={`Bring back ${title}`} onClick={() => void act(g, async () => { await onBack(g); await past.back(g.of); }, `Brought back: ${title}`)}>Bring back</Button>{mayForget(g.of) && <IconButton icon="trash" size={14} label={`Delete ${title} for good`} disabled={!!busy} onClick={() => setSure(g.of)} />}</> : undefined} />
             </li>
           );

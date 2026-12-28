@@ -28,6 +28,7 @@ beforeEach(() => {
   layout.value = { mode: 1, items: [] }; toasts.value = []; contexts.value = tree([GARDEN]);
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   vi.spyOn(api, "shellApps").mockImplementation(async () => there);
+  vi.spyOn(api, "policyIn").mockImplementation((async () => ({ policy: null })) as never);
   vi.spyOn(api, "invoke").mockImplementation((async (r: { action: string; input: Record<string, unknown>; context: unknown }) => {
     if (r.action === "builder.app.copies.v1") { asked.push(r.input); return { status: "ok", output: { copies } }; }
     taken.push({ input: r.input, context: r.context });
@@ -107,6 +108,30 @@ describe("the window", () => {
     await open({ origin: { workspace: "acc/g", app: "s1" }, busy: true });
     expect(button("Bring this app to version 7")?.disabled).toBe(true);
     expect(text()).toContain("Builder is still making a change to this app.");
+  });
+  it("leaves the newer version where it is when it may not be taken out of that workspace, asked again at the press", async () => {
+    const newer = { ...parcel, project: "s1", number: 7, version: "c".repeat(64), html: "<h1>newer</h1>", uses: [] };
+    copies = [{ project: "s1", name: "Tally", number: 1, version: "b".repeat(64), changed: true, news: false, now: 7, at: newer.version, source: true, newer }];
+    const policy = vi.spyOn(api, "policyIn"), admin = contexts.value, viewer = tree([{ ...GARDEN, role: "viewer" }]);
+    for (const [who, rules, words] of [
+      [viewer, async () => ({ policy: null }), "Only people who can change things in Garden can take an app out of it."],
+      [admin, async () => ({ policy: { data: { allowExport: false } } }), "Acme doesn’t let work be taken out of a workspace."],
+      [admin, async () => { throw new Error("offline"); }, "Mini couldn’t check what Acme allows. Close this and try again."],
+    ] as const) {
+      contexts.value = who; policy.mockImplementation(rules as never);
+      await open({ origin: { workspace: "acc/g", app: "s1" } });
+      expect(text()).toContain(words);
+      expect(text()).not.toContain("Bring this app to version 7");
+      expect(button("Copy to Garden")?.disabled).toBe(false);
+      act(() => { builderCarryRequest.value = null; });
+    }
+    contexts.value = admin; policy.mockImplementation((async () => ({ policy: null })) as never);
+    await open({ origin: { workspace: "acc/g", app: "s1" } });
+    policy.mockImplementation((async () => ({ policy: { data: { allowExport: false } } })) as never);
+    await press("Bring this app to version 7");
+    expect(taken).toEqual([]);
+    expect(text()).toContain("Acme doesn’t let work be taken out of a workspace.");
+    expect(button("Bring this app to version 7")).toBeUndefined();
   });
   it("makes no empty change to a copy that has this version", async () => {
     copies = [{ project: "c1", name: "Tally", number: 5, version: parcel.version, changed: false }];

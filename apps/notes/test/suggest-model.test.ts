@@ -114,18 +114,18 @@ describe("deciding on it, in the SDK's own room", () => {
   }
   it("two people at the same moment: one of them decides, and the other is told who", async () => {
     const net = sharedNotes();
-    net.portal.set(threadKey(T), thread({ by: { id: "usr_other", name: "Ben" } }));
+    net.comments.set(threadKey(T), thread({ by: { id: "usr_other", name: "Ben" } }));
     const a = await room(net, "Asha"), b = await room(net, "Priya");
     const got = await Promise.allSettled([claim(a, asha, T, "accepting"), claim(b, priya, T, "declined")]);
     expect(got.map((g) => g.status)).toEqual(["fulfilled", "rejected"]);
     const said = (got[1] as PromiseRejectedResult).reason;
     expect(said).toBeInstanceOf(Refused);
     expect(b.unsent()).toEqual([]);
-    expect(net.portal.entries[stateKey(T)].value).toMatchObject({ resolved: true, how: "accepting", by: asha });
+    expect(net.comments.entries[stateKey(T)].value).toMatchObject({ resolved: true, how: "accepting", by: asha });
     await settle(a, asha, T);
-    expect(net.portal.entries[stateKey(T)].value.how).toBe("accepted");
+    expect(net.comments.entries[stateKey(T)].value.how).toBe("accepted");
     await reopen(a, asha, T);
-    expect(net.portal.entries[stateKey(T)].value).toEqual({ t: "state", on: T, resolved: false, by: asha, at: expect.any(Number) });
+    expect(net.comments.entries[stateKey(T)].value).toEqual({ t: "state", on: T, resolved: false, by: asha, at: expect.any(Number) });
     a.close(); b.close();
   });
 });

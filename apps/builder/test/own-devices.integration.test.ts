@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Window } from "happy-dom";
 import { expect, it } from "vitest";
-import { team, until } from "../../../tools/e2e/two-people";
+import { hasOlder, team, until } from "../../../tools/e2e/two-people";
 import { withApp } from "../src/core/app/history";
 import { draftOf } from "../src/core/blueprints";
 import { installPackage } from "../src/core/package";
@@ -158,5 +158,67 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("records Kim shares with the workspace o
     const l = await at(lee);
     await until("the question for Lee", () => l.bar().includes("Open the shared records"));
     expect(l.list()).toBe("");
+  } finally { await Promise.all(pages.map((p) => p.close().catch(() => {}))); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+}, 300_000);
+
+// The Portal and each computer are updated one by one (docs/dev/TESTING.md, "Old and new Minis together").
+const updates = it.skipIf(!hasOlder);
+updates("with a Portal from before nothing is offered and the app works as it did; once it is updated the records come along", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mini-own-devices-")), pages: { close(): Promise<void> }[] = [];
+  const t = await team({ people: ["Kim"], apps: [], portal: "older" });
+  try {
+    const file = join(dir, `${APP}.minipkg`);
+    writeFileSync(file, dealsApp());
+    const at = async (p: Person) => { const o = await open(p); pages.push(o); return o; };
+    const desk = t.of("Kim"), laptop = await t.join({ name: "Laptop", sameAs: "Kim" });
+    for (const p of [desk, laptop]) await p.install(file);
+    const a = await at(desk);
+    a.deals.add({ name: "Acme", stage: "New" });
+    await until("the line at the desk", () => a.bar().includes("Only you can see"));
+    await new Promise((r) => setTimeout(r, 2000));
+    expect([a.list(), a.bar()]).toEqual(["Acme New -", expect.not.stringContaining("other computers")]);
+    await a.close();
+
+    await t.portal.stop();
+    await t.portal.start("newer");
+    const again = await at(desk);
+    expect(again.list()).toBe("Acme New -");
+    await until("the offer", () => again.bar().includes("Use on my other computers"), 30_000);
+    await again.press("Use on my other computers");
+    await until("the question", () => again.bar().includes("where only you can see it"));
+    await again.press("Use on my other computers");
+    await until("that it is on", () => again.bar().includes("They are on your other computers too."));
+    const b = await at(laptop);
+    await until("the record on the laptop", () => b.list() === "Acme New -");
+  } finally { await Promise.all(pages.map((p) => p.close().catch(() => {}))); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+}, 300_000);
+
+updates("a computer whose Mini is from before keeps its own records and takes none away; once it is updated each has all of them", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mini-own-devices-")), pages: { close(): Promise<void> }[] = [];
+  const t = await team({ people: ["Kim"], apps: [] });
+  try {
+    const file = join(dir, `${APP}.minipkg`);
+    writeFileSync(file, dealsApp());
+    const at = async (p: Person) => { const o = await open(p); pages.push(o); return o; };
+    const desk = t.of("Kim"), laptop = await t.join({ name: "Laptop", sameAs: "Kim", mini: "older" });
+    for (const p of [desk, laptop]) await p.install(file);
+    const a = await at(desk);
+    a.deals.add({ name: "Acme", stage: "New" });
+    await until("the offer", () => a.bar().includes("Use on my other computers"));
+    await a.press("Use on my other computers");
+    await until("the question", () => a.bar().includes("where only you can see it"));
+    await a.press("Use on my other computers");
+    await until("that it is on", () => a.bar().includes("They are on your other computers too."));
+
+    const b = await at(laptop);
+    await until("the line on the laptop", () => b.bar());
+    b.deals.add({ name: "Birch", stage: "New" });
+    await new Promise((r) => setTimeout(r, 2500));
+    expect([b.list(), b.bar(), a.list()]).toEqual(["Birch New -", expect.not.stringContaining("other computers"), "Acme New -"]);
+    await b.close();
+
+    await laptop.update();
+    const c = await at(laptop);
+    await until("both, on both", async () => { if (c.bar().includes("Add this computer")) await c.press("Add this computer"); return [a, c].every((x) => x.list() === "Acme New -|Birch New -"); }, 30_000);
   } finally { await Promise.all(pages.map((p) => p.close().catch(() => {}))); await t.end(); rmSync(dir, { recursive: true, force: true }); }
 }, 300_000);

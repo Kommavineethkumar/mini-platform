@@ -18,7 +18,7 @@ import { ProjectMenu } from "./sidebar/ProjectPanels";
 
 const N = "dev.mini.notes", BOARD = "dev.mini.board";
 const GARDEN = { id: "acc/g", name: "Garden", role: "admin", projects: [] as object[] };
-const tree = (workspaces: object[], local: object[] = [{ id: "personal", name: "Personal" }]) => ({ local, accounts: workspaces.length ? [{ id: "acc", portalUrl: "https://p.example", user: { id: "me", name: "Asha", email: "a@x" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces }] }] : [], active: { workspace: "personal" } }) as never;
+const tree = (workspaces: object[], local: object[] = [{ id: "local:home", name: "Personal" }]) => ({ local, accounts: workspaces.length ? [{ id: "acc", portalUrl: "https://p.example", user: { id: "me", name: "Asha", email: "a@x" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces }] }] : [], active: { workspace: "local:home" } }) as never;
 const row = (id: string, name: string, enabled = true) => ({ id, enabled, scope: { kind: "user" }, manifest: { id, name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"] }], actions: [] } }) as never;
 const page = (id: string) => ({ appId: "dev.mini.browser", id, kind: "tab" as const, title: `Page ${id}`, url: `https://${id}.test/`, addedAt: 1, shareId: "snap_1" });
 const made = (id: string, title: string) => ({ appId: BUILDER_APP, id: `app:${id}`, kind: "item" as const, title, addedAt: 1 });
@@ -29,10 +29,10 @@ const trip: Project = {
 };
 const parcelOf = (id: string) => ({ project: id, name: id === "p1" ? "Packing" : "Costs", about: "", picture: "", header: { name: "x" }, html: `<h1>${id}</h1>`, number: 5, version: "a".repeat(64), keeps: true, uses: [], fromTeam: false, shown: false });
 
-let root: HTMLElement, there: never[], copies: Record<string, object[]>, fail: Set<string>, taken: { input: Record<string, unknown>; context: unknown }[], lab: boolean;
+let root: HTMLElement, there: never[], copies: Record<string, object[]>, fail: Set<string>, taken: { input: Record<string, unknown>; context: unknown }[], lab: boolean, home: string;
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root); localStorage.clear(); sessionStorage.clear();
-  there = [row(BUILDER_APP, "Builder"), row(N, "Notes")]; copies = {}; fail = new Set(); taken = []; lab = true;
+  there = [row(BUILDER_APP, "Builder"), row(N, "Notes")]; copies = {}; fail = new Set(); taken = []; lab = true; home = "local:home";
   apps.value = [row(BUILDER_APP, "Builder"), row(N, "Notes"), row(BOARD, "Board")];
   layout.value = { mode: 1, items: [] }; toasts.value = []; contexts.value = tree([GARDEN]);
   labProjects.value = true; projectsLocked.value = false; projectsState.value = { v: 1, projects: [trip] };
@@ -41,10 +41,10 @@ beforeEach(() => {
   vi.spyOn(api, "settings").mockImplementation((async () => ({ labsCarry: lab })) as never);
   vi.spyOn(api, "invoke").mockImplementation((async (r: { action: string; input: Record<string, unknown>; context: { workspace: string } }) => {
     if (r.action === "builder.app.parcel.v1") {
-      expect(r.context.workspace).toBe("personal");
+      expect(r.context.workspace).toBe(home);
       return r.input.app === "p3" ? { status: "error", error: { code: "not_found", message: "There is no app to copy yet." } } : { status: "ok", output: parcelOf(String(r.input.app)) };
     }
-    expect(r.context.workspace).toBe("acc/g");
+    expect(r.context.workspace).toBe(home === "local:home" ? "acc/g" : "local:home");
     if (r.action === "builder.app.copies.v1") return { status: "ok", output: { copies: copies[String(r.input.app)] ?? [] } };
     taken.push({ input: r.input, context: r.context });
     if (fail.has(String(r.input.name))) throw new Error("The vault is locked.");
@@ -79,7 +79,7 @@ describe("the window", () => {
     expect(p).toMatchObject({ name: "Trip", color: "green", about: "Lisbon", apps: [N], env: { kind: "development", guide: "Say what you change.", vars: [], setup: [] } });
     expect(p?.items.map((i) => i.id)).toEqual(["page:https://a.test/", "page:https://b.test/", "page:https://c.test/", "app:new-Packing", "app:new-Costs"]);
     for (const secret of ["snap_1", "pj_cccccccc", "/w/trip", "PORT", "Secret note", "Lab"]) expect(localStorage.getItem(projectsKey("acc/g"))).not.toContain(secret);
-    expect(taken).toMatchObject([{ context: { account: "acc", org: "org_1", workspace: "acc/g" }, input: { name: "Packing", from: { workspace: "personal", app: "p1", number: 5 } } }, { input: { name: "Costs" } }]);
+    expect(taken).toMatchObject([{ context: { account: "acc", org: "org_1", workspace: "acc/g" }, input: { name: "Packing", from: { workspace: "local:home", app: "p1", number: 5 } } }, { input: { name: "Costs" } }]);
     expect(carrySheet.value).toBeNull();
     expect(toasts.value.at(-1)).toMatchObject({ text: "Trip is in Garden too.", action: "Open it there" });
     expect(projectsState.value.projects).toEqual([trip]);
@@ -93,7 +93,7 @@ describe("the window", () => {
     expect(taken).toEqual([]);
   });
   it("takes the folder, variables and commands along to a personal workspace", async () => {
-    contexts.value = tree([], [{ id: "personal", name: "Personal" }, { id: "acc/g", name: "Garden" }]);
+    contexts.value = tree([], [{ id: "local:home", name: "Personal" }, { id: "acc/g", name: "Garden" }]);
     await open();
     expect(text()).not.toContain("Only you see it");
     expect(box("Its folder")?.checked).toBe(true);
@@ -153,6 +153,54 @@ describe("apps that do not go as planned", () => {
     await press("Copy to Garden");
     expect(taken.map((t) => t.input.name)).toEqual(["Costs"]);
     expect(saved()?.projects[0]?.items.map((i) => i.id)).toContain("app:c1");
+  });
+});
+
+describe("a team's workspace that keeps its apps", () => {
+  let policy: () => Promise<unknown>;
+  const from = (role: string) => {
+    home = "acc/g"; there = [row(BUILDER_APP, "Builder"), row(N, "Notes")];
+    contexts.value = { ...(tree([{ ...GARDEN, role }]) as object), active: { account: "acc", org: "org_1", workspace: "acc/g" } } as never;
+    projectsState.value = { v: 1, projects: [trip] };
+    vi.spyOn(api, "policyIn").mockImplementation((() => policy()) as never);
+  };
+  it("says why, leaves them there and copies the rest", async () => {
+    for (const [role, rules, words] of [
+      ["viewer", async () => ({ policy: null }), "Only people who can change things in this workspace can take an app out of it."],
+      ["admin", async () => ({ policy: { data: { allowExport: false } } }), "Acme doesn’t let work be taken out of a workspace."],
+      ["admin", async () => { throw new Error("offline"); }, "Mini couldn’t check what Acme allows. Close this and try again."],
+    ] as const) {
+      localStorage.clear(); policy = rules; from(role);
+      await open();
+      expect(text()).toContain(`${words} The apps made in Builder stay here.`);
+      expect(text()).toContain("3 apps in Builder and 1 note stay in Garden.");
+      expect(box("2 apps made")).toBeUndefined();
+      await press("Copy to Personal");
+      expect(taken).toEqual([]);
+      expect(saved("local:home")?.projects[0]?.items).toHaveLength(3);
+    }
+  });
+  it("takes them along for who can change things there, and asks again at the press", async () => {
+    policy = async () => ({ policy: { data: { allowExport: true } } }); from("admin");
+    await open();
+    expect(box("2 apps made")?.checked).toBe(true);
+    policy = async () => ({ policy: { data: { allowExport: false } } });
+    await press("Copy to Personal");
+    expect([taken, saved("local:home")]).toEqual([[], null]);
+    expect(text()).toContain("Nothing was copied yet.");
+    expect(box("2 apps made")).toBeUndefined();
+    await press("Copy to Personal");
+    expect([taken, saved("local:home")?.projects[0]?.items.length]).toEqual([[], 3]);
+  });
+  it("asks again before Try again", async () => {
+    policy = async () => ({ policy: null }); from("admin"); fail.add("Packing");
+    await open();
+    await press("Copy to Personal");
+    expect(taken.map((t) => t.input.name)).toEqual(["Packing", "Costs"]);
+    policy = async () => ({ policy: { data: { allowExport: false } } }); fail.clear(); taken = [];
+    await press("Try again");
+    expect(taken).toEqual([]);
+    expect(text()).toContain("Packing. Acme doesn’t let work be taken out of a workspace.");
   });
 });
 

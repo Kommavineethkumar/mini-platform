@@ -182,7 +182,9 @@ ones Team board uses, always in the scope of the workspace, also when the app is
 
 **On show.** The app says which record's page is open (`mini.viewing(table, id)`); Mini's own window for a record and the comments say it
 themselves. `sdk/js/src/teamShown.ts` looks the record up in the shared ones and only then sends `shared.show`, with the key
-`record:<table>:<id>` and the record's name. So a private record is never named, whatever the app's code says. Comments come before the
+`record:<table>:<id>` and the record's name. So a private record is never named, whatever the app's code says. When sharing stops, the kept
+records are deleted or a level comes to leave somebody at `none`, the page sends `shared.gone {under: "record:"}`: Mini takes the records' names
+off the team shelf, "What changed" and its list of discussions. Comments come before the
 window, and the window before the page. "Hand to a teammate" shows the record, waits for Mini's `shared.info` about it and then asks for the
 form (`shared.ask`); without an answer in 4 s the line says so. The key that comes back in `sharedItem` is another person's word: the page's boot
 only takes it apart (`installedRuntime.ts`), and the line opens it once the shared records are in use here.

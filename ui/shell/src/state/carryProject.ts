@@ -97,11 +97,12 @@ export const madeSub = (n: number): string => `What people put in ${n === 1 ? "i
 export const partsWords = (parts: readonly EnvPart[]): string => `Its ${listed(parts)}`;
 
 /** What is said before the press, the ones that apply. */
-export function projectNotes(o: { project: string; place: Pick<CarryPlace, "name" | "team">; plan: Pick<CarryPlan, "appsLeft" | "envThere">; /** Apps that could be copied if Builder were on there. */ builderOff: number; /** Apps that started from a teammate's. */ fromTeam: readonly string[]; appName: (id: string) => string }): string[] {
+export function projectNotes(o: { project: string; place: Pick<CarryPlace, "name" | "team">; plan: Pick<CarryPlan, "appsLeft" | "envThere">; /** Apps that could be copied if Builder were on there. */ builderOff: number; /** Apps that may not be taken out of this workspace, and why. */ held?: { count: number; why: string }; /** Apps that started from a teammate's. */ fromTeam: readonly string[]; appName: (id: string) => string }): string[] {
   const { place: { name, team }, plan } = o, left = plan.appsLeft.map(o.appName), one = left.length === 1;
   return [
     ...(team ? [`Only you see it in ${name}. The team sees only what you press Share on.`] : []),
     ...(o.builderOff ? [`Builder is off in ${name}, so ${o.builderOff === 1 ? "the app made in Builder stays" : "the apps made in Builder stay"} here. Turn it on there to copy ${o.builderOff === 1 ? "it" : "them"} too.`] : []),
+    ...(o.held?.count ? [`${o.held.why} The ${o.held.count === 1 ? "app made in Builder stays" : "apps made in Builder stay"} here.`] : []),
     ...(left.length ? [`${listed(left)} ${one ? "is" : "are"} not on in ${name}, so ${one ? "it is" : "they are"} left out.`] : []),
     ...(plan.envThere ? [`${o.project} has an environment in ${name} already. That one stays as it is.`] : []),
     ...(o.fromTeam.length ? [`${listed(o.fromTeam)} started from a teammate’s app, and what they wrote in it goes along.`] : []),

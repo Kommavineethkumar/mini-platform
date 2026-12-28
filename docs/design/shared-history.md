@@ -81,5 +81,5 @@ Give it whole records that make sense on their own. Leave out what is written ma
 
 - An older Mini keeps no versions, so what somebody on it overwrites or deletes is not there.
 - Text added to a team note by quick capture, or a draft that Brief sends, is not a version by itself. Neither takes anything away; the next change made in the editor keeps it.
-- Versions hold text, not comments. Comments on a deleted note stay where they are and are there again when it is back.
+- Versions hold text, not comments. Comments on a deleted note stay where they are and are there again when it is back. They go when the note is deleted for good.
 - "Changes since" compares line by line. A line that was changed twice shows as one change.
