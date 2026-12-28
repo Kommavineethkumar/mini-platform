@@ -4,9 +4,11 @@
 // so it is a quality signal and not a security gate. `jobInFrame` is serialised into the frame and uses nothing from this module.
 import type { JobStep } from "./jobTests";
 
+/** `or`: what the app's language calls the button or text that the test names with Mini's English word (words.ts `saidThere`). */
+export type FrameStep = JobStep & { or?: string };
 export interface JobFrameConfig {
   channel: string;
-  steps: readonly JobStep[];
+  steps: readonly FrameStep[];
   settleMs: number;
   stepMs: number;
   /** Longest wait for a button or field to show, and for a result. */
@@ -185,7 +187,7 @@ function jobInFrame(win: Window & typeof globalThis & { __mb?: unknown }, store:
           enter(last);
           ok = true;
         } else {
-          const el = await until(() => control(step.name, step.row));
+          const el = await until(() => control(step.name, step.row) ?? (step.or ? control(step.or, step.row) : null));
           if (el) (el as HTMLElement).click();
           ok = el !== null;
           missing = !ok;
@@ -200,8 +202,8 @@ function jobInFrame(win: Window & typeof globalThis & { __mb?: unknown }, store:
           ok = el !== null;
         }
         missing = !ok;
-      } else if (step.kind === "expect") ok = (await until(() => showing(step.text, step.row))) !== null;
-      else if (step.kind === "absent") ok = (await until(() => absent(step.text, step.row))) !== null;
+      } else if (step.kind === "expect") ok = (await until(() => showing(step.text, step.row) || (step.or && showing(step.or, step.row)))) !== null;
+      else if (step.kind === "absent") ok = (await until(() => absent(step.text, step.row) && (!step.or || absent(step.or, step.row)))) !== null;
       if (!ok) {
         tried = { done: i, total: cfg.steps.length, failed: { step: step.kind, after: !missing, saw: reads(front()).replace(/\s+/g, " ").trim().slice(0, cfg.maxSaw) } };
         return;

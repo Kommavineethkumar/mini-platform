@@ -53,7 +53,9 @@ export function columnReader(lang: string) {
       }
   months.set("sept", 9);
   /** What is usual where the person is. */
-  const monthFirst = /^en(-US)?$/i.test(lang);
+  const country = (globalThis as { miniHome?: { country?: string } }).miniHome?.country;
+  // The countries of `monthFirst` in @mini/sdk/days (test/sheet-read.test.ts holds the two together). Without a country, the language says.
+  const monthFirst = country ? "AF AS AX BI BQ BT CA CF CN GL GU HT IR JP KG KR LK MH MN MP NE NP PA PH PR PY SO TW UM US VI".split(" ").includes(country) : /^en(-US)?$/i.test(lang);
 
   const clean = (s: string) => s.trim().replace(/\s+/g, " ");
   const two = (n: number) => String(n).padStart(2, "0");

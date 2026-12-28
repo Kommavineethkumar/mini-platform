@@ -176,7 +176,7 @@ const starters = () => [
 const listOf = (list) => Array.isArray(list) ? list : [];
 let rooms = listOf(load("rooms", starters())).filter((r) => r && r.w > 0 && r.h > 0 && listOf(r.layouts).length && Array.isArray(r.openings));
 let chosen = load("chosen", "living");
-let unit = load("unit", /^en-US/.test(navigator.language || "") ? "ft" : "m");
+let unit = load("unit", (window.miniHome ? window.miniHome.country === "US" : /^en-US/.test(navigator.language || "")) ? "ft" : "m");
 let view = load("view", "plan");
 let on = null, held = null, editing = null, back = [], lastStep = "", lastAt = 0, scale = 1, said = "";
 

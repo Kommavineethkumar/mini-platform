@@ -23,6 +23,7 @@
 import { BLOCK_NEEDS, BLOCK_PARTS, BLOCKS, COMPOSED } from "./blocks";
 import { LOOK_CLASSES, LOOK_CSS, LOOK_PARTS_CSS, TONE_VARS_CSS } from "./kitLook";
 import { ROOM_CSS } from "./kitRoom";
+import { languageCss, pageLanguage } from "./language";
 import { attrsOf, readStyle, styleElements } from "./look";
 import { namesIn } from "./scope";
 import { sizesByText } from "./textRoom";
@@ -392,7 +393,8 @@ export function appKitCss(html?: string): string {
 
 /** The kit as the <style> element the preview and the installed page put before the app's own styles (`html`: that app's page). */
 export function appKitStyle(html?: string): string {
-  return `<style ${APP_KIT_ATTR}>\n${sizesByText(appKitCss(html))}\n</style>`;
+  const room = html === undefined ? "" : languageCss(pageLanguage(html));
+  return `<style ${APP_KIT_ATTR}>\n${sizesByText(`${appKitCss(html)}${room ? `\n${room}` : ""}`)}\n</style>`;
 }
 
 // ---- helpers for the app's script -----------------------------------------------------------------

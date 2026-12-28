@@ -96,6 +96,16 @@ describe("the run", () => {
     expect(out).toEqual([{ job: "Add a lead", state: "works" }, { job: "Keep a lead", state: "works" }, { job: "Remove a lead", state: "works" }]);
   });
 
+  it("finds Mini's own buttons in an app in another language, when a test calls them by their English words", async () => {
+    const german = KEPT.replace("<html>", '<html lang="de">').replace(">Save</button>", ">Speichern</button>").replace(">Remove</button>", ">Entfernen</button>");
+    expect(german.match(/Speichern|Entfernen/g)).toHaveLength(2);
+    const out = await run(german,
+      T("Add a lead", ...ADD, 'expect "Quill Test Ltd"'),
+      T("Remove a lead", ...ADD, 'press "Remove" in "Quill Test Ltd"', 'expect no "Quill Test Ltd"'),
+      T("Archive", 'press "Archive"', 'expect "None"'));
+    expect(out.map((r) => r.state)).toEqual(["works", "works", "broken"]);
+  });
+
   it("names the step that did not hold, also after the app was opened again", async () => {
     const tests = [T("Keep a lead", ...ADD, "reopen", 'expect "Quill Test Ltd"'), T("Archive", 'press "Archive"', 'expect "None"')];
     const [keep, archive] = await run(LOST, ...tests);

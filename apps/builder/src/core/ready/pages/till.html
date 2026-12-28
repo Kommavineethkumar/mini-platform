@@ -200,7 +200,7 @@ const $ = (id) => document.getElementById(id);
 let products = load("products", null);
 let sales = load("sales", []);
 let sale = load("sale", null);
-let currency = load("currency", null) || REGIONS[(/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
+let currency = load("currency", null) || REGIONS[window.miniHome?.country || (/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
 let view = load("view", "till");
 let day = null, last = null, editing = null;
 
