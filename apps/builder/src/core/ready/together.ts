@@ -1,8 +1,4 @@
-<<<<<<< HEAD
-// What the ready-made apps made for a team (launch, starters, incident, runsheet, access, interviews, support, helpers, purchases, signoffs, campaigns, oncall, legal, frontdesk, notices, rooms, research, clienttrips) share: the look and the script of people, forms,
-=======
-// What the ready-made apps made for a team (launch, starters, incident, runsheet, access, interviews, support, helpers, purchases, signoffs, campaigns, oncall, legal, frontdesk, notices, rooms, research, roadmap) share: the look and the script of people, forms,
->>>>>>> origin/main
+// What the ready-made apps made for a team (launch, starters, incident, runsheet, access, interviews, support, helpers, purchases, signoffs, campaigns, oncall, legal, frontdesk, notices, rooms, research, roadmap, clienttrips) share: the look and the script of people, forms,
 // comments, Undo and the widget. It is written into each page, so the app a person gets is one page like any other.
 // Pure: no DOM, no Preact.
 import look from "./together-look.txt?raw";
