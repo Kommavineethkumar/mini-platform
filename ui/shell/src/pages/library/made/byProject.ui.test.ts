@@ -85,6 +85,15 @@ describe("the list", () => {
     expect([...room.has]).toEqual(["in~prj_2~com.a.lunch"]);
     expect(groups()[0]).toEqual(["Launch", "Lunch picker"]);
   });
+  it("keeps what was ticked for one project while looking at another, and saves both", async () => {
+    await open();
+    await press("Group by project"); await tick("Rota");
+    const pick = document.querySelector<HTMLSelectElement>('[role="dialog"] select');
+    await act(async () => { if (pick) { pick.value = "prj_2"; pick.dispatchEvent(new Event("change", { bubbles: true })); } }); await settle();
+    await tick("Lunch picker"); await tick("Stock list"); await press("Save");
+    expect([...room.has].sort()).toEqual(["in~prj_1~com.a.rota", "in~prj_2~com.a.stock"]);
+    expect(said()?.text).toBe("The apps for Autumn fair and Launch are saved for everyone in Sales.");
+  });
   it("keeps the window and what was ticked when it does not go through, and says why", async () => {
     room.write.mockRejectedValueOnce(new HostError(502, { code: "upstream_error", message: "away" } as never));
     await open();

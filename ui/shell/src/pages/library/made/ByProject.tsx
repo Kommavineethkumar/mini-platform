@@ -48,23 +48,24 @@ const Tick = ({ on, onChange, app, name, about }: { on: boolean; onChange: (on: 
     <span><b class="col-b">{name}</b>{about && <span class="muted col-sm col-cut">{about}</span>}</span></span>} /></li>
 );
 
-/** Which apps belong to one project. */
+/** Which apps belong to a project. What is ticked for one stays while the person looks at another, and Save takes all of it. */
 function ProjectForm({ apps, scope, at, onClose }: { apps: readonly MadeApp[]; scope: CollabScope; at: ProjectApps; onClose: () => void }) {
   const all = [...at.projects].sort((a, b) => a.name.localeCompare(b.name));
-  const [pick, setPick] = useState(plainId(scope.projectId ?? all[0]?.id ?? "")), [ticks, setTicks] = useState<Ticks>({}), [busy, setBusy] = useState(false);
-  const project = all.find((p) => plainId(p.id) === pick), { team } = at;
+  const [pick, setPick] = useState(plainId(scope.projectId ?? all[0]?.id ?? "")), [ticks, setTicks] = useState<Readonly<Record<string, Ticks>>>({}), [busy, setBusy] = useState(false);
+  const project = all.find((p) => plainId(p.id) === pick), { team } = at, mine = ticks[pick] ?? {};
   const save = async () => {
     if (!team || !project || busy) return;
     setBusy(true);
-    const ok = await moveApps(team, Object.entries(ticks).map(([app, on]) => ({ project: pick, app, on })), `The apps for ${project.name} are saved for everyone in ${team.label.workspace}.`);
+    const moves = Object.entries(ticks).flatMap(([to, apps]) => Object.entries(apps).map(([app, on]) => ({ project: to, app, on })));
+    const ok = await moveApps(team, moves, `The apps for ${andList(all.filter((p) => ticks[plainId(p.id)]).map((p) => p.name))} are saved for everyone in ${team.label.workspace}.`);
     if (ok) onClose(); else setBusy(false);
   };
   return (
     <Dialog title={scope.projectId ? `Apps for ${project?.name ?? "this project"}` : "Group by project"} sub={`Everyone in ${scope.label.workspace} sees them together. Nothing is added or shared.`} width={520} onClose={onClose} typed={ticks}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !project || !Object.keys(ticks).length} onClick={() => void save()}>Save</Button></>}>
-      {!scope.projectId && <Select label="Project" value={pick} onChange={(v) => { setPick(v); setTicks({}); }} options={all.map((p) => ({ value: plainId(p.id), label: p.name }))} />}
+      {!scope.projectId && <Select label="Project" value={pick} onChange={setPick} options={all.map((p) => ({ value: plainId(p.id), label: p.name }))} />}
       <fieldset class="made-choose"><legend class="sr-only">Apps</legend><ul class="col-choose">
-        {apps.map((a) => <Tick key={a.id} app={a} name={a.name} about={a.about} on={ticks[a.id] ?? isIn(at.places, pick, a.id)} onChange={(on) => setTicks({ ...ticks, [a.id]: on })} />)}
+        {apps.map((a) => <Tick key={a.id} app={a} name={a.name} about={a.about} on={mine[a.id] ?? isIn(at.places, pick, a.id)} onChange={(on) => setTicks({ ...ticks, [pick]: { ...mine, [a.id]: on } })} />)}
       </ul></fieldset>
     </Dialog>
   );
