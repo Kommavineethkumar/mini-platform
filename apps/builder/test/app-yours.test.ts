@@ -276,6 +276,15 @@ describe("whose a record is", () => {
     };
     expect(mineIn(tablesOf(composePage(legal).html), all)).toEqual(["answer Van hire", "soon Website 2027-01-14"]);
   });
+  it("lists a job to go to, not what somebody wrote down about it", async () => {
+    const { default: jobs } = await import("../src/core/ready/pages/jobs");
+    const at = { who: "Priya Nair", on: "2027-01-09T09:00" };
+    expect(mineIn(tablesOf(composePage(jobs).html), {
+      jobs: [{ what: "Cold radiator", who: "Priya Nair", day: "2027-01-12" }, { what: "Mend the tap", who: "Priya Nair", day: "2027-01-08", done: true }],
+      logs: [{ line: "Arrived", job: "jobs0", what: "Started", ...at }, { line: "Left", job: "jobs0", what: "Stopped", left: "Change the valve", ...at }],
+      parts: [{ line: "1 valve", job: "jobs0", amount: 1, ...at }],
+    })).toEqual(["soon Cold radiator 2027-01-12"]);
+  });
   it("knows a shift by the person it is linked to, a loan by who has it, and a helper's day by what they help with", () => {
     expect(more({
       people: { one: "person", many: "people", title: "name", fields: { name: "text!" } },
