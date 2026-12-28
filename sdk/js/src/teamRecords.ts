@@ -38,6 +38,8 @@ export interface TeamState {
   available: boolean;
   /** The workspace's name, as people know it. */
   workspace: string;
+  /** The project the app is open in. Records are shared with the whole workspace all the same, which is said before they are. */
+  project?: string;
   shared: boolean;
   sharedBy?: string;
   using: "mine" | "team";
@@ -65,6 +67,8 @@ export interface TeamState {
   talk: boolean;
   /** How far this person goes with the shared records. While they are private there is nobody to ask: `manage`. */
   can: TeamLevel;
+  /** How far this person goes with the shared records, also while they use their own. */
+  there: TeamLevel;
   /** Who can do what can be said here: the Portal holds everybody to it, and this person may. */
   canSetRoles: boolean;
   /** The records are shared, and not with this person. */
@@ -833,7 +837,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     call(stateSubs);
     if (was !== using) for (const subs of tableSubs.values()) call(subs);
   }
-  const check = () => step(async () => { if (closed) return; await read(); if (closed) return; await settle(); if (team && using === "team" && rooms) { await enrol(team, true); await copyIn(team).catch((e) => { notice = plain(e).message; call(stateSubs); }); } });
+  /** Only an owner or admin can delete, so the files that an earlier Mini left when it deleted the records wait for one who has this one. */
+  const sweep = async () => { if (files && known.sharing?.gone && known.canWrite === true && known.canManage === true && !offline && !removed && Number.isFinite(stoppedAt)) await files.swept(stoppedAt).catch(() => {}); };
+  const check = () => step(async () => { if (closed) return; await read(); if (closed) return; await settle(); await sweep(); if (team && using === "team" && rooms) { await enrol(team, true); await copyIn(team).catch((e) => { notice = plain(e).message; call(stateSubs); }); } });
 
   /** The workspace this app is open in: what this device remembers of it. The Portal is asked after, so an app never waits for it to open. */
   async function enter() {
@@ -935,7 +941,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const canWrite = !!team && !removed && known.canWrite === true;
     const open = using === "team" && rooms ? [...rooms.values()] : [];
     return {
-      available: !!team && known.seen === true, workspace: team?.label.workspace ?? "", shared,
+      available: !!team && known.seen === true, workspace: team?.label.workspace ?? "", ...(host.scope().label.project ? { project: host.scope().label.project } : {}), shared,
       ...(shared && s.by.name ? { sharedBy: s.by.name } : {}),
       using, undecided: shared && !barred() && known.choice?.round !== s.at,
       readOnly: open.length > 0 && open.every((r) => r.readOnly), offline: offline || open.some((r) => r.status === "offline"), removed, opening: using === "team" && !rooms,
@@ -945,7 +951,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       ...(notice ? { notice } : {}),
       unsent: using === "team" ? everyRoom().reduce((n, r) => n + r.unsent().length, 0) : 0,
       news: news().length, here: here().map((p) => p.name), talk: using === "team" && !!talk,
-      can: using === "team" ? level() : "manage", barred: !!team && !removed && barred(),
+      can: using === "team" ? level() : "manage", there: level(), barred: !!team && !removed && barred(),
       canSetRoles: !!team && !removed && known.can !== undefined && canWrite && (level() === "manage" || (!shared && !known.roles)),
     };
   };
