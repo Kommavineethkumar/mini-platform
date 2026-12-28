@@ -16,12 +16,16 @@ function cssFiles(dir: string): string[] {
   });
 }
 
+/** Not text to read at a chosen size, by the reason its line gives lint-style (`style-ok`): an emoji that stands as a picture, and a slide,
+ *  which is laid out in its own pixels and then scaled whole to the screen. */
+const NOT_TEXT = /\/\* style-ok: (an emoji\b|the slide's own pixels)/;
+
 /** Declarations of font-size or the font shorthand that carry a bare px size, outside calc(... var(--text-scale)). */
 function fixedSizes(css: string): string[] {
-  const src = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const src = css.split("\n").filter((line) => !NOT_TEXT.test(line)).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
   const out: string[] = [];
   for (const m of src.matchAll(/(?<![-\w])(font(?:-size)?)\s*:\s*([^;{}]+)/g)) {
-    const bare = m[2].replace(/calc\([^)]*var\(--text-scale\)\)/g, "");
+    const bare = m[2].replace(/calc\((?:[^()]|\([^()]*\))*var\(--text-scale\)\)/g, "");
     if (/(^|[\s,/(])\d+(\.\d+)?px/.test(bare)) out.push(`${m[1]}: ${m[2].trim()}`);
   }
   return out;
