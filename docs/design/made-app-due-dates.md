@@ -21,6 +21,10 @@ is still told.
 Nothing is told of a record whose work is finished (its status, a tick called done, or a date such as "returned on"), of an example, of one that is more than
 three days late, or of what the same person wrote after its time had passed. A date that moves is a new date and is told of again. Four or more of one app come as one notice.
 
+An app may be in another language. Its fields then say it as a whole name ("vencimiento", "Fällig am", "締切"), and so do whose record it is and what was called off
+(`sdk/types/recordLinks.ts`, where the words of a finished status are too). An option that somebody gave a word of their own ("Done" became "Wrapped up") means what it did:
+the app's description says what it was called before.
+
 Which dates count, whose record it is and at what time are pure functions in `sdk/js/src/recordDue.ts`, read from what the app says of its table (`x-record`).
 The weekly recap (`ui/shell/src/state/madeWeek.ts`) calls a record late by one of the same dates, unless it says only when something ends or expires.
 

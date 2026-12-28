@@ -5,7 +5,8 @@
 //
 // `liveAnswers` is serialised into the worker with `toString()`: it may reference nothing outside its own body.
 // Pure: no DOM, no Preact.
-import { saysDone, statusFieldOf } from "@mini/types/recordLinks";
+import { dueFieldsOf } from "@mini/sdk/recordDue";
+import { doneIn, saysDropped, statusFieldOf } from "@mini/types/recordLinks";
 import { type DateFields, dateFieldsOf } from "./madeLinks";
 import type { kvRecordStore, recordTools, TableField, TableSpec } from "./records";
 
@@ -57,11 +58,13 @@ export interface LiveWorkerConfig {
 function liveTable(t: TableSpec): LiveTable {
   const own = t.fields.filter((f) => !f.works), s = statusFieldOf(own);
   const by = own.find((f) => f.type === "choice" && f.name === s?.name) ?? own.find((f) => f.type === "choice" && !personal(f) && (f.options?.length ?? 0) >= 2 && (f.options?.length ?? 0) <= 12);
-  const dates = dateFieldsOf(t).map((d) => ({ ...d, late: DEADLINE.test(`${wordsOf(d.day)} ${d.label.toLowerCase()}`) }));
+  // The app's own words can be in any language, and an option may have got another one since.
+  const due = new Set(dueFieldsOf({ fields: own.map((f) => ({ name: f.name, type: f.type, ...(f.label ? { words: f.label } : {}) })) }).flatMap((f) => (f.sure ? [f.name] : [])));
+  const dates = dateFieldsOf(t).map((d) => ({ ...d, late: due.has(d.day) || DEADLINE.test(`${wordsOf(d.day)} ${d.label.toLowerCase()}`) }));
   const fact = own.find((f) => f.name !== t.title && f.name !== s?.name && (f.type === "text" || f.type === "choice") && !personal(f));
   return {
     spec: t, dates,
-    ...(s ? { status: { name: s.name, yes: s.kind === "yesno", done: s.kind === "choice" ? s.options.filter(saysDone) : [] } } : {}),
+    ...(s ? { status: { name: s.name, yes: s.kind === "yesno", done: s.kind === "choice" ? s.options.filter((o) => doneIn(s, o) || saysDropped(o)) : [] } } : {}),
     ...(by?.options && by.options.length <= 12 ? { by: { name: by.name, options: [...by.options] } } : {}),
     ...(fact ? { fact: fact.name } : {}),
   };
