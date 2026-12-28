@@ -418,13 +418,12 @@ function drawRecord() {
     return select;
   })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*/);
   $("record-edit").hidden = !mini.can("edit", table, id);
-  // Teammates: comments, handing it over.
-  const said = mini.comments?.(table, id), talk = $("record-said"), hand = $("record-hand");
-  talk.hidden = !said;
-  talk.textContent = said?.count ? count(said.count, "comment", "comments") : "Comment";
-  talk.onclick = said?.open;
-  hand.hidden = !said?.hand;
-  hand.onclick = said?.hand;
+  const said = mini.comments?.(table, id), n = said?.count;
+  for (const name of ["open", "hand", "history"]) {
+    const b = $(`record-${name}`);
+    b.hidden = !(b.onclick = said?.[name]);
+  }
+  $("record-open").textContent = n ? count(n, "comment", "comments") : "Comment";
   $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
   const facts = keeps(table).lines(r, about.facts);
   const texts = keeps(table).lines(r, about.texts, true);

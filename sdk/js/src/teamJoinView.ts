@@ -59,7 +59,7 @@ export function clashRow(of: readonly TeamClash[], team: Team, words: JoinWords,
     const all = (v: (x: TeamClash) => unknown) => of.map((x) => `${words.field(x.field ?? "")}: ${quote(words.value(x.table, x.field ?? "", v(x)))}`).join(" · ");
     return { ...row, text: title, more: `You: ${all((x) => x.mine)}\n${who}: ${all((x) => x.theirs)}`, ...acts(["Use mine", "mine"], [`Keep ${theirs}`, "theirs"]) };
   }
-  const field = c.field ?? "", said = (v: unknown) => quote(words.value(c.table, field, v)), both = words.long(c.table, field) && typeof c.mine === "string" && typeof c.theirs === "string" && !!c.mine.trim() && !!c.theirs.trim();
+  const field = c.field ?? "", said = (v: unknown) => quote(words.value(c.table, field, v)), both = !c.one && words.long(c.table, field) && typeof c.mine === "string" && typeof c.theirs === "string" && !!c.mine.trim() && !!c.theirs.trim();
   return { ...row, text: `${words.field(field)} of ${title}`, more: `You: ${said(c.mine)}\n${who}: ${said(c.theirs)}`, ...acts(...(both ? [["Keep both", "both"] as [string, "both"]] : []), ["Use mine", "mine"], [`Keep ${theirs}`, "theirs"]) };
 }
 
