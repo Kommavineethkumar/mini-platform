@@ -775,6 +775,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     if (theirs.length > 0) {
       const not = new Set(theirs.map((u) => u.to));
       out.updated = out.updated.filter((u) => !not.has(u.to));
+      out.after = out.after.filter((r) => !theirs.some((u) => tools.nextId(u.from.id) === r.id));
       out.put = out.put.map((x) => ({ ...x, records: x.records.filter((r) => !not.has(r)) })).filter((x) => x.records.length > 0);
     }
     return { ...out, rows, passed, theirs, goes, problems: [...late, ...out.problems].sort((a, b) => a.row - b.row), loose, here, unknown };
@@ -872,7 +873,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const unread = j.cols.filter((c, i) => c.filled > 0 && !j.map[i]).map((c) => c.header);
     show("Check before you bring them in", [
       moved && el("p", { class: "note", role: "alert" }, "Something here was changed in the meantime. This is what would happen now."),
-      el("p", { role: "status" }, el("strong", {}, `${tools.or(parts).replace(" or ", " and ") || "Nothing is added"}.`), ...linked.map(([n, o]) => ` ${count(n, o)} ${are(n, "is", "are")} added too.`), with_ && ` Everyone in ${with_.workspace} sees them.`),
+      el("p", { role: "status" }, el("strong", {}, `${tools.or(parts).replace(" or ", " and ") || "Nothing is added"}.`), ...linked.map(([n, o]) => ` ${count(n, o)} ${are(n, "is", "are")} added too.`), p.after.length > 0 && ` ${count(p.after.length, t)} ${are(p.after.length, "comes", "come")} back on the next date.`, with_ && ` Everyone in ${with_.workspace} sees them.`),
       unread.length > 0 && el("p", { class: "sub" }, unread.length > 4 ? `${num(unread.length)} columns are not read: ${unread.slice(0, 3).join(", ")} and ${num(unread.length - 3)} more.` : `${unread.length > 1 ? `${unread.slice(0, -1).join(", ")} and ${unread[unread.length - 1]}` : unread[0]} ${are(unread.length, "is", "are")} not read. Go back to choose where ${are(unread.length, "it goes", "they go")}.`),
       p.theirs.length > 0 && el("p", { class: "sub" }, `You can change the ${t.many} you added. ${num(p.theirs.length)} of these ${are(p.theirs.length, "was added by someone else, so it stays as it is", "were added by others, so they stay as they are")}.`),
       p.here > 0 && el("section", { role: "radiogroup", "aria-label": `${capital(t.many)} that are here already` }, el("h3", {}, `${num(p.here)} of these ${t.many} ${are(p.here, "is", "are")} here already`), ...([["skip", "Skip the ones already here"], ["update", "Update them with what the spreadsheet says"], ["all", "Add all, also the ones already here"]] as const).map(([value, words]) => el("label", { class: "c" }, el("input", { type: "radio", name: "found", checked: j.found === value, onchange: () => { j.found = value; void check(j); } }), words))),
@@ -894,7 +895,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       if (comesTo(p) !== comesTo(seen)) return () => void check(j, true);
       const were = new Map(p.updated.map((u) => [u.to, u.from]));
       const moves = p.put.flatMap((x) => x.records.map((to): Move => ({ table: x.table, from: were.get(to) ?? null, to })));
-      const stamped = book.stamp(moves, io.sharing()?.me);
+      const stamped = [...book.stamp(moves, io.sharing()?.me), ...p.after.map((to): Move => ({ table: t.name, from: null, to }))];
       await io.apply(stamped);
       went = { ...went, [t.name]: Object.fromEntries([...Object.entries(went[t.name] ?? {}), ...j.cols.map((c, i) => [c.header, j.map[i] ?? ""] as const)].slice(-120)) };
       void io.note?.set({ went }).catch(() => undefined);

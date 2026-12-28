@@ -1450,7 +1450,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             if (!r) throw new Error(`Give the ${t.one} that remove() returned.`);
             const after = saved === undefined ? null : tools.read(t, saved);
             if (after) {
-              const from = live(t.name).get(r.id);
+              const from = one(t.name, r.id);
               const is = (a: AppRecord, b: AppRecord, name: string) => JSON.stringify(a[name]) === JSON.stringify(b[name]);
               const mine = t.fields.filter((f) => !is(r, after, f.name));
               if (!from || mine.some((f) => !is(from, after, f.name))) return null;
@@ -2311,8 +2311,8 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
         row = i + 1;
         taker.take(row, item);
       });
-      const { added, updated, skipped, problems } = taker.done();
-      const save = [...updated.map((u) => u.to), ...added];
+      const { added, updated, after, skipped, problems } = taker.done();
+      const save = [...updated.map((u) => u.to), ...added, ...after];
       // A part at a time: one write takes 4 MB.
       for (let i = 0; i < save.length; ) {
         const part: Record<string, AppRecord> = {};

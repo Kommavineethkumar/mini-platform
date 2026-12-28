@@ -177,7 +177,12 @@ export function importBook(tools: ReturnType<typeof recordTools>, tables: readon
           const { p: _gone, ...still } = top;
           rest[field] = still;
         }
-        moves.push({ table: t.name, from: r, to: { ...rest, updatedAt: now } as AppRecord });
+        const to = { ...rest, updatedAt: now } as AppRecord;
+        // The import finished one that comes back: the next one, which nobody has touched, goes with it.
+        const got = t.repeats ? tools.roll(t, r, to, (k) => rowsOf(t.name).find((o) => o.id === k)) : { to };
+        const next = got.drop && may("remove", t.name, got.drop) && !tools.linked([...tables], t, got.drop, (n) => tools.over(new Map(rowsOf(n).map((o) => [o.id, o])))) ? rowsOf(t.name).find((o) => o.id === got.drop) : undefined;
+        moves.push({ table: t.name, from: r, to: !got.drop ? to : next ? got.to : (got.stays ?? to) });
+        if (next) moves.push({ table: t.name, from: next, to: null });
       }
     const kept = keepNeeded(moves, rowsOf);
     return { ...kept, removed: kept.moves.filter((m) => !m.to).length, restored: kept.moves.filter((m) => m.to).length, later, theirs };

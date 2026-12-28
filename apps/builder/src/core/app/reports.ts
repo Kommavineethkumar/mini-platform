@@ -106,6 +106,10 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
   // When something was said or came in is often kept as words, so that a calendar does not show every bit of it. It is a day all the same.
   const moment = (f: TableField | undefined) => f?.type === "text" && /^(at|when|came|began|started|opened|created|received|happened|asked|said(at|on)|ended|closed|finished)$/i.test(f.name);
   const isDay = (t: TableSpec, by: string | undefined) => { const f = by && by !== ADDED ? fieldOf(t, by) : undefined; return by === ADDED || ["date", "datetime"].includes(f?.type ?? "") || moment(f); };
+  /** The field that says which money a record's amounts are in, where an app keeps more than one kind. */
+  const moneyIn = (t: TableSpec) => t.fields.find((f) => ["choice", "text"].includes(f.type) && !f.works && [f.name, f.label ?? ""].some((n) => /currency$/i.test(n.trim())));
+  /** Whether a number is an amount of money: not how many, how long or how good. */
+  const isMoney = (f: TableField) => f.works || /price|amount|cost|total|value|fee|budget|sum|paid|pay|revenue|income|expense|salary|rent|bill|invoice|deposit|balance|spen[dt]|charge|tax/i.test(`${f.name} ${f.label ?? ""}`);
   const groupable = (f: TableField) => !f.works && ["choice", "list", "yesno", "link", "record", "text"].includes(f.type);
 
   /** The day a record is about: its own first date, unless that is when something is to happen, else the day it was added. */
@@ -157,6 +161,11 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
 
   // ---- reading what was saved
 
+  /** The field a saved report means, by the name it has now: it may have been called something else when the report was made. */
+  const meant = (t: TableSpec, name: unknown) => fieldOf(t, name) ?? t.fields.find((f) => f.moved?.some((o) => o.name === name));
+  /** What a report asks for, as it is said now: a choice may have got another word. */
+  const saidNow = (f: TableField | undefined, is: string) => Object.entries(f?.was ?? {}).find(([was]) => was.toLowerCase() === is)?.[1].toLowerCase() ?? is;
+
   /** A report as it can be drawn in this app now, or null. What the app no longer keeps is left out. */
   const read = (x: unknown): Report | null => {
     const v = x && typeof x === "object" ? (x as Record<string, unknown>) : null;
@@ -168,22 +177,23 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       if (!t) continue;
       const part: ReportPart = { table: t.name, look: "figure" };
       if (g.of !== undefined) {
-        if (fieldOf(t, g.of)?.type !== "number") continue;
-        part.of = String(g.of);
+        const f = meant(t, g.of);
+        if (f?.type !== "number") continue;
+        part.of = f.name;
         if (g.average === true) part.average = true;
       }
       if (g.by !== undefined) {
-        const f = fieldOf(t, g.by);
+        const f = meant(t, g.by);
         if (g.by !== ADDED && g.by !== WHO && !(f && (groupable(f) || isDay(t, f.name)))) continue;
-        part.by = String(g.by);
+        part.by = f?.name ?? String(g.by);
         if (isDay(t, part.by) && PERS.includes(g.per as ReportPer)) part.per = g.per as ReportPer;
       }
       const only = g.only && typeof g.only === "object" ? (g.only as Record<string, unknown>) : null;
       if (only) {
-        const f = fieldOf(t, only.field);
+        const f = meant(t, only.field);
         // Without its condition a figure would say something else.
         if ((only.field !== WHO && !(f && groupable(f))) || typeof only.is !== "string") continue;
-        part.only = { field: String(only.field), is: only.is.slice(0, 200) };
+        part.only = { field: f?.name ?? String(only.field), is: saidNow(f, only.is.slice(0, 200)) };
       }
       const can = looks(part);
       part.look = LOOKS.includes(g.look as ReportLook) && can.includes(g.look as ReportLook) ? (g.look as ReportLook) : (can[0] as ReportLook);
@@ -295,6 +305,12 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     }
     const whole = measureOf(part, rows);
     if (part.of && whole.many < rows.length) notes.push(`${num(rows.length - whole.many)} of ${num(rows.length)} ${rows.length === 1 ? t.one : t.many} ${rows.length - whole.many === 1 ? "has" : "have"} no ${tools.say(fieldOf(t, part.of) as TableField)}.`);
+    // Euros and rupees make no sum: whoever reads one has to know.
+    const money = moneyIn(t), amount = part.of ? fieldOf(t, part.of) : undefined;
+    if (money && amount && isMoney(amount) && part.by !== money.name) {
+      const kinds = grouper(t, money.name, rowsOf), used = new Map(rows.filter((r) => typeof (r as Record<string, unknown>)[amount.name] === "number").flatMap((r) => kinds.of(r)).filter((x) => x.key).map((x) => [x.key, x.label] as const));
+      if (used.size > 1) notes.push(`These are in ${num(used.size)} currencies (${[...used.values()].sort().slice(0, 4).join(", ")}${used.size > 4 ? " and more" : ""}) and are added up as they are. Split them by ${tools.say(money)} to see each.`);
+    }
     const out: ReportResult = { title: "", measure: capital(what(t, part)), split: "", look: part.look, rows: [], chart: [], total: whole.value, many: rows.length, notes };
 
     if (when?.was) {
@@ -392,18 +408,24 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       // One that is worked out is the one the person cares for: a line's total rather than its price.
       const main_ = numbers.find((f) => f.works && !mean(f)) ?? numbers.find((f) => !mean(f)) ?? numbers[0];
       const sum: Pick<ReportPart, "of" | "average"> = main_ ? { of: main_.name, ...(mean(main_) ? { average: true as const } : {}) } : {};
-      if (main_) figures.push({ table, ...sum, look: "figure" });
+      // Amounts of more than one currency: a figure for each of the most used, and what is split otherwise is counted.
+      const money = main_ && isMoney(main_) && !mean(main_) ? moneyIn(t) : undefined;
+      const used = money ? valuesOf(t, money.name, rowsOf).filter((x) => x.is && rows.some((r) => String(r[money.name] ?? "").trim().toLowerCase() === x.is && typeof r[main_?.name ?? ""] === "number")) : [];
+      const apart = used.length > 1 ? money : undefined;
+      if (apart) for (const x of used.slice(0, 3)) figures.push({ table, ...sum, look: "figure", only: { field: apart.name, is: x.is } });
+      else if (main_) figures.push({ table, ...sum, look: "figure" });
       if (i > 1) return;
-      const kinds = t.fields.filter((f) => f.type === "choice");
+      // How often a record comes back is no kind of it.
+      const kinds = t.fields.filter((f) => f.type === "choice" && !f.repeat);
       const kind = kinds.find((f) => /status|stage|state/i.test(f.name)) ?? kinds[0];
-      const other = kinds.find((f) => f !== kind) ?? (kind ? undefined : t.fields.find((f) => ["yesno", "list"].includes(f.type)));
+      const other = apart && apart !== kind ? apart : kinds.find((f) => f !== kind) ?? (kind ? undefined : t.fields.find((f) => ["yesno", "list"].includes(f.type)));
       const link = t.fields.find((f) => ["link", "record"].includes(f.type) && rows.some((r) => r[f.name]));
       const day = ownDay(t, rows as unknown as AppRecord[]);
       const days = new Set(rows.map((r) => dayIn(r as unknown as AppRecord, day)).filter(Boolean));
-      if (days.size > 2) charts.push({ table, ...(main_ && !mean(main_) ? sum : {}), by: day, look: "line" });
+      if (days.size > 2) charts.push({ table, ...(main_ && !mean(main_) && !apart ? sum : {}), by: day, look: "line" });
       if (kind) charts.push({ table, by: kind.name, look: "bars" });
       if (other) charts.push({ table, ...(kind && main_ ? sum : {}), by: other.name, look: looks({ table, by: other.name, ...(kind && main_ ? sum : {}) })[0] as ReportLook });
-      if (link && i === 0) charts.push({ table, ...sum, by: link.name, look: "bars" });
+      if (link && i === 0) charts.push({ table, ...(apart ? {} : sum), by: link.name, look: "bars" });
       if (shared && i === 0) charts.push({ table, by: WHO, look: "bars" });
     });
     return { title: "Overview", span: "all", parts: [...figures.slice(0, 4), ...charts.slice(0, 6)] };

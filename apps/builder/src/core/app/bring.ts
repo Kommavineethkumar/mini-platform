@@ -24,6 +24,8 @@ export interface Taken {
   added: AppRecord[];
   /** Changed records, as they were and as they will be. */
   updated: { from: AppRecord; to: AppRecord }[];
+  /** What comes after records that come back and that a row finished. Not in `put`: they were made here, not brought in. */
+  after: AppRecord[];
   skipped: number;
   problems: RowProblem[];
 }
@@ -76,7 +78,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
   const matches = new Map<string, AppRecord | null>();
   if (by) for (const r of rowsOf(t.name)) if (key(r[by.name])) matches.set(key(r[by.name]), matches.has(key(r[by.name])) ? null : r);
 
-  const out: Taken = { put: [], added: [], updated: [], skipped: 0, problems: [] };
+  const out: Taken = { put: [], added: [], updated: [], after: [], skipped: 0, problems: [] };
   const made = new Map<string, AppRecord[]>();
   const now = Date.now();
   const own = rowsOf(t.name);
@@ -163,7 +165,13 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
       }
     },
     done: (): Taken => {
-      const full = own.length + out.added.length;
+      // Finished here like anywhere else. Set back, it is set back alone.
+      for (const [id, u] of t.repeats ? changed : []) {
+        const got = tools.roll(t, u.from, u.to, (k) => next.get(k));
+        changed.set(id, { from: u.from, to: got.stays ?? got.to });
+        if (got.next) out.after.push(got.next);
+      }
+      const full = own.length + out.added.length + out.after.length;
       if (full > o.limit) throw new Error(`There is room for ${o.limit.toLocaleString("en-US")} ${t.many}, and this would make ${full.toLocaleString("en-US")}. Take fewer rows, or remove some ${t.many} first.`);
       for (const [name, records] of made) {
         const spec = tables.find((x) => x.name === name) as TableSpec;
@@ -234,7 +242,7 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
   const isOf = (list: readonly string[], word: string) => list.includes(word) || list.some((w) => word.startsWith(`${w} `));
 
   /** How sure it is that a column belongs to a field, 0 when it cannot. */
-  const score = (t: TableSpec, f: TableField, c: SheetColumn): number => Math.max(scoreAs(f.name, t, f, c), f.label ? scoreAs(f.label, t, f, c) : 0);
+  const score = (t: TableSpec, f: TableField, c: SheetColumn): number => Math.max(scoreAs(f.name, t, f, c), f.label ? scoreAs(f.label, t, f, c) : 0, ...(f.moved ?? []).map((o) => scoreAs(o.name, t, f, c) - 10));
   const scoreAs = (name: string, t: TableSpec, f: TableField, c: SheetColumn): number => {
     if (f.type === "file" || f.works) return 0;
     const a = bare(name);
@@ -402,7 +410,8 @@ export function recordWriter(tools: Tools, kind: string) {
       if (given.length > limit) throw new Error(`This copy has ${given.length.toLocaleString("en-US")} ${t.many}. There is room for ${limit.toLocaleString("en-US")}.`);
       const records = new Map<string, AppRecord>();
       for (const item of given as unknown[]) {
-        const r = item && typeof item === "object" && !Array.isArray(item) ? (item as Record<string, unknown>) : null;
+        // As one that is stored is read: a field may have got another name since the copy was made, and a choice another word.
+        const r = typeof item === "string" ? null : (tools.read(t, item) as Record<string, unknown> | null);
         if (!r || typeof r.id !== "string" || !/^[\w.:-]{1,80}$/.test(r.id)) {
           odd++;
           continue;
@@ -425,7 +434,9 @@ export function recordWriter(tools: Tools, kind: string) {
           continue;
         }
         const who = Object.fromEntries(["addedBy", "addedById"].flatMap((k) => (typeof r[k] === "string" && !t.fields.some((f) => f.name === k) ? [[k, tools.text(r[k], 120, false)]] : [])));
-        records.set(r.id, { ...who, ...fields, id: r.id, createdAt: at(r.createdAt), updatedAt: at(r.updatedAt) } as AppRecord);
+        // The day that a short month moved: without it, work of the 31st stays on the 28th.
+        const day = t.repeats && Number.isInteger(r._repeatDay) && !t.fields.some((f) => f.name === "_repeatDay") ? { _repeatDay: r._repeatDay } : {};
+        records.set(r.id, { ...who, ...day, ...fields, id: r.id, createdAt: at(r.createdAt), updatedAt: at(r.updatedAt) } as AppRecord);
       }
       out.push({ table: t, records: [...records.values()].sort(tools.order) });
     }
