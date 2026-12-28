@@ -366,7 +366,7 @@ describe("the ready-made apps for a team", () => {
       expect(now).toBe(1);
       approval = { state: "asked", by: "Tom Reed", to: ["Ana Costa", "Lena Moss"] };
       await again();
-      expect(by.text("#verdict")).toMatch(/asked in the inbox/);
+      expect(by.text("#verdict")).toMatch(/Asked in the inbox/);
       expect(by.text("#verdict")).not.toContain("Ask in the inbox");
       approval = { state: "changes", by: "Ana Costa", note: "Say good morning" };
       await again();
@@ -379,6 +379,7 @@ describe("the ready-made apps for a team", () => {
       drafts.update(d, { words: "Good morning" });
       await again();
       expect(by.text("#one-stage")).toBe("To say yes to \u00b7 Draft 1");
+      expect(by.text("#verdict")).toMatch(/Ana Costa and Lena Moss said yes before it was changed/);
       expect(by.text("#verdict")).not.toContain("inbox");
     } finally { await close(); }
   });
