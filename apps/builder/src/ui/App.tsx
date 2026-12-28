@@ -28,7 +28,7 @@ import type { FanOutStart } from "./FanOut";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
 import type { HandHeld } from "./HandPanel";
-import { foldPointed, listFull, notePin, pinNext, pinOfComment, pointOn, pointedPaths, relocate, splitPointed, withPointed, type Pointed } from "../core/point";
+import { foldPointed, listFull, notePin, onOneLine, pinNext, pinOfComment, pointOn, pointedPaths, relocate, splitPointed, withPointed, type Pointed } from "../core/point";
 import { beforeOf, compareOn } from "../core/compare";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
 import { ideasFor, ideasOn } from "../core/ideas";
@@ -96,7 +96,7 @@ import { failedWords } from "../core/app/failedWords";
 import { noAnswerWords } from "../core/app/noAnswer";
 import { withAnswer } from "../core/app/planread";
 import { answerText, askedText, type PlanQuestion } from "../core/app/questions";
-import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
+import { BuildStage, CutStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
 import { Header, type MoreTarget } from "./Header";
 import { forLocalInstall, PublishMenu, type InstalledApp, randomHex } from "./PublishMenu";
@@ -115,6 +115,8 @@ import { askedArrival } from "../core/draftCreate";
 import type { TaskLink } from "@mini/sdk/taskLink";
 import { askTitle, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
 import { buildingIn } from "../core/sideRows";
+import { cutWords, type KeptWork, type Unfinished } from "../core/app/unfinished";
+import { useUnfinished } from "./useUnfinished";
 import {
   APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, changeWordsParam, suggestParam, teamAppParam, handoffId, fixVibeParam, nameAppParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
 } from "../core/handoff";
@@ -473,6 +475,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [stoppedFirst, setStoppedFirst] = useState<string | undefined>(undefined);
   /** The version whose change the person stopped: the chat says so while that version is on show and nothing else was asked. */
   const [stoppedAt, setStoppedAt] = useState<string | undefined>(undefined);
+  /** The version whose last checks were left out, because the AI model stopped answering. */
+  const [cutShortAt, setCutShortAt] = useState<string | undefined>(undefined);
+  /** What Builder has of an app or a change it was cut off from, and the way on (ui/useUnfinished.ts). */
+  const unfinished = useUnfinished(host.store, draft, running !== undefined, async (id) => buildingIn(await host.side?.api.list().catch(() => []) ?? [], Date.now()).has(id));
+  const cutOff = unfinished.left;
   /** The test is on show (ui/TestFix.tsx), and the last change came from it: what it did is said there. */
   const [testing, setTesting] = useState(false);
   const [byTest, setByTest] = useState(false);
@@ -530,7 +537,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // question, something to allow, or a change that came to nothing (with no app yet, the stage says so).
   const [side, setSide] = useState<WorkSide>("app");
   const needsAnswer = Boolean((planAsk && !draft.app && planAsk.project === draft.projectId) || running?.uses || running?.approval?.length);
-  useEffect(() => { if (needsAnswer || ((unsent || stoppedAt) && !(testing && byTest) && currentDraft.current?.app)) setSide("chat"); }, [needsAnswer, unsent, stoppedAt]);
+  useEffect(() => { if (needsAnswer || ((unsent || stoppedAt || cutOff) && !(testing && byTest) && currentDraft.current?.app)) setSide("chat"); }, [needsAnswer, unsent, stoppedAt, cutOff]);
   useEffect(() => { if (running?.ask) setSide("app"); }, [running?.ask]);
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
@@ -1115,7 +1122,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const appIdeas = useMemo(() => (atStart ? ideasFrom(readCatalog(loadedActions), dayOf(new Date()), webAtStart) : []), [atStart, loadedActions, webAtStart]);
   // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
   // was stopped or another one started meanwhile.
-  const runAsk = async (ask: string, base: Draft, ctl = new AbortController(), answered?: { question?: string }) => {
+  // `from`: what an earlier turn of the same ask had when it was cut off (core/app/unfinished.ts); this one goes on from there.
+  const runAsk = async (ask: string, base: Draft, ctl = new AbortController(), answered?: { question?: string }, from?: Unfinished) => {
     const model = host.model;
     if (!model) return;
     if (runCtl.current !== ctl) runCtl.current?.abort();
@@ -1126,6 +1134,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setUnsent(null);
     setStoppedFirst(undefined);
     setStoppedAt(undefined);
+    setCutShortAt(undefined);
     setPlanAsk(null);
     outcome.current = null;
     declined.current = false;
@@ -1143,6 +1152,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     // the person's own that takes over ends the session's turn, so the stage does not wait on it.
     const tgRun = tg.current?.ctl === ctl ? tg.current : null;
     if (!tgRun) endTogether(tg.current, "stopped");
+    // A session's turn belongs to its group, which asks again itself: nothing of it waits here.
+    const keeps = tgRun ? undefined : unfinished.begin(base, ask, { ...(answered?.question ? { answered: answered.question } : {}), ...(from ? { from } : {}) });
     let tgEnd: TogetherEnd = "stopped";
     if (tgRun) {
       tgRun.fresh = !base.app;
@@ -1196,6 +1207,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(answered?.question ? { answered: answered.question } : {}),
         // The finished app is read once against the plan's "done when" list.
         review: true,
+        ...(from ? { resume: from } : {}),
+        ...(keeps ? { onKeep: (work: KeptWork) => { if (live()) keeps.onKeep(work); } } : {}),
+        onDone: (line) => { if (live()) setRunning((r) => r && { ...r, done: [...(r.done ?? []), line] }); },
         onPlan: (plan) => { if (live()) setRunning((r) => r && { ...r, plan }); },
         onQuiet: (quiet) => { if (live()) setRunning((r) => r && { ...r, quiet }); },
         // Steps made for each build (Labs): what the writing reply says of its own steps, as it streams. A session's turn always
@@ -1230,7 +1244,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             answer.current = null;
             ctl.signal.removeEventListener("abort", refuse);
             if (tgRun && !tgRun.end) { tgRun.waiting = false; pushTogether(); }
-            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.plan ? { plan: r.plan } : {}), ...(r.steps ? { steps: r.steps } : {}) });
+            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.done ? { done: r.done } : {}), ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.plan ? { plan: r.plan } : {}), ...(r.steps ? { steps: r.steps } : {}) });
             resolve(ok);
           };
           const refuse = () => settle(false);
@@ -1258,7 +1272,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             answer.current = null;
             ctl.signal.removeEventListener("abort", refuse);
             if (tgRun && !tgRun.end) { tgRun.waiting = false; pushTogether(); }
-            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.steps ? { steps: r.steps } : {}) });
+            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.done ? { done: r.done } : {}), ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.steps ? { steps: r.steps } : {}) });
             resolve(ok);
           };
           const refuse = () => settle(false);
@@ -1271,6 +1285,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),
       });
       if (!live()) return;
+      keeps?.end();
       if (result.questions) {
         setPlanAsk({ ask, questions: result.questions, picks: [], ...(base.projectId ? { project: base.projectId } : {}) });
         outcome.current = "unsent";
@@ -1311,6 +1326,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         const named = next.app?.header.name;
         update(!next.name.trim() && named ? { ...next, name: named } : next);
         setProblem(result.status === "failed" ? result.problems[0]?.message : undefined);
+        if (result.cutShort) setCutShortAt(versionOf(next));
         outcome.current = result.status === "failed" ? "failed" : declined.current ? "declined" : "ok";
         if (tgRun) { tgRun.screen = next.app ? screenFor(next.app.html) : tgRun.screen; tgEnd = result.status === "failed" ? "failed" : "done"; }
       } else if (result.status === "failed") {
@@ -1324,8 +1340,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (!live()) return;
       outcome.current = "unsent";
       tgEnd = "failed";
-      if (e instanceof engine.ModelAccessError) setModelStatus({ access: "denied", message: e.message });
-      else setUnsent({ ask, message: noAnswerWords(e) });
+      // The model may not be used: Builder says so at the top, and what there is waits until it may.
+      const refused = e instanceof engine.ModelAccessError, message = noAnswerWords(e);
+      if (refused) setModelStatus({ access: "denied", message: e.message });
+      if (!keeps?.end("failed", refused ? undefined : message) && !refused) setUnsent({ ask, message });
     } finally {
       clearInterval(beat);
       if (live()) {
@@ -1471,6 +1489,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (now.access === "none") { setUnsent({ ask, message: NEEDS_MODEL }); return; }
     }
     send(ask);
+  };
+  /** Goes on with what was cut off, where it stopped. */
+  const goOn = async () => {
+    const d = currentDraft.current;
+    if (!cutOff || !d) return;
+    if (modelStatus?.access === "none" && host.model) {
+      const now = await host.model.catalog().catch((): ModelStatus => ({ access: "none" }));
+      setModelStatus(now);
+      if (now.access === "none") { connectModel?.(); return; }
+    }
+    void runAsk(cutOff.ask, d, undefined, cutOff.answered ? { question: cutOff.answered } : undefined, cutOff);
   };
   const send = (ask: string) => {
     // With a question waiting, what is sent is its answer.
@@ -1681,7 +1710,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const ctl = runCtl.current;
     runCtl.current = null;
     ctl?.abort();
-    if (ctl) outcome.current = "stopped";
+    if (ctl) { outcome.current = "stopped"; unfinished.end("stopped"); }
     if (ctl && !currentDraft.current?.app) setStoppedFirst(currentDraft.current?.projectId);
     if (ctl) setStoppedAt(versionOf(currentDraft.current));
     setRunning(undefined);
@@ -1901,9 +1930,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setSample(undefined);
       setStageData("empty");
       setAtStart(false);
-      const asked = host.model ? askedArrival(next) ?? wantedArrival(next) : null;
+      // Cut off while it was made: it opens where it stopped, with Go on, and not with its words on Start.
+      const kept = host.model && !next.app && !next.visual ? await unfinished.look(next) : null, cut = kept !== "elsewhere" && kept;
+      if (switchSeq.current !== seq) return;
+      const asked = host.model && !cut ? askedArrival(next) ?? wantedArrival(next) : null;
       if (!asked) setArrival((a) => (a?.from === "agent" ? null : a));
-      if (next.app) setWorking(true);
+      if (next.app || cut) setWorking(true);
       else {
         if (asked) { setArrival(asked); setArrivalProblem(undefined); }
         setWorking(false);
@@ -2858,6 +2890,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             onDismiss: () => { setStartedFor(null); setNotHere(true); },
           } } : {})}
           {...(trailLab && arrival?.screen ? { sketch: <ArrivedSketch screen={arrival.screen} /> } : {})}
+          {...(cutOff && cutOff.why !== "stopped" && !running && (!arrival || arrival.quiet) ? { cutOff: {
+            text: draft.app ? `A change to ${activeTitle} isn't finished: ${onOneLine(splitPointed(cutOff.ask).said)}` : `Builder was cut off while it made this: ${askTitle(cutOff.ask)}`,
+            onGoOn: () => { setArrival(null); setAtStart(false); setWorking(true); void goOn(); }, onDiscard: unfinished.letGo,
+          } } : {})}
           problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
           onSend={async (ask) => {
             // With no model nothing can be made: the words stay in the box and connecting one is next, not an empty app.
@@ -3001,6 +3037,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               : {})}
             {...(unsent && !running ? { unsent: { ask: unsent.ask, message: unsent.message, ...(draft.app ? { onRetry: () => void sendWithModel(unsent.ask) } : {}) } } : {})}
             {...(stoppedAt !== undefined && stoppedAt === versionOf(draft) ? { stopped: true } : {})}
+            {...(cutOff && !unsent && !planAsk ? { cutOff: { ask: cutOff.ask, ...(cutOff.why ? { why: cutOff.why } : {}), ...(draft.app ? { words: cutWords(cutOff, false), onGoOn: () => void goOn(), onDiscard: unfinished.letGo } : {}) } } : {})}
+            {...(cutShortAt !== undefined && cutShortAt === versionOf(draft) ? { cutShort: true } : {})}
             onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)), onPin: (path: string) => { setSide("app"); setOpenPin((o) => ({ key: (o?.key ?? 0) + 1, path })); } } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)} onFixLeft={send}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             published={liveVersion(draft)?.turn} canGoTo={(i) => Boolean(draft.app && (canGoTo(draft.app, i) || canGoForwardTo(draft.app, i)))} onGoTo={versionTo}
@@ -3100,6 +3138,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
               : running
                 ? <BuildStage step={running.step} quiet={narrow && running.quiet === true} detail={running.progress} plan={running.plan} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} />
+                : cutOff && !unsent && !planAsk
+                  ? <CutStage words={cutWords(cutOff, true)} failed={cutOff.why === "failed"} goOn={() => void goOn()} {...(cutOff.why === "stopped" ? { startOver: () => send(cutOff.ask) } : { edit: () => fillBox(splitPointed(cutOff.ask).said) })} />
                 : unsent
                   ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)}
                       edit={() => fillBox(splitPointed(unsent.ask).said)} />
