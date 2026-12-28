@@ -557,3 +557,32 @@ describe("what a list comes to, in more than one currency", () => {
     expect(tools.apart(hours, { name: "hours", type: "number", required: false } as never, [{ hours: 1, currency: "EUR" }, { hours: 2, currency: "INR" }])).toEqual([]);
   });
 });
+
+describe("a list that is a board and a calendar too", () => {
+  const WAYS = 'const ways = document.createElement("div"); document.querySelector("main").append(ways); const show = () => recordViews(ways, "visits", { list }); visits.onChange(show); show(); window.edit = (id) => editor("visits", visits.get(id));\n';
+  const buttons = (p: Person) => ([...p.win.document.querySelectorAll("button")] as unknown as HTMLElement[]).filter((b) => !b.closest("[hidden]"));
+  const press = (p: Person, words: string) => wait(() => { const b = buttons(p).find((x) => x.textContent === words); if (!b) throw new Error(`no ${words}`); b.click(); });
+  it("starts the next one when a card is moved to Done, and Undo takes both back", async () => {
+    const p = await alone([visit("a", { repeats: "Every week" })], page(VISITS, WAYS)), card = () => p.el("[data-k='o:a']");
+    await press(p, "Board");
+    for (const status of ["Doing", "Done"]) {
+      await wait(() => { if (!all(p).includes(`a ${status} 2099-01-05`)) card()?.dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "]", bubbles: true, cancelable: true }) as never); expect(all(p)).toContain(`a ${status} 2099-01-05`); });
+    }
+    await wait(() => expect(all(p)).toEqual(["a Done 2099-01-05", "a Planned 2099-01-12"]));
+    await press(p, "Undo");
+    await wait(() => expect(all(p)).toEqual(["a Planned 2099-01-05"]));
+  });
+  it.each([
+    ["es", { nombre: "text!", tipo: "choice: Casa | Taller", etapa: "choice: Nuevo | Hecho", nacimiento: "date", fechaInicio: "date", fechaFin: "date" }, "Nuevo"],
+    ["de", { nombre: "text!", art: "choice: Haus | Werk", fortschritt: "choice: Neu | Fertig", geburtstag: "date", beginn: "date", ende: "date" }, "Neu"],
+  ])("finds how far and when in an app whose fields have %s names", async (_lang, fields, first) => {
+    const [, , how, , from = "", to = ""] = Object.keys(fields);
+    const p = await alone([], page({ one: "visita", title: "nombre", fields }, `${WAYS}visits.add(${JSON.stringify({ nombre: "Asha", [from]: "2027-01-30", [to]: "2027-02-02" })});`));
+    await press(p, "Board");
+    await wait(() => expect(p.el(".mk-lanes").textContent).toContain(first));
+    expect(how).toBeTruthy();
+    await press(p, "Calendar");
+    await press(p, "Go to January 2027");
+    await wait(() => expect(p.el("[data-at='2027-01-31'] .mk-item")).toBeTruthy());
+  });
+});
