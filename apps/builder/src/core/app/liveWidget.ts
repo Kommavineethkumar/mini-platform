@@ -150,7 +150,10 @@ export function liveAnswers(cfg: LiveWorkerConfig, tools: ReturnType<typeof reco
         rows = taken((await shared(spec.name)).map(slim));
         // Somebody the team's records are closed to keeps their own, as in the app.
         closed = shared.closed();
-        if (closed && (rows = taken((await store.load(spec.name, slim)) as unknown[])).length) shared = null;
+        if (closed) {
+          shared = null;
+          rows = taken((await store.load(spec.name, slim)) as unknown[]);
+        }
       } else {
         rows = taken((await store.load(spec.name, slim)) as unknown[]);
         if (!rows.length && cfg.team) {
