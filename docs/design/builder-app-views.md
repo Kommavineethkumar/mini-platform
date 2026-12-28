@@ -20,6 +20,8 @@ for oneself or for everyone who shares the records.
   have not seen. **Save as new view** keeps their own beside it.
 - A view that asks for something that is gone (a client who was removed) finds nothing and says "not here any more". Showing every
   record under the view's name would be wrong without a word.
+- A view keeps working when the app's next version calls a field or a choice something else, and for a teammate who still has the
+  version before. One that goes by a filter the list does not have reads "(not for this list)" and cannot be picked.
 
 ## Where it is offered
 
@@ -39,7 +41,8 @@ A board, calendar or chart that is drawn from what the finder found follows the 
   preview and at publishing, never to the app's own html.
 
 A view is `{ q, by, sort, also }`: the words, the filters by field, the order, and what the app itself gave. It holds no records.
-`savedViews` compares what is on screen with the view as it was opened, so it knows whether anything changed.
+`savedViews` compares what is on screen with the view as it was opened, so it knows whether anything changed. A field is kept under its first
+name (`moved` in the table's schema), which every version of the app can read, and turned into today's when the view is read.
 
 A person's own are in the app's storage, `app:views:<table>`, and the last chosen one in `app:view:<list>`. They go into a copy of the
 app's data like everything else there.

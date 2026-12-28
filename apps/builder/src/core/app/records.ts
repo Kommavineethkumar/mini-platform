@@ -1688,7 +1688,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         marks(io);
       }
 
-      const views = makeViews(win, local, cfg.views, () => store?.views?.() ?? null, () => store?.sharing?.()?.workspace ?? null);
+      const views = makeViews(win, local, cfg.views, () => store?.views?.() ?? null, () => store?.sharing?.()?.workspace ?? null, (table) => byName(table)?.fields ?? []);
       return {
         table: (name: unknown) => {
           const t = byName(String(name));

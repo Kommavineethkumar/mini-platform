@@ -328,7 +328,7 @@
     {
       "id": "builder.app.take.v1",
       "title": "Keep a copy of an app from another workspace",
-      "description": "For Mini's own window only, after the person chose Copy to another workspace in Builder: any other caller is refused. It keeps an app the person made in one of their workspaces as a copy in this one, or as the next version of a copy that is here already or of the app that it was copied from. Nothing is installed, shared or published.",
+      "description": "For Mini's own window only, after the person chose Move or copy to another workspace in Builder: any other caller is refused. It keeps an app the person made in one of their workspaces as a copy in this one, or as the next version of a copy that is here already or of the app that it was copied from. Nothing is installed, shared or published.",
       "input": {
         "type": "object",
         "properties": {
@@ -362,6 +362,7 @@
             },
             "required": ["id", "version"]
           },
+          "token": { "type": "string", "maxLength": 60, "description": "The press that asks. Asked again with the same one, no second copy is made." },
           "took": { "type": "array", "maxItems": 100, "description": "Versions from this workspace that the other app took in, and when: what the two last had in common is worked out from it.", "items": { "type": "object" } },
           "since": { "type": "number", "description": "What the other app took in before this time is not known any more." }
         },
@@ -372,7 +373,8 @@
         "properties": {
           "project": { "type": "string" },
           "name": { "type": "string" },
-          "number": { "type": "integer", "description": "The version that the app is at now." }
+          "number": { "type": "integer", "description": "The version that the app is at now." },
+          "mark": { "type": "string", "description": "What it was like when it was put here, for Undo." }
         },
         "required": ["project", "name", "number"]
       },
@@ -414,6 +416,8 @@
                 "now": { "type": "integer" },
                 "at": { "type": "string" },
                 "source": { "type": "boolean", "description": "It is the app that the other one was copied from." },
+                "away": { "type": "boolean", "description": "It was moved away from here. Bringing it to a version brings it back." },
+                "inMini": { "type": "boolean", "description": "The person's own Mini has a version of it." },
                 "both": { "type": "boolean", "description": "Both sides' changes fit in one page." },
                 "newer": { "type": "object", "description": "The app as it is here, when only this one was changed." }
               },
@@ -450,11 +454,43 @@
           "keeps": { "type": "boolean" },
           "uses": { "type": "array", "items": { "type": "string" } },
           "fromTeam": { "type": "boolean" },
-          "shown": { "type": "boolean" }
+          "shown": { "type": "boolean" },
+          "given": { "type": "boolean", "description": "Other people have a version of it, or their admin was asked." },
+          "inMini": { "type": "boolean", "description": "The person's own Mini has a version of it." }
         },
         "required": ["project", "name", "header", "html", "number", "version"]
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.app.move.v1",
+      "title": "Finish or undo moving an app to another workspace",
+      "description": "For Mini's own window only, after the person chose Move or copy to another workspace in Builder: any other caller is refused. It puts an app that is in the other workspace already out of the list here, with its chat and versions kept, or takes a move back. An app that was changed since stays where it is. Nothing is installed, shared or published.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "step": { "type": "string", "enum": ["leave", "own", "back", "untake"], "description": "leave: put the app away here. own: the one that was made is the app that the person's Mini has from here on. back: bring it back here. untake: take away what the move put here." },
+          "app": { "type": "string", "maxLength": 100, "description": "Builder's id of the app in this workspace." },
+          "token": { "type": "string", "maxLength": 60, "description": "The press that asked. Asked again with the same one, nothing is done twice." },
+          "version": { "type": "string", "maxLength": 64, "description": "The version that was taken there. When the app has another one now, it stays." },
+          "only": { "type": "boolean", "description": "Only finish a move that had left already." },
+          "was": { "type": "object", "description": "The id, the version and what was published of the app that moved." },
+          "mark": { "type": "string", "maxLength": 64, "description": "What it was like when it was put here. When it is not like that now, it stays." },
+          "keep": { "type": "boolean", "description": "It was here before the move, so it stays." }
+        },
+        "required": ["step", "app", "token"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "done": { "type": "boolean" },
+          "was": { "type": "object" },
+          "mark": { "type": "string" }
+        },
+        "required": ["done"]
+      },
+      "sideEffect": "local",
       "handler": "worker"
     },
     {
@@ -1096,8 +1132,8 @@
     {
       "key": "labsCarry",
       "type": "boolean",
-      "title": "Copy an app to another workspace",
-      "description": "An app you made in one of your workspaces can be copied to another, to go on with there: the app as it is now, its name and its icon. What people put in it, your chat and the earlier versions stay where they are.",
+      "title": "Move or copy an app to another workspace",
+      "description": "An app you made in one of your workspaces can go to another, to go on with there: the app as it is now, its name and its icon. What people put in it, your chat and the earlier versions stay where they are.",
       "default": true
     },
     {

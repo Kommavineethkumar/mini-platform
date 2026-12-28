@@ -50,6 +50,7 @@ const MINE = personalCollabScope("ws_1", { workspace: "My space" });
 const EVERY = [...Object.values(READS), "notes.list.v1", "notes.search.v1", "files.search.v1", "files.widget.recent.v1"];
 const card = (thing: object & { title: string }, o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 240, h: 112, rot: 0, fill: "neutral", stroke: "neutral", text: thing.title, ...o, thing });
 const TASK = { kind: "task", id: "t1", title: "Fix login" }, NOTE = { kind: "note", id: "n1", title: "Plan" }, SHEET = { kind: "file", path: "Launch/budget.csv", title: "budget.csv" };
+const from = (thing: object & { title: string }, place: { workspace: string; project?: string }) => ({ ...thing, place });
 const BOARD = { columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }] };
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
@@ -472,6 +473,17 @@ describe("cards from your other apps", () => {
     await press(must(way(), "the button"));
     expect(mocks.openItem).toHaveBeenCalledWith({ app: "dev.mini.teamboard", key: "task:t9", context: { account: "acc_1", org: "org_1", workspace: "ws_1", project: "prj_2" } });
     expect(mocks.openView).not.toHaveBeenCalled();
+  });
+
+  it("opens a card that came with a board from another workspace there", async () => {
+    await open(MINE, { "a:1": card(from(TASK, { workspace: "ws_9" })), "a:2": card(from(NOTE, { workspace: "ws_9", project: "prj_9" }), { y: 200 }) });
+    expect(asked()).toEqual([]);
+    await clickAt(100, 50);
+    await press(must(way(), "the button"));
+    expect(mocks.openView.mock.calls.at(-1)?.[0]).toEqual({ app: "dev.mini.teamboard", view: "main", params: { task: "t1" }, context: { workspace: "ws_9" } });
+    await clickAt(100, 250);
+    await press(must(way(), "the button"));
+    expect(mocks.openView.mock.calls.at(-1)?.[0]).toMatchObject({ app: "dev.mini.notes", context: { workspace: "ws_9", project: "prj_9" } });
   });
 
   const sent = (o: object = {}) => ({ handoff: { v: 1, id: `abcdefgh${Math.random().toString(36).slice(2, 8)}`, at: Date.now(), from: "notes", title: "Plan", groups: [{ title: "Plan", items: [{ text: "First point" }, { text: "Second point" }] }], thing: NOTE, ...o } });

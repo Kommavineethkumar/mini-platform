@@ -126,6 +126,8 @@ export interface Milestone {
   status: "open" | "closed";
   createdAt?: number;
   updatedAt?: number;
+  /** A personal board's only: the move that brought it here (moveModel.ts). */
+  brought?: string;
   /** Counted by the portal; `doneTasks` are the ones in the last column of their board. */
   totalTasks?: number;
   doneTasks?: number;

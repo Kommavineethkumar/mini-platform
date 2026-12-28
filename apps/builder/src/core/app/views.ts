@@ -46,12 +46,16 @@ export interface Views {
   save(view: { id?: string; name: string; state: ViewState; team?: boolean; rev?: number }): Promise<string>;
   remove(id: string): Promise<void>;
   onChange(fn: () => void): void;
+  /** Every name a field of the table has had, today's first, and the words of its choice that are called something else today. */
+  field?(name: string): { names: string[]; was: Record<string, string> };
 }
+/** A field of the table as far as a view goes by it (records.ts `TableField`). */
+export interface ViewField { name: string; moved?: readonly { name: string }[]; was?: Record<string, string> }
 
 export const VIEW_LIMITS = { own: 30, name: 40, state: 4000 } as const;
 
 /** Serialised into the page (records.ts): nothing here may come from outside. */
-export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { key?: string | null }) => void): void }, local: { getItem(key: string): string | null; setItem(key: string, value: string): void }, limits: { own: number; name: number; state: number }, shared: () => TeamViews | null, workspace: () => string | null): (table: string) => Views {
+export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { key?: string | null }) => void): void }, local: { getItem(key: string): string | null; setItem(key: string, value: string): void }, limits: { own: number; name: number; state: number }, shared: () => TeamViews | null, workspace: () => string | null, fields: (table: string) => readonly ViewField[] = () => []): (table: string) => Views {
   type Kept = { id: string; name: string; state: ViewState };
   type Theirs = Kept & { table: string; by: string; rev: number };
   const subs = new Set<() => void>();
@@ -182,6 +186,11 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
     onChange(fn) {
       subs.add(fn);
     },
+    field(name) {
+      const all = fields(table), low = name.toLowerCase();
+      const f = all.find((x) => x.name === name) ?? all.find((x) => x.moved?.some((o) => o.name === name)) ?? all.find((x) => x.name.toLowerCase() === low);
+      return { names: f ? [f.name, ...(f.moved ?? []).map((o) => o.name)] : [], was: { ...f?.was } };
+    },
   });
 }
 
@@ -193,7 +202,7 @@ const css = JSON.stringify(
 
 /**
  * `savedViews(o)`: `select` picks a view, `keys` are the buttons for the one at hand. `now()` says what the list shows, `show(state)`
- * makes it so without drawing, `words(state)` says it for a person, `draw()` draws the app again, `clear()` takes the search and
+ * makes it so without drawing, `keys()` names the filters there are, `words(state)` says it for a person, `draw()` draws the app again, `clear()` takes the search and
  * filters off. A ready-made page gives its `list` and `bar` in their place. Call `sync()` before the list is worked out and `look(on)` after; `on`: something is searched or picked.
  */
 export const VIEWS_BLOCK = r`function savedViews(o) {
@@ -206,6 +215,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     const some = () => Object.fromEntries(Object.entries(list.picks).filter((x) => x[1]));
     o = {
       ...o,
+      keys: () => [...bar.querySelectorAll("[data-filter]")].map((f) => f.dataset.filter),
       show: (s) => { list.text = box.value = s.q || ""; list.picks = { ...s.by }; list.held = { ...s.by }; },
       now: () => { const q = list.text.trim(), by = some(); return { ...(q ? { q } : {}), ...(Object.keys(by).length ? { by } : {}) }; },
       name: (s) => [...said(s), s.q].filter(Boolean).join(", ").slice(0, 40),
@@ -220,7 +230,13 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   }
   let at = "", took = "", stood = null, first = null, drawn = "", newer = false;
   try { at = String(JSON.parse(localStorage.getItem(where)) || ""); } catch {}
-  const all = () => (api ? api.list() : []).filter((v) => (v.state.at || "") === (o.at || "")), one = () => all().find((v) => v.id === at) || null;
+  // A view may come from another version of the app: it is kept under the first name of a field, and read under today's. One that
+  // goes by a filter this list does not have would show too much, so it is told apart and cannot be picked.
+  const names = (k) => (api && api.field ? api.field(k).names : []), oldest = (k) => (names(k)[0] === k ? names(k).filter((n) => names(n)[0] === k).at(-1) : k), today = (k) => (o.keys().includes(k) ? k : names(k).find((n) => o.keys().includes(n)));
+  const turn = (s, name, word) => ({ ...s, ...(s.by ? { by: Object.fromEntries(Object.entries(s.by).map(([k, x]) => [name(k) || k, word(k, x)])) } : {}), ...(s.sort ? { sort: s.sort.replace(/[^-].*/, (k) => name(k) || k) } : {}) });
+  const out = (s) => turn(s, oldest, (k, x) => x);
+  const fit = (v) => ({ ...v, odd: Object.keys(v.state.by || {}).some((k) => !today(k)), state: turn(v.state, (k) => today(k) || names(k)[0], (k, x) => { const was = api.field ? api.field(k).was : {}; return Object.hasOwn(was, x) ? was[x] : x; }) });
+  const all = () => (api ? api.list() : []).filter((v) => (v.state.at || "") === (o.at || "")).map(fit), one = () => all().find((v) => v.id === at && !v.odd) || null;
   const hold = (id) => {
     at = id;
     took = "";
@@ -247,7 +263,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     b.addEventListener("click", run);
     return b;
   };
-  const keep = (v, state) => api.save({ id: v.id, name: v.name, state, team: v.team, rev: v.rev }).then(() => { took = JSON.stringify(state); stood = now(); newer = false; o.draw(); select.focus(); }, (e) => undoToast(e.message));
+  const keep = (v, state) => api.save({ id: v.id, name: v.name, state: out(state), team: v.team, rev: v.rev }).then(() => { took = JSON.stringify(state); stood = now(); newer = false; o.draw(); select.focus(); }, (e) => undoToast(e.message));
   const ask = (v) => {
     const d = miniEl("dialog", "dialog mk-view", null, { "aria-labelledby": "mini-view-title" }), f = miniEl("form"), bar = miniEl("div", "toolbar mk-end"), state = v ? v.state : now(), team = api.team();
     const name = miniEl("input", "field", null, { required: "", maxlength: 40, autocomplete: "off", "aria-label": "Name" }), label = miniEl("label", "label", "Name"), wrong = miniEl("p", "sub", "", { role: "alert" }), said = [o.words(state), v && v.by ? "Made by " + v.by : ""].filter(Boolean).join(" · ");
@@ -269,7 +285,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
       o.clear();
       hold("");
       o.draw();
-      undoToast(v.name + " removed", () => api.save({ name: v.name, state: v.state, team: v.team }).then((id) => {
+      undoToast(v.name + " removed", () => api.save({ name: v.name, state: out(v.state), team: v.team }).then((id) => {
         hold(id);
         const back = one();
         if (back) take(back);
@@ -282,7 +298,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     f.addEventListener("submit", (e) => {
       e.preventDefault();
       save.disabled = true;
-      api.save({ id: v ? v.id : undefined, name: name.value, state, team: open, rev: v ? v.rev : undefined }).then((id) => {
+      api.save({ id: v ? v.id : undefined, name: name.value, state: out(state), team: open, rev: v ? v.rev : undefined }).then((id) => {
         hold(id);
         took = JSON.stringify(state);
         stood = now();
@@ -299,7 +315,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     name.select();
   };
   select.addEventListener("change", () => {
-    const v = all().find((x) => x.id === select.value);
+    const v = all().find((x) => x.id === select.value && !x.odd);
     o.clear();
     hold(v ? v.id : "");
     if (v) take(v);
@@ -332,11 +348,11 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
         f.value = o.list.picks[f.dataset.filter] = x;
         f.hidden = false;
       }
-      const on = o.list ? Boolean(o.now().q || o.now().by) : is, list = all(), v = list.find((x) => x.id === at) || null, moved = v ? !same(now(), stood) : on || (first && !same(now().sort, first.sort));
-      const key = JSON.stringify([list.map((x) => [x.id, x.name, x.team]), at, v && v.may, moved, newer, Boolean(api)]);
+      const on = o.list ? Boolean(o.now().q || o.now().by) : is, list = all(), v = one(), moved = v ? !same(now(), stood) : on || (first && !same(now().sort, first.sort));
+      const key = JSON.stringify([list.map((x) => [x.id, x.name, x.team, x.odd]), at, v && v.may, moved, newer, Boolean(api)]);
       if (key !== drawn) {
         drawn = key;
-        const group = (label, rows) => { const g = miniEl("optgroup", "", null, { label }); g.append(...rows.map((x) => miniEl("option", "", (x.id === at ? "View: " : "") + x.name, { value: x.id }))); return rows.length ? [g] : []; };
+        const group = (label, rows) => { const g = miniEl("optgroup", "", null, { label }); g.append(...rows.map((x) => miniEl("option", "", (x.id === at ? "View: " : "") + x.name + (x.odd ? " (not for this list)" : ""), { value: x.id, ...(x.odd ? { disabled: "" } : {}) }))); return rows.length ? [g] : []; };
         select.replaceChildren(miniEl("option", "", v ? "Everything" : "Views", { value: "" }), ...group("Yours", list.filter((x) => !x.team)), ...group("The team's", list.filter((x) => x.team)));
         select.value = v ? v.id : "";
         select.hidden = !list.length;
