@@ -29,6 +29,8 @@ export interface ProjectInfo {
 const PROJECTS = "builder:projects:v2";
 /** A change an agent wrote for an app that is made already (core/appChange.ts): beside the app, so an open Builder never saves over it. */
 export const changeKey = (projectId: string) => `builder:change:${projectId}`;
+/** What Builder has of an app or a change it was cut off from (core/app/unfinished.ts): beside the app, never in it. */
+export const unfinishedKey = (projectId: string) => `builder:unfinished:${projectId}`;
 /** The rows of the spreadsheet an app was made from (core/keptRows.ts): beside the app, never in it. */
 export const ROWS_KEY = "builder:rows:";
 const CURRENT = "builder:current";
@@ -344,6 +346,20 @@ export class Store {
       return text;
     } catch { return null; }
   }
+  /** What was left of a turn that was cut off, as storage has it (`readKept` reads it). */
+  async unfinished(id: string): Promise<unknown> {
+    const key = unfinishedKey(id);
+    if (!this.kv) return this.memory.get(key);
+    try { return await this.kv.get(key); } catch { return undefined; }
+  }
+  /** Keeps it, or lets it go. A failure is not told: the app itself is safe, and only going on from there would be lost. */
+  keepUnfinished(id: string, value: object | null): Promise<void> {
+    return this.enqueue(async () => {
+      const key = unfinishedKey(id);
+      if (!this.kv) { if (value) this.memory.set(key, value); else this.memory.delete(key); return; }
+      try { await this.kv.set(key, value); } catch { /* as above */ }
+    });
+  }
   /** Give a kept project a new name, in its payload and in the list. Which project Builder opens on does not change. */
   rename(id: string, name: string): Promise<void> {
     return this.enqueue(async () => {
@@ -380,6 +396,8 @@ export class Store {
       const key = `project:${id}`;
       this.pendingProjects.delete(id);
       await this.writeKey(key, null);
+      // Written only where there is something, so a delete stays the few writes it is.
+      if (this.kv) { try { if (await this.kv.get(unfinishedKey(id))) await this.kv.set(unfinishedKey(id), null); } catch { /* it is found by its app alone, which is gone */ } } else this.memory.delete(unfinishedKey(id));
       if (id.startsWith("legacy:")) await this.writeKey(draftKey(id.slice("legacy:".length)), null);
       const stored = parseProjects(this.memory.get(PROJECTS));
       if (this.kv) {
