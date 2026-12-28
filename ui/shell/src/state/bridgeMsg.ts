@@ -28,6 +28,7 @@ import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@m
 import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type FilesInto } from "@mini/types/fileDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { isAppId, isFieldName, isRecordId, parseAppFields, type AppFieldValue } from "@mini/types/appRecords";
+import { parseWorkAsk, type WorkAsk } from "@mini/types/moveWork";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_NAMED_BYTES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseHandNote, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import { pickTitle } from "@mini/types/sharedPick";
@@ -279,6 +280,9 @@ export type AppMessage =
   | { type: "appRecords.kinds"; id: string }
   | { type: "appRecords.read"; id: string; app: string; table: string }
   | { type: "appRecords.change"; id: string; app: string; table: string; record: string; fields: Record<string, AppFieldValue>; expect?: Record<string, AppFieldValue> }
+  // One thing of the app's own to another workspace (frame/moveWorkFrames.ts checks the app and the frame). Answered with
+  // `work.move.result {re, ok}`.
+  | ({ type: "work.move"; id: string } & WorkAsk)
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -914,6 +918,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (d.withWords === undefined) return { type: "places.take", id, view, params, carries: d.carries, what };
       const withWords = d.carries === "shape" ? plainParams(d.withWords, TAKE_NAMED_BYTES_MAX) : null;
       return withWords ? { type: "places.take", id, view, params, carries: d.carries, withWords, what } : null;
+    }
+    case "work.move": {
+      const ask = parseWorkAsk(d);
+      return id && ask ? { type: "work.move", id, ...ask } : null;
     }
     case "beside.note": { // an id and a title, both bounded and free of control characters; null says no note is open
       if (d.note === null) return { type: "beside.note", note: null };

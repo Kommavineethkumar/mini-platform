@@ -36,7 +36,7 @@ export function newBoardName(random: () => string = () => crypto.randomUUID()): 
 }
 
 /** JSON with keys sorted, so two equal shapes read the same whatever order their fields were stored in. */
-function stable(v: unknown): string {
+export function stable(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
   if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(",")}}`;
   return JSON.stringify(v) ?? "null";

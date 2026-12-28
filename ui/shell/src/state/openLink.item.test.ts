@@ -88,7 +88,8 @@ describe("where an item's link leads", () => {
     expect(itemLinkContext(tree, { ...active, project: "prj_1" }, { workspace: "ws_1" })?.project).toBeUndefined();
   });
   it("is nowhere for a place that is not theirs, a project they do not see, or a workspace only on this computer", () => {
-    for (const place of [{ workspace: "ws_2" }, { workspace: "ws_1", project: "prj_9" }, { workspace: "local:ws_1" }, { workspace: "acct_1/ws_1" }]) expect(itemLinkContext(tree, tree.active, place)).toBeNull();
+    for (const place of [{ workspace: "ws_2" }, { workspace: "ws_1", project: "prj_9" }, { workspace: "local:ws_9" }, { workspace: "local:ws_1", project: "prj_1" }, { workspace: "acct_1/ws_1" }]) expect(itemLinkContext(tree, tree.active, place)).toBeNull();
+    expect(itemLinkContext(tree, tree.active, { workspace: "local:ws_1" })).toEqual({ workspace: "local:ws_1" }); // the person's own, on this computer
     expect(itemLinkContext({ ...tree, accounts: [] }, tree.active, { workspace: "ws_1" })).toBeNull();
     expect(itemLinkContext(null, null, { workspace: "ws_1" })).toBeNull();
   });
