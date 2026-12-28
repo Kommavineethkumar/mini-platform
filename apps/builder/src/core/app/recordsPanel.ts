@@ -598,9 +598,9 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const joins = (f: TableField | undefined) => f?.type === "text" || f?.type === "long";
     const missing = t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno" && !j.map.includes(f.name));
     const rows = j.read.rows.length;
-    const guessed = cols.some((c, i) => c.assumed && /^date/.test(t.fields.find((f) => f.name === j.map[i])?.type ?? ""));
+    const guessed = cols.some((c, i) => c.assumed && /^(date|text$)/.test(t.fields.find((f) => f.name === j.map[i])?.type ?? ""));
     const tooMany = j.sheet.more || rows > cfg.limits.rows;
-    const stop = tooMany ? `This sheet has more than ${num(cfg.limits.rows)} rows. Split it into smaller ones, and bring them in one after the other.` : rows === 0 ? "There are no rows under the names of the columns." : missing.length > 0 ? `Choose the column with the ${tools.or(missing.map((f) => tools.say(f))).replace(" or ", " and the ")} of each ${t.one}.` : "";
+    const stop = tooMany ? `This sheet has more than ${num(cfg.limits.rows)} rows. Split it into smaller ones, and bring them in one after the other.` : rows === 0 ? "There are no rows under the names of the columns." : missing.length > 0 ? cells.needs(t, missing) : "";
     const order = j.order ?? cols.find((c) => c.assumed)?.order ?? "day";
     show("Match the columns", [
       el("p", { class: "sub" }, `${j.from ? `${j.from}: ` : ""}${num(rows)} ${are(rows, "row", "rows")}.${j.sheet.wide ? ` Only the first ${cfg.limits.columns} columns are read.` : ""}${j.again ? " The columns go where you sent them last time." : ""}`),
@@ -731,7 +731,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
             loose.push({ row: at, message: `The ${tools.say(f)} is cut to ${num(most)} characters.` });
             cell = cell.slice(0, most);
           }
-          values[f.name] = cells.value(f, cell, { order: orders[k] ?? "day", comma: comma[k] ?? false });
+          values[f.name] = cells.value(f, cell, { order: orders[k] ?? "day", comma: comma[k] ?? false, dates: /^date/.test(j.cols[g.columns[0] ?? 0]?.type ?? "") });
         } catch (err) {
           if (f.required) {
             fits = false;
@@ -833,7 +833,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       }
       const usual = f.options?.[0] ?? "";
       const options: { label: string; value: WordMeans }[] = [{ label: usual, value: { empty: true } }, ...(f.options ?? []).slice(1).map((option) => ({ label: option, value: { option } }))];
-      return el("section", {}, el("h3", {}, `${num(list.length)} ${are(list.length, "word is", "words are")} not ${/^[aeiou]/i.test(tools.say(f)) ? "an" : "a"} ${tools.say(f)} here`), el("p", { class: "sub" }, `Choose what ${are(list.length, "it is", "they are")} in this app. Without a choice it is ${usual}, the first one.`),
+      return el("section", {}, el("h3", {}, `${label(f)}: ${num(list.length)} ${are(list.length, "word is", "words are")} new here`), el("p", { class: "sub" }, `Choose what ${are(list.length, "it is", "they are")} in this app. Without a choice it is ${usual}, the first one.`),
         el("div", { class: "map" }, ...list.slice(0, 40).flatMap((w) => {
           const means = answers?.get(cells.wordOf(w.word));
           const now = means && "option" in means ? options.findIndex((o) => "option" in o.value && o.value.option === means.option) : 0;
