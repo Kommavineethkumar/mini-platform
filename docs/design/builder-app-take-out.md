@@ -34,9 +34,15 @@ in it is left out. A list with many columns lies on its side, one with very many
 there, with its pictures; after 200 pictures the names stand for the rest. A long text
 keeps its headings, lists and links, each with its address after it (`builder-app-long-text.md`). Pages are numbered where the browser can.
 
-WebKit on Linux does less: the names of the columns stand on the first page only, a wide list stays upright, pages have no numbers,
-and a row can still, now and then, be cut at the foot of a page. It counts the length of a page without the margin that the page asks
-for, which would cut a row at the foot of every one, so there `print.ts` leaves the margin to the print window.
+WebKit on Linux does less by itself: it never says the names of the columns again, takes no paper on its side from a page, and counts
+the length of a page without the margin that the page asks for, which would cut a row at the foot of every one. So there `print.ts`
+prints a copy in which a long table is parted, one table for each page with the names on top, as long as the shortest paper takes
+(US Letter, with the margins the print window starts with). The paper is turned by Mini's own window (`print_gtk.rs`), which opens
+the print window with Landscape chosen. A Mini from before that keeps a wide list upright. Two things are left there: pages have no
+numbers, and a table with a cell over several rows, or one inside a grid, is printed as it stands. Someone who picks larger margins,
+smaller paper or a larger scale in the print window gets pages that break in more places.
+
+What "Print or save" shows first is the first page as it prints: on its side where the list is too wide, and never half a row.
 
 The page stands beside `<body>` while it is printed, so an app that draws itself again does not take it away, and goes when the print
 window closes. Where a page cannot print, it is saved as a web page that any browser prints, and the window says so.

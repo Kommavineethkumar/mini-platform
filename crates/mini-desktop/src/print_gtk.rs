@@ -8,10 +8,10 @@ use crate::ops::PdfOptions;
 use gtk::glib::translate::{from_glib_full, from_glib_none, ToGlibPtr};
 use gtk::prelude::*;
 use mini_contract::{MiniError, MiniResult};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
-use webkit2gtk::{PrintOperation, PrintOperationExt as _, WebView};
+use webkit2gtk::{PrintOperation, PrintOperationExt as _, UserContentManagerExt as _, WebView, WebViewExt as _};
 
 /// GTK's "Unix print" part, which the gtk crate does not wrap. It lives in libgtk-3 itself.
 mod ffi {
@@ -72,6 +72,33 @@ pub fn dialog(page: &WebView) -> MiniResult<()> {
     });
     dialog.show();
     Ok(())
+}
+
+/// What a page says just before it prints a wide list (`window.webkit.messageHandlers.miniPaper`), since WebKit here does not take
+/// `@page { size: landscape }`.
+const TURN_HANDLER: &str = "miniPaper";
+
+/// `window.print()` in one of Mini's own windows, an app's frame included: WebKit's print window opens as always, with the paper on
+/// its side when the page asked for that right before. It only chooses what stands there first; the person sees it and can change it.
+pub fn let_pages_turn_the_paper(view: &WebView) {
+    let Some(manager) = view.user_content_manager() else { return };
+    let sideways = Rc::new(Cell::new(false));
+    let asked = sideways.clone();
+    manager.connect_script_message_received(Some(TURN_HANDLER), move |_, said| {
+        asked.set(said.js_value().is_some_and(|v| v.to_string() == "landscape"));
+    });
+    if !manager.register_script_message_handler(TURN_HANDLER) {
+        return;
+    }
+    view.connect_print(move |_, operation| {
+        // Asked for once: the next print, of another page perhaps, starts upright again.
+        if sideways.take() {
+            let setup = gtk::PageSetup::new();
+            setup.set_orientation(gtk::PageOrientation::Landscape);
+            operation.set_page_setup(&setup);
+        }
+        false
+    });
 }
 
 /// The page as a PDF. GTK's "Print to File" printer writes it into a private folder that is removed once it is read.
