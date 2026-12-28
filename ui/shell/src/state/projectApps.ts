@@ -27,8 +27,9 @@ export function workspaceOf(tree: ContextsTree | null | undefined, scope: Pick<C
   const s = scopeFor({ ...tree, active: { account: scope.account, org: scope.orgId, workspace: scope.workspaceId } }, "team");
   return s?.kind === "workspace" && s.capabilities.canRead ? s : null;
 }
+/** The workspace's own projects. One that another workspace shares with some people here is left out: the room is everyone's here, and that project isn't. */
 const projectsIn = (tree: ContextsTree | null | undefined, scope: CollabScope): readonly ProjectName[] =>
-  tree?.accounts.find((a) => a.id === scope.account)?.orgs.find((o) => o.id === scope.orgId)?.workspaces.find((w) => w.id === scope.workspaceId)?.projects ?? [];
+  tree?.accounts.find((a) => a.id === scope.account)?.orgs.find((o) => o.id === scope.orgId)?.workspaces.find((w) => w.id === scope.workspaceId)?.projects.filter((p) => !p.sharedFrom) ?? [];
 
 const reads = new Map<string, { again: boolean }>();
 async function read(team: CollabScope): Promise<void> {
@@ -47,7 +48,7 @@ async function read(team: CollabScope): Promise<void> {
 
 export interface ProjectApps {
   places: Places;
-  /** The workspace's projects as this person's account lists them. */
+  /** The workspace's own projects as this person's account lists them. */
   projects: readonly ProjectName[];
   /** The person can put apps into projects now. */
   may: boolean;

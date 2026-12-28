@@ -70,6 +70,17 @@ describe("the list", () => {
     expect(groups()[1]).toEqual(["Not in a project", "Rota", "Stock list"]);
     expect(root.textContent).not.toContain("prj_9");
   });
+  it("offers no project that another workspace shares with some people here, in front or not", async () => {
+    const projects = [...PROJECTS, { id: "prj_7", name: "Joint stand", role: "member", sharedFrom: "Events" }];
+    contexts.value = tree({ projects });
+    await open();
+    await press("Group by project");
+    expect([...document.querySelectorAll('[role="dialog"] option')].map((o) => o.textContent)).toEqual(["Autumn fair", "Launch"]);
+    act(() => render(null, root)); contexts.value = tree({ projects, project: "prj_7" });
+    await open();
+    expect(groups()).toEqual([["Ready to use", "Lunch picker", "Rota", "Stock list"]]);
+    expect(named("Choose apps")).toBeUndefined();
+  });
   it("puts apps into a project for everyone, only what was ticked, with Undo", async () => {
     await open();
     await press("Group by project");

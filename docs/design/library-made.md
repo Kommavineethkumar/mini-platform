@@ -27,6 +27,7 @@ A team that works in projects can keep the apps of one piece of work together. P
 * **Group by project** ("Choose apps" with a project in front) and **Projects** on an app's page change it, for everyone in the workspace, with
   Undo. Those who only look see the sections and no button. It moves nothing: who can add an app, and what it may do, stay as they are.
 * An app that is shared with one project alone is in that project already, and one shared with chosen people isn't put in one.
+* A project that another workspace shares with some people here isn't offered: the grouping is for everyone in this workspace.
 * The list's search finds a project by name.
 
 The team's choice is in the workspace's own room `core/projectapps`, one entry for each app in each project (`in~<project>~<app>`, value
