@@ -1,10 +1,10 @@
 // "Talk about it in a meeting": a blocker that needs more than an answer is brought to a meeting the team already has. Pure:
 // useOpenBlockers.ts keeps the room, MeetPick.tsx is the choice, and BlockerList.tsx says where it will be talked about.
 //
-// Schedule keeps its own list, "What to talk about", in a room that only Schedule can write to, and nothing another app may ask of
-// it puts words there. So what this app keeps is the word of the person who brought the blocker: which meeting, and when. It is
-// copied as it was then and does not follow a meeting that moves. The words (`toRaise`) are opened with it in Schedule, where they
-// stand in the field until the person adds them.
+// What this app keeps is the word of the person who brought the blocker: which meeting, and when. It is copied as it was then and
+// does not follow a meeting that moves. The words (`toRaise`) go on that meeting's own list, "What to talk about", with the same
+// press (`POINT_ADD`), and off it again when the person takes it back. Where Schedule has no such action, or it was refused, they are
+// opened with the meeting instead, and stand in its field until the person adds them.
 //
 // Two kinds of entry in the room of open blockers (openBlockers.ts). "meet": one for each blocker and person who brought it, over
 // for everybody once the meeting is. "still": one for each blocker, from whoever wrote it, that it is still in the way after the
@@ -16,14 +16,17 @@ import { localDay } from "./days";
 import { shortText, wayKey, when, type OpenBlocker, type RoomEntry } from "./openBlockers";
 import { listNames, type Person } from "./round";
 
-export const SCHEDULE = "dev.mini.schedule", LIST_EVENTS = "schedule.events.list.v1";
+export const SCHEDULE = "dev.mini.schedule", LIST_EVENTS = "schedule.events.list.v1", POINT_ADD = "schedule.meeting.point.add.v1", POINT_UNDO = "schedule.meeting.point.undo.v1";
 const DAY = 86_400_000, WORDS_MAX = 400, ID_MAX = 200, NAME_MAX = 80, TITLE_MAX = 120;
 /** How far ahead a meeting is looked for, and how many are offered. */
 export const AHEAD_DAYS = 27, MOST = 5;
 
 /** `event` and `day`: what opens it in Schedule. `title`, `start` and `end`: as they were when it was picked. */
 export interface Meeting { event: string; day: string; title: string; start: number; end: number }
-export interface MeetValue extends Meeting { kind: "meet"; who: string; words: string; name: string }
+/** The line on the meeting's own list. `added`: this put it there, so taking it back takes the line off too. */
+export interface OnList { id: string; version?: number; added?: true }
+/** `point`: it is on the meeting's list. Versions before 0.26 leave it out. */
+export interface MeetValue extends Meeting { kind: "meet"; who: string; words: string; name: string; point?: OnList }
 /** `until`: the end of the last meeting this was said after. */
 export interface StillValue { kind: "still"; who: string; words: string; name: string; until: number }
 
@@ -46,7 +49,7 @@ export function meetProblem(id: string, value: unknown): string | null {
 // ------------------------------------------------------------------ where it will be talked about
 
 /** `by`: who brought it there. */
-export interface Brought extends Meeting { by: Person; mine: boolean }
+export interface Brought extends Meeting { by: Person; mine: boolean; /** It is on that meeting's list already. */ point?: OnList }
 export interface Where {
   /** Still ahead or on now, the first one first. */
   ahead: Brought[];
@@ -59,7 +62,7 @@ export function whereOf(b: OpenBlocker, entries: readonly RoomEntry[], me: strin
   const all = entries.flatMap((e): Brought[] => {
     const v = e.value;
     if (v.kind !== "meet" || e.id !== meetId(b.key, e.by) || when(e) < b.from) return [];
-    return [{ event: v.event, day: v.day, title: v.title, start: v.start, end: v.end, by: { id: e.by, name: nameOf(e.by) || v.name || "Someone" }, mine: e.by === me }];
+    return [{ event: v.event, day: v.day, title: v.title, start: v.start, end: v.end, by: { id: e.by, name: nameOf(e.by) || v.name || "Someone" }, mine: e.by === me, ...(readPoint(v.point) ? { point: readPoint(v.point) } : {}) }];
   }).sort((x, y) => x.start - y.start || x.by.id.localeCompare(y.by.id));
   const ahead = all.filter(m => m.end > now).filter((m, i, list) => m.mine || !list.some((o, j) => o.event === m.event && o.day === m.day && (o.mine || j < i)));
   const still = entries.find(e => e.id === stillId(b.key) && e.by === b.who)?.value, said = Math.max(b.told, still?.kind === "still" ? still.until : -Infinity);
@@ -106,6 +109,12 @@ export function choices(lists: readonly { id: string; meetings: readonly Meeting
     else if (had.day === m.day && !had.on.includes(id)) had.on.push(id);
   }
   return [...by.values()].slice(0, MOST);
+}
+
+/** The line as Schedule or the room says it; undefined when it is not one. */
+export function readPoint(v: unknown): OnList | undefined {
+  const { id, version, added } = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  return text(id, ID_MAX) ? { id, ...(isTime(version) ? { version } : {}), ...(added === true ? { added } : {}) } : undefined;
 }
 
 // ------------------------------------------------------------------ in words
