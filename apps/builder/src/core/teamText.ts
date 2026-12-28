@@ -1,4 +1,5 @@
 // What is read from a team's room was written by someone else: their words, cleaned for a screen, and whose entry it says it is.
+import type { CollabRoom } from "@mini/sdk";
 
 export const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 /** At most `most` characters, never half of one. */
@@ -13,6 +14,14 @@ export const words = (v: unknown, most: number): string =>
 export const ownerOf = (id: string): string => id.slice(id.lastIndexOf("~") + 1);
 /** A new id's own part. */
 export const newId = (): string => [...globalThis.crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(36).padStart(2, "0")).join("");
+
+/** A team app's key as part of a room's name. */
+export const slugOf = (key: string): string => (key.split("~")[1] ?? "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "app";
+/** Takes everything out of a room. */
+export async function clearRoom(room: Pick<CollabRoom<never, never>, "batch"> & { entries(): readonly { id: string }[] }): Promise<void> {
+  const all = room.entries();
+  if (all.length) await room.batch(all.map((e) => ({ op: "del" as const, id: e.id })));
+}
 
 /** A part of an app that someone means: what it is called, and where it is in the page. */
 export interface TeamPart { label: string; path: string; /** All its words, for whoever selected it here; the team gets none of this. */ words?: string }
