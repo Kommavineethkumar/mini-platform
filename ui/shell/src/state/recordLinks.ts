@@ -3,6 +3,9 @@
 // task, and `<key>.links`, beside the app's own tables, says to everyone which task it is and how it stands. Whoever did it has the right
 // to do both, or the other side stays as it is. Loaded with the first thing that may be about a record (recordLinksOpen.ts).
 //
+// One task goes with a record. It can be linked to more of them on the Board, and those only show it: the first is the one, until it is
+// deleted or the record is taken off it.
+//
 // Never in a circle: each side is changed only while the two do not agree (`agree`), and this window's own change then finds them agreeing.
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { type CoreEntry, parseCoreDoc } from "@mini/types/coreRoom";
@@ -83,13 +86,33 @@ async function linkFor(scope: CollabScope, task: TaskNow, t: SharedTable, value:
   return { ...base, title: task.title, ...(who ? { who } : {}) };
 }
 
+/** Another task goes with this record, and still has it. In a project this person is not in, that is taken on trust. */
+async function goesWithAnother(scope: CollabScope, r: { table: SharedTable; on: RecordAt }, w: MadeWork): Promise<boolean> {
+  const link = readRecordTask((await entriesOf(scope, r.table.appId, linksRoom(r.table.team))).find((e) => e.id === taskEntry(r.on))?.value);
+  if (!link || link.task === w.task) return false;
+  const board = boardWith(scope, link);
+  if (link.project && board === scope) return true;
+  // What the Board keeps of a deleted task may outlive it for a while.
+  return (await tasksWith(board, w)).some((x) => x.task === link.task) && (await taskAt(board, link.task).catch(() => undefined)) !== null;
+}
+/** What a board keeps of the tasks that have this record. */
+const tasksWith = async (board: CollabScope, w: Pick<MadeWork, "app" | "key">): Promise<MadeWork[]> =>
+  (await entriesOf(board, BOARD, WORK)).flatMap((e) => { const x = madeWork(e); return x && x.app === w.app && x.key === w.key ? [x] : []; });
+/** The task, or null when it is deleted. */
+const taskAt = (board: CollabScope, id: string) => readTask(board.account ?? "", id).catch((e) => { if (e instanceof HostError && e.status === 404) return null; throw e; });
+/** The task of a record is gone from it: the next one on that board that has the record goes with it now. */
+async function nextTask(board: CollabScope, w: MadeWork): Promise<void> {
+  for (const x of await tasksWith(board, w)) if (x.task !== w.task && (await follow(board, x, false)) !== "gone") return;
+}
+
 // ---------------------------------------------------------------- from the Board to the record
 
-async function follow(board: CollabScope, w: MadeWork, moved: boolean): Promise<void> {
+/** Answers "gone" for a task that is deleted: nothing goes with it any more. */
+async function follow(board: CollabScope, w: MadeWork, moved: boolean): Promise<"gone" | undefined> {
   const scope = recordScope(board), at = await recordAt(w.app, w.key);
-  if (!scope || !at) return;
-  const task = await readTask(board.account ?? "", w.task).catch((e) => { if (e instanceof HostError && e.status === 404) return null; throw e; });
-  if (!task) { await keepTask(scope, at.table, at.on, null, w.task); return; }
+  if (!scope || !at || await goesWithAnother(scope, at, w)) return;
+  const task = await taskAt(board, w.task);
+  if (!task) { await keepTask(scope, at.table, at.on, null, w.task); return "gone"; }
   const record = await readRecord(scope, at.table, w.on.id);
   if (!record) { await keepTask(scope, at.table, at.on, null, w.task); return; }
   await keepTask(scope, at.table, at.on, await linkFor(board, task, at.table, record.value));
@@ -117,7 +140,7 @@ export function taskHeard(ev: MiniEvent): void {
       const board = teamOfRow({ account: str(e.account), org: str(e.orgId), note: { workspaceId: str(e.workspaceId), projectId: str(e.projectId) || null } as never });
       if (!board?.self) return;
       const mine = (await entriesOf(board, BOARD, WORK)).flatMap((x) => { const w = madeWork(x); return w?.task === id ? [w] : []; });
-      for (const w of mine) await follow(board, w, e.action !== "task.assigned");
+      for (const w of mine) if ((await follow(board, w, e.action !== "task.assigned")) === "gone") await nextTask(board, w);
     })());
   }, settle.ms));
 }
@@ -129,9 +152,9 @@ async function workHeard(ev: MiniEvent, had: Promise<CoreEntry[]> | null): Promi
   if (!added.length && !before.length) return;
   const board = teamOfRow({ account: str(ev.account), org: str(ev.orgId), note: { workspaceId: str(at.workspaceId), projectId: str(at.projectId) || null } as never }), scope = recordScope(board);
   if (!board || !scope) return;
-  for (const w of before) { const r = await recordAt(w.app, w.key); if (r) await keepTask(scope, r.table, r.on, null, w.task); }
+  for (const w of before) { const r = await recordAt(w.app, w.key); if (!r) continue; await keepTask(scope, r.table, r.on, null, w.task); await nextTask(board, w); }
   // A record that is further than a new task: the task starts where the record is, and nothing in the app changes.
-  for (const w of added) { await follow(board, w, false); await moveTo(board, w); }
+  for (const w of added) { const r = await recordAt(w.app, w.key); if (!r || await goesWithAnother(scope, r, w)) continue; await follow(board, w, false); await moveTo(board, w); }
 }
 
 // ---------------------------------------------------------------- from the record to the Board
@@ -194,6 +217,8 @@ export async function recordShown(view: Pick<SharedView, "scope" | "appId" | "ke
   const board = boardWith(scope, link);
   // In a project this person is not in: whoever is sees to it.
   if (link.project && board === scope) return;
-  if (!(await entriesOf(board, BOARD, WORK)).some((e) => { const w = madeWork(e); return w?.task === link.task && w.app === view.appId && w.key === view.key; })) { await keepTask(scope, at.table, at.on, null, link.task); return; }
-  await follow(board, { task: link.task, app: view.appId, key: view.key, on: at.on }, false);
+  const w: MadeWork = { task: link.task, app: view.appId, key: view.key, on: at.on };
+  const off = !(await tasksWith(board, w)).some((x) => x.task === link.task);
+  if (off) await keepTask(scope, at.table, at.on, null, link.task);
+  if (off || (await follow(board, w, false)) === "gone") await nextTask(board, w);
 }
