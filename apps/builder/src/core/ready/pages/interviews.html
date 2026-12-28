@@ -81,8 +81,8 @@ h3 { font-size: 16px; }
   <div class="toolbar"><button class="button primary" id="say-go"></button><button class="button quiet" type="button" id="say-cancel">Cancel</button></div>
 </form></dialog>
 <script type="application/json" data-mini-tables>
-{"jobs":{"one":"job","many":"jobs","title":"job","fields":{"job":"text!","lead":"text","places":"number!","by":"date","looks":"long","closed":"yesno"},"labels":{"job":"what is the job?","lead":"who decides","places":"how many people","by":"decide by","looks":"what we look for","closed":"we are not looking any more"}},
- "candidates":{"one":"candidate","many":"candidates","title":"name","fields":{"name":"text!","job":"link!: jobs","source":"text","page":"url","note":"long","decision":"choice: Open | Offer | Hired | Not now | Said no","why":"long","decidedBy":"text","decidedOn":"text","told":"yesno"},"labels":{"source":"how they found us","page":"their work or profile","note":"good to know","told":"they know it"}},
+{"jobs":{"one":"job","many":"jobs","title":"job","fields":{"job":"text!","lead":"text","places":"number","by":"date","looks":"long","closed":"yesno"},"labels":{"job":"what is the job?","lead":"who decides","places":"how many people","by":"decide by","looks":"what we look for","closed":"we are not looking any more"}},
+ "candidates":{"one":"candidate","many":"candidates","title":"name","fields":{"name":"text!","job":"link!: jobs","source":"text","page":"url","cv":"file","note":"long","decision":"choice: Open | Offer | Hired | Not now | Said no","why":"long","decidedBy":"text","decidedOn":"text","told":"yesno"},"labels":{"source":"how they found us","page":"their work or profile","cv":"their CV","note":"good to know","told":"they know it"}},
  "talks":{"one":"interview","many":"interviews","title":"about","fields":{"candidate":"link!: candidates","about":"text!","who":"text","at":"datetime","place":"text","says":"choice: Not yet | Strong yes | Yes | No | Strong no","good":"long","doubt":"long","saidOn":"text"},"labels":{"about":"what it is about","who":"who talks to them","at":"when","place":"where, or how","says":"should we hire them?","good":"what speaks for them","doubt":"what is in doubt"}}}
 </script>
 <script>
@@ -94,7 +94,7 @@ const WHO = { jobs: ["lead"], candidates: ["decidedBy"], talks: ["who"] };
 const QUIET = { candidates: ["decision", "why", "decidedBy", "decidedOn", "told"], talks: ["candidate", "says", "good", "doubt", "saidOn"] };
 const same = (a, b) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 const CHECK = {
-  jobs: (v) => (Number.isInteger(v.places) && v.places > 0 ? "" : "Give how many people as a whole number, 1 or more."),
+  jobs: (v) => (v.places === null || (Number.isInteger(v.places) && v.places > 0) ? "" : "Give how many people as a whole number, 1 or more."),
   candidates: (v) => (partsOf("candidates", "job", v.job).some((c) => c.id !== editing.id && same(c.name, v.name)) ? `${v.name.trim()} is already a candidate for this job.` : ""),
 };
 /** The answers, and how many minutes an interview takes. */
@@ -109,7 +109,7 @@ const made = (c) => (c.decision === "Open" ? "" : c.decision || "");
 // ---- Jobs and candidates ----
 const candidatesOf = (j) => partsOf("candidates", "job", j.id);
 const hiredFor = (j) => candidatesOf(j).filter((c) => made(c) === "Hired").length;
-const jobState = (j) => (j.closed ? "Closed" : hiredFor(j) >= j.places ? "Filled" : "Open");
+const jobState = (j) => (j.closed ? "Closed" : hiredFor(j) >= (j.places || 1) ? "Filled" : "Open");
 const jobsInOrder = () => rows("jobs").sort((a, b) => (jobState(a) !== "Open") - (jobState(b) !== "Open") || (a.by || "9").localeCompare(b.by || "9") || a.createdAt - b.createdAt);
 const job = () => TABLES.jobs.get(load("job", "")) || jobsInOrder()[0];
 const talksOf = (c) => partsOf("talks", "candidate", c.id).sort((a, b) => (a.at || "9").localeCompare(b.at || "9") || a.createdAt - b.createdAt);
@@ -127,7 +127,7 @@ const isClosed = (c) => !made(c) && talksOf(c).some((t) => isMe(t.who) && !said(
 const inOrder = () => candidatesOf(job() || {}).sort((a, b) => STAGES.indexOf(stageOf(a)) - STAGES.indexOf(stageOf(b)) || a.createdAt - b.createdAt);
 const current = () => { const all = inOrder(); return all.find((c) => c.id === load("open", "")) || all[0]; };
 const leadOf = (j) => taker("jobs", j.id, j.lead, j.job, () => changeAll("jobs", [[j.id, { lead: me() }]], `You decide: ${short(j.job)}`), "I decide", "Nobody decides yet");
-const jobWords = (j) => line(`${hiredFor(j)} of ${j.places} hired`, jobState(j) === "Open" ? j.by && `Decide by ${nearly(j.by)}` : jobState(j));
+const jobWords = (j) => line(`${hiredFor(j)} of ${j.places || 1} hired`, jobState(j) === "Open" ? j.by && `Decide by ${nearly(j.by)}` : jobState(j));
 /** When and where, and what else is at that time. */
 function whenWords(t) {
   const clash = t.at && !said(t) && rows("talks").find((o) => o.id !== t.id && o.at && !made(TABLES.candidates.get(o.candidate) || {}) && Math.abs(new Date(o.at) - new Date(t.at)) < LONG * 60000 && (o.candidate === t.candidate || same(o.who, t.who)));
@@ -174,7 +174,7 @@ function drawOne(c) {
   $("one-note").hidden = !c.note;
   const page = c.page && make("a", "button quiet", "Their work");
   if (page) { page.href = c.page; page.target = "_blank"; page.rel = "noopener noreferrer"; }
-  $("one-acts").replaceChildren(...[...talk("candidates", c), page, !shut && button("Copy as text", "quiet", () => copyText(`${c.name}, ${j?.job}`, asText(c)), "copy"), changer("Change", "quiet", "candidates", c.id, () => edit("candidates", { id: c.id }), "change")].filter(Boolean));
+  $("one-acts").replaceChildren(...[...talk("candidates", c), c.cv && button("Their CV", "quiet", () => mini.viewFile(c.cv), "cv"), page, !shut && button("Copy as text", "quiet", () => copyText(`${c.name}, ${j?.job}`, asText(c)), "copy"), changer("Change", "quiet", "candidates", c.id, () => edit("candidates", { id: c.id }), "change")].filter(Boolean));
 
   const [title, why] = what ? [{ Offer: "We make an offer", Hired: `${c.name} is hired`}[what] || what, line(c.decidedBy && `Decided by ${c.decidedBy}`, dateWords(c.decidedOn))]
     : shut ? ["Your answer is missing", "You see what the others think once you have said it yourself."]
@@ -276,7 +276,7 @@ function drawJobs() {
   $("jobs").replaceChildren(...jobsInOrder().map((j) => {
     const all = candidatesOf(j).map(stageOf);
     return make("section", "panel", make("h3", "", nameOf("jobs", j, j.job)), leadOf(j), make("p", "sub", jobWords(j)), j.looks && make("p", "note", j.looks),
-      make("p", "", line(...STAGES.map((s) => [all.filter((x) => x === s).length, s]).filter(([n]) => n).map(([n, s]) => `${n} ${s}`)) || "Nobody yet"),
+      make("p", "", line(...STAGES.map((s) => [all.filter((x) => x === s).length, s]).filter(([n]) => n).map(([n, s]) => `${n} ${s.toLowerCase().replace("int", "in int")}`)) || "Nobody yet"),
       make("div", "toolbar", named(button("See the candidates", "", () => { save("job", j.id); show("people"); }, `see ${j.id}`), `See the candidates: ${j.job}`), ...talk("jobs", j)));
   }));
 }

@@ -399,6 +399,12 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     try { return await host.request<R>(method, p, body); }
     catch (e) {
       if (e instanceof MiniApiError && e.status === 404 && known.seen) throw new MiniApiError(e.code, e.message, 404, { ...(isRecord(e.detail) ? e.detail : {}), code: "access_removed" });
+      // What waited goes out before this device read that the records are closed to this person. It is not refused: it waits
+      // on, and `sayWaiting` tells of it once that is read.
+      if (method === "POST" && e instanceof MiniApiError && e.status === 403 && isRecord(e.detail) && e.detail.can === "none") {
+        void check();
+        throw new MiniApiError("internal", e.message, 500);
+      }
       throw e;
     }
   }

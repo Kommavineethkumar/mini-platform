@@ -1342,6 +1342,8 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   const sub = (type: string, cb: (e: MiniEvent) => void) => { try { const off = host.hostEvent?.(type, cb); if (off) offs.push(off); } catch { /* event socket not ready: loads and the relay still work */ } };
   const socketGap = () => {
     if (closed || accessRemoved) return;
+    // Heard before the room was asked for, as every room does that opens while the socket is up: the read to come has it all.
+    if (!loaded && !reading) return;
     if (!online && loaded) void sync();
     else void catchUp(true);
   };
