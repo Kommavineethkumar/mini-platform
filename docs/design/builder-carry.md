@@ -31,6 +31,8 @@ other way round, except by saving files. This page says what a person can do now
 A copy is an app of its own, with its own id. Making it does not change the app it came from, and nothing is installed, shared or
 shown to a team.
 
+An app that is in Mini already, also one a teammate made, is copied with **Make a copy…**: see [A copy as a starting point](#a-copy-as-a-starting-point-for-another-team).
+
 A whole project can be copied too, with the apps made for it: see [Copying a project to another workspace](projects.md#copying-a-project-to-another-workspace).
 
 ## Moving
@@ -86,6 +88,34 @@ A move is the same copy, and then the app is put away here. The order never chan
 The window also says, when it is so: that only the person sees the copy in a team's workspace until they show it; that the app started
 from a teammate's app, whose words in the page go along; and that it works with an app that is off or missing there. That last one stops
 nothing: the part waits. When Builder itself is off there, there is no button, only that sentence about Builder.
+
+## A copy as a starting point for another team
+
+**Make a copy…** is in an open app's menu (beside its name), in the menu of its button and on its Library page, for an app made in
+Builder and everyone who has it, whoever made it. The window (`CustomiseApp.tsx`) asks where the copy goes and shows what goes along and what stays before anything is made. From a team's
+workspace, another workspace of the same organisation is picked first. The copy is an app of its own: it opens in Builder there, only
+the person sees it until they share it, and changes in one never reach the other. In the same workspace it is called "Desk copy".
+
+An app that keeps records asks one thing more:
+
+| Choice | What the copy gets |
+| --- | --- |
+| **Without its records** (picked first) | The app alone. It starts empty |
+| **With its records** | All records of every list, with the links between them. The window says how many and names one of each |
+
+- **All or none.** The shell reads the records with the person's own access when the window opens, and again at the press
+  (`ui/shell/src/state/copyRecords.ts`). Where the app shares its records, those are the shared ones. Otherwise they are what this
+  person put in. When one list is refused, or can't be read, the choice is off and says why, and a press that finds it so copies nothing.
+- **A team's records stay in its organisation** (`mayCopyTo`), and in their workspace where the organisation has "Allow export" off. A
+  policy that can't be read counts as off. Builder checks the first of these again.
+- **What stays**: files in records, who added a record and when, comments, reports, saved lists and who can do what. The other Builder
+  keeps only the fields that the page declares (`apps/builder/src/core/takeRecords.ts`). A record of another app keeps its name, and its
+  link only in the same workspace.
+- **How they get in**: they wait beside the copy in Builder, as the rows of a spreadsheet do
+  ([builder-from-sheet](builder-from-sheet.md)), show in its preview, and go into the app when it is added to Mini, once. A record goes
+  in after the ones it links to. Of two that link to each other, one link is left out and counted.
+- Up to 4 MB of records. More than that is refused before anything is made.
+- When the page itself names somebody of the team, the window says whom. That is part of the app, so it goes along either way.
 
 ## Who may do what
 

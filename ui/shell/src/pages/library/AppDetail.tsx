@@ -164,7 +164,7 @@ export function AppDetail(props: {
         {/* Whoever looks after it goes on with this app. A copy is for everybody else. */}
         {shellApp && canCustomiseApp(shellApp) && !canChangeApp(shellApp) && (keeping?.isOwner && !keeping.retired && canCarryOn(shellApp.id)
           ? <Button onClick={() => { carryOnInBuilder(shellApp.id, keeping.name, keeping.newest ?? ""); props.onClose(); }}>Change in Builder</Button>
-          : <Button onClick={() => { customiseAppInBuilder(shellApp); props.onClose(); }}>Customise in Builder</Button>
+          : <Button onClick={() => { customiseAppInBuilder(shellApp); props.onClose(); }}>Make a copy…</Button>
         )}
         {openable && shellApp && <Button kind="primary" onClick={() => { openShellApp(shellApp); props.onClose(); }}>Open</Button>}
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}

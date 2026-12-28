@@ -16,7 +16,7 @@ import { fillWithPair, pairApps, pairChoices, pairMenuFor, restorePair } from ".
 import { newLabel } from "../state/teamWrites";
 import { menuRows, setSurface, surfaces, wireSurfaces } from "../state/surfaces";
 import { asksLabel, canAskAbout, openAppAsks } from "../state/appAsksOpen";
-import { canChangeApp, canCustomiseApp, changeAppInBuilder, customiseAppInBuilder, hasLocalHome, nameAppInBuilder } from "../state/builderHook";
+import { canChangeApp, canCustomiseApp, changeAppInBuilder, customiseAppInBuilder, nameAppInBuilder } from "../state/builderHook";
 import { folds } from "./menuFold";
 import { MoreFold } from "./MoreFold";
 import { sidebarCreate } from "./sidebar/commands";
@@ -40,7 +40,7 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   const ofOpen = (isOpen ? 1 : 0) + (create ? 1 : 0);
   // Open, Open beside, Fill or Restore, the apps to pair with, the pin and Settings stay; the surfaces' rows are the rest.
   const mine = canChangeApp(a);
-  const customise = canCustomiseApp(a) && (!mine || !hasLocalHome(a.id));
+  const customise = canCustomiseApp(a);
   const asks = canAskAbout(a);
   const pinned = isPinned(a.id);
   const core = 4 + (mine ? 2 : 0) + (asks ? 1 : 0) + (customise ? 1 : 0) + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
@@ -64,7 +64,7 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
       <MenuSep />
       {mine && <MenuItem icon="wand" onClick={() => { onClose(); changeAppInBuilder(a.id); }}>Change in Builder</MenuItem>}
       {mine && <MenuItem icon="edit" onClick={() => { onClose(); nameAppInBuilder(a.id); }}>Name and icon…</MenuItem>}
-      {customise && <MenuItem icon="wand" onClick={() => { onClose(); customiseAppInBuilder(a); }}>{mine ? "Customise a copy…" : "Customise in Builder…"}</MenuItem>}
+      {customise && <MenuItem icon="wand" onClick={() => { onClose(); customiseAppInBuilder(a); }}>Make a copy…</MenuItem>}
       {asks && <MenuItem icon="chat" onClick={() => { onClose(); openAppAsks(a.id); }}>{asksLabel(a.id)}</MenuItem>}
       <MenuItem icon="pin" onClick={() => { onClose(); if (pinned) togglePin(a); else pinInSight([a.id]); }}>{pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</MenuItem>
       <TileMoves a={a} onClose={onClose} />

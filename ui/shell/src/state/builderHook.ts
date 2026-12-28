@@ -114,7 +114,7 @@ export const madeInBuilder = (a: MadeLike): boolean =>
 export const sharedFromBuilder = (a: MadeLike): boolean => madeInBuilder({ ...a, source: "file" });
 /** Whether the Builder can be asked to change this app: it made it, and it is here. It says so itself when it no longer keeps the app. */
 export const canChangeApp = (a: MadeLike): boolean => builderInstalled() && (madeInBuilder(a) || homeOf(a.id) !== undefined);
-/** Whether the installed package carries editable Builder source (`builder-source.json`) so the person can customise a copy in any workspace. */
+/** Whether the installed package carries editable Builder source (`builder-source.json`) so the person can make a copy of it in any workspace. */
 export const canCustomiseApp = (a: { customisable?: boolean }): boolean => builderInstalled() && a.customisable === true;
 /** Installed app the person asked to customise in Builder (frame/CustomiseApp.tsx). */
 export interface CustomiseRequest {
@@ -123,7 +123,7 @@ export interface CustomiseRequest {
   carryOn?: { newest: string };
 }
 export const builderCustomiseRequest = signal<CustomiseRequest | null>(null);
-/** Opens the Customise in Builder sheet for an installed app that carries editable source. */
+/** Opens the window for a copy of an installed app that carries editable source (frame/CustomiseApp.tsx). */
 export function customiseAppInBuilder(a: { id: string; customisable?: boolean; manifest: { name: string } }): boolean {
   if (!canCustomiseApp(a)) return false;
   builderCustomiseRequest.value = { appId: a.id, name: a.manifest.name.trim() || "App" };
