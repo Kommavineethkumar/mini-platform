@@ -7,6 +7,7 @@ import { checkApp } from "../src/core/app/check";
 import { readTables, tablesOf } from "../src/core/app/records";
 import { appBootSource } from "../src/core/app/runtime";
 import { surfacesOf } from "../src/core/app/surfaces";
+import { linkWorkerConfig } from "../src/core/app/madeLinks";
 import { lossesBetween } from "../src/core/app/keeps";
 import { applyFields, readFields } from "../src/core/fieldsEdit";
 import { newRow } from "../src/core/fieldRows";
@@ -140,6 +141,8 @@ it("work comes back under another word for done", async () => {
   const got = applyFields(page, (readFields(page)?.tables ?? []).map((t) => ({ ...t, rows: t.rows.map((r) => ({ ...r, options: r.options?.map((o) => (o.word === "Done" ? { ...o, word: "Sorted out" } : o)) })) })));
   if ("problem" in got) throw new Error(got.problem);
   expect(tablesOf(got.html).find((t) => t.name === "requests")?.repeats).toMatchObject({ done: ["Sorted out"], open: "New" });
+  // Mini's own apps finish it with the same word (madeLinks.ts).
+  expect(linkWorkerConfig("local.desk", tablesOf(got.html), "")?.status.requests).toMatchObject({ name: "status", done: "Sorted out" });
   await run(kv, got.html, (t) => {
     const { id } = t("requests").add({ request: "Test the alarm", due: "2027-01-31", repeats: "Every month" });
     t("requests").update(id, { status: "Sorted out" });
