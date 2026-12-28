@@ -376,6 +376,8 @@ static OWN: &[Own] = &[
     own(app_ids::CANVAS, "canvas-workshop*", "v:", Last(':')),
     own(app_ids::CANVAS, "canvas-workshop*", "i:", Writer),
     own(app_ids::CANVAS, "canvas-feedback*", "r:", Writer),
+    own(app_ids::CANVAS, "canvas-looks*", "ask:", Part(':', 1)),
+    own(app_ids::CANVAS, "canvas-looks*", "answer:", Part(':', 1)),
     own(app_ids::CREATIVE, "going", "", Last('~')),
     on_card("v:"),
     on_card("r:"),
@@ -625,6 +627,12 @@ mod tests {
             (app_ids::MOLDABLE, "shared-views", "v/usr_ben/s1"),
             (app_ids::BUILDER, "team-app-notes-x", "abc~0~usr_ben"),
             (app_ids::CANVAS, "canvas-workshop.team.t1", "v:s1:usr_ben"),
+            (app_ids::CANVAS, "canvas-looks", "ask:usr_ben:abc:1"),
+            (
+                app_ids::CANVAS,
+                "canvas-looks.team.t1",
+                "answer:usr_ben:abc:1",
+            ),
             (app_ids::CREATIVE, "going", "s1~usr_ben"),
         ] {
             let none = there(app, name, &[]);
