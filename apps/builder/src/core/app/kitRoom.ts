@@ -15,6 +15,9 @@ export const ROOM_CSS: readonly string[] = [
     // A row keeps about ten letters for its name. What stands behind it goes under it when both do not fit.
     ".item:where(:has(>.grow,>.two-line)){flex-wrap:wrap;justify-content:flex-end;row-gap:6px}",
     ".item>:where(.grow,.two-line){flex-basis:9em}",
+    // The same for a line of a ready-made app (ready/look.txt), and of what was made from one.
+    ".row:has(>.open){flex-wrap:wrap;justify-content:flex-end;row-gap:2px}",
+    ".row>.open{flex-basis:9em}",
     // So does the head of a page: its name is not broken up to keep the buttons beside it.
     ".toolbar>.grow:has(>:is(h1,h2)){flex-basis:max(160px,9em)}",
     ":where(.item)>:where(.button:not(.grow),.tag){flex-shrink:0}",

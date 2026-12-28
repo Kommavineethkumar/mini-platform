@@ -6,7 +6,7 @@ import { ROOM_CSS } from "../src/core/app/kitRoom";
 import { applyStyle, DEFAULT_STYLE } from "../src/core/app/look";
 import { sanitize } from "../src/core/app/sanitize";
 import { bootTextRoom, pageByText, sizesByText } from "../src/core/app/textRoom";
-import { draftOf } from "../src/core/blueprints";
+import { DEFAULT_BLUEPRINT, draftOf } from "../src/core/blueprints";
 import { installPackage } from "../src/core/package";
 import { buildAppDoc } from "../src/core/preview";
 import type { Draft } from "../src/core/types";
@@ -49,7 +49,7 @@ describe("text sizes follow the size people chose", () => {
 });
 
 const NEW_APP = applyStyle('<!doctype html><html><head><title>List</title><style>.mine{font-size:15px}@media (max-width:700px){.mine{color:red}}</style></head><body><main class="page"><h1>List</h1></main><script>const x = 1;</script></body></html>', DEFAULT_STYLE);
-const installed = (html: string) => unzipStored(installPackage({ ...draftOf(), name: "List", app: { html: sanitize(html).html, header: { name: "List", icon: "list", description: "", permissions: [], uses: [] }, turns: [], head: 0 } } as unknown as Draft))["ui/index.html"] ?? "";
+const installed = (html: string) => unzipStored(installPackage({ ...draftOf(DEFAULT_BLUEPRINT), name: "List", app: { html: sanitize(html).html, header: { name: "List", icon: "list", description: "", permissions: [], uses: [] }, turns: [], head: 0 } } as unknown as Draft))["ui/index.html"] ?? "";
 
 describe("the page of a made app", () => {
   it("has its sizes and the part that keeps its breakpoints in step, in the preview and where it is installed", () => {
