@@ -3,7 +3,7 @@
 // homeWorkStore.ts asks, frame/HomeComing.tsx draws.
 //
 // Schedule knows an event's thing by the way back its app gave with "Send to…", so only a thing with such a way back is asked about. An
-// event only the person can see comes without its title and is "Busy", as in "Today across your workspaces" (acrossDay.ts).
+// event only the person can see comes without its title and is "Busy", as in "Your work across workspaces" (acrossDay.ts).
 import * as MINI from "@mini/types/appIds";
 import { plainName } from "@mini/types/projectNames";
 import { clock } from "./acrossDay";

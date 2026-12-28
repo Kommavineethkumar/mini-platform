@@ -128,8 +128,8 @@ node tools/team-live.mjs down
 ```
 
 Everyone has a Mini of their own and Mini's real shell in a Chromium window: an admin, two members, somebody who may only look and a
-guest, or whoever `--people` names. `--made` adds ready-made apps of Builder to all of them. A script gets the people and presses
-what a person would press:
+guest, or whoever `--people` names. `--made` adds ready-made apps of Builder to all of them, and `--made-html /tmp/board.html` apps
+from pages you wrote (`local.liveboard`). A script gets the people and presses what a person would press:
 
 ```js
 export default async ({ who, check, until, must }) => {

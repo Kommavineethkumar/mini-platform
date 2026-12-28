@@ -1,5 +1,5 @@
-// Today across your workspaces, on the home page (labs.acrossDay): what is left of today in each workspace, on one line of hours, and
-// which events are at the same time. Pure: acrossDayStore.ts reads, frame/HomeAcross.tsx draws.
+// "Your work across workspaces" on the home page (labs.acrossDay), its line of hours: what is left of today in each workspace, and which
+// events are at the same time. The list of work under it is acrossWork.ts. Pure: acrossDayStore.ts reads, frame/HomeAcross.tsx draws.
 //
 // What apps answer is checked field by field: titles are other people's words, so they are one cut line of plain text. A workspace that
 // did not answer is never drawn as free: it keeps what it last said today and says that it could not be read. An event that Schedule says
@@ -39,7 +39,6 @@ export function placesOf(tree: ContextsTree | null | undefined, active: Context 
 
 export interface DayEvent { /** Empty for a private event: only its time is known. */ id: string; title: string; start: number; end: number; allDay: boolean; /** The day it starts on, as Schedule names it. */ day: string }
 export interface DayEvents { events: DayEvent[]; /** Schedule says it could not give them all. */ partial: boolean }
-export interface Reading { events: Got<DayEvents>; tasks: Got<number> }
 
 type Row = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -59,46 +58,31 @@ export function readDay(out: unknown, now: number): Got<DayEvents> {
   return { events: events.sort((a, b) => a.start - b.start || a.end - b.end), partial: o.truncated === true || o.incomplete === true };
 }
 
-/** `teamboard.tasks.list.v1`: how many are due today or late, and open. Done is what Board calls done: the reviewed board's own column, else the last one. A task whose column is not known is not counted. */
-export function readDue(out: unknown, today: string): Got<number> {
-  const o = row(out), board = row(o.board);
-  if (!Array.isArray(o.tasks)) return "failed";
-  const done = str(board.doneColumn) || str(rows(board.columns).at(-1)?.id);
-  return rows(o.tasks).filter((t) => {
-    const due = /^\d{4}-\d{2}-\d{2}/.exec(str(t.due))?.[0], column = str(t.columnId);
-    return !!due && due <= today && !!done && !!column && column !== done;
-  }).length;
-}
-
 /** What is known of a workspace's day, kept for the session in memory only. */
-export interface Held extends DayEvents { today: string; tasks: number; schedule: "ok" | "none" | "failed"; board: "ok" | "none" | "failed" }
+export interface Held extends DayEvents { today: string; schedule: "ok" | "none" | "failed" }
 
 /** The last answer with a new reading on it: what did not answer keeps what it said earlier today. */
-export function hold(last: Held | undefined, r: Reading, today: string): Held {
-  const was = last?.today === today ? last : undefined;
-  const day = typeof r.events === "object" ? r.events : r.events === "failed" && was ? was : { events: [], partial: false };
-  return {
-    today, events: day.events, partial: day.partial, schedule: typeof r.events === "object" ? "ok" : r.events,
-    tasks: typeof r.tasks === "number" ? r.tasks : r.tasks === "failed" && was ? was.tasks : 0, board: typeof r.tasks === "number" ? "ok" : r.tasks,
-  };
+export function hold(last: Held | undefined, got: Got<DayEvents>, today: string): Held {
+  if (typeof got === "object") return { today, ...got, schedule: "ok" };
+  const was = got === "failed" && last?.today === today ? last : undefined;
+  return { today, events: was?.events ?? [], partial: was?.partial ?? false, schedule: got };
 }
 
 // ---------------------------------------------------------------- the lanes
 
-export interface Lane { place: Place; /** With a time, not over yet. */ events: DayEvent[]; allDay: DayEvent[]; tasks: number; /** What could not be read, in words. */ note: string; /** Schedule answered: an empty lane is a free one. */ sure: boolean }
+export interface Lane { place: Place; /** With a time, not over yet. */ events: DayEvent[]; allDay: DayEvent[]; /** What could not be read, in words. */ note: string; /** Schedule answered: an empty lane is a free one. */ sure: boolean }
 
-/** A lane for each workspace that has answered or failed to today, and has Schedule or a board with something due. */
+/** A lane for each workspace that has answered or failed to today, and has Schedule. */
 export function lanesOf(places: readonly Place[], held: ReadonlyMap<string, Held>, now: number, today: string): Lane[] {
   return places.flatMap((place) => {
     const h = held.get(place.key);
-    if (!h || h.today !== today || (h.schedule === "none" && h.board !== "failed" && !h.tasks)) return [];
+    if (!h || h.today !== today || h.schedule === "none") return [];
     const left = h.events.filter((e) => e.end > now);
-    const note = h.schedule === "failed" ? "Couldn't be read just now" : h.board === "failed" ? "Tasks couldn't be read just now" : h.partial ? "Some events may be missing" : "";
-    return [{ place, events: left.filter((e) => !e.allDay), allDay: left.filter((e) => e.allDay), tasks: h.tasks, note, sure: h.schedule === "ok" && !h.partial }];
+    const note = h.schedule === "failed" ? "Couldn't be read just now" : h.partial ? "Some events may be missing" : "";
+    return [{ place, events: left.filter((e) => !e.allDay), allDay: left.filter((e) => e.allDay), note, sure: h.schedule === "ok" && !h.partial }];
   });
 }
-/** Only news from another workspace is worth the space: the one in front has its own Schedule. */
-export const worthShowing = (lanes: readonly Lane[]): boolean => lanes.some((l) => !l.place.here && (l.events.length > 0 || l.allDay.length > 0 || l.tasks > 0));
+export const hasEvents = (l: Lane): boolean => l.events.length > 0 || l.allDay.length > 0;
 
 // ---------------------------------------------------------------- the line of hours
 
@@ -166,7 +150,6 @@ export function overlapWords(event: DayEvent, clashes: readonly Clash[]): string
 }
 export const eventWords = (event: DayEvent, name: string, overlaps: string): string =>
   `${event.title}, ${event.allDay ? "all day" : `${clock(event.start)} to ${clock(event.end)}`}, ${name}${overlaps ? `. ${overlaps}` : ""}`;
-export const dueWords = (n: number): string => (n === 1 ? "1 task due" : `${n} tasks due`);
 export const moreWorkspaces = (n: number): string => (n === 1 ? "And 1 more workspace" : `And ${n} more workspaces`);
 
 /** Every lane's events in one list for a narrow pane: all day first, then by the clock. */

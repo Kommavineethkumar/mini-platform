@@ -1,26 +1,26 @@
-// "Today across your workspaces" on the home page (labs.acrossDay): one lane a workspace on one line of hours, so what lies over what is
-// seen at a glance; in a narrow pane the same events as one list. What is on it is state/acrossDay.ts, the reading and the opening
-// state/acrossDayStore.ts. With the lab off, while someone else may be looking, or with nothing in another workspace: nothing is drawn.
+// "Your work across workspaces" on the home page (labs.acrossDay): one lane a workspace on one line of hours, so what lies over what is
+// seen at a glance; in a narrow pane the same events as one list. Under it, what is theirs to do (HomeAcrossWork.tsx). What is on the line is
+// state/acrossDay.ts, the reading and the opening state/acrossDayStore.ts. With the lab off, while someone else may be looking, or with nothing in another workspace: nothing is drawn.
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { useMoreRows } from "../pages/common/hooks";
 import {
-  CLASHES_MAX, ROWS_MAX, at, axisOf, blocksOf, clashWords, clashesOf, clock, dueWords, eventWords, hourMarks, hourWords, mergedRows, moreClashes, moreWorkspaces, overlapWords,
+  CLASHES_MAX, ROWS_MAX, at, axisOf, blocksOf, clashWords, clashesOf, clock, eventWords, hasEvents, hourMarks, hourWords, mergedRows, moreClashes, moreWorkspaces, overlapWords,
   type Axis, type Clash, type DayEvent, type Lane,
 } from "../state/acrossDay";
 import { acrossDay, openIn, useAcrossReads } from "../state/acrossDayStore";
-import { TEAMBOARD_APP } from "../state/crossSearch";
 import { SCHEDULE_APP } from "../state/dayGlance";
 import { labAcrossDay } from "../state/labSignals";
 import { now } from "../state/sidebar";
 import { switchContext } from "../state/store";
+import { AcrossWork } from "./HomeAcrossWork";
 import { HomeSection } from "./HomeSection";
 import { WorkspaceMosaic, mosaicSpec } from "./sidebar/WorkspaceMosaic";
 import "./homeAcross.css";
 
 /** Opens an app of the workspace in front, in this pane. */
-type OpenHere = (appId: string, params?: unknown) => unknown;
+type OpenHere = (appId: string, params?: unknown, view?: string) => unknown;
 interface Shown { lanes: readonly Lane[]; clashes: readonly Clash[]; t: number; open: OpenHere }
 
 /** Under this, for text of the usual size, the lanes are a list: a pane of about 560 px. */
@@ -70,13 +70,12 @@ function LaneEvent({ lane, event, clashes, open, style }: { lane: Lane; event: D
 }
 
 function LaneRow({ lane, axis, least, clashes, open }: { lane: Lane; axis: Axis; least: number; clashes: readonly Clash[]; open: OpenHere }) {
-  const { place, tasks, note } = lane, blocks = blocksOf(lane.events, axis, least), any = blocks.length > 0 || lane.allDay.length > 0;
+  const { place, note } = lane, blocks = blocksOf(lane.events, axis, least), any = hasEvents(lane);
   return (
     <li class="ha-lane" style={{ "--ha-hue": mosaicSpec(place.context.workspace).palette[1], "--ha-lines": String(Math.max(1, ...blocks.map((b) => b.line + 1))) }}>
       <div class="ha-head">
         {place.here ? <span class="ha-name"><WorkspaceMosaic seed={place.context.workspace} /><span>{place.name} <span class="ha-sub">Here</span></span></span>
           : <button type="button" class="ha-name ha-stop" title={`Go to ${place.name}`} aria-label={`Go to ${place.name}`} onClick={() => void switchContext(place.context)}><WorkspaceMosaic seed={place.context.workspace} /><span>{place.name}</span></button>}
-        {tasks > 0 && <button type="button" class="ha-sub ha-stop" aria-label={`${dueWords(tasks)} in ${place.name}. Open Board`} onClick={() => openIn(place, TEAMBOARD_APP, undefined, open)}>{dueWords(tasks)}</button>}
         {any && note && <span class="ha-sub">{note}</span>}
       </div>
       <div class="ha-track">
@@ -113,13 +112,15 @@ function Lanes({ lanes, clashes, t, open, size }: Shown & { size: typeof USUAL }
   );
 }
 
+const Notes = ({ lanes }: { lanes: readonly Lane[] }) => <>{lanes.filter((l) => l.note).map((l) => <p key={l.place.key} class="ha-none">{l.place.name}: {l.note}</p>)}</>;
+
 function DayList({ lanes, clashes, open }: Shown) {
   const [all, setAll] = useState(false), list = useRef<HTMLUListElement>(null);
   useMoreRows(list, all, ROWS_MAX, "[data-event]");
-  const rows = mergedRows(lanes), more = rows.length - ROWS_MAX, due = lanes.filter((l) => l.tasks > 0), notes = lanes.filter((l) => l.note);
+  const rows = mergedRows(lanes), more = rows.length - ROWS_MAX;
   return (
     <>
-      {(rows.length > 0 || due.length > 0) && (
+      {rows.length > 0 && (
         <ul ref={list} class="home-list ha-rows">
           {(all ? rows : rows.slice(0, ROWS_MAX)).map(({ lane, event }) => {
             const overlaps = overlapWords(event, clashes);
@@ -135,33 +136,27 @@ function DayList({ lanes, clashes, open }: Shown) {
               </li>
             );
           })}
-          {due.map((l) => (
-            <li key={`${l.place.key}/due`}>
-              <button type="button" class="home-row" onClick={() => openIn(l.place, TEAMBOARD_APP, undefined, open)}>
-                <span class="ha-when">Today</span>
-                <span class="home-row-text"><span class="home-row-title">{dueWords(l.tasks)} · {l.place.name}</span></span>
-              </button>
-            </li>
-          ))}
         </ul>
       )}
       {more > 0 && <Button size="sm" kind="ghost" class="ha-more" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${more} more`}</Button>}
-      {notes.map((l) => <p key={l.place.key} class="ha-none">{l.place.name}: {l.note}</p>)}
+      <Notes lanes={lanes} />
     </>
   );
 }
 
+/** With no event left anywhere the line of hours says nothing: the list is all there is, and what could not be read is said. */
 function Day({ lanes, open }: { lanes: readonly Lane[]; open: OpenHere }) {
   const box = useRef<HTMLDivElement>(null), size = useMeasure(box), t = now.value, shown = { lanes, clashes: clashesOf(lanes, t), t, open };
-  return <div ref={box} class="ha">{size.width < LIST_UNDER * size.text ? <DayList {...shown} /> : <Lanes {...shown} size={size} />}</div>;
+  return <div ref={box} class="ha">{!lanes.some(hasEvents) ? <Notes lanes={lanes} /> : size.width < LIST_UNDER * size.text ? <DayList {...shown} /> : <Lanes {...shown} size={size} />}</div>;
 }
 
 function Across({ open }: { open: OpenHere }) {
   useAcrossReads();
   const day = acrossDay.value;
   return day && (
-    <HomeSection title="Today across your workspaces" name="across">
+    <HomeSection title="Your work across workspaces" name="across">
       <Day lanes={day.lanes} open={open} />
+      <AcrossWork {...day.work} open={open} />
       {day.more > 0 && <p class="ha-none">{moreWorkspaces(day.more)}</p>}
     </HomeSection>
   );

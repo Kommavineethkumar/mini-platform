@@ -994,6 +994,7 @@ describe("turning it off", () => {
     await sam.share({ copy: false });
     await settle();
     expect(kim.state()).toMatchObject({ shared: true, using: "mine", undecided: true });
+    expect(kim.state().notice).toBeUndefined();
     expect(await rowsOf(sam)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
   });
 
