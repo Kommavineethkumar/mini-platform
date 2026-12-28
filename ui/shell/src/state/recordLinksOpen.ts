@@ -1,23 +1,27 @@
 // The ear every window has for shared records of made apps (docs/design/made-app-links.md): what this person did on the Board or in such
 // an app, what they said, asked or answered about a record, and which records are on show. What is done about it is loaded when there
-// is something: the task of a record (recordLinks.ts), the talk about it (recordTalk.ts), its approval (recordApproval.ts).
+// is something: the task of a record (recordLinks.ts), the talk about it (recordTalk.ts), its approval (recordApproval.ts), and whom its
+// notes name (recordNames.ts).
 import { effect } from "@preact/signals";
 import type { MiniEvent } from "@mini/types";
 import { recordOfKey } from "@mini/types/recordLinks";
 import { PREVIEW } from "./packPreview";
 import { sharedRef, viewsOnShow } from "./sharedItems";
 import { STARTER_APPS } from "./starterApps";
-import { eventTaps, isRuntimeWindow } from "./store";
+import { contexts, eventTaps, isRuntimeWindow } from "./store";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** What was written, also where the message leaves that out. */
 const whole = (ev: MiniEvent) => import("./heardOps").then((m) => m.heardOps(ev));
 const hub = () => import("./recordLinks");
-const talk = () => import("./recordTalk"), approval = () => import("./recordApproval");
+const talk = () => import("./recordTalk"), approval = () => import("./recordApproval"), names = () => import("./recordNames");
+/** `NAMES_KEY` of recordNames.ts, which is loaded only where there is something. */
+const NAMES_KEY = "mini.names.owed";
 let loaded = false;
 
 const TASK = /^task\.(created|moved|updated|assigned|deleted)$/;
 const COMMENTS = /^([^/]+)\/([a-z0-9]{2,16})\.comments$/;
+const RECORDS = /^([^/]+)\/([a-z0-9]{2,16})\.t-([a-z][a-z0-9_]{0,39})$/;
 const ROOMS = /\.links$|^[^/]+\/[a-z0-9]{2,16}\.t-[a-z][a-z0-9_]*$/;
 /** A shared table or its links were written, by anyone; or what the Board keeps of the things its tasks were made of. */
 export const mayBeRecords = (ev: MiniEvent): boolean => {
@@ -42,7 +46,17 @@ export function mayBeSaid(ev: MiniEvent): (() => Promise<void>) | null {
   return app && key && app !== "core" ? () => Promise.all([talk(), whole(ev)]).then(([m, told]) => m.commentsHeard(told, app, key)) : null;
 }
 
+/** This person wrote records that a workspace shares: their notes may name a teammate. */
+export function mayBeNamed(ev: MiniEvent): (() => Promise<void>) | null {
+  const [, app, team, table] = (ev.type === "portal.collab.ops" && ev.mine === true && isObj(ev.scope) && ev.scope.kind === "workspace" && isObj(ev.target) && typeof ev.target.id === "string" && RECORDS.exec(ev.target.id)) || [];
+  return app && team && table && app !== "core" ? () => Promise.all([names(), whole(ev)]).then(([m, told]) => m.namesWritten(told, app, team, table)) : null;
+}
+/** Whom a note names and who was not told yet: Mini was closed, or the team could not be reached. */
+const namesLeft = (): void => { if (localStorage.getItem(NAMES_KEY)) void names().then((m) => m.resumeNames(), () => undefined); };
+
 function onEvent(ev: MiniEvent): void {
+  void mayBeNamed(ev)?.().catch(() => undefined);
+  if (ev.type === "portal.resync") namesLeft();
   const said = mayBeSaid(ev);
   if (said) { void said().catch(() => undefined); return; }
   // What others did is only news for what is kept of a room.
@@ -57,6 +71,7 @@ export function wireRecordLinks(): void {
   if (wired || PREVIEW || isRuntimeWindow) return;
   wired = true;
   eventTaps.add(onEvent);
+  if (localStorage.getItem(NAMES_KEY)) { const stop = effect(() => { if (contexts.value?.accounts.some((a) => a.orgs.length)) queueMicrotask(() => { stop(); namesLeft(); }); }); }
   let shown = new Set<string>();
   effect(() => {
     const now = new Map(viewsOnShow.value.filter((v) => recordOfKey(v.key)).map((v) => [sharedRef(v.scope.key, v.appId, v.key), v] as const)), before = shown;
