@@ -85,6 +85,10 @@ li.row:hover { background: none; }
 .done .tick-box + .open .name { text-decoration: line-through; }
 .tick-box { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; margin-inline: -5px -3px; cursor: pointer; }
 //#end
+//#tickon
+/* A person who is here is not crossed out. */
+.done .tick-box + .open .name { text-decoration: none; }
+//#end
 [type="checkbox"] { appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--muted); border-radius: 6px; background: var(--card); cursor: pointer; }
 [type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
 [type="checkbox"]:checked::after { content: ""; width: 9px; height: 5px; border: solid var(--on-accent); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }

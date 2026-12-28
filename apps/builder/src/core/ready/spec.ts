@@ -95,6 +95,8 @@ export interface ReadyShow {
   /** What ticking a record changes, with the word for it ("Done"). */
   tick?: Js;
   tickWord?: string;
+  /** The one view where the box stands, when ticking makes no sense in the others (who is here, at the door). */
+  tickOn?: string;
 }
 
 export interface ReadyLinked {

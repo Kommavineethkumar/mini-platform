@@ -30,12 +30,33 @@
 .row .box { margin-top: 2px; }
 .row .press { min-height: 24px; font-weight: 600; line-height: 22px; }
 .row[data-on] { border-top-color: transparent; margin-inline: -12px; padding-inline: 12px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
-.row[data-done] :is(time, .press) { color: var(--muted); font-weight: 400; }
+.row:is([data-done], [data-here]) :is(time, .press) { color: var(--muted); font-weight: 400; }
 .row[data-done] .press { text-decoration: line-through; }
 .row .note { color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .here { display: flex; align-items: center; gap: 10px; color: var(--danger); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .here::after { content: ""; flex: 1; height: 2px; border-radius: 1px; background: currentColor; }
 .here + .row { border-top: 0; }
+.row .soon { color: var(--muted); font-size: 12px; font-weight: 600; }
+/* Before and after the day: lists of lines with who has them. */
+.todo, .book { flex-wrap: wrap; align-items: flex-start; gap: 6px 12px; }
+.todo > .grow, .book > .grow { flex-basis: 220px; overflow-wrap: anywhere; }
+.todo > .box { margin-top: 4px; }
+.todo .press, .book .press { font-weight: 600; }
+.todo[data-done] .press { color: var(--muted); font-weight: 400; text-decoration: line-through; }
+.book[data-no] .press { color: var(--muted); font-weight: 400; }
+.book .note { color: var(--muted); font-size: 13px; white-space: pre-wrap; }
+.group + .group { margin-top: 18px; }
+.group h3 { margin-bottom: 4px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.sum { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.big { margin-top: 12px; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.money { height: 8px; margin: 10px 0 8px; border-radius: 4px; background: var(--rest); overflow: hidden; }
+.money i { display: block; height: 100%; width: calc(var(--part) * 1%); border-radius: 4px; background: color-mix(in srgb, var(--accent) 75%, var(--card)); }
+.money[data-over] i { background: var(--danger); }
+#bookings, #points { margin-top: 16px; }
+.panel > .sub + .list { margin-top: 14px; }
+.memory { background: linear-gradient(145deg, color-mix(in srgb, var(--accent-light) 30%, var(--card)), color-mix(in srgb, var(--accent-light) 60%, var(--card))); }
+.came { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.came .field { width: 92px; }
 @media (max-width: 560px) {
   .two { grid-template-columns: minmax(0, 1fr); }
   .day > .row { grid-template-columns: 70px 18px minmax(0, 1fr); gap: 4px 10px; }
@@ -45,24 +66,44 @@
 </head>
 <body>
 <main class="page">
-  <header class="toolbar"><div class="grow"><h1>Event day</h1><p class="sub">The plan of the day, minute by minute, for everybody who helps</p></div><button class="button primary" type="button" id="new" data-mini-needs="add events">New event</button></header>
+  <header class="toolbar"><div class="grow"><h1>Event day</h1><p class="sub">From the first plan to the look back, for everybody who helps</p></div><button class="button primary" type="button" id="new" data-mini-needs="add events">New event</button></header>
   <div data-mini-team></div>
   <p class="examples" id="examples" hidden>These are examples. They go when you add an event of your own.</p>
   <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="before">Before</button>
     <button type="button" role="tab" data-view="day">The day</button>
+    <button type="button" role="tab" data-view="after">After</button>
     <button type="button" role="tab" data-view="events">All events</button>
   </nav>
 
-  <section class="view" data-tab="day">
-    <div class="panel empty" id="none" hidden>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
-      <h2>No event yet</h2><p>Add the event and its day. Then write down what happens when, and who does it.</p><button class="button primary" type="button" id="first" data-mini-needs="add events">Add an event</button>
+  <div class="panel empty" id="none" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+    <h2>No event yet</h2><p>Add the event and its day. Then write down what to do before, and what happens when.</p><button class="button primary" type="button" id="first" data-mini-needs="add events">Add an event</button>
+  </div>
+  <div class="head" id="one" hidden><div class="grow"><h2 id="event-name"></h2><p class="sub" id="event-day"></p></div><div class="toolbar" id="acts"></div></div>
+
+  <div class="panel" id="guests" hidden></div>
+
+  <section class="view" data-tab="before" hidden>
+    <div class="view" id="before-one">
+      <section class="panel memory" id="memory"><h2 id="memory-name"></h2><p class="sub">Put on the list what should go better this time.</p><ul class="list" id="memories"></ul></section>
+      <section class="panel"><div class="head"><h2 class="grow" id="todo-name"></h2><div class="whose" id="whose-before"></div><button class="button" type="button" id="add-todo" data-mini-needs="add todos">Add something to do</button></div><ul class="list" id="todos"></ul><p class="sub" id="todos-none"></p></section>
+      <section class="panel"><div class="head"><h2 class="grow">Booked for the event</h2><select class="field" id="currency" aria-label="Currency"></select><button class="button" type="button" id="add-booking" data-mini-needs="add bookings">Add an offer</button></div>
+        <p class="big" id="spent"></p><div class="money" id="spent-bar"><i></i></div><p class="sub" id="spent-more"></p><div id="bookings"></div></section>
     </div>
-    <div class="view" id="one" hidden>
-      <div class="head"><div class="grow"><h2 id="event-name"></h2><p class="sub" id="event-day"></p></div><div class="toolbar" id="acts"></div></div>
+  </section>
+  <section class="view" data-tab="day">
+    <div class="view" id="day-one">
       <div class="two" id="two" aria-live="polite"></div>
-      <div class="head"><div class="shift grow" id="shift"></div><div class="whose" id="whose"></div><button class="button" type="button" id="add-line" data-mini-needs="add lines">Add to the plan</button></div>
+      <div class="head"><div class="shift grow" id="shift"></div><div class="whose" id="whose"></div><button class="button quiet" type="button" id="wrong" data-mini-needs="add points">Something went wrong</button><button class="button" type="button" id="add-line" data-mini-needs="add lines">Add to the plan</button></div>
       <div class="panel" id="sheet"><ol class="day" id="plan"></ol><p class="sub" id="plan-none"></p></div>
+    </div>
+  </section>
+  <section class="view" data-tab="after" hidden>
+    <div class="view" id="after-one">
+      <section class="panel"><div class="head"><h2 class="grow">How it went</h2><label class="came">How many came<input class="field" id="came" type="number" min="0" inputmode="numeric"></label></div><p class="sub" id="went"></p></section>
+      <section class="panel"><div class="head"><h2 class="grow">Look back</h2><button class="button" type="button" id="add-point" data-mini-needs="add points">Add to the look back</button></div><p class="sub" id="points-none">Write down what went well and what did not, while everybody still knows it. The next event shows it to you.</p><div id="points"></div></section>
+      <section class="panel"><div class="head"><h2 class="grow" id="rest-name"></h2><button class="button" type="button" id="add-rest" data-mini-needs="add todos">Add something to do</button></div><ul class="list" id="rest"></ul><p class="sub" id="rest-none"></p></section>
     </div>
   </section>
   <section class="view" data-tab="events" hidden>
@@ -72,19 +113,26 @@
 </main>
 <!--together-->
 <script type="application/json" data-mini-tables>
-{"events":{"one":"event","many":"events","title":"name","fields":{"name":"text!","day":"date!","place":"text"},"labels":{"name":"what is it","place":"where"}},
- "lines":{"one":"part of the plan","many":"parts of the plan","title":"what","fields":{"event":"link!: events","what":"text!","at":"datetime!","minutes":"number","who":"text","where":"text","note":"long","done":"yesno","planned":"text"},"labels":{"what":"what happens","at":"starts","minutes":"minutes it takes","who":"who does it","note":"good to know"}}}
+{"events":{"one":"event","many":"events","title":"name","fields":{"name":"text!","day":"date!","place":"text","lead":"text","people":"number","budget":"number","came":"number","currency":"text","last":"text"},"labels":{"name":"what is it","place":"where","lead":"who leads it","people":"how many people you expect","budget":"what it may cost","came":"how many came"}},
+ "lines":{"one":"part of the plan","many":"parts of the plan","title":"what","fields":{"event":"link!: events","what":"text!","at":"datetime!","minutes":"number","who":"text","where":"text","note":"long","done":"yesno","planned":"text"},"labels":{"what":"what happens","at":"starts","minutes":"minutes it takes","who":"who does it","note":"good to know"}},
+ "todos":{"one":"thing to do","many":"things to do","title":"what","fields":{"event":"link!: events","what":"text!","who":"text","due":"date","note":"long","done":"yesno"},"labels":{"what":"what has to be done","who":"who does it","due":"by when","note":"good to know"}},
+ "bookings":{"one":"offer","many":"offers","title":"name","fields":{"event":"link!: events","what":"text!","name":"text!","state":"choice: Asked | Offer in | Booked | Not this one","price":"number","arrives":"datetime","contact":"text","who":"text","note":"long","paid":"yesno","here":"yesno"},"labels":{"what":"what for (the place, food, sound)","name":"who it is from","state":"how far it is","price":"what it costs","arrives":"they arrive","contact":"phone or mail","who":"who looks after it","note":"what is agreed","paid":"it is paid","here":"they are here"}},
+ "points":{"one":"point","many":"points","title":"what","fields":{"event":"link!: events","what":"text!","kind":"choice: Went wrong | Went well | Next time","who":"text","at":"text"},"labels":{"what":"what was it","kind":"what kind","who":"who says so"}}}
 </script>
 <script>
 // ---- What this app keeps ----
-const TABLES = { events: mini.table("events"), lines: mini.table("lines") };
+const TABLES = { events: mini.table("events"), lines: mini.table("lines"), todos: mini.table("todos"), bookings: mini.table("bookings"), points: mini.table("points") };
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
-const PARTS = { events: [["lines", "event"]] };
-const WHO = { lines: ["who"] };
-const HOLDS = { lines: "who" };
+const PARTS = { events: [["lines", "event"], ["todos", "event"], ["bookings", "event"], ["points", "event"]] };
+const WHO = { events: ["lead"], lines: ["who"], todos: ["who"], bookings: ["who"], points: ["who"] };
+const HOLDS = { events: "lead", lines: "who", todos: "who", bookings: "who" };
 // The time as it was planned is kept as text, so that Schedule shows each part once.
-const QUIET = { lines: ["event", "done", "planned"] };
-const CHECK = { lines: (v) => (v.minutes != null && !(v.minutes >= 0 && v.minutes <= 1440) ? "Give the minutes as a number from 0 to 1440." : "") };
+const QUIET = { events: ["came", "currency", "last"], lines: ["event", "done", "planned"], todos: ["event", "done"], bookings: ["event", "paid", "here"], points: ["event", "at"] };
+const CHECK = {
+  events: (v) => (v.people < 0 || v.budget < 0 ? "Give the people and the cost as numbers from 0." : ""),
+  lines: (v) => (v.minutes != null && !(v.minutes >= 0 && v.minutes <= 1440) ? "Give the minutes as a number from 0 to 1440." : ""),
+  bookings: (v) => (v.price < 0 ? "Give the cost as a number from 0." : v.state === "Booked" && v.price == null ? "Write what it costs before you book it. 0 is fine." : ""),
+};
 
 //together
 
@@ -95,6 +143,22 @@ const linesOf = (e) => partsOf("lines", "event", e.id).sort((a, b) => a.at.local
 const isPast = (e) => daysTo(e.day) < 0;
 const inOrder = () => rows("events").sort((a, b) => isPast(a) - isPast(b) || (isPast(a) ? b.day.localeCompare(a.day) : a.day.localeCompare(b.day)));
 const current = () => TABLES.events.get(load("open", "")) || inOrder()[0];
+const byDue = (a, b) => a.done - b.done || (a.due || "9").localeCompare(b.due || "9") || a.createdAt - b.createdAt;
+/** What is due after the day itself stands under After: paying, thanking, bringing things back. */
+const isAfter = (x, e) => !!x.due && x.due > e.day;
+const todosOf = (e, after) => partsOf("todos", "event", e.id).filter((x) => isAfter(x, e) === after).sort(byDue);
+const STATES = ["Booked", "Offer in", "Asked", "Not this one"];
+const bookingsOf = (e) => partsOf("bookings", "event", e.id).sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state) || (a.price ?? 1e12) - (b.price ?? 1e12) || a.createdAt - b.createdAt);
+const bookedOf = (e) => bookingsOf(e).filter((x) => x.state === "Booked");
+const KINDS = ["Went wrong", "Went well", "Next time"];
+const pointsOf = (e) => partsOf("points", "event", e.id).sort((a, b) => (a.at || "9").localeCompare(b.at || "9") || a.createdAt - b.createdAt);
+/** Where an event is best opened: long before it, on its day, or when it is over. */
+const phase = (e) => (isPast(e) ? "after" : daysTo(e.day) > 1 ? "before" : "day");
+const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE = (navigator.language || "").split("-").pop();
+// Kept with the events, one for everybody.
+const currency = () => rows("events").sort((a, b) => a.demo - b.demo || a.createdAt - b.createdAt).find((e) => COINS.includes(e.currency))?.currency || COINS.find((c) => c.slice(0, 2) === HERE) || (/^(DE|FR|ES|IT|NL|IE|AT|PT)$/i.test(HERE) ? "EUR" : "USD");
+const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { minimumFractionDigits: 0, maximumFractionDigits: 0 }) }).format(n || 0);
+const costOf = (list) => Math.round(list.reduce((n, x) => n + (x.price || 0), 0) * 100) / 100;
 /** When something ends: after its minutes, or else when the next one starts. */
 const endOf = (x, all) => (x.minutes ? ms(x.at) + x.minutes * 60000 : ms(all.find((y) => y.at > x.at)?.at || x.at));
 
@@ -126,32 +190,122 @@ function drawNow() {
   box.replaceChildren(...cards);
 }
 
-function drawDay() {
-  const e = current();
-  $("none").hidden = !!e;
-  $("one").hidden = !e;
+function drawOne() {
+  const e = current(), at = view === "events";
+  $("none").hidden = !!e || at;
+  $("one").hidden = !e || at;
+  $("guests").hidden = true;
+  for (const id of ["before-one", "day-one", "after-one"]) $(id).hidden = !e;
   mini.viewing?.(e ? "events" : undefined, e?.id);
   if (!e) return;
-  const all = linesOf(e), shown = all.filter((x) => forMe(x.who)), { on, beside, late } = nowAndNext(all), now = timeOf(new Date());
+  const n = daysTo(e.day), g = view === "day" && n <= 0 && guestsOf(e), copy = { before: asList, day: (x) => asText(x, linesOf(x).filter((y) => forMe(y.who))), after: asLookBack }[view];
   $("event-name").textContent = e.name;
-  $("event-day").textContent = line(nearWords(e.day), e.place, all.length && `${all.filter((x) => x.done).length} of ${all.length} done`);
-  $("acts").replaceChildren(...talk("events", e), button("Copy as text", "quiet", () => copyText(e.name, asText(e, shown)), "copy"), button("Print", "quiet", () => mini.print($("sheet"), `${e.name}, ${dateWords(e.day)}`), "print"), changer("Change", "quiet", "events", e.id, () => changeEvent(e.id), "change"));
+  $("event-day").textContent = line(nearWords(e.day), n > 1 && `in ${count(n, "day")}`, e.place, g?.here ? `${g.here} of ${g.coming} guests here` : e.people && count(e.people, "person", "people"), e.lead && `${e.lead} leads it`);
+  $("acts").replaceChildren(...(copy ? [...talk("events", e), button("Copy as text", "quiet", () => copyText(e.name, copy(e)), "copy")] : []), ...(view === "day" ? [button("Print", "quiet", () => mini.print($("sheet"), `${e.name}, ${dateWords(e.day)}`), "print")] : []), ...(view === "after" ? [button("Copy a thank you", "quiet", () => copyText(`Thank you, ${e.name}`, thanks(e)), "thanks")] : []), changer("Change", "quiet", "events", e.id, () => changeEvent(e.id), "change"));
+  drawGuests(e);
+  drawBefore(e);
+  drawDay(e);
+  drawAfter(e);
+}
+
+// ---- Guests in another app ----
+/** Who is invited, in an app that keeps it such as Guest list: counted here for the event that is next, or was last week. It only reads. */
+const guests = mini.records("guest");
+let invited = [], asks = "";
+guests.watch((all, info) => {
+  invited = info.sample ? [] : all;
+  asks = ["choose", "asks"].includes(info.state) ? [...new Set(info.sources.map((x) => x.appName))].join(" or ") : "";
+  redraw();
+});
+function guestsOf(e) {
+  const near = inOrder().filter((x) => !x.demo), last = near.filter(isPast)[0];
+  if (!invited.length || (e.id !== near.find((x) => !isPast(x))?.id && !(e.id === last?.id && daysTo(e.day) >= -7))) return null;
+  const heads = (is) => invited.filter(is).reduce((n, x) => n + (Number(x.values.howMany) || 1), 0);
+  return { coming: heads((x) => x.values.reply === "Coming"), open: heads((x) => x.values.reply === "No answer yet"), here: heads((x) => x.values.arrived), from: [...new Set(invited.map((x) => x.appName))].join(" and ") };
+}
+function drawGuests(e) {
+  const at = $("guests"), g = guestsOf(e), row = (title, sub, ...ends) => make("div", "item", make("div", "grow", make("strong", "", title), sub), ...ends), over = g && e.people && g.coming - e.people;
+  at.replaceChildren(...(asks && view === "before" && !e.demo && !load("no guests", false)
+    ? [row(`Are your guests in ${asks}?`, make("p", "sub", "How many come, and how many are here, then stands with the event."), button("Look there", "", () => guests.choose(), "look"), button("No, thanks", "quiet", () => { save("no guests", true); redraw(); }, "no guests"))]
+    : g && view === "before" ? [row(`${count(g.coming, "guest")} coming`, make("p", over > 0 ? "sub bad" : "sub", line(over > 0 && `${over} more than you expect`, g.open && `${g.open} still to answer`, g.from)))]
+    : g?.here && view === "after" && e.came == null ? [row(`${count(g.here, "guest")} came`, make("p", "sub", line(`${g.coming} said they would`, g.from)), changer("Write it down", "", "events", e.id, () => changeAll("events", [[e.id, { came: g.here }]], `${count(g.here, "person", "people")} came`), "came"))] : []));
+  at.hidden = !at.firstChild;
+}
+
+// ---- Before the day ----
+function drawBefore(e) {
+  const all = todosOf(e, false), shown = all.filter((x) => forMe(x.who)), left = shown.filter((x) => !x.done), late = left.filter((x) => x.due && daysTo(x.due) < 0);
+  drawWhose($("whose-before"));
+  $("todo-name").textContent = left.length ? `${count(left.length, "thing")} to do${late.length ? `, ${late.length} late` : ""}` : shown.length ? "Everything is done" : "To do before the day";
+  $("todos").replaceChildren(...shown.map(todoRow));
+  $("todos-none").hidden = shown.length > 0;
+  $("todos-none").textContent = all.length ? (me() ? "Nothing here is yours." : "Type your name to see what is yours.") : "Nothing yet. Begin with what takes longest: the place, the permits, who speaks.";
+  // What the event before this one taught, until it is on the list.
+  const last = TABLES.events.get(e.last), taught = last ? pointsOf(last).filter((p) => p.kind !== "Went well" && !all.some((x) => x.what === p.what)) : [];
+  $("memory").hidden = !taught.length || isPast(e);
+  $("memory-name").textContent = `From ${last?.name}`;
+  $("memories").replaceChildren(...taught.map((p) => make("li", "item todo", make("div", "grow", make("span", "", p.what), make("p", "sub", line(p.kind, p.who))), named(adder("Put it on the list", "", "todos", () => add("todos", { event: e.id, what: p.what, due: soon(e, 7) }), `teach ${p.id}`), `Put it on the list: ${p.what}`))));
+
+  const some = bookingsOf(e), booked = bookedOf(e), cost = costOf(booked), left$ = e.budget != null ? e.budget - cost : null, paid = costOf(booked.filter((x) => x.paid));
+  $("currency").hidden = !some.length && e.budget == null;
+  $("currency").value = currency();
+  $("currency").disabled = rows("events").some((x) => !may("edit", "events", x.id));
+  $("spent").hidden = $("spent-bar").hidden = !some.length && e.budget == null;
+  $("spent").textContent = e.budget != null ? `${money(cost)} of ${money(e.budget)}` : money(cost);
+  $("spent-bar").hidden ||= !e.budget;
+  $("spent-bar").toggleAttribute("data-over", left$ < 0);
+  $("spent-bar").firstChild.style.setProperty("--part", Math.min(100, (cost / (e.budget || 1)) * 100).toFixed(1));
+  $("spent-more").className = left$ < 0 ? "sub bad" : "sub";
+  $("spent-more").textContent = some.length ? line(left$ !== null && (left$ < 0 ? `${money(-left$)} more than it may cost` : `${money(left$)} left`), paid ? `${money(paid)} paid` : booked.length && "Nothing paid yet", e.people && cost && `${money(Math.round(cost / e.people))} a person`) : "Write down who you ask for what: the place, food, sound. Offers for the same thing stand together.";
+  const kinds = [...new Set(some.map((x) => x.what.trim()))].sort((a, b) => a.localeCompare(b));
+  $("bookings").replaceChildren(...kinds.map((k) => make("section", "group", make("h3", "", k), make("ul", "list", some.filter((x) => x.what.trim() === k).map((x) => bookingRow(x, left$))))));
+}
+/** A day before the event that is not over yet: soon(e, 7) is a week before. */
+const soon = (e, n) => { const at = addDays(e.day, -n); return at < today() ? (isPast(e) ? "" : today()) : at; };
+function todoRow(x) {
+  const li = make("li", "item todo", ticker("todos", x, x.what),
+    make("div", "grow", nameOf("todos", x, x.what), make("p", "sub", x.due && make("span", !x.done && daysTo(x.due) < 0 ? "bad" : "", `${!x.done && daysTo(x.due) < 0 ? "Was due " : ""}${!x.done && daysTo(x.due) < 0 ? nearly(x.due) : nearWords(x.due)}`), x.note && `${x.due ? " \u00b7 " : ""}${x.note}`)),
+    onBoard("todos", x), x.done ? person(x.who) : taker("todos", x.id, x.who, x.what, () => changeAll("todos", [[x.id, { who: me() }]], `Yours: ${short(x.what)}`)));
+  li.toggleAttribute("data-done", x.done);
+  return li;
+}
+function bookingRow(x, left) {
+  const open = x.state === "Asked" || x.state === "Offer in", set = (words, name, values, said) => named(changer(words, name, "bookings", x.id, () => changeAll("bookings", [[x.id, values]], `${said}: ${short(x.name)}`), `${words} ${x.id}`), `${words}: ${x.name}`), over = left !== null && x.price != null && x.price > left;
+  const li = make("li", "item book",
+    make("div", "grow", nameOf("bookings", x, x.name, offerIn), make("p", "sub", line(x.contact, x.arrives && `Arrives ${nearly(x.arrives.slice(0, 10))}, ${clock(x.arrives)}`), x.state === "Offer in" && left !== null && x.price != null && make("span", over ? "bad" : "", `${x.contact || x.arrives ? " \u00b7 " : ""}${over ? `${money(x.price - left)} more than is left` : `${money(left - x.price)} left with it`}`)), x.note && make("p", "note", x.note)),
+    x.price != null && make("span", "sum", money(x.price)),
+    make("span", `state ${{ Booked: "good", "Offer in": "" }[x.state] ?? "none"}`, x.state === "Booked" && x.paid ? "Booked and paid" : x.state),
+    onBoard("bookings", x), person(x.who),
+    open && x.price != null && set("Book it", "", { state: "Booked" }, "Booked"), open && set("Not this one", "quiet", { state: "Not this one" }, "Not this one"),
+    x.state === "Booked" && !x.paid && x.price > 0 && set("It is paid", "quiet", { paid: true }, "Paid"), x.state === "Not this one" && set("Ask again", "quiet", { state: x.price == null ? "Asked" : "Offer in" }, "Asked again"));
+  li.toggleAttribute("data-no", x.state === "Not this one");
+  return li;
+}
+/** Somebody who was asked and now has a price has made an offer. */
+const offerIn = (x, was) => { if (x.state === "Asked" && x.price != null && was?.price !== x.price) TABLES.bookings.update(x.id, { state: "Offer in" }); };
+
+// ---- The day ----
+function drawDay(e) {
+  const all = linesOf(e), shown = all.filter((x) => forMe(x.who)), { on, beside, late } = nowAndNext(all), now = timeOf(new Date());
   const ahead = all.filter((x) => !x.done && !(x === on || beside.includes(x) || late.includes(x)));
+  $("wrong").hidden = daysTo(e.day) > 0;
   $("shift").hidden = !ahead.length || !may("edit", "lines");
   $("shift").replaceChildren(make("span", "sub", "Move what is still to come"), ...[-5, 5, 10, 15].map((n) => named(button(`${n > 0 ? "+" : "\u2212"}${Math.abs(n)}`, "", () => move(ahead, n), `move ${n}`), `${count(Math.abs(n), "minute")} ${n > 0 ? "later" : "earlier"}`)), make("span", "sub", "min"));
   drawWhose($("whose"));
   const list = [];
   let marked = daysTo(e.day) !== 0;
   let day = e.day;
-  for (const x of shown) {
+  // Who comes with something stands in the plan by the time they arrive.
+  const plan = [...shown, ...bookedOf(e).filter((x) => x.arrives && forMe(x.who)).map((x) => ({ at: x.arrives, booking: x }))].sort((a, b) => a.at.localeCompare(b.at));
+  for (const x of plan) {
     if (!marked && x.at > now) { list.push(hereNow()); marked = true; }
-    const row = lineRow(x, late.includes(x));
+    const row = x.booking ? arrivalRow(x.booking) : lineRow(x, late.includes(x));
     if (x === on || beside.includes(x)) row.setAttribute("data-on", "");
     if (x.at.slice(0, 10) !== day) { day = x.at.slice(0, 10); row.querySelector("time").before(make("span", "lasting", dateWords(day)), make("br")); }
     list.push(row);
   }
   $("plan").replaceChildren(...list);
-  $("plan-none").hidden = shown.length > 0;
+  $("plan-none").hidden = plan.length > 0;
   $("plan-none").textContent = all.length ? (me() ? "Nothing in this plan is yours." : "Type your name to see what is yours.") : "Nothing is planned yet. Begin with what happens first, often long before the doors open.";
 }
 const hereNow = () => { const li = make("li", "here", make("span", "", clock(new Date()))); li.id = "here"; return li; };
@@ -164,44 +318,106 @@ function lineRow(x, isLate) {
   li.toggleAttribute("data-done", x.done);
   return li;
 }
+/** Somebody who brings something: ticked off when they are here, with who to call when they are not. */
+function arrivalRow(x) {
+  const late = !x.here && ms(x.arrives) < Date.now(), box = ticker("bookings", { ...x, done: x.here }, x.name, () => changeAll("bookings", [[x.id, { here: !x.here }]], !x.here && `Here: ${short(x.name)}`));
+  const li = make("li", "row", make("div", "", make("time", "", clock(x.arrives)), make("div", "lasting", "Arrives")), named(box, `Here: ${x.name}`),
+    make("div", "", nameOf("bookings", x, x.name, offerIn), make("p", "sub", line(x.what, x.contact), late && make("span", "bad", " \u00b7 Not here yet")), x.note && make("p", "note", x.note)), person(x.who));
+  li.toggleAttribute("data-here", !!x.here);
+  return li;
+}
 /** Everything that is still to come starts earlier or later. The first time as planned stays beside it. */
 function move(ahead, n) {
   changeAll("lines", ahead.map((x) => { const at = later(x.at, n); return [x.id, { at, planned: (x.planned || x.at) === at ? "" : x.planned || x.at }]; }), `${count(ahead.length, "part")} ${Math.abs(n)} min ${n > 0 ? "later" : "earlier"}`);
 }
 function asText(e, all) {
-  return [line(e.name, dateWords(e.day), e.place), "", ...all.map((x) => `${clock(x.at)} ${line(x.what, x.minutes && lasts(x.minutes), x.who, x.where, x.note.replace(/\s*\n\s*/g, " "))}`)].join("\n");
+  const came = bookedOf(e).filter((x) => x.arrives && forMe(x.who)).map((x) => ({ at: x.arrives, words: line(`${x.name} arrives`, x.what, x.contact, x.who) }));
+  return [line(e.name, dateWords(e.day), e.place), "", ...[...all.map((x) => ({ at: x.at, words: line(x.what, x.minutes && lasts(x.minutes), x.who, x.where, x.note.replace(/\s*\n\s*/g, " ")) })), ...came].sort((a, b) => a.at.localeCompare(b.at)).map((x) => `${x.at.slice(0, 10) === e.day ? "" : `${dateWords(x.at.slice(0, 10))}, `}${clock(x.at)} ${x.words}`)].join("\n");
+}
+function asList(e) {
+  const some = bookingsOf(e).filter((x) => x.state !== "Not this one"), cost = costOf(bookedOf(e));
+  return [line(e.name, dateWords(e.day), e.place), "", "To do", ...todosOf(e, false).map((x) => `${x.done ? "[x]" : "[ ]"} ${line(x.what, x.who || "nobody yet", x.due && dateWords(x.due))}`), ...(some.length ? ["", `Booked: ${money(cost)}${e.budget != null ? ` of ${money(e.budget)}` : ""}`, ...some.map((x) => `- ${x.what}: ${line(x.name, x.state, x.price != null && money(x.price), x.paid && "paid")}`)] : [])].join("\n");
+}
+
+// ---- After the day ----
+function drawAfter(e) {
+  const some = pointsOf(e), rest = todosOf(e, true), left = rest.filter((x) => !x.done), came = $("came");
+  $("went").textContent = howItWent(e) || "This fills up on the day.";
+  if (document.activeElement !== came) came.value = e.came ?? "";
+  came.disabled = !may("edit", "events", e.id);
+  $("points-none").hidden = some.length > 0;
+  $("points").replaceChildren(...KINDS.map((k) => [k, some.filter((p) => p.kind === k)]).filter(([, list]) => list.length).map(([k, list]) => make("section", "group", make("h3", "", k), make("ul", "list", list.map((p) => make("li", "item todo", make("div", "grow", nameOf("points", p, p.what), p.at && make("p", "sub", `At ${clock(p.at)}`)), person(p.who, "Nobody named")))))));
+  $("rest-name").textContent = left.length ? `${count(left.length, "thing")} left to do` : rest.length ? "Everything is done" : "Left to do";
+  $("rest").replaceChildren(...rest.map(todoRow));
+  $("rest-none").hidden = rest.length > 0;
+  $("rest-none").textContent = "Pay what is open, thank who helped, bring back what was lent. What is due after the day stands here.";
+}
+/** The figures of the day in one line. */
+function howItWent(e) {
+  const all = linesOf(e), done = all.filter((x) => x.done).length, late = Math.max(0, ...all.filter((x) => x.planned).map((x) => (ms(x.at) - ms(x.planned)) / 60000)), booked = bookedOf(e), cost = costOf(booked), open = costOf(booked.filter((x) => !x.paid));
+  return line(e.came != null && `${count(e.came, "person", "people")} came${e.people ? ` of ${e.people} expected` : ""}`, all.length && `${done} of ${count(all.length, "part")} done`, late && `up to ${lasts(late)} later than planned`, cost && `${money(cost)} spent${e.budget != null ? ` of ${money(e.budget)}` : ""}`, open && `${money(open)} still to pay`);
+}
+function asLookBack(e) {
+  const some = pointsOf(e), rest = todosOf(e, true).filter((x) => !x.done);
+  return [line(e.name, dateWords(e.day), e.place), howItWent(e), ...KINDS.flatMap((k) => { const list = some.filter((p) => p.kind === k); return list.length ? ["", k, ...list.map((p) => `- ${line(p.what, p.who)}`)] : []; }), ...(rest.length ? ["", "Left to do", ...rest.map((x) => `- ${line(x.what, x.who || "nobody yet", x.due && dateWords(x.due))}`)] : [])].filter((x, i) => x || i > 1).join("\n");
+}
+/** To send as you like: everybody who had a part, and who was booked. */
+function thanks(e) {
+  const names = [...new Set([...linesOf(e), ...partsOf("todos", "event", e.id)].map((x) => x.who.trim()).filter((n) => n && !isMe(n)))].sort((a, b) => a.localeCompare(b)), good = pointsOf(e).filter((p) => p.kind === "Went well");
+  return [`Thank you for ${e.name}${e.came ? `. ${count(e.came, "person", "people")} came` : ""}.`, "", names.length ? `With thanks to ${names.join(", ")}.` : "", bookedOf(e).length ? `And to ${bookedOf(e).map((x) => `${x.name} (${x.what.toLowerCase()})`).join(", ")}.` : "", good.length ? `\nWhat went well:\n${good.map((p) => `- ${p.what}`).join("\n")}` : "", "", me()].filter((x, i, l) => x || l[i - 1]).join("\n").trim();
 }
 
 // ---- Events ----
-/** A new event starts with the plan of the one before, on its own day. */
+/** A new event starts with everything of the one before, on its own day: the plan, what to do, and who to ask again. */
 function newEvent() {
-  const last = rows("events").filter((e) => !e.demo).sort((a, b) => b.createdAt - a.createdAt)[0], plan = last ? linesOf(last) : [];
-  edit("events", { given: { day: inDays(7), place: last?.place || "" }, why: plan.length ? `It starts with the plan of ${last.name}.` : "", then: (e) => {
-    const by = last ? Math.round((asDate(e.day) - asDate(last.day)) / 86400000) : 0;
-    for (const x of plan) { const at = x.planned || x.at; TABLES.lines.add({ event: e.id, what: x.what, at: `${addDays(at.slice(0, 10), by)}${at.slice(10)}`, minutes: x.minutes, who: x.who, where: x.where, note: x.note }); }
+  const last = rows("events").filter((e) => !e.demo).sort((a, b) => b.createdAt - a.createdAt)[0], parts = last ? { lines: linesOf(last), todos: partsOf("todos", "event", last.id), bookings: bookedOf(last) } : {};
+  const has = [parts.lines?.length && "the plan", parts.todos?.length && "the list of things to do", parts.bookings?.length && "who to ask again"].filter(Boolean);
+  edit("events", { given: { day: inDays(last ? 30 : 7), place: last?.place || "", lead: me(), people: last?.people ?? null, budget: last?.budget ?? null, last: last?.id || "", currency: currency() }, why: has.length ? `It starts with ${has.join(", ").replace(/, ([^,]*)$/, " and $1")} of ${last.name}.` : "", then: (e) => {
+    const on = last && mover(last.day, e.day);
+    for (const x of parts.lines || []) TABLES.lines.add({ event: e.id, what: x.what, at: on(x.planned || x.at), minutes: x.minutes, who: x.who, where: x.where, note: x.note });
+    for (const x of parts.todos || []) { const due = on(x.due); TABLES.todos.add({ event: e.id, what: x.what, who: x.who, due: due && due < today() ? today() : due || null, note: x.note }); }
+    for (const x of parts.bookings || []) TABLES.bookings.add({ event: e.id, what: x.what, name: x.name, contact: x.contact, who: x.who, arrives: on(x.arrives) || null, note: line(x.price != null && `${money(x.price)} last time`, x.note) });
     openEvent(e.id);
   } });
 }
+/** Takes a day or a time along when the event moves from one day to another. */
+function mover(from, to) {
+  const by = Math.round((asDate(to) - asDate(from)) / 86400000);
+  return (at) => at && `${addDays(at.slice(0, 10), by)}${at.slice(10)}`;
+}
 function changeEvent(id) {
   edit("events", { id, then: (e, was) => {
-    const by = Math.round((asDate(e.day) - asDate(was.day)) / 86400000), all = by ? linesOf(e) : [], on = (at) => at && `${addDays(at.slice(0, 10), by)}${at.slice(10)}`;
-    if (all.length) changeAll("lines", all.map((x) => [x.id, { at: on(x.at), planned: on(x.planned) || "" }]), "The plan moved with the day");
+    if (e.day === was.day) return;
+    const on = mover(was.day, e.day), changes = [...linesOf(e).map((x) => ["lines", x, { at: on(x.at), planned: on(x.planned) || "" }]), ...partsOf("todos", "event", id).filter((x) => x.due && !x.done).map((x) => ["todos", x, { due: on(x.due) < today() && x.due >= today() ? today() : on(x.due) }]), ...bookingsOf(e).filter((x) => x.arrives).map((x) => ["bookings", x, { arrives: on(x.arrives) }])];
+    const done = changes.map(([table, x, values]) => [table, x, TABLES[table].update(x.id, values)]);
+    if (done.length) undoToast("Everything moved with the day", () => takeBack([...done, ["events", was, e]]));
   } });
 }
 function addLine() {
   const e = current(), last = linesOf(e).at(-1);
   edit("lines", { given: { event: e.id, at: last ? later(last.at, last.minutes || 15) : `${e.day}T09:00`, minutes: 15 }, title: `Add to ${e.name}` });
 }
-function openEvent(id) { save("open", id); show("day"); scrollTo(0, 0); }
-function openRecord(table, r) { openEvent(table === "events" ? r.id : r.event); }
+function openEvent(id, to = phase(TABLES.events.get(id))) { save("open", id); show(to); scrollTo(0, 0); }
+function openRecord(table, r) {
+  const e = table === "events" ? r : TABLES.events.get(r.event);
+  if (e) openEvent(e.id, { lines: "day", bookings: "before", points: "after", todos: isAfter(r, e) ? "after" : "before" }[table]);
+}
 function drawEvents() {
   const all = inOrder();
-  $("events").replaceChildren(...all.map((e) => { const n = linesOf(e).length; return make("li", "item", make("div", "grow", button(e.name, "press", () => openEvent(e.id), `open ${e.id}`), make("p", "sub", line(nearWords(e.day), e.place))), make("span", "sub", n ? count(n, "part") : "No plan yet")); }));
+  $("events").replaceChildren(...all.map((e) => { const left = partsOf("todos", "event", e.id).filter((x) => !x.done), late = left.filter((x) => x.due && daysTo(x.due) < 0).length, n = linesOf(e).length; return make("li", "item", make("div", "grow", button(e.name, "press", () => openEvent(e.id), `open ${e.id}`), make("p", "sub", line(nearWords(e.day), e.place, e.lead))), make("span", `sub ${late ? "bad" : ""}`, left.length ? `${left.length} to do${late ? `, ${late} late` : ""}` : isPast(e) ? "Over" : n ? count(n, "part") : "No plan yet")); }));
   $("events-none").hidden = all.length > 0;
 }
 $("new").addEventListener("click", newEvent);
 $("first").addEventListener("click", newEvent);
 $("add-line").addEventListener("click", addLine);
+$("add-todo").addEventListener("click", () => edit("todos", { given: { event: current().id, who: mine ? me() : "", due: soon(current(), 7) } }));
+$("add-rest").addEventListener("click", () => edit("todos", { given: { event: current().id, who: mine ? me() : "", due: isPast(current()) && addDays(current().day, 3) < today() ? inDays(3) : addDays(current().day, 3) }, title: "Something to do after the day" }));
+$("add-booking").addEventListener("click", () => edit("bookings", { given: { event: current().id, who: me() }, then: offerIn }));
+$("add-point").addEventListener("click", () => edit("points", { given: { event: current().id, kind: "Went well", who: me() }, title: "Add to the look back" }));
+$("wrong").addEventListener("click", () => edit("points", { given: { event: current().id, kind: "Went wrong", who: me(), at: timeOf(new Date()) }, title: "Something went wrong", why: "It stands under After, so that the next event goes better." }));
+$("came").addEventListener("change", (e) => { const n = e.target.value === "" ? null : Math.max(0, Math.round(+e.target.value)); changeAll("events", [[current().id, { came: n }]]); });
+$("currency").replaceChildren(...COINS.map((c) => new Option(c, c)));
+$("currency").addEventListener("change", (e) => { const to = e.target.value; changeAll("events", rows("events").map((x) => [x.id, { currency: to }]), `Every amount is in ${to}`); });
 // The day goes on by itself: the two cards every ten seconds, and the plan when something begins or ends.
 let on = "";
 setInterval(() => {
@@ -216,21 +432,51 @@ setInterval(() => {
 
 const widget = (own) => {
   const e = inOrder().find((x) => !x.demo && !isPast(x)), left = e ? linesOf(e).filter((x) => !x.done && ms(x.at) + (x.minutes || 0) * 60000 > Date.now()) : [];
-  return e
-    ? { label: e.name, caption: line(nearWords(e.day), e.place), items: left.map((x) => ({ title: x.what, subtitle: line(x.who, x.where), time: ms(x.at), table: "lines", record: x.id })) }
-    : { label: "Event day", value: "0", caption: own("events").length ? "No event is coming up" : "No event yet" };
+  if (!e) return { label: "Event day", value: "0", caption: own("events").length ? "No event is coming up" : "No event yet" };
+  // Until the day before, what is still to do matters more than the plan.
+  const todo = daysTo(e.day) > 1 ? todosOf(e, false).filter((x) => !x.done) : [];
+  return todo.length
+    ? { label: e.name, caption: line(`In ${count(daysTo(e.day), "day")}`, `${todo.length} to do`), items: todo.map((x) => ({ title: x.what, subtitle: line(x.who || "Nobody yet", x.due && nearWords(x.due)), table: "todos", record: x.id })) }
+    : { label: e.name, caption: line(nearWords(e.day), e.place), items: left.map((x) => ({ title: x.what, subtitle: line(x.who, x.where), time: ms(x.at), table: "lines", record: x.id })) };
 };
-/** Ten minutes before what one does oneself. */
-const reminders = (own) => own("lines").filter((x) => !x.done && isMe(x.who)).map((x) => ({ at: ms(x.at) - 600000, text: `In 10 minutes: ${line(x.what, x.where)}` }));
-function draw() { drawDay(); drawNow(); drawEvents(); }
+/** Ten minutes before what one does oneself, and in the morning of the day something is due. */
+const reminders = (own) => [...own("lines").filter((x) => !x.done && isMe(x.who)).map((x) => ({ at: ms(x.at) - 600000, text: `In 10 minutes: ${line(x.what, x.where)}` })), ...own("todos").filter((x) => !x.done && x.due && isMe(x.who)).map((x) => ({ at: +new Date(`${x.due}T09:00`), text: `Due today: ${line(x.what, TABLES.events.get(x.event)?.name)}` }))];
+function draw() {
+  // Who has chosen no view yet is where the event stands: also when the team's event comes in after the examples.
+  const e = !load("view", "") && current(), at = e && phase(e);
+  if (at && at !== view) { view = at; return redraw(); }
+  drawOne();
+  drawNow();
+  drawEvents();
+}
 
 // ---- Examples ----
 // The day of the example is today and in full swing, whatever the time is, so that Now and Next show how they work.
 {
   const near = new Date(Math.floor(Date.now() / 900000) * 900000), at = (minutes) => timeOf(new Date(+near + minutes * 60000));
   TABLES.events.examples([
-    { id: "e1", name: "Open house", day: today(), place: "The workshop" },
-    { id: "e2", name: "Supplier morning", day: inDays(23), place: "Room 2" },
+    { id: "e1", name: "Open house", day: today(), place: "The workshop", lead: "Mira Olsen", people: 60, budget: 1500 },
+    { id: "e2", name: "Summer party", day: inDays(23), place: "The garden", lead: "Ana Costa", people: 80, budget: 4000, last: "e1" },
+  ]);
+  TABLES.todos.examples([
+    { event: "e1", what: "Send the invitation", who: "Ana Costa", due: inDays(-14), done: true },
+    { event: "e1", what: "Print the signs", who: "Jonas Berg", due: inDays(-2), done: true },
+    { event: "e1", what: "Bring back the chairs", who: "Tom Reed", due: inDays(1) },
+    { event: "e1", what: "Thank everybody who helped", who: "Mira Olsen", due: inDays(2) },
+    { event: "e2", what: "Decide on the food", who: "Ana Costa", due: inDays(2) },
+    { event: "e2", what: "Send the invitation", who: "", due: inDays(5), note: "With the date for the answer." },
+    { event: "e2", what: "Ask the neighbours", who: "Tom Reed", due: inDays(9) },
+  ]);
+  TABLES.bookings.examples([
+    { event: "e1", what: "Food", name: "Corner Bakery", state: "Booked", price: 420, arrives: at(45), contact: "Rosa, at the shop", who: "Ana Costa", note: "Cake for 60, two without nuts.", paid: false },
+    { event: "e2", what: "Food", name: "Corner Bakery", state: "Offer in", price: 1900, who: "Ana Costa" },
+    { event: "e2", what: "Food", name: "Green Kitchen", state: "Offer in", price: 1450, who: "Ana Costa", note: "They bring plates and take them back." },
+    { event: "e2", what: "Music", name: "The Low Tides", state: "Asked", who: "Tom Reed" },
+    { event: "e2", what: "Tents", name: "Hall and Sons", state: "Booked", price: 780, who: "Jonas Berg", paid: true },
+  ]);
+  TABLES.points.examples([
+    { event: "e1", what: "One table too few at the entrance", kind: "Went wrong", who: "Ana Costa", at: at(-10) },
+    { event: "e1", what: "Two people at the door from the start", kind: "Next time", who: "Ana Costa" },
   ]);
   TABLES.lines.examples([
     { event: "e1", what: "Tables, chairs and signs", at: at(-90), minutes: 45, who: "Jonas Berg", where: "Hall", done: true },

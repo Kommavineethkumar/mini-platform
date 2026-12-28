@@ -210,7 +210,7 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set
   }
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.notes))) uses.add("notes");
   if (spec.reminders) uses.add("remind");
-  for (const show of Object.values(spec.show)) { if (show.tick || show.done) uses.add("tick"); for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k); }
+  for (const show of Object.values(spec.show)) { if (show.tick || show.done) uses.add("tick"); if (show.tickOn) uses.add("tickon"); for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k); }
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.every))) uses.add("every");
   // Helpers an app's own words call.
   for (const [part, call] of [["money", /\bCASH\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/], ["few", /\bfew\(/], ["often", /\boften\(/],
