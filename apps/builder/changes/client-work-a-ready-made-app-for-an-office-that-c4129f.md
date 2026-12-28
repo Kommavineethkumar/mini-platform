@@ -1,0 +1,1 @@
+minor: Client work, a ready-made app for an office that does the same work for many clients; whoever checks something sees it when it is their turn; and when somebody changed the same thing first, a made app says so

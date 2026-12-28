@@ -529,6 +529,7 @@ describe("the ready-made apps for a team", () => {
     expect(dates(shifts)).toEqual(["shifts.starts"]);
     expect(dates(frontdesk)).toEqual(["notes.day"]);
     expect(dates(rooms)).toEqual(["uses.starts"]);
+    expect(dates(clientwork)).toEqual(["jobs.due", "jobs.ask"]);
   });
   it("says how long an incident took when its task on the Board was what ended it", async () => {
     const { win, close } = await openApp(composePage(incident).html.replace("const STAGES =", "window.kept = TABLES;\nconst STAGES ="), { "app:me": JSON.stringify("Tom Reed") });
@@ -1892,7 +1893,7 @@ describe("the ready-made apps for a team", () => {
   });
 
   it("has somebody else check a client's job, and sends it back with what has to change", { timeout: 60_000 }, async () => {
-    type Kept = { add(v: object): { id: string }; get(id: string): Record<string, unknown>; all(): Array<Record<string, unknown> & { id: string }> };
+    type Kept = { add(v: object): { id: string }; update(id: string, v: object): void; get(id: string): Record<string, unknown>; all(): Array<Record<string, unknown> & { id: string }> };
     const { win, close } = await openApp(composePage(clientwork).html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS ="), { "app:me": JSON.stringify("Ana Costa") });
     try {
       const { clients, jobs: work, papers, steps } = (win as unknown as { kept: Record<"clients" | "jobs" | "papers" | "steps", Kept> }).kept, by = hands(win);
@@ -1918,8 +1919,16 @@ describe("the ready-made apps for a team", () => {
       expect(papers.all().filter((p) => p.job === next[0]?.id)).toMatchObject([{ paper: "Hours worked", done: false }]);
       await by.press("Undo");
       expect(work.all()).toHaveLength(1);
-      expect(work.get(j.id)).toMatchObject({ state: "Checked" });
+      expect(work.get(j.id)).toMatchObject({ state: "Checked", ref: "", sentOn: "" });
       expect(papers.all()).toHaveLength(1);
+      // Somebody else sends it in while the form is open: it says so, and nothing is sent in twice.
+      await by.press("It is sent in");
+      work.update(j.id, { state: "Done" });
+      await by.fill({});
+      expect(by.text("#editor .form-error")).toBe("It is sent in by now.");
+      await by.press("Cancel");
+      expect(work.all()).toHaveLength(1);
+      work.update(j.id, { state: "Checked" });
 
       // Two people send it in at once: one next job stays, the one that was first.
       const other = work.add({ job: "Payroll", client: c.id, due: "2027-02-28", comes: "Every month", after: j.id });

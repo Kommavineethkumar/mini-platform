@@ -201,6 +201,9 @@ ready), for an office, a practice, a school or a club house. Room planner (`tool
 The seventeenth is **User research** (whom the team talks to and what they said, the findings with how many people said each, and three votes for
 everybody on what to build). A vote is a record of its own, so two people who vote at once, or offline, both count; each person's first three
 for open ideas do. A decision has a reason, and once something is out it says whom to tell: the people who asked for it.
+The eighteenth is **Client work** (each client with the jobs that come back every month or year, the papers still missing, and the last day), for
+an accountant's office or any other that does the same work for many clients. Whoever does a job does not check it: somebody else says that it is
+right or what has to change. Sending it in starts the next one with the same papers; when two people send it in at once, one next one stays.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once), **Daily numbers** (each branch enters its day, and everybody sees them together

@@ -30,12 +30,15 @@ made last month, as soon as that app is saved again.
   record belongs to (a purchase waits for whoever says yes to its budget), or an approval of Mini's own that waits for them.
 * **An answer that is a record of its own:** a question with a "who has to say yes" waits until a record called an answer, a reply or a decision
   is linked to it, or until what it is about is signed, stopped or finished (a yes to a draft of a contract). It is called after that.
+* **Waiting to be checked:** a field like `checks` or `reviewer`, only while the status says it is their turn ("To check", "In review"). A
+  status that never says so leaves the record with them all along.
 * **Asked for:** `requestedBy`, `askedBy`, "who asks". Empty, it is whoever added the record.
 * **Finished, so left out:** a status or a tick that says so ("Done", "Arrived", "Not now"). "Approved" is not the end where "Ordered"
   comes after it.
 * **The day:** a deadline comes before another day. When the day of the thing itself is past, as with a shift, it is over and not late.
   A record with no day of its own takes the one of what it belongs to: a helper has the day of the job.
 * **You look after:** theirs, with nothing to finish and no day, like a system or a budget. These do not count as waiting.
+  A tick that only says it is over ("left", "sold", "archived") is nothing to finish.
 
 A made app needs to do nothing. Names and words it uses for its fields are what decides, and `labels` count too.
 
