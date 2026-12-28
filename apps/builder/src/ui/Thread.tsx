@@ -15,6 +15,7 @@ import { problemWords } from "../core/app/problemWords";
 import { holdLine, type LineHold, type LinedUp, MAX_LINED_UP } from "../core/lineUp";
 import type { CapDraft, Turn } from "../core/types";
 import { type BuildStep, plainFailure } from "./BuildProgress";
+import { FirstQuestions, type FirstQuestionsProps } from "./FirstQuestions";
 import { pressLine, pressRows, type StepsRead } from "../core/planSteps";
 import { useActedSettle } from "./motion";
 import { useEnterSend } from "./useEnterSend";
@@ -54,13 +55,10 @@ export interface ThreadRun {
   quiet?: boolean;
 }
 
-/** Plan first: the one question Builder needs answered before it can make the app. The next thing sent is the answer. */
-export interface ThreadQuestion {
+/** A question first: what Builder asks before it makes an app that was hardly described. What is sent next answers it too. */
+export interface ThreadQuestion extends FirstQuestionsProps {
   /** What the person asked for. */
   ask: string;
-  question: string;
-  /** Make the app without an answer: Builder chooses. */
-  onSkip: () => void;
 }
 
 /** Show where it changed (Labs): the line for the change that left version `sha`. */
@@ -134,7 +132,7 @@ export interface ThreadProps {
   where?: ThreadWhere;
   /** Line up changes (Labs): changes typed while one runs wait under it and start in turn. Absent: the lab is off. */
   lineUp?: ThreadLineUp;
-  /** Plan first: a question Builder asked in place of making the app. Shown as the newest thing in the chat until it is answered. */
+  /** What Builder asked in place of making the app. Shown as the newest thing in the chat until it is answered. */
   question?: ThreadQuestion;
   /** The last ask came to nothing. It stays in the chat, with why and a way on, until something else is sent. */
   unsent?: ThreadUnsent;
@@ -584,7 +582,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
 
   const { logRef, below, toNewest } = useNewestLine(
     // What the person did, or has to answer: always brought into view. A change that starts from the line by itself is neither.
-    [lineUp?.lifted ? undefined : running?.ask, running?.approval, running?.uses, lineUp?.waiting[lineUp.waiting.length - 1]?.id, planQuestion?.question],
+    [lineUp?.lifted ? undefined : running?.ask, running?.approval, running?.uses, lineUp?.waiting[lineUp.waiting.length - 1]?.id, planQuestion?.questions],
     [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, stopped, ask?.answering?.soFar, ask?.asked.length],
   );
   // The box under the app and the column beside it show different lengths of the same chat: each opens at its end.
@@ -768,11 +766,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         {planQuestion && !running && (
           <article class="bd-turn bd-turn-question">
             <p class="bd-turn-ask">{splitPointed(planQuestion.ask).said}</p>
-            <p class="bd-turn-say bd-turn-line"><span class="bd-turn-mark agent" aria-hidden="true"><Icon name="agent" size={14} /></span><span>{planQuestion.question}</span></p>
-            <p class="bd-turn-hint muted small">Type your answer below and Builder will make the app.</p>
-            <div class="bd-turn-foot bd-turn-skip">
-              <Button size="sm" onClick={planQuestion.onSkip}>Choose for me</Button>
-            </div>
+            <FirstQuestions questions={planQuestion.questions} picks={planQuestion.picks} onPick={planQuestion.onPick} onSkip={planQuestion.onSkip} />
           </article>
         )}
         {wasStopped && (
