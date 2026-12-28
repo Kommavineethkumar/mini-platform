@@ -229,18 +229,18 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
     ".ring,.dim{position:fixed;pointer-events:none;z-index:2147483640}", // style-ok: over all that the app draws, whatever it uses
     ".dim{inset:0;background:rgb(0 0 0/.16)}", // style-ok: dims the app alike in its light and its dark look
     ".ring{border-radius:var(--r-lg,10px);box-shadow:0 0 0 2px var(--accent,Highlight),0 0 0 6px color-mix(in srgb,var(--accent,Highlight) 24%,transparent),0 0 0 200vmax rgb(0 0 0/.16)}", // style-ok: as above
-    ".card,.note{position:fixed;z-index:2147483641;border:1px solid var(--border,var(--hair,currentColor));border-radius:var(--r-2xl,16px);background:var(--card,Canvas);color:var(--text,CanvasText);box-shadow:var(--pop-shadow,0 8px 30px rgb(0 0 0/.18));font:400 var(--fs-title,14px)/1.5 var(--font-ui,system-ui,sans-serif)}", // style-ok: over the ring
+    ".card,.note{position:fixed;z-index:2147483641;border:1px solid var(--border,var(--hair,currentColor));border-radius:var(--r-2xl,16px);background:var(--card,Canvas);color:var(--text,CanvasText);box-shadow:var(--pop-shadow,0 8px 30px rgb(0 0 0/.18));font:400 var(--fs-title,calc(14px*var(--text-scale,1)))/1.5 var(--font-ui,system-ui,sans-serif)}", // style-ok: over the ring
     `.card{width:min(${cfg.own ? 368 : 320}px,calc(100vw - 24px));padding:var(--sp-4,16px);display:grid;gap:var(--sp-3,12px)}`, // room for longer words than the English ones
-    "h2{margin:0;font-size:var(--fs-head,16px);font-weight:600;line-height:1.3;overflow-wrap:anywhere}",
+    "h2{margin:0;font-size:var(--fs-head,calc(16px*var(--text-scale,1)));font-weight:600;line-height:1.3;overflow-wrap:anywhere}",
     "p{margin:var(--sp-1,4px) 0 0;overflow-wrap:anywhere}",
-    ".again{color:var(--muted,inherit);font-size:var(--fs-sm,13px)}",
+    ".again{color:var(--muted,inherit);font-size:var(--fs-sm,calc(13px*var(--text-scale,1)))}",
     ".row{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--sp-2,8px)}",
-    ".count{flex:1 0 auto;color:var(--muted,inherit);font-size:var(--fs-sm,13px);font-variant-numeric:tabular-nums}",
+    ".count{flex:1 0 auto;color:var(--muted,inherit);font-size:var(--fs-sm,calc(13px*var(--text-scale,1)));font-variant-numeric:tabular-nums}",
     "button{font:inherit;font-weight:500;color:inherit;cursor:pointer;min-height:34px;padding:0 var(--sp-3,12px);border:1px solid transparent;border-radius:var(--r-lg,10px);background:transparent}",
     "button:hover{background:color-mix(in srgb,var(--text,CanvasText) 6%,transparent)}",
     "button.go{background:var(--accent,Highlight);color:var(--on-accent,HighlightText)}button.go:hover{filter:brightness(1.06)}",
     "button:focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:2px}",
-    ".note{inset:auto 12px 12px;margin:0 auto;width:fit-content;max-width:min(460px,calc(100vw - 24px));padding:var(--sp-2,8px) var(--sp-4,16px);font-size:var(--fs-sm,13px)}",
+    ".note{inset:auto 12px 12px;margin:0 auto;width:fit-content;max-width:min(460px,calc(100vw - 24px));padding:var(--sp-2,8px) var(--sp-4,16px);font-size:var(--fs-sm,calc(13px*var(--text-scale,1)))}",
     ".note:empty{display:none}",
     "@media (pointer:coarse){button{min-height:44px}}",
     "@media (prefers-reduced-motion:no-preference){.ring{transition:left var(--dur-enter,.17s) ease-out,top var(--dur-enter,.17s) ease-out,width var(--dur-enter,.17s) ease-out,height var(--dur-enter,.17s) ease-out}.card{animation:in var(--dur-enter,.17s) ease-out}@keyframes in{from{opacity:0}}}",

@@ -589,6 +589,41 @@ describe("the page side", () => {
     expect(worker.toasts).toEqual([]);
   });
 
+  it("leaves to Mini what Mini reminds of, also for the background run and before its time", async () => {
+    const at = (days: number) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 9).getTime(); };
+    const day = (days: number) => { const d = new Date(at(days)); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    vi.setSystemTime(new Date(at(0) + 3_600_000));
+    const t = reminderTools(), list = [
+      { at: at(0), text: "Send the offer to ACME today" }, { at: at(0), text: "Water the fern" }, { at: at(2), text: "Bolt is due" }, { at: at(1), text: "Bolt is due tomorrow" }, { at: at(30), text: "Cedar is due" },
+    ];
+    const kv: Record<string, unknown> = { "ls:app:reminders": JSON.stringify(list) }, { host, toasts } = pageHost(kv);
+    // The shared records open a moment after the page.
+    let said: { title: string; day: string }[] | null = null;
+    const m = boot({ inbox: false, reminders: true });
+    (m as unknown as { plug(p: () => object): void }).plug(() => ({ reminded: () => said }));
+    m.kv(host, { notify: true });
+    await m.start(() => undefined);
+    await settle(2000);
+    expect(toasts).toEqual([]);
+    said = [{ title: "Acme", day: day(0) }, { title: "Bolt", day: day(2) }, { title: "Cedar", day: day(30) }];
+    await settle(SURFACE_LIMITS.pollMs);
+    expect(toasts.map((x) => x.text)).toEqual(["Water the fern"]);
+    const marked = (i: number) => { const r = list[i]; return r ? kv[t.key(REMINDED_PREFIX, r.at, r.text)] !== undefined : null; };
+    // Another day than Mini's stays the app's own, and what is far away is looked at again later.
+    expect([0, 1, 2, 3, 4].map(marked)).toEqual([true, true, true, false, false]);
+    const d = appDraft(REMINDERS), worker = fakeCtx(kv);
+    expect(await workerOf(d)[surfaceActionIds(d.id).reminders]({}, worker.ctx)).toEqual({ sent: 0 });
+  });
+
+  it("does not wait for shared records that never open", async () => {
+    const { host, toasts } = pageHost({ "ls:app:reminders": JSON.stringify([{ at: Date.now() - 5, text: "Due" }]) }), m = boot({ inbox: false, reminders: true });
+    (m as unknown as { plug(p: () => object): void }).plug(() => ({ reminded: () => null }));
+    m.kv(host, { notify: true });
+    await m.start(() => undefined);
+    await settle(SURFACE_LIMITS.pollMs * (SURFACE_LIMITS.reminderWaitTurns + 1));
+    expect(toasts.map((x) => x.text)).toEqual(["Due"]);
+  });
+
   it("in the preview's in-frame store nothing waits, a due reminder goes nowhere, and nothing throws", async () => {
     const m = boot({ inbox: true, reminders: true });
     const store = m.memory({ "app:reminders": JSON.stringify([{ at: Date.now() - 5, text: "Due" }]) });

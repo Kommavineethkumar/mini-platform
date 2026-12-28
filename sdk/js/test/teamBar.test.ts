@@ -588,6 +588,20 @@ describe("comments on a record", () => {
     expect(shows.at(-1)).toBeNull();
   });
 
+  it("leads to the reminders of a record that has a date, also for someone who may only look, and not of one that is done", async () => {
+    const dated = { deals: { one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "due", type: "date" }, { name: "status", type: "choice" }] } };
+    const { team, to } = talkTeam({}, [ben("Who calls them?")]), ask = vi.fn(), buttons = () => [...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
+    let value: Record<string, unknown> = { name: "Acme" };
+    Object.assign(team, { records: () => [{ table: "deals", id: "a", value, at: 1 }] });
+    off = mountTeamBar(team, document, undefined, { words: dated, can: () => false, hand: () => {}, ask }); await tick();
+    await press("1 comment"); await press("Acme");
+    expect(buttons()).not.toContain("Reminders…");
+    value = { name: "Acme", due: "2026-12-31" }; to({ here: ["Ben"] }); await tick();
+    await press("Reminders…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "remind");
+    value = { name: "Acme", due: "2026-12-31", status: "Done" }; to({ here: [] }); await tick();
+    expect(buttons()).not.toContain("Reminders…");
+  });
+
   it("says how its task stands and who approved it, and leads to the Board and to asking for approval", async () => {
     const { team, to } = talkTeam({}, [ben("Who calls them?")]), ask = vi.fn(), buttons = () => [...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
     let now: ReturnType<typeof team.links> = NO_LINKS, may = true;
@@ -944,6 +958,18 @@ describe("opened at a record a teammate sent", () => {
     expect(bar()?.textContent).not.toContain("What you opened");
     to({ using: "team" }); await tick();
     expect(open).not.toHaveBeenCalled();
+  });
+  it("waits for the workspace's first answer where the app was never open before, and asks then", async () => {
+    const f = fakeTeam({ available: false }), open = vi.fn();
+    let answered: () => void = () => {};
+    Object.assign(f.team, { say: vi.fn(), checked: new Promise<void>((done) => { answered = done; }) });
+    off = mountTeamBar(f.team, document, undefined, { open, onSent: (cb) => cb(sent) }); await tick();
+    // The app says how it stands before anybody answered.
+    f.to({}); await tick();
+    f.to({ available: true, shared: true, sharedBy: "Asha", undecided: true }); answered(); await tick();
+    expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
+    await press("Open the shared records");
+    expect(open).toHaveBeenCalledWith("deals", "a");
   });
   it("says so when the records are not shared any more", async () => {
     const { say, open } = await at({});

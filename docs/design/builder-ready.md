@@ -87,8 +87,9 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 | `index.ts` | What Start and the list need: names, groups, words to find them by, icons, three lines each, and three asks to go on with. `makeReady(id)` loads the rest on a press. |
 | `spec.ts` | What an app is described with: tables, views (list, board, month, summary), record pages, widget, reminders, examples, plan. |
 | `compose.ts` | `composeApp(spec)`: one page in the format a model writes (`app/format.ts`), cleaned by the same sanitiser. |
+| `since.ts` | What a ready-made app has gained since a copy was taken (below). |
 | `app.txt`, `look.txt` | The script and the styles every ready-made app shares. Parts of both between `//#name` and `//#end` go only into apps that use them. |
-| `work.ts`, `home.ts`, `people.ts`, `trade.ts`, `upkeep.ts` | The 24 specs; `specs.ts` puts them together. |
+| `work.ts`, `home.ts`, `people.ts`, `trade.ts`, `upkeep.ts` | The 25 specs; `specs.ts` puts them together. |
 | `tools.ts`, `pages/`, `made.ts` | The apps that are a tool or a game (below): their entries, their pages, and what makes an app of one. |
 | `picture.ts` | The line pictures of kinds of things, and the larger one on an empty screen, drawn for these apps. |
 | `teams.ts`, `together.ts` | The apps made for a team (below): their entries, and the part that all of them share (`together.txt`, `together-look.txt`). |
@@ -104,8 +105,8 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
   new part of the shared script or styles goes between `//#name` and `//#end` when not every app needs it.
 - The files that hold the apps load only when one is used or pictured.
 - **Parts an app may use,** written once in `app.txt` and there only for the apps that name them: `steps` (a number with − and + in the list and
-  on its page), `bar` (how far something is), `every` (one button for all that are left, "All invoiced"), a `file` field shown as a photo or a
-  link, and the helpers `money` (with a currency to pick at the foot of the app; each table with amounts has a field `currency`, so everybody who shares the app reads the same one), `total`, and `day`, `clock` and `dayGroup` for a date with a time.
+  on its page), `bar` (how far something is), `every` (one button for all that are left, "All invoiced"), a `files` field for several photos or
+  papers, a `repeat` field for work that comes back (`often` in a spec's words shows how often under a title), and the helpers `money` (with a currency to pick at the foot of the app; each table with amounts has a field `currency`, so everybody who shares the app reads the same one), `total`, and `day`, `clock` and `dayGroup` for a date with a time.
   Four of them are for work that goes from one person to another: `acts` on a page (buttons for the next step of a record, as "Fixed", then
   "Sign off" or "Send back"; one can go on to the comments for the reason), `own` (fields the app fills in itself, so the form does not ask),
   `stays` on a linked list (its records stay when the page's record is removed), and `fresh`, which is told what the form was opened with.
@@ -113,12 +114,32 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
   with photos that keeps its place and its visit. A repair goes To fix → To check → Done in an app that is shared, with Send back in between,
   and straight to Done for one person. Who signed it off is written down. It is a courtesy, not a lock: whoever fixed it can sign it off too.
 
+## Apps people already use
+
+An app made from a ready-made one is a copy, so it stays as it was when a later Mini brings a better one. Reports, printing, comments and
+the like are Mini's and reach it by themselves. The rest is found by `since.ts`, and offered first among the ideas under the latest change
+("Keep photos with each request, let a request come back every day, week or month, save a list's search and filters as a view and select
+several at once"). **Make it** puts it in at once as a step of its own, with Undo and without a model:
+
+- **Fields**, in the declaration: a `files` field where a list keeps no file, a single photo that can be several, and a `repeat` field where the
+  date and the status it goes by are still there. A field that is new in a spec is offered to earlier copies with no more work.
+- **What the shared script learned**, as the lines before and after (`SCRIPT_STEPS`): views, and selecting several. They go in only when each line
+  they take the place of is there once, as Mini wrote it. Add a step when a change of `app.txt` is one that earlier copies would miss.
+
+The records are not touched: a new field is empty, one photo becomes the first of several, and a teammate who has the earlier version still
+sees that one. Only an app whose page draws its fields from its declaration is offered this (the 24 lists, since December 25), and a photo
+stays single when its script reads the field by name. Nothing is offered that was hidden, taken off or undone before, or turned down.
+
+| Keeps photos, files or papers | Can come back |
+| --- | --- |
+| Request desk, Follow-ups, Customers, Decisions, Equipment, Hiring, Content plan, Job search, Stock, Contracts, Budget, Feedback, Plants, Site visits; of the team's apps Purchases, Interviews and Support | Project tracker, Request desk, Follow-ups, Content plan, Lesson planner, Site visits |
+
 ## Tools and games
 
 Some things people need are no list of records: a workout timer, a meeting timer, a score keeper, a wheel that picks, a mood calendar, a price
 calculator, a quiz, a board to look back at a project, a till for a stall, a class register, sums to practise, a room planner, kitchen timers,
 colour palettes, an invoice maker (it prints with `mini.print`), shared costs and habits. Each is a page of its own (`pages/<id>.html`, in the format a model writes, on the kit) with
-its plan and header in `pages/<id>.ts`. They are held to the same checks (`test/ready-pages.test.ts`, and `test/ready-pages-use.test.ts` uses some as a person does), keep what a person puts in, and save a
+its plan and header in `pages/<id>.ts`. They are held to the same checks (`test/readyPages.ts`, run in four parts side by side, and `test/ready-pages-use.test.ts` uses some as a person does), keep what a person puts in, and save a
 widget from the person's own use. One that is used brings no other: each page is a file of its own. Name, colour and headings can be chosen
 before use; the rest is changed by asking.
 
@@ -146,7 +167,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; sixteen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; seventeen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -165,7 +186,9 @@ nobody: it says whom to tell. What is still open can name an incident of the tea
 The twelfth is **Contract desk** (who asks for a contract, each draft with its document, who said yes to which draft, what the other company
 answered, and after it is signed the last day to cancel and what was promised), for a legal team or the one person who looks after contracts.
 "Suppliers and contracts" (`trade.ts`) stays for whoever only wants a list of what is paid for and when it renews.
-The thirteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
+The thirteenth is **Front desk** (what is done every day at opening, during the day and at closing, messages with who has read them, and what was
+left out in the last seven days), for a reception, a practice, a library or volunteers who take turns.
+The fourteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
 product team. Bugs and feedback stays the place for what is broken and who mends it, and Launch check for whether everything is ready on the day.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
@@ -227,6 +250,12 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
   take it" are answers of their own, so somebody who may only add can say them, and whoever plans gives the shift. A swap changes both
   shifts or none, and nobody is given two at once, in whatever branch the other one is.
+- **Hours nobody is planned for show by themselves.** A branch can say from when until when somebody has to be there. Each day that has shifts then
+  names the hours without anybody, under the week and in Needs somebody. With one branch the page asks for no branch anywhere.
+- **A day's list starts anew every day.** In Front desk each person has one record a month for each daily job, with a line for each day, so two people
+  who tick the same job at once count once, and somebody who was offline adds to the day instead of replacing it. Who is at the desk is read from the
+  app that plans the shifts (`mini.records("shift")`) after one question; Front desk plans none itself. A message says who has read it, and the
+  page says that everybody can read all of them, so nothing about a visitor's health or papers belongs there.
 - **Who asked hears the answer.** In Product roadmap a request and an idea are two records, so ten customers who ask for the same are ten people to
   tell. "It is out" takes what is finished and moves the rest to the next release. After that, and after a "Not now", everybody who asked stands under
   To tell with a message to copy; the app sends nothing, and why it is not now is never in that message. What was told is kept with the answer

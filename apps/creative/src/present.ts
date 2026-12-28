@@ -18,6 +18,7 @@
 // Stored: one entry, "show", with the path, which stop is on, and whether the show is on. Who is exploring on their own is
 // presence only (`creative.show`), gone when they leave.
 import { oneLine, writerOf, type Board, type CardView } from "./model";
+import type { CardRecord } from "./cardRecord";
 import { MAX_STOPS, type Stop, type StopKind } from "./showItems";
 import type { Stacks } from "./stacks";
 
@@ -38,7 +39,7 @@ export { endShow, MAX_STOPS, moveTo, SHOW_ID, showOf, showProblem, startShow, ST
 // ---------------------------------------------------------------- what a stop shows
 
 /** One card as a stop shows it. `byId` is only there when a person wrote it, to tell them their card is up. */
-export interface StopCard { id: string; text: string; by: string; byId?: string }
+export interface StopCard { id: string; text: string; by: string; byId?: string; /** A record of an app the team made (cardRecord.ts). */ record?: CardRecord }
 
 /** A stop as the stage draws it: its words, the lane it is in, and the cards it holds (one for a card). */
 export interface StopView {
@@ -52,7 +53,7 @@ export interface StopView {
   spot: string | null;
 }
 
-const cardOf = (c: CardView): StopCard => ({ id: c.id, text: c.card.text, by: writerOf(c.card), ...(c.card.by ? { byId: c.card.by.id } : {}) });
+const cardOf = (c: CardView): StopCard => ({ id: c.id, text: c.card.text, by: writerOf(c.card), ...(c.card.by ? { byId: c.card.by.id } : {}), ...(c.card.record ? { record: c.card.record } : {}) });
 
 /** How many cards a lane stop shows at once. More are counted, not drawn. */
 export const LANE_CARDS = 9;

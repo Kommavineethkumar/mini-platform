@@ -1,0 +1,57 @@
+function drawList(name, v) {
+  const now = (asked[name] ||= { text: "", picks: {} });
+  let all = rows(v.table).filter((r) => !v.keep || v.keep(r));
+  if (v.whose) {
+    // One person's own. Who that is, is kept; in a shared app Mini knows the name already.
+    const team = mini.people ? mini.people() : [];
+    const names = valuesOf([...rows(v.table).map((r) => ({ name: v.whose(r) })), ...team], (x) => x.name);
+    const kept = load("me", "");
+    const me = names.includes(kept) ? kept : team.find((p) => p.me)?.name || (rows(v.table).some((r) => r.demo) ? names[0] : "");
+    const select = $(`${name}-whose`);
+    select.replaceChildren(new Option("Choose a name", ""), ...names.map((x) => new Option(x, x)));
+    select.value = me;
+    all = all.filter((r) => v.whose(r) === me && me);
+  }
+  const bar = $(`${name}-bar`);
+  bar.hidden = all.length < (v.quick ? 15 : 4); // a short list needs no search
+  // A filter is worth showing only when there is something to choose between.
+  for (const [words, by] of Object.entries(v.filters || {})) {
+    const select = bar.querySelector(`[data-filter="${words}"]`);
+    const of = filterOf(by);
+    const order = v.order?.[words] || keeps(v.table).words(by);
+    const values = order ? [...order.filter((x) => all.some((r) => of(r) === x)), ...valuesOf(all, of).filter((x) => !order.includes(x))] : valuesOf(all, of);
+    const name = keeps(v.table).renamed(by) || (by === words ? keeps(v.table).label(by) : words);
+    select.setAttribute("aria-label", name);
+    if (!values.includes(now.picks[words])) now.picks[words] = "";
+    select.replaceChildren(new Option(`Any ${name.toLowerCase()}`, ""), ...values.map((x) => new Option(x, x)));
+    select.value = now.picks[words];
+    select.hidden = values.length < 2;
+  }
+  const typed = now.text.toLowerCase().split(/\s+/).filter(Boolean);
+  const holds = (r) => { const text = [...v.search(r), ...keeps(v.table).added(r)].join(" ").toLowerCase(); return typed.every((w) => text.includes(w)); };
+  const found = all
+    .filter((r) => holds(r) && Object.entries(now.picks).every(([words, x]) => !x || filterOf(v.filters[words])(r) === x))
+    .sort(v.sort);
+  const box = $(`${name}-list`);
+  box.hidden = found.length === 0;
+  // A long list is drawn a part at a time: it is drawn again at every change.
+  const left = found.length - (now.most ||= PART);
+  box.replaceChildren(...list(v.table, found.slice(0, now.most), { group: v.group, all: found }), ...(left > 0 ? [button(`Show ${Math.min(left, PART)} more of ${left}`, "", () => { now.most += PART; draw(); })] : []));
+  $(`${name}-empty`).hidden = all.length > 0;
+  $(`${name}-none`).hidden = all.length === 0 || found.length > 0;
+}
+function startList(name, v) {
+  const now = (asked[name] ||= { text: "", picks: {} });
+  const bar = $(`${name}-bar`);
+  const search = bar.querySelector("input");
+  for (const field of keeps(v.table).addedChoices) {
+    v.filters = { ...v.filters, [field]: field };
+    const select = make("select", "field");
+    select.dataset.filter = field;
+    bar.append(select);
+  }
+  search.addEventListener("input", () => { now.text = search.value; draw(); });
+  for (const select of bar.querySelectorAll("select")) select.addEventListener("change", () => { now.picks[select.dataset.filter] = select.value; draw(); });
+  $(`${name}-clear`).addEventListener("click", () => { now.text = search.value = ""; now.picks = {}; draw(); search.focus(); });
+  if (v.whose) $(`${name}-whose`).addEventListener("change", (e) => { save("me", e.target.value); draw(); });
+}

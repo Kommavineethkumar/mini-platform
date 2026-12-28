@@ -12,6 +12,7 @@ import { appsOf, milestonesOf, placeOf, tablesOf, todayKey, type Place } from ".
 import { sharedTables } from "./madeRecords";
 import { eventIn } from "./itemDiscussions";
 import { randomWord } from "./starterValues";
+import { renamed } from "@mini/types/ruleRenamed";
 import { placePath } from "./starters";
 import { apps, toast } from "./store";
 import { TABLE_ROOM } from "./teamRulesOpen";
@@ -33,7 +34,7 @@ export interface Rules { rules: Rule[]; runs: Run[]; /** This person has rules o
 export async function readRules(scope: CollabScope): Promise<Rules> {
   const [rules, runs, place] = await Promise.all([readCoreRoom(scope, "rules"), readCoreRoom(scope, "ruleruns"), readPlace(scope)]);
   const entries = rules?.entries ?? [];
-  return { rules: rulesOf(entries), runs: runsOf(runs?.entries ?? []).slice(0, RUNS_MAX), off: offHere(scope) || !!offFor(entries, scope.self?.id ?? ""), place };
+  return { rules: rulesOf(entries).map((r) => renamed(r, place.made ?? [])), runs: runsOf(runs?.entries ?? []).slice(0, RUNS_MAX), off: offHere(scope) || !!offFor(entries, scope.self?.id ?? ""), place };
 }
 
 const HAVE = "Your team has this rule already.";

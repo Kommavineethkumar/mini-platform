@@ -29,7 +29,7 @@ const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   editor: JSON.stringify(".mk-edit form{display:grid;gap:16px}.mk-edit .mk-end{justify-content:flex-end}.mk-edit .mk-end>.danger{margin-inline-end:auto}"),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:1 1 180px;width:auto;min-width:0}.mk-find>select{flex:0 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-find>.mk-sum{flex:1 0 100%;margin:0;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.mk-find>.mk-sum[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}.mk-found.none{gap:8px 12px;padding:8px 0;color:var(--text);font-size:14px}.mk-found.none .button{padding:0 12px;font-size:14px}"),
+  finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:999 1 180px;width:auto;min-width:0}.mk-find>select{flex:1 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-find>.mk-sum{flex:1 0 100%;margin:0;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.mk-find>.mk-sum[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}.mk-found.none{gap:8px 12px;padding:8px 0;color:var(--text);font-size:14px}.mk-found.none .button{padding:0 12px;font-size:14px}"),
 };
 
 export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
@@ -145,6 +145,8 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     changed();
   });
   const line = miniEl("div", "mk-found"), says = miniEl("span", "", "", { role: "status" }), clear = miniEl("button", "button quiet", "Clear", { type: "button" });
+  const switched = typeof recordViews === "function", ways = (as) => { if (switched) miniWay(s.key, as, true); };
+  if (switched) document.addEventListener("mini-way", () => { if (el.isConnected) changed(); });
   const show = (s) => {
     box.value = s.q || "";
     for (const p of picks) {
@@ -154,16 +156,17 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     }
     sort = order.value = sorts.some((x) => x[0] === s.sort) ? s.sort : kept();
     if (own) own.set(s.also ?? base);
+    ways(s.as);
   };
   const words = () => picks.filter((p) => p.e.value).map((p) => p.e.selectedOptions[0].textContent), typed = () => box.value.trim();
   const views = savedViews({
     table: s.key, show, keys: () => picks.map((p) => p.f.name), draw: changed, clear: () => show({}),
     now: () => {
       const by = picks.filter((p) => p.e.value).map((p) => [p.f.name, p.e.value]), also = own ? own.get() : undefined;
-      return JSON.parse(JSON.stringify({ q: typed() || undefined, by: by.length ? Object.fromEntries(by) : undefined, sort, also: also ?? undefined }));
+      return JSON.parse(JSON.stringify({ q: typed() || undefined, by: by.length ? Object.fromEntries(by) : undefined, sort, also: also ?? undefined, as: switched ? miniWay(s.key) || "first" : undefined }));
     },
     name: () => [...words(), typed()].filter(Boolean).join(", ").slice(0, 40),
-    words: (x) => [...picks.filter((p) => (x.by || {})[p.f.name]).map((p) => p.f.label + ": " + ([...p.e.options].find((n) => n.value === x.by[p.f.name]) || { textContent: x.by[p.f.name] }).textContent), x.q ? '"' + x.q + '"' : "", (sorts.find((n) => n[0] === x.sort) || [])[1]].filter(Boolean).join(" · "),
+    words: (x) => [...picks.filter((p) => (x.by || {})[p.f.name]).map((p) => p.f.label + ": " + ([...p.e.options].find((n) => n.value === x.by[p.f.name]) || { textContent: x.by[p.f.name] }).textContent), x.q ? '"' + x.q + '"' : "", (sorts.find((n) => n[0] === x.sort) || [])[1], { board: "Board", month: "Calendar" }[x.as]].filter(Boolean).join(" · "),
   });
   clear.addEventListener("click", () => {
     views.leave();
@@ -276,7 +279,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
 
 export const EVERYDAY_NEEDS: Readonly<Record<string, readonly string[]>> = {
   editor: ["miniEl", "miniCss", "miniSpec", "miniPlain", "fields", "undoToast"],
-  finder: ["miniEl", "miniCss", "miniSpec", "miniPlain", "savedViews"],
+  finder: ["miniEl", "miniCss", "miniSpec", "miniPlain", "miniWay", "savedViews"],
   longList: ["miniEl"],
 };
 
@@ -290,6 +293,7 @@ export const EVERYDAY_SIGNATURES: readonly string[] = [
 export const EVERYDAY_TEXT = `EVERYDAY USE (of every app that keeps records, seldom asked for)
 - Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
 - A list that can pass ten records has a finder and longList(), its filters and first sort chosen for the job: due, open or largest first.
+- Records with a stage or a day: recordViews beside their list, not a second view.
 - What one press changes (done, next stage) changes in place, shows at once and can be pressed back.
 - Work that is not a table (a text, a drawing) saves with save() after each change and has its own Undo button.
 - Opened again, the app is as it was left: every record, setting and the open view.`;

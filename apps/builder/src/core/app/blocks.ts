@@ -14,14 +14,17 @@
 
 import { REPEAT_OPTIONS } from "@mini/types/recordRepeat";
 import { EVERYDAY_BLOCKS, EVERYDAY_NEEDS, EVERYDAY_PARTS } from "./everyday";
+import { SELECT_CSS } from "./kitLook";
 import { RECORD_LIMITS } from "./records";
 import { VIEWS_BLOCK, VIEWS_NEEDS } from "./views";
+import { WAYS_BLOCKS, WAYS_NEEDS, WAYS_PARTS } from "./ways";
 
 const r = String.raw;
 
 /** Small pieces the blocks share. Never taught to the model; their names are ones an app would not pick. */
 export const BLOCK_PARTS: Readonly<Record<string, string>> = {
   ...EVERYDAY_PARTS,
+  ...WAYS_PARTS,
   miniEl: r`function miniEl(tag, cls, text, attrs) {
   const e = tag === "svg" || cls === null ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
   if (cls) e.setAttribute("class", cls);
@@ -135,7 +138,7 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
   const now = find(), on = document.activeElement;
   if (m.key && on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
   s.run = null;
-  if ((now && now !== had) || m.stays()) return;
+  if (back === false || (now && now !== had) || m.stays()) return;
   const undo = run ? run.undo : typeof back === "function" ? back : m.undo;
   undoToast(m.text, undo);
   s.run = { id: m.id, el: find(), undo };
@@ -145,11 +148,11 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
 /** The rules each block needs beside the kit's, as a string literal for its source. They dress a made app, not Mini. */
 const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  fields: JSON.stringify('[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}.mk-far{overflow:hidden;white-space:nowrap;text-align:start;cursor:pointer}.mk-far.mk-none{color:var(--muted)}select.field,.field.mk-far{appearance:none;-webkit-appearance:none;padding-inline-end:32px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--card);text-overflow:ellipsis}select.field:dir(rtl),.field.mk-far:dir(rtl){background-position:left 13px center,left 18px center}.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;min-height:64px;color:var(--text);font-size:14px;overflow-wrap:anywhere}.mk-lot .mk-file,.mk-lot .mk-drop{min-height:52px}.mk-in{position:absolute;width:1px;height:1px;opacity:0}.mk-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 12px;border:1px dashed var(--muted);border-radius:var(--radius,8px);color:var(--muted);font-size:14px;text-align:center;cursor:pointer}.mk-drop:hover,.mk-over .mk-drop{border-color:var(--accent);color:var(--text)}.mk-over .mk-drop{background:var(--accent-soft)}.mk-drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}.mk-drop[hidden],.mk-draft[hidden]{display:none}.mk-draft{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:6px 6px 6px 12px;border-radius:var(--radius,8px);background:var(--accent-soft);color:var(--text);font-size:13px}.mk-draft .button{min-height:32px;padding:0 10px;font-size:13px}.mk-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}'),
+  fields: JSON.stringify('[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}.mk-far{overflow:hidden;white-space:nowrap;text-align:start;cursor:pointer}.mk-far.mk-none{color:var(--muted)}' + SELECT_CSS + '.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;min-height:64px;color:var(--text);font-size:14px;overflow-wrap:anywhere}.mk-lot .mk-file,.mk-lot .mk-drop{min-height:52px}.mk-in{position:absolute;width:1px;height:1px;opacity:0}.mk-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 12px;border:1px dashed var(--muted);border-radius:var(--radius,8px);color:var(--muted);font-size:14px;text-align:center;cursor:pointer}.mk-drop:hover,.mk-over .mk-drop{border-color:var(--accent);color:var(--text)}.mk-over .mk-drop{background:var(--accent-soft)}.mk-drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}.mk-drop[hidden],.mk-draft[hidden]{display:none}.mk-draft{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:6px 6px 6px 12px;border-radius:var(--radius,8px);background:var(--accent-soft);color:var(--text);font-size:13px}.mk-draft .button{min-height:32px;padding:0 10px;font-size:13px}.mk-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  board: JSON.stringify('.mk-lanes *{text-wrap:wrap}.mk-lanes .list,.mk-card,.mk-open{display:block}.mk-card+.mk-card{margin-top:8px}.mk-card{user-select:none;-webkit-user-select:none}.mk-card:not([data-move]){cursor:default}.mk-open{width:100%;border-radius:6px;outline-offset:0;min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500;text-align:start;cursor:pointer;overflow-wrap:anywhere}.mk-open:hover{text-decoration:underline}span.mk-open{cursor:inherit;text-decoration:none}.mk-top{display:flex;align-items:center;gap:8px}.mk-top h2,.mk-foot .sub{flex:1;min-width:0;overflow-wrap:anywhere}.mk-foot{display:flex;align-items:center;gap:8px;min-height:28px}.mk-move{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:28px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-align-last:center;cursor:pointer}.mk-move:hover{color:var(--text);border-color:var(--muted)}.mk-move option{background:var(--card);color:var(--text)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2);list-style:none}.mk-lifted{opacity:.4}.lanes.mk-lanes{display:flex;gap:12px}.mk-lanes .lane{flex:1 0 78%}@media (min-width:761px){.lanes.mk-lanes{scroll-snap-type:none}.mk-lanes .lane{flex-basis:200px}}@media (prefers-reduced-motion:no-preference){.mk-card{transition:border-color 150ms,opacity 150ms}}'),
+  board: JSON.stringify('.mk-lanes *{text-wrap:wrap}.mk-lanes .list,.mk-card,.mk-open{display:block}.mk-card+.mk-card{margin-top:8px}.mk-card{user-select:none;-webkit-user-select:none}.mk-card:not([data-move]){cursor:default}.mk-open{width:100%;border-radius:6px;outline-offset:0;min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500;text-align:start;cursor:pointer;overflow-wrap:anywhere}.mk-open:hover{text-decoration:underline}span.mk-open{cursor:inherit;text-decoration:none}.mk-top{display:flex;align-items:center;gap:8px}.mk-top h2,.mk-foot .sub{flex:1;min-width:0;overflow-wrap:anywhere}.mk-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 8px;min-height:28px}.mk-foot .sub{flex:1 1 auto}.mk-move{appearance:none;-webkit-appearance:none;flex:none;min-width:52px;max-width:100%;height:28px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-align-last:center;cursor:pointer}.mk-move:hover{color:var(--text);border-color:var(--muted)}.mk-move option{background:var(--card);color:var(--text)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2);list-style:none}.mk-lifted{opacity:.4}.lanes.mk-lanes{display:flex;gap:12px}.mk-lanes .lane{flex:1 0 78%}@media (min-width:761px){.lanes.mk-lanes{scroll-snap-type:none}.mk-lanes .lane{flex-basis:200px}}@media (prefers-reduced-motion:no-preference){.mk-card{transition:border-color 150ms,opacity 150ms}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  month: JSON.stringify('.mk-bar{margin-bottom:12px}.mk-bar>h2{flex-basis:8em}.mk-turns{flex-wrap:nowrap}.mk-month{width:100%;table-layout:fixed;border-collapse:collapse}.mk-month th{padding:0 8px 8px;color:var(--muted);font-size:12px;font-weight:500;text-align:start}.mk-month td{height:104px;padding:4px;border:1px solid var(--border);vertical-align:top;overflow:hidden}.mk-month td[data-day]:hover,.mk-month td[data-over]{background:var(--accent-soft)}.mk-month td[data-over]{box-shadow:inset 0 0 0 2px var(--accent)}.mk-turn[data-over]{border-color:var(--accent);color:var(--accent)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2)}.mk-ghost.mk-item{outline:1px solid var(--border);background:var(--card);background-image:linear-gradient(var(--accent-soft),var(--accent-soft))}.mk-lifted{opacity:.4}.mk-item[data-move]{user-select:none;-webkit-user-select:none}.mk-hint{min-height:20px;margin:8px 0 0;color:var(--muted);font-size:12px;line-height:20px;visibility:hidden}.mk-month:has([data-move]:focus-visible)+.mk-hint{visibility:visible}.mk-num{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 4px;border:0;border-radius:999px;background:none;color:var(--text);font:inherit;font-size:12px}button.mk-num,button.mk-item,.mk-month td[data-day]{cursor:pointer}button.mk-num:hover{background:var(--accent-soft)}.mk-out .mk-num{color:var(--muted)}.mk-num.mk-now{background:var(--accent);color:var(--on-accent);font-weight:600}.mk-item{display:block;width:100%;min-height:28px;margin-top:2px;padding:4px 8px;border:0;border-radius:6px;background:var(--accent-soft);color:var(--text);font:inherit;font-size:12px;line-height:20px;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}button.mk-item:hover{box-shadow:inset 0 0 0 1px var(--accent)}.mk-item.mk-on{background:none;box-shadow:inset 0 0 0 1px var(--border);color:var(--muted)}.mk-item.mk-more{background:none;color:var(--muted)}.mk-agenda{display:grid;gap:16px}.mk-item{text-wrap:wrap}.mk-agenda .mk-item{margin-top:4px;padding:8px 12px;font-size:14px;white-space:normal;overflow-wrap:anywhere}.mk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);font-size:1px;line-height:1px;text-overflow:ellipsis;white-space:nowrap}:dir(rtl)>.mk-turn svg{transform:scaleX(-1)}@media (forced-colors:active){.mk-num.mk-now,.mk-item{outline:1px solid}}'),
+  month: JSON.stringify('.mk-bar{margin-bottom:12px}.toolbar.mk-bar>h2.grow{flex-basis:8em;margin:0}.mk-turns{flex-wrap:nowrap}.mk-month{width:100%;table-layout:fixed;border-collapse:collapse}.mk-month th{padding:0 8px 8px;color:var(--muted);font-size:12px;font-weight:500;text-align:start}.mk-month td{height:104px;padding:4px;border:1px solid var(--border);vertical-align:top;overflow:hidden}.mk-month td[data-day]:hover,.mk-month td[data-over]{background:var(--accent-soft)}.mk-month td[data-over]{box-shadow:inset 0 0 0 2px var(--accent)}.mk-turn[data-over]{border-color:var(--accent);color:var(--accent)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2)}.mk-ghost.mk-item{outline:1px solid var(--border);background:var(--card);background-image:linear-gradient(var(--accent-soft),var(--accent-soft))}.mk-lifted{opacity:.4}.mk-item[data-move]{user-select:none;-webkit-user-select:none}.mk-hint{min-height:20px;margin:8px 0 0;color:var(--muted);font-size:12px;line-height:20px;visibility:hidden}.mk-month:has([data-move]:focus-visible)+.mk-hint{visibility:visible}.mk-num{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 4px;border:0;border-radius:999px;background:none;color:var(--text);font:inherit;font-size:12px}button.mk-num,button.mk-item,.mk-month td[data-day]{cursor:pointer}button.mk-num:hover{background:var(--accent-soft)}.mk-out .mk-num{color:var(--muted)}.mk-num.mk-now{background:var(--accent);color:var(--on-accent);font-weight:600}.mk-item{display:block;width:100%;min-height:28px;margin-top:2px;padding:4px 8px;border:0;border-radius:6px;background:var(--accent-soft);color:var(--text);font:inherit;font-size:12px;line-height:20px;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}button.mk-item:hover{box-shadow:inset 0 0 0 1px var(--accent)}.mk-item.mk-on{background:none;box-shadow:inset 0 0 0 1px var(--border);color:var(--muted)}.mk-item.mk-more{background:none;color:var(--muted)}.mk-agenda{display:grid;gap:16px}.mk-item{text-wrap:wrap}.mk-agenda .mk-item{margin-top:4px;padding:8px 12px;font-size:14px;white-space:normal;overflow-wrap:anywhere}.mk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);font-size:1px;line-height:1px;text-overflow:ellipsis;white-space:nowrap}:dir(rtl)>.mk-turn svg{transform:scaleX(-1)}@media (forced-colors:active){.mk-num.mk-now,.mk-item{outline:1px solid}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   chart: JSON.stringify('.mk-chart{position:relative;min-width:0}.mk-name{text-wrap:wrap}.mk-chart svg{display:block;width:100%;height:220px;overflow:visible;direction:ltr;border-radius:6px;touch-action:pan-y}.mk-chart svg:focus{outline:none}.mk-chart svg:focus-visible{outline:2px solid var(--accent);outline-offset:4px}.mk-chart text{fill:var(--muted);font-size:11px}.mk-grid{stroke:var(--border)}.mk-bar1{fill:var(--accent);transition:opacity 150ms}.mk-dim .mk-bar1:not(.mk-on){opacity:.45}.mk-line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.mk-area{fill:var(--accent-soft)}.mk-dot{fill:var(--accent);stroke:var(--card);stroke-width:2}.mk-tip{position:absolute;top:0;left:0;z-index:5;display:grid;max-width:200px;padding:6px 10px;border-radius:8px;background:var(--text);color:var(--page);font-size:12px;line-height:1.4;pointer-events:none;overflow-wrap:anywhere}.mk-tip strong{font-size:14px;font-variant-numeric:tabular-nums}.mk-split{display:flex;gap:2px;height:20px;margin-bottom:12px;border-radius:6px;overflow:hidden}.mk-split i,.mk-key,.mk-track i{display:block;min-width:3px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}.mk-key{flex:none;width:12px;height:12px;border-radius:4px}.mk-parts{display:grid;gap:8px}.mk-parts li{display:flex;align-items:center;gap:8px}.mk-parts li>.sub{min-width:40px;text-align:end}.mk-parts .mk-name{flex:1;min-width:0;overflow-wrap:anywhere}.mk-rows{display:grid;gap:10px}.mk-rows li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.mk-rows .mk-name{min-width:0;overflow-wrap:anywhere}.mk-track{grid-column:1/-1;height:10px;border-radius:4px;background:var(--accent-soft)}.mk-track i{height:100%;border-start-end-radius:4px;border-end-end-radius:4px;background:var(--accent)}@media (forced-colors:active){.mk-bar1,.mk-dot{fill:CanvasText}.mk-line{stroke:CanvasText}.mk-split i,.mk-key,.mk-track i{forced-color-adjust:none;border:1px solid CanvasText}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
@@ -446,6 +449,8 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       foot.append(miniEl("span", "sub", sub === null || sub === undefined ? "" : sub));
       if (moves) {
         const to = miniEl("select", "mk-move", null, { "aria-label": "Move " + name(x) + " to", "data-k": "m:" + id });
+        // As wide as its own word, not as the longest column.
+        to.style.width = "calc(22px + " + "Move".length + "ch)";
         to.append(miniEl("option", "", "Move", { value: "", selected: "", hidden: "" }));
         for (const c of columns) if (c !== lane) to.append(miniEl("option", "", c, { value: c }));
         to.addEventListener("change", () => { const c = to.value; to.value = ""; if (c) s.move(id, c); });
@@ -514,12 +519,17 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       if (held) n.setAttribute("data-k", "i:" + to + ":" + id);
       if ((s.days.get(to) || []).length > 2) s.open = to;
       if (turn && to.slice(0, 7) !== month) s.at = to.slice(0, 7);
-      try {
-        return options.onMove(x.id, next);
-      } catch (err) {
+      const stay = () => {
         s.at = month;
         if (held) n.setAttribute("data-k", had);
         s.draw();
+      };
+      try {
+        const out = options.onMove(x.id, next);
+        if (out === false) stay();
+        return out;
+      } catch (err) {
+        stay();
         throw err;
       } finally {
         if (s.at !== month && options.onMonth) options.onMonth(s.at);
@@ -830,6 +840,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   wait();
 }`,
   ...EVERYDAY_BLOCKS,
+  ...WAYS_BLOCKS,
 };
 
 /**
@@ -968,7 +979,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   const shown = (f, r, plain) => {
     const v = r[f], k = kind(f);
     if (k === "yesno") return v ? "Yes" : "No";
-    if (v === null || v === undefined || v === "") return "";
+    if (v === null || v === undefined || v === "" || (k === "repeat" && v === "${REPEAT_OPTIONS[0]}")) return "";
     if (k === "date" || (k === "worked" && /(day|month)s (after|before) /.test(t.fields[f]))) return say.date(v);
     if (k === "datetime") return new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
     if (k === "worked" && typeof v === "number" && !plain) return v.toLocaleString(undefined, { maximumFractionDigits: 20 });
@@ -985,6 +996,8 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     if (k === "record") return plain ? v.name : other(after(f)[0], v);
     return k === "url" && !plain ? say.link(v) : String(v);
   };
+  // One that cannot be worked out says what is in the way ("Amount is empty"). An older Mini has no words for it.
+  const why = (f, r) => { const at = kind(f) === "worked" && host && host.table(name); return at && at.reason ? at.reason(r, f) : ""; };
   return all[name] = {
     has, label, renamed, shown,
     words: (f) => kind(f) === "choice" ? after(f) : null,
@@ -992,7 +1005,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     worked: (r) => more.filter((f) => kind(f) === "worked" && shown(f, r)).slice(0, 2).map((f) => label(f) + " " + shown(f, r)).join(" · "),
     addedChoices: more.filter((f) => kind(f) === "choice"),
     lines: (r, own, texts) => {
-      const names = Object.keys(t.fields).filter((f) => has(f) && (own.includes(f) || (more.includes(f) && long(f) === Boolean(texts)))), one = (f) => [label(f), shown(f, r)];
+      const names = Object.keys(t.fields).filter((f) => has(f) && (own.includes(f) || (more.includes(f) && long(f) === Boolean(texts)))), one = (f) => [label(f), shown(f, r) || why(f, r)];
       return [...own.map((x) => typeof x !== "string" ? [has(x[0]) ? label(x[0]) : x[0], x[1](r)] : names.length ? one(names.shift()) : ["", ""]), ...names.map(one)].filter((x) => x[1]);
     },
   };
@@ -1017,4 +1030,5 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   picker: ["miniEl", "miniCss", "miniKeep"],
   undoToast: ["miniEl"],
   ...EVERYDAY_NEEDS,
+  ...WAYS_NEEDS,
 };

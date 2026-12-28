@@ -1,0 +1,1 @@
+patch: Made apps read better in the soft look: amounts stay on one line, a button stays beside the title on a narrow window, lists to choose from have one arrow, and wide tables no longer push the page sideways

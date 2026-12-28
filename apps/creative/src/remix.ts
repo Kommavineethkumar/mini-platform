@@ -5,6 +5,7 @@
 // reactions, stacks, rounds and cards an app wrote stay with the source. The new session's entry in the list carries a
 // short credit line (`RemixFrom`), and every remix in the family can be found from that line alone.
 
+import { withRecord } from "./cardRecord";
 import type { MiniCollab } from "@mini/sdk";
 import {
   LANES,
@@ -94,7 +95,7 @@ export function remixCards(views: readonly CardView[], from: Kind, to: Kind, new
   const first = LANES[to][0]?.id ?? "";
   return views.map((v) => {
     const lane = from === to ? v.card.lane : first;
-    const card: Card = { t: "card", text: v.card.text, lane, ...(v.card.by ? { by: v.card.by } : {}), at: v.card.at };
+    const card: Card = { t: "card", text: v.card.text, lane, ...(v.card.by ? { by: v.card.by } : {}), at: v.card.at, ...withRecord(v.card) };
     if (v.card.label) card.label = v.card.label;
     return { id: newId(), card };
   });

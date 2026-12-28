@@ -30,9 +30,11 @@ import { wireWords, wordsSheet } from "../state/teamWordsStore";
 import { rolesSheet } from "../state/appRolesStore";
 import { seeSheet } from "../state/whoCanSeeStore";
 import { guestsSheet } from "../state/guestsStore";
+import { choosingApp } from "../state/inboxApps";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { goalsSheet } from "../state/goalsStore";
 import { wireAsked } from "../state/askedRoom";
+import { formsSheet, wireForms } from "../state/madeFormsOpen";
 import { appAsksSheet } from "../state/appAsksOpen";
 import { wireAppUse } from "../state/appUse";
 import { builderAnswered } from "../state/builderHook";
@@ -42,6 +44,7 @@ import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { wireTakenBack } from "../state/takenBack";
 import { activitySheet, wireActivity } from "../state/teamActivity";
 import { rulesSheet, wireRules } from "../state/teamRulesOpen";
+import { remindSheet, wireRecordDue } from "../state/recordDueOpen";
 import { wireRecordLinks } from "../state/recordLinksOpen";
 import { linkedSheet, wireLinkedItems } from "../state/linkedItems";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
@@ -136,6 +139,7 @@ const ItemPick = lazyComponent(() => import("./ItemPick").then((m) => m.ItemPick
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
 const FirstDayDialog = lazyComponent(() => import("./FirstDayDialog").then((m) => m.FirstDayDialog));
 const HandWorkDialog = lazyComponent(() => import("./HandWorkDialog").then((m) => m.HandWorkDialog));
+const RemindRecordDialog = lazyComponent(() => import("./RemindRecordDialog").then((m) => m.RemindRecordDialog));
 const MeetTeamDialog = lazyComponent(() => import("./MeetTeamDialog").then((m) => m.MeetTeamDialog));
 const TeamWordsDialog = lazyComponent(() => import("./TeamWordsDialog").then((m) => m.TeamWordsDialog));
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
@@ -152,7 +156,9 @@ const WrapUpDialog = lazyComponent(() => import("./WrapUpDialog").then((m) => m.
 const WeekDialog = lazyComponent(() => import("./WeekDialog").then((m) => m.WeekDialog));
 const RulesDialog = lazyComponent(() => import("./RulesDialog").then((m) => m.RulesDialog));
 const GoalsDialog = lazyComponent(() => import("./GoalsDialog").then((m) => m.GoalsDialog));
+const InboxAppDialog = lazyComponent(() => import("./InboxAppDialog").then((m) => m.InboxAppDialog));
 const InboxWalk = lazyComponent(() => import("./InboxWalk").then((m) => m.InboxWalk));
+const MadeFormsDialog = lazyComponent(() => import("./MadeFormsDialog").then((m) => m.MadeFormsDialog));
 const PollsDialog = lazyComponent(() => import("./PollsDialog").then((m) => m.PollsDialog));
 const AppAsksDialog = lazyComponent(() => import("./AppAsksDialog").then((m) => m.AppAsksDialog));
 const LookBackDialog = lazyComponent(() => import("./LookBackDialog").then((m) => m.LookBackDialog));
@@ -219,7 +225,7 @@ function AppAsksMount() {
 
 /** The team's rules: heard in every window, and looked at in the one that asks. */
 function RulesMount() {
-  useEffect(() => whenIdle(() => { wireRules(); wireRecordLinks(); }), []);
+  useEffect(() => whenIdle(() => { wireRules(); wireRecordLinks(); wireForms(); wireRecordDue(); }), []);
   return rulesSheet.value ? <RulesDialog /> : null;
 }
 
@@ -262,7 +268,9 @@ export function Overlays() {
       {storySheet.value && <StoryDialog />}
       {goalsSheet.value && <GoalsDialog />}
       {walkOpen.value && <InboxWalk />}
+      {choosingApp.value && <InboxAppDialog />}
       {pollsSheet.value && <PollsDialog />}
+      {formsSheet.value && <MadeFormsDialog />}
       {looksSheet.value && <LookBackDialog />}
       {weekSheet.value && <WeekDialog />}
       {stepsSheet.value && <FirstStepsDialog />}
@@ -275,6 +283,7 @@ export function Overlays() {
       {teamSheet.value && <MeetTeamDialog />}
       {wordsSheet.value && <TeamWordsDialog />}
       {handSheet.value && <HandWorkDialog />}
+      {remindSheet.value && <RemindRecordDialog />}
       {kickSheet.value && <KickOffDialog />}
       {wrapSheet.value && <WrapUpDialog />}
       {comingSheet.value && <ComingDialog />}

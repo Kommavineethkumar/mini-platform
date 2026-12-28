@@ -326,6 +326,9 @@ describe("by hand", () => {
     const z = worked("Z", { a: f("price"), op: "divided by", b: { typed: "0" } });
     expect(workExample(z, [...rows, z], [{ price: 3 }])).toBe("For example: 3 ÷ 0 = empty. Nothing can be divided by 0.");
     expect(workExample(worked("Z", { a: f("price"), op: "divided by", b: null }), rows, [])).toBeUndefined();
+    // Days come in whole numbers.
+    const sent = newRow("Sent", "date"), terms = newRow("Terms", "number");
+    expect(workExample(worked("Due", { a: f(terms.id), op: "days after", b: f(sent.id) }), [sent, terms], [])).toMatch(/^For example: 14 days after [^=]+ = [^=]+$/);
     const a = newRow("First name"), b = newRow("Last name");
     const full = worked("Full", { a: f(a.id), op: "joined with", b: f(b.id) });
     expect(workExample(full, [a, b, full], [])).toBe("For example: First name Last name");
