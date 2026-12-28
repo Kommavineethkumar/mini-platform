@@ -85,7 +85,7 @@ function person(hub: Hub, me: { id: string; name: string }, o: { state?: Partial
       list: async () => [...hub.meets].map(([id, m]) => ({ id, value: m.value, by: "", mine: true, rev: m.rev })), may: () => o.may ?? !state.readOnly,
       save: async (id: string, value: object, rev = 0) => { if ((hub.meets.get(id)?.rev ?? 0) !== rev) throw new Error("Someone else changed this meeting first"); hub.meets.set(id, { value: JSON.parse(JSON.stringify(value)), rev: rev + 1 }); hub.tell(); },
       remove: async (id: string) => { hub.meets.delete(id); hub.tell(); }, onChange: (cb: () => void) => { hub.subs.add(cb); return () => hub.subs.delete(cb); },
-      there: (id: string) => [...hub.present].filter(([who, at]) => at === id && who !== me.id).map(([who]) => ({ id: who, name: who === "asha" ? ASHA.name : BEN.name })), be: (id: string | null) => { hub.present.set(me.id, id); }, came: () => {}, reset: () => {},
+      there: (id: string) => [...hub.present].filter(([who, at]) => at === id && who !== me.id).map(([who]) => ({ id: who, name: who === "asha" ? ASHA.name : BEN.name })), be: (id: string | null) => { if ((hub.present.get(me.id) ?? null) !== id) { hub.present.set(me.id, id); queueMicrotask(hub.tell); } }, came: () => {}, reset: () => {},
     },
   } as unknown as MeetTeam;
   const open = vi.fn(), view = mountMeetings(team, document, { words: { requests: { one: "request", many: "requests", title: "title" } }, tables: ["requests"], open }), root = roots[roots.length - 1] as ShadowRoot;
@@ -204,6 +204,15 @@ describe("a meeting, as people see it", () => {
     await asha.press("Next");
     expect(ben.text()).toContain("Chairs");
   });
+  it("asks nobody to join a meeting that everyone left without ending it, and still offers it above the app", async () => {
+    const { hub } = await both(), cy = person(hub, { id: "cy", name: "Cy Lund" });
+    await vi.advanceTimersByTimeAsync(1300); await settle();
+    expect(cy.text()).toContain("Asha Rao is going through 3 requests");
+    hub.present.clear(); hub.tell(); await settle();
+    expect(cy.text()).toBe("");
+    expect(cy.view.offer()?.label).toBe("Join the meeting");
+  });
+
   it("waits while there is no connection, and goes away with the shared records", async () => {
     const { asha, ben } = await both();
     ben.view.close();

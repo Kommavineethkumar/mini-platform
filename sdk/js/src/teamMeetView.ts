@@ -137,6 +137,8 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   const on = () => { const s = team.state(); return s.using === "team" && s.talk && !s.opening && !s.removed; };
   const mayStart = () => on() && !team.state().readOnly && !team.state().offline && team.meets.may();
   const mayDecide = () => on() && !team.state().readOnly && !team.state().offline;
+  /** Said at the foot of the page while somebody is in it. One that everybody left without ending is only in the line above the app. */
+  const asks = (m: Meeting) => on() && !later.has(m.id) && (leads(m) || team.meets.there(m.id).length > 0);
   const leads = (m: Meeting) => m.lead.id === me().id;
   const plain = (e: unknown) => (e instanceof Error && e.message ? e.message : "That did not work. Try again.");
   const decisions = (m: Meeting, id?: string) => (id === undefined ? team.comments().filter((c) => c.table === m.table) : team.comments(m.table, id)).filter((c) => c.meet === m.id);
@@ -279,7 +281,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   function draw() {
     if (closed) return;
     if (!holder.isConnected && (mine || all.length || dialog.open)) { doc.body.append(holder); doc.head.append(page); }
-    const m = current(), run = m ?? running(), shown = !!m || (!!run && on() && !later.has(run.id));
+    const m = current(), run = m ?? running(), shown = !!m || (!!run && asks(run));
     const key = run && shown ? JSON.stringify([run, team.meets.there(run.id), !!m, pos, away, held, rows, error, busy, team.state().offline, team.state().readOnly, box?.value.trim() ? 1 : 0, team.comments().length, run.ids.map((id) => title(run.table, id))]) : "";
     if (key === drawn) return;
     drawn = key;
@@ -491,7 +493,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   look();
   const offer = () => {
     const m = running();
-    if (m) return m.id === mine || !later.has(m.id) ? null : { label: leads(m) ? "Go on with the meeting" : "Join the meeting", run: () => enter(m) };
+    if (m) return m.id === mine || asks(m) ? null : { label: leads(m) ? "Go on with the meeting" : "Join the meeting", run: () => enter(m) };
     return mayStart() && team.records().length > 1 ? { label: "Start a meeting", run: () => { void read().finally(ask); } } : null;
   };
   /** The first records of an app make a meeting possible, and the last one that goes ends that. */

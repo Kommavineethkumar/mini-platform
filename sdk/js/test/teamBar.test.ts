@@ -772,6 +772,19 @@ describe("comments on a record", () => {
     expect(history).toHaveBeenLastCalledWith({ table: "deals", id: "a" });
   });
 
+  it("offers a meeting as soon as there is one to start or join, and says which words were decided in one", async () => {
+    const { team } = talkTeam({}, [ben("Buy it", { meet: "m-1" }), ben("Nice")]), run = vi.fn();
+    let now: { label: string; run(): void } | null = null, tell = () => {};
+    off = mountTeamBar(team, document, undefined, { words, meet: () => now, onMeet: (cb) => { tell = cb; } }); await tick();
+    expect(bar()?.textContent).not.toContain("meeting");
+    now = { label: "Join the meeting", run }; tell(); await tick();
+    await press("Join the meeting");
+    expect(run).toHaveBeenCalledOnce();
+    await press("2 comments"); await press("Acme");
+    expect(rows().join(" ")).toMatch(/Decided in a meeting, Ben/);
+    expect(rows().join(" ").match(/Decided/g)).toHaveLength(1);
+  });
+
   it("opening the record leaves the keyboard where the app puts it", async () => {
     const { team } = talkTeam({}, [ben("Nice")]), field = document.createElement("input");
     document.body.append(field);
