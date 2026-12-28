@@ -79,7 +79,7 @@ import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand 
 import { ContactPickMount } from "./ContactPick";
 import { PlaceCopyMount } from "./PlaceCopyPanel"; // Copy to another workspace (labs)
 import { AcrossPickMount } from "./sidebar/AcrossMenu"; // Move tabs to another workspace (labs.pagesacross)
-import { wireAppRecords } from "../state/appRecords";
+import { wireProjectPins } from "../state/projectPins";
 import { workCard } from "./moveWorkFrames"; // Move or copy to another workspace
 import { itemPick, wireItemPick } from "./itemPickFrames";
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
@@ -178,7 +178,7 @@ function DiscussionMount() {
 /** Choosing one of the team's items for the app that asked, in any window that shows apps. */
 function ItemPickMount() {
   useEffect(wireItemPick, []);
-  useEffect(wireAppRecords, []);
+  useEffect(wireProjectPins, []);
   const at = itemPick.value;
   return at && <ItemPick key={`${at.ctx.itemId} ${at.id}`} at={at} />;
 }

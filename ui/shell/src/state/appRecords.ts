@@ -6,7 +6,7 @@
 import * as MINI from "@mini/types/appIds";
 import { effect, signal } from "@preact/signals";
 import { atLeast, isLevel, isOwn, readRoles, type TeamLevel, type TeamRoles } from "@mini/sdk/team-roles";
-import type { CollabScope, MiniEvent } from "@mini/types";
+import type { CollabScope, Context, MiniEvent } from "@mini/types";
 import { recordTimes } from "@mini/types/recordTimes";
 import { APP_RECORDS, NO_APP_RECORDS, type AppFieldValue, type AppRecordKind, type AppRecordChanged, type AppRecordsRead } from "@mini/types/appRecords";
 import { api, req } from "../api/client";
@@ -31,15 +31,20 @@ const LANES = 6, SHARES_MS = 15_000, TELL_MS = 120, RETRY_MS = 20_000, /** A ref
 const MOST_LISTS = 40;
 
 type Asker = Pick<FrameCtx, "appId" | "context">;
-/** The workspace the view is in, also with a project in front: made apps share with the whole workspace. Null in a personal one. */
-export function placeFor(from: Asker): { scope: CollabScope; context: { workspace: string; account?: string; org?: string } } | null {
-  const tree = contexts.peek(), at = from.context;
-  if (!mayAskRecords(from.appId) || !tree || !at) return null;
+export interface Place { scope: CollabScope; context: { workspace: string; account?: string; org?: string } }
+/** A workspace of a team that this person is in, also with a project along: made apps share with the whole workspace. Null for any other. */
+export function placeAt(at: Context, appId: string): Place | null {
+  const tree = contexts.peek();
+  if (!tree) return null;
   const context = { workspace: at.workspace, ...(at.account ? { account: at.account } : {}), ...(at.org ? { org: at.org } : {}) };
-  const scope = scopeFor({ ...tree, active: context }, appCollabMode.peek()[from.appId]);
+  const scope = scopeFor({ ...tree, active: context }, appCollabMode.peek()[appId]);
   return scope && scope.kind === "workspace" && scope.capabilities.canRead ? { scope, context } : null;
 }
-export type Place = NonNullable<ReturnType<typeof placeFor>>;
+/** The workspace the view is in. Null in a personal one, and for an app that is not answered. */
+export const placeFor = (from: Asker): Place | null => (mayAskRecords(from.appId) && from.context ? placeAt(from.context, from.appId) : null);
+/** Where the views look that are not told by the workspace they are in: a project's page (state/projectPins.ts). */
+const elsewhere = new WeakMap<FrameCtx, Context>();
+const lookedAt = (ctx: FrameCtx): Place | null => { const at = elsewhere.get(ctx); return at ? placeAt(at, ctx.appId) : placeFor(ctx); };
 
 // ---------------------------------------------------------------- which apps share what
 interface Shares { at: number; found: Promise<Shared[] | null> }
@@ -92,7 +97,7 @@ export function sharedHere(place: Place, fresh = false): Promise<Shared[] | null
 }
 
 // ---------------------------------------------------------------- the lists
-interface List { id: string; scope: CollabScope; app: string; table: string; room: string; head: number; entries: ReadonlyMap<string, CoreEntry>; state: "new" | "ready" | "offline" | "unshared"; reading?: Promise<void>; again?: boolean; /** How far this person goes with the records of that app, where its people chose that and the Portal says it. */ can?: TeamLevel; /** When the Portal said that this person may only look. */ lookOnly?: number; retry?: ReturnType<typeof setTimeout> }
+export interface List { id: string; scope: CollabScope; app: string; table: string; room: string; head: number; entries: ReadonlyMap<string, CoreEntry>; state: "new" | "ready" | "offline" | "unshared"; reading?: Promise<void>; again?: boolean; /** How far this person goes with the records of that app, where its people chose that and the Portal says it. */ can?: TeamLevel; /** When the Portal said that this person may only look. */ lookOnly?: number; retry?: ReturnType<typeof setTimeout> }
 const lists = new Map<string, List>();
 /** Which views look at which lists, by list, the one asked for last at the end. */
 const askers = new Map<FrameCtx, Set<string>>();
@@ -100,7 +105,7 @@ const itself = (e: CoreEntry): CoreEntry => e;
 
 const news = new Map<string, ReturnType<typeof setTimeout>>();
 /** Tell the views that look at a list. Many changes at once are one message. */
-function tell(list: List): void {
+export function tell(list: List): void {
   if (news.has(list.id)) return;
   news.set(list.id, setTimeout(() => {
     news.delete(list.id);
@@ -110,11 +115,11 @@ function tell(list: List): void {
 /** Tell the views of a workspace, or all, that the apps may share other things now. */
 function tellKinds(scope?: CollabScope): void {
   if (scope) shares.delete(scope.key); else shares.clear();
-  for (const ctx of askers.keys()) if (!scope || placeFor(ctx)?.scope.key === scope.key) post(ctx, { type: "appRecords.changed" });
+  for (const ctx of askers.keys()) if (!scope || lookedAt(ctx)?.scope.key === scope.key) post(ctx, { type: "appRecords.changed" });
 }
 
 /** Read what is new in a list. One read at a time: a change that comes while it is under way is read after it. */
-function read(list: List): Promise<void> {
+export function read(list: List): Promise<void> {
   if (list.reading) { list.again = true; return list.reading; }
   const go = async () => {
     do {
@@ -137,16 +142,27 @@ function read(list: List): Promise<void> {
   list.reading = go().finally(() => { list.reading = undefined; });
   return list.reading;
 }
-function listOf(scope: CollabScope, { kind, key }: Pick<Shared, "kind" | "key">): List {
-  const room = `${key}.t-${kind.table}`, id = `${scope.key}|${kind.app}|${room}`, have = lists.get(id);
+export const listOf = (scope: CollabScope, { kind, key }: Pick<Shared, "kind" | "key">): List => roomOf(scope, kind.app, `${key}.t-${kind.table}`, kind.table);
+/** One of an app's own rooms, kept in step like a list of its records. */
+export function roomOf(scope: CollabScope, app: string, room: string, table: string): List {
+  const id = `${scope.key}|${app}|${room}`, have = lists.get(id);
   if (have) { have.scope = scope; return have; }
-  const list: List = { id, scope, app: kind.app, table: kind.table, room, head: 0, entries: new Map(), state: "new" };
+  const list: List = { id, scope, app, table, room, head: 0, entries: new Map(), state: "new" };
   lists.set(id, list);
   return list;
 }
+/** This view looks at a list: it is told when there is news. */
+function follow(ctx: FrameCtx, list: List): void {
+  const mine = askers.get(ctx) ?? new Set<string>();
+  mine.delete(list.id); mine.add(list.id);
+  for (const id of [...mine].slice(0, Math.max(0, mine.size - MOST_LISTS))) mine.delete(id);
+  askers.set(ctx, mine);
+}
+/** This view looks at this place, and there at these lists and no others. Without lists: at the ones it had. */
+export function lookOnlyAt(ctx: FrameCtx, at: Context, these?: readonly List[]): void { elsewhere.set(ctx, at); if (these || !askers.has(ctx)) askers.set(ctx, new Set((these ?? []).map((l) => l.id))); }
 
 /** Whether this person may change records here at all, and this one. The Portal decides; this is so nobody is offered what it would refuse. */
-const mayWriteIn = (list: List): boolean => list.scope.capabilities.canWrite && atLeast(list.can ?? "edit", "add") && !(Date.now() - (list.lookOnly ?? 0) < LOOK_ONLY_MS);
+export const mayWriteIn = (list: List): boolean => list.scope.capabilities.canWrite && atLeast(list.can ?? "edit", "add") && !(Date.now() - (list.lookOnly ?? 0) < LOOK_ONLY_MS);
 const isLocked = (list: List, e: CoreEntry): boolean => list.can === "add" && !isOwn((e.value ?? {}) as Record<string, unknown>, e.by, list.scope.self?.id ?? "");
 
 /** Who can be named on a record: everyone in the workspace, and those who use the app. */
@@ -160,7 +176,7 @@ async function namesIn(scope: CollabScope): Promise<readonly string[]> {
 }
 
 /** Known to be out of reach: the view says so at once, not when a change fails. */
-const isAway = (scope: CollabScope): boolean => connection.peek() !== "online" || contexts.peek()?.accounts.find((a) => a.id === scope.account)?.status === "offline";
+export const isAway = (scope: CollabScope): boolean => connection.peek() !== "online" || contexts.peek()?.accounts.find((a) => a.id === scope.account)?.status === "offline";
 const findShared = async (place: Place, of: { app: string; table: string }, fresh = false): Promise<Shared | null | undefined> => {
   const all = await sharedHere(place, fresh);
   return all?.find((s) => s.kind.app === of.app && s.kind.table === of.table);
@@ -171,10 +187,8 @@ export async function readRecords(ctx: FrameCtx, of: { app: string; table: strin
   if (!place) return { ...NO_APP_RECORDS, state: "none" };
   const { scope } = place, shared = await findShared(place, of);
   if (!shared) return { ...NO_APP_RECORDS, state: shared === null ? "failed" : "unshared" };
-  const list = listOf(scope, shared), mine = askers.get(ctx) ?? new Set<string>();
-  mine.delete(list.id); mine.add(list.id);
-  for (const id of [...mine].slice(0, Math.max(0, mine.size - MOST_LISTS))) mine.delete(id);
-  askers.set(ctx, mine);
+  const list = listOf(scope, shared);
+  follow(ctx, list);
   if (list.state !== "ready") await read(list);
   if (list.state === "unshared") return { ...NO_APP_RECORDS, state: "unshared" };
   if (list.state === "offline" && !list.head) return NO_APP_RECORDS;
@@ -183,7 +197,7 @@ export async function readRecords(ctx: FrameCtx, of: { app: string; table: strin
 }
 
 // ---------------------------------------------------------------- changing one
-const session = `records-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 100);
+export const session = `records-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 100);
 export interface Change { app: string; table: string; record: string; fields: Record<string, AppFieldValue>; expect?: Record<string, AppFieldValue> }
 
 export async function changeRecord(from: Asker, c: Change): Promise<AppRecordChanged> {
@@ -248,7 +262,7 @@ export function onRecordsEvent(ev: MiniEvent): void {
   // An app began to share its records or stopped, or somebody said who can do what with them.
   if (!/\/[a-z0-9]{2,16}\.sharing$/.test(target)) return;
   for (const l of lists.values()) if (target.startsWith(`${l.app}/`) && eventIn(ev, l.scope)) void read(l).then(() => tell(l));
-  for (const ctx of askers.keys()) { const scope = placeFor(ctx)?.scope; if (scope && eventIn(ev, scope)) { tellKinds(scope); return; } }
+  for (const ctx of askers.keys()) { const scope = lookedAt(ctx)?.scope; if (scope && eventIn(ev, scope)) { tellKinds(scope); return; } }
 }
 
 let wired = false;
