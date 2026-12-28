@@ -9,6 +9,7 @@
 import type { AppHeader } from "./app/format";
 import { commit, reviveHeader, withApp } from "./app/history";
 import { sanitize } from "./app/sanitize";
+import { callsAsNow } from "./app/siteCalls";
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
 import { slugify } from "./generate";
 import type { KvLike } from "./persist";
@@ -255,7 +256,7 @@ export function openTeamStarters(host: TeamStarterHost): TeamStarterBook {
     async publish(kept: StarterKept, meta: { id?: string; name?: string; about: string; appId?: string }): Promise<TeamStarterRow> {
       const at = host.where();
       if (!at) throw new Error("Open Builder in a team workspace or project to share starters.");
-      const cleanHtml = sanitize(kept.html).html;
+      const cleanHtml = callsAsNow(sanitize(kept.html).html);
       const name = text(meta.name || kept.header.name, 80);
       if (!name) throw new Error("Give the starter a name.");
       const body = {
