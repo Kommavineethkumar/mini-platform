@@ -1,5 +1,6 @@
 // "@" in a comment: the teammates it can be put to, and the short list to pick one from (docs/design/builder-team-data.md).
 // What can be picked is worked out apart from what draws it. Plain DOM, as in teamBar.ts: there is no framework in the page.
+import { say } from "./teamSay";
 
 export interface AtName { id: string; name: string; /** What stands after the "@": a first name, or the whole name where two people share the first. */ word: string }
 /** `from`: where the "@" stands in the text. */
@@ -75,7 +76,7 @@ export function namePicker(box: HTMLTextAreaElement | HTMLInputElement, people: 
   list.className = "mt-names";
   list.hidden = true;
   list.setAttribute("role", "listbox");
-  list.setAttribute("aria-label", "Teammates");
+  list.setAttribute("aria-label", say("Teammates"));
   box.setAttribute("aria-autocomplete", "list");
   box.setAttribute("aria-haspopup", "listbox");
 

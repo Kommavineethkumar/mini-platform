@@ -89,7 +89,7 @@ export function teamPast(of: PastOf): TeamPast {
   };
 }
 
-export interface PastField { name: string; type: string; table?: string; /** What else in the record belongs to it: the names it had before. */ also?: readonly string[] }
+export interface PastField { name: string; type: string; /** What the app calls it. */ label?: string; table?: string; /** What else in the record belongs to it: the names it had before. */ also?: readonly string[] }
 const same = (a: unknown, b: unknown) => sameData(a ?? null, b ?? null);
 /** The fields that are not the same in both, in the app's own order. What the app does not show is not told. */
 export const changedFields = (a: RecordValue | null, b: RecordValue | null, fields: readonly PastField[]): PastField[] => fields.filter((f) => !same(a?.[f.name], b?.[f.name]));

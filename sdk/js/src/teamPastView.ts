@@ -2,9 +2,10 @@
 // before"). Mini draws it in a window of its own over the app, in the app's colours, so every app has the same one and none has to
 // be made with it. What goes back is said field by field before anything is changed, and a teammate's newer change stays.
 import { changedFields, pastReader, putFields, putValue, rowsOf, type PastChange, type PastField, type PastPut, type PastReader, type PutField } from "./teamPast";
-import { fieldName, fieldValue, listen, readAs, short, titleOf, type TableWords } from "./teamBar";
+import { fieldValue, labelOf, listen, readAs, short, titleOf, type TableWords } from "./teamBar";
 import { isOwn } from "./teamRoles";
 import type { RecordValue, TeamRecords } from "./teamRecords";
+import { amount, foreign, say, why } from "./teamSay";
 
 export type PastTeam = Pick<TeamRecords, "state" | "onState" | "past" | "records" | "may" | "me" | "store">;
 export interface PastWindow { /** One record, or everything that happened. */ open(on?: { table: string; id: string }): void; close(): void }
@@ -17,14 +18,14 @@ const FIELDS = 6;
 const CALM_MS = 300;
 const holdsFile = (v: unknown) => (Array.isArray(v) ? v.length > 0 : !!v);
 /** A file that no record names stays in the workspace for this long (teamFiles.ts). */
-const FILE_MS = 7 * 24 * 60 * 60_000, OLD_FILE = "A file is kept for a week after it is taken off its record, so this one may not open any more.";
+const FILE_MS = 7 * 24 * 60 * 60_000, oldFile = () => say("A file is kept for a week after it is taken off its record, so this one may not open any more.");
 
 /** A field's value as a person reads it, whole enough to tell two of them apart. `linked`: what a record of another table is called. */
 export function pastValue(v: unknown, f: PastField, linked: (table: string, id: unknown) => string): string {
-  if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return "empty";
-  if (f.type === "link") return (f.table && linked(f.table, v)) || "one that was removed";
+  if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return say("empty");
+  if (f.type === "link") return (f.table && linked(f.table, v)) || say("one that was removed");
   if (Array.isArray(v)) return short(v.map((x) => (f.type === "file" ? pastValue(x, f, linked) : String(x))).join(", "), f.type === "file" ? 600 : 160);
-  if (typeof v === "object") { const { name } = v as { name?: unknown }; return typeof name === "string" && name ? short(name, 80) : f.type === "record" ? "a record" : "a file"; }
+  if (typeof v === "object") { const { name } = v as { name?: unknown }; return typeof name === "string" && name ? short(name, 80) : say(f.type === "record" ? "a record" : "a file"); }
   if (f.type === "long") return short(String(v), 600);
   return (typeof v === "string" && !/^date/.test(f.type) ? short(v, 160) : fieldValue(v, f.type)) || String(v);
 }
@@ -38,8 +39,8 @@ export function apart(was: string, now: string): [string, string] {
 const dayOf = (at: number, now: number): string => {
   const d = new Date(at), today = new Date(now), before = new Date(now);
   before.setDate(today.getDate() - 1);
-  if (d.toDateString() === today.toDateString()) return "Today";
-  if (d.toDateString() === before.toDateString()) return "Yesterday";
+  if (d.toDateString() === today.toDateString()) return say("Today");
+  if (d.toDateString() === before.toDateString()) return say("Yesterday");
   return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
 };
 const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -64,7 +65,7 @@ const CSS = [
   ".say[data-bad]{color:var(--danger,inherit)}",
   ".day{margin:0;padding:14px 0 6px;font-weight:500}",
   "ul{margin:0;padding:0;list-style:none}",
-  "ul.sub{margin:4px 0 0 12px}",
+  "ul.sub{margin:4px 0 0;margin-inline-start:12px}",
   "ul.sub>li.row{padding:6px 0}",
   "li.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:10px 0;border-top:1px solid var(--border,var(--hair,GrayText))}",
   ".day+ul>li.row:first-child{border-top:0;padding-top:4px}",
@@ -73,9 +74,10 @@ const CSS = [
   ".when{font-variant-numeric:tabular-nums;white-space:nowrap}",
   ".f{overflow-wrap:anywhere;white-space:pre-line}",
   ".was{text-decoration:line-through;text-decoration-thickness:1px}",
-  ".arrow{padding:0 5px;color:var(--muted,GrayText)}",
+  ".arrow{display:inline-block;padding:0 5px;color:var(--muted,GrayText)}",
+  ".arrow:dir(rtl),button[data-key=back] svg:dir(rtl){transform:scaleX(-1)}",
   ".do{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}",
-  "button{box-sizing:border-box;min-height:32px;padding:0 12px;border:1px solid var(--border,var(--hair,GrayText));border-radius:var(--r-lg,10px);background:transparent;color:inherit;font:inherit;font-weight:500;cursor:pointer}",
+  "button{box-sizing:border-box;max-width:100%;min-height:32px;padding:4px 12px;line-height:1.35;overflow-wrap:anywhere;border:1px solid var(--border,var(--hair,GrayText));border-radius:var(--r-lg,10px);background:transparent;color:inherit;font:inherit;font-weight:500;cursor:pointer}",
   "button:hover{border-color:var(--muted,GrayText)}",
   "button:disabled{opacity:.55;cursor:default}",
   "button.main{border-color:transparent;background:var(--accent,ButtonText);color:var(--on-accent,Canvas)}",
@@ -133,8 +135,16 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
   const some = (c: PastChange, names: readonly PastField[], now: RecordValue): PastPut => ({ id: c.id, value: putValue(now, c.kept ?? c.before ?? {}, names), base: now });
   const linked = (table: string, id: unknown) => { const v = current(table, String(id)); return v ? titleOf(table, v, o.words) : ""; };
   const nameOfOne = (table: string, value: RecordValue | null) => titleOf(table, value ?? {}, o.words);
-  const manyOf = (table: string, n: number) => { const w = words(table), one = w?.one || "record"; return `${n} ${n === 1 ? one : w?.many || `${one}s`}`; };
-  const who = (c: Pick<PastChange, "by" | "mine">) => (c.mine ? "You" : c.by.name);
+  const manyOf = (table: string, n: number) => amount(n, words(table));
+  /** "Asha changed Acme", "You put back what it was". */
+  const didTo = (c: PastChange, what: string): string => {
+    const { kind, mine } = c, { name } = c.by;
+    if (kind === "add") return mine ? say("You added {0}", what) : say("{0} added {1}", name, what);
+    if (kind === "gone") return mine ? say("You removed {0}", what) : say("{0} removed {1}", name, what);
+    if (kind === "edit") return mine ? say("You changed {0}", what) : say("{0} changed {1}", name, what);
+    if (c.before) return mine ? say("You put back what {0} was", what) : say("{0} put back what {1} was", name, what);
+    return mine ? say("You put back {0}", what) : say("{0} put back {1}", name, what);
+  };
   const writes = () => { const s = team.state(); return !s.readOnly && !s.offline; };
   /** Whose a record is, it says itself: who only adds brings back and changes their own. */
   const mayPut = (c: PastChange): boolean => writes() && (current(c.table, c.id) ? team.may("edit", c.table, c.id) : team.may("add", c.table) && (team.may("edit", c.table) || (!!c.before && isOwn(c.before, c.by.id, team.me().id))));
@@ -163,15 +173,15 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
   const move = (f: PastField, from: unknown, to: unknown, wide = true): HTMLElement => {
     const line = el("div", "", wide ? "f wide" : "f"), [a, was] = apart(pastValue(from, f, linked), pastValue(to, f, linked));
     // Two photos are often called the same.
-    const b = (f.type === "file" || f.type === "record") && a === was && a !== "empty" ? (Array.isArray(to) && to.length > 1 ? "other files with those names" : `another ${f.type} with that name`) : was;
+    const b = (f.type === "file" || f.type === "record") && a === was && a !== say("empty") ? say(Array.isArray(to) && to.length > 1 ? "other files with those names" : f.type === "file" ? "another file with that name" : "another record with that name") : was;
     const arrow = el("span", "→", "arrow");
     arrow.setAttribute("aria-hidden", "true");
-    line.append(el("span", `${fieldName(f.name)}: `, "k"), el("span", "was ", "sr"), el("span", a, a === "empty" ? "k" : "was"), arrow, el("span", ", now ", "sr"), el("span", b));
+    line.append(el("span", `${labelOf(f)}: `, "k"), el("span", `${say("was")} `, "sr"), el("span", a, a === say("empty") ? "k" : "was"), arrow, el("span", `, ${say("now")} `, "sr"), el("span", b));
     return line;
   };
   const facts = (table: string, value: RecordValue | null): HTMLElement[] => {
-    const all = fields(table).filter((f) => f.name !== words(table)?.title && pastValue(value?.[f.name], f, linked) !== "empty");
-    return all.slice(0, FIELDS).map((f) => { const line = el("div", "", "f wide"); line.append(el("span", `${fieldName(f.name)}: `, "k"), el("span", short(pastValue(value?.[f.name], f, linked), 180))); return line; });
+    const all = fields(table).filter((f) => f.name !== words(table)?.title && pastValue(value?.[f.name], f, linked) !== say("empty"));
+    return all.slice(0, FIELDS).map((f) => { const line = el("div", "", "f wide"); line.append(el("span", `${labelOf(f)}: `, "k"), el("span", short(pastValue(value?.[f.name], f, linked), 180))); return line; });
   };
   const line = (c: PastChange, name: HTMLElement): HTMLElement => {
     const row = el("li", "", "row"), when = el("time", timeOf(c.at), "when");
@@ -179,31 +189,29 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
     row.append(name, when);
     return row;
   };
-  const DID = { add: "added", edit: "changed", gone: "removed", back: "put back" } as const;
-
   /** One change to the record that is open. */
   const recordRow = (c: PastChange, later: PastChange[]): HTMLElement => {
-    const now = current(c.table, c.id), row = line(c, el("span", `${who(c)} ${c.kind === "back" && c.before ? "put back what it was" : `${DID[c.kind]} it`}`, "who"));
+    const now = current(c.table, c.id), row = line(c, el("span", didTo(c, foreign() ? nameOfOne(c.table, c.after ?? c.before) : "it"), "who"));
     if (c.before && c.after) {
       const moved = changedFields(c.before, c.after, fields(c.table));
-      row.append(...(moved.length ? moved.map((f) => move(f, c.before?.[f.name], c.after?.[f.name])) : [el("div", "Something changed that the app does not show here.", "note wide")]));
+      row.append(...(moved.length ? moved.map((f) => move(f, c.before?.[f.name], c.after?.[f.name])) : [el("div", say("Something changed that the app does not show here."), "note wide")]));
     } else row.append(...facts(c.table, c.after ?? c.before));
     if (!mayPut(c)) return row;
     const key = keyOf(c);
     if (!now) {
-      if (c.kind === "gone" && !later.length && c.before) { if (Date.now() - c.at > FILE_MS && fields(c.table).some((f) => f.type === "file" && holdsFile(c.before?.[f.name]))) row.append(el("div", OLD_FILE, "note wide")); const d = el("div", "", "do wide"); d.append(button("Put it back", `put ${key}`, () => void put(c.table, [c], whole), "main")); row.append(d); }
+      if (c.kind === "gone" && !later.length && c.before) { if (Date.now() - c.at > FILE_MS && fields(c.table).some((f) => f.type === "file" && holdsFile(c.before?.[f.name]))) row.append(el("div", oldFile(), "note wide")); const d = el("div", "", "do wide"); d.append(button(say("Put it back"), `put ${key}`, () => void put(c.table, [c], whole), "main")); row.append(d); }
       return row;
     }
     if (!c.before) return row;
     const all = putFields(c, now, later, fields(c.table));
     if (!all.length) return row;
-    if (putting?.key !== key) { const d = el("div", "", "do wide"); d.append(button("Put back…", `put ${key}`, () => { putting = { key, ticks: new Map(), wider: !all.some((p) => !p.wider) }; asking = ""; said = ""; draw(`pick ${key}`); })); row.append(d); return row; }
+    if (putting?.key !== key) { const d = el("div", "", "do wide"); d.append(button(say("Put back…"), `put ${key}`, () => { putting = { key, ticks: new Map(), wider: !all.some((p) => !p.wider) }; asking = ""; said = ""; draw(`pick ${key}`); })); row.append(d); return row; }
     row.append(preview(c, now, all, putting));
     return row;
   };
   const preview = (c: PastChange, now: RecordValue, all: PutField[], at: NonNullable<typeof putting>): HTMLElement => {
     const box = el("fieldset", "", "wide"), shown = all.filter((p) => !p.wider || at.wider), ticked = (p: PutField) => at.ticks.get(p.field.name) ?? p.on;
-    box.append(el("legend", `As it was before ${c.mine ? "your" : `${c.by.name}'s`} change`));
+    box.append(el("legend", c.mine ? say("As it was before your change") : say("As it was before {0}'s change", c.by.name)));
     shown.forEach((p, i) => {
       const label = el("label", "", "pick"), tick = doc.createElement("input");
       tick.type = "checkbox";
@@ -212,16 +220,16 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
       tick.setAttribute("data-key", i ? `tick ${p.field.name}` : `pick ${at.key}`);
       listen.call(tick, "change", () => { at.ticks.set(p.field.name, tick.checked); draw(); });
       label.append(tick, move(p.field, p.now, p.was, false));
-      if (p.since) label.append(el("span", `${p.since.mine ? "You" : p.since.name} changed it since${ticked(p) ? "." : ", so it stays as it is now."}`, "note"));
-      if (p.field.type === "file" && holdsFile(p.was) && Date.now() - c.at > FILE_MS) label.append(el("span", OLD_FILE, "note"));
+      if (p.since) label.append(el("span", p.since.mine ? say(ticked(p) ? "You changed it since." : "You changed it since, so it stays as it is now.") : say(ticked(p) ? "{0} changed it since." : "{0} changed it since, so it stays as it is now.", p.since.name), "note"));
+      if (p.field.type === "file" && holdsFile(p.was) && Date.now() - c.at > FILE_MS) label.append(el("span", oldFile(), "note"));
       box.append(label);
     });
     const d = el("div", "", "do"), names = shown.filter(ticked).map((p) => p.field), kept = keptNow(c.table, c.id) ?? now;
-    const go = button("Put back", "put now", () => void put(c.table, [c], () => some(c, names, kept)), "main");
+    const go = button(say("Put back"), "put now", () => void put(c.table, [c], () => some(c, names, kept)), "main");
     go.disabled = busy || !names.length;
     d.append(go);
-    if (!at.wider && all.some((p) => p.wider)) d.append(button("Show what else was different", "wider", () => { at.wider = true; draw("put now"); }));
-    d.append(button("Cancel", "cancel", () => { const { key } = at; putting = null; draw(`put ${key}`); }));
+    if (!at.wider && all.some((p) => p.wider)) d.append(button(say("Show what else was different"), "wider", () => { at.wider = true; draw("put now"); }));
+    d.append(button(say("Cancel"), "cancel", () => { const { key } = at; putting = null; draw(`put ${key}`); }));
     box.append(d);
     return box;
   };
@@ -229,14 +237,14 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
   /** One change in a list of many records. */
   const listRow = (c: PastChange, heading = true): HTMLElement => {
     const now = current(c.table, c.id), title = nameOfOne(c.table, c.after ?? c.before);
-    const text = !heading ? title : c.kind === "back" && c.before ? `${who(c)} put back what ${title} was` : `${who(c)} ${DID[c.kind]} ${title}`;
+    const text = heading ? didTo(c, title) : title;
     const row = line(c, button(text, `open ${keyOf(c)}`, () => { listAt = body?.scrollTop ?? 0; fromList = true; show({ table: c.table, id: c.id }); }, "name who"));
     if (c.before && c.after) {
       const moved = changedFields(c.before, c.after, fields(c.table));
       row.append(...moved.slice(0, 2).map((f) => move(f, c.before?.[f.name], c.after?.[f.name])));
-      if (moved.length > 2) row.append(el("div", `and ${moved.length - 2} more`, "note wide"));
+      if (moved.length > 2) row.append(el("div", say("and {0} more", moved.length - 2), "note wide"));
     }
-    if (c.kind === "gone" && !now && heading && mayPut(c)) { const d = el("div", "", "do wide"), b = button("Put it back", `put ${keyOf(c)}`, () => void put(c.table, [c], whole)); b.setAttribute("aria-label", `Put ${title} back`); d.append(b); row.append(d); }
+    if (c.kind === "gone" && !now && heading && mayPut(c)) { const d = el("div", "", "do wide"), b = button(say("Put it back"), `put ${keyOf(c)}`, () => void put(c.table, [c], whole)); b.setAttribute("aria-label", say("Put {0} back", title)); d.append(b); row.append(d); }
     return row;
   };
   /** What of these can go back as it was without touching what somebody changed since. */
@@ -247,19 +255,19 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
     return !!now && c.kind === "edit" && putFields(c, now, [], fields(c.table)).some((p) => p.on);
   });
   const manyRow = (all: PastChange[], cutOff: boolean): HTMLElement => {
-    const c = all[0] as PastChange, key = `many ${keyOf(all.at(-1) as PastChange)}`, open = spread.has(key), row = line(c, el("span", `${who(c)} ${DID[c.kind]} ${cutOff ? "more than " : ""}${manyOf(c.table, all.length)}`, "who"));
+    const c = all[0] as PastChange, key = `many ${keyOf(all.at(-1) as PastChange)}`, open = spread.has(key), row = line(c, el("span", didTo(c, cutOff ? say("more than {0}", manyOf(c.table, all.length)) : manyOf(c.table, all.length)), "who"));
     const can = backOf(all), d = el("div", "", "do wide");
-    const toggle = button(open ? "Hide them" : "Show them", `spread ${key}`, () => { if (open) spread.delete(key); else spread.add(key); draw(); });
+    const toggle = button(say(open ? "Hide them" : "Show them"), `spread ${key}`, () => { if (open) spread.delete(key); else spread.add(key); draw(); });
     toggle.setAttribute("aria-expanded", String(open));
     if (asking === key && can.length) {
-      const rest = all.length - can.length, kept = c.kind === "gone" ? (rest === 1 ? "The other one is here again." : `The other ${rest} are here again.`) : rest === 1 ? "The other one was changed since, so it stays." : `The other ${rest} were changed since, so they stay.`;
-      row.append(el("div", `Put ${manyOf(c.table, can.length)} back ${c.kind === "gone" ? "" : "as they were "}for everyone?${rest ? ` ${kept}` : ""}`, "wide"));
-      d.append(button("Put back", `yes ${key}`, () => void put(c.table, can, (x) => {
+      const rest = all.length - can.length, kept = c.kind === "gone" ? say(rest === 1 ? "The other one is here again." : "The other {0} are here again.", rest) : say(rest === 1 ? "The other one was changed since, so it stays." : "The other {0} were changed since, so they stay.", rest);
+      row.append(el("div", `${say(c.kind === "gone" ? "Put {0} back for everyone?" : "Put {0} back as they were for everyone?", manyOf(c.table, can.length))}${rest ? ` ${kept}` : ""}`, "wide"));
+      d.append(button(say("Put back"), `yes ${key}`, () => void put(c.table, can, (x) => {
         const kept = keptNow(x.table, x.id), now = current(x.table, x.id);
         return kept && now ? some(x, putFields(x, now, [], fields(x.table)).filter((p) => p.on).map((p) => p.field), kept) : whole(x);
-      }), "main"), button("Cancel", `no ${key}`, () => { asking = ""; draw(`ask ${key}`); }));
+      }), "main"), button(say("Cancel"), `no ${key}`, () => { asking = ""; draw(`ask ${key}`); }));
     } else {
-      if (can.length) d.append(button(can.length < all.length ? `Put ${can.length} back…` : "Put them all back…", `ask ${key}`, () => { asking = key; putting = null; said = ""; draw(`yes ${key}`); }));
+      if (can.length) d.append(button(can.length < all.length ? say("Put {0} back…", can.length) : say("Put them all back…"), `ask ${key}`, () => { asking = key; putting = null; said = ""; draw(`yes ${key}`); }));
       d.append(toggle);
     }
     row.append(d);
@@ -276,29 +284,29 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
     title.id = "title"; title.tabIndex = -1;
     if (on) {
       const name = nameOfOne(on.table, now ?? all.find((c) => c.after ?? c.before)?.before ?? all[0]?.after ?? null);
-      if (fromList) head.append(icon("back", "Back to all changes", backToList));
-      texts.append(el("span", now || !all.length ? "History" : "History of a removed record", "kind"));
+      if (fromList) head.append(icon("back", say("Back to all changes"), backToList));
+      texts.append(el("span", say(now || !all.length ? "History" : "History of a removed record"), "kind"));
       title.textContent = name.charAt(0).toUpperCase() + name.slice(1);
-    } else { title.textContent = "History"; texts.append(title, el("span", `What everyone did with these records in the last ${reader?.days() ?? 90} days`, "kind")); }
+    } else { title.textContent = say("History"); texts.append(title, el("span", say("What everyone did with these records in the last {0} days", reader?.days() ?? 90), "kind")); }
     if (on) texts.append(title);
-    head.append(texts, icon("close", "Close", close));
+    head.append(texts, icon("close", say("Close"), close));
     const parts: HTMLElement[] = [head];
     // Who only looks is not shown what was removed.
     if (!on && !s.readOnly) {
       const tabs = el("div", "", "tabs");
-      for (const [k, label] of [["all", "All changes"], ["gone", "Removed"]] as const) { const b = button(label, `tab ${k}`, () => { if (list !== k) { list = k; show(null); } }); b.setAttribute("aria-pressed", String(list === k)); tabs.append(b); }
+      for (const [k, label] of [["all", say("All changes")], ["gone", say("Removed")]] as const) { const b = button(label, `tab ${k}`, () => { if (list !== k) { list = k; show(null); } }); b.setAttribute("aria-pressed", String(list === k)); tabs.append(b); }
       parts.push(tabs);
     }
-    const say = el("div", said, "say");
-    say.setAttribute("role", bad ? "alert" : "status");
-    if (bad) say.setAttribute("data-bad", "");
+    const news = el("div", said, "say");
+    news.setAttribute("role", bad ? "alert" : "status");
+    if (bad) news.setAttribute("data-bad", "");
     const main = el("div", "", "body");
-    parts.push(say, main);
-    if (error) { const p = el("p", error); p.setAttribute("role", "alert"); main.append(p, button("Try again", "again", () => void load())); }
-    else if (loading && !all.length) main.append(el("p", "Looking it up…", "quiet"));
+    parts.push(news, main);
+    if (error) { const p = el("p", error); p.setAttribute("role", "alert"); main.append(p, button(say("Try again"), "again", () => void load())); }
+    else if (loading && !all.length) main.append(el("p", say("Looking it up…"), "quiet"));
     else {
       const shown = !on && list === "gone" ? all.filter((c) => !current(c.table, c.id)) : all;
-      if (!shown.length) main.append(el("p", on ? "Nothing changed here since this app keeps a history. What changes from now on is told here." : list === "gone" ? "No removed records. What someone removes can be put back from here." : "Nothing changed yet. What anyone adds, changes or removes from now on is told here.", "quiet"));
+      if (!shown.length) main.append(el("p", on ? say("Nothing changed here since this app keeps a history. What changes from now on is told here.") : list === "gone" ? say("No removed records. What someone removes can be put back from here.") : say("Nothing changed yet. What anyone adds, changes or removes from now on is told here."), "quiet"));
       let day = "", ul: HTMLElement | null = null;
       const add = (at: number, row: HTMLElement) => {
         const d = dayOf(at, Date.now());
@@ -307,12 +315,12 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
       };
       if (on) shown.forEach((c, i) => { add(c.at, recordRow(c, shown.slice(0, i))); });
       else { const rows = rowsOf(shown); for (const r of rows) "one" in r ? add(r.one.at, listRow(r.one)) : add((r.all[0] as PastChange).at, manyRow(r.all, r === rows.at(-1) && !!reader?.more())); }
-      if (reader?.more()) { const d = el("div", "", "do"), b = button(loading ? "Looking it up…" : "Show earlier", "earlier", () => void load(true)); if (loading) b.disabled = true; d.append(b); main.append(d); }
+      if (reader?.more()) { const d = el("div", "", "do"), b = button(say(loading ? "Looking it up…" : "Show earlier"), "earlier", () => void load(true)); if (loading) b.disabled = true; d.append(b); main.append(d); }
     }
     if (on && all.length && !error && writes() && team.may("manage")) {
       const foot = el("footer");
-      if (asking === "forget") foot.append(el("p", now ? "Delete what it was before? Nobody can put any of that back then. The record itself stays." : "Delete it for good? Nobody can put it back then."), button("Cancel", "no forget", () => { asking = ""; draw("forget"); }), button("Delete for good", "yes forget", () => void forget(), "bad"));
-      else foot.append(button(now ? "Delete this history…" : "Delete for good…", "forget", () => { asking = "forget"; putting = null; draw("no forget"); }, "low"));
+      if (asking === "forget") foot.append(el("p", say(now ? "Delete what it was before? Nobody can put any of that back then. The record itself stays." : "Delete it for good? Nobody can put it back then.")), button(say("Cancel"), "no forget", () => { asking = ""; draw("forget"); }), button(say("Delete for good"), "yes forget", () => void forget(), "bad"));
+      else foot.append(button(say(now ? "Delete this history…" : "Delete for good…"), "forget", () => { asking = "forget"; putting = null; draw("no forget"); }, "low"));
       parts.push(foot);
     }
     dialog.replaceChildren(...parts);
@@ -344,7 +352,7 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
     loading = false;
     draw();
   }
-  const whyOf = (e: unknown) => (e instanceof Error && e.message ? e.message : "That did not work. Try again.");
+  const whyOf = (e: unknown) => (e instanceof Error && e.message ? why(e.message) : say("That did not work. Try again."));
   function show(next: On | null) {
     on = next; reader = null; putting = null; asking = ""; said = ""; bad = false; body = null;
     void load();
@@ -354,15 +362,15 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
   async function put(table: string, from: PastChange[], how: (c: PastChange) => PastPut) {
     const s = team.state();
     if (busy || s.offline) return;
-    busy = true; said = from.length > 1 ? "Putting them back…" : ""; bad = false; draw();
+    busy = true; said = from.length > 1 ? say("Putting them back…") : ""; bad = false; draw();
     let many = 0;
     try {
       const r = await team.past.putBack(table, from.map(how));
       many = r.done.length;
       const left = r.left.length;
-      if (!left) said = many > 1 ? `${manyOf(table, many)} put back.` : "Put back.";
-      else if (from.length === 1) { said = current(table, from[0]?.id ?? "") && !from[0]?.after ? "It is here again already." : "Someone else changed this first, so nothing was put back. Look at what it is now."; bad = true; }
-      else said = `${manyOf(table, many)} put back. ${left === 1 ? "One was" : `${left} were`} changed by someone else first, so ${left === 1 ? "it stays" : "they stay"} as ${left === 1 ? "it is" : "they are"}.`;
+      if (!left) said = many > 1 ? say("{0} put back.", manyOf(table, many)) : say("Put back.");
+      else if (from.length === 1) { said = current(table, from[0]?.id ?? "") && !from[0]?.after ? say("It is here again already.") : say("Someone else changed this first, so nothing was put back. Look at what it is now."); bad = true; }
+      else said = `${say("{0} put back.", manyOf(table, many))} ${say(left === 1 ? "One was changed by someone else first, so it stays as it is." : "{0} were changed by someone else first, so they stay as they are.", left)}`;
       putting = null; asking = "";
     } catch (e) { said = whyOf(e); bad = true; }
     busy = false;
@@ -373,7 +381,7 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
   async function forget() {
     if (!on || busy) return;
     busy = true; draw();
-    try { await team.past.forget(on.table, on.id); asking = ""; said = "Deleted for good."; bad = false; reader = null; } catch (e) { said = whyOf(e); bad = true; }
+    try { await team.past.forget(on.table, on.id); asking = ""; said = say("Deleted for good."); bad = false; reader = null; } catch (e) { said = whyOf(e); bad = true; }
     busy = false;
     const text = said, wrong = bad, was = on;
     // Of a removed record nothing is left to look at.

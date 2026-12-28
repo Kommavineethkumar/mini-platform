@@ -209,8 +209,10 @@ describe("the tour on the page", () => {
     bar?.replaceChildren();
     await until("the tour", () => card(win)?.title === "Find one");
     expect(card(win)?.count).toBe("");
-    // The words are the ones on the button that Mini draws there.
-    expect(readFileSync("../../sdk/js/src/teamBar.ts", "utf8").match(/label: "Open the shared records", primary: true/g)).toHaveLength(2);
+    // It goes by what the button that Mini draws there is called in every language.
+    const line = readFileSync("../../sdk/js/src/teamBar.ts", "utf8");
+    expect(line).toContain('openThem = { label: say("Open the shared records"), key: "Open the shared records" }');
+    expect(line.match(/\.\.\.openThem, primary: true/g)).toHaveLength(2);
     // Whoever asks for it has it at once.
     const other = page(`<section data-mini-team-bar><button data-key="Open the shared records">Open</button></section>${LEADS}`);
     kit(other, { steps: STEPS }).run({ asked: true, end: () => {} });
