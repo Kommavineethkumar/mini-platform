@@ -9,11 +9,11 @@
 
 /* What is on and what comes next, to be read while walking past. */
 .two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; }
-.on { display: grid; align-content: start; gap: 6px; padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); }
+.on { display: grid; align-content: start; gap: 6px; padding: 20px; }
 .on h2 { font-size: 26px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .on .left { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .on .label-words { color: var(--muted); font-size: 13px; }
-.on.first { border-color: var(--accent); background: var(--accent-soft); }
+.on.first { background: linear-gradient(145deg, color-mix(in srgb, var(--accent-light) 50%, var(--card)), var(--accent-light)); }
 .on.next h2 { font-size: 18px; }
 .on .bar { height: 6px; margin-top: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
 .on .bar i { display: block; height: 100%; width: calc(var(--part) * 1%); border-radius: 3px; background: var(--accent); }
@@ -107,7 +107,7 @@ function drawNow() {
   box.hidden = !all.length || (!on && !next);
   if (box.hidden) return box.replaceChildren();
   const card = (kind, words, x, left) => {
-    const el = make("section", `on ${kind}`, make("span", "label-words", words), make("h2", "", x.what), make("span", "left", left), make("span", "person", face(x.who), make("span", "", line(x.who || "Nobody yet", x.where))));
+    const el = make("section", `panel on ${kind}`, make("span", "label-words", words), make("h2", "", x.what), make("span", "left", left), make("span", "person", face(x.who), make("span", "", line(x.who || "Nobody yet", x.where))));
     return el;
   };
   const cards = [];

@@ -85,9 +85,9 @@ li.row:hover { background: none; }
 .done .tick-box + .open .name { text-decoration: line-through; }
 .tick-box { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; margin-inline: -5px -3px; cursor: pointer; }
 //#end
-.tick, #editor [type="checkbox"] { appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--muted); border-radius: 6px; background: var(--card); cursor: pointer; }
-.tick:checked, #editor [type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
-.tick:checked::after, #editor [type="checkbox"]:checked::after { content: ""; width: 9px; height: 5px; border: solid var(--on-accent); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+[type="checkbox"] { appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--muted); border-radius: 6px; background: var(--card); cursor: pointer; }
+[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
+[type="checkbox"]:checked::after { content: ""; width: 9px; height: 5px; border: solid var(--on-accent); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
 //#bar
 .bar-track { display: block; height: 6px; margin-block: 4px 2px; border-radius: 3px; background: color-mix(in srgb, var(--text) 8%, transparent); overflow: hidden; }
 .bar-track i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
@@ -110,8 +110,8 @@ li.row:hover { background: none; }
 /* People and things as cards, side by side. */
 .rows:has(.cards) { padding: 0; border: 0; background: none; box-shadow: none; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(236px, 100%), 1fr)); gap: 12px; }
-.cards > .row { flex-wrap: wrap; align-content: start; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--r-panel, 14px); background: var(--card); }
-.cards > li.row:hover { border-color: color-mix(in srgb, var(--text) 24%, var(--border)); background: var(--card); }
+.cards > .row { flex-wrap: wrap; align-content: start; gap: 12px; padding: 14px; border: 1px solid transparent; border-radius: var(--r-panel, 14px); background: var(--card); box-shadow: 0 6px 20px -12px var(--soft-shade); }
+.cards > li.row:hover { border-color: var(--accent-mid); background: var(--card); }
 .cards > .row[aria-current] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .cards .open::after { inset: 0; border-radius: inherit; background: none; }
 .cards .ends { flex: 1 0 100%; justify-content: space-between; margin-top: auto; }

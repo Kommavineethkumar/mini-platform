@@ -115,9 +115,10 @@ before use; the rest is changed by asking.
 
 ## How they look
 
-All of them are quiet and soft: Mini's own light page, white cards with round corners, and pale colours, with the app's own colour kept for what
-is pressed or chosen. None sits on a coloured page or under a solid band. `STYLES` in `spec.ts` gives each its colour and heading
-(`app/look.ts`). The 24 lists share the rest, so one that is changed is changed in all of them:
+All of them have the soft look of the apps that Builder makes (the word `soft` in a style, `app/kitLook.ts`): the page has a pale wash of the
+app's colour at the top, white cards have round corners and a soft shadow in place of a grey line, and what is large is a light tone with deep
+words, never a solid block. `STYLES` in `spec.ts` gives each its colour. A page that draws a card of its own takes the class `panel`, or the
+tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share the rest, so one that is changed is changed in all of them:
 
 - **Colour means something.** A spec names the colour of each status or kind in `hues`, as a place on the colour wheel (`null` is grey). The same
   word has the same colour in a list, on the board, over a group and on its own page. A word that stands for no kind keeps the accent.

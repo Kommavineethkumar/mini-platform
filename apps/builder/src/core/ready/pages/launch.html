@@ -22,7 +22,7 @@
 
 /* One card for each area. */
 .areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
-.area { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.area { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
 .area[data-state="Not ready"] { border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); }
 .area h3 { margin: 0; font-size: 15px; }
 .area h3 .press { font-weight: 600; }
@@ -131,7 +131,7 @@ function areaCard(a) {
     if (a.state === state && !el.disabled) el.title = "Press again to take it back";
     return el;
   };
-  const card = make("li", "area",
+  const card = make("li", "panel area",
     make("h3", "", nameOf("areas", a, a.name)),
     taker("areas", a.id, a.who, a.name, () => changeAll("areas", [[a.id, { who: me() }]], `Yours: ${short(a.name)}`)),
     a.state === "Not ready" && make("div", "other", make("p", "missing", a.missing || "Nothing written down about what is missing."), a.due && make("p", daysTo(a.due) < 0 ? "bad" : "", `${daysTo(a.due) < 0 ? "Was to be solved" : "To be solved"} by ${nearly(a.due)}`)),

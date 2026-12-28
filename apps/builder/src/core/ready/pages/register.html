@@ -29,7 +29,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
 .tally .button.primary { min-height: 46px; }
 
 /* The page of the book: ruled lines and a margin. */
-.sheet { position: relative; container-type: inline-size; overflow: hidden; border: 1px solid var(--border); border-radius: 6px 14px 14px 6px; background: var(--card); box-shadow: inset 7px 0 0 var(--accent), 0 1px 3px rgba(0, 0, 0, .08); }
+.sheet { position: relative; container-type: inline-size; overflow: hidden; border-radius: 6px 14px 14px 6px; background: var(--card); box-shadow: inset 7px 0 0 var(--accent-mid), 0 1px 3px color-mix(in srgb, var(--soft-shade) 14%, transparent), 0 16px 36px -20px color-mix(in srgb, var(--soft-shade) 36%, transparent); }
 .sheet::before { content: ""; position: absolute; top: 0; bottom: 0; left: 44px; width: 4px; border-inline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: none; }
 .line { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 0 14px; min-height: 60px; padding: 6px 10px 6px 7px; border-bottom: 1px solid var(--rule); }
 .line .no { color: var(--muted); font-size: 12px; text-align: end; }

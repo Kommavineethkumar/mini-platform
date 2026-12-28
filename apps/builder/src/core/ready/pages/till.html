@@ -13,7 +13,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
 
 /* The stall: an awning over the things on sale. */
 .counter { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
-.stall { overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.stall { overflow: hidden; padding: 0; }
 .awning { height: 30px; background: repeating-linear-gradient(90deg, var(--accent) 0 28px, color-mix(in srgb, var(--accent) 22%, var(--card)) 28px 56px); -webkit-mask: linear-gradient(currentColor, currentColor) 0 0 / 100% 17px no-repeat, radial-gradient(circle at 14px 0, currentColor 13px, transparent 14px) 0 16px / 28px 14px repeat-x; mask: linear-gradient(currentColor, currentColor) 0 0 / 100% 17px no-repeat, radial-gradient(circle at 14px 0, currentColor 13px, transparent 14px) 0 16px / 28px 14px repeat-x; }
 .goods { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; padding: 12px; }
 .good { position: relative; display: grid; align-content: space-between; gap: 8px; min-height: 112px; padding: 12px 14px 14px; border: 1px solid color-mix(in srgb, var(--c) 38%, var(--card)); border-bottom-width: 5px; border-bottom-color: var(--c); border-radius: 12px; background: color-mix(in srgb, var(--c) 11%, var(--card)); color: var(--text); font: inherit; text-align: start; cursor: pointer; touch-action: manipulation; transition: transform 100ms, background-color 150ms; }
@@ -117,7 +117,7 @@ legend { padding: 0; margin-bottom: 10px; color: var(--muted); font-size: 12px; 
   <section data-tab="till" id="till">
     <p class="note" id="example" hidden><span>These products are examples, so you can try a sale. Sales with them are left behind when you start your own.</span><button class="button" type="button" id="own">Start my own</button></p>
     <div class="counter">
-      <section class="stall" aria-label="Products">
+      <section class="panel stall" aria-label="Products">
         <div class="awning" aria-hidden="true"></div>
         <div class="empty" id="no-goods" hidden><h2>Nothing on the stall yet</h2><p>Add what you sell, with a price, and it shows here as a large button.</p><button class="button primary" type="button" id="first">Add a product</button></div>
         <div class="goods" id="goods"></div>

@@ -66,7 +66,7 @@ const clock = (at) => (at ? new Date(at).toLocaleTimeString(undefined, { hour: "
 const dayGroup = (at) => (daysTo(day(at)) === 0 ? "Today" : daysTo(day(at)) === 1 ? "Tomorrow" : asDate(day(at)).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
 //#end
 //#money
-// The money of the place this computer is set to, until the person picks another. It only changes how an amount is written.
+// The money of this computer's place, until the person picks another. It only changes how an amount is written.
 const CURRENCIES = { US: "USD", CA: "CAD", AU: "AUD", NZ: "NZD", GB: "GBP", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", BR: "BRL", MX: "MXN", ZA: "ZAR", NG: "NGN", KE: "KES", CH: "CHF", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", TR: "TRY", ID: "IDR", PH: "PHP", SG: "SGD", AE: "AED", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR", PT: "EUR", AT: "EUR", BE: "EUR", FI: "EUR", GR: "EUR" };
 const currency = () => load("currency", CURRENCIES[(navigator.language || "").split("-").pop()] || "USD");
 const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { maximumFractionDigits: 0 }) }).format(n);
@@ -239,7 +239,7 @@ function attached(file) {
   return el;
 }
 //#end
-/** A record as a row. `from` is the table whose page it stands on, so the row need not name that again. */
+/** A record as a row. `from`: the table whose page it stands on, which the row need not name. */
 function row(table, r, from) {
   const show = SHOW[table];
   const done = show.done ? show.done(r) : false;
@@ -266,7 +266,7 @@ function row(table, r, from) {
   if (side.length) li.append(make("span", "ends", ...side));
   return li;
 }
-/** Rows under headings, or plain rows when `group` is not given. `all`: what the headings count, when only a part is drawn. */
+/** Rows, under headings if `group` is given. `all`: what the headings count, when only a part is drawn. */
 function list(table, records, { group, from, cards, all = records } = {}) {
   const parts = new Map();
   for (const r of records) {
@@ -282,9 +282,9 @@ function list(table, records, { group, from, cards, all = records } = {}) {
 let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
 /** The record whose own page is open: { table, id }. */
 let page = null;
-/** Whether an open record stands beside its list, which takes a wide window, or in place of it. */
+/** Whether an open record stands beside its list (a wide window) or in place of it. */
 const beside = () => !!page && VIEWS[view].kind === "list" && document.querySelector("main").clientWidth >= 940;
-/** The page that was open when its whole table went: sharing the records takes them away for a moment and brings them back. */
+/** The page that was open when its table went for a moment, as sharing the records does. */
 let wasAt = null;
 /** The button's words as the page has them. A view of other records than the first one's names its own. */
 const ADD = { words: $("add").textContent, table: Object.values(VIEWS)[0].table };
@@ -333,7 +333,7 @@ function drawList(name, v) {
     .sort(v.sort);
   const box = $(`${name}-list`);
   box.hidden = found.length === 0;
-  // A long list is drawn a part at a time: it is drawn again at every change.
+  // A long list is drawn a part at a time.
   const left = found.length - (now.most ||= PART);
   box.replaceChildren(...list(v.table, found.slice(0, now.most), { group: v.group, cards: v.cards, all: found }), ...(left > 0 ? [button(`Show ${Math.min(left, PART)} more of ${left}`, "", () => { now.most += PART; draw(); })] : []));
   $(`${name}-empty`).hidden = all.length > 0;
@@ -483,7 +483,7 @@ function openRecord(table, id) {
   scrollTo(0, 0);
   $("back").focus({ preventScroll: true });
 }
-/** Pressed in Mini's search or among what is new. While a form is open here, Mini shows the record itself. */
+/** Pressed in Mini's search. While a form is open here, Mini shows the record itself. */
 mini.onOpen((r, table) => {
   if ($("editor").open) return false;
   // A note, or anything else with no page of its own, is on the page of the record it belongs to.
@@ -637,7 +637,7 @@ function tellMini() {
 }
 
 // ---- Drawing --------
-/** Everything on screen, from the records. Called after every change, by the person here, a teammate or Mini's Agent. */
+/** Everything on screen, from the records. Called after every change, whoever made it. */
 function draw() {
   const held = document.activeElement?.dataset?.key;
   if (page && !TABLES[page.table].get(page.id)) {
@@ -652,7 +652,7 @@ function draw() {
   const both = beside();
   document.querySelector("main").classList.toggle("beside", both);
   $("add").replaceChildren(v.table === ADD.table ? ADD.words : `New ${WORDS[v.table].one}`);
-  // With nothing there yet, the first one is added from the middle of the screen, and only there.
+  // The first one is added from the middle of the screen.
   const start = $(`${view}-empty`)?.querySelector("[data-add]");
   if (start) {
     start.hidden = !!v.quick || rows(v.table).length > 0;
@@ -671,7 +671,7 @@ function draw() {
   if (page) drawRecord();
   if (!page || both) DRAW[v.kind](view, v);
   tellMini();
-  // The control that was in use keeps the keyboard, though it was drawn again.
+  // The control in use keeps the keyboard.
   if (held && document.activeElement?.dataset?.key !== held) document.querySelector(`[data-key="${held}"]`)?.focus({ preventScroll: true });
 }
 function show(name) {

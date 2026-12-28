@@ -7,7 +7,7 @@
 <style>
 /*together*/
 
-/* How it stands, large enough to read from across the room. */
+/* How it stands, to read from across the room. */
 .now { display: grid; gap: 16px; padding: 24px; border-inline-start: 6px solid var(--tone); }
 .now[data-level="Everything is down"] { --tone: var(--danger); }
 .now[data-level="Part of it is down"] { --tone: var(--wait); }
@@ -28,7 +28,7 @@
 .stages button[data-past] { border-top-color: var(--tone); }
 .stages button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
 .calm { display: grid; justify-items: center; gap: 6px; padding: 36px 24px; text-align: center; }
-.calm .ok { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 6px; border-radius: 50%; background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
+.calm .ok { display: grid; place-items: center; width: 56px; aspect-ratio: 1; margin-bottom: 6px; border-radius: 50%; background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
 .calm .ok svg { width: 28px; height: 28px; }
 .calm h2 { font-size: 24px; }
 .calm .button { margin-top: 10px; }
@@ -48,7 +48,7 @@
 .line .part { margin: 0; font-weight: 600; }
 .line .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
 .line .day { display: block; font-size: 12px; }
-.cause { padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, var(--text) 4%, transparent); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cause { padding: 12px 14px; border-radius: 9px; background: var(--page); white-space: pre-wrap; overflow-wrap: anywhere; }
 .running { display: flex; flex-wrap: wrap; gap: 8px; }
 .running:empty { display: none; }
 .item .press { font-weight: 600; }

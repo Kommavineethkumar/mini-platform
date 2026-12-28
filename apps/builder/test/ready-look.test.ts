@@ -71,8 +71,8 @@ describe("the picture of an empty app", () => {
   it("differs from one app to the next", () => expect(new Set(SPECS.map((s) => emptyPicture(s.icon, Object.values(s.views)[0]?.kind ?? "list"))).size).toBe(SPECS.length));
 });
 
-it("sits on Mini's own quiet page, with no coloured ground or band", () => {
-  expect(Object.values(STYLES).map((s) => parseStyle(s)).filter((s) => s.ground === "band" || s.ground === "paper" || s.shape === "crisp")).toEqual([]);
+it("has the soft look of the apps that Builder makes", () => {
+  expect(Object.entries(STYLES).filter(([, s]) => !parseStyle(s).soft)).toEqual([]);
 });
 
 it("names three at most in the line under its name", () => {
