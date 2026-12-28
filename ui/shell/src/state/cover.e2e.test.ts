@@ -23,7 +23,7 @@ import { coverFor, coveringFor, myStatus, resetStatusForTests, statusHint, statu
 import { dayAfter, endOn } from "./teamStatusLogic";
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("one goes away, another covers and writes something down, and the first reads it when back", async () => {
-  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", "Cal"], apps: [], project: "Launch" });
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", "Cal", { name: "Gus", role: "guest" }, { name: "Vic", role: "viewer" }], apps: [], project: "Launch" });
   try {
     const asha = t.of("Asha"), ben = t.of("Ben"), cal = t.of("Cal");
     const be = async (p: typeof asha) => {
@@ -49,6 +49,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one goes away, another covers and write
     expect((await readMyDue(scope, day)).map((d) => [d.title, d.project?.name ?? null])).toEqual([["Send the agenda", "Atlas"], ["Pay the venue", null]]);
     const people = await readCoverers(scope), her = people.find((p) => p.id === ben.id);
     expect(people.map((p) => p.name)).toEqual(expect.arrayContaining(["Ben", "Cal"]));
+    // Neither may cover: a guest is called a member of the workspace, and is left out all the same.
+    expect(people.map((p) => p.name)).not.toContain("Gus");
+    expect(people.map((p) => p.name)).not.toContain("Vic");
     if (!her || !end) throw new Error("nobody to cover");
     expect(await goAway(scope, "On holiday", end, { ...her, note: "Ana may call.\nSay yes." })).toBeNull();
     expect(awayNow.value?.cover).toEqual({ id: ben.id, name: "Ben", note: "Ana may call.\nSay yes." });

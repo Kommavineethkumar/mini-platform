@@ -28,6 +28,7 @@ import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
 import type { AppFieldValue, AppRecordChanged, AppRecordKind, AppRecordsRead } from "./appRecords";
+import type { WorkAsk } from "./moveWork";
 import type { LookAnswer, PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
 export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
@@ -1030,6 +1031,8 @@ export interface CatalogEntry {
   kind?: AppKind;
   /** The widgets the package offers, with previews, so the Widget Gallery can show them before install (AK8). */
   widgets?: CatalogWidget[];
+  /** It is shared with chosen people of its workspace or project, not with everyone there. */
+  forPeople?: true;
 }
 
 export interface Layout {
@@ -1112,6 +1115,9 @@ export type BridgeMessage =
   // `places.take` has the person choose one of those places in the shell's own dialog and opens the app's `view` there.
   | ({ mini: 1; type: "places.take"; id: string } & TakeAsk)
   | { mini: 1; type: "places.take.result"; re: string; answer: TakeAnswer }
+  // `work.move` (`mini.places.canMove`, `move` and `follow`): one thing of the app's to another workspace, in the shell's own window.
+  | ({ mini: 1; type: "work.move"; id: string } & WorkAsk)
+  | { mini: 1; type: "work.move.result"; re: string; ok: boolean }
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
@@ -1523,6 +1529,8 @@ export type BridgeMessage =
   | { mini: 1; type: "collab.keeps"; /** What the app calls it, up to 64 characters. */ room: string; /** Team changes the app keeps by itself, outside a room, until the Portal takes them; 0 when there are none. */ waiting: number }
   | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
   | { mini: 1; type: "collab.who"; item?: string; ask?: boolean }
+  // app → shell: open Mini's own "Going away" with these days, words and cover filled in. Nothing is said until the person presses its button.
+  | { mini: 1; type: "collab.away"; from: string; to: string; words?: string; cover?: { id: string; name: string } }
   // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).
   | { mini: 1; type: "announce"; text: string; priority?: "polite" | "assertive" }
   // app → shell: the page threw after it loaded (an uncaught error or an unhandled rejection, runtime-sent, at most three a document).

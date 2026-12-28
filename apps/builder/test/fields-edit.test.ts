@@ -34,13 +34,13 @@ describe.each([...WORK, ...HOME].map((s) => [s.id, composeApp(s).html] as const)
   });
   it("takes every kind of field, and every word of its choices renamed", () => {
     let tables = read(html);
-    const kinds = ["text", "number", "date", "choice", "yesno", "email", "url", "long", "file"] as const;
+    const kinds = ["text", "number", "date", "choice", "yesno", "email", "url", "long", "file", "files"] as const;
     for (const t of tables) tables = edit(tables, t.name, (rows) => [...rows.map((r) => ({ ...r, options: r.options?.map((o) => ({ ...o, word: `${o.word} "it's" \`$\{1}\`` })) })), ...kinds.map((k) => newRow(`Extra ${k}`, k, ["One", "Two"]))]);
     const out = done(html, tables);
     expect(checkApp(out, { icon: "users" }).filter((p) => p.severity === "error")).toEqual([]);
     expect(sanitize(out).html).toBe(out);
     expect(lossesBetween(html, out)).toEqual([]);
-    for (const t of tablesOf(out)) expect(t.fields.length).toBe((tablesOf(html).find((x) => x.name === t.name)?.fields.length ?? 0) + 9);
+    for (const t of tablesOf(out)) expect(t.fields.length).toBe((tablesOf(html).find((x) => x.name === t.name)?.fields.length ?? 0) + kinds.length);
     // No old word is left where the script compares or sorts.
     const js = out.slice(out.indexOf("// ---- What this app keeps"));
     for (const t of tablesOf(html)) for (const f of t.fields) for (const o of f.options ?? []) if (!SHARED_WORDS.has(o)) expect(js.includes(`=== "${o}"`), o).toBe(false);

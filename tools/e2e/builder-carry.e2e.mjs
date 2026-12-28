@@ -1,5 +1,5 @@
 // Copy an app to another workspace, for real (docs/design/builder-carry.md): Asha makes an app in Personal, copies it to the team's
-// workspace, opens it there, changes the first one and brings the copy up to it. Then the copy is changed there and goes back to
+// workspace, opens it there, changes the first one and brings the copy up to it. Last, the first one moves there, and Undo brings it back. Then the copy is changed there and goes back to
 // Personal, both are changed and put together, and the copy gets that version from its own window.
 //   CHROME=/path/to/chromium node tools/e2e/builder-carry.e2e.mjs [--binary target/debug/mini] [--builder FILE.minipkg] [--out DIR]
 // `--builder` puts in a Builder that was packed after the program was built. With MINI_DEV_UI the shell comes from a folder.
@@ -19,15 +19,16 @@ await run(async () => {
   const text = async () => (await asha.box().textContent()).replace(/\s+/g, " ");
   const builder = () => asha.frame(BUILDER);
   const more = async () => { await builder().getByRole("button", { name: "More", exact: true }).click(); };
-  const carry = async () => { await more(); await builder().getByRole("menuitem", { name: "Copy to another workspace…" }).click(); await until("what is known there", async () => !(await asha.box().locator("button.primary, .btn.primary").last().isDisabled())); };
+  const carry = async () => { await more(); await builder().getByRole("menuitem", { name: "Move or copy to another workspace…" }).click(); await until("what is known there", async () => !(await asha.box().locator("button.primary, .btn.primary").last().isDisabled())); };
   const header = async () => (await builder().locator("header").first().textContent()).replace(/\s+/g, " ");
   await asha.call("PUT", "/contexts/active", { workspace: personal.id });
   await asha.view.reload();
 
-  await check("nothing about it shows until the lab is on", async () => {
+  await check("nothing about it shows with the setting off", async () => {
+    await asha.call("PUT", `/apps/${BUILDER}/settings`, { labsCarry: false });
     await asha.build("A list of orders", [plan("Orders"), answer("Orders", "Orders")], 1);
     await more();
-    must(!(await builder().getByRole("menu").textContent()).includes("another workspace"), "the row shows with the lab off");
+    must(!(await builder().getByRole("menu").textContent()).includes("another workspace"), "the row shows with the setting off");
     await asha.view.keyboard.press("Escape");
     await asha.call("PUT", `/apps/${BUILDER}/settings`, { labsCarry: true });
     await sleep(500);
@@ -35,7 +36,7 @@ await run(async () => {
   await check("the window says what goes and what stays, and copies in one press", async () => {
     await carry();
     const said = await text();
-    for (const words of ["Copy Orders to another workspace", sales.name, "Acme", "version 1", "What people put in it", `Only you see it in ${sales.name}`]) must(said.includes(words), `it does not say "${words}": ${said}`);
+    for (const words of ["Move or copy Orders to another workspace", "Who can see it there", "Only me", sales.name, "Acme", "version 1", "What people put in it", `Only you see it in ${sales.name}`]) must(said.includes(words), `it does not say "${words}": ${said}`);
     await asha.picture("1-window");
     await asha.view.emulateMedia({ colorScheme: "dark" }); await asha.view.setViewportSize({ width: 420, height: 760 });
     await asha.picture("2-window-dark-narrow");
@@ -107,5 +108,15 @@ await run(async () => {
     await carry();
     must((await text()).includes(`${personal.name} has this version already`), await text());
     await asha.view.keyboard.press("Escape");
+  });
+  await check("an app moves to the other workspace, and Undo brings it back", async () => {
+    await go(personal.id); await openOrders(5);
+    await carry();
+    await asha.press("Move");
+    await asha.view.getByText(`Moved “Orders” to ${sales.name}.`).first().waitFor();
+    await until("the app to be gone from here", async () => (await builder().locator("body").textContent()).includes("1 app was moved to another workspace."));
+    await asha.picture("11-moved");
+    await asha.view.getByRole("button", { name: "Undo", exact: true }).last().click();
+    await until("the app to be back", async () => !(await builder().locator("body").textContent()).includes("was moved to another workspace"));
   });
 });

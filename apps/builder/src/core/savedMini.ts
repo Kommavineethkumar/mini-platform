@@ -121,7 +121,7 @@ export class MiniData {
         const t = this.tables.find((x) => x.name === m.table) as TableSpec;
         const r = m.from as AppRecord;
         // Its file cannot be put back from here, so it is not deleted from here.
-        if (t.fields.some((f) => f.type === "file" && r[f.name])) { done.left.push({ name: nameOf(t, r), message: "has a file in it. Delete it in the app." }); tick(); return; }
+        if (t.fields.some((f) => f.type === "file" && !tools.blank(r[f.name]))) { done.left.push({ name: nameOf(t, r), message: "has a file in it. Delete it in the app." }); tick(); return; }
         try { await this.call(this.ids(t.name).remove, { id: r.id }); done.moves.push(m); }
         catch (e) { this.refused(e, nameOf(t, r), done); }
         tick();

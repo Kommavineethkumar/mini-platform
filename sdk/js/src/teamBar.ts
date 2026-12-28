@@ -4,7 +4,7 @@
 // thing on the page. Plain DOM: this runs inside a page that has no framework.
 import type { SharedTo } from "@mini/types/sharedItem";
 import { namePicker, type NamePicker } from "./atNames";
-import { sameData } from "./protocol";
+import { isRecord, sameData } from "./protocol";
 import { type ImportNews, withImports } from "./teamImports";
 import { clashLine, clashRow, together, connectionWords, waitingRow, type JoinWords } from "./teamJoinView";
 import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
@@ -255,7 +255,10 @@ const joinWords = (words: TableWords | undefined, now: number, me: () => string,
     value: (table, name, v) => {
       const f = type(table, name);
       if (f?.type === "link" && f.table) return linked(f.table, v) || (v ? "another record" : "empty");
-      if (f?.type === "file") return v && (!Array.isArray(v) || v.length) ? "a file" : "empty";
+      if (f?.type === "file") {
+        const names = [v].flat().flatMap((k) => (isRecord(k) ? [String(k.name || "a file")] : []));
+        return names.length ? short(names.join(", "), 120) : "empty";
+      }
       if (Array.isArray(v)) return v.length ? short(v.map(String).join(", "), 120) : "empty";
       return fieldValue(v, f?.type ?? "text") || (typeof v === "string" ? short(v, 200) : "something else");
     },
@@ -440,7 +443,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
 }
 
 const CSS = [
-  "[data-mini-team-bar]{display:block;font:400 13px/1.45 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif);color:var(--muted,#71717a)}",
+  "[data-mini-team-bar]{display:block;font:400 calc(13px*var(--text-scale,1))/1.45 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif);color:var(--muted,#71717a)}",
   "body>[data-mini-team-bar]{padding:10px 16px 0}",
   "[data-mini-team-bar] .mt-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}",
   "[data-mini-team-bar] svg{flex:none;width:16px;height:16px}",
@@ -481,7 +484,7 @@ const CSS = [
   "[data-mini-team-bar] li button:not(.mt-act):hover{text-decoration:underline}",
   "[data-mini-team-bar] .mt-when{flex:none;font-variant-numeric:tabular-nums}",
   "[data-mini-team-bar] .mt-error{flex-basis:100%;margin:4px 0 0;color:var(--danger,inherit)}",
-  "@media (pointer:coarse){[data-mini-team-bar] .mt-box{min-height:44px;font-size:16px}[data-mini-team-bar] button{min-height:44px}[data-mini-team-bar] .mt-name{padding:12px 10px}[data-mini-team-bar] li{padding:0}[data-mini-team-bar] li button:not(.mt-act){min-height:44px}}",
+  "@media (pointer:coarse){[data-mini-team-bar] .mt-box{min-height:44px;font-size:calc(16px*var(--text-scale,1))}[data-mini-team-bar] button{min-height:44px}[data-mini-team-bar] .mt-name{padding:12px 10px}[data-mini-team-bar] li{padding:0}[data-mini-team-bar] li button:not(.mt-act){min-height:44px}}",
 ].join("\n");
 
 /**

@@ -33,6 +33,7 @@ import { sentenceAppOn } from "../core/sentenceApp";
 import type { HandHeld } from "./HandPanel";
 import { foldPointed, listFull, notePin, onOneLine, pinNext, pinOfComment, pointOn, pointedPaths, relocate, splitPointed, withPointed, type Pointed } from "../core/point";
 import { beforeOf, compareOn } from "../core/compare";
+import { testsRetold } from "../core/app/jobTests";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
 import { ideasOn } from "../core/ideas";
 import { MAX_PASSED, nextIdeas } from "../core/nextIdeas";
@@ -46,6 +47,7 @@ import "./AppFirst.css";
 import { useScreenFocus } from "./keepFocus";
 import { ScreenMap, ScreenRail, useScreenPictures } from "./ScreenPictures";
 import { carryOn } from "../core/carried";
+import { useMovedApps } from "./useMovedApps";
 import type { CarryParcel } from "../core/carry";
 import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/another";
 import { AnotherDialog, type TypedAnother } from "./AnotherDialog";
@@ -181,6 +183,7 @@ import type { SheetPlan, SheetRows } from "../core/fromSheet";
 import type { HeldRows } from "../core/keptRows";
 import { trialStore } from "../core/keptTrial";
 import { type RowsHost, useKeptRows } from "./useKeptRows";
+import { useJobTests, withTestsRun } from "./useJobTests";
 import { type TeamHost, useTeamApps } from "./useTeamApps";
 import { useTeamBuild } from "./useTeamBuild";
 
@@ -379,12 +382,14 @@ export interface Host extends TeamHost {
   rows?: RowsHost;
   /** Hands the app to Mini's Share window, which asks who gets it. Absent outside Mini. */
   share?: (pkg: SharePackage) => void;
-  /** Hands an app to Mini's window that copies it to another workspace (Labs), which asks where. Absent outside Mini. */
+  /** Hands an app to Mini's window that takes it to another workspace, which asks where. Absent outside Mini. */
   carry?: (parcel: CarryParcel) => void;
   /** An ask about an app, by its id in Mini, was answered in the team's room: Mini writes to whoever asked. */
   answered?: (appId: string, ask: string) => void;
   /** Whether the person has another workspace, now and later: yes or no, never which. */
-  onOtherWorkspace?: (f: (on: boolean, look?: boolean) => void) => () => void;
+  onOtherWorkspace?: (f: (on: boolean, look?: boolean, away?: string) => void) => () => void;
+  /** An app that is not here was asked for: Mini says where it is when it was moved. Absent outside Mini. */
+  whereIs?: (project: string) => void;
   /** Mini says where a version went once the person pressed there: shared, or saved as a file. Returns a way to stop listening. */
   onSent?: (f: (appId: string, version: string, to: SentTo) => void) => () => void;
   /** Builder is open in an organisation project, whose apps are reviewed in the Workshop. */
@@ -607,11 +612,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Live cards for websites, a core setting: the shell says when it is on.
   const [liveCards, setLiveCards] = useState(false);
   useEffect(() => host.onLiveCards?.(setLiveCards), [host]);
-  // Labs: Copy an app to another workspace. Off unless the Builder setting `labsCarry` is on, and offered only to someone with another workspace.
+  // Move or copy an app to another workspace: on unless the Builder setting `labsCarry` is off, and offered only to someone with another workspace.
   const [carryLab, setCarryLab] = useState(() => { try { return carryOn(labs()); } catch { return false; } });
   const [otherWorkspace, setOtherWorkspace] = useState(false);
-  // `look`: Mini's window has just brought an app here to a version from there, maybe the open one.
-  useEffect(() => host.onOtherWorkspace?.((on, look) => { setOtherWorkspace(on); if (look) { void catchUp.current(); refreshApps(); } }), [host]);
+  // `look`: Mini's window has just brought an app here to a version from there, maybe the open one. `away`: it took this one from here.
+  useEffect(() => host.onOtherWorkspace?.((on, look, away) => { setOtherWorkspace(on); if (away) void movedAway.current(away); if (look) { void catchUp.current(); refreshApps(); } }), [host]);
   const canCarry = carryLab && otherWorkspace && Boolean(host.carry);
   // Labs: Rapid. Off unless the Builder setting `labsRapid` is on.
   const [rapidLab, setRapidLab] = useState(() => { try { return rapidOn(labs()); } catch { return false; } });
@@ -1242,7 +1247,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           const r = await smokeRun(html, signal);
           smoked.current = { html, result: r };
           if (live()) setSample(r.sample);
-          return { problems: r.problems, ...(r.seen ? { seen: r.seen } : {}), ...(r.ease ? { ease: r.ease } : {}) };
+          return { problems: r.problems, ...(r.seen ? { seen: r.seen } : {}), ...(r.ease ? { ease: r.ease } : {}), ...(r.tests ? { tests: r.tests } : {}) };
         },
         // Allow / Not now in the thread answer; a Stop counts as Not now, so the engine never waits on an answer that cannot come.
         approve: (added, asks) => new Promise<boolean>((resolve) => {
@@ -1694,7 +1699,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const got = retext(base.app.html, r.before, r.after);
     if (!("html" in got)) { send(withPointed(retextAsk(r), [retextPointed(r)])); return; }
     try {
-      const app = await commit(base.app, { html: got.html, ask: retextAsk(r), say: RETEXT_SAY, status: "done", mine: true });
+      const app = await commit(base.app, { html: testsRetold(got.html, r.before, r.after), ask: retextAsk(r), say: RETEXT_SAY, status: "done", mine: true });
       if ((currentDraft.current ?? draft) !== base) return;
       setProblem(undefined);
       // The part that was pressed to type over is selected too: its chip says what stands there now.
@@ -1834,7 +1839,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     history: versionHistory.show,
   });
   // A More row leaves the working screen for the studio at that pane; "Back to chat" returns. Keyboard shortcuts stays here.
-  // Copy to another workspace (Labs): the app as it is now goes to Mini's own window, which asks where.
+  // Move or copy to another workspace: the app as it is now goes to Mini's own window, which asks where.
   const carryApp = async (of: Draft | string) => {
     try {
       // What is not saved yet is saved first: the window may bring this very app to a version from the other workspace.
@@ -1847,7 +1852,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const parcel = await parcelOf(d, Boolean(team && key && team.list().some((a) => a.key === key)), Boolean(runCtl.current && d.projectId === currentDraft.current?.projectId));
       if (!parcel) throw new Error("There is no app to copy yet.");
       host.carry?.(parcel);
-    } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be copied."); }
+    } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be read. Try again."); }
+  };
+  // It is in the other workspace now. The open one closes, as a deleted one does, so that nothing saves it here again.
+  const movedAway = useRef(async (_id: string) => {});
+  movedAway.current = async (id) => {
+    if (currentDraft.current?.projectId !== id) return;
+    stop(); cancelPendingSave();
+    update(await host.store.load(DEFAULT_BLUEPRINT));
+    edited.current = false; setUnsent(null); toStart(); refreshApps();
   };
   const openMore = (to: MoreTarget) => {
     if (to === "keys") { setKeysOpen(true); return; }
@@ -1878,6 +1891,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     );
   }, [host.store]);
   useEffect(() => { if (atStart) refreshApps(); }, [atStart, refreshApps, building]);
+  const away = useMovedApps(host.rows?.kv, apps, refreshApps);
   // Storage failed: Start and the working screen say so, since what was made since is only in this window.
   const storageNote = storage.error !== null
     ? <StorageNote error={storage.error} unsaved={storage.unsaved} onRetry={async () => { await host.store.retry(); if (atStart) refreshApps(); }} />
@@ -2339,6 +2353,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (runCtl.current && host.another) { host.another({ project }); return; }
       await openApp(project);
       // Not opened (deleted since, or not on this device): Start says so under Your apps.
+      if (currentDraft.current?.projectId !== project) host.whereIs?.(project);
       if (currentDraft.current?.projectId !== project && host.model) { setWorking(false); setAtStart(true); return; }
       setBackArrival(back);
       return;
@@ -2746,6 +2761,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     return () => ctl.abort();
   }, [working, stageData, samplePictures, sample, appHtml, smokeRun]);
 
+  // The app's own tests, for a version that Builder's steps did not try them on. No step to undo: the app itself is as it was.
+  useJobTests({ app: draft.app, idle: working && !atStart && !running && !testing, run: async (html, signal) => (host.smoke ? [...((await host.smoke(html, signal)).tests ?? [])] : (await loadSmoke()).runTestsInFrame(html, signal)),
+    onDone: (html, results) => {
+      const d = currentDraft.current, app = d?.app && withTestsRun(d.app, html, results);
+      if (!d || !app || app === d.app) return;
+      const next = history.current.note({ ...d, app });
+      currentDraft.current = next;
+      setDraft(next);
+      save();
+    } });
+
   /** Trail (Labs): the chips of a path, each earlier stop opening the work there again by that app's own way back. */
   const trailView = (stops: readonly TrailStop[], here: string, people: readonly (TrailHere | undefined)[] = [], open?: TrailHereOpen) => (
     <Trail stops={stops.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(people[i] ? { here: people[i] } : {}), ...(s.back && host.openView ? { onOpen: () => { const b = s.back; if (b) void openBack({ app: s.from, params: b }, atStart ? setArrivalProblem : setSendNote); } } : {}) }))}
@@ -2953,7 +2979,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onUseReady={useReady} dress={styles.made} {...(starters.own ? { starters: starters.own } : {})} {...(starters.team ? { teamStarters: starters.team } : {})} onKeepStarter={(id) => { host.store.project(id).then(starters.keep, () => setAppsNotice("The app could not be read. Try again.")); }} onUseSheet={useSheet} onUseOwn={useOwnList} appIdeas={appIdeas} theme={theme} {...(readyShelf ? { shelf: readyShelf } : {})} onShelf={() => setReadyShelf(undefined)} onChooseModel={connectModel}
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={suggesting && appsNotice === NOT_HERE ? undefined : appsNotice} {...(others && !others.open && appsNotice === NOT_HERE && team?.canWrite() ? { noticeAct: { label: "Suggest a change…", run: () => { setAppsNotice(undefined); setOthers({ ...others, open: true }); } } } : {})} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
-          onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} {...(canCarry ? { onCarryApp: (id: string) => { void carryApp(id); } } : {})} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}
+          {...(away ? { away } : {})} onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} {...(canCarry ? { onCarryApp: (id: string) => { void carryApp(id); } } : {})} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}
           {...(!arrival?.asked && teamSameMod ? { same: (text: string) => sameLine(text, arrival ? {} : { onMake: (a) => {
             // The person's own words stay: they are for a teammate now, too.
             const id = `team-${a.id}`;

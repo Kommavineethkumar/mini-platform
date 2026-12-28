@@ -57,6 +57,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a question to Ben reaches his inbox onc
     await pb.press("I am on it");
     await until("Asha to see it", () => pa.text().includes("Ben is on it"));
     expect(await inbox()).toHaveLength(1);
+
+    // He answers in the inbox's own row, and does not have to say it a second time on the board.
+    const all = ((await ben.call("GET", `/portal/${ben.account}/orgs/${ben.context.org}/notifications`)) as { notifications: { conversationId: string }[] }).notifications;
+    await ben.call("POST", `/portal/${ben.account}/orgs/${ben.context.org}/conversations/${all[0]?.conversationId}/messages`, { body: `@{user:${asha.id}} Yes, 14`, clientId: "inb-1", replyTo: note?.messageId });
+    await until("Asha to have his answer", () => pa.text().includes("Ben answered") && pa.text().includes("Yes, 14"));
   } finally {
     for (const p of pages) p.leave();
     await t.end();

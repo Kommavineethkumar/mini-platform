@@ -80,6 +80,7 @@ import { ContactPickMount } from "./ContactPick";
 import { PlaceCopyMount } from "./PlaceCopyPanel"; // Copy to another workspace (labs)
 import { AcrossPickMount } from "./sidebar/AcrossMenu"; // Move tabs to another workspace (labs.pagesacross)
 import { wireAppRecords } from "../state/appRecords";
+import { workCard } from "./moveWorkFrames"; // Move or copy to another workspace
 import { itemPick, wireItemPick } from "./itemPickFrames";
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
@@ -97,6 +98,7 @@ import { MoltMount } from "./Molt"; // An open app's new version changes in plac
 // Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
 import { closeWidgetGlance, widgetGlanceOpen } from "../state/widgetGlance";
 import { comingSheet } from "../state/comingStore";
+import { wireAwayDays } from "../state/awayDays";
 import { awaySheet, wireCover } from "../state/coverStore";
 import { kickSheet } from "../state/kickOffStore";
 import { weekSheet } from "../state/weekRecapStore";
@@ -104,6 +106,7 @@ import { wrapSheet } from "../state/wrapUpStore";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
 import { copySkillRequest } from "../state/skillCopy";
 
+const MoveWorkMount = lazyComponent(() => import("./MoveWork").then((m) => m.MoveWorkMount));
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const CopySkillToPersonal = lazyComponent(() => import("./CopySkillToPersonal").then((m) => m.CopySkillToPersonal));
 const WidgetSetDialogs = lazyComponent(() => import("./sidebar/WidgetSetDialogs").then((m) => m.WidgetSetDialogs));
@@ -184,6 +187,7 @@ function ItemPickMount() {
 function ShelfMount() {
   useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAbout(); wireAlone(); wireZone(); wireAsked(); wirePolls(); wireLooks(); }), []);
   useEffect(() => wireCover(), []);
+  useEffect(() => wireAwayDays(), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
 
@@ -289,6 +293,7 @@ export function Overlays() {
       <ProjectPickMount />
       <ContactPickMount />
       <PlaceCopyMount />
+      {workCard.value && <MoveWorkMount />}
       <AcrossPickMount />
       <ItemPickMount />
       <EnvironmentSheetMount />

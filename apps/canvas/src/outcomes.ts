@@ -21,12 +21,12 @@ const WORDS_MAX = 200;
 /** A task this board made. `shape`: where it was made, null when that is no longer on the board. */
 export interface MadeTask { task: string; title: string; from: { is: "shape"; shape: ShapeId | null } | { is: "workshop"; name: string; /** Who had it when it was published. */ was: string } }
 
-export function madeTasks(links: ReadonlyMap<ShapeId, ShapeTask>, has: (id: ShapeId) => boolean, workshop: readonly Stored<unknown>[]): MadeTask[] {
+export function madeTasks(links: ReadonlyMap<ShapeId, ShapeTask>, has: (id: ShapeId) => boolean, workshop: readonly Stored<unknown>[], /** The frame or shape a comment is about, for a task made from one. */ about: (id: ShapeId) => ShapeId | null = () => null): MadeTask[] {
   const out = new Map<string, MadeTask>();
   for (const l of links.values()) {
     if (l.state !== "made") continue;
     const idea = ideaSession(l.shape);
-    out.set(l.task, { task: l.task, title: l.title, from: idea ? { is: "workshop", name: workshopName(workshop, idea), was: "" } : { is: "shape", shape: has(l.shape) ? l.shape : null } });
+    out.set(l.task, { task: l.task, title: l.title, from: idea ? { is: "workshop", name: workshopName(workshop, idea), was: "" } : { is: "shape", shape: has(l.shape) ? l.shape : about(l.shape) } });
   }
   for (const e of workshop) {
     const s = ownSession(e);

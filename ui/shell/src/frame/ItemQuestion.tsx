@@ -10,11 +10,12 @@ import { announce } from "../state/announce";
 import { QUESTION_MAX, askedOf, closeChoices, closesWords, endChoices, isLook, myPicks, namesOf, outcomeWords, pressed, questionLine, readyQuestion, resultWords, tallyOf, winnerOf, withMine, withoutPeople, type Question } from "../state/itemQuestionLogic";
 import { ask, askDraft, closeQuestion, endedFor, findAsked, nextEnd, keepAsk, loadPicks, making, moveEnd, pick, picks, lookOn, reopenQuestion, sawEnd, toLookFor, waitingFor, type AskDraft } from "../state/itemQuestions";
 import { draftOf, keepDraft, learnNames, nameFor, type Thread } from "../state/itemThread";
+import { withInstead } from "../state/itemThreadLogic";
 import { toast } from "../state/store";
 import { placeOf, setDecided, type NameOf } from "./ItemOutcomes";
 import { useMentions } from "./MentionList";
 import { AnswerFields, Answers, useEnd } from "./QuestionAnswers";
-import { StatusHint } from "./StatusHint";
+import { CoverInstead, StatusHint } from "./StatusHint";
 import { onlyLookWords, useWhoLooks } from "./useWhoLooks";
 
 // ---------------------------------------------------------------- at the top, while it waits
@@ -146,7 +147,7 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
   const change = (d: Partial<AskDraft>) => { const next = { ...draft, ...d }; setDraft(next); keepAsk(t.ref, next); };
   const at = useMentions({ t, item: t.item, field, words: { text: draft.text, picked: draft.people, items: draft.items }, change: (d) => change({ text: d.text, people: d.picked, items: d.items }) });
   const asked = draft.people.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }));
-  const mute = onlyLookWords(asked, useWhoLooks(t.item.scope, asked.length > 0), "pick an answer");
+  const looks = useWhoLooks(t.item.scope, asked.length > 0), mute = onlyLookWords(asked, looks, "pick an answer");
   const ready = readyQuestion(draft.text, draft.answers, draft.several), times = closeChoices(Date.now());
   const cancel = () => {
     // Only a question so far is a comment again, unless another one was begun.
@@ -182,6 +183,7 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
       <p class="idisc-quiet" role="status">{"why" in ready && ready.why ? ready.why : `Everyone in ${placeOf(t)} sees who picked what.`}</p>
       <p class="idisc-quiet" role="status" hidden={!mute}>{mute}</p>
       <StatusHint scope={t.item.scope} item={t.item} people={asked} />
+      <CoverInstead scope={t.item.scope} people={at.named} not={looks} does="Ask" disabled={busy} onChoose={(cover, was) => { const d = withInstead({ text: draft.text, picked: draft.people }, was, cover); change({ text: d.text, people: d.picked }); field.current?.focus(); }} />
       {failed && <ErrorNote error={`Not asked. ${failed}`} />}
       <div class="idisc-send">
         <Button size="sm" onClick={cancel}>Cancel</Button>

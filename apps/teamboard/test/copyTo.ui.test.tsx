@@ -32,7 +32,7 @@ const NOTES = "Ask Sam.\n- [ ] Logo\n- [x] Menu";
 const task = (id: string, o: Partial<Task> = {}): Task => ({ id, title: `Task ${id}`, order: 0, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column: "todo", notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
   createdBy: ANA, via: null, createdAt: 1, updatedAt: 10, commentCount: 0, ...o });
 const projects = (n: number) => [{ id: "prj_1", name: "Launch", role: "member" }, { id: "prj_2", name: "Website", role: "member" }, ...Array.from({ length: n }, (_, i) => ({ id: `x${i}`, name: `Extra ${i}`, role: "member" }))];
-let there: Task[] = [], posts: [string, string, Record<string, unknown>][] = [], me: unknown, extra = 0, canWrite = true, required = false;
+let there: Task[] = [], posts: [string, string, Record<string, unknown>][] = [], me: unknown, extra = 0, canWrite = true, canHere = true, required = false;
 let fail: { read?: unknown; post?: unknown; lost?: unknown; answer?: unknown } = {};
 let net = teamNet();
 const tree = () => ({ user: { ...ANA, email: "" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces: [{ id: "ws_1", name: "Team", role: "member", projects: projects(extra) }, { id: "ws_2", name: "Sales", role: "member", projects: [] }] },
@@ -41,7 +41,7 @@ const err = (code: string, message = code) => Object.assign(new Error(message), 
 const root = document.body.appendChild(document.createElement("div"));
 
 beforeEach(() => {
-  there = [task("w1")]; posts = []; me = tree(); extra = 0; canWrite = true; required = false; fail = {}; net = teamNet(); forgetSent();
+  there = [task("w1")]; posts = []; me = tree(); extra = 0; canWrite = true; canHere = true; required = false; fail = {}; net = teamNet(); forgetSent();
   h.kv.clear(); h.audience = {}; h.contexts = { workspaces: [{ id: "local:home", name: "Home", kind: "local", projects: [] }, { id: "acct/ws_1", name: "Team", kind: "org", account: "acct", org: { id: "org_1", name: "Acme" }, projects: [] }] };
   h.request.mockImplementation(async (account: string, _method: string, route: string, body?: Record<string, unknown>) => {
     const path = route.replace(/^\//, "");
@@ -53,7 +53,7 @@ beforeEach(() => {
       if (!own && fail.read) throw fail.read;
       return { board: { id: `b_${id}`, orgId: "org_1", workspaceId: project ? "ws_1" : id, projectId: project?.id ?? null, workspace: { id: "ws_1", name: "Team" }, project, onboarded: true,
         fields: !own && required ? [{ id: "area", name: "Area", type: "text", required: true }] : [], columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] },
-        tasks: own ? [task("t1", { title: "Fix the header", notes: NOTES, due: "2020-01-01", labels: ["x"], commentCount: 2, assignee: "user:sam", assigneeLabel: "Sam" })] : there, people: [], can: { write: own || canWrite, delete: true, columns: false } };
+        tasks: own ? [task("t1", { title: "Fix the header", notes: NOTES, due: "2020-01-01", labels: ["x"], commentCount: 2, assignee: "user:sam", assigneeLabel: "Sam" })] : there, people: [], can: { write: own ? canHere : canWrite, delete: true, columns: false } };
     }
     posts.push([account, path, body ?? {}]);
     if (fail.post) throw fail.post;
@@ -155,6 +155,18 @@ it("is not in the menu of a personal board without an organisation, or while som
   h.audience = { presenting: true };
   await openMenu(TEAM, "t1");
   expect(row()).toBeUndefined();
+});
+
+it("is offered to somebody who may only look at this board once another board takes their tasks", async () => {
+  canHere = false;
+  const roles = (website: string) => { const t = tree(), o = must(t.orgs[0]) as { workspaces: unknown[] }; o.workspaces = [{ id: "ws_1", name: "Team", role: "viewer", projects: [{ id: "prj_1", name: "Launch", role: "viewer" }] }, { id: "ws_2", name: "Site", role: website, projects: [] }]; return { ...t, orgs: [o] }; };
+  me = roles("viewer");
+  await openMenu(TEAM, "t1");
+  expect(row()).toBeUndefined();
+  await act(() => render(null, root));
+  me = roles("member");
+  await openMenu(TEAM, "t1");
+  expect(row()).toBeTruthy();
 });
 
 it("makes one copy of two presses", async () => {

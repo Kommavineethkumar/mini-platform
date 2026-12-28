@@ -100,6 +100,15 @@ Beside the board of the workspace or project you can have boards of your own: Ne
 
 With the Labs switch `Projects` on, a project can be laid out on a board of your own (`src/projectBoard.ts`, `src/useProjectBoard.tsx`): its name on top, a frame for each app and a card for each thing. While that board is open, a line at the foot of it says what has joined the project since, `2 new in Trip`, with `Add` and `Not now`. `Add` puts the cards in free places as one undo step and moves nothing else. `New board` while Mini's sidebar is in a project puts the new board in that project. See [projects.md](../design/projects.md).
 
+### Move or copy a board to another workspace
+
+`Move or copy to another workspace…` is in the board's More menu and in the menu of its row in Mini's sidebar, when there is another workspace to take it to. Mini's window asks where, says who can open it there, and what goes along and what stays; Canvas's worker does the steps (`src/move/steps.ts`, `src/move/model.ts`).
+
+- **What goes along.** Every shape with its place and style, pictures, and the board's name. Between boards of your own, its earlier versions too. A card or a link to something in the workspace that the board came from still opens it there.
+- **What stays.** Comments and chat, and the workshops and tasks made from the board. On a board for a whole team, cards that only you could open become plain words. The board of the workspace itself can be copied, not moved.
+- **Undo** brings the board back to its place in the list. A board of your own that was moved keeps its shapes where it was for one day, then they are emptied. A team's board is only taken off the team's list: a teammate who has it open reads that it was moved, and can put it back.
+- A link to a board that was moved opens it where it is now. A board that is too large to send (about 6.5 MB) is not taken, and Mini says so before anything is changed.
+
 ### What view-only members can do
 
 When your access to a canvas is view only, the `Tool` group, `Undo`, `Redo`, `Delete` and `Arrange` are hidden. You can still select shapes (by clicking, with the marquee, with `Mod+A` or from the `Layers` list), pan, zoom, fit the board to the window, and open the panels. Dragging a shape does nothing, no resize handles appear, double-clicking does not start text editing, and the tool and editing keys are ignored. If your access changes to view only while you are working, the tool goes back to `Select` and a message says `Your access changed to view only.` An empty view-only board shows `Nothing on this board yet. Shapes appear here when someone who can edit adds them.`

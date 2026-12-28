@@ -1,15 +1,18 @@
 // "Coming up" on a project's and a workspace's Home (docs/design/portal-collaboration-and-pm.md, § 3): the target dates and open
-// milestones of the next days, and the events of the team's Schedule for that same place, as one list by time. Pure:
-// sections/ComingUp.tsx reads, draws and opens.
+// milestones of the next days, and the events of the team's Schedule for that same place, as one list by time; on a project's also its
+// tasks that are due, and what the next meeting is to talk about. Pure: sections/ComingUp.tsx reads, draws and opens.
 //
 // The page reads as the team's, so an event only the reader can see is never in it, not even for its owner. What Schedule answers
 // and what a milestone is called are other people's words: checked field by field, and one line of text.
+import type { CoreEntry } from "@mini/types/coreRoom";
+import { eventProblem, type ScheduleEvent } from "../../schedule/src/model";
+import { readTalk } from "../../schedule/src/talk";
 import type { Place } from "./itemDiscussions";
 import { plain } from "./kept";
 import { milestoneDay, targetDay } from "./projectDates";
 import { addDays, isClosed, isoDay, type ProjectRow } from "./projects";
 import type { ProjectHere } from "./workspaceHome";
-import type { MeWorkspace, Milestone } from "./types";
+import type { MeWorkspace, Milestone, OrgTask } from "./types";
 import { bare } from "./util";
 
 export const SCHEDULE = "dev.mini.schedule";
@@ -22,7 +25,7 @@ const TITLE_MAX = 120;
 /** The most events Schedule gives at once. */
 const EVENTS_MAX = 100;
 
-export type ComingOpens = { to: "event"; id: string; day: string } | { to: "milestone"; project: string; id: string } | { to: "target"; project: string };
+export type ComingOpens = { to: "event"; id: string; day: string } | { to: "task"; id: string } | { to: "milestone"; project: string; id: string } | { to: "target"; project: string };
 export interface Coming {
   key: string;
   title: string;
@@ -83,6 +86,8 @@ export interface ComingInput {
   /** Null: not known. */
   milestones: readonly Milestone[] | null;
   events: readonly Coming[] | null;
+  /** A project's own tasks, without those the page lists already. */
+  tasks?: readonly OrgTask[] | undefined;
   /** `saidKey` of the dates another part of the screen says already. */
   said?: ReadonlySet<string>;
   today: string;
@@ -90,7 +95,7 @@ export interface ComingInput {
 const saidKey = (project: string, day: string) => `${project} ${day}`;
 
 /** What is ahead, the soonest first. */
-export function comingUp({ place, projects, milestones, events, said, today }: ComingInput): Coming[] {
+export function comingUp({ place, projects, milestones, events, tasks, said, today }: ComingInput): Coming[] {
   const last = addDays(today, COMING_DAYS), many = place.kind === "workspace";
   const open = new Map(projects.filter((p) => p.projectId && !isClosed(p)).map((p) => [bare(p.projectId), p]));
   const dates: (Coming & { project: string; name: string })[] = [];
@@ -111,8 +116,23 @@ export function comingUp({ place, projects, milestones, events, said, today }: C
   const rows: Coming[] = [
     ...dates.filter((d) => !said?.has(saidKey(d.project, d.day))).map(({ project: _p, name: _n, ...row }) => row),
     ...(events ?? []).filter((e) => !made.has(`${e.day} ${e.title}`)),
+    // What is late already is said where the project stands, not among what is ahead.
+    ...(tasks ?? []).flatMap((t): Coming[] => (t.done || !t.due || t.due < today || t.due > last ? [] : [{
+      key: `task/${t.id}`, title: plain(t.title, TITLE_MAX) || "A task", line: ["Task due", plain(t.assigneeLabel, 80) || "nobody has it"].join(" · "), day: t.due, at: startOf(t.due), timed: false, opens: { to: "task", id: t.id },
+    }])),
   ];
   return rows.sort((a, b) => a.at - b.at || Number(a.timed) - Number(b.timed) || a.title.localeCompare(b.title));
+}
+
+/** Points shown under the next meeting; the rest are in the meeting. */
+export const POINTS_SHOWN = 3;
+/**
+ * What one time of a team event is to talk about and has not been yet, by Schedule's own rules (apps/schedule/src/talk.ts): each point
+ * in the hand of whoever added it. An Only me event is in no room of the team, so it has none.
+ */
+export function pointsOf(events: readonly CoreEntry[], talk: readonly CoreEntry[], at: { id: string; day: string }): string[] {
+  const known = new Map(events.flatMap((e) => (eventProblem(e.value) === null ? [[e.id, e.value as ScheduleEvent] as const] : [])));
+  return known.has(at.id) ? readTalk(talk, known).of(at.id, at.day).flatMap((p) => (p.done ? [] : [plain(p.text, TITLE_MAX)])).filter(Boolean) : [];
 }
 
 /** The dates that these projects' own lines say ("Due in 3 days"). A line about something else, like what is overdue, says none. */

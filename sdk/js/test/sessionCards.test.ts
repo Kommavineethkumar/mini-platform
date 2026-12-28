@@ -53,4 +53,11 @@ describe("cards another app puts into a session", () => {
     expect(await sendToSession(on, { ...send, cards: [] })).toMatchObject({ ok: false });
     expect(await sessionCardsHere(host({}))).toBeNull();
   });
+
+  it("is not for somebody who may only look at this place: they may join a session, not add to it", async () => {
+    const host = { request: vi.fn(async () => [{ id: "dev.mini.creative", enabled: true }]), ui: { openView: vi.fn() }, collab: { teamScope: () => ({ capabilities: { canWrite: false } }) } };
+    expect(await sessionCardsHere(host)).toBe("view only");
+    expect(await sendToSession(host, send)).toMatchObject({ ok: false, message: expect.stringMatching(/not add to them/) });
+    expect(host.ui.openView).not.toHaveBeenCalled();
+  });
 });

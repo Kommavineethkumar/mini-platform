@@ -11,6 +11,7 @@ import { FILLS, type FillId, fillKv } from "../core/testData";
 import { buildAppDoc } from "../core/preview";
 import { type AppError, type Finding, fitScale, headline, OWN_MAX, OWN_MIN, readAppError, SEVERITY_WORD, type SizeId, SIZES, stillThere, type Theme, toFix } from "../core/testRun";
 import { drawFrame } from "./repaint";
+import { TestJobs } from "./TestJobs";
 import { channelOf, COPY_SANDBOX } from "./testCopies";
 import type { Fix, Tester } from "./useTestFix";
 import "./TestFix.css";
@@ -250,6 +251,7 @@ function Findings({ t, html, open, onOpen, narrow, sheet, onSheet }: { t: Tester
         {good && !small.length && <AllGood full={r?.full === true} tried={r?.tried === true} forms={(r?.forms ?? 0) > 0} />}
         {small.length > 0 && (<><h3 class="bd-tf-h">Small things</h3><ul class="bd-tf-items">{small.map(rowOf)}</ul></>)}
         {stuck > 0 && !t.model && <p class="bd-tf-note"><Icon name="info" size={13} /> {can ? `${stuck === 1 ? "One of these needs" : `${stuck} of these need`} a model.` : "These need a model."} Connect one, and Builder changes the app itself.</p>}
+        <TestJobs t={t} html={html} />
         {fixed.length > 0 && (
           <><h3 class="bd-tf-h">Fixed</h3>
             <ul class="bd-tf-items done">{fixed.map((x) => (

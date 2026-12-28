@@ -8,8 +8,8 @@ import type { CollabScope } from "@mini/types";
 import type { CoreOp } from "@mini/types/coreRoom";
 import { HostError, api } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
-import { isTold, mayTake } from "./firstDay";
-import { peopleOf } from "./firstDayStore";
+import { isTold } from "./firstDay";
+import { peopleOf, whoCanTake } from "./firstDayStore";
 import { NotKept, whyNotKept, type Kept } from "./firstStepsStore";
 import { goneWith, overId, overValue, parseOver, stayedWords, type HandedTalk, type Over, type Piece, type Stayed, type Who } from "./handWork";
 import { bare } from "./inboxLogic";
@@ -66,10 +66,10 @@ export async function readWork(scope: CollabScope): Promise<Work> {
   const me = scope.self?.id ?? "";
   const [board, ask, here, all] = await Promise.all([readBoard(scope), readAsk(scope), peopleOf(scope, me), askable(scope), loadIndex(scope)]);
   const gone = await leftWith(scope, board, ask, here, all);
-  const index = indexOf(scope), can = (m: Member) => m.userId !== me && mayTake(m) && !!m.name.trim();
+  const index = indexOf(scope);
   return {
     board, ask, talks: index?.status === "ready" ? [...index.entries.values()] : null, gone,
-    people: here.filter(can).map((m) => ({ id: m.userId, name: m.name })).sort((a, b) => a.name.localeCompare(b.name)),
+    people: await whoCanTake(scope, me, here),
   };
 }
 

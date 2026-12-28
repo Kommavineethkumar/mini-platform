@@ -14,7 +14,7 @@ import { type FieldType, readField, RECORD_LIMITS } from "../app/records";
 import { HUE, type Js, js, type ReadySpec, type ReadyView } from "./spec";
 
 /** What a field can be. A link needs a second table, so it is not one of them. */
-export type OwnType = Exclude<FieldType, "link">;
+export type OwnType = Exclude<FieldType, "link"> | "files";
 
 export interface OwnField {
   label: string;
@@ -165,7 +165,7 @@ const declared = (f: OwnKey, title: OwnKey) => {
   const must = f.required || (f === title && f.required !== false && f.type !== "choice") ? "!" : "";
   if (f.type === "choice") return `choice: ${(f.options ?? []).join(" | ")}`;
   if (f.type === "record") return `record${must}: ${f.kind}`;
-  return `${f.type}${f.type === "file" || f.type === "yesno" ? "" : must}${f.unique && ["text", "number", "date", "datetime", "email", "url"].includes(f.type) ? " unique" : ""}`;
+  return `${f.type}${f.type === "file" || f.type === "files" || f.type === "yesno" ? "" : must}${f.unique && ["text", "number", "date", "datetime", "email", "url"].includes(f.type) ? " unique" : ""}`;
 };
 
 /** The words of a status in the order work goes: what begins first, what is over last, the rest as they came. */
@@ -220,7 +220,7 @@ export function ownApp(app: OwnApp): ReadySpec {
   const byTitle = js("inOrder");
 
   const day = (f: OwnKey) => (f.type === "datetime" ? `(r.${f.key} || "").slice(0, 10)` : `r.${f.key}`);
-  const search = js(`(r) => [${all.filter((f) => !["number", "yesno", "file"].includes(f.type)).map((f) => (f.type === "list" ? `...r.${f.key}` : f.type === "date" ? `dateWords(r.${f.key})` : words(f))).join(", ")}]`);
+  const search = js(`(r) => [${all.filter((f) => !["number", "yesno", "file", "files"].includes(f.type)).map((f) => (f.type === "list" ? `...r.${f.key}` : f.type === "date" ? `dateWords(r.${f.key})` : words(f))).join(", ")}]`);
   // Up to three filters: the choices, then who has it.
   const picks = [...choices, ...rest.filter((f) => f.type === "text" && IS.hands.test(f.label))].slice(0, 3);
   const filters = Object.fromEntries(picks.map((f) => [f.label, js(`(r) => r.${f.key}`)]));
@@ -283,8 +283,9 @@ function months() {
 }`] : []),
   ].join("\n");
 
-  const long = rest.filter((f) => f.type === "long");
-  const facts = rest.filter((f) => f.type !== "long" && f !== status);
+  const wide = (f: OwnKey) => f.type === "long" || f.type === "file" || f.type === "files";
+  const long = rest.filter(wide);
+  const facts = rest.filter((f) => !wide(f) && f !== status);
   // A number that adds up is written as one; every other field shows as its kind does (blocks.ts `tableFields`).
   const fact = (f: OwnKey) => (adds.has(f) ? [f.key, js(`numberWords(r.${f.key})`)] as const : f.key);
   const dueSet = due ? [`counted(rows(MAIN).filter(soon).length || "nothing", "coming up", "coming up")`] : [];

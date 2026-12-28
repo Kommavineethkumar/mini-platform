@@ -2,6 +2,7 @@
 // project on screen, asking for what it does not hold yet when the search opens, and finding an item again by its id to open it.
 import { computed, untracked } from "@preact/signals";
 import type { CollabScope } from "@mini/types";
+import { decidedIn, loadDecided } from "./decidedStore";
 import { activeTeamScope, indexOf, loadIndex, openDiscussion, openItemOf } from "./itemDiscussions";
 import { copyItemLink, linkOf } from "./itemLinks";
 import { peopleHere } from "./peopleHere";
@@ -23,6 +24,7 @@ export const teamItems = computed<TeamIndex>(() => {
     shelf: shelfOrder(shelfOf(scope)?.entries.values() ?? []),
     discussions: indexOf(scope)?.entries.values() ?? [],
     activity: [...(activityOf(scope)?.slots.values() ?? [])].flatMap((s) => (s.entry ? [s.entry] : [])),
+    decided: decidedIn(scope)?.things,
     people: peopleHere.value,
     views: [...sharedViews.value.values()].filter((v) => v.scope.key === scope.key),
     me: scope.self?.id,
@@ -40,10 +42,14 @@ export const teamKnown = computed<(TeamKnown & { /** Who did something with an i
 });
 /** Whether what the team did is here: "looking" until each of its lists has answered, "failed" when one could not be read. */
 export const teamRead = computed<"looking" | "ready" | "failed">(() => {
-  const scope = activeTeamScope.value, all = scope ? [shelfOf(scope), indexOf(scope), activityOf(scope)].map((x) => x?.status ?? "loading") : [];
+  const scope = activeTeamScope.value, all = scope ? [shelfOf(scope), indexOf(scope), activityOf(scope)].map((x) => x?.status ?? "loading") : [], came = scope && decidedIn(scope);
+  // Read again now and then: what was known before stands meanwhile, so only the first time is waited for.
+  if (scope) all.push(!came || (came.status === "loading" && !came.at) ? "loading" : came.status === "failed" ? "failed" : "ready");
   return all.includes("loading") ? "looking" : all.includes("failed") ? "failed" : "ready";
 });
 
+/** Nothing tells this window of a new decision, so what meetings and polls came to is asked for again after this long. */
+const DECIDED_FRESH = 60_000;
 /**
  * The search was opened: read what is not here yet, once. A window that hears no changes (`deaf`, the floating launcher) asks for
  * what is new each time it is shown. Nothing that fails is said: what is known is searched.
@@ -56,6 +62,7 @@ export function loadTeamItems(deaf = false): void {
       const status = have(scope)?.status;
       if (status !== "loading" && (deaf || status !== "ready")) void load(scope);
     }
+    void loadDecided(scope, DECIDED_FRESH);
   });
 }
 

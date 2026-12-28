@@ -42,7 +42,7 @@ function bootPress(win: Window & { __mb?: unknown }) {
     const note = doc.createElement("div");
     note.setAttribute("role", "status");
     note.textContent = text;
-    note.style.cssText = "position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483000;max-width:min(420px,calc(100vw - 32px));padding:10px 16px;border-radius:12px;background:var(--text,#18181b);color:var(--card,#fff);font:500 13px/1.4 system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.25)"; // style-ok: drawn inside the generated app, with its own colours
+    note.style.cssText = "position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483000;max-width:min(420px,calc(100vw - 32px));padding:10px 16px;border-radius:12px;background:var(--text,#18181b);color:var(--card,#fff);font:500 calc(13px*var(--text-scale,1))/1.4 system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.25)"; // style-ok: drawn inside the generated app, with its own colours
     doc.body.append(note);
     win.setTimeout(() => note.remove(), 4000);
   };
@@ -65,7 +65,7 @@ function bootPress(win: Window & { __mb?: unknown }) {
   const ask = (el: HTMLElement) => {
     const box = doc.createElement("dialog");
     box.setAttribute("aria-label", "Are you sure?");
-    box.style.cssText = "width:min(360px,calc(100vw - 32px));box-sizing:border-box;padding:22px;border:1px solid var(--border,#ddd);border-radius:16px;background:var(--card,#fff);color:var(--text,#18181b);font:400 15px/1.5 system-ui,sans-serif;box-shadow:0 16px 48px rgba(0,0,0,.28)"; // style-ok: drawn inside the generated app, with its own colours
+    box.style.cssText = "width:min(360px,calc(100vw - 32px));box-sizing:border-box;padding:22px;border:1px solid var(--border,#ddd);border-radius:16px;background:var(--card,#fff);color:var(--text,#18181b);font:400 calc(15px*var(--text-scale,1))/1.5 system-ui,sans-serif;box-shadow:0 16px 48px rgba(0,0,0,.28)"; // style-ok: drawn inside the generated app, with its own colours
     const words = doc.createElement("p");
     words.textContent = el.getAttribute("data-hand-ask");
     words.style.cssText = "margin:0 0 18px;font-weight:600;overflow-wrap:anywhere"; // style-ok: drawn inside the app, which has none of the kit's spacing
@@ -75,7 +75,7 @@ function bootPress(win: Window & { __mb?: unknown }) {
       const b = doc.createElement("button");
       b.type = "button";
       b.textContent = text;
-      b.style.cssText = `min-height:36px;padding:0 16px;border-radius:10px;font:600 14px system-ui,sans-serif;cursor:pointer;border:1px solid ${main ? "var(--accent,#2459d6)" : "var(--border,#ddd)"};background:${main ? "var(--accent,#2459d6)" : "var(--card,#fff)"};color:${main ? "var(--on-accent,#fff)" : "var(--text,#18181b)"}`; // style-ok: drawn inside the generated app, with its own colours
+      b.style.cssText = `min-height:36px;padding:0 16px;border-radius:10px;font:600 calc(14px*var(--text-scale,1)) system-ui,sans-serif;cursor:pointer;border:1px solid ${main ? "var(--accent,#2459d6)" : "var(--border,#ddd)"};background:${main ? "var(--accent,#2459d6)" : "var(--card,#fff)"};color:${main ? "var(--on-accent,#fff)" : "var(--text,#18181b)"}`; // style-ok: drawn inside the generated app, with its own colours
       b.addEventListener("click", (e) => { e.stopPropagation(); box.close(); go(); });
       row.append(b);
       return b;

@@ -149,6 +149,8 @@ export interface Turn {
   added: string[];
   /** What does not work yet, though the app runs: faults Builder found by using it (core/app/flows.ts) and could not put right. */
   left?: import("./app/leftover").Leftover[];
+  /** How the app's own tests came out for this version (core/app/jobTests.ts). Absent: it has none, or they were not run. */
+  tests?: import("./app/jobTests").JobTally;
   /**
    * Plan first: what was planned for this turn. On the first turn it is the build brief the app was written from; on a
    * later, large change it is that change's short plan. The brief sent with every change is read from these up to `head`
