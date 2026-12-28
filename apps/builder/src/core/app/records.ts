@@ -25,6 +25,7 @@ import { kindOf } from "./recordKinds";
 import { OPEN_RECORD_BUILD_TEXT } from "./openRecord";
 import { NEEDS_BUILD_TEXT, needsMarks } from "./needs";
 import { RECORD_LINK_TEXT } from "./sharedRecordLinks";
+import { REPORT_PREFIX, type ReportStore } from "./reports";
 import { readWork, settleWork, type Work, WORK_OPS, type WorkSide } from "./worked";
 
 /** The attribute that marks the declaration block. */
@@ -869,6 +870,8 @@ export interface RecordStore {
   sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them. A store without it holds only their own: always. */
   may?(what: May, table?: string, id?: string): boolean;
+  /** The reports the workspace shares on what this store holds. Null while it is the person's own. */
+  reports?(): ReportStore | null;
   /** Calls `fn` when a record was changed by anyone, this page included; `record` is null when it is gone. Without `id`: look again at everything. */
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
@@ -898,6 +901,8 @@ export interface RecordsIo {
   apply(moves: Move[]): Promise<void>;
   /** The kept files, for an app that has some. */
   file?: { url(kept: unknown): Promise<string>; put(id: string, address: string): void; show(kept: unknown, all?: unknown): boolean };
+  /** The reports on these records (reports.ts): the person's own, and the workspace's while the records are shared. */
+  reports: { own: ReportStore; shared(): ReportStore | null };
   /** Calls `fn` after any change, whoever made it. */
   onChange(fn: () => void): void;
   /** What the window itself remembers from one time to the next, on this device. */
@@ -1025,6 +1030,8 @@ interface RecordBootConfig {
   /** What a record says of the spreadsheet it came from (broughtIn.ts), and where the window that brings it in keeps its notes. */
   brought: string;
   notes: string;
+  /** Where the person's own reports are. */
+  reports: string;
 }
 type LocalShim = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini: () => { records?(kind: string): Partial<OthersKnown> }) => Record<string, unknown>;
@@ -1037,7 +1044,7 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
-  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, notes: "mn:records" };
+  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, notes: "mn:records", reports: REPORT_PREFIX };
   return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"},${viewer},(${needsMarks.toString()}));${more}})((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}));`;
 }
 
@@ -1076,6 +1083,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
     made.set(name, Math.max(made.get(name) ?? 0, r.createdAt));
   };
   let store: RecordStore | null = null;
+  let kept: CapHost = null;
   let files: ReturnType<typeof fileKeeper> | null = null;
   const fileUrl = (kept: unknown): Promise<string> => (files as NonNullable<typeof files>).url(kept, (note) => store?.teamFile?.(note) ?? null);
   let showing: ReturnType<typeof fileViewer> | null = null;
@@ -1394,6 +1402,16 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           throw new Error(`Nothing was changed. ${why}`);
         }
       };
+      const ownReports: ReportStore = {
+        async list() {
+          const { entries = [] } = ((await kept?.cap("storage.kv", "getPrefix", { prefix: cfg.reports, limit: 200 })) ?? {}) as { entries?: Array<{ key: string; value: unknown }> };
+          return entries.map((e) => ({ id: e.key.slice(cfg.reports.length), value: e.value, mine: true }));
+        },
+        save: async (id, value) => void (await kept?.cap("storage.kv", "set", { key: cfg.reports + id, value })),
+        remove: async (id) => void (await kept?.cap("storage.kv", "delete", { key: cfg.reports + id })),
+        may: () => true,
+        onChange: () => () => undefined,
+      };
       // Records that could not be read are not missing: a copy or a clean start would treat them so.
       if (panel && loaded)
         panel({
@@ -1406,6 +1424,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           may: (what, name, id) => store?.may?.(what, name, id) ?? true,
           apply,
           ...(host ? { note: { get: async () => ((await host.cap("storage.kv", "get", { key: cfg.notes })) as { value?: unknown } | null)?.value, set: (value) => host.cap("storage.kv", "set", { key: cfg.notes, value }) } } : {}),
+          reports: { own: ownReports, shared: () => store?.reports?.() ?? null },
           ...(files ? { file: { url: fileUrl, put: files.put, show: viewFile } } : {}),
           onChange: (fn) => {
             const before = drawn;
@@ -1446,6 +1465,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
     async (host) => {
       const own = makeStore(host, cfg.prefix, queue);
       own.lost = (_table, record, why) => say(why, record);
+      kept = host;
       files = makeFiles ? makeFiles(host, queue) : null;
       if (files) own.ownFiles = files.own;
       store = own;

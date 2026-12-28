@@ -101,6 +101,17 @@ describe("the list", () => {
     expect(host.madeChanges.at(-1)).toMatchObject({ fields: { status: "New" }, expect: { status: "Fixed" } });
     expect(list().join()).toContain("New, 1: Tap drips");
   });
+  it("says what the person saw, so that a teammate's newer value stays: with a menu open, and with Undo", async () => {
+    ours(); await mount(); await open();
+    const says = async (status: string) => { const read = host.madeRecords.get("local.repairs/repairs"); if (read) host.madeRecords.set("local.repairs/repairs", { ...read, records: read.records.map((r) => (r.id === "r1" ? { ...r, fields: { ...r.fields, status } } : r)) }); await act(async () => { host.madeTell(); }); await wait(40); };
+    await act(async () => { all(".ap-status").find((b) => b.getAttribute("aria-label")?.startsWith("Status: New"))?.click(); }); await wait();
+    await says("In progress");
+    await press("Fixed"); await wait(40);
+    expect(host.madeChanges.at(-1)).toMatchObject({ fields: { status: "Fixed" }, expect: { status: "New" } });
+    await says("In progress");
+    await act(async () => { host.press(); }); await wait(40);
+    expect(host.madeChanges.at(-1)).toMatchObject({ fields: { status: "New" }, expect: { status: "Fixed" } });
+  });
   it("puts a teammate or a day on one", async () => {
     ours(); await mount(); await open();
     const door = all(".ap-row").find((r) => r.textContent?.includes("Door")) as HTMLElement;

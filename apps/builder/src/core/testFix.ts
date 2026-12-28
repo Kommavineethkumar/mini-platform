@@ -37,8 +37,10 @@ const ICON_WORDS: readonly (readonly [RegExp, string])[] = [
 const plain = (s: string) => s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").toLowerCase();
 const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`, "i").exec(tag)?.[1] ?? "";
 
+/** What a name is worked out from. */
+export type Unnamed = Pick<Seen, "what" | "tag" | "near" | "glyph" | "inForm">;
 /** The name the page itself gives away: the words beside a field, what its code calls it, the sign on a button. */
-export function nameFor(s: Seen): string | null {
+export function nameFor(s: Unnamed): string | null {
   const called = plain([attr(s.tag, "id"), attr(s.tag, "class"), attr(s.tag, "data-action"), attr(s.tag, "data-act"), attr(s.tag, "name")].join(" "));
   if (s.what === "button" || s.what === "link") {
     const known = ICON_WORDS.find(([re]) => re.test(called))?.[1];
@@ -53,7 +55,7 @@ export function nameFor(s: Seen): string | null {
 }
 
 /** Every place the page writes this part, given the name. Null when it can't be told from other parts, or is not written as markup. */
-export function withName(html: string, s: Seen, name: string): string | null {
+export function withName(html: string, s: Pick<Seen, "tag">, name: string): string | null {
   const tag = /^<([a-z]+)/i.exec(s.tag)?.[1];
   const key = (["id", "data-action", "data-act", "name", "class"] as const).map((k) => [k, attr(s.tag, k)] as const).find(([, v]) => v && /^[\w -]+$/.test(v));
   if (!tag || !key || /["'<>\\&`$]/.test(name)) return null;

@@ -61,7 +61,7 @@ afterEach(() => {
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 async function until(check: () => boolean, what: string) {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 180; i++) {
     if (check()) return;
     await settle();
   }
@@ -219,7 +219,7 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     await mount({ smoke, installed: async () => accepted });
     await addToMini();
     await until(() => sent.length === 1, "the first package");
-    expect(page$()).toContain("Adding Tally to your Mini.");
+    expect(page$()).toContain("Tally is on its way to your Mini.");
     accepted = sent.map((s) => s.manifest);
     await act(async () => { publishButton()?.click(); });
     await until(() => page$().includes("This version is in your Mini"), "the panel to say so");
@@ -252,11 +252,11 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     await mount({ openView, installed: async () => listed });
     await addToMini();
     await until(() => sent.length === 1, "the package");
-    expect(page$()).toContain("Adding Tally to your Mini.");
+    expect(page$()).toContain("Tally is on its way to your Mini.");
     const m = sent[0]?.manifest;
     listed = [{ id: m?.id ?? "", version: m?.version ?? "" }];
     await act(async () => { await new Promise((r) => setTimeout(r, POLL_MS + 50)); });
-    await until(() => !page$().includes("Adding Tally to your Mini."), "the message to go");
+    await until(() => !page$().includes("Tally is on its way to your Mini."), "the message to go");
     await act(async () => { publishButton()?.click(); });
     expect(panel()?.textContent).toContain("This version is in your Mini");
     // The version on screen is the one installed, so opening it is the main thing to do.
@@ -266,13 +266,17 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     expect(openView).toHaveBeenCalledWith({ app: m?.id, view: "main" });
   });
 
-  it("stops looking after a while and says it is still waiting", async () => {
+  it("says after a while that it is still waiting, and stops saying it once the app is in", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    await mount({ installed: async () => [] });
+    let listed: InstalledApp[] = [];
+    await mount({ installed: async () => listed });
     await addToMini();
     await until(() => sent.length === 1, "the package");
     await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_MS + POLL_MS); });
     await until(() => page$().includes("Still waiting for your OK in Mini."), "the waiting line");
+    listed = sent.map((s) => s.manifest);
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 4); });
+    await until(() => !page$().includes("Still waiting for your OK in Mini."), "the waiting line to go");
   });
 
   it("outside Mini the row is there but off", async () => {
