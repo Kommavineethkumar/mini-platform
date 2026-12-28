@@ -18,8 +18,10 @@ const TABLE = /^[a-z][a-z0-9_]{0,39}$/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
 const ID = /^[^\s\u0000-\u001f\u007f]{1,150}$/;
 
+/** What the key of every shared record starts with. */
+export const RECORD = "record:";
 /** The key Mini knows a shared record by, as one of the team's items; and what one names, or null for any other item. */
-export const recordKeyOf = ({ table, id }: RecordAt): string => `record:${table}:${id}`;
+export const recordKeyOf = ({ table, id }: RecordAt): string => `${RECORD}${table}:${id}`;
 export function recordOfKey(key: unknown): RecordAt | null {
   if (typeof key !== "string" || !key.startsWith("record:")) return null;
   const cut = key.indexOf(":", 7);
@@ -42,6 +44,18 @@ export interface RecordTask {
    */
   says?: StatusValue;
 }
+/** Somebody who was asked for approval, and what they said. None of what follows the name: they have not answered. */
+export interface AskedPerson {
+  id: string; name: string;
+  said?: "good" | "changes";
+  /** What they wrote when they asked for changes. */
+  note?: string;
+  /** The agent that answered for them. */
+  via?: string;
+  at?: number;
+  /** What the record said when they approved it (`markOf`). */
+  mark?: string;
+}
 /** What was asked and answered about a record: whether it is approved. */
 export interface RecordApproval {
   state: "asked" | "approved" | "changes";
@@ -51,6 +65,15 @@ export interface RecordApproval {
   to?: string[];
   /** What they wrote with it. */
   note?: string;
+  /** Everyone who was asked, in that order. Missing where an older Mini wrote it. */
+  people?: AskedPerson[];
+  /** Who asked, by id, and the message they asked it with. */
+  from?: string;
+  ask?: string;
+  /** One of them saying yes is enough. */
+  any?: true;
+  /** The fields that say how far the record is: a change to those is none to what was approved. */
+  but?: string[];
 }
 export interface RecordLinks { task: RecordTask | null; approval: RecordApproval | null }
 export const NO_LINKS: RecordLinks = { task: null, approval: null };
@@ -75,8 +98,43 @@ export function readRecordTask(v: unknown): RecordTask | null {
 export function readRecordApproval(v: unknown): RecordApproval | null {
   if (!isObject(v) || v.v !== 1 || (v.state !== "asked" && v.state !== "approved" && v.state !== "changes")) return null;
   const by = line(v.by, 80), note = line(v.note, 500), to = Array.isArray(v.to) ? v.to.map((n) => line(n, 80)).filter(Boolean).slice(0, 12) : [];
-  return { state: v.state, by, ...(to.length ? { to } : {}), ...(note ? { note } : {}) };
+  const people = Array.isArray(v.people) ? v.people.slice(0, ASKED_MAX).flatMap((p) => readAsked(p) ?? []) : [], but = Array.isArray(v.but) ? v.but.filter((f): f is string => typeof f === "string" && /^[A-Za-z_][\w-]{0,59}$/.test(f)).slice(0, 4) : [];
+  return {
+    state: v.state, by, ...(to.length ? { to } : {}), ...(note ? { note } : {}), ...(people.length ? { people } : {}), ...(isWord(v.from) ? { from: v.from } : {}), ...(isWord(v.ask) ? { ask: v.ask } : {}),
+    ...(v.any === true ? { any: true as const } : {}), ...(but.length ? { but } : {}),
+  };
 }
+const ASKED_MAX = 12;
+const isWord = (v: unknown): v is string => typeof v === "string" && /^[^\s:]{1,200}$/.test(v);
+function readAsked(v: unknown): AskedPerson | null {
+  if (!isObject(v) || !isWord(v.id)) return null;
+  const said = v.said === "good" || v.said === "changes" ? v.said : undefined, name = line(v.name, 80) || "A teammate", note = said && line(v.note, 500), via = said && line(v.via, 60);
+  return {
+    id: v.id, name, ...(said ? { said } : {}), ...(note ? { note } : {}), ...(via ? { via } : {}), ...(said && typeof v.at === "number" && Number.isSafeInteger(v.at) && v.at > 0 ? { at: v.at } : {}),
+    ...(said === "good" && typeof v.mark === "string" && /^[a-z0-9]{1,20}$/.test(v.mark) ? { mark: v.mark } : {}),
+  };
+}
+
+// ---- changed since somebody approved it
+
+/** What says who added a record and when, and nothing of what stands in it. */
+const NOT_SAID = new Set(["id", "createdAt", "updatedAt", "addedBy", "addedById", "mine"]);
+const empty = (v: unknown): boolean => v === undefined || v === null || v === "" || v === false || (Array.isArray(v) && !v.length);
+const spelled = (v: unknown): string => (Array.isArray(v) ? `[${v.map(spelled).join()}]` : isObject(v) ? `{${Object.keys(v).sort().filter((k) => !empty(v[k])).map((k) => `${JSON.stringify(k)}:${spelled(v[k])}`).join()}}` : JSON.stringify(v) ?? "null");
+/** A few letters that are the same for two records that say the same, but for these fields. A field that was never filled in says nothing. */
+export function markOf(value: Record<string, unknown>, but: readonly string[] = []): string {
+  const text = spelled(Object.fromEntries(Object.entries(value).filter(([k]) => !NOT_SAID.has(k) && !but.includes(k))));
+  let a = 0x811c9dc5, b = 0x1000193;
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 15); }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
+/** The mark of an approval of which it is not known what the record said then: it was changed before that was written down. */
+export const MOVED_ON = "moved";
+/** Who approved the record as it was, and not as it is now. */
+export const changedSince = (a: RecordApproval, value: Record<string, unknown>): AskedPerson[] => {
+  const now = markOf(value, a.but);
+  return (a.people ?? []).filter((p) => p.said === "good" && p.mark !== undefined && p.mark !== now);
+};
 /** What is written in the room. */
 export const keptLink = <T extends RecordTask | RecordApproval>(link: T): T & { v: 1 } => ({ v: 1, ...link });
 
@@ -97,7 +155,7 @@ export type StatusField = { name: string; kind: "choice"; options: readonly stri
 export type StatusValue = string | boolean;
 
 const plain = (s: string): string => s.normalize("NFC").replace(/[\s_-]+/g, " ").trim().toLowerCase();
-const DONE = /^(?:all )?(?:done|complete|completed|finished|closed|resolved|solved|fixed|shipped|delivered|released|published|paid|returned|received|sorted|won|hired|taught|over)$/;
+const DONE = /^(?:all )?(?:done|complete|completed|finished|closed|resolved|solved|fixed|shipped|delivered|released|published|paid|returned|received|sorted|won|hired|taught|renewed|over)$/;
 /** The same in the languages that Mini's own words in a made app come in (apps/builder/src/core/app/words.ts), with their endings. */
 const DONE_ELSEWHERE = new RegExp(
   `^(?:${[
@@ -187,16 +245,23 @@ export function agree(field: StatusField, board: BoardColumns, value: unknown, c
   return value === statusFor(field, board, column) || columnFor(field, board, value) === column;
 }
 
-/** The option of a choice that says someone approved the record, or asked for changes, for a table that keeps that itself. */
+/** The option of a choice that says someone approved the record, asked for changes or has still to say, for a table that keeps that itself. */
 const APPROVED = /^(?:approved|accepted|agreed|signed off|ok|okay|yes)$/;
 const CHANGES = /^(?:needs changes|changes needed|changes requested|needs work|rework|sent back|to fix)$/;
-export function approvalValue(fields: readonly StatusFieldFrom[], state: "approved" | "changes"): { field: string; value: string } | null {
-  for (const f of fields) {
-    if (f.type !== "choice" || !f.options?.some((o) => APPROVED.test(plain(o)))) continue;
-    const value = f.options.find((o) => (state === "approved" ? APPROVED : CHANGES).test(plain(o)));
-    return value === undefined ? null : { field: f.name, value };
-  }
-  return null;
+const WAITS = /^(?:(?:waiting|awaiting|waits|pending|needs|to|for|in|under)?(?: for)? ?(?:approval|review|approve)|pending|requested|submitted|asked)$/;
+/** The field of a table that says whether somebody approved the record. */
+export const approvalFieldOf = (fields: readonly StatusFieldFrom[]): (StatusFieldFrom & { options: readonly string[] }) | null => {
+  const f = fields.find((x) => x.type === "choice" && x.options?.some((o) => APPROVED.test(plain(o))));
+  return f?.options ? { ...f, options: f.options } : null;
+};
+/**
+ * What that field says from now on, or null where it stays. `now`: what it says. Asked again it no longer says what was answered
+ * before: it waits, where it has an option for that, else it goes back to its first one.
+ */
+export function approvalValue(fields: readonly StatusFieldFrom[], state: RecordApproval["state"], now?: unknown): { field: string; value: string } | null {
+  const f = approvalFieldOf(fields), is = (what: RegExp) => f?.options.find((o) => what.test(plain(o))), said = (o: unknown) => typeof o === "string" && (APPROVED.test(plain(o)) || CHANGES.test(plain(o)));
+  const value = state === "approved" ? is(APPROVED) : state === "changes" ? is(CHANGES) : is(WAITS) ?? (said(now) ? f?.options.find((o) => !said(o)) : undefined);
+  return f && value !== undefined && value !== now ? { field: f.name, value } : null;
 }
 
 /** The field that says which other record of its app a record belongs to: `one` is what that is called, "customer". None when it has two

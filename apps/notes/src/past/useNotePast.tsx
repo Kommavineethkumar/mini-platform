@@ -5,6 +5,7 @@ import { DeletedShared, usePast, type Past } from "@mini/past";
 import { scopeName, validNote, type NotesRoom, type NotesStore } from "../collab";
 import { titleOf, wordCount, type Note } from "../core";
 import { explain } from "../api";
+import { clearDeleted } from "../comments/ofDeleted";
 import { canKeep, keepingStore, noteVersions, sameNote } from "./model";
 
 const words = (n: number) => `${n} ${n === 1 ? "word" : "words"}`;
@@ -44,6 +45,11 @@ export function useNotePast(room: NotesRoom | null, { noteId, asked, announce, s
     keeps: !!past && !!asked && canKeep(past, asked),
     /** The last delete can be taken back from its toast. */
     canUndo: (id: string) => last.current?.note.id === id,
+    /** Note `id` was just deleted: what was said about its words goes too, unless it can be brought back. */
+    deleted: (id: string, r: NotesRoom): void => {
+      const back = last.current?.note.id === id, p = now.current;
+      void clearDeleted(r, back ? null : id, !p ? new Set() : p.state === "ready" ? new Set(p.deleted(() => false).map((g) => g.of)) : null);
+    },
     /** Take the last delete back; false when there is none of this room. */
     undo: (r: NotesRoom | null): boolean => {
       const l = last.current;
@@ -56,7 +62,7 @@ export function useNotePast(room: NotesRoom | null, { noteId, asked, announce, s
     dialog: open && past && room && (
       <DeletedShared past={past} what="notes" place={scopeName(room.scope)} there={(id) => !!room.get(id)}
         describe={(n) => ({ title: titleOf(n.text), line: words(wordCount(n.text)) })}
-        onBack={async (g) => { await putBack(g.value, room); void mini.ui.toast("Note brought back"); }} onClose={() => setOpen(false)} />
+        onBack={async (g) => { await putBack(g.value, room); void mini.ui.toast("Note brought back"); }} onForgot={(id) => clearDeleted(room, id, null)} onClose={() => setOpen(false)} />
     ),
   };
 }

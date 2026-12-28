@@ -263,7 +263,7 @@ $("again").addEventListener("click", () => {
 });
 $("copy-week").addEventListener("click", () => {
   const dates = week(shown);
-  copyText("The week as text", [`${dateWords(dates[0])} to ${dateWords(dates[6])}`, ...branches().filter((b) => !here() || b.id === here().id).flatMap((b) => ["", b.name, ...dates.flatMap((d) => { const some = rows("shifts").filter((s) => s.branch === b.id && dayIs(s) === d).sort(byStart); return some.length ? [`${dateWords(d)}: ${some.map((s) => `${s.who || "nobody yet"} ${times(s)}`).join(", ")}`] : []; })])].join("\n"));
+  copyText("The week as text", () => [`${dateWords(dates[0])} to ${dateWords(dates[6])}`, ...branches().filter((b) => !here() || b.id === here().id).flatMap((b) => ["", b.name, ...dates.flatMap((d) => { const some = rows("shifts").filter((s) => s.branch === b.id && dayIs(s) === d).sort(byStart); return some.length ? [`${dateWords(d)}: ${some.map((s) => `${s.who || "nobody yet"} ${times(s)}`).join(", ")}`] : []; })])].join("\n"));
 });
 function openRecord(table, r) {
   const s = table === "answers" ? TABLES.shifts.get(r.shift) : table === "shifts" ? r : null;

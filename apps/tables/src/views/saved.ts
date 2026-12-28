@@ -59,7 +59,7 @@ export function fitted(sheet: Sheet, h: Held): Fitted {
   return { sort: keys[0] ? { ...keys[0], ...(keys.length > 1 ? { also: keys.slice(1) } : {}) } : null, only, gone: each(gone), unfit: each(unfit) };
 }
 
-const quoted = (names: readonly string[]): string => { const said = names.slice(0, 3).map((n) => `“${n.length > 40 ? `${n.slice(0, 39)}…` : n}”`), more = names.length - said.length; const list = more ? [...said, `${more} more`] : said; return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? ""; };
+export const quoted = (names: readonly string[]): string => { const said = names.slice(0, 3).map((n) => `“${n.length > 40 ? `${n.slice(0, 39)}…` : n}”`), more = names.length - said.length; const list = more ? [...said, `${more} more`] : said; return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? ""; };
 /** One line about what was left out, or "" when all of it fits. */
 export function leftOut(name: string, { gone, unfit }: Pick<Fitted, "gone" | "unfit">): string {
   const what = [

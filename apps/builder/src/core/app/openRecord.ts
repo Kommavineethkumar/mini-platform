@@ -389,7 +389,14 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (due?.line) s.append(el("span", due.line, "more"));
       if (task) s.append(el("span", task.who ? say("On the Board: {0}, with {1}", task.column, task.who) : say("On the Board: {0}", task.column), "more"));
       const by = a?.by || say("Someone");
-      if (a) s.append(el("span", a.state === "asked" ? (a.to?.length ? say("Waiting for approval from {0}", a.to.join(", ")) : say("Waiting for approval")) : `${a.state === "approved" ? say("{0} approved it", by) : say("{0} asked for changes", by)}${a.note ? `: ${a.note}` : ""}`, "more"));
+      // Everybody who was asked and what they said: in Mini's words, and in the app's language where that is another. An older Mini knows only the last word.
+      const each = !own ? a?.lines : a?.people && [
+        ...(a.state === "asked" ? [`${say("Waiting for approval")}${a.note ? `: ${a.note}` : ""}`] : []),
+        ...a.people.filter((p) => p.said || a.state === "asked").map((p) => `${p.said ? (p.said === "approved" ? say("{0} approved it", p.name) : say("{0} asked for changes", p.name)) : say("{0} has not answered yet", p.name)}${p.note ? `: ${p.note}` : ""}`),
+        ...(a.changed ? [say("It was changed since it was approved.")] : []),
+      ];
+      if (each?.length) for (const line of each) s.append(el("span", line, "more"));
+      else if (a) s.append(el("span", a.state === "asked" ? (a.to?.length ? say("Waiting for approval from {0}", a.to.join(", ")) : say("Waiting for approval")) : `${a.state === "approved" ? say("{0} approved it", by) : say("{0} asked for changes", by)}${a.note ? `: ${a.note}` : ""}`, "more"));
       body.append(s);
     }
     if (!body.childElementCount) body.append(el("p", say("Nothing else is filled in yet."), "more"));
@@ -399,6 +406,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     if (said) foot.append(button(said.count === 1 ? say("1 comment") : said.count ? say("{0} comments", said.count) : say("Comment"), () => { close(); said.open(); }));
     if (said?.hand) foot.append(button(say("Hand to a teammate…"), () => said.hand?.()));
     // What Mini's own apps have on it (madeLinks.ts). Asking for approval is in its comments: this row stays short.
+    if (where?.answer) foot.append(button(say("Answer…"), () => { close(); where.answer?.(); }));
     if (where?.board) foot.append(button(where.task ? say("Open its task") : say("Add to the Board"), () => where.board?.()));
     if (due?.remind) foot.append(button(say("Reminders…"), () => due.remind?.()));
     if (said?.history) foot.append(button(say("History"), () => said.history?.()));

@@ -56,6 +56,10 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   opens Mini's comments at that record, after a press only, and closing them goes back to what was pressed. The app learns how many there are and no word of
   them, and it can't write one. Ready-made apps have the button on a record's page, and so has the window Mini draws for a record.
 - A comment is new like a change is: **1 new comment, with your name** when it has `@Kim` or Kim's whole name in it. A press on it opens the talk.
+- **Open comments go along with the record that is open.** The page of another record, or Mini's window for one, and they are about that one; leaving a
+  record's page closes the comments on it. A record that a teammate sent opens with its own comments in place of the last one's. What was begun, an answer too, is there
+  again with its record. They stay put while something is sent or somebody writes (a meeting can turn the page for them), and go along with that person's next press in
+  the app. Mini's window makes way for the comments, so its end closes none. The app only says what is on show (`mini.viewing`); `onOpened` in `teamBar.ts` does the rest.
 - **`@` in the box** offers the names of the people who use the shared records; one more letter leaves fewer. The arrow keys and Enter or Tab
   pick one, a press does too, and Escape closes the list alone. Where two people share a first name the whole name is written, and then it is
   new "with your name" only for that one of them.
@@ -182,7 +186,9 @@ ones Team board uses, always in the scope of the workspace, also when the app is
 
 **On show.** The app says which record's page is open (`mini.viewing(table, id)`); Mini's own window for a record and the comments say it
 themselves. `sdk/js/src/teamShown.ts` looks the record up in the shared ones and only then sends `shared.show`, with the key
-`record:<table>:<id>` and the record's name. So a private record is never named, whatever the app's code says. Comments come before the
+`record:<table>:<id>` and the record's name. So a private record is never named, whatever the app's code says. When sharing stops, the kept
+records are deleted or a level comes to leave somebody at `none`, the page sends `shared.gone {under: "record:"}`: Mini takes the records' names
+off the team shelf, "What changed" and its list of discussions. Comments come before the
 window, and the window before the page. "Hand to a teammate" shows the record, waits for Mini's `shared.info` about it and then asks for the
 form (`shared.ask`); without an answer in 4 s the line says so. The key that comes back in `sharedItem` is another person's word: the page's boot
 only takes it apart (`installedRuntime.ts`), and the line opens it once the shared records are in use here.

@@ -344,6 +344,43 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
     expect([a.lost, b.lost, again.lost]).toEqual([[], [], []]);
   }), 240_000);
 
+  // An answer says which comment it answers, and what settles a talk stands beside the comments (sdk/js/src/commentTalk.ts).
+  it.each(VERSIONS)("answers, a settled talk and changed words, with a Portal that is %s and a teammate from before: he reads every word and nothing that is none, and what he says goes on", (portal) => withTeam({ ben: "older", portal }, async (t, opened) => {
+    const a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened), ben = t.of("Ben");
+    const said = (s: Seat) => s.r.comments("deals", "acme").map((c) => `${c.by}: ${c.text}`), keyOf = (s: Seat, text: string) => s.r.comments("deals", "acme").find((c) => c.text === text)?.key ?? "";
+    await a.r.share({ copy: false });
+    await a.r.store("deals").set("acme", row("Acme"));
+    await joined(b);
+    await same("the deal at Ben's", [b], { acme: row("Acme") });
+    await b.r.comment("deals", "acme", "Who calls them?");
+    await until("his question at Asha's", () => said(a).length === 1, WAIT);
+    await a.r.comment("deals", "acme", "I do", keyOf(a, "Who calls them?"));
+    await a.r.recomment(keyOf(a, "I do"), "I do, on Monday");
+    await a.r.settle(keyOf(a, "Who calls them?"), true);
+    const both = ["Ben: Who calls them?", "Asha: I do, on Monday"];
+    await until("her answer at Ben's", () => said(b).length === 2 && said(b)[1] === both[1], WAIT);
+    expect([said(a), said(b)]).toEqual([both, both]);
+    expect(a.r.comments("deals", "acme").map((c) => !!c.done)).toEqual([true, true]);
+    // He goes on as he always did, and takes back a word of his.
+    await b.r.comment("deals", "acme", "Not before ten");
+    await b.r.comment("deals", "acme", "Typo");
+    await until("both of them at Asha's", () => said(a).length === 4, WAIT);
+    await b.r.uncomment(keyOf(b, "Typo"));
+    const all = [...both, "Ben: Not before ten"];
+    await until("the one he took back to go", () => said(a).length === 3, WAIT);
+    expect([said(a), said(b)]).toEqual([all, all]);
+    // He is updated: which answers which, and what is settled, is there for him too, and he can open it again.
+    b.r.close();
+    await ben.update();
+    const again = await sit(t, "Ben", opened);
+    await until("all of it at Ben's", () => said(again).length === 3, WAIT);
+    const how = (s: Seat) => s.r.comments("deals", "acme").map((c) => [c.text, c.re === keyOf(s, "Who calls them?"), !!c.changed, !!c.done]);
+    expect(how(again)).toEqual([["Who calls them?", false, false, true], ["I do, on Monday", true, true, true], ["Not before ten", false, false, false]]);
+    await again.r.settle(keyOf(again, "Who calls them?"), false);
+    await until("it open at Asha's", () => how(a).every((c) => c[3] === false), WAIT);
+    expect([said(a), said(again), a.lost, b.lost, again.lost]).toEqual([all, all, [], [], []]);
+  }), 240_000);
+
   // The Portal keeps what a record was before (sdk/js/src/teamPast.ts). A Mini from before that writes as ever, and what it wrote can be put back too.
   it("what a record was before, once the Portal is updated: a change by a teammate from before is there, goes back, and he goes on from it", () => withTeam({ ben: "older", portal: "older" }, async (t, opened) => {
     const a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened);
@@ -579,6 +616,25 @@ describe.skipIf(!hasOlder)("two versions of one app, made by an older and a newe
     await run(s, "older", (l) => l.update(kept.id, { notes: "Called" }));
     await run(s, "older", (l) => l.restore(l.remove(kept.id) as Rec));
     expect(await run(s, "newer", (l) => l.get(was.id))).toMatchObject({ id: kept.id, company: "Acme Ltd", notes: "Called" });
+  });
+
+  it("what a record got by itself at a stage: the older version shows it and goes on with it, and what somebody changed there is not taken back", async () => {
+    const STAGES = page({ company: "text!", stage: "choice: New|Won|Lost", next: "text", owner: "text", notes: "long" }, { rules: { "stage: Won": { next: "Send the contract", owner: "Priya" } } });
+    const s = storage(), { id } = await run(s, "older", (l) => l.add({ company: "Acme", stage: "New", owner: "Sam" }), STAGES);
+    await run(s, "newer", (l) => l.update(id, { stage: "Won" }), STAGES);
+    const won = await run(s, "older", one, STAGES);
+    expect(won).toMatchObject({ stage: "Won", next: "Send the contract", owner: "Priya" });
+    // A form there saves every field it shows.
+    await run(s, "older", (l) => l.update(id, { ...one(l), next: "Ring first", notes: "They said yes" }), STAGES);
+    type Why = { text: string; undo(): unknown } | null;
+    const why = (l: Table) => (l as unknown as { why(id: string): Why }).why(id);
+    expect(await run(s, "newer", (l) => why(l)?.text, STAGES)).toBe("Stage became Won, so Owner is Priya.");
+    await run(s, "newer", (l) => { why(l)?.undo(); }, STAGES);
+    expect(await run(s, "older", one, STAGES)).toMatchObject({ stage: "Won", next: "Ring first", owner: "Sam", notes: "They said yes" });
+    // Moved there it does nothing by itself, and nobody is told that it did.
+    await run(s, "older", (l) => l.update(id, { stage: "New", next: "" }), STAGES);
+    await run(s, "older", (l) => l.update(id, { stage: "Won" }), STAGES);
+    expect(await run(s, "newer", (l) => [one(l).next, one(l).owner, why(l)?.text ?? ""], STAGES)).toEqual(["", "Sam", ""]);
   });
 
   it("an import is taken back whole, and what somebody with the older version changed since stays", async () => {
