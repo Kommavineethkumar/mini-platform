@@ -1981,6 +1981,7 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
     state.store.grants_delete_for_app(id, Some(scope))?;
     if last_install {
         state.store.grants_delete_for_app(id, None)?;
+        crate::made_access::removed(state, id)?;
         // A request that was already authenticated when the first stop ran can still open a terminal or a
         // call before the rows went. Sweep once more now they are gone, before any file is removed.
         // The rows are already gone, so this sweep must not abort: a survivor is reported, not an error.

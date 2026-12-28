@@ -2004,7 +2004,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             return Ok(InvokeResponse::Pending { request: r.id, expires_at: r.expires_at, invocation });
         }
     }
-    let found_action = find_action_ref(state, &ctx, &req.action)?;
+    let found_action = find_action_ref(state, &ctx, &req.action).map_err(|e| crate::made_access::missing(state, &ctx, &actor, &req.action).filter(|_| e.code == ErrorCode::NotFound).unwrap_or(e))?;
     let (app, def) = found_action.as_refs();
     let task = req.task.as_deref();
     if let Some(t) = task {
@@ -2031,6 +2031,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     }
 
     // An app calling another app's action needs actions.invoke, and, when it lists `actions`, one that names this action.
+    let mut calls_for: Option<InstalledApp> = None;
     if let Actor::App { app_id } | Actor::Agent { app_id, .. } = &actor {
         if app_id != &app.id && !via_intent {
             let found;
@@ -2043,11 +2044,18 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             };
             let granted = grant_constraints(state, caller, "actions.invoke")?;
             check_invoke_scope(caller, &granted, &def.id, def.side_effect == SideEffect::None)?;
+            if crate::made_access::between(caller, app) {
+                calls_for = Some(InstalledApp::clone(caller));
+            }
         }
     }
     crate::release::check_window_only(&def.id, &actor, via)?;
     validate_input(def, &req.input)?;
     check_undeclared(def, &req.input, &actor)?;
+    // One app made here in another one: the person's choice for this kind of record, and for a change their yes (made_access.rs).
+    if let Some(caller) = &calls_for {
+        crate::made_access::pass(state, &actor, &ctx, caller, app, def).await?;
+    }
     // Trust (TRUST-HOST.md Part 2): a stained call carries text from other sites; it is never covered by a rule or a task yes.
     let mut stain = match req.stain.as_ref() {
         Some(v) => Some(Stain::parse(v).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })))?),

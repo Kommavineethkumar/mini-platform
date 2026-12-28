@@ -16,6 +16,7 @@ import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
 import { apps as appsSignal, toast as notify } from "../../state";
 import { scopeLabel, scopeParam } from "../common/scopes";
+import { shellNavigate } from "../common/shell";
 import { AppIcon, BackLink, Body, Chips, ConfirmDialog, ErrorState, Loading, Page, useStagedFix } from "../common/ui";
 import { Screenshots } from "./Screenshots";
 import { AppWidgets } from "../widgets/Gallery";
@@ -27,6 +28,7 @@ import { TurnOnBackground } from "./TurnOnBackground";
 import { HostAddOns } from "./AddOnLoad";
 import { canChangeApp, canCustomiseApp, changeAppInBuilder, customiseAppInBuilder, hasLocalHome, nameAppInBuilder } from "../../state/builderHook";
 import { AppAgentTouch } from "./AppAgentTouch";
+import { Pairs, usePairs } from "../shared/between";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
 import { AllowAccess, accessLabel } from "./AllowAccess";
@@ -455,6 +457,8 @@ export function AppSettings(props: {
             onAllowed={() => { void app.reload(); void lately.reload(); }} onClose={() => setAllowing(undefined)} />}
         </Section></div>
 
+        <WithMadeApps appId={a.id} toast={props.toast} />
+
         <div data-app-section="updates"><Section title="Updates" sub={policyText(policy)}>
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
             <SettingRow first title="How this app updates" sub={policy.locked ? "Your organisation decides this." : undefined}
@@ -810,4 +814,16 @@ function UndrawnLedger(props: { appId: string; appName: string; areas: readonly 
     <Button size="sm" kind={restorable.length ? "ghost" : undefined} onClick={() => props.open({ app: props.appId, areas: [...props.areas], at: Date.now() })}>See what you've allowed</Button>
     {stopped && <div class="app-areas-stopped"><ErrorNote error={stopped.text} /></div>}
   </>;
+}
+
+/** What this app may use in apps made in Builder, and what they may use in it: shown only when there is any. */
+function WithMadeApps({ appId, toast }: { appId: string; toast: (t: string) => void }) {
+  const pairs = usePairs(appId);
+  useEffect(() => { const t = setInterval(() => { if (!document.hidden) void pairs.reload(); }, 15_000); return () => clearInterval(t); }, [pairs.reload]);
+  if (!pairs.data?.pairs.length) return null;
+  return (
+    <div data-app-section="between"><Section title="With other apps" sub="How far it goes in the apps you made, and they in it.">
+      <Pairs pairs={pairs.data.pairs} props={{ toast, navigate: (page, params) => shellNavigate(page, params) }} reload={pairs.reload} />
+    </Section></div>
+  );
 }
