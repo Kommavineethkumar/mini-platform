@@ -1,0 +1,2 @@
+/** Titles of notes in a sentence, each in quotation marks; of more than three, the first two and how many more. */
+export const titleList = (titles: readonly string[]): string => { const all = titles.map((t) => `“${t}”`); return all.length > 3 ? `${all.slice(0, 2).join(", ")} and ${all.length - 2} more notes` : all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}` : all[0] ?? ""; };

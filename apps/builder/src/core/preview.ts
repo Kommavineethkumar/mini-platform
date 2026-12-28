@@ -39,6 +39,7 @@ import preactSrc from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSrc from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
 import { usesActions } from "./app/crossApp";
 import { appKitStyle, blocksFor } from "./app/kit";
+import { bootEmptyDays, EMPTY_DAYS_CSS } from "./app/emptyDays";
 import { bootTextRoom, pageByText, sizesByText } from "./app/textRoom";
 import tokensCss from "../../node_modules/@mini/kit/src/tokens.css?raw";
 
@@ -298,8 +299,9 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   return real ? lockPage(doc, CSP_META) : doc;
 }
 
-/** What keeps an app in step with the text size (app/textRoom.ts), for the preview and the installed page. */
-export const textRoomSource = (start?: number): string => `(${inScript(bootTextRoom.toString())})(window${start && start !== 1 ? `, ${Number(start)}` : ""});`;
+/** What keeps an app in step with the text size (app/textRoom.ts) and says that a day is empty (app/emptyDays.ts), for the preview and the installed page. */
+export const textRoomSource = (start?: number): string =>
+  `(${inScript(bootTextRoom.toString())})(window${start && start !== 1 ? `, ${Number(start)}` : ""});\n(${inScript(bootEmptyDays.toString())})(window, ${asJson(EMPTY_DAYS_CSS)});`;
 
 /**
  * An html app's page (as `sanitize` leaves it) with `head` added before anything of its own, and its script run through

@@ -6,7 +6,7 @@ import { effect, signal } from "@preact/signals";
 import type { Context } from "@mini/types";
 import { type MoveParcel, MOVERS, type WorkAsk } from "@mini/types/moveWork";
 import { api, explain } from "../api/client";
-import { sameContext } from "../state/contextSwitch";
+import { resolveContext, sameContext } from "../state/contextSwitch";
 import { loadOtherApps } from "../state/otherWorkspace";
 import { forPlace, bothWords, doneWords, followedWords, movedFrom, type MovePlace, movePlaces, type MovePlaces } from "../state/moveWork";
 import { onlyYou } from "../state/projectsStore";
@@ -32,6 +32,16 @@ export async function exportOff(from: Pick<MovePlace, "context" | "team" | "org"
     const p = await api.policyIn(from.context);
     return p.policy?.data?.allowExport === false ? `${from.org ?? "This organisation"} doesn’t let work be taken out of a workspace.` : null;
   } catch { return `Mini couldn’t check what ${from.org ?? "this organisation"} allows. Close this and try again.`; }
+}
+
+/** Where an app may move to from the workspace `from`, or null when this person may not take work out of it. */
+export const mayMove = (from: string): MovePlaces | null => movePlaces(contexts.peek(), resolveContext(contexts.peek(), { workspace: from }));
+/** Why no app may be taken out of the workspace `from`, or null when it may. Undefined: known only once Mini has asked what its
+ *  organisation allows (`stayWhy`). `name`: what the window calls it. */
+export const stayNow = (may: MovePlaces | null, name = "this workspace"): string | null | undefined => (!may ? `Only people who can change things in ${name} can take an app out of it.` : may.from.team ? undefined : null);
+export async function stayWhy(from: string, name?: string): Promise<string | null> {
+  const may = mayMove(from), no = stayNow(may, name);
+  return no === undefined && may ? exportOff(may.from) : no ?? null;
 }
 
 async function open(frame: FrameCtx, at: Context, ask: WorkAsk & { key: string }): Promise<boolean> {

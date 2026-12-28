@@ -43,6 +43,8 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "canvas.move.back.v1", "canvas.move.give.v1", "canvas.move.leave.v1", "canvas.move.take.v1", "canvas.move.untake.v1",
   "notes.move.back.v1", "notes.move.give.v1", "notes.move.leave.v1", "notes.move.take.v1", "notes.move.untake.v1",
   "teamboard.move.back.v1", "teamboard.move.give.v1", "teamboard.move.leave.v1", "teamboard.move.take.v1", "teamboard.move.untake.v1",
+  // Mini's own window asks, for what it shows beside an item; anyone else is refused.
+  "notes.record.mentions.v1",
   // One app asking another.
   "agent.setups.overview.v1", "agent.work.get.v1", "agent.work.set.v1",
   "bills.price.changed.v1", "browser.icons.v1", "browser.team.watch.look.v1", "browser.watch.choices.v1", "browser.watch.phone.v1",

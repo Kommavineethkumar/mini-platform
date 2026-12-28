@@ -5,12 +5,13 @@
 // A change is written before it shows: what a person sees here is what the team sees. When it does not go through they are told so,
 // and nothing is sent later behind their back.
 import { computed, effect, signal, untracked } from "@preact/signals";
-import { collabScopeKey, type CollabScope, type ContextsTree, type MiniEvent } from "@mini/types";
+import type { CollabScope, ContextsTree, MiniEvent } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { DID_SHELF } from "@mini/types/teamActivity";
 import { RULE_VIA } from "@mini/types/teamRules";
 import { HostError, explain } from "../api/client";
 import { announce } from "./announce";
+import { stillIn } from "./collabScope";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { activeTeamScope, closeDiscussions, discussionSheet, eventIn, openItemOf } from "./itemDiscussions";
 import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
@@ -59,16 +60,7 @@ function lastSeen(s: CollabScope): ReadonlyMap<string, ShelfEntry> {
  * no longer in. Which those are is known only while the account is online.
  */
 function forgetGone(accounts: ContextsTree["accounts"]): void {
-  const here = new Map(accounts.filter((a) => a.status !== "signed_out").map((a) => [a.id, a]));
-  const inside = (l: Last[string] | undefined, key: string): boolean => {
-    const a = here.get(l?.account ?? "");
-    if (a?.status !== "online") return !!a;
-    return a.orgs.some((o) => o.workspaces.some((w) => {
-      const ids = { account: a.id, orgId: o.id, workspaceId: w.id };
-      return key.endsWith(`|${collabScopeKey("workspace", ids)}`) || w.projects.some((p) => key.endsWith(`|${collabScopeKey("project", { ...ids, projectId: p.id })}`));
-    }));
-  };
-  const was = readLast(), kept = Object.entries(was).filter(([key, l]) => inside(l, key));
+  const was = readLast(), kept = Object.entries(was).filter(([key, l]) => stillIn(accounts, l?.account ?? "", key.slice(key.indexOf("|") + 1)));
   if (kept.length !== Object.keys(was).length) writeLast(Object.fromEntries(kept));
 }
 

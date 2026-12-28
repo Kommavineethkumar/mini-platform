@@ -126,7 +126,8 @@ An app that keeps records asks one thing more:
   `builder.app.move.v1`. All of them run in the worker, whether or not Builder is open. All of them refuse every caller but the person: an app (Builder's own page too), an
   agent, another assistant or the system gets `forbidden`.
 - Taking an app out of a team's workspace is for people who can change things there, and not where the organisation turned off
-  "Allow export". When Mini can't read what it allows, nothing leaves.
+  "Allow export". When Mini can't read what it allows, nothing leaves. The same holds for the apps of a project that is copied, which then
+  stay while the rest goes, and for a newer version that would come here from the other workspace. It is asked again at the press.
 - An app there gets a next version only when it is a copy of the app that is sent, or the one that the sent app says it was copied from.
 - The page is cleaned and measured again there, and what it may use is read from the page, not from what was sent.
 - The app, its row in the list and the note of where a copy came from are written together or not at all.
