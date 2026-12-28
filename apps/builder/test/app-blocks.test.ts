@@ -478,7 +478,7 @@ describe("undoToast", () => {
 describe("in the page", () => {
   const APP = sanitize(applyStyle(source, DEFAULT_STYLE)).html;
 
-  it("an app that uses all six passes the checks, and keeps none of them in its own html", () => {
+  it("an app that uses all of them passes the checks, and keeps none of them in its own html", () => {
     expect(checkApp(APP, { icon: "list" })).toEqual([]);
     expect(APP).not.toContain("function board(");
     expect(APP).toContain("function days("); // a small helper, as before
@@ -494,7 +494,7 @@ describe("in the page", () => {
   it("the preview and the installed page both get them, once, after the app's own lines", () => {
     const draft: Draft = { ...draftOf("focus"), app: { html: APP, header: { name: "Jobs", description: "Jobs.", icon: "list", permissions: [] }, turns: [], head: -1, snapshots: {} } };
     for (const doc of [buildAppDoc(APP, { theme: "light" }), unzipStored(installPackage(draft))["ui/index.html"] ?? ""]) {
-      for (const name of [...Object.keys(BLOCKS), "miniEl", "miniKeep"]) expect(doc.split(`function ${name}(`), name).toHaveLength(2);
+      for (const name of [...Object.keys(BLOCKS), "miniEl", "miniKeep", "miniSpec"]) expect(doc.split(`function ${name}(`), name).toHaveLength(2);
       expect(doc.indexOf("function board(")).toBeGreaterThan(doc.indexOf("jobs.onChange(draw)"));
     }
     expect(buildAppDoc(sanitize("<main></main><script>document.title = 'x';</script>").html, { theme: "light" })).not.toContain("function miniEl(");
