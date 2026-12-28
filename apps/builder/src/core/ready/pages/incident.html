@@ -54,7 +54,7 @@
 .item .press { font-weight: 600; }
 .item[data-done] .press { color: var(--muted); font-weight: 400; text-decoration: line-through; }
 .when.bad { font-weight: 600; }
-#back-said p { margin-top: 12px; white-space: pre-wrap; }
+#back-said > * { margin-top: 12px; }
 .sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 12px; }
 .sums strong { display: block; font-size: 24px; line-height: 1.2; }
 @media (max-width: 480px) {
@@ -233,7 +233,7 @@ function drawNow() {
   $("line").replaceChildren(...said.map((u, n) => {
     const other = dayIn(u.at) !== dayIn((said[n + 1] || { at: i.start }).at);
     return make("li", "", make("time", "", clock(u.at), other && make("span", "day", dateWords(dayIn(u.at)))),
-      make("div", "", u.state && make("p", "part", u.state), make("p", "said", u.text), make("p", "sub", u.who, named(changer("Change", "press", "updates", u.id, () => edit("updates", { id: u.id }), `say ${u.id}`), `Change what was said at ${clock(u.at)}`))));
+      make("div", "", u.state && make("p", "part", u.state), make("div", "said", mini.long(u.text)), make("p", "sub", u.who, named(changer("Change", "press", "updates", u.id, () => edit("updates", { id: u.id }), `say ${u.id}`), `Change what was said at ${clock(u.at)}`))));
   }), began);
   const todos = todosOf(i);
   $("todo").replaceChildren(...todos.map((t) => todoRow(t)));
@@ -254,7 +254,7 @@ function drawBack(i) {
   $("back").hidden = !isOver(i);
   $("back-acts").replaceChildren(...[!isHeld(i) && ask(i.review ? "Change the time" : "Plan it", "quiet", "review"), ask(isHeld(i) ? "Change what we learned" : "Write it down", isHeld(i) ? "quiet" : "", "cause", "well", "better")].filter(Boolean));
   const said = [["Why it happened", i.cause], ["What went well", i.well], ["What to do better", i.better]].filter(([, x]) => x);
-  $("back-said").replaceChildren(...said.map(([name, x]) => make("p", "said", make("strong", "", name), `\n${x}`)), ...(isHeld(i) ? [] : [make("p", "sub", i.review ? `Together ${whenIn(i.review)}` : "While everybody remembers: why it happened, what went well, and what to do better.")]));
+  $("back-said").replaceChildren(...said.map(([name, x]) => make("div", "said", make("strong", "", name), mini.long(x))), ...(isHeld(i) ? [] : [make("p", "sub", i.review ? `Together ${whenIn(i.review)}` : "While everybody remembers: why it happened, what went well, and what to do better.")]));
 }
 const author = () => $("post-who").value.trim() || me();
 $("post").addEventListener("submit", (e) => {

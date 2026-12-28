@@ -195,7 +195,7 @@ function drawLeft() {
   $("left-none").hidden = list.length > 0;
   $("left").replaceChildren(...upTo("left", list, (j) => {
     const { left, there } = stand(j);
-    return make("li", "item row log", make("div", "grow", go(j), make("p", "sub", place(j)), make("p", "note", left.left), make("p", "sub", line(left.who, whenWas(left.on), left.text && short(left.text))), shots(j, left)),
+    return make("li", "item row log", make("div", "grow", go(j), make("p", "sub", place(j)), make("div", "note", mini.long(left.left)), make("p", "sub", line(left.who, whenWas(left.on), left.text && short(left.text))), shots(j, left)),
       there.length ? stateOf(j) : isMe(j.who) && j.day === today() ? make("span", "state", "Yours today") : me() && named(changer("I'll go on with it", "", "jobs", j.id, () => changeAll("jobs", [[j.id, { who: me(), day: today() }]], `Yours today: ${short(j.what)}`, j), `on ${j.id}`), `I'll go on with it: ${j.what}`), ...(there.length && !amThere(j) ? [] : acts(j)));
   }));
 }
@@ -223,15 +223,15 @@ function drawJob() {
   mini.viewing?.("jobs", j.id);
   const { left, minutes, there } = stand(j), fact = (name, ...said) => said[0] && make("div", "", make("dt", "", name), make("dd", "", ...said));
   $("job").replaceChildren(...[make("div", "", stateOf(j), make("h2", "", j.what)),
-    left && make("div", "next", make("strong", "", "Left to do"), make("p", "note", left.left), make("p", "sub", line(left.who, whenWas(left.on)))),
+    left && make("div", "next", make("strong", "", "Left to do"), make("div", "note", mini.long(left.left)), make("p", "sub", line(left.who, whenWas(left.on)))),
     make("dl", "facts", fact("Customer", j.customer?.name && (j.customer.ref ? button(j.customer.name, "press", () => customers.show(j.customer), "customer") : j.customer.name)), fact("Address", j.address), fact("When", j.day ? line(nearWords(j.day), atWords(j)) : "No day yet"), fact("Who goes there", takes(j))),
-    j.details && make("p", "note", j.details),
+    j.details && make("div", "note", mini.long(j.details)),
     make("div", "toolbar", acts(j, true), changer("Change", "quiet", "jobs", j.id, () => edit("jobs", { id: j.id }), "change"), talk("jobs", j))].filter(Boolean));
   const used = partsOf("parts", "job", j.id).sort((a, b) => a.createdAt - b.createdAt), said = logsOf(j).reverse();
   $("parts").replaceChildren(...used.map((p) => make("li", "item row", make("strong", "", `${p.amount.toLocaleString()} ×`), make("div", "grow", p.part.name, make("p", "sub", line(p.van?.name && `From ${p.van.name}`, p.who))), changer("Change", "quiet", "parts", p.id, () => edit("parts", { id: p.id }), `part ${p.id}`))));
   $("parts-none").hidden = used.length > 0;
   $("spent").textContent = minutes >= 1 ? line(`${lasts(minutes)} there`, there.length && "and still going") : "";
-  $("log").replaceChildren(...said.map((l) => make("li", "item log", face(l.who), make("div", "grow", make("strong", "", `${l.who || "Somebody"} ${SAYS[l.what]}`), make("p", "sub", whenWas(l.on)), l.text && make("p", "note", l.text), l.left && make("p", "note wait", `Left to do: ${l.left}`), shots(j, l)), changer("Change", "quiet", "logs", l.id, () => changeLog(l), `log ${l.id}`))));
+  $("log").replaceChildren(...said.map((l) => make("li", "item log", face(l.who), make("div", "grow", make("strong", "", `${l.who || "Somebody"} ${SAYS[l.what]}`), make("p", "sub", whenWas(l.on)), l.text && make("div", "note", mini.long(l.text)), l.left && make("div", "note wait", "Left to do:", mini.long(l.left)), shots(j, l)), changer("Change", "quiet", "logs", l.id, () => changeLog(l), `log ${l.id}`))));
   $("log-none").hidden = said.length > 0;
 }
 

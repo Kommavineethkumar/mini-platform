@@ -43,7 +43,7 @@ h3 { font-size: 16px; }
       <section class="panel pane-detail" id="job" aria-labelledby="job-name">
         <button class="button quiet back" type="button">Back</button>
         <div><h2 id="job-name"></h2><p id="job-stage"></p><p class="sub" id="job-where"></p></div>
-        <p class="words" id="job-note"></p>
+        <div class="words" id="job-note"></div>
         <div class="toolbar" id="job-acts"></div>
         <div class="verdict" id="verdict"></div>
         <div id="papers"></div>
@@ -52,7 +52,7 @@ h3 { font-size: 16px; }
       <section class="panel pane-detail" id="client" aria-labelledby="client-name">
         <button class="button quiet back" type="button">Back</button>
         <div><h2 id="client-name"></h2><p class="sub" id="client-where"></p></div>
-        <p class="words" id="client-note"></p>
+        <div class="words" id="client-note"></div>
         <div class="toolbar" id="client-acts"></div>
         <div id="client-jobs"></div>
       </section>
@@ -214,14 +214,14 @@ function drawJob(j) {
   $("job-name").textContent = j.job;
   $("job-stage").textContent = line(stage, dueWords(j));
   $("job-where").replaceChildren(button(nameFor(j), "press", () => openClient(clientOf(j)), "its client"), [upToWords(j), j.comes !== "Only once" && j.comes.toLowerCase()].filter(Boolean).map((w) => ` · ${w}`).join(""));
-  $("job-note").textContent = j.note;
+  $("job-note").replaceChildren(j.note ? mini.long(j.note) : "");
   $("job-note").hidden = !j.note;
   $("job-acts").replaceChildren(taker("jobs", j.id, j.who, j.job, () => changeAll("jobs", [[j.id, { who: me() }]], `Yours: ${short(nameFor(j))}`, j), "I do it"), ...[...talk("jobs", j), changer("Change", "quiet", "jobs", j.id, () => ask("jobs", isSent(j) ? [...JOB, ...SENDING] : JOB, { id: j.id }), "change")]);
   const [title, why, acts] = nextStep(j, stage);
   $("verdict").replaceChildren(make("div", "", make("h3", "", title), why && make("p", "sub words", why)), make("div", "toolbar", ...(acts || []).filter(Boolean)));
   $("papers").replaceChildren(make("div", "head", make("h3", "grow", papers.length ? `Papers: ${papers.length - missing(j).length} of ${papers.length} here` : "No papers are asked for"), from && adder(`Same as ${nameFor(from)}`, "", "papers", () => takeList(j, from), "same"), !isSent(j) && adder("Add papers", "quiet", "papers", () => addPapers(j), "papers")), make("ul", "list", ...papers.map((p) => paperRow(j, p))));
   $("log-box").hidden = !steps.length;
-  $("log").replaceChildren(...steps.reverse().map((s) => make("li", "item", make("div", "grow", s.what, make("p", "sub", line(s.who, nearWords(s.day))), s.said && make("p", "words", s.said)))));
+  $("log").replaceChildren(...steps.reverse().map((s) => make("li", "item", make("div", "grow", s.what, make("p", "sub", line(s.who, nearWords(s.day))), s.said && make("div", "words", mini.long(s.said))))));
 }
 const letter = (j) => {
   const c = clientOf(j) || {}, all = missing(j), show = j.state === "Checked" || j.state === "With the client";
@@ -236,7 +236,7 @@ function drawClient(c) {
   const jobs = jobsOf(c);
   $("client-name").textContent = c.client;
   $("client-where").textContent = line(c.left && "No longer a client", c.kind, c.contact, c.email, c.phone);
-  $("client-note").textContent = c.note;
+  $("client-note").replaceChildren(c.note ? mini.long(c.note) : "");
   $("client-note").hidden = !c.note;
   $("client-acts").replaceChildren(taker("clients", c.id, c.who, c.client, () => changeAll("clients", [[c.id, { who: me() }]], `Yours: ${short(c.client)}`, c), "I look after them"), ...talk("clients", c), changer("Change", "quiet", "clients", c.id, () => ask("clients", [...CLIENT, "left"], { id: c.id }), "change client"));
   $("client-jobs").replaceChildren(make("div", "head", make("h3", "grow", jobs.length ? count(jobs.length, "job") : "No job yet"), !c.left && adder("New job", "", "jobs", () => newJob(c), "client job")), make("ul", "list", ...upTo(`jobs ${c.id}`, jobs, (j) => jobRow(j, false))));

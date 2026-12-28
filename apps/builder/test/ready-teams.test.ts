@@ -11,6 +11,7 @@ import clientwork from "../src/core/ready/pages/clientwork";
 import daily from "../src/core/ready/pages/daily";
 import frontdesk from "../src/core/ready/pages/frontdesk";
 import helpers from "../src/core/ready/pages/helpers";
+import homes from "../src/core/ready/pages/homes";
 import incident from "../src/core/ready/pages/incident";
 import interviews from "../src/core/ready/pages/interviews";
 import jobs from "../src/core/ready/pages/jobs";
@@ -65,7 +66,7 @@ const hands = (win: Window) => {
 
 describe("the ready-made apps for a team", () => {
   it("are found by the words people use for them", () => {
-    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["event planner", "runsheet"], ["caterer", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["nda", "legal"], ["negotiation", "legal"], ["month end", "purchases"], ["scorecard", "interviews"], ["stocktake", "branches"], ["takings", "daily"], ["swap", "shifts"], ["campaign", "campaigns"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"], ["reception", "frontdesk"], ["clinic", "frontdesk"], ["opening checklist", "frontdesk"], ["accountant", "clientwork"], ["tax return", "clientwork"], ["bookkeeper", "clientwork"], ["technician", "jobs"], ["field service", "jobs"], ["plumber", "jobs"], ["van", "jobs"], ["meeting rooms", "rooms"], ["room booking", "rooms"], ["double booked", "rooms"], ["user interviews", "research"], ["usability", "research"], ["roadmap", "roadmap"], ["what to build", "research"], ["backlog", "roadmap"], ["changelog", "roadmap"], ["product team", "roadmap"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
+    for (const [words, id] of [["onboarding", "starters"], ["tenant", "homes"], ["landlord", "homes"], ["property manager", "homes"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["event planner", "runsheet"], ["caterer", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["nda", "legal"], ["negotiation", "legal"], ["month end", "purchases"], ["scorecard", "interviews"], ["stocktake", "branches"], ["takings", "daily"], ["swap", "shifts"], ["campaign", "campaigns"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"], ["reception", "frontdesk"], ["clinic", "frontdesk"], ["opening checklist", "frontdesk"], ["accountant", "clientwork"], ["tax return", "clientwork"], ["bookkeeper", "clientwork"], ["technician", "jobs"], ["field service", "jobs"], ["plumber", "jobs"], ["van", "jobs"], ["meeting rooms", "rooms"], ["room booking", "rooms"], ["double booked", "rooms"], ["user interviews", "research"], ["usability", "research"], ["roadmap", "roadmap"], ["what to build", "research"], ["backlog", "roadmap"], ["changelog", "roadmap"], ["product team", "roadmap"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
     expect(READY.filter((r) => TEAMS.includes(r))).toHaveLength(TEAMS.length);
   });
   it.each(TEAMS.map((t) => t.id))("%s keeps its records in tables a team can share, with a place for who uses it", async (id) => {
@@ -296,7 +297,7 @@ describe("the ready-made apps for a team", () => {
     }, seed);
   });
   it("offers nothing to change to somebody who may only look", { timeout: 60_000 }, async () => {
-    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [oncall, ["Shifts", "Handed over", "Now"]], [clientwork, ["Deadlines", "Clients", "To do"]], [jobs, ["Next days", "Left to do", "Finished", "Today"]], [runsheet, ["All events", "Before", "After", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [campaigns, ["Calendar", "To do", "Pictures", "Campaigns", "Pieces"]], [legal, ["To do", "Signed", "Under way"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]], [signoffs, ["To do", "Clients", "Work"]], [research, ["Findings", "What to build", "Interviews"]], [branches, ["Running low", "On the way", "History", "Stock"]], [daily, ["One branch", "Last 8 weeks", "Week"]], [shifts, ["Needs somebody (2)", "My shifts", "Week"]], [frontdesk, ["Last 7 days", "Messages (3)", "Today"]], [rooms, ["Week", "To get ready (2)", "Day"]], [roadmap, ["Roadmap", "Releases", "To tell", "Requests"]]] as const) {
+    for (const [page, tabs] of [[homes, ["Homes", "Inspections", "Requests"]], [launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [oncall, ["Shifts", "Handed over", "Now"]], [clientwork, ["Deadlines", "Clients", "To do"]], [jobs, ["Next days", "Left to do", "Finished", "Today"]], [runsheet, ["All events", "Before", "After", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [campaigns, ["Calendar", "To do", "Pictures", "Campaigns", "Pieces"]], [legal, ["To do", "Signed", "Under way"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]], [signoffs, ["To do", "Clients", "Work"]], [research, ["Findings", "What to build", "Interviews"]], [branches, ["Running low", "On the way", "History", "Stock"]], [daily, ["One branch", "Last 8 weeks", "Week"]], [shifts, ["Needs somebody (2)", "My shifts", "Week"]], [frontdesk, ["Last 7 days", "Messages (3)", "Today"]], [rooms, ["Week", "To get ready (2)", "Day"]], [roadmap, ["Roadmap", "Releases", "To tell", "Requests"]]] as const) {
       await use(page, async (by) => {
         (by.win as unknown as { can: unknown }).can = (what: string, table: string) => { expect(["add", "edit"]).toContain(what); expect(composePage(page).html).toContain(`"${table}":{"one"`); return false; };
         for (const tab of tabs) await by.press(tab);
@@ -304,6 +305,55 @@ describe("the ready-made apps for a team", () => {
         expect(left.filter((x) => /^(Change|Set a|Say what|Make an|They|Take|Keep|Approve|Send back|It is|Ask|Be the|Done|Ready|Not ready|Go$|No go|Add|New|Move|I can|Put me|Same again|Plan it|Lead it|Write|Vote|Decide|It is out|They know|Open it again|I ask|I build|Look after|Take over|\d+ min)/.test(x))).toEqual([]);
       }, { "app:me": JSON.stringify("Tom Reed") });
     }
+  });
+  it("takes what a tenant asks for to the day they know it is fixed, and holds a move-out against the move-in", { timeout: 60_000 }, async () => {
+    await use(homes, async (by) => {
+      const say = async (values: Record<string, string>) => { for (const [k, v] of Object.entries(values)) by.type(`say-${k}`, v); await by.send("#say-form"); };
+      await by.press("New request");
+      // A home that is not ours yet comes first, and the examples go.
+      await by.fill({ home: "Lake Road 3", tenant: "Kim Vale", reach: "kim@example.com", rooms: "Hall, Kitchen", owner: "Lena Moss" });
+      await by.fill({ what: "The bell is broken" });
+      expect(by.text("#examples")).toBe("");
+      expect(by.text("#requests")).toMatch(/Nobody has it yetThe bell is broken/);
+      await by.press("Give it to somebody"); await by.fill({ who: "Ana Costa" });
+      expect(by.text("#request .verdict")).toMatch(/Agree a visitCall Kim Vale . kim@example\.com/);
+      await by.press("The visit is agreed");
+      await say({ day: day(-1) });
+      expect(by.text("#say-error")).toMatch(/That day is over/);
+      await say({ day: day(1), when: "9 to 12", who: "Moss Plumbing" });
+      expect(by.text("#request .verdict h3")).toBe("Moss Plumbing comes tomorrow");
+      await by.press("Copy for the tenant");
+      expect((by.win.document.querySelector("#copy-text") as unknown as HTMLTextAreaElement).value).toMatch(/^Hello Kim,\n\nYou told us about this: The bell is broken\.\nMoss Plumbing comes on .*9 to 12\./);
+      await by.press("Close");
+      await by.press("It is fixed"); await say({ text: "" });
+      expect(by.text("#say-error")).toBe("Write what was done.");
+      await say({ text: "New button", cost: "25" });
+      // Fixed is not done: the tenant has to know.
+      expect(by.text("#requests .part")).toBe("Tell the tenant");
+      await by.press("Kim Vale knows");
+      expect(by.text("#requests .part")).toBe("Done");
+      expect(by.all("#request .story li")).toHaveLength(4);
+      await by.press("Undo");
+      expect(by.text("#requests .part")).toBe("Tell the tenant");
+      expect(by.all("#request .story li")).toHaveLength(3);
+      await by.press("Kim Vale knows");
+
+      await by.press("Inspections"); await by.press("Plan an inspection");
+      await by.fill({ kind: "Move-in", day: day(-200) });
+      await by.press("Hall: Good"); await by.press("Kitchen: Good"); await by.press("Finish it"); await say({ text: "Two keys", who: "Kim Vale" });
+      await by.press("Plan an inspection"); await by.fill({ kind: "Move-out", day: day(0) });
+      await by.press("Hall: Good"); await by.press("Kitchen: Damaged");
+      expect(by.text("#check .rooms .bad")).toBe("Worse than the move-in: Good");
+      await by.press("Make it a request: Kitchen"); await by.fill({});
+      expect(by.text("#check .rooms")).toMatch(/Request: Nobody has it yet/);
+
+      // Its owner reads what was done and how it was found, and nothing about who lives there.
+      await by.press("Homes"); await by.press("Copy for the owner");
+      const words = (by.win.document.querySelector("#copy-text") as unknown as HTMLTextAreaElement).value;
+      expect(words).toMatch(/The bell is broken: done on .* cost 25/);
+      expect(words).toMatch(/Last inspection: Move-in/);
+      expect(words).not.toMatch(/Kim/);
+    }, { "app:me": JSON.stringify("Priya Nair") });
   });
   it("takes a piece from the first draft to a yes for exactly that draft, and counts what it brought", { timeout: 60_000 }, async () => {
     await use(campaigns, async (by) => {
@@ -372,6 +422,22 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#one-stage")).toBe("Ready to go out \u00b7 Draft 1");
       await by.press("Undo");
       expect(by.text("#one-stage")).toBe("To say yes to \u00b7 Draft 1");
+      // Another file with the same name is another draft. An answer from before the size was noted goes by the name.
+      const banner = (size: number) => [{ id: `banner00${size}`, name: "banner.png", type: "image/png", size }], draft = drafts.all()[0]!.id as string;
+      drafts.update(draft, { files: banner(10) });
+      await drawn();
+      await by.press("It can go out"); await by.fill({});
+      expect(by.text("#one-stage")).toBe("Ready to go out \u00b7 Draft 1");
+      drafts.update(draft, { files: banner(11) });
+      await drawn();
+      expect(by.text("#one-stage")).toBe("To say yes to \u00b7 Draft 1");
+      expect(by.text("#verdict")).toContain("Ana Costa said yes before it was changed");
+      const said = answers.all().at(-1)!;
+      answers.update(said.id as string, { seen: String(said.seen).split(".")[0] });
+      await drawn();
+      expect(by.text("#one-stage")).toBe("Ready to go out \u00b7 Draft 1");
+      drafts.update(draft, { files: [] }); answers.update(said.id as string, { answer: "Change it", seen: "" });
+      await drawn();
       // Out, and the picture may not be used any more: whoever made it takes it down.
       (win as unknown as { can: unknown }).can = () => true;
       pieces.update(post, { done: true, day: day(-9) }); pictures.update(beach, { until: day(-1) });
@@ -631,6 +697,7 @@ describe("the ready-made apps for a team", () => {
     expect(dates(runsheet)).toEqual(["events.day", "lines.at", "todos.due", "bookings.arrives"]);
     expect(dates(helpers)).toEqual(["jobs.at"]);
     expect(dates(campaigns)).toEqual(["campaigns.starts", "campaigns.ends", "pieces.day", "pictures.until"]);
+    expect(dates(homes)).toEqual(["homes.until", "requests.visit", "requests.again", "checks.day"]);
     expect(dates(oncall)).toEqual(["shifts.start"]);
     expect(dates(jobs)).toEqual(["jobs.day"]);
     for (const page of [branches, daily]) expect(dates(page)).toEqual([]);
@@ -735,7 +802,7 @@ describe("the ready-made apps for a team", () => {
       await by.press(by.all("#running button").find((x) => /^Look back tomorrow.*The phones are silent$/.test(x)) ?? "Look back");
       await by.press("Write it down");
       await by.fill({ cause: "A cable", better: "A second line" });
-      expect(by.all("#back-said p")).toEqual(["Why it happened\nA cable", "What to do better\nA second line"]);
+      expect(by.all("#back-said .said")).toEqual(["Why it happenedA cable", "What to do betterA second line"]);
       await by.press("Back to now");
       expect(by.all("#running button")).toEqual([]);
     }, { "app:me": JSON.stringify("Tom Reed") });

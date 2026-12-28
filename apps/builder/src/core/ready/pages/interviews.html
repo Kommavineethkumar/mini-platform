@@ -198,7 +198,7 @@ function drawOne(c) {
   $("talks").replaceChildren(...all.map((t) => {
     const hidden = shut && said(t) && !isMe(t.who);
     return make("li", "", make("div", "head", make("span", "grow", nameOf("talks", t, t.about)), takeTalk(t), make("span", `state ${hidden ? "" : toneOf(t)}`, hidden ? "Has answered" : said(t) || (isOver(t) ? "No answer yet" : "To come"))), whenWords(t),
-      !hidden && t.good && make("p", "", t.good), !hidden && t.doubt && make("p", "", make("span", "sub", "In doubt: "), t.doubt),
+      !hidden && t.good && mini.long(t.good), !hidden && t.doubt && make("div", "", make("span", "sub", "In doubt:"), mini.long(t.doubt)),
       make("div", "toolbar", !what && sayButton(t, "say"), ...talk("talks", t)));
   }));
 }
@@ -279,7 +279,7 @@ function drawTodo() {
 function drawJobs() {
   $("jobs").replaceChildren(...upTo("jobs", jobsInOrder(), (j) => {
     const all = candidatesOf(j).map(stageOf);
-    return make("section", "panel", make("h3", "", nameOf("jobs", j, j.job)), leadOf(j), make("p", "sub", jobWords(j)), j.looks && make("p", "note", j.looks),
+    return make("section", "panel", make("h3", "", nameOf("jobs", j, j.job)), leadOf(j), make("p", "sub", jobWords(j)), j.looks && make("div", "note", mini.long(j.looks)),
       make("p", "", line(...STAGES.map((s) => [all.filter((x) => x === s).length, s]).filter(([n]) => n).map(([n, s]) => `${n} ${s.toLowerCase().replace("int", "in int")}`)) || "Nobody yet"),
       make("div", "toolbar", named(button("See the candidates", "", () => { save("job", j.id); show("people"); }, `see ${j.id}`), `See the candidates: ${j.job}`), ...talk("jobs", j)));
   }));

@@ -204,10 +204,12 @@ ready), for an office, a practice, a school or a club house. Room planner (`tool
 The seventeenth is **User research** (whom the team talks to and what they said, the findings with how many people said each, and three votes for
 everybody on what to build). A vote is a record of its own, so two people who vote at once, or offline, both count; each person's first three
 for open ideas do. A decision has a reason, and once something is out it says whom to tell: the people who asked for it.
-The eighteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
+The eighteenth is **Homes** (what tenants asked for until they know it is fixed, the visit agreed with them, and inspections room by room beside
+the last move-in), for whoever looks after rented homes. "Site visits" (`upkeep.ts`) stays for places where nobody lives.
+The nineteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
 product team. Bugs and feedback stays the place for what is broken and who mends it, and Launch check for whether everything is ready on the day.
 User research stays the place for conversations, findings and votes.
-The nineteenth is **Client work** (each client with the jobs that come back every month or year, the papers still missing, and the last day), for
+The twentieth is **Client work** (each client with the jobs that come back every month or year, the papers still missing, and the last day), for
 an accountant's office or any other that does the same work for many clients. Whoever does a job does not check it: somebody else says that it is
 right or what has to change. Sending it in starts the next one with the same papers; when two people send it in at once, one next one stays.
 

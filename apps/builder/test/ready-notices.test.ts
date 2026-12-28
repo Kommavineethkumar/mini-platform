@@ -39,6 +39,15 @@ describe("Notices", () => {
   it("is found by the words people use for it", () => {
     for (const words of ["announcements", "notice board", "read receipt", "tell everybody"]) expect(findReady(words)[0]?.id, words).toBe("notices");
   });
+  it("shows a notice with its headings and lists, as its form offers them", async () => {
+    await use(async (by) => {
+      await by.press("New notice");
+      await by.fill({ title: "Closing up", words: "# Friday\n- Lock the door\n- See https://example.com/alarm" });
+      const shown = [...by.win.document.querySelectorAll(".mini-long")].find((el) => el.textContent?.includes("Friday"));
+      expect(shown?.querySelector("h3")?.textContent).toBe("Friday");
+      expect([...(shown?.querySelectorAll("li") ?? [])].map((el) => el.textContent)).toEqual(["Lock the door", "See https://example.com/alarm"]);
+    });
+  });
   it("opens with examples to try: read one, answer another, and take it back", async () => {
     await use(async (by) => {
       expect(by.text("#fresh-name")).toBe("3 notices for you to read");
