@@ -251,7 +251,6 @@
     var task = null, comments = [], seenAt = null;
     var live_ = h("div"), evidence = h("div"), compose = h("div");
     var area = null; // the textarea survives refreshes so a reload never touches what is being typed
-    var pendingNotice = null;
     var back = h("a", { href: "#/", class: "btn", text: "← All reviews" });
     show([back, h("h1", { id: "title", text: "Loading…" }), live_, evidence, compose]);
 
@@ -267,7 +266,6 @@
         // The decision always uses the version the person last read. A quiet refresh updates the page only when they
         // have not typed anything; otherwise it says what changed and lets them choose to read it.
         if (changed && quiet && area && area.value.trim()) {
-          pendingNotice = true;
           renderChanged(newComments);
           return;
         }
@@ -286,7 +284,7 @@
       if (newComments > 0) bits.push(newComments + (newComments === 1 ? " new comment." : " new comments."));
       if (!bits.length) bits.push("It was edited.");
       live_.replaceChildren(notice("warn", "This request changed while you were away. " + bits.join(" ") + " Your draft is untouched.",
-        h("div", { class: "actions" }, h("button", { type: "button", text: "Read the latest", onclick: function () { seenAt = task.updatedAt; pendingNotice = null; live_.replaceChildren(); renderTask(); head().focus(); } }))));
+        h("div", { class: "actions" }, h("button", { type: "button", text: "Read the latest", onclick: function () { seenAt = task.updatedAt; live_.replaceChildren(); renderTask(); head().focus(); } }))));
       say("This request changed while you were away.");
     }
     function head() { var t = document.getElementById("title"); t.setAttribute("tabindex", "-1"); return t; }

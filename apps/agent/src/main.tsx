@@ -45,7 +45,7 @@ document.documentElement.classList.add("mini");
 async function boot() {
   render(<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}><Spinner size={16} /></div>, root);
   const viewParam = new URLSearchParams(location.search).get("view");
-  let init;
+  let init: Awaited<ReturnType<typeof mini.ready>>;
   try {
     init = await mini.ready();
   } catch (e) {

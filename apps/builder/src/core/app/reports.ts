@@ -103,11 +103,15 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
   };
   const byName = (name: unknown) => tables.find((t) => t.name === String(name).toLowerCase());
   const fieldOf = (t: TableSpec, name: unknown): TableField | undefined => t.fields.find((f) => f.name === name);
-  const isDay = (t: TableSpec, by: string | undefined) => by === ADDED || (!!by && ["date", "datetime"].includes(fieldOf(t, by)?.type ?? ""));
+  // When something was said or came in is often kept as words, so that a calendar does not show every bit of it. It is a day all the same.
+  const moment = (f: TableField | undefined) => f?.type === "text" && /^(at|when|came|began|started|opened|created|received|happened|asked|said(at|on)|ended|closed|finished)$/i.test(f.name);
+  const isDay = (t: TableSpec, by: string | undefined) => { const f = by && by !== ADDED ? fieldOf(t, by) : undefined; return by === ADDED || ["date", "datetime"].includes(f?.type ?? "") || moment(f); };
   const groupable = (f: TableField) => !f.works && ["choice", "list", "yesno", "link", "record", "text"].includes(f.type);
 
   /** The day a record is about: its own first date, unless that is when something is to happen, else the day it was added. */
-  const ownDay = (t: TableSpec) => t.fields.find((f) => ["date", "datetime"].includes(f.type) && !/due|deadline|until|^end|expire|expiry|next|remind|return|review|renew/i.test(f.name))?.name ?? ADDED;
+  const ownDay = (t: TableSpec, rows: readonly AppRecord[]) =>
+    (t.fields.find((f) => moment(f) && !/^(end|close|finish)/i.test(f.name) && rows.length > 0 && rows.slice(0, 50).every((r) => dayIn(r, f.name))) ??
+      t.fields.find((f) => ["date", "datetime"].includes(f.type) && !/due|deadline|until|^end|expire|expiry|next|again|follow|remind|return|review|renew/i.test(f.name)))?.name ?? ADDED;
   const dayIn = (r: AppRecord, day: string): string => {
     const v = day === ADDED ? r.createdAt : (r as Record<string, unknown>)[day];
     if (typeof v === "number" && v > 0) return dayKey(new Date(v));
@@ -280,7 +284,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       const g = grouper(t, field, rowsOf);
       all = all.filter((r) => g.of(r).some((x) => x.key === is));
     }
-    const day = isDay(t, part.by) ? String(part.by) : ownDay(t);
+    const day = isDay(t, part.by) ? String(part.by) : ownDay(t, all);
     const when = range(span, now);
     const within = (at: { from: string; to: string }) => all.filter((r) => { const d = dayIn(r, day); return d >= at.from && d <= at.to; });
     const rows = when ? within(when) : all;
@@ -394,7 +398,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       const kind = kinds.find((f) => /status|stage|state/i.test(f.name)) ?? kinds[0];
       const other = kinds.find((f) => f !== kind) ?? (kind ? undefined : t.fields.find((f) => ["yesno", "list"].includes(f.type)));
       const link = t.fields.find((f) => ["link", "record"].includes(f.type) && rows.some((r) => r[f.name]));
-      const day = ownDay(t);
+      const day = ownDay(t, rows as unknown as AppRecord[]);
       const days = new Set(rows.map((r) => dayIn(r as unknown as AppRecord, day)).filter(Boolean));
       if (days.size > 2) charts.push({ table, ...(main_ && !mean(main_) ? sum : {}), by: day, look: "line" });
       if (kind) charts.push({ table, by: kind.name, look: "bars" });

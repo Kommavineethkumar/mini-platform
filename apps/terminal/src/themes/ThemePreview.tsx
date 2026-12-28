@@ -12,8 +12,7 @@ export function ThemePreview({ colors, lines, big, onPick }: { colors: Colors; l
     if (key) onPick(key as ColorKey);
   });
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a short cut for a pointer; the list beside it has every colour by name
-    // biome-ignore lint/a11y/useKeyWithClickEvents: the same
+    // A short cut for a pointer; the list beside it has every colour by name
     <div class={`tp${big ? " tp-big" : ""}`} aria-hidden="true" style={themeVars(colors)} data-tp="background" data-pick={onPick ? "" : undefined} onClick={press}>
       <div class="tp-lines">
         {lines.map((line, i) => (

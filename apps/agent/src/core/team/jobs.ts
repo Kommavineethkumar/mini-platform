@@ -6,7 +6,7 @@ import { rowsNow } from "./look";
 import { chatRows, checkChat, CHATS_ROOM, cleanLine, cleanText, copyRoom, encodeCopy, isOver, MAX_COPY_BYTES, newToken, type Person, piecesFor, type Row, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
 import { redactSecrets } from "../memory/safety";
 import { ANSWER_CHARS, type Ask, ASK_CHARS, asksOf, checkAsk, CHOICE_CHARS, type End, END_CHARS, MAX_PICKS, MAX_USED, OPEN_EACH, type Reply, staleAsks } from "./asks";
-import { answerMark, type Check, checkCheck, CHECKS_EACH, checksIn, checksOf, correction, staleChecks, WRONG_CHARS } from "./checks";
+import { answerMark, type Check, CHECKS_EACH, checksIn, checksOf, correction, staleChecks, WRONG_CHARS } from "./checks";
 import { checkGuide, GUIDE_CHARS, GUIDE_ID, type Guide, guideOf } from "./guide";
 import { checkNext, type Next, staleNext } from "./next";
 import { checkDoing, type Doing, type DoingState, staleDoing } from "./now";

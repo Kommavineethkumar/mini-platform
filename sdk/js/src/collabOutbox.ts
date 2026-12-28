@@ -177,6 +177,14 @@ export function collabOutbox(kv: Kv, prefix: string, workspace: string, validOp:
     }
   }
 
+  /** Take a draft out before it is sent. False when it was sent, or changed, meanwhile. */
+  async function drop(draft: Draft): Promise<boolean> {
+    const current = parse(await kv.get(draft.key, workspace));
+    if (current?.id !== draft.stored.id || !await swap(draft.key, current, undefined)) return false;
+    if (known.get(draft.key) === draft) known.delete(draft.key);
+    return true;
+  }
+
   async function drain(run: (renew: () => Promise<boolean>) => Promise<number | undefined>): Promise<boolean> {
     const previous = await kv.get(lockKey, workspace);
     if (isRecord(previous) && typeof previous.until === "number" && previous.until > Date.now()) return false;
@@ -208,5 +216,5 @@ export function collabOutbox(kv: Kv, prefix: string, workspace: string, validOp:
     }
   }
 
-  return { read, reserve, enqueue, batches, complete, drain };
+  return { read, reserve, enqueue, batches, complete, drop, drain };
 }

@@ -22,7 +22,7 @@ import type { CapabilityRequest, Grant, InstalledApp, TrustLine as HostTrustLine
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useLibraryEnv, must, flush } from "./library.fixture";
+import { useLibraryEnv, must } from "./library.fixture";
 
 const env = useLibraryEnv();
 describe("Library · app agents", () => {

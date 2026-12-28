@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { RemoteSource, SourceListener } from "../src/client";
 import type { RemoteCommand, RemoteCommandResult, RemoteSnapshot } from "../src/protocol";
-import { PAGES_ACTION, actionStep, addPage, buttonOf, openStep, pageOf, type ButtonPage, type PagesDoc } from "../src/pages/model";
+import { PAGES_ACTION, actionStep, buttonOf, openStep, pageOf, type ButtonPage, type PagesDoc } from "../src/pages/model";
 
 import { NOTES, REMOTE, TERMINAL, snapshot as fixture } from "./fixtures";
 
@@ -29,10 +29,8 @@ const host = document.createElement("div");
 document.body.append(host);
 let snap: RemoteSnapshot, sent: RemoteCommand[], answer: (c: RemoteCommand) => RemoteCommandResult, listener: SourceListener, doc: PagesDoc;
 const flush = async (n = 8) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const push = async (over: Partial<RemoteSnapshot>) => { snap = { ...snap, ...over }; await act(async () => listener.snapshot(snap)); await flush(); };
 const button = (name: string) => { const all = [...document.querySelectorAll<HTMLElement>("button")], n = (b: HTMLElement) => (b.getAttribute("aria-label") ?? b.textContent ?? "").replace(/\s+/g, " ").trim(); const b = all.find((x) => n(x) === name) ?? all.find((x) => n(x).startsWith(name)); if (!b) throw new Error(`no "${name}" in ${all.map(n).join(" | ")}`); return b; };
 const click = async (name: string) => { await act(async () => button(name).click()); await flush(); };
-const ran = () => sent.filter((c) => c.op === "invoke_action" && c.action !== PAGES_ACTION || c.op === "focus_app").map((c) => (c.op === "invoke_action" ? c.action : `open ${(c as { appId: string }).appId}`));
 
 async function show(via: "mini" | "direct", first: ButtonPage[] = [page]) {
   doc = { pages: first };

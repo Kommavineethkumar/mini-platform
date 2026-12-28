@@ -1,7 +1,7 @@
 // Version history for the records an app keeps in its own `storage.kv` (developer/version-history.md): what changed, when and by whom,
 // a look at an earlier version, and the way back for one change, a version or a deleted item.
 //
-//   const past = keepHistory({ app: "dev.mini.countdowns", kinds: { "count:": { kind: "Countdown", name: (c) => c.name, fields: { name: { label: "Name" }, date: { label: "Day" } } } } });
+//   const past = keepHistory({ app: MINI.countdowns, kinds: { "count:": { kind: "Countdown", name: (c) => c.name, fields: { name: { label: "Name" }, date: { label: "Day" } } } } });
 //
 //   // in the worker, in place of storing it by hand
 //   const { versions } = await past.change(ctx, [{ key: "count:" + c.id, was, now: c }]);
@@ -11,6 +11,7 @@
 // this app's data" take it along. Both are written in ONE step that only goes through while the item still is what was read, so there is
 // never a change without its version, or a version of a change that did not happen. Who did it is `ctx.actor` and `ctx.task`, which the
 // host gives; an input cannot say it.
+import * as MINI from "@mini/types/appIds";
 import { isRecord } from "./protocol";
 import type { WorkerCtx } from "./worker";
 
@@ -105,13 +106,12 @@ function readDoc(raw: unknown, key: string): Doc | null {
   return ok ? (raw as unknown as Doc) : null;
 }
 
-const AGENT = "dev.mini.agent", RECIPES = "dev.mini.recipes";
 /** Who is behind a call. The host fills in `actor` and `task`; nothing here is from the input. `own`: the app's id. What its own window
  *  asks for comes as that app, and is the person's doing. */
 export function whoDid(ctx: Pick<WorkerCtx, "actor" | "task">, own?: string): Who {
   const a = ctx.actor as { kind?: string; appId?: string; name?: string } | undefined;
   if (a?.kind === "external") return { kind: "outside", ...(a.name ? { name: String(a.name).slice(0, 60) } : {}) };
-  if (a?.kind === "agent") return a.appId && a.appId !== AGENT ? { kind: "assistant", name: a.appId } : { kind: "assistant" };
+  if (a?.kind === "agent") return a.appId && a.appId !== MINI.agent ? { kind: "assistant", name: a.appId } : { kind: "assistant" };
   if (a?.kind === "app" && own && a.appId === own) return ctx.task ? { kind: "assistant" } : { kind: "person" };
   if (a?.kind === "app") return { kind: "app", ...(a.appId ? { name: a.appId } : {}) };
   if (a?.kind === "system") return { kind: "mini" };
@@ -123,7 +123,7 @@ export function whoSays(who: Who, appName: (id: string) => string | undefined = 
   if (who.kind === "person") return "You";
   if (who.kind === "assistant") return who.name ? appName(who.name) || "An assistant" : "Mini's Agent";
   if (who.kind === "outside") return who.name || "An outside assistant";
-  if (who.kind === "app") return who.name === RECIPES ? "A routine" : (who.name ? appName(who.name) : "") || "Another app";
+  if (who.kind === "app") return who.name === MINI.recipes ? "A routine" : (who.name ? appName(who.name) : "") || "Another app";
   return who.kind === "mini" ? "Mini" : "Not known";
 }
 

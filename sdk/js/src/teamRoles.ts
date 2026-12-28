@@ -40,5 +40,8 @@ export function readRoles(entries: unknown): TeamRoles | null {
 /** One person's level by what was said here. Who runs the workspace manages all the same, which only the Portal knows of others. */
 export const levelOf = (r: TeamRoles | null, id: string): TeamLevel => (!r ? "edit" : r.owner.id === id ? "manage" : (r.people[id]?.can ?? r.all));
 
+/** Whether everybody in the workspace may see the records, by what was said here. */
+export const everyoneSees = (r: TeamRoles | null): boolean => !r || (r.all !== "none" && !Object.values(r.people).some((p) => p.can === "none"));
+
 /** Whose a record is, it says itself. One that does not is of whoever wrote it last. */
 export const isOwn = (value: Record<string, unknown>, by: string, me: string): boolean => (typeof value.addedById === "string" ? value.addedById : by) === me;
