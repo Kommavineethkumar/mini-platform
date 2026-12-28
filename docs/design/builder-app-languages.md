@@ -32,7 +32,9 @@ An app in English gets exactly what Mini's own apps get. One that is told no cou
 - `core/app/say.ts`: how a window of Mini's around a made app says its texts. The text stands in the code as one whole English
   sentence, `say("{0} of {1} are here", 3, 5)`, and what a person wrote only goes in through `{0}`. Each window has one list:
   `core/app/reportsWords.ts` for the Reports window and `core/app/yoursWords.ts` for "Yours", the line that opens an app with
-  your own work. An app carries only its own language's list.
+  your own work. The line above shared records, its comments, news, history and meetings
+  have `teamWords.ts`; that code is in the SDK (`sdk/js/src/teamSay.ts`), so the app hands it its list when it opens.
+  An app carries only its own language's list.
   A new text is written as `say("…")` and goes into the window's list with its translations in the same place in each language;
   the tests (`test/said.ts`) fail while one is missing.
 - `core/app/workWords.ts`: why a total or a worked-out field shows none ("Noch kein Wert: Preis"), for the page, Mini's windows and jobs.
@@ -64,8 +66,8 @@ United States.
 
 ## Left as it is
 
-- The window that opens one record from Mini speaks the app's language (`core/app/windowWords.ts`). So do Reports and
-  "Yours". The other windows around a made app (Records, the team bar), and the line about what a record did by itself, stay in English.
+- The window that opens one record from Mini speaks the app's language (`core/app/windowWords.ts`). So do
+  Reports, "Yours" and the line above shared records. The Records window, and the line about what a record did by itself, stay in English.
 - Chinese in traditional characters keeps the English words of Mini's pieces.
 - The browser draws a date field in the computer's own format; what it saves is the same.
 

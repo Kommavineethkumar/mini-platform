@@ -218,12 +218,14 @@ describe("two people on one app", () => {
     api(priya).tasks.add({ title: "Book the hall", status, due: iso(-1) });
     // Private records have nobody to take them from.
     await wait(() => expect(names(priya)).toEqual(first));
-    await wait(() => expect(priya.bar()).toContain("Share"));
-    priya.press("Share");
-    await wait(() => priya.press(/Share with my \d+ records?/.exec(priya.bar())?.[0] ?? "Share with my records"));
-    await wait(() => expect(priya.bar()).toContain("Shared with"));
+    // The line above them speaks the app's language too.
+    const words = html ? { share: "Teilen", mine: /Mit meine[mn] \d+ Eintr[aä]g(en)? teilen/, own: "Mit meinen Einträgen teilen", shared: /Mit .+ geteilt/, open: "Geteilte Einträge öffnen" } : { share: "Share", mine: /Share with my \d+ records?/, own: "Share with my records", shared: /Shared with/, open: "Open the shared records" };
+    await wait(() => expect(priya.bar()).toContain(words.share));
+    priya.press(words.share);
+    await wait(() => priya.press(words.mine.exec(priya.bar())?.[0] ?? words.own));
+    await wait(() => expect(priya.bar()).toMatch(words.shared));
     const ben = all.person("Ben Ode", role ?? "member");
-    await wait(() => ben.press("Open the shared records"));
+    await wait(() => ben.press(words.open));
     await wait(() => expect(api(ben).tasks.all().length).toBe(1));
     return { priya, ben };
   }

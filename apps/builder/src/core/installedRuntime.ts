@@ -6,6 +6,7 @@ import type { newsLine, NewsConfig } from "./app/news";
 import type { tourWay, TourWayConfig } from "./app/tour";
 import type { SendAnswer } from "./app/sends";
 import type { AppHost } from "./app/runtime";
+import type { Said } from "./app/say";
 import type { CallHow } from "./app/saving";
 import type { VisualBlock } from "./visual";
 import type { visualRuntime } from "./visualRuntime";
@@ -509,7 +510,8 @@ export function installedRuntime(
  * until the storage preload is done. The storage shim is bound here to the capability route, and every capability call
  * first waits for a meta CSP that narrows `connect-src` to the one Mini origin that sent the handshake (`'none'` outside
  * Mini): the host's header also allows its WebSocket and the other loopback name, and a meta CSP can only narrow it.
- * `caps.team` is the key an app that keeps records shares them under (core/app/team.ts).
+ * `caps.team` is the key an app that keeps records shares them under (core/app/team.ts), and `caps.said` the words of the line
+ * above it in the app's language (core/app/teamWords.ts).
  * `caps.watch` (an app that keeps records or has scheduled jobs) leaves that one Mini's WebSocket open too, for its event stream.
  * Without `storage.kv` in the manifest nothing goes to the host: what the app saves stays in the page. `caps.use` is the
  * list of other apps' actions the manifest names (`mini.use`); absent or empty, the app is not given `mini.use` at all.
@@ -522,7 +524,7 @@ export function installedRuntime(
  * `way` and `tour`: the tour for someone who is new to the app (core/app/tour.ts).
  * `news` and `told`: what the app's maker says is new in this version, for someone who used an earlier one (core/app/news.ts).
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; shared?: boolean; records?: boolean; open?: boolean; send?: boolean; show?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }, way?: typeof tourWay, tour?: TourWayConfig, news?: typeof newsLine, told?: NewsConfig) {
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; shared?: boolean; records?: boolean; open?: boolean; send?: boolean; show?: boolean; team?: string; said?: Said; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }, way?: typeof tourWay, tour?: TourWayConfig, news?: typeof newsLine, told?: NewsConfig) {
   const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean; uses?: string[] }): unknown } }).__mb;
 
   if (!mb) return;
@@ -569,7 +571,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
               // The person's own records and what the page remembers for them (runtime.ts), which can go along to their other computers.
               // The widget, the reminders and the mark of a first start only mean something on this one.
               const kept = { records: "tb:", settings: "ls:", stays: ["app:widget", "app:seeded", "app:reminders"], lists: ["app:views:", "app:starts:"], ...(caps.watch ? { watch } : {}), stored: async () => own.stored?.() };
-              return team && bridge ? team.open(bridge, { key: String(caps.team), tables, store: own, kept, ...(words ? { words } : {}), open: (table, record) => host.openAt({ table, record }) }) : own;
+              return team && bridge ? team.open(bridge, { key: String(caps.team), tables, store: own, kept, ...(words ? { words } : {}), ...(caps.said ? { said: caps.said } : {}), open: (table, record) => host.openAt({ table, record }) }) : own;
             },
             onCommand: host.commands,
           }

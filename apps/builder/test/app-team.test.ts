@@ -461,9 +461,9 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
 
   it("Mini's window of a record says who has answered in the app's own language", async () => {
     const o = office(draft(html(TABLES, `${SCRIPT} window.first = () => deals.all()[0].id;`).replace("<html>", '<html lang="de">'))), sam = o.person("Sam");
-    await says(sam, "Only you"); sam.add("Acme"); await see(sam.list, "Acme:New");
-    sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
-    const kim = o.person("Kim"); await says(kim, "Sam shares"); kim.press("Open the shared records"); await see(kim.list, "Acme:New");
+    await says(sam, "Nur Sie"); sam.add("Acme"); await see(sam.list, "Acme:New");
+    sam.press("Teilen"); await says(sam, "dieser App"); sam.press("Mit meinem 1 Eintrag teilen"); await says(sam, "Mit Sales geteilt");
+    const kim = o.person("Kim"); await says(kim, "Sam teilt"); kim.press("Geteilte Einträge öffnen"); await see(kim.list, "Acme:New");
     const id = (sam.win as unknown as { first(): string }).first(), key = `record:deals:${id}`, links = [...o.rooms.keys()].find((n) => n.endsWith(".comments"))?.replace(/comments$/, "links") ?? "";
     o.write("Sam", links, `approval:deals:${id}`, { v: 1, by: "Sam", from: "Sam", ask: "m1", but: [], state: "asked", note: "Final?", people: [{ id: "lee", name: "Lee Wu", said: "changes", note: "Zu teuer", at: Date.now() }, { id: "Kim", name: "Kim" }] });
     let root: ShadowRoot | null = null;

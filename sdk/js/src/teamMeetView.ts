@@ -3,6 +3,7 @@
 // of it. The bar never covers a window of the app's own that somebody works in, and never moves a person who is writing.
 import { isArchived } from "@mini/types/archivedRecords";
 import { listen, titleOf, whenOf, type TableWords } from "./teamBar";
+import { amount, and, foreign, manyOf, say, why } from "./teamSay";
 import { COMMENT_CHARS, type TeamRecords } from "./teamRecords";
 import { isRunning, leftOf, markedLater, MEET_LIMITS, meetingValue, movedTo, newMeeting, readMeeting, stepFrom, sumOf, sumText, type Meeting } from "./teamMeet";
 
@@ -58,7 +59,7 @@ const CSS = [
   ".rows button>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}",
   ".rows button:hover{background:color-mix(in srgb,currentColor 7%,transparent)}",
   ".rows [aria-current]{font-weight:600}",
-  "button{min-height:34px;padding:0 12px;border:1px solid var(--border,var(--hair,GrayText));border-radius:var(--r-lg,10px);background:transparent;color:inherit;font:inherit;font-weight:500;cursor:pointer}",
+  "button{max-width:100%;min-height:34px;padding:4px 12px;line-height:1.35;overflow-wrap:anywhere;border:1px solid var(--border,var(--hair,GrayText));border-radius:var(--r-lg,10px);background:transparent;color:inherit;font:inherit;font-weight:500;cursor:pointer}",
   "button:hover{border-color:var(--muted,GrayText)}",
   "button:disabled{opacity:.5;cursor:default}",
   "button.main{border-color:transparent;background:var(--accent,ButtonText);color:var(--on-accent,Canvas)}",
@@ -100,10 +101,10 @@ const CSS = [
 /** What stands at the foot of the app's page stays above the bar: its last lines, and a message with Undo. */
 const PAGE_CSS = "html[data-mini-meeting] body::after{content:\"\";display:block;height:var(--mini-dock,0px)}html[data-mini-meeting] :is(.toast,body>[data-mini-saves]){translate:0 calc(-1*var(--mini-dock,0px))}";
 
-const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const count = (n: number, w: { one: string; many: string }) => amount(n, w, n.toLocaleString());
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const listOf = (names: readonly string[]): string => (names.length < 2 ? names[0] ?? "" : names.length > 4 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} others` : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
-const firstOf = (name: string) => name.trim().split(/\s+/)[0] || "Someone";
+const listOf = (names: readonly string[]): string => and(names.length > 4 ? [...names.slice(0, 3), say("{0} others", names.length - 3)] : names);
+const firstOf = (name: string) => name.trim().split(/\s+/)[0] || say("Someone");
 const dayIn = (at: number) => new Date(at).toLocaleDateString([], { day: "numeric", month: "short" });
 
 export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, changed: () => void = () => {}): MeetView {
@@ -111,7 +112,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   const holder = doc.createElement("mini-meeting"), root = holder.attachShadow({ mode: "closed" }), style = doc.createElement("style"), dock = doc.createElement("section"), dialog = doc.createElement("dialog"), live = doc.createElement("div");
   style.textContent = CSS;
   dock.className = "dock"; dock.hidden = true;
-  dock.setAttribute("role", "region"); dock.setAttribute("aria-label", "Meeting");
+  dock.setAttribute("role", "region"); dock.setAttribute("aria-label", say("Meeting"));
   live.className = "sr"; live.setAttribute("role", "status");
   dialog.setAttribute("aria-labelledby", "title");
   root.append(style, dock, live, dialog);
@@ -132,10 +133,10 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   const drafts = new Map<string, string>(), lists = new Map<unknown, Listing>();
 
   const me = () => team.me();
-  const words = (table: string) => { const w = app.words?.[table], one = w?.one || "record"; return { one, many: w?.many || `${one}s` }; };
+  const words = (table: string) => { const w = app.words?.[table]; return { one: w?.one || say("record"), many: manyOf(w) }; };
   const recordOf = (table: string, id: string) => team.records().find((r) => r.table === table && r.id === id)?.value;
   const there = (m: Meeting) => { const ids = new Set(team.records().flatMap((r) => (r.table === m.table ? [r.id] : []))); return (id: string) => ids.has(id); };
-  const title = (table: string, id: string) => { const v = recordOf(table, id); return v ? cap(titleOf(table, v, app.words)) : `A ${words(table).one} somebody removed`; };
+  const title = (table: string, id: string) => { const v = recordOf(table, id); return v ? cap(titleOf(table, v, app.words)) : foreign() ? cap(say("one that was removed")) : `A ${words(table).one} somebody removed`; };
   const current = () => all.find((m) => m.id === mine) ?? null;
   const running = () => { const now = Date.now(); return all.filter((m) => isRunning(m, now)).sort((a, b) => b.moved - a.moved)[0] ?? null; };
   const on = () => { const s = team.state(); return s.using === "team" && s.talk && !s.opening && !s.removed; };
@@ -145,7 +146,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   /** Said at the foot of the page while somebody is in it. One that everybody left without ending is only in the line above the app. */
   const asks = (m: Meeting) => on() && !later.has(m.id) && (leads(m) || team.meets.there(m.id).length > 0);
   const leads = (m: Meeting) => m.lead.id === me().id;
-  const plain = (e: unknown) => (e instanceof Error && e.message ? e.message : "That did not work. Try again.");
+  const plain = (e: unknown) => (e instanceof Error && e.message ? why(e.message) : say("That did not work. Try again."));
   const decisions = (m: Meeting, id?: string) => (id === undefined ? team.comments().filter((c) => c.table === m.table) : team.comments(m.table, id)).filter((c) => c.meet === m.id);
 
   // ---- what is said
@@ -175,24 +176,26 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     if (mine && !m) { leave(); return; }
     if (m && was && !sending && !m.ended) {
       if (m.at !== was.at || m.at !== pos) follow(m);
-      if (was.lead.id !== m.lead.id) say(leads(m) ? "You lead now." : `${m.lead.name} leads now.`);
+      if (was.lead.id !== m.lead.id) aloud(leads(m) ? say("You lead now.") : say("{0} leads now.", m.lead.name));
     }
-    if (m?.ended && was && !was.ended) { rows = false; say(`${leads(m) ? "The" : `${m.lead.name} ended the`} meeting${leads(m) ? " has ended" : ""}.`); }
+    if (m?.ended && was && !was.ended) { rows = false; aloud(leads(m) ? say("The meeting has ended.") : say("{0} ended the meeting.", m.lead.name)); }
     draw();
     changed();
   }
   const focused = () => (doc.activeElement === holder ? root.activeElement : null);
-  const say = (what: string) => { if (live.textContent !== what) live.textContent = what; };
+  const aloud = (what: string) => { if (live.textContent !== what) live.textContent = what; };
   const typing = () => {
     if (box?.value.trim() || root.querySelector("dialog[open]") || doc.querySelector("dialog[data-mini-editor][open],mini-record[data-editing]")) return true;
     const a = doc.activeElement as (HTMLElement & { type?: string }) | null;
     if (!a || a === doc.body || a === holder || !(a.isContentEditable || /^(TEXTAREA|SELECT|INPUT)$/.test(a.tagName)) || /^(button|checkbox|radio|range|submit|reset)$/.test(a.type ?? "")) return false;
     return a.type !== "search" || Date.now() - typedAt < TYPED_MS;
   };
+  /** "Acme, 3 of 12". */
+  const placeOf = (m: Meeting, i: number) => `${title(m.table, m.ids[i] ?? "")}, ${say("{0} of {1}", i + 1, m.ids.length)}`;
   function follow(m: Meeting) {
     if (typing()) { held = m.at !== pos; return; }
     pos = m.at; held = false;
-    say(`${title(m.table, m.ids[pos] ?? "")}, ${pos + 1} of ${m.ids.length}`);
+    aloud(placeOf(m, pos));
     if (!away) show(m);
   }
   function show(m: Meeting) {
@@ -239,7 +242,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     mine = m.id; met = ""; joined = Date.now(); known = setTimeout(() => { drawn = ""; draw(); }, KNOWN_MS + 50); pos = m.at; away = false; held = false; rows = false; error = "";
     later.delete(m.id);
     team.meets.be(m.id);
-    say(`${m.name}. ${title(m.table, m.ids[pos] ?? "")}, ${pos + 1} of ${m.ids.length}`);
+    aloud(`${m.name}. ${placeOf(m, pos)}`);
     if (open) show(m);
     draw();
     changed();
@@ -265,7 +268,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     if (!leads(m)) { away = true; if (recordOf(m.table, m.ids[to] ?? "")) app.open?.(m.table, m.ids[to] ?? ""); return; }
     pos = to; held = false;
     show(m);
-    say(`${title(m.table, m.ids[to] ?? "")}, ${to + 1} of ${m.ids.length}`);
+    aloud(placeOf(m, to));
     draw();
     await change(m.id, (x) => (leads(x) && !x.ended ? movedTo(x, to, Date.now()) : null));
   }, !!box?.value.trim());
@@ -314,8 +317,8 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
 
   function offered(m: Meeting): HTMLElement[] {
     const w = words(m.table), own = leads(m), text = el("div", "", "grow");
-    text.append(el("div", own ? `${m.name} is still going on` : `${m.lead.name} is going through ${count(m.ids.length, w.one, w.many)}`, "name"), el("div", own ? `You lead it. It is at ${title(m.table, m.ids[m.at] ?? "")}, ${m.at + 1} of ${m.ids.length}.` : `${m.name}. Join to see the same ${w.one} as everyone, and what is decided.`, "who"));
-    return [line(text, button("Not now", "not now", () => { later.add(m.id); draw(); changed(); }), button(own ? "Go on" : "Join", "join", () => enter(m), "main"))];
+    text.append(el("div", own ? say("{0} is still going on", m.name) : say("{0} is going through {1}", m.lead.name, count(m.ids.length, w)), "name"), el("div", own ? say("You lead it. It is at {0}.", placeOf(m, m.at)) : `${m.name}. ${foreign() ? say("Join to see the same record as everyone, and what is decided.") : `Join to see the same ${w.one} as everyone, and what is decided.`}`, "who"));
+    return [line(text, button(say("Not now"), "not now", () => { later.add(m.id); draw(); changed(); }), button(say(own ? "Go on" : "Join"), "join", () => enter(m), "main"))];
   }
   /** The box for what was decided about one record, with what stood in it before. */
   function writeAbout(m: Meeting, id: string) {
@@ -323,8 +326,8 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     const b = doc.createElement("textarea");
     b.rows = 1; b.maxLength = COMMENT_CHARS; b.value = drafts.get(id) ?? "";
     b.setAttribute("data-for", id); b.setAttribute("data-key", "box");
-    b.setAttribute("aria-label", `What was decided about ${title(m.table, id)}`);
-    b.placeholder = "What was decided?";
+    b.setAttribute("aria-label", say("What was decided about {0}", title(m.table, id)));
+    b.placeholder = say("What was decided?");
     listen.call(b, "input", () => { drafts.set(id, b.value); b.style.height = "auto"; b.style.height = `${Math.min(b.scrollHeight + 2, 140)}px`; draw(); });
     listen.call(b, "keydown", (e) => { const k = e as KeyboardEvent; if (!k.isTrusted || k.isComposing || k.key !== "Enter" || k.shiftKey) return; k.preventDefault(); if (b.value.trim()) void attempt(() => keep(m, id)); });
     box = b;
@@ -334,53 +337,53 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     // Somebody was still writing when the meeting ended: their words stay until they save them or close this.
     if (id !== undefined) {
       writeAbout(m, id);
-      return [line(el("div", `${m.name} has ended`, "name grow")), el("p", `What you wrote about ${title(m.table, id)} is not saved yet.`, "note"), ...(box ? [box] : []),
-        line(el("span", "", "grow"), button("Leave it out", "drop", () => { drafts.delete(id); box = null; draw(); }, "low", busy), button("Save decision", "save", () => void attempt(() => keep(m, id)), "main", off)), problem()];
+      return [line(el("div", say("{0} has ended", m.name), "name grow")), el("p", say("What you wrote about {0} is not saved yet.", title(m.table, id)), "note"), ...(box ? [box] : []),
+        line(el("span", "", "grow"), button(say("Leave it out"), "drop", () => { drafts.delete(id); box = null; draw(); }, "low", busy), button(say("Save decision"), "save", () => void attempt(() => keep(m, id)), "main", off)), problem()];
     }
-    return [line(el("div", `${m.name} has ended`, "name grow"), button("Close", "close", leave), button(some ? "See what was decided" : "See what came of it", "sum", () => { leave(); summary(m); }, "main"))];
+    return [line(el("div", say("{0} has ended", m.name), "name grow"), button(say("Close"), "close", leave), button(say(some ? "See what was decided" : "See what came of it"), "sum", () => { leave(); summary(m); }, "main"))];
   }
   function going(m: Meeting): HTMLElement[] {
     const s = team.state(), own = leads(m), id = m.ids[pos] ?? "", has = there(m), is = has(id), w = words(m.table), off = busy || s.offline;
     const with_ = team.meets.there(m.id).filter((p) => p.id !== m.lead.id).map((p) => p.name), leadHere = own || team.meets.there(m.id).some((p) => p.id === m.lead.id) || (met !== m.lead.id && Date.now() - joined < KNOWN_MS);
     if (team.meets.there(m.id).some((p) => p.id === m.lead.id)) met = m.lead.id;
     const said = team.comments(m.table, id), now = said.filter((c) => c.meet === m.id), before = said.filter((c) => c.meet && c.meet !== m.id).at(-1);
-    const people = el("span", own ? (with_.length ? `You lead. ${listOf(with_)} ${with_.length === 1 ? "is" : "are"} here.` : "You lead. Everyone who has this app open can join.") : `${firstOf(m.lead.name)} ${leadHere ? "leads" : "led, and left"}.${with_.length ? ` ${listOf(with_)} ${with_.length === 1 ? "is" : "are"} here too.` : ""}`, "who grow");
-    const top = line(el("span", m.name, "name"), people, button(rows ? "Hide list" : `All ${m.ids.length}`, "rows", () => { rows = !rows; draw(); }, "low"),
-      own ? button(box?.value.trim() ? "Save and end" : "End meeting", "end", () => void end(m), "low", off) : button("Leave", "leave", leave, "low"));
+    const people = el("span", own ? (with_.length ? say(with_.length === 1 ? "You lead. {0} is here." : "You lead. {0} are here.", listOf(with_)) : say("You lead. Everyone who has this app open can join.")) : `${say(leadHere ? "{0} leads." : "{0} led, and left.", firstOf(m.lead.name))}${with_.length ? ` ${say(with_.length === 1 ? "{0} is here too." : "{0} are here too.", listOf(with_))}` : ""}`, "who grow");
+    const top = line(el("span", m.name, "name"), people, button(rows ? say("Hide list") : foreign() ? say("Show list") : `All ${m.ids.length}`, "rows", () => { rows = !rows; draw(); }, "low"),
+      own ? button(say(box?.value.trim() ? "Save and end" : "End meeting"), "end", () => void end(m), "low", off) : button(say("Leave"), "leave", leave, "low"));
     const list = rows ? el("ul", "", "rows") : null;
-    list?.setAttribute("aria-label", `The ${w.many} of this meeting`);
+    list?.setAttribute("aria-label", foreign() ? m.name : `The ${w.many} of this meeting`);
     m.ids.forEach((x, i) => {
       if (!list) return;
       const li = el("li"), b = button("", `row ${i}`, () => { rows = false; void go(m, i); }, "", !has(x) || busy || (own && s.offline)), some = decisions(m, x).length;
-      b.append(el("span", title(m.table, x)), el("span", [i === m.at ? "Now" : "", some ? "Decided" : "", m.later.includes(i) ? "Next time" : "", !some && !m.later.includes(i) && i !== m.at && m.seen.includes(i) ? "Talked about" : ""].filter(Boolean).join(" · "), "k"));
+      b.append(el("span", title(m.table, x)), el("span", [i === m.at ? say("Now") : "", some ? say("Decided") : "", m.later.includes(i) ? say("Next time") : "", !some && !m.later.includes(i) && i !== m.at && m.seen.includes(i) ? say("Talked about") : ""].filter(Boolean).join(" · "), "k"));
       if (i === m.at) b.setAttribute("aria-current", "true");
       li.append(b); list.append(li);
     });
     // Following, or not for now: what they do stays theirs, and one press brings them back.
-    const else_ = held ? line(el("span", `${firstOf(m.lead.name)} moved on to ${title(m.table, m.ids[m.at] ?? "")}.`, "note grow"), button("Go there", "there", () => { void attempt(async () => { await keep(m); pos = m.at; held = false; show(m); }); }))
+    const else_ = held ? line(el("span", say("{0} moved on to {1}.", firstOf(m.lead.name), title(m.table, m.ids[m.at] ?? "")), "note grow"), button(say("Go there"), "there", () => { void attempt(async () => { await keep(m); pos = m.at; held = false; show(m); }); }))
       : null;
     const prev = own ? stepFrom(m, pos, -1, has) : null, next = own ? stepFrom(m, pos, 1, has) : null, writes = !!box?.value.trim();
     const what = el("div", "", "grow"), name = is && app.open ? button(title(m.table, id), "title", () => show(m), "title name-of") : el("div", title(m.table, id), "title");
-    what.append(name, el("div", `${pos + 1} of ${m.ids.length}`, "count"));
+    what.append(name, el("div", say("{0} of {1}", pos + 1, m.ids.length), "count"));
     const put = m.later.includes(pos), mayMark = team.meets.may(m.id) && !s.offline && (own || !held);
-    const mark = mayMark ? button("Next time", "later", () => void attempt(() => change(m.id, (x) => markedLater(x, pos, !put, Date.now())), false), "", busy) : null;
+    const mark = mayMark ? button(say("Next time"), "later", () => void attempt(() => change(m.id, (x) => markedLater(x, pos, !put, Date.now())), false), "", busy) : null;
     mark?.setAttribute("aria-pressed", String(put));
-    if (mark) mark.title = `Keep this ${w.one} for the next meeting`;
+    if (mark) mark.title = foreign() ? say("Keep this record for the next meeting") : `Keep this ${w.one} for the next meeting`;
     const steps = own
-      ? [mark, button("Back", "back", () => { if (prev !== null) void go(m, prev); }, "", off || prev === null), next === null ? button("End meeting", "finish", () => void end(m), "main", off) : button(writes ? "Save and go on" : "Next", "next", () => void go(m, next), "main", off)]
-      : [mark, away && is ? button("Show it", "show", () => show(m)) : null, team.meets.may(m.id) && !s.offline ? button("Lead from here", "lead", () => void lead(m), leadHere ? "low" : "", busy) : null];
+      ? [mark, button(say("Back"), "back", () => { if (prev !== null) void go(m, prev); }, "", off || prev === null), next === null ? button(say("End meeting"), "finish", () => void end(m), "main", off) : button(say(writes ? "Save and go on" : "Next"), "next", () => void go(m, next), "main", off)]
+      : [mark, away && is ? button(say("Show it"), "show", () => show(m)) : null, team.meets.may(m.id) && !s.offline ? button(say("Lead from here"), "lead", () => void lead(m), leadHere ? "low" : "", busy) : null];
     const out: HTMLElement[] = [top, ...(list ? [list] : []), ...(else_ ? [else_] : []), line(what, ...steps)];
     if (own && next === null) top.querySelector("[data-key=end]")?.remove();
-    if (before) out.push(el("p", `Decided ${whenOf(before.at, Date.now())}: ${before.text}`, "note"));
+    if (before) out.push(el("p", say("Decided {0}: {1}", whenOf(before.at, Date.now()), before.text), "note"));
     if (before) (out.at(-1) as HTMLElement).style.margin = "0";
     if (now.length) {
       const ul = el("ul", "", "said");
-      ul.setAttribute("aria-label", "Decided now");
+      ul.setAttribute("aria-label", say("Decided now"));
       for (const c of now) {
         const li = el("li"), t = el("span");
-        t.append(el("span", "Decided: ", "k"), c.text, el("span", ` · ${c.mine ? "You" : firstOf(c.by)}`, "k"));
+        t.append(el("span", `${say("Decided")}: `, "k"), c.text, el("span", ` · ${c.mine ? say("You") : firstOf(c.by)}`, "k"));
         li.append(t);
-        if (c.mine && !s.offline) { const b = button("Take back", `undo ${c.key}`, () => void attempt(() => team.uncomment(c.key), false), "low", busy); b.setAttribute("aria-label", `Take back: ${c.text.slice(0, 80)}`); li.append(b); }
+        if (c.mine && !s.offline) { const b = button(say("Take back"), `undo ${c.key}`, () => void attempt(() => team.uncomment(c.key), false), "low", busy); b.setAttribute("aria-label", `${say("Take back")}: ${c.text.slice(0, 80)}`); li.append(b); }
         ul.append(li);
       }
       out.push(ul);
@@ -389,9 +392,9 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     if (is && (mayDecide() || (mayWrite() && drafts.get(id)?.trim()))) {
       writeAbout(m, id);
       if (box) out.push(box);
-      if (writes && box?.value.trim()) out.push(line(el("span", `It stays with this ${w.one}, for everyone who can see it.`, "note grow"), button("Save decision", "save", () => void attempt(() => keep(m)), "", off)));
+      if (writes && box?.value.trim()) out.push(line(el("span", foreign() ? say("It stays with this record, for everyone who can see it.") : `It stays with this ${w.one}, for everyone who can see it.`, "note grow"), button(say("Save decision"), "save", () => void attempt(() => keep(m)), "", off)));
     } else box = null;
-    if (s.offline) out.push(el("div", drafts.get(id)?.trim() ? "You are offline. What you wrote stays here, to save when you are connected." : "You are offline. The meeting goes on here when you are connected.", "note"));
+    if (s.offline) out.push(el("div", say(drafts.get(id)?.trim() ? "You are offline. What you wrote stays here, to save when you are connected." : "You are offline. The meeting goes on here when you are connected."), "note"));
     out.push(problem());
     return out;
   }
@@ -422,14 +425,14 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     for (const l of lists.values()) {
       const have = new Set(seenTables.get(l.table) ?? []), ids = l.ids.filter((id) => have.has(id));
       if (l.el && !(l.el.isConnected && l.el.getClientRects().length)) continue;
-      if (ids.length < have.size) add(`shown ${out.length}`, `The ${words(l.table).many} on the list now`, l.table, ids);
+      if (ids.length < have.size) add(`shown ${out.length}`, say("The {0} on the list now", words(l.table).many), l.table, ids);
       else seenTables.set(l.table, ids);
     }
     for (const table of app.tables) {
       const last = all.filter((m) => m.table === table && !isRunning(m, Date.now())).sort((a, b) => b.began - a.began)[0], have = new Set(seenTables.get(table) ?? []);
-      if (last) add(`left ${table}`, `Left from ${last.name}`, table, leftOf(last).filter((id) => have.has(id)));
+      if (last) add(`left ${table}`, say("Left from {0}", last.name), table, leftOf(last).filter((id) => have.has(id)));
     }
-    for (const [table, ids] of seenTables) add(`all ${table}`, `All ${words(table).many}`, table, ids);
+    for (const [table, ids] of seenTables) add(`all ${table}`, say("All {0}", words(table).many), table, ids);
     return out.slice(0, 8);
   }
   function ask() {
@@ -439,11 +442,11 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     const field = doc.createElement("input"), called = (p: Choice) => `${cap(words(p.table).many)}, ${dayIn(Date.now())}`;
     field.type = "text"; field.maxLength = MEET_LIMITS.name; field.value = called(first);
     listen.call(field, "input", () => { named = true; });
-    const set = doc.createElement("fieldset"), legend = doc.createElement("legend"), start = button("Start", "start", () => void begin(), "main"), bad = el("p", "", "error"), most = el("p", "", "note");
+    const set = doc.createElement("fieldset"), legend = doc.createElement("legend"), start = button(say("Start"), "start", () => void begin(), "main"), bad = el("p", "", "error"), most = el("p", "", "note");
     bad.setAttribute("role", "alert");
-    legend.textContent = "What to go through, one at a time";
+    legend.textContent = say("What to go through, one at a time");
     set.append(legend);
-    const tell = () => { most.textContent = picked.many > MEET_LIMITS.records ? `A meeting takes the first ${MEET_LIMITS.records}.` : ""; most.hidden = !most.textContent; };
+    const tell = () => { most.textContent = picked.many > MEET_LIMITS.records ? say("A meeting takes the first {0}.", MEET_LIMITS.records) : ""; most.hidden = !most.textContent; };
     for (const p of from) {
       const label = doc.createElement("label"), radio = doc.createElement("input");
       label.className = "pick";
@@ -455,7 +458,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     tell();
     const name = doc.createElement("label");
     name.className = "box";
-    name.append(el("span", "Name", "k"), field);
+    name.append(el("span", say("Name"), "k"), field);
     const begin = async () => {
       if (start.disabled) return;
       start.disabled = true; bad.textContent = "";
@@ -475,11 +478,11 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     const earlier = all.filter((m) => !isRunning(m, Date.now())).sort((a, b) => b.began - a.began).slice(0, EARLIER), before: HTMLElement[] = [];
     if (earlier.length) {
       const s = el("section"), ul = el("ul", "", "rows");
-      for (const m of earlier) { const li = el("li"), b = button("", `earlier ${m.id}`, () => summary(m)), n = decisions(m).length; b.append(el("span", m.name), el("span", n ? count(n, "decision", "decisions") : "", "k")); li.append(b); ul.append(li); }
-      s.append(el("h3", "Earlier meetings"), ul);
+      for (const m of earlier) { const li = el("li"), b = button("", `earlier ${m.id}`, () => summary(m)), n = decisions(m).length; b.append(el("span", m.name), el("span", n ? say(n === 1 ? "1 decision" : "{0} decisions", n) : "", "k")); li.append(b); ul.append(li); }
+      s.append(el("h3", say("Earlier meetings")), ul);
       before.push(s);
     }
-    open("Go through records together", [el("p", `You go from one to the next, and everyone who joins sees the same one. What you decide stays on the record.`), set, most, name, bad, ...before], [button("Cancel", "cancel", close), start], set.querySelector("input") ?? undefined);
+    open(say("Go through records together"), [el("p", say("You go from one to the next, and everyone who joins sees the same one. What you decide stays on the record.")), set, most, name, bad, ...before], [button(say("Cancel"), "cancel", close), start], set.querySelector("input") ?? undefined);
   }
   /** The meeting whose summary is open, and how many decisions it showed: one saved a moment later still gets in. */
   let told: { m: Meeting; ended: boolean; many: number } | null = null;
@@ -492,20 +495,20 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   function summary(m: Meeting, ended = false) {
     told = { m, ended, many: decisions(m).length };
     const has = there(m), sum = sumOf(m, decisions(m).map((c) => ({ id: c.id, text: c.text, by: c.by })), has), name = (id: string) => title(m.table, id), body: HTMLElement[] = [];
-    body.push(el("p", `${dayIn(m.began)}, led by ${m.lead.name}. ${m.seen.length} of ${count(m.ids.length, words(m.table).one, words(m.table).many)} gone through.`, "note"));
+    body.push(el("p", `${say("{0}, led by {1}", dayIn(m.began), m.lead.name)}. ${say("{0} of {1} gone through.", m.seen.length, count(m.ids.length, words(m.table)))}`, "note"));
     const part = (head: string, items: HTMLElement[]) => { if (!items.length) return; const s = el("section"), ul = el("ul"); ul.append(...items); s.append(el("h3", head), ul); body.push(s); };
     const link = (id: string) => (app.open ? button(name(id), `open ${id}`, () => { close(); app.open?.(m.table, id); }, "name-of") : el("span", name(id)));
-    part("Decided", sum.decided.map((d) => { const li = el("li"); li.append(link(d.id)); for (const s of d.said) { const p = el("p", s.text); p.append(el("span", ` · ${s.by}`, "k")); li.append(p); } return li; }));
+    part(say("Decided"), sum.decided.map((d) => { const li = el("li"); li.append(link(d.id)); for (const s of d.said) { const p = el("p", s.text); p.append(el("span", ` · ${s.by}`, "k")); li.append(p); } return li; }));
     const plainList = (ids: string[]) => ids.map((id) => { const li = el("li"); li.append(link(id)); return li; });
-    part("For next time", plainList([...sum.later, ...sum.missed]));
-    part("Talked about, nothing decided", plainList(sum.none));
-    if (!sum.decided.length && !sum.later.length && !sum.missed.length && !sum.none.length) body.push(el("p", "These records are not here any more."));
-    const copied = button("Copy", "copy", () => {
+    part(say("For next time"), plainList([...sum.later, ...sum.missed]));
+    part(say("Talked about, nothing decided"), plainList(sum.none));
+    if (!sum.decided.length && !sum.later.length && !sum.missed.length && !sum.none.length) body.push(el("p", say("These records are not here any more.")));
+    const copied = button(say("Copy"), "copy", () => {
       const clip = win?.navigator.clipboard;
-      void Promise.resolve(clip?.writeText(sumText(m, sum, name, new Date(m.began).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" })))).then(() => { if (!clip) throw new Error(); copied.textContent = "Copied"; say("Copied"); }).catch(() => { copied.textContent = "Could not copy"; });
+      void Promise.resolve(clip?.writeText(sumText(m, sum, name, new Date(m.began).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" })))).then(() => { if (!clip) throw new Error(); copied.textContent = say("Copied"); aloud(copied.textContent); }).catch(() => { copied.textContent = say("Could not copy"); });
     });
-    const again = ended && team.meets.may(m.id) ? button("Go on with it", "again", () => { close(); void attempt(async () => { await change(m.id, ({ ended: _e, ...x }) => ({ ...x, moved: Date.now() })); const now = all.find((x) => x.id === m.id); if (now && !now.ended) enter(now); }); }, "low") : null;
-    open(m.name, body, [...(again ? [again] : []), copied, button("Done", "done", close, "main")]);
+    const again = ended && team.meets.may(m.id) ? button(say("Go on with it"), "again", () => { close(); void attempt(async () => { await change(m.id, ({ ended: _e, ...x }) => ({ ...x, moved: Date.now() })); const now = all.find((x) => x.id === m.id); if (now && !now.ended) enter(now); }); }, "low") : null;
+    open(m.name, body, [...(again ? [again] : []), copied, button(say("Done"), "done", close, "main")]);
   }
 
   // ---- what comes from outside
@@ -520,8 +523,8 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   look();
   const offer = () => {
     const m = running();
-    if (m) return m.id === mine || asks(m) ? null : { label: leads(m) ? "Go on with the meeting" : "Join the meeting", run: () => enter(m) };
-    return mayStart() && team.records().length > 1 ? { label: "Start a meeting", run: () => { void read().finally(ask); } } : null;
+    if (m) return m.id === mine || asks(m) ? null : { label: say(leads(m) ? "Go on with the meeting" : "Join the meeting"), run: () => enter(m) };
+    return mayStart() && team.records().length > 1 ? { label: say("Start a meeting"), run: () => { void read().finally(ask); } } : null;
   };
   /** The first records of an app make a meeting possible, and the last one that goes ends that. */
   let offers = "";

@@ -17,6 +17,7 @@ import { RECORD_PREFIX } from "./app/records";
 import { sanitize } from "./app/sanitize";
 import { usesRecordLinks } from "./app/sharedRecordLinks";
 import { teamKeyFor } from "./app/team";
+import { teamWords } from "./app/teamWords";
 import { sourcesBootSource } from "./app/sources";
 import { effectiveUses } from "./app/uses";
 import { withoutCalls } from "./app/siteCalls";
@@ -86,9 +87,11 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const surfaces = surfacesOf(page);
   // Changes made behind the open page (the Agent, a job, another pane) reach an app that keeps records or has jobs.
   const team = teamKeyFor(draft, surfaces);
+  // The line above an app with shared records speaks the app's language.
+  const said = team ? teamWords(wordsFor(pageLanguage(page))) : null;
   const jobs = jobsOf(page).length > 0;
   const watch = Boolean(surfaces.tables) || jobs;
-  const uses = { kv: caps.includes("storage.kv") || use.length > 0 || !!surfaces.recordsRead, notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.sharedRead || surfaces.recordsRead || caps.includes("shared.data") ? { shared: true } : {}), ...(surfaces.tables ? { records: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(surfaces.sends || setup ? { send: true } : {}), ...(surfaces.shows || usesRecordLinks(page, surfaces.tables ?? []) ? { show: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
+  const uses = { kv: caps.includes("storage.kv") || use.length > 0 || !!surfaces.recordsRead, notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.sharedRead || surfaces.recordsRead || caps.includes("shared.data") ? { shared: true } : {}), ...(surfaces.tables ? { records: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(surfaces.sends || setup ? { send: true } : {}), ...(surfaces.shows || usesRecordLinks(page, surfaces.tables ?? []) ? { show: true } : {}), ...(team ? { team } : {}), ...(said ? { said } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
   // What its maker says is new in this version. Which one a person read is kept in the app's own storage, so an app without any tells nothing.
   const told = draft.sent?.find((x) => x.version === draft.version)?.news ?? [], notes = caps.includes("storage.kv") ? told : [];
   const news: NewsConfig = { version: draft.version, notes, key: NEWS_KEY, own: [KV_PREFIX, RECORD_PREFIX] };
