@@ -257,7 +257,11 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
         const mine = sources.filter((s) => s.chosen);
         if (mine.length === 0) return found.length === 0 ? done("none", `None of your apps keeps ${say.many} yet.`) : done("choose", `Choose which app your ${say.many} come from.`);
         const off = mine.find((s) => s.says);
-        if (mine.some((s) => s.state === "ready")) return done("ready", off?.says ?? "");
+        const ready = mine.filter((s) => s.state === "ready");
+        if (ready.length > 0) {
+          const empty = ready.length === mine.length && ready.every((s) => s.count === 0);
+          return done("ready", off?.says ?? (empty ? `There are no ${say.many} in ${ready.map((s) => s.appName).join(" or ")} yet.` : ""));
+        }
         if (off) return done(off.state === "asks" || off.state === "gone" ? off.state : "problem", off.says);
         // Mini's question can be missed at the edge of the window.
         const asked = mine.filter((s) => feeds.get(keyOf(s))?.asked);

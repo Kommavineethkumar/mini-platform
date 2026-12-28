@@ -170,11 +170,14 @@ describe("mini.records in the page", () => {
     expect(no.last()[0]).toEqual([]);
     expect(no.seen.map(([, info]) => info.says)).toContain("Mini is asking whether this app may read customers from Clients.");
     expect(no.last()[1]).toMatchObject({ state: "asks", says: "This app may not read customers from Clients. Choose it again to allow that." });
+    const empty = await page([{ ...CRM, allowed: true }], had);
+    empty.rows["local.crm"] = [];
+    expect((await empty.handle.list()).info).toMatchObject({ state: "ready", says: "There are no customers in Clients yet." });
     const old = await page(() => {
       throw Object.assign(new Error("unknown op"), { status: 404, code: "not_found" });
     });
     expect((await old.handle.list()).info).toMatchObject({ state: "problem", says: "Update Mini to use records from your other apps." });
-    await Promise.all([gone, none, no, old].map((p) => p.iso.happyDOM.close()));
+    await Promise.all([gone, none, no, empty, old].map((p) => p.iso.happyDOM.close()));
   });
 
   it("shows made-up records in Builder's preview, and says they are", async () => {
