@@ -19,7 +19,7 @@ const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Erro
 type Entry = { value: unknown; seq: number; by: string; at: number };
 type Op = { op: string; id: string; value?: unknown; ifSeq?: number };
 const APP = "local.desk", KEY = "desk1";
-const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, seq: 0, me: "u_asha", down: false, lost: false, closed: [] as string[], barred: [] as string[], asked: [] as string[], tables: [] as unknown[] }));
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, seq: 0, me: "u_asha", down: false, lost: false, closed: [] as string[], barred: [] as string[], asked: [] as string[], tables: [] as unknown[], can: null as string | null }));
 vi.mock("../state/madeRecords", async (orig) => ({ ...(await orig<typeof import("../state/madeRecords")>()), sharedTables: async () => portal.tables }));
 vi.mock("../state/boardForms", () => ({ boardForms: async () => [], openBoardForm: () => true }));
 vi.mock("../api/client", async (orig) => {
@@ -30,7 +30,7 @@ vi.mock("../api/client", async (orig) => {
     if (portal.down) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never);
     const url = new URL(path, "http://x"), name = `${url.searchParams.get("app_id")}/${url.pathname.replace(/\/ops$/, "").split("/").at(-1)}`, room = (portal.rooms[name] ??= {});
     if (portal.closed.some((c) => name.startsWith(c))) throw new m.HostError(403, { code: "forbidden", message: "no" } as never);
-    if (method === "GET") return { head: portal.seq, entries: structuredClone(room) };
+    if (method === "GET") return { head: portal.seq, entries: structuredClone(room), ...(portal.can ? { made: { can: portal.can } } : {}) };
     const applied: object[] = [], rejected: object[] = [];
     (body?.ops ?? []).forEach((op, i) => {
       if (portal.barred.includes(name) || portal.barred.includes(`${name} ${op.id}`)) { rejected.push({ i, code: "not_yours" }); return; }
@@ -80,7 +80,7 @@ const PLACE = `acc ws ${APP}`;
 wireForms();
 beforeEach(async () => {
   root = document.createElement("div"); document.body.appendChild(root);
-  Object.assign(portal, { rooms: {}, seq: 0, down: false, lost: false, closed: [], barred: [], asked: [], tables: [] });
+  Object.assign(portal, { rooms: {}, seq: 0, down: false, lost: false, closed: [], barred: [], asked: [], tables: [], can: null });
   localStorage.clear(); forgetTold(); status.value = "online" as never;
   put("sharing", "sharing", { on: true, at: 1, by: { id: "u_asha", name: "Asha" } }, "u_asha");
   await act(async () => { render(h(MadeFormsDialog, {}), root); });
@@ -183,6 +183,22 @@ describe("filling one in without the app", () => {
     await make(); portal.barred = [`${APP}/${KEY}.t-requests`]; await ask();
     expect(words()).toContain("In Desk, you can't add requests. Whoever manages the app says who can.");
     expect(room("requests")).toEqual({});
+  });
+  it("says before anything is written that the app lets this person only look, and offers only what they may change", async () => {
+    await make(); portal.can = "view"; await as("u_priya", { app: true }); await open();
+    expect(button("New form")).toBeUndefined();
+    await click(button("More for Ask for help"));
+    expect([button("Copy link"), button("Change this form"), button("Stop taking requests"), button("Remove for everyone")].map(Boolean)).toEqual([true, false, false, false]);
+    await click(button("More for Ask for help")); await click(row("Ask for help"));
+    expect(words()).toContain("You can look at the requests in Desk and not add to them.");
+    expect(button("Send request")).toBeUndefined();
+    // Whoever may add sends, makes forms, and changes the ones they made.
+    portal.can = "add"; await as("u_priya", { app: true }); await open();
+    expect(button("New form")).toBeTruthy();
+    await click(button("More for Ask for help")); expect(button("Change this form")).toBeUndefined();
+    await as("u_asha", { app: true }); await open(); await click(button("More for Ask for help"));
+    expect(button("Change this form")).toBeTruthy();
+    await ask(); expect(Object.keys(room("t-requests"))).toHaveLength(1);
   });
   it("says nothing of an app whose records are not this person's to see, or not shared any more", async () => {
     await make(); portal.closed = [`${APP}/`]; await as("u_priya"); await open();

@@ -94,7 +94,8 @@ It stands in the shell, so every made app has it at once, also one that was made
 
 The Portal decides, by the app's own rooms and by what the team chose in "Who can do what". Mini reads and writes as the person.
 
-- Whoever can add to the workspace and to that table can send a request. Where the app lets only some people add records, the dialog says so.
+- Whoever can add to the workspace and to that table can send a request. Somebody the app lets only look reads that before they
+  write anything. Whoever can add makes forms too and changes the ones they made; the others are for who can change everything.
 - Guests and view-only people can read a form where they can read the app's records, and can't send one.
 - An app whose records a person may not see is not named to them, and neither are its forms.
 - When the app stops sharing its records, its forms are not shown any more.

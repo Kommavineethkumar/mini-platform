@@ -7,9 +7,10 @@ import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
 import { commentsRoom, linksRoom, recordsRoom } from "@mini/types/recordLinks";
 import { FORM_CHANGED, FORM_FAILED, FORM_GONE, FORM_NOT_SENT, MAX_FORMS, formOrder, newFormId, type Answers } from "@mini/types/requestForm";
 import { appLine, recordName } from "@mini/sdk/madeRecords";
-import { HostError } from "../api/client";
+import { atLeast, isLevel, type TeamLevel } from "@mini/sdk/team-roles";
+import { HostError, req } from "../api/client";
 import { readSharing } from "./appRecordsModel";
-import { readCoreRoom, readTeamRoom, roomClosed, writeCoreRoom, writeTeamRoom } from "./coreRooms";
+import { parseCoreDoc, readCoreRoom, readTeamRoom, roomClosed, teamRoomPath, writeCoreRoom, writeTeamRoom } from "./coreRooms";
 import {
   answerFields, formsRoom, isMadeApp, keptTable, madeFormOf, madeFormProblem, madeRequest, myRequests, outOfDate, placed, readKeptTables, readMadeForms, readPlaced, requestId, requestsRoom, sameMadeForm, standing, withTable,
   type FormDraft, type MadeForm, type MadeFormEntry, type MadeRequest, type Standing,
@@ -34,7 +35,13 @@ export interface AppForms {
   forms: MadeForm[];
   /** The tables a form can be made for: only known with the app here. */
   tables: SharedTable[];
+  /** How far this person goes with the app's records. Missing: nobody has said, or this Portal knows no levels. */
+  can?: TeamLevel;
 }
+/** Whether they may send an answer, or make a form. The Portal holds everybody to it; this says so before anything is written. */
+export const mayAdd = (a: Pick<AppForms, "can"> | undefined): boolean => !a?.can || atLeast(a.can, "add");
+/** Somebody who may add changes what they wrote themselves. */
+export const mayChange = (a: Pick<AppForms, "can">, f: MadeForm, me: string | undefined): boolean => !a.can || atLeast(a.can, "edit") || (a.can === "add" && f.by.id === me);
 export interface FormsHere { apps: AppForms[]; /** Every app that was read, also one that shows nothing now. */ heard: string[]; mine: MyRequest[]; /** Some of it could not be read. */ missed: boolean }
 
 const some = async <T, R>(all: readonly T[], each: (x: T) => Promise<R>): Promise<R[]> => {
@@ -44,6 +51,16 @@ const some = async <T, R>(all: readonly T[], each: (x: T) => Promise<R>): Promis
 };
 /** Null for a room this person may not see: they are told nothing of it. Any other error is one. */
 const seen = (scope: CollabScope, app: string, room: string): Promise<CoreEntry[] | null> => readTeamRoom(scope, app, room).catch((e) => { if (roomClosed(e)) return null; throw e; });
+
+/** Whether an app shares its records now, and how far this person goes with them. Null when they may not see it. */
+async function sharingOf(scope: CollabScope, app: string, key: string): Promise<{ on: boolean; can?: TeamLevel } | null> {
+  const path = teamRoomPath(scope, app, `${key}.sharing`);
+  if (!path) return null;
+  try {
+    const raw = await req<{ made?: { can?: unknown } } | null>("GET", path), made = raw?.made;
+    return { on: readSharing(parseCoreDoc(raw).entries).on, ...(made ? { can: isLevel(made.can) ? made.can : "view" as const } : {}) };
+  } catch (e) { if (roomClosed(e)) return null; throw e; }
+}
 
 /** The apps made in Builder that are here and share their records, with what they keep. */
 async function appsHere(): Promise<Map<string, SharedTable[]>> {
@@ -59,12 +76,12 @@ export async function formsIn(scope: CollabScope): Promise<FormsHere> {
   let missed = false;
   const read = await some([...places], async ([app, key]) => {
     try {
-      const [forms, asked, sharing] = await Promise.all([seen(scope, app, formsRoom(key)), scope.self ? seen(scope, app, requestsRoom(key)) : [], seen(scope, app, `${key}.sharing`)]);
+      const [forms, asked, sharing] = await Promise.all([seen(scope, app, formsRoom(key)), scope.self ? seen(scope, app, requestsRoom(key)) : [], sharingOf(scope, app, key)]);
       // Turned off again: its records are each person's own now, so an answer would reach nobody.
-      if (!forms || !sharing || !readSharing(sharing).on) return null;
+      if (!forms || !sharing?.on) return null;
       const tables = here.get(app) ?? [], mine = asked && scope.self ? myRequests(asked, scope.self.id) : [];
       const all = readMadeForms(forms, app, key).map((f) => withTable(f, tables)), kept = readKeptTables(forms, app, key), name = appById.peek().get(app)?.manifest.name ?? all[0]?.into.app ?? kept[0]?.app ?? "";
-      return { app, key, name, here: here.has(app), forms: all, tables, kept, mine };
+      return { app, key, name, here: here.has(app), forms: all, tables, kept, mine, ...(sharing.can ? { can: sharing.can } : {}) };
     } catch { missed = true; return null; }
   });
   const apps = read.filter((a) => a !== null), asked = await some(apps.filter((a) => a.mine.length), async (a) => {

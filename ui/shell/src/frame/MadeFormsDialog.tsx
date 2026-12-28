@@ -13,7 +13,7 @@ import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { eventIn } from "../state/itemDiscussions";
 import { dayOf } from "../state/inboxLogic";
-import { dropForm, formsIn, picksFrom, requestSeen, saveForm, sayOnRequest, sendAnswers, shutForm, type AppForms, type Changed, type FormsHere, type MyRequest, type RequestSeen } from "../state/madeForms";
+import { dropForm, formsIn, mayAdd, mayChange, picksFrom, requestSeen, saveForm, sayOnRequest, sendAnswers, shutForm, type AppForms, type Changed, type FormsHere, type MyRequest, type RequestSeen } from "../state/madeForms";
 import { aOne, answerMost, askable, askerFieldOf, blankMadeForm, draftNow, draftProblems, fieldOf, linkFrom, madeAnswerProblems, needed, newAskFor, noFormFor, outOfDate, requestId, shown, statusOf, type AskDraft, type FormDraft, type MadeAsk, type MadeForm } from "../state/madeFormsModel";
 import { closeForms, formsSheet, type FormsAt } from "../state/madeFormsOpen";
 import type { SharedTable } from "../state/madeRecords";
@@ -74,11 +74,11 @@ function Sheet({ it }: { it: FormsAt }) {
       {failed ? <CouldNot onAgain={() => void load()} /> : <Opening />}
     </Dialog>
   );
-  if (at.is === "fill") return <Fill key={`${at.app} ${at.id}`} scope={scope} may={may} form={appOf(at.app)?.forms.find((f) => f.id === at.id)} onBack={list} onSent={(request, loose) => { setAt({ is: "sent", request, loose }); void load(); }} onStale={() => void load()} />;
+  if (at.is === "fill") return <Fill key={`${at.app} ${at.id}`} scope={scope} may={may && mayAdd(appOf(at.app))} adds={may} form={appOf(at.app)?.forms.find((f) => f.id === at.id)} onBack={list} onSent={(request, loose) => { setAt({ is: "sent", request, loose }); void load(); }} onStale={() => void load()} />;
   if (at.is === "sent") return <Sent r={at.request} loose={at.loose} here={!!appOf(at.request.app)?.here} onAgain={list} onSee={() => setAt({ is: "asked", app: at.request.app, id: askedId(at.request) })} />;
   if (at.is === "edit") return <Edit key={at.id ?? "new"} scope={scope} apps={apps} app={at.app} was={at.id ? appOf(at.app)?.forms.find((f) => f.id === at.id) : undefined} onBack={list} onSaved={() => { void load(); list(); }} />;
   const r = got.mine.find((x) => x.app === at.app && askedId(x) === at.id);
-  return <Asked key={at.id} scope={scope} may={may} r={r} got={got} here={!!appOf(at.app)?.here} form={appOf(at.app)?.forms.find((f) => f.id === r?.request.form.id)} onBack={list} />;
+  return <Asked key={at.id} scope={scope} may={may && mayAdd(appOf(at.app))} r={r} got={got} here={!!appOf(at.app)?.here} form={appOf(at.app)?.forms.find((f) => f.id === r?.request.form.id)} onBack={list} />;
 }
 
 const Opening = () => <div class="mf" role="status" aria-label="Opening the forms">{[0, 1, 2].map((i) => <Skeleton key={i} height={40} />)}</div>;
@@ -99,7 +99,7 @@ function List({ scope, may, got, board, failed, first, onAgain, onChanged, onFil
   onAgain: () => void; onChanged: () => void; onFill: (app: string, id: string) => void; onEdit: (app: string, id?: string) => void; onAsked: (r: MyRequest) => void;
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number; app: AppForms; form: MadeForm } | null>(null), [all, setAll] = useState(false);
-  const apps = [...(got?.apps ?? [])].sort((a, b) => Number(b.app === first) - Number(a.app === first)), having = apps.filter((a) => a.forms.length), makers = apps.filter((a) => a.tables.length);
+  const apps = [...(got?.apps ?? [])].sort((a, b) => Number(b.app === first) - Number(a.app === first)), having = apps.filter((a) => a.forms.length), makers = apps.filter((a) => a.tables.length && mayAdd(a));
   const make = may && makers.length ? () => onEdit((makers.find((a) => a.app === first) ?? makers[0])?.app ?? "") : null, any = having.length > 0 || board.length > 0;
   const mine = got?.mine ?? [], open = mine.filter((r) => !r.now?.done), over = mine.filter((r) => r.now?.done);
   const change = async (what: Promise<Changed>, words: string) => {
@@ -108,7 +108,7 @@ function List({ scope, may, got, board, failed, first, onAgain, onChanged, onFil
     onChanged();
     toast(words, { action: "Undo", undo: true, onAction: () => { void r.undo().then((ok) => { if (ok) announce("Put back."); else toast("Somebody changed it since, so it stays as it is.", { icon: "warn" }); onChanged(); }); } });
   };
-  const then = (what: () => void) => () => { setMenu(null); what(); };
+  const changes = may && !!menu && mayChange(menu.app, menu.form, scope.self?.id), then = (what: () => void) => () => { setMenu(null); what(); };
   return (
     <Dialog title="Request forms" sub={any ? `Ask a team in ${scope.label.workspace} for something, also in an app you do not have.` : undefined} width={560} onClose={closeForms} first=".mf-list .mini-lr button, .mini-empty .btn"
       footer={<>{make && any && <Button icon="plus" onClick={make}>New form</Button>}<span class="grow" /><Button onClick={closeForms}>Close</Button></>}>
@@ -117,7 +117,7 @@ function List({ scope, may, got, board, failed, first, onAgain, onChanged, onFil
         {(failed || got?.missed) && <CouldNot onAgain={onAgain} />}
         {got && !may && any && <LookOnly scope={scope} />}
         {got && !any && !failed && <Empty icon="hand" title="No request forms yet" action={make ? <Button kind="primary" icon="plus" onClick={make}>Make a form</Button> : undefined}
-          sub={make ? "Make a short form for what people often ask your team for. Each answer becomes a record in your app, and whoever asked can follow it." : makers.length || !may ? `Nobody in ${scope.label.workspace} has made one yet.` : "A form belongs to an app made in Builder that shares its records with this workspace. There is none here yet."} />}
+          sub={make ? "Make a short form for what people often ask your team for. Each answer becomes a record in your app, and whoever asked can follow it." : apps.some((a) => a.tables.length) || !may ? `Nobody in ${scope.label.workspace} has made one yet.` : "A form belongs to an app made in Builder that shares its records with this workspace. There is none here yet."} />}
         {open.length + over.length > 0 && <section aria-labelledby="mf-mine">
           <h3 id="mf-mine" class="cap">Your requests</h3>
           <ul class="team-list mf-list">{[...open, ...(all ? over : over.slice(0, OVER))].map((r) => (
@@ -142,10 +142,10 @@ function List({ scope, may, got, board, failed, first, onAgain, onChanged, onFil
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label={`${menu.form.name}: more`} onClose={() => setMenu(null)}>
           <MenuItem icon="link" onClick={then(() => void copyLink(scope, menu.form))}>Copy link</MenuItem>
-          {may && menu.app.tables.length > 0 && <MenuItem icon="edit" onClick={then(() => onEdit(menu.app.app, menu.form.id))}>Change this form</MenuItem>}
-          {may && <MenuItem icon={menu.form.shut ? "check" : "pause"} onClick={then(() => void change(shutForm(scope, menu.form, !menu.form.shut), menu.form.shut ? `“${menu.form.name}” takes requests again` : `“${menu.form.name}” takes no requests for now`))}>{menu.form.shut ? "Take requests again" : "Stop taking requests"}</MenuItem>}
-          {may && <MenuSep />}
-          {may && <MenuItem icon="trash" danger onClick={then(() => void change(dropForm(scope, menu.form), `Removed “${menu.form.name}”. What was asked with it stays in ${menu.app.name}.`))}>Remove for everyone</MenuItem>}
+          {changes && menu.app.tables.length > 0 && <MenuItem icon="edit" onClick={then(() => onEdit(menu.app.app, menu.form.id))}>Change this form</MenuItem>}
+          {changes && <MenuItem icon={menu.form.shut ? "check" : "pause"} onClick={then(() => void change(shutForm(scope, menu.form, !menu.form.shut), menu.form.shut ? `“${menu.form.name}” takes requests again` : `“${menu.form.name}” takes no requests for now`))}>{menu.form.shut ? "Take requests again" : "Stop taking requests"}</MenuItem>}
+          {changes && <MenuSep />}
+          {changes && <MenuItem icon="trash" danger onClick={then(() => void change(dropForm(scope, menu.form), `Removed “${menu.form.name}”. What was asked with it stays in ${menu.app.name}.`))}>Remove for everyone</MenuItem>}
         </Popover>
       )}
     </Dialog>
@@ -191,7 +191,7 @@ function Ask({ scope, form, ask, value, error, disabled, onInput }: { scope: Col
   return <Field label={label} type={f.type === "email" ? "email" : f.type === "url" ? "url" : undefined} value={value} disabled={disabled} required={ask.need} error={error} placeholder={f.type === "url" ? "https://" : undefined} onInput={limit} />;
 }
 
-function Fill({ scope, may, form: now, onBack, onSent, onStale }: { scope: CollabScope; may: boolean; form: MadeForm | undefined; onBack: () => void; onSent: (r: MyRequest, loose: boolean) => void; onStale: () => void }) {
+function Fill({ scope, may, adds, form: now, onBack, onSent, onStale }: { scope: CollabScope; may: boolean; /** They may write in the workspace, so it is the app that keeps them from it. */ adds: boolean; form: MadeForm | undefined; onBack: () => void; onSent: (r: MyRequest, loose: boolean) => void; onStale: () => void }) {
   // One that a teammate changes or takes away stays on screen, so that nothing typed is lost.
   const [form, setForm] = useState(now), [answers, setAnswers] = useState<Answers>({}), [tried, setTried] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [state, setState] = useState<"open" | "changed" | "gone">("open"), box = useRef<HTMLDivElement>(null), alive = useRef(true), id = useRef(newRecordId(Date.now()));
@@ -223,7 +223,7 @@ function Fill({ scope, may, form: now, onBack, onSent, onStale }: { scope: Colla
     <Dialog title={form.name} sub={form.about} width={520} onClose={closeForms} typed={busy ? undefined : answers}
       footer={<><Button disabled={busy} onClick={onBack}>Back</Button><span class="grow" />{may && <Button kind="primary" busy={busy} disabled={!open} onClick={() => void send()}>Send request</Button>}</>}>
       <div ref={box} class="mf">
-        {!may && <LookOnly scope={scope} />}
+        {!may && (adds ? <Banner role="note" icon="lock">You can look at the {t.many} in {t.app} and not add to them. Whoever manages the app says who can.</Banner> : <LookOnly scope={scope} />)}
         {may && !open && <Banner tone="warn" icon="pause">{state === "gone" ? "Somebody removed this form while it was open. What you wrote is still here to copy." : "This form takes no requests for now."}</Banner>}
         {may && open && state === "changed" && <Banner role="note">This form was changed while it was open. Check your answers, then send them.</Banner>}
         <p class="mf-seen" data-tells><Icon name="users" size={14} /><span>It becomes {aOne(t.one)} in {t.app}. Everyone who can see the {t.many} there sees your answers and your name.</span></p>
@@ -289,7 +289,7 @@ function Asked({ scope, may, r, got, here, form, onBack }: { scope: CollabScope;
 
 function Edit({ scope, apps, app, was: opened, onBack, onSaved }: { scope: CollabScope; apps: readonly AppForms[]; app: string; was: MadeForm | undefined; onBack: () => void; onSaved: () => void }) {
   // The form as it was opened: what a teammate saves meanwhile is not written over.
-  const [was] = useState(opened), makers = apps.filter((a) => a.tables.length && (!was || a.app === app));
+  const [was] = useState(opened), makers = apps.filter((a) => a.tables.length && mayAdd(a) && (!was || a.app === app));
   const all = makers.flatMap((a) => a.tables.map((t) => ({ a, t, no: noFormFor(t, a.tables), id: `${a.app} ${t.table}` }))), ready = all.filter((x) => !x.no);
   const [into, setInto] = useState(() => (was ? `${app} ${was.into.table}` : (ready.find((x) => x.a.app === app) ?? ready[0])?.id ?? "")), at = all.find((x) => x.id === into);
   const [d, setD] = useState<FormDraft | null>(() => (at && !at.no ? (was ? draftNow(was, at.t, at.a.tables) : blankMadeForm(at.t, at.a.tables)) : null));
