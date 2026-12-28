@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { buildAppWithEsbuild, repeatedStyles, runtimeNames } from "./build-esbuild.mjs";
+import { runsAlone } from "./esbuild-barrels.mjs";
+import { readStatements } from "./esbuild-split.mjs";
 
 /** A folder with stand-ins for the kit, the SDK and Preact, and the given apps (`src/main.ts` text, and the group it names). */
 function workspace(t, apps) {
@@ -170,4 +172,20 @@ test("an app without a group loads a later part's share of the kit later too", a
   const files = w.assets("one"), first = atStart(w.html("one"), files);
   assert.ok(first.includes("kit-button-code") && first.includes("kit-runs-code") && !first.includes("kit-later-code"));
   assert.ok(scripts(files, /./).includes("kit-later-code"));
+});
+
+test("a library that says it does nothing when it is read says so of every file", () => {
+  const root = join(import.meta.dirname, "..");
+  // Those only fill a table of their own, or listen for what their own names tell.
+  const own = new Set(["ui/bring/src/html.ts", ...["acted", "exit", "popup", "parts/homePictures"].map((name) => `ui/kit/src/${name}.ts`)]);
+  for (const dir of ["ui/boardkit", "ui/bring", "ui/deck", "ui/draw", "ui/filetext", "ui/genui", "ui/kit", "ui/moldscript", "sdk/types"]) {
+    for (const file of readdirSync(join(root, dir), { recursive: true })) {
+      const path = join(root, dir, file);
+      if (!/\.tsx?$/.test(file) || /(?:^|[\\/])(?:node_modules|dist|test)[\\/]|\.(?:test|config|d)\.ts/.test(file) || runsAlone(path)) continue;
+      for (const s of readStatements(readFileSync(path, "utf8"), path) ?? []) {
+        if (s.kind === "import" && s.bare) assert.ok(runsAlone(resolve(dirname(path), s.from)), `${dir}/${file} imports ${s.from}, which its package.json does not name in sideEffects`);
+        else if (s.kind === "code" && !s.isDefault) assert.ok(own.has(`${dir}/${file.replaceAll("\\", "/")}`), `${dir}/${file} does something when it is read: ${s.code.slice(0, 80)}`);
+      }
+    }
+  }
 });
