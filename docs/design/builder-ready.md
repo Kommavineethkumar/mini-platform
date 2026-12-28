@@ -135,7 +135,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; eight are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; ten are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads, what is known, and what to do
 after), **Event day** (the plan minute by minute, with what is on now and one press to move the rest) and **Access desk** (who asks for a system,
@@ -146,6 +146,8 @@ was said, the answers worth keeping, and whether it gets better from week to wee
 person wrote. The eighth is **Helpers** (what there is to do, how many people it takes, and who signed up), for a school, a club or volunteers:
 a few people plan and many come now and then. The ninth is **Purchases** (who asks to buy something, who says yes, what each
 budget has left, and the list that closes the month). It pays and orders nothing: somebody orders it where they usually do and says here what it cost.
+The tenth is **Sign-offs** (what each client asked for, what they have seen, what they want changed, and who signed off what), for a studio, an
+agency or somebody who works alone.
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
   sharing from the line at the top, who added what, comments, handing over, mentions, the Agent and search.
@@ -179,6 +181,11 @@ budget has left, and the list that closes the month). It pays and orders nothing
   signed up first has the places and the rest are in reserve, in that order, and move up by themselves when a place comes free. That is worked
   out from the records, so two people who take the last place in the same moment, or somebody who was offline, end with the same list
   everywhere. Somebody without Mini is a name that an organiser writes.
+- **A client is not somebody in the app.** Sign-offs keeps what the team shows to a client and what the client said, in rounds: somebody looks
+  first, it is sent the way the team always sends things, and the answer is written down in the client's own words with who gave it and when. Mini
+  sends nothing. The page says that whoever can open the app sees every client in it and each round before it is sent, so it stays with the team, and
+  "Copy where it stands" gives one client's work without a word about another. Each change
+  the client wants is a record of its own, so two people can tick them off at once. Removing a client takes the pieces, their rounds and their changes along, and Undo brings all of it back.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
 ## What every one does

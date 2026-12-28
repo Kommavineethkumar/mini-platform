@@ -12,7 +12,7 @@ export const ROLE_BLURB: Record<OrgRole, string> = {
   approver: "Decides high-risk agent requests and reviews catalog items.",
   developer: "Can use org apps and publish apps and recipes.",
   member: "Can use org apps and request new ones.",
-  guest: "Limited access to the workspaces they are added to.",
+  guest: "Sees the workspaces they are added to, and changes nothing there.",
 };
 
 /** What a person can do once they hold the role, finishing "Dana will …" (PTL-26). */

@@ -2,12 +2,13 @@
 // work, and first adds the ones that are not installed, from the apps that come with Mini. First run, the command bar and the
 // choice after "Skip for now" all start a goal here.
 import { signal } from "@preact/signals";
-import { goalApps, goalMissing, goalsHere, startGoal, type StartGoal } from "@mini/types";
+import { goalApps, goalMissing, goalsFor, goalsHere, startGoal, type StartGoal } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "./announce";
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { columns } from "./layout";
 import { activeWorkspaceId, apps, focusView, focusedId, launchable, layout, openView, refreshApps, toast } from "./store";
+import { mayWriteInFront } from "./teamWrites";
 import { canMakeFolder, folderWords, makeFolder } from "./workspaceFolder";
 
 /** The goals started on this device, by workspace, oldest first: the Dashboard's first card moves on from them. */
@@ -30,10 +31,10 @@ function noteStarted(id: string): void {
 
 const openable = (): string[] => launchable.peek().map((a) => a.id);
 
-/** The goals that can start now: each app can be opened, or comes with Mini and is not here yet. An app the person turned off stays off. */
+/** The goals that can start now: each app can be opened, or comes with Mini and is not here yet. An app the person turned off stays off, and with view only nothing is begun for the team. */
 export function goalsNow(): StartGoal[] {
   const here = new Set(apps.value.map((a) => a.id));
-  return goalsHere(launchable.value.map((a) => a.id), [...bundledApps.value.keys()].filter((id) => !here.has(id)));
+  return goalsHere(launchable.value.map((a) => a.id), [...bundledApps.value.keys()].filter((id) => !here.has(id)), goalsFor(mayWriteInFront()));
 }
 
 /** The names of the apps a goal still has to add: "Schedule", "Reader and Notes". Empty when it can open now. */
