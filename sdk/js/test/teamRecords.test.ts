@@ -893,6 +893,13 @@ describe("back from being offline, where someone changed the same record", () =>
     expect(kim.state().back).toMatchObject({ sent: 1 });
   });
 
+  it("a record added and changed at once arrives, and nothing is asked", async () => {
+    const made = { name: "Birch", stage: "New", createdAt: 2, addedById: "kim" };
+    const { kim, sam } = await apart(async (k) => { const deals = k.store("deals"); await deals.set("n", made); await deals.set("n", { ...made, name: "Birch for Kim" }, made); }, (set) => set({ owner: "Lee" }));
+    expect(kim.clashes()).toEqual([]);
+    expect((await rowsOf(sam)).find((r) => r.id === "n")?.value).toMatchObject({ name: "Birch for Kim", addedById: "kim" });
+  });
+
   it("only the field both changed is asked about, the rest goes in", async () => {
     const { kim, now, waited } = await apart((k) => k.store("deals").set("a", { ...start, stage: "Won", owner: "Kim" }, start), (set) => set({ stage: "Lost", note: "They said no" }));
     expect(waited).toHaveLength(1);
