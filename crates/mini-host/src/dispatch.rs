@@ -1925,20 +1925,40 @@ pub(crate) fn call_mode(args: &Value) -> Option<String> {
     mode.map(String::from)
 }
 
+/// What the body of an `actions.invoke` call says about how it may run: its mode, and `onlyReads: true`, with which it runs only when
+/// the action declares that it changes nothing. That one holds for every caller, the person included.
+#[derive(Default)]
+pub(crate) struct CallTerms {
+    mode: Option<String>,
+    only_reads: bool,
+}
+
+impl CallTerms {
+    pub(crate) fn of(args: &Value) -> Self {
+        Self { mode: call_mode(args), only_reads: args.get("onlyReads").and_then(Value::as_bool) == Some(true) }
+    }
+}
+
+impl From<Option<String>> for CallTerms {
+    fn from(mode: Option<String>) -> Self {
+        Self { mode, only_reads: false }
+    }
+}
+
 /// `mode`: optional stricter agent mode for this call (CR A4), applied to agent/external actors only.
 pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>) -> MiniResult<InvokeResponse> {
-    invoke_inner(state, actor, req, mode, false, None, None).await
+    invoke_inner(state, actor, req, mode.into(), false, None, None).await
 }
 
 /// Use the install already authorized for the caller, even when the target is in another known context.
-pub(crate) async fn invoke_from_app(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, app: &InstalledApp) -> MiniResult<InvokeResponse> {
-    invoke_inner(state, actor, req, mode, false, None, Some(CallingApp { app, window: false })).await
+pub(crate) async fn invoke_from_app(state: &S, actor: Actor, req: InvokeRequest, terms: CallTerms, app: &InstalledApp) -> MiniResult<InvokeResponse> {
+    invoke_inner(state, actor, req, terms, false, None, Some(CallingApp { app, window: false })).await
 }
 
 /// [`invoke_from_app`], for a call that the app's own open view made itself (`POST /actions/invoke` with a token of that view,
 /// not of a surface). A worker, a recipe or another app that passes a call on never comes this way.
-pub(crate) async fn invoke_from_view(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, app: &InstalledApp) -> MiniResult<InvokeResponse> {
-    invoke_inner(state, actor, req, mode, false, None, Some(CallingApp { app, window: true })).await
+pub(crate) async fn invoke_from_view(state: &S, actor: Actor, req: InvokeRequest, terms: CallTerms, app: &InstalledApp) -> MiniResult<InvokeResponse> {
+    invoke_inner(state, actor, req, terms, false, None, Some(CallingApp { app, window: true })).await
 }
 
 /// The app that made a call, from the install its token was given for.
@@ -1953,14 +1973,19 @@ struct CallingApp<'a> {
 /// the token by the caller, never from the request body). Actions that return sealed content then need an
 /// approval (data protection, D7; see `release.rs`).
 pub async fn invoke_via(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via: Option<&'static str>) -> MiniResult<InvokeResponse> {
-    invoke_inner(state, actor, req, mode, false, via, None).await
+    invoke_inner(state, actor, req, mode.into(), false, via, None).await
+}
+
+/// [`invoke_via`], with all that the call's body says about how it may run.
+pub(crate) async fn invoke_on_terms(state: &S, actor: Actor, req: InvokeRequest, terms: CallTerms, via: Option<&'static str>) -> MiniResult<InvokeResponse> {
+    invoke_inner(state, actor, req, terms, false, via, None).await
 }
 
 /// Deliver an intent (CONTRACT § 3.8) to the handler action the person picked, as the **sending app**:
 /// the receiver's rules, approvals and input checks apply as for any app call, but the sender needs no
 /// `actions.invoke` grant (the person chose the handler in the chooser). See intents.rs.
 pub async fn invoke_for_intent(state: &S, sender: Actor, req: InvokeRequest) -> MiniResult<InvokeResponse> {
-    invoke_inner(state, sender, req, None, true, None, None).await
+    invoke_inner(state, sender, req, CallTerms::default(), true, None, None).await
 }
 
 /// Answer a keyed call from the receipt of the call that already holds its key (receipts.rs): a `conflict` denial that
@@ -1982,7 +2007,8 @@ fn replayed(state: &HostState, actor: &Actor, app: &InstalledApp, def: &ActionDe
     InvokeResponse::Denied { error, invocation: original }
 }
 
-async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool, via: Option<&'static str>, calling: Option<CallingApp<'_>>) -> MiniResult<InvokeResponse> {
+async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, terms: CallTerms, via_intent: bool, via: Option<&'static str>, calling: Option<CallingApp<'_>>) -> MiniResult<InvokeResponse> {
+    let CallTerms { mode, only_reads } = terms;
     let caller = calling.map(|c| c.app);
     let actor = effective_actor(state, actor, req.task.as_deref(), caller)?;
     if let Some(key) = req.idempotency_key.as_deref() {
@@ -2006,6 +2032,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     }
     let found_action = find_action_ref(state, &ctx, &req.action).map_err(|e| crate::made_access::missing(state, &ctx, &actor, &req.action).filter(|_| e.code == ErrorCode::NotFound).unwrap_or(e))?;
     let (app, def) = found_action.as_refs();
+    if only_reads && def.side_effect != SideEffect::None {
+        let error = MiniError::forbidden(format!("{} changes something, and this call only reads.", def.title)).with_detail(json!({ "reason": "only_reads", "action": def.id, "sideEffect": side_effect_str(def.side_effect) }));
+        return Ok(InvokeResponse::Denied { error, invocation });
+    }
     let task = req.task.as_deref();
     if let Some(t) = task {
         claim_task(state, &actor, t);
@@ -2400,7 +2430,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     RequestStatus::Allowed if crate::trust::swapped(&decided) || state.store.request_input_hash(&decided.id)?.as_deref() != Some(hash.as_str()) => {
                         // The request never held the input's secrets: they come from the call that is waiting here.
                         let again = InvokeRequest { input: restore_secrets(&decided.detail["input"], &req.input), wait_ms: 0, ..req.clone() };
-                        return run_swapped(state, actor, again, mode, via_intent, via, calling).await;
+                        return run_swapped(state, actor, again, CallTerms { mode, only_reads }, via_intent, via, calling).await;
                     }
                     RequestStatus::Allowed => {
                         use_decided(state, &decided)?;
@@ -2544,12 +2574,12 @@ fn run_swapped<'a>(
     state: &'a S,
     actor: Actor,
     req: InvokeRequest,
-    mode: Option<String>,
+    terms: CallTerms,
     via_intent: bool,
     via: Option<&'static str>,
     calling: Option<CallingApp<'a>>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = MiniResult<InvokeResponse>> + Send + 'a>> {
-    Box::pin(invoke_inner(state, actor, req, mode, via_intent, via, calling))
+    Box::pin(invoke_inner(state, actor, req, terms, via_intent, via, calling))
 }
 
 /// How long the rounds of one app's own action that found nothing to do make one activity row.
@@ -3637,6 +3667,29 @@ mod tests {
         assert!(state.store.request_list(Some(RequestStatus::Pending), 10).unwrap().is_empty(), "the rule covers it");
         assert!(matches!(call(call_mode(&json!({ "mode": "ask", "mustAsk": true }))).await, Ok(InvokeResponse::Pending { .. })));
         assert!(matches!(call(call_mode(&json!({ "mode": "full", "mustAsk": true }))).await, Ok(InvokeResponse::Pending { .. })));
+    }
+
+    /// `onlyReads` holds whoever calls, and says nothing about an action that changes nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_that_only_reads_runs_no_action_that_changes_something() {
+        let (_dir, host) = host();
+        let state = host.state.clone();
+        let mut notes = app("com.acme.notes", &["notes.make.v1", "notes.list.v1"], user(), "file", true);
+        for (a, does) in Arc::make_mut(&mut notes.manifest).actions.iter_mut().zip([SideEffect::Local, SideEffect::None]) {
+            a.side_effect = does;
+        }
+        state.store.app_upsert(&notes).unwrap();
+        let call = |action: &str, body: Value| {
+            let req = InvokeRequest { action: action.into(), input: json!({ "title": "t" }), task: None, context: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
+            let state = &state;
+            // The view that would answer is not there: a call that goes on waits for it.
+            async move { tokio::time::timeout(Duration::from_millis(300), invoke_on_terms(state, Actor::User, req, CallTerms::of(&body), None)).await }
+        };
+        let Ok(Ok(InvokeResponse::Denied { error, .. })) = call("notes.make.v1", json!({ "onlyReads": true })).await else { panic!("it changes something") };
+        assert_eq!((error.code, error.detail.unwrap()["reason"].clone()), (ErrorCode::Forbidden, json!("only_reads")));
+        for (action, body) in [("notes.make.v1", json!({})), ("notes.make.v1", json!({ "onlyReads": false })), ("notes.list.v1", json!({ "onlyReads": true }))] {
+            assert!(!matches!(call(action, body.clone()).await, Ok(Ok(InvokeResponse::Denied { .. }))), "{action} {body}");
+        }
     }
 
     /// Keys typed into a shell can be a command: an agent asks in Full too, and the person's own hand does not.

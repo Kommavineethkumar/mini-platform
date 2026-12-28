@@ -583,6 +583,107 @@ describe("comments on a record", () => {
     expect(bar()?.textContent).toContain("Acme");
   });
 
+  describe("go along with the record the app has open", () => {
+    type On = { table: string; id: string };
+    const at = (id: string): On => ({ table: "deals", id });
+    async function open(said: Said[] = []) {
+      const f = talkTeam({}, said);
+      let talk: ((table: string, id: string) => void) | undefined, turn: ((on: On | null, by: "page" | "sheet") => void) | undefined, sent: ((to: { table: string; record: string }) => void) | undefined;
+      const show = vi.fn();
+      off = mountTeamBar(f.team, document, undefined, { words, open: show, onTalk: (cb) => { talk = cb; }, onOpened: (cb) => { turn = cb; }, onSent: (cb) => { sent = cb; } }); await tick();
+      return { ...f, show, talk: async (id: string) => { talk?.("deals", id); await tick(); }, page: async (id: string | null) => { turn?.(id ? at(id) : null, "page"); await tick(); }, sheet: async (id: string | null) => { turn?.(id ? at(id) : null, "sheet"); await tick(); }, sent: async (id: string) => { sent?.({ table: "deals", record: id }); await tick(); } };
+    }
+    /** The person goes on in the app. */
+    const inApp = () => { const b = document.createElement("button"); document.body.append(b); b.focus(); return b; };
+    const about = () => /Comments on (Acme|Beta|Acorn)/.exec(bar()?.textContent ?? "")?.[1] ?? null;
+
+    it("another record's page, and closed with the last one", async () => {
+      const p = await open([ben("Who calls them?")]);
+      await p.page("a"); expect(about()).toBeNull();
+      await p.talk("a"); expect(about()).toBe("Acme");
+      await type("I will"); inApp();
+      await p.page("b");
+      expect([about(), box().value, rows()]).toEqual(["Beta", "", []]);
+      // An app says it again each time it draws; what was begun is there again with its record.
+      await p.page("b"); await p.page("a");
+      expect([about(), box().value]).toEqual(["Acme", "I will"]);
+      await p.page(null);
+      expect(about()).toBeNull();
+      expect(bar()?.querySelector(".mt-box")).toBeNull();
+      await p.page("b"); expect(about()).toBeNull();
+    });
+
+    it("an app that puts one record's page in place of another's does not close them in between", async () => {
+      const p = await open();
+      await p.page("a"); await p.talk("a"); inApp();
+      void p.page(null); await p.page("b");
+      expect(about()).toBe("Beta");
+    });
+
+    it("one chosen from the line's own list stays until the app opens another, and the way back is still that list", async () => {
+      const p = await open([ben("Who calls them?")]);
+      await p.page("b");
+      await press("1 comment"); await press("Acme"); inApp();
+      await p.page("b"); expect(about()).toBe("Acme");
+      await p.page("c"); expect(about()).toBe("Acorn");
+      await press("Back"); expect(rows()[0]).toContain("Acme");
+    });
+
+    it("Mini's window makes way for them, and its end does not close them", async () => {
+      const p = await open();
+      await p.page("b"); await p.sheet("a");
+      // The window closes and the comments open in one press.
+      void p.sheet(null); await p.talk("a");
+      expect(about()).toBe("Acme");
+      inApp(); await p.page("b"); expect(about()).toBe("Acme");
+      await p.sheet("c"); expect(about()).toBe("Acorn");
+      await p.sheet(null); expect(about()).toBe("Beta");
+      await p.page(null); expect(about()).toBeNull();
+      await p.sheet("a"); void p.sheet(null); await p.talk("a"); inApp();
+      await p.sheet("c"); await p.sheet(null); expect(about()).toBe("Acorn");
+    });
+
+    it("not under the hands of somebody who writes: with their next press in the app", async () => {
+      const p = await open();
+      await p.page("a"); await p.talk("a"); await type("I think");
+      await p.page("b");
+      expect([about(), box().value]).toEqual(["Acme", "I think"]);
+      const b = inApp(); expect(about()).toBe("Acme");
+      b.click(); await tick();
+      expect([about(), box().value]).toEqual(["Beta", ""]);
+      // What they send meanwhile is about the record they wrote it for, and then the comments go along.
+      await p.talk("a"); expect(box().value).toBe("I think");
+      await p.page("c"); await press("Comment");
+      expect(p.comment).toHaveBeenLastCalledWith("deals", "a", "I think");
+      expect(about()).toBe("Acorn");
+    });
+
+    it("an answer that was begun is an answer again when its record comes back", async () => {
+      const p = await open([ben("Who calls them?")]);
+      await p.page("a"); await p.talk("a"); await press("Reply"); await type("Me"); inApp();
+      await p.page("b"); await p.page("a");
+      expect([box().value, box().getAttribute("placeholder")]).toEqual(["Me", "Write a reply"]);
+    });
+
+    it("a record that somebody sent has its own comments at once, also in an app that does not say what it shows", async () => {
+      const p = await open([ben("Who calls them?"), ben("And them?", { id: "b" })]);
+      await p.page("a"); await p.talk("a"); await type("I think");
+      await p.sent("b");
+      expect(p.show).toHaveBeenCalledWith("deals", "b");
+      expect([about(), rows()]).toEqual(["Beta", ["And them? | Ben"]]);
+      await p.sent("a"); expect(box().value).toBe("I think");
+    });
+
+    it("a record that somebody took away is said, and a private one has none", async () => {
+      const p = await open();
+      await p.page("a"); await p.talk("a"); inApp();
+      p.records.splice(0, 1); p.to({}); await p.page(null);
+      expect(bar()?.textContent).toContain("Someone removed this record.");
+      await p.page("b"); expect(about()).toBe("Beta");
+      await p.page("own"); expect(about()).toBeNull();
+    });
+  });
+
   it("tells Mini which record's comments are open, and hands it to a teammate where that is possible", async () => {
     const { team } = talkTeam({ here: ["Lee"] }, [ben("Who calls them?")]), hand = vi.fn(), shows: unknown[] = [];
     let may = false, handed: ((on: { table: string; id: string }) => void) | undefined;
@@ -1125,6 +1226,22 @@ describe("opened at a record a teammate sent", () => {
     expect(team.join).toHaveBeenCalledOnce();
     expect(open).toHaveBeenCalledWith("deals", "a");
   });
+  it("an app that was closed waits until it knows whether the records are shared", async () => {
+    const f = fakeTeam({ available: false }), open = vi.fn();
+    let known = () => {};
+    Object.assign(f.team, { say: vi.fn(), checked: new Promise<void>((r) => { known = r; }) });
+    off = mountTeamBar(f.team, document, undefined, { open, onSent: (cb) => cb(sent) }); await tick();
+    f.to({}); await tick();
+    f.to({ available: true, shared: true, sharedBy: "Asha", undecided: true }); known(); await tick();
+    expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
+    await press("Open the shared records");
+    expect(open).toHaveBeenCalledWith("deals", "a");
+  });
+  it("lets go of it where there is no team", async () => {
+    const { open, to } = await at({ available: false });
+    to({ available: true, shared: true, using: "team" }); await tick();
+    expect(open).not.toHaveBeenCalled();
+  });
   it("lets it be: the line is as it was, and nothing opens later", async () => {
     const { open, to } = await at({ shared: true, sharedBy: "Asha" });
     await press("Not now");
@@ -1259,6 +1376,13 @@ describe("changes made with no connection", () => {
     expect(settleClash).toHaveBeenLastCalledWith("deals/b", "theirs");
     expect(bar()?.querySelector("li")).toBeNull();
     expect(bar()?.textContent).toContain("Shared with Design");
+  });
+  it("names what the record belongs to, where its own name fits many", async () => {
+    const { team } = fakeTeam({ ...on, clashes: 1 }), w = { people: { one: "person", title: "name" }, months: { one: "month", title: "month", fields: [{ name: "marks", type: "long" }, { name: "person", type: "link", table: "people" }] } };
+    Object.assign(team, { records: () => [{ table: "people", id: "p", value: { name: "Kai" }, at: 1 }], clashes: () => [{ key: "months/a/marks", table: "months", id: "a", kind: "field", field: "marks", mine: "8 Late", theirs: "8 Away", value: { month: "2026-12", person: "p" }, by: "Sam Lee", at: 1 }] });
+    off = mountTeamBar(team, document, undefined, { words: w }); await tick();
+    await press("Choose");
+    expect(bar()?.querySelector("li")?.textContent).toContain("Marks of 2026-12 · Kai");
   });
   it("names both where it is about a record of another app, and offers no way to keep the two in one", async () => {
     const { team } = fakeTeam({ ...on, clashes: 1 }), w = { deals: { one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "customer", type: "record", was: ["client"] }] } };

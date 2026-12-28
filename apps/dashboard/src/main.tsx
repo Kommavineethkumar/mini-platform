@@ -89,6 +89,8 @@ mini.ready().then(async () => {
   mini.on("apps.changed", () => { if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
   // A dropped event or a reconnect may have hidden an apps change: look again.
   mini.onResync?.(() => { store.docOwed = true; if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
+  // Mini read a widget again (its app changed something, here or at a teammate's): the tile takes what Mini has now.
+  mini.on("widget.changed", (e) => { const { app, widget } = e as { app?: unknown; widget?: unknown }; if (typeof app === "string" && typeof widget === "string") store.widgetChanged(app, widget); });
   mini.on("activity.appended", (e) => { const a = (e as { activity?: { appId?: string } }).activity; if (a?.appId === "dev.mini.dashboard" && !store.hidden) void store.pullInbox(); });
 
   wirePins({ view: mini.view, initial: () => mini.intents?.initial() ?? null, onIntent: (fn) => { mini.on("intent", fn); }, onParams: (fn) => { mini.on("params", fn); }, store });

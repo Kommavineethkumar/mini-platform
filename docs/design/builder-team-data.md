@@ -56,6 +56,10 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   opens Mini's comments at that record, after a press only, and closing them goes back to what was pressed. The app learns how many there are and no word of
   them, and it can't write one. Ready-made apps have the button on a record's page, and so has the window Mini draws for a record.
 - A comment is new like a change is: **1 new comment, with your name** when it has `@Kim` or Kim's whole name in it. A press on it opens the talk.
+- **Open comments go along with the record that is open.** The page of another record, or Mini's window for one, and they are about that one; leaving a
+  record's page closes the comments on it. A record that a teammate sent opens with its own comments in place of the last one's. What was begun, an answer too, is there
+  again with its record. They stay put while something is sent or somebody writes (a meeting can turn the page for them), and go along with that person's next press in
+  the app. Mini's window makes way for the comments, so its end closes none. The app only says what is on show (`mini.viewing`); `onOpened` in `teamBar.ts` does the rest.
 - **`@` in the box** offers the names of the people who use the shared records; one more letter leaves fewer. The arrow keys and Enter or Tab
   pick one, a press does too, and Escape closes the list alone. Where two people share a first name the whole name is written, and then it is
   new "with your name" only for that one of them.
@@ -235,6 +239,7 @@ another one for single people.
 | `edit` | also change and remove anyone's records |
 | `manage` | also choose who can do what, stop sharing, and take out what others said |
 
+- A comment is changed only by whoever wrote it. `manage` can take it out, and `edit` can once the record it is about is gone.
 - Nothing set means `edit` for everybody, as before there were levels. So does an app shared earlier.
 - Whoever shares keeps `manage`, and so do the workspace's admins and owners. Guests and viewers never get past `view`, whatever is set.
   `manage` is given to a person, never to everybody.
@@ -299,6 +304,7 @@ People see who changed what and when, and take a mistake back without taking a t
   every device, the Agent and other apps. What one person does to one record within three minutes is one change, ten minutes at most.
 - **Who sees it**: whoever sees the records sees what happened to them. Someone who only looks is not told what was removed. Putting
   back needs the level that the change itself needs. **Delete this history…** and **Delete for good…** are for `manage`, and are in the audit log.
+  With a removed record that goes for good, the comments on it go too.
 - **A field that an update gave another name** ([builder-updates.md](builder-updates.md), "When a field changes") is told under the name it
   has now, and goes back with what the record keeps beside it (`also`), so the earlier version shows it too.
 - **Files** are told by name and go back with their record. A file that no record names is kept for a week, and the window says so when it may be gone.
@@ -352,7 +358,7 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
   the change waited. An app published before this joins nothing by itself and drops the later change with a message, until it is published again.
 - An app published before this does not say its version, so nobody is told that someone has that one. Guests and viewers write nothing, so theirs is not known either.
 - An app published before this names no record to Mini, and one opened from a hand-over just opens. It is up to date once it is published again.
-- A comment can be taken back by whoever wrote it, not by an admin; an admin can delete the shared records with all of them.
+- The comments offer **Take back** only to whoever wrote one. An admin can delete the shared records with all of them.
 - A level is for the whole app, not for one table or record: whoever can see the app's records sees all of them, and what is said about them. There is no "only my manager sees this one": do not share salaries this way.
 
 ## Other ways, and what a switch would take

@@ -5,6 +5,7 @@ import type { CollabScope } from "@mini/types";
 import type { MadeApp } from "./model";
 import { About } from "./About";
 import { Asks } from "./Asks";
+import { AtAGlance } from "./AtAGlance";
 import { InProjects } from "./ByProject";
 import { Keeper } from "./Keeper";
 import { News } from "./News";
@@ -18,11 +19,12 @@ export interface PartProps {
 }
 export interface MadePart { id: string; at: number; Part: ComponentType<PartProps> }
 
-/** 10 what it is, 20 what is new in it, 30 who may do what, 40 who uses it and what they ask for, 45 which projects it is in, 50 whose it is. */
+/** 10 what it is, 20 what is new in it, 25 its small live view, 30 who may do what, 40 who uses it and what they ask for, 45 which projects it is in, 50 whose it is. */
 export const PARTS: readonly MadePart[] = ([
   // sorted:begin
   { id: "about", at: 10, Part: About },
   { id: "asks", at: 40, Part: Asks },
+  { id: "glance", at: 25, Part: AtAGlance },
   { id: "keeper", at: 50, Part: Keeper },
   { id: "news", at: 20, Part: News },
   { id: "projects", at: 45, Part: InProjects },

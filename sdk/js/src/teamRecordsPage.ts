@@ -370,6 +370,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   const shown: TeamShown = { ...told, hand: (on, to, note) => { told.hand(on, to ?? personOn(team, o.words, on), note); handed?.(on); } };
   let kept: Parameters<NonNullable<BarApp["onKept"]>>[0] | undefined;
   let counts: (() => void) | undefined;
+  let turned: Parameters<NonNullable<BarApp["onOpened"]>>[0] | undefined;
   let missing: Parameters<NonNullable<BarApp["onMissing"]>>[0] | undefined;
   team.onState(() => shown.look());
   for (const t of o.tables) team.store(t).subscribe(() => shown.look());
@@ -387,13 +388,13 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   let drawLine = () => {};
   const meet = mountMeetings(team, o.doc ?? document, { ...(o.words ? { words: o.words } : {}), tables: o.tables, ...(o.open ? { open: o.open } : {}), did: (table) => did("commented on", table) }, () => drawLine());
   for (const t of o.tables) team.store(t).subscribe(() => meet.again());
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, onMeet: (cb) => { drawLine = cb; }, ...(own ? { devices: { own, files: Object.values(fields).some((f) => f.length > 0) } } : {}), ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, onOpened: (cb) => { turned = cb; }, onMeet: (cb) => { drawLine = cb; }, ...(own ? { devices: { own, files: Object.values(fields).some((f) => f.length > 0) } } : {}), ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
     onShow: (on) => shown.at("line", on ?? null), meet: () => meet.offer(), can: shown.can, hand: shown.hand, ask: shown.ask, history: (on) => past.open(on), ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
   const words = o.words;
   const others = () => team.people().filter((p) => p.id !== team.me().id);
-  return { ...store, listing: (list) => meet.listing(list), showing: (on, by) => { store.showing?.(on, by); meet.showing(on, by); },
+  return { ...store, listing: (list) => meet.listing(list), showing: (on, by) => { store.showing?.(on, by); meet.showing(on, by); turned?.(on, by); },
     handTo: () => { const s = team.state(); return s.using !== "team" || s.readOnly || s.offline || s.opening ? [] : [...new Set(others().map((p) => p.name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); },
     handOver(t, ids, to) {
       const [first, ...rest] = ids.map((id) => ({ table: t, id })).filter(shown.can);

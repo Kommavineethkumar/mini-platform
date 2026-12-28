@@ -56,6 +56,7 @@ export interface BarApp { words?: TableWords; /** The version of the app that is
   /** The person opened Mini's form to hand a record over, from anywhere in the app: the line's own offer for it is done. */ onHand?(cb: (on: NonNullable<BarAt["on"]>) => void): void;
   /** The person's own records are more or fewer now: `cb` counts them again. */ onMine?(cb: () => void): void;
   /** A teammate's hand-over or link opened the app at a shared record: `cb` brings it up. */ onSent?(cb: (at: { table: string; record: string }) => void): void;
+  /** The app has this record open now, or none: on a page of its own, or in Mini's window over it (`sheet`). `cb` has the open comments go along. */ onOpened?(cb: (on: BarAt["on"] | null, by: "page" | "sheet") => void): void;
   /** The app was opened at a record that this page does not have: `cb` says whether the line takes it from there. */ onMissing?(cb: (at: { table: string; record: string }) => boolean): void;
   /** The person's own records, views and layout on their other computers. */ devices?: BarDevices }
 /** What a person did to shared records, in the words that go on from their name. */
@@ -292,7 +293,12 @@ export function linksLine({ task, approval }: RecordLinks): string {
 const joinWords = (words: TableWords | undefined, now: number, me: () => string, linked: Linked): JoinWords => {
   const type = (table: string, name: string) => words?.[table]?.fields?.find((f) => f.name === name);
   return {
-    title: (table, value) => titleOf(table, value, words), field: fieldName, first: firstName, when: (at) => whenOf(at, now),
+    title: (table, value) => {
+      // "Marks of December" could be anybody's: what the record belongs to is named with it, as in Mini's own places (`itemTitle`).
+      const of = words?.[table]?.fields?.find((f) => f.type === "link" && f.table), up = of?.table && value[of.name] ? linked(of.table, value[of.name]) : "";
+      return `${titleOf(table, value, words)}${up ? ` · ${up}` : ""}`;
+    },
+    field: fieldName, first: firstName, when: (at) => whenOf(at, now),
     changes: (w) => fieldsOf({ table: w.table, id: w.id, by: "", at: w.at, added: false, value: w.value, ...(w.was ? { was: w.was } : {}) }, words?.[w.table], me(), linked),
     long: (table, name) => type(table, name)?.type === "long",
     value: (table, name, v) => {
@@ -681,12 +687,44 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   const give = (next: Given[]) => { given = next; clearTimeout(fades); if (next.length) fades = setTimeout(() => { given = []; draw(); }, GIVEN_MS); };
   /** These are handed over or let go, and what was written down about them with them. */
   const settled = (all: readonly Given["on"][]) => give(given.filter((g) => !all.some((on) => same(g.on, on) || isAbout(team.records(), app.words, g.on, on))));
+  /** What was being written in answer to a comment, or in place of one, by record: it is there again with the record. */
+  const modes = new Map<string, Mode>();
   let at: BarAt = {}, box: HTMLInputElement | HTMLTextAreaElement | null = null, names: NamePicker | null = null;
   /** What the person pressed in the app to get to the comments: they go on from there when they close them. */
   let came: Element | null = null;
   /** The button the keyboard goes on from after what was pressed (Choice.keep). */
   let keep = "";
   let panel: Panel = "none", most = ROWS, mine = 0, busy = false, error = "", gone = false, focusNext = false, asked = false, newsBy = 0, sends: Choice | undefined, recount: ReturnType<typeof setTimeout> | undefined;
+
+  /** The comments are about this record from here on. */
+  const about = (on: NonNullable<BarAt["on"]>, from?: Panel) => {
+    const key = (o: typeof on) => `${o.table}/${o.id}`;
+    if (at.on) { if (at.mode && drafts.get(sayKey(at))?.trim()) modes.set(key(at.on), at.mode); else modes.delete(key(at.on)); }
+    const mode = modes.get(key(on));
+    at = { on, ...(from ? { from } : {}), ...(mode ? { mode } : {}) };
+  };
+  /** What the app has open, and the last of it that the comments went along with. */
+  const opened: { page: BarAt["on"] | null; sheet: BarAt["on"] | null } = { page: null, sheet: null };
+  let along: { on: BarAt["on"] | null; page: boolean } = { on: null, page: false };
+  const openNow = (): typeof along => ({ on: opened.sheet ?? opened.page, page: !opened.sheet });
+  /**
+   * The open comments are about the record that is open. Not while something is sent, nor under the hands of somebody who writes: a meeting
+   * can turn the page for them. Then the comments go along with the person's next press in the app.
+   */
+  const follow = () => {
+    const next = openNow(), was = along;
+    if (gone || busy || (next.on && was.on ? same(next.on, was.on) : next.on === was.on)) return;
+    if (panel === "talk" && box && doc.activeElement === box && box.value.trim()) return;
+    along = next;
+    if (panel !== "talk" || !at.on || (next.on && same(next.on, at.on))) return;
+    const here = (on: NonNullable<BarAt["on"]>) => team.records().some((r) => r.table === on.table && r.id === on.id);
+    if (next.on && here(next.on)) about(next.on, at.from);
+    // Mini's window makes way for the comments, so its end says nothing. Leaving a record's page does.
+    else if ((next.on || was.page) && was.on && same(was.on, at.on) && here(at.on)) panel = at.from ?? "none";
+    else return;
+    most = ROWS; error = "";
+    draw();
+  };
 
   const place = () => {
     if (gone) return;
@@ -715,7 +753,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     }
     // What is offered next names how many records there are now, not when the app opened.
     if (c.go !== undefined) {
-      if (c.go === "talk" && c.on) at = { on: c.on, from: panel === "talk" ? at.from : panel };
+      if (c.go === "talk" && c.on) about(c.on, panel === "talk" ? at.from : panel);
       if (c.go === "talks" && panel === "none") drafts.delete("find");
       panel = c.go; most = ROWS;
       const back = panel === "none" && came?.isConnected ? (came as HTMLElement) : null;
@@ -738,6 +776,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     busy = false;
     await count();
     draw();
+    follow();
   };
   const write = (key: string, text: string) => { drafts.set(key, text); if (box?.getAttribute("data-box") === key) box.value = text; };
   /** They stayed with their own, or went back to them, while somebody shares: the line offers to open the shared ones with what they have. */
@@ -976,7 +1015,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   const bring = () => {
     const s = team.state();
     if (gone || !toOpen || s.opening || (!known && s.using !== "team")) return;
-    if (s.using === "team") { const to = toOpen; toOpen = null; app.open?.(to.table, to.record); }
+    if (s.using === "team") { const to = toOpen; toOpen = null; const on = { table: to.table, id: to.record }; if (panel === "talk" && !(at.on && same(at.on, on))) { about(on, at.from); most = ROWS; draw(); } app.open?.(to.table, to.record); }
     else if (!s.shared && s.available) { toOpen = null; team.say("That record is not shared any more, so it cannot be opened here."); }
     else if (!s.available) toOpen = null;
   };
@@ -994,11 +1033,14 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     if (gone || busy || doc.defaultView?.navigator.userActivation?.isActive === false) return;
     const from = doc.activeElement;
     came = from && from !== doc.body && !bar.contains(from) ? from : null;
-    at = { on: { table, id }, from: "none" };
+    about({ table, id }, "none"); along = openNow();
     panel = "talk"; most = ROWS; error = ""; focusNext = true;
     draw();
     bar.scrollIntoView?.({ block: "nearest" });
   });
+  app.onOpened?.((on, by) => { opened[by] = on; queueMicrotask(follow); });
+  const pressed = (e: Event) => { if (!bar.contains(e.target as Node | null)) follow(); };
+  for (const what of ["click", "keyup"]) listen.call(doc, what, pressed);
   app.onKept?.((on, was, now) => {
     const to = peopleOn(team, app.words?.[on.table], now, was);
     if (gone || !to.length) return;
@@ -1034,5 +1076,5 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     return true;
   });
   app.onNews?.(() => { newsBy = Date.now() + NEWS_MS; draw(); });
-  return () => { gone = true; clearTimeout(fades); clearTimeout(recount); off(); offOwn?.(); watch.disconnect(); bar.remove(); style.remove(); };
+  return () => { gone = true; clearTimeout(fades); for (const what of ["click", "keyup"]) doc.removeEventListener(what, pressed); clearTimeout(recount); off(); offOwn?.(); watch.disconnect(); bar.remove(); style.remove(); };
 }

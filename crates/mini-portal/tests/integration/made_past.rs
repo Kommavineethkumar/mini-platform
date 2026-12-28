@@ -134,6 +134,35 @@ fn the_past_goes_by_the_same_levels_as_the_records() {
 }
 
 #[test]
+fn a_record_that_is_forgotten_takes_what_was_said_about_it_along() {
+    let p = start();
+    let c = crew(&p);
+    let m = made(&p, &c);
+    let said = |table: &str, record: &str| json!({"t": table, "r": record, "text": "Call them"});
+    m.set(&c.rahul, "r1", json!({"name": "Acme"}));
+    m.ops("comments", &m.vera, json!([
+        {"op": "set", "id": "c-1", "value": said("leads", "r1")}, {"op": "set", "id": "c-2", "value": said("leads", "r2")},
+        {"op": "set", "id": "c-3", "value": said("deals", "r1")}, {"op": "set", "id": "c-4", "value": said("leads", "r1")}]));
+    let forget = || p.ok(p.delete(&format!("{}/past?id=r1", m.at("t-leads")), &c.rahul));
+    let talk = |q: &str| p.ok(p.get(&format!("{}{q}", m.at("comments")), &m.vera));
+    // A record that is still there keeps them: only its history goes.
+    assert_eq!(forget(), json!({"ok": true, "dropped": 1, "comments": 0}));
+    let head = talk("")["head"].clone();
+    m.ops("t-leads", &m.vera, json!([{"op": "del", "id": "r1"}]));
+    let stream = p.sse(&format!("/orgs/{}/events", c.w.org), &m.vera, None);
+    assert_eq!(forget(), json!({"ok": true, "dropped": 1, "comments": 2}));
+    let e = std::iter::from_fn(|| stream.next_event(std::time::Duration::from_secs(10))).find(|e| e.event == "collab.ops").expect("a notice");
+    assert!(e.data.contains("ab12cd.comments"), "{}", e.data);
+    // Whoever reads on from where they were hears of it.
+    let ops = talk(&format!("?since={head}"))["ops"].clone();
+    let gone: Vec<_> = ops.as_array().unwrap().iter().map(|o| (o["op"].as_str().unwrap(), o["id"].as_str().unwrap())).collect();
+    assert_eq!(gone, [("del", "c-1"), ("del", "c-4")]);
+    let left = talk("")["entries"].as_object().unwrap().iter().filter(|(_, e)| e["tomb"] != true).map(|(k, _)| k.clone()).collect::<Vec<_>>();
+    assert_eq!(left, ["c-2", "c-3"]);
+    assert_eq!(forget(), json!({"ok": true, "dropped": 0, "comments": 0}));
+}
+
+#[test]
 fn what_is_kept_has_an_end() {
     let p = start();
     let c = crew(&p);

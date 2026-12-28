@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 457 components that ship in Mini's downloads: 391 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 60 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 4 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
+It covers 458 components that ship in Mini's downloads: 391 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 61 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 4 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -11,7 +11,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 
 | Licence relied on | Rust crates | JavaScript packages | Native and fonts | Total |
 | --- | ---: | ---: | ---: | ---: |
-| MIT | 345 | 58 | 1 | 404 |
+| MIT | 345 | 59 | 1 | 405 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
 | Apache-2.0 | 4 | 2 | 0 | 6 |
 | Unlicense | 6 | 0 | 0 | 6 |
@@ -32,7 +32,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
 | bzip2-1.0.6 | 1 | 0 | 0 | 1 |
-| **Total** | 391 | 60 | 6 | 457 |
+| **Total** | 391 | 61 | 6 | 458 |
 
 ## Components under file-level copyleft
 
@@ -44,7 +44,7 @@ These are under the Mozilla Public License 2.0. Mini ships them unmodified. Unde
 
 ### MIT
 
-411 components, 8 versions of the text.
+412 components, 8 versions of the text.
 
 #### MIT text 1 of 8
 
@@ -217,6 +217,7 @@ Applies to:
 * fallible-iterator 0.3.0 - Copyright (c) 2015 The rust-openssl-verify Developers
 * fallible-streaming-iterator 0.1.9 - Copyright (c) 2016 The fallible-streaming-iterator Developers
 * fastrand 2.5.0
+* fflate 0.8.3 - Copyright (c) 2026 Arjun Barrett
 * field-offset 0.3.6 (linux only) - Copyright (c) 2016-2021 Diggory Blake, and other contributors.
 * filedescriptor 0.8.3 - Copyright (c) 2018 Wez Furlong
 * filetime 0.2.29 - Copyright (c) 2014 Alex Crichton
@@ -3268,6 +3269,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | @xterm/xterm | 6.0.0 | JavaScript | MIT | MIT | all |
 | codemirror | 6.0.2 | JavaScript | MIT | MIT | all |
 | crelt | 1.0.7 | JavaScript | MIT | MIT | all |
+| fflate | 0.8.3 | JavaScript | MIT | MIT | all |
 | jsqr | 1.4.0 | JavaScript | Apache-2.0 | Apache-2.0 | all |
 | pdfjs-dist | 4.5.136 | JavaScript (vendored) | Apache-2.0 | Apache-2.0 | all |
 | preact | 10.29.8 | JavaScript | MIT | MIT | all |

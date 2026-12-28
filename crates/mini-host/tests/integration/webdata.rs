@@ -280,6 +280,22 @@ async fn many_askers_are_one_visit_and_the_second_answer_costs_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_question_says_what_is_filled_in_and_where_it_goes() {
+    let t = T::start().await;
+    let app = t.app("dev.test.one", &["web.data"]).await;
+    let source = |inputs: Value, page: &str| {
+        json!({ "name": "Rates", "page": page, "every": 5, "inputs": inputs, "fields": [{ "id": "currency", "name": "Currency", "kind": "text" }, { "id": "rate", "name": "Rate", "kind": "number" }],
+            "ways": [{ "from": "table", "url": page, "table": { "columns": ["Currency", "Rate"], "name": "Exchange rates", "header": true, "at": 0, "rows": 6, "says": [["Indian rupee", "84.91"]] }, "pick": { "currency": "Currency", "rate": "Rate" } }],
+            "look": { "few": 6, "many": 6, "had": { "currency": 100, "rate": 100 }, "keys": [] } })
+    };
+    let city = json!([{ "id": "city", "name": "City", "example": "Pune" }]);
+    let (q, _) = t.answered(&app, json!({ "source": source(city, &format!("{PAGE}?city={{city}}")) }), "deny").await;
+    assert_eq!(q["detail"]["card"]["what"]["sub"], "What is filled in is sent to rates.example: City", "{q}");
+    let (q, _) = t.answered(&app, json!({ "source": source(json!([]), PAGE) }), "deny").await;
+    assert_eq!(q["detail"]["card"]["what"]["sub"], Value::Null, "{q}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_carried_source_is_data_and_nothing_else() {
     let t = T::start().await;
     let app = t.app("dev.test.one", &["web.data"]).await;

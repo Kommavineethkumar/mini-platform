@@ -476,6 +476,33 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     expect(words()).not.toMatch(/answered|asked for|Answer…/);
   }, 20_000);
 
+  it("the open comments go along with the record's page, and a record a teammate sent opens with its own", async () => {
+    const spec = SPECS.find((s) => s.id === "customers");
+    if (!spec) throw new Error("no ready-made app");
+    const row = (id: string, name: string): [string, unknown] => [`tb:customers:${id}`, { id, createdAt: 1, updatedAt: 1, name }];
+    const o = office(draft(composeApp(spec).html)), sam = o.person("Sam", "member", { kv: [row("c1", "Bo Lind"), row("c2", "Ada Berg")] });
+    const page = () => (sam.el("#record").hidden ? null : sam.el("#record-name").textContent);
+    const about = () => /Comments on (Bo Lind|Ada Berg)/.exec(sam.bar())?.[1] ?? null;
+    const box = () => sam.el("[data-mini-team-bar] .mt-box");
+    const write = (text: string) => { box().value = text; box().dispatchEvent(new sam.win.Event("input", { bubbles: true }) as unknown as Event); };
+    const search = (record: string) => sam.send({ type: "command", name: "view.params", args: { table: "customers", record } });
+    await says(sam, "Only you can see these records");
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 2 records"); await says(sam, "Shared with Sales");
+    search("c1"); await see(page, "Bo Lind");
+    await see(() => sam.el("#record-open").hidden, false);
+    sam.el("#record-open").click(); await see(about, "Bo Lind");
+    write("Who calls them?");
+    // Back to the list: nothing is open, so there is nothing to talk about. What was begun is there with the record.
+    sam.el("#back").focus(); sam.el("#back").click(); await see(about, null);
+    search("c1"); await see(page, "Bo Lind");
+    sam.el("#record-open").click(); await see(about, "Bo Lind"); expect(box().value).toBe("Who calls them?");
+    // "Open" in Mini's inbox, while this person stands in the box: they asked for the other one.
+    sam.send({ type: "command", id: "h1", name: "view.params", args: { sharedItem: "record:customers:c2" } });
+    await see(page, "Ada Berg"); expect([about(), box().value]).toEqual(["Ada Berg", ""]);
+    sam.send({ type: "command", id: "h2", name: "view.params", args: { sharedItem: "record:customers:c1" } });
+    await see(page, "Bo Lind"); expect([about(), box().value]).toEqual(["Bo Lind", "Who calls them?"]);
+  }, 15_000);
+
   it("a viewer who tries to change a shared record is told, and sees what is really there", async () => {
     const o = office(draft()), sam = o.person("Sam");
     await says(sam, "Only you");

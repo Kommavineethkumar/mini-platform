@@ -188,7 +188,7 @@ describe("All requests", () => {
     state.failAccess = true;
     act(() => render(h(Harness, {}), root));
     await findText("Retry request lists");
-    expect(root.textContent).toContain("workspace access requests");
+    await findText("workspace access requests");
     expect(root.textContent).not.toContain("No workspace, app or device requests");
     const reads = state.reads;
     state.failAccess = false;
