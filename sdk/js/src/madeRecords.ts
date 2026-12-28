@@ -85,7 +85,7 @@ export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
     if (!isRecord(said) || !isRecord(said.fields) || !["createdAt", "updatedAt"].every((k) => isRecord(items[k]) && items[k].type === "integer")) continue;
     const one = lower(appLine(said.one)), many = lower(appLine(said.many)), title = appLine(said.title);
     const takes = isRecord(a.input) && isRecord(a.input.properties) ? a.input.properties : {};
-    const add = adds.get(`${a.appId} ${besideList(a.id, "add")}`), given = isRecord(add?.properties) ? add.properties : null;
+    const add = adds.get(`${a.appId} ${besideList(a.id, "add")}`), given = isRecord(add?.properties) && Object.keys(add.properties).length ? add.properties : null;
     const fields = Object.entries(said.fields).flatMap(([name, type]): MadeField[] => {
       // a field with the name of a record's own time hides it, so such a table can't be watched
       if (!NAME.test(name) || typeof type !== "string" || !TYPES.has(type)) return [];
