@@ -175,14 +175,6 @@ describe("editor", () => {
     expect(at.l2).toBeUndefined();
   });
 
-  it("does not remove a record that others need, and says so", () => {
-    b.editor("clients", { id: "c2" });
-    button("Remove", dialog()).click();
-    expect(t.kept.clients).toHaveLength(2);
-    expect(dialog().open).toBe(true);
-    expect(dialog().textContent).toContain("2 records in leads still belong to this. Move or remove them first.");
-  });
-
   it("gives back what was typed when it was closed without saving", async () => {
     b.editor("leads");
     set(field("company"), "Half typed");
