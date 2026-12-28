@@ -156,7 +156,7 @@ after) and **Event day** (the plan minute by minute, with what is on now and one
   The form of a record adds it to the Board where Mini offers that (`mini.links`), and what has a task there says how far it is.
 - **They look soft, like the icons of apps.** White cards with round corners and a gentle shadow on Mini's own page, one pale shade where the
   eye should go first, bars and rings a little lighter than their colour, and a pale colour for each person that stays the same everywhere.
-  No thick edges, no coloured bands, no loud blocks. Words keep their contrast: a shade behind them is pale and the words on it are darker.
+  Words keep their contrast: a shade behind them is pale and the words on it are darker.
 - **Each says what everybody can read.** They keep names, dates and work, and nothing about health, pay or papers.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
