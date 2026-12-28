@@ -184,6 +184,8 @@ try {
     await priya.picture("8-comment-goes-along");
     await bar(priya).getByRole("textbox").press("Control+Enter");
     await until("Ben to see Priya's comment", async () => /1 comment/.test(await bar(ben).innerText().catch(() => "")) || /1 comment/.test(await ben.frame().locator("body").innerText()));
+    // The words of welcome of a new app lie over the page.
+    const met = priya.button("Got it"); if (await met.isVisible()) await met.click();
     await bar(priya).getByRole("button", { name: "Back", exact: true }).click(); await bar(priya).getByRole("button", { name: "Close", exact: true }).click();
     await ben.press("Undo");
     for (const p of [asha, ben, priya, lee]) { await p.sees("#list", BEFORE); await p.sees("#visits", VISITS); }
