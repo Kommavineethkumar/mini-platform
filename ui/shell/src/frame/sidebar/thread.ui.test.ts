@@ -135,13 +135,13 @@ it("switches to Groups (the stacks lens), keeps the choice for the app and moves
   expect(radio("Day")?.getAttribute("aria-checked")).toBe("true");
 });
 
-it("puts up to three of the focused app's quick actions beside the lens, shown on hover or focus; the app's name is in the top bar", () => {
+it("puts what the top bar keeps under its More beside the lens, three at most, shown on hover or focus; the app's name is in the top bar", () => {
   act(() => render(h(Both, {}), root));
   const line = () => root.querySelector('.th-head [data-rest-scope]');
   const acts = () => [...(line()?.querySelectorAll(".sb-ib") ?? [])];
   expect(root.querySelector(".th-app")).toBeNull();
   expect(line()?.querySelector('[role="radiogroup"]')).not.toBeNull();
-  expect(acts().map((b) => b.getAttribute("aria-label"))).toEqual(["New tab", "New window", "Reopen tab"]);
+  expect(acts().map((b) => b.getAttribute("aria-label"))).toEqual(["New window", "Reopen tab", "Bookmark"]);
   expect(acts().every((b) => b.getAttribute("data-rest") === "hover")).toBe(true);
   // The three words always show, so the switch reads as one; only its dot waits for hover or focus.
   expect(radios().map((r) => r.getAttribute("data-rest"))).toEqual(radios().map(() => null));

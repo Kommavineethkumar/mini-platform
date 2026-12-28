@@ -1,7 +1,7 @@
 // Get ready for someone who is coming (docs/design/project-starters.md): who they are, a first task to keep for them, and a few words.
 // They need not have joined, or been invited yet: the address they will use finds them. Nothing is sent, and the notice takes it back.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Radio, Select, Skeleton, TextArea, ago } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Radio, Select, Skeleton, TextArea, agoInline } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { MAIL_MAX, cleanMail, cleanName, keptFor, whatWords, type Coming } from "../state/coming";
 import { closeComing, comingSheet, dropComing, keepComing, keyFor, readComing, undoComing, type ComingRead, type Kept } from "../state/comingStore";
@@ -119,7 +119,7 @@ function Ready({ scope, mail: first }: { scope: CollabScope; mail: string }) {
           <ul class="coming-list" aria-labelledby="coming-list">
             {read.waiting.map((c) => (
               <li key={c.id}>
-                <span>{c.name}: {whatWords(c)}<small>{c.by.id === me ? "By you" : `By ${c.by.name}`}, {ago(c.at)}</small></span>
+                <span>{c.name}: {whatWords(c)}<small>{c.by.id === me ? "By you" : `By ${c.by.name}`}, {agoInline(c.at)}</small></span>
                 {c.by.id === me && <><Button size="sm" kind="ghost" label={`Change what is ready for ${c.name}`} disabled={busy} onClick={() => change(c)}>Change</Button><Button size="sm" kind="ghost" icon="x" title={`Take out what is ready for ${c.name}`} label={`Take out what is ready for ${c.name}`} disabled={busy} onClick={() => void drop(c)} /></>}
               </li>
             ))}

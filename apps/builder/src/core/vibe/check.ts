@@ -78,11 +78,12 @@ const TALKS: readonly RegExp[] = [
 export function measuredLook(html: string, style: HouseStyle): VibeItem[] {
   const out: VibeItem[] = [], now = styleHere(html), look = fullLook(style);
   const add = (rule: string, ok: boolean, why: string) => out.push({ rule, state: ok ? "ok" : "off", by: "measured", ...(ok ? {} : { why }) });
-  if (now) {
+  if (now && style.fit) add("The colours, sizes and headings are from Mini's set", true, "");
+  else if (now) {
     const colour = (a: string) => (isHex(a) ? a : `Mini's ${a}`);
     add(`The colour is ${colour(look.accent)}`, now.accent === look.accent, `The app uses ${colour(now.accent)}.`);
     add(look.density === "compact" ? "The size is compact" : "The size is regular", now.density === look.density, `The app is ${now.density}.`);
-    const face = { sans: "Mini's own", book: "a book face", rounded: "a round face" } as const;
+    const face = { sans: "Mini's own", book: "a book face", rounded: "a round face", mono: "a typewriter face", strong: "a heavy face" } as const;
     add(`Headings are in ${face[look.display]}`, now.display === look.display, `The app's headings are in ${face[now.display]}.`);
   } else out.push({ rule: "The colours, sizes and headings are the style's", state: "unsure", by: "measured", why: "Mini can't read the style of this app. It was made before styles, or not in Builder." });
   return out;

@@ -6,7 +6,7 @@
 // panel only hides buttons the reader cannot use.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago, useTeamWords } from "@mini/kit";
+import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago, agoInline, useTeamWords } from "@mini/kit";
 import { explain } from "./core";
 import type { Person, Task } from "./core";
 import { dayLabel } from "./plan";
@@ -478,7 +478,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit, offline = false }: WorkD
             return (
               <li key={w.decision.taskId}>
                 <b>{w.decision.title}</b> <Pill kind={s ? (s.applies ? "ok" : "warn") : "neutral"}>{s ? (s.applies ? "Applies" : "Changed") : "Last confirmed"}</Pill>
-                <div class="muted">{s?.text ?? `Reviewed under version ${w.reviewedUnder.version}`} · reviewed {ago(w.reviewedAt)}</div>
+                <div class="muted">{s?.text ?? `Reviewed under version ${w.reviewedUnder.version}`} · reviewed {agoInline(w.reviewedAt)}</div>
                 <details class="set-disc">
                   <summary>Version that applied when reviewed</summary>
                   <VersionBody v={w.reviewedUnder} />

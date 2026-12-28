@@ -1203,7 +1203,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           const r = await smokeRun(html, signal);
           smoked.current = { html, result: r };
           if (live()) setSample(r.sample);
-          return r.problems;
+          return { problems: r.problems, ...(r.seen ? { seen: r.seen } : {}) };
         },
         // Allow / Not now in the thread answer; a Stop counts as Not now, so the engine never waits on an answer that cannot come.
         approve: (added, asks) => new Promise<boolean>((resolve) => {

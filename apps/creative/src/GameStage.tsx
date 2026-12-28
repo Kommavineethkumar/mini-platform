@@ -510,7 +510,7 @@ function GameChooser({ board, veiled, onClose, onStart }: { board: Board; veiled
   const what = problem ?? (mode === "hotseat" ? `${ids.length} ${ids.length === 1 ? "seat" : "seats"}, a minute each.` : `${cardsText(ids.length)} will play${source.length > ids.length ? `, the ${veiled ? "first" : "most voted"} ${ids.length}` : ""}.`);
   return (
     <Dialog title="Play a game" sub="A game runs over this session's cards, for everyone here. Picks are never votes." onClose={onClose} width={520} class="game-sheet"
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={problem !== null} onClick={() => onStart(mode, ids)}>{`Start ${MODE_NAME[mode].toLowerCase()}`}</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={problem !== null} onClick={() => onStart(mode, ids)}>{`Start ${MODE_NAME[mode].toLowerCase()}`}</Button></>}>
       <div class="game-modes" role="radiogroup" aria-label="Game">
         {GAME_MODES.map((m) => (
           // biome-ignore lint/a11y/useSemanticElements: a tile with an icon, a name and a line is one radio; native radios cannot hold that layout without a hidden input and a label per tile.

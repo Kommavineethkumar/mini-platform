@@ -65,7 +65,7 @@ export function RestoreDialog({ onClose, onDone, given }: { /** A file chosen in
   );
   return (
     <Dialog title="Restore from a backup" sub="First look inside. Nothing changes until you choose what comes back." width={520} onClose={onClose}
-      footer={<><Button key="cancel" kind="ghost" onClick={onClose}>Cancel</Button><Button key="look" kind="primary" disabled={act.busy || !info || !typed.trim()} onClick={() => void look()}>{act.busy ? "Working…" : "See what is inside"}</Button></>}>
+      footer={<><Button key="cancel" onClick={onClose}>Cancel</Button><Button key="look" kind="primary" disabled={act.busy || !info || !typed.trim()} onClick={() => void look()}>{act.busy ? "Working…" : "See what is inside"}</Button></>}>
       <div key="open" style={column}>
         <div>
           <label class="lbl" for="mini-restore-file">Backup file ({BACKUP_EXT})</label>

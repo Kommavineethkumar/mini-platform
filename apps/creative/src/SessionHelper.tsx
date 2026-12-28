@@ -437,7 +437,7 @@ function NoteView({ note, fresh, board, roundOn, stacks, room, me, track, failed
             const n = g.cards.filter((id) => cards.has(id)).length;
             return (
               <li key={`${g.lane}:${g.cards[0]}`} style={{ "--gi": String(i) } as JSX.CSSProperties}>
-                <button type="button" class="helper-chip" aria-label={`${g.name}, ${n} cards. Show them`}
+                <button type="button" class="helper-chip" aria-label={`${g.name}, ${n === 1 ? "1 card. Show it" : `${n} cards. Show them`}`}
                   onClick={() => hold(g.cards, true, LIT_MS)} onMouseEnter={() => hold(g.cards, false)} onMouseLeave={unhover} onFocus={() => hold(g.cards, false)} onBlur={unhover}>
                   <span class="helper-chip-name">{g.name}</span><span class="helper-chip-n">{n}</span>
                 </button>

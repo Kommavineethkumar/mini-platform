@@ -5,7 +5,7 @@
 //  - `CapturePlaybook`: from a finished run, choose its inputs and review points, preview the method and publish it.
 //  - `PlaybookRunPanel`: on a run, the playbook revision it used, how it went, and what changed if a newer one is out;
 //    on a finished run that is not a playbook run, "Save as playbook" for people who may publish.
-import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago, useListMotion } from "@mini/kit";
+import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, agoInline, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import "./playbooks.css";
 import { useKeepFocusNear } from "./keyFocus";
@@ -243,7 +243,7 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
               <li key={p.id} data-flip-key={p.id}>
                 <div class="pb-row-text">
                   <div class="pb-row-title">{p.title}</div>
-                  <div class="pb-sub">Revision {p.latest} · updated {ago(p.updatedAt)}</div>
+                  <div class="pb-sub">Revision {p.latest} · updated {agoInline(p.updatedAt)}</div>
                 </div>
                 <Button size="sm" label={`Use ${p.title}`} onClick={() => setPicked(p)}>Use</Button>
               </li>
@@ -877,7 +877,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, onForked, shared 
       ) : (
         <>
           <div class="pb-sub" data-pb="pinned">
-            Revision {rev.revision} · {rev.hash.slice(0, 8)} · published {ago(rev.publishedAt)}{rev.note ? ` · ${rev.note}` : ""}
+            Revision {rev.revision} · {rev.hash.slice(0, 8)} · published {agoInline(rev.publishedAt)}{rev.note ? ` · ${rev.note}` : ""}
           </div>
           {rev.summary && <div>{rev.summary}</div>}
           {rev.sharedAction && <Section title="Pinned shared action" sub="This reference does not grant permission to run the action.">

@@ -497,7 +497,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
       {reviewedMoment && (
         <Dialog alert width={420} title="Restore this version?" sub={momentLabel(reviewedMoment)} onClose={() => { if (!busy) retireRestore(); }}
           footer={<>
-            <Button kind="ghost" disabled={busy} onClick={retireRestore}>Cancel</Button>
+            <Button disabled={busy} onClick={retireRestore}>Cancel</Button>
             <Button kind="primary" disabled={busy} onClick={() => { void restore(); }}>Restore</Button>
           </>}>
           <p class="canvas-history-note">

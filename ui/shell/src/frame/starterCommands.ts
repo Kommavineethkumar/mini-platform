@@ -27,6 +27,7 @@ import { openPolls, shownPolls } from "../state/pollsStore";
 import { openLooks, shownLooks } from "../state/lookBackStore";
 import { newRecap, openWeek } from "../state/weekRecapStore";
 import { canWrap, openWrap } from "../state/wrapUpStore";
+import { openWhatsNew, whatsNew } from "../state/whatsNew";
 import { shareable } from "./discussionCommands";
 
 export const STARTER_PREFIX = "starter.";
@@ -47,6 +48,8 @@ STARTER_COMMANDS.polls = () => { paletteOpen.value = false; openPolls(); };
 STARTER_COMMANDS.appAsks = () => { paletteOpen.value = false; const id = focused.peek()?.appId; if (id) openAppAsks(id); };
 STARTER_COMMANDS.lookBack = () => { paletteOpen.value = false; openLooks(); };
 STARTER_COMMANDS.canDo = () => { paletteOpen.value = false; openCanDo(); };
+// The offer after an update is a message that goes by itself: until the note is put away, it can still be opened from here.
+STARTER_COMMANDS.whatsNew = () => { paletteOpen.value = false; openWhatsNew(); };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "appAsks", title: "What people ask for in this app…", sub: "Report a problem or ask for a change in the app in front, and see what was asked already",
   keywords: ["report", "problem", "bug", "wrong", "broken", "fix", "change", "suggest", "suggestion", "feedback", "request", "ask", "app", "maker", "idea"], icon: "chat", available: () => canAskAbout(appById.value.get(focused.value?.appId ?? "")),
@@ -56,6 +59,9 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
 }, {
   name: "canDo", title: "What your team can do here…", sub: "The everyday things a team does in Mini, each one press away",
   keywords: ["what can my team do", "what can we do", "team", "help", "guide", "how", "together", "collaborate", "collaboration", "features", "learn", "start", "new"], icon: "users", available: () => sharedPlace.value != null,
+}, {
+  name: "whatsNew", title: "What’s new in Mini…", sub: "What the last update brought, for your team and in your apps",
+  keywords: ["what's new", "whats new", "what is new", "new", "update", "updated", "changes", "release", "version", "news"], icon: "download", available: () => whatsNew.value != null,
 }, {
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "begin", "first", "new"], icon: "plus", available: () => canStart.value,

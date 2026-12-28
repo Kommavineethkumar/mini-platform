@@ -66,7 +66,7 @@ export function RecipeLaunchDialog({ id }: { id: string }) {
   }
   return (
     <Dialog key="form" title={`New workspace from “${recipe.name}”`} sub="The template brings the apps and their arrangement, never their content." width={460} onClose={close}
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={review}>Review</Button></>}>
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={review}>Review</Button></>}>
       <Field label="Workspace name" value={workspace} onInput={setWorkspace} placeholder="Review PR 1234" autoFocus onEnter={review} />
       <Field label="Address to open (optional)" value={url} onInput={setUrl} placeholder="https://github.com/org/repo/pull/1234" mono hint="Opens in the template's Browser." onEnter={review} />
       <Field label="Command (optional)" value={command} onInput={setCommand} placeholder="gh pr checkout 1234" mono hint="Shown for you to copy. Never run for you." onEnter={review} />

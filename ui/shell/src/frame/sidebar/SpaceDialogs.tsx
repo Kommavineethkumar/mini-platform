@@ -105,7 +105,7 @@ function SpaceDialog({ space }: { space?: Space }) {
   const starts = STARTS.filter((x) => !s.spaces.some((y) => y.name.toLowerCase() === x.name.toLowerCase()));
   return (
     <Dialog title={space ? "Edit space" : "New space"} sub={space ? undefined : "A set of apps for one part of your day. Switch between spaces at the top of the sidebar."} width={space ? 420 : 500} onClose={close} typed={[name, icon, color, apps]}
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={save}>{space ? "Save" : "Make space"}</Button></>}>
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" onClick={save}>{space ? "Save" : "Make space"}</Button></>}>
       <div class="sp-form" ref={box}>
         {!space && starts.length > 0 && <ChipGroup label="Start with">{starts.map((x) => <Chip key={x.name} pressed={start === x.name} label={`Start with ${x.name}`} onClick={() => begin(x)}>{x.name}</Chip>)}</ChipGroup>}
         <div class="sp-top">
@@ -136,7 +136,7 @@ function FolderDialog({ folder, start }: { folder?: Folder; start?: string[] }) 
   };
   return (
     <Dialog title={folder ? "Edit folder" : "New folder"} sub={folder ? undefined : "Keeps a few apps together in one tile of the sidebar."} width={500} onClose={close} typed={[name, color, apps]}
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={save}>{folder ? "Save" : "Make folder"}</Button></>}>
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" onClick={save}>{folder ? "Save" : "Make folder"}</Button></>}>
       <div class="sp-form" ref={box}>
         <div class="sp-top">
           <FolderFace apps={apps} color={color} size={48} />

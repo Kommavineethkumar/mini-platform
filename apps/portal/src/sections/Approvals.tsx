@@ -1,6 +1,6 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Field, Icon, Pill, Segmented, Tile, ago, useGrantReady } from "@mini/kit";
+import { Button, Field, Icon, Pill, Segmented, Tile, ago, agoInline, useGrantReady } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, Note, RiskPill, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
@@ -333,7 +333,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
         <Tile icon="agent" size={36} color="var(--agent-ink)" />
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 style={{ margin: 0, fontSize: "var(--pt-fs-title)", lineHeight: "var(--lh-tight)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{card.title}</h2>
-          <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: 3 }}>{card.askedBy} · Requested {ago(r.createdAt)} · {fmtTime(r.createdAt)}</div>
+          <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: 3 }}>{card.askedBy} · Requested {agoInline(r.createdAt)} · {fmtTime(r.createdAt)}</div>
         </div>
         {pending ? <Pill kind={sla.level === "ok" ? "neutral" : sla.level === "warn" ? "warn" : "danger"} icon="clock">{sla.label}</Pill> : <StatusPill status={r.status} />}
       </div>

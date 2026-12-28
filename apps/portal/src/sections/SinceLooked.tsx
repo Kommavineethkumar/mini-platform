@@ -4,7 +4,7 @@
 // A picture is taken when the person closes the project. A reload or a closed window is not that: it counts only when they had
 // opened the line, or the project had been in sight for a while. Until then the older picture stays and the line comes back.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { LinkButton, Pill, ago } from "@mini/kit";
+import { LinkButton, Pill, agoInline } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import * as api from "../portal";
 import { useResource } from "../kitx";
@@ -180,7 +180,7 @@ export function SinceLooked({ row, tasks, onTab }: { row: ProjectRow; tasks: Org
   const items = [
     ...news.finished.map((t) => ({ key: t.id, title: t.title, sub: ["Finished", holder(t)].filter(Boolean).join(" · "), go: () => toTask(t) })),
     ...news.fresh.map((t) => ({ key: t.id, title: t.title, sub: [`New task${t.createdBy?.name ? ` from ${t.createdBy.name}` : ""}`, holder(t) && `With ${holder(t)}`].filter(Boolean).join(" · "), go: () => toTask(t) })),
-    ...also.changed.map((t) => ({ key: t.id, title: t.title, sub: [`Changed ${ago(t.updatedAt ?? 0)}`, t.columnName, holder(t) && `With ${holder(t)}`].filter(Boolean).join(" · "), go: () => toTask(t) })),
+    ...also.changed.map((t) => ({ key: t.id, title: t.title, sub: [`Changed ${agoInline(t.updatedAt ?? 0)}`, t.columnName, holder(t) && `With ${holder(t)}`].filter(Boolean).join(" · "), go: () => toTask(t) })),
     ...checkins.map((u) => ({ key: u.id, title: u.title || firstLine(u.body), sub: [`Check-in from ${u.author?.name ?? s.nameOf(u.authorId)}`, isHealth(u.health) ? HEALTH_LABEL[u.health] : ""].filter(Boolean).join(" · "), go: () => onTab("updates") })),
     ...(closed ? closedLately(milestones.data ?? [], closed).map((m) => ({ key: m.id, title: m.title, sub: "Milestone closed", go: () => onTab("milestones") })) : []),
     ...also.shared.map((m) => ({ key: m.id, title: m.title, sub: `${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`, go: () => s.go("shared", { tab: "snapshots", snapshot: m.id }) })),

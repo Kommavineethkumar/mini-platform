@@ -59,6 +59,14 @@ anything else leaves the app as it was. A large change is checked against its ow
 with no plan, for a small-memory model, when the app already has problems, and when the file is too large for the
 prompt to hold the budget. The person sees "Checking the app against the plan…" (the "Try it out" step).
 
+## Looking at the design
+
+After that check, a new app gets one **design review**. The smoke run has measured what its first screen shows, at desktop width and
+at 390 px, and the model reads that outline, the file and the brief's LOOK line against a short list of questions: is the first thing
+the largest, is the signature element there, does colour mean something, does the narrow window start with content. It answers with
+`@@OK` or with edit blocks for the few things that would help most. How it is held to looks only is in
+[the app kit](builder-app-kit.md#the-design-review). It costs one model call on a new app and none on a change.
+
 ## Planning a large change
 
 A change that reads like a new feature (`isLargeChange`: it says to build something and names a thing an app has,

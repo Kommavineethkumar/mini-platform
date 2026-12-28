@@ -21,7 +21,7 @@ export function PageDialog({ ctl, pages, page, onClose }: { ctl: RemoteCtl; page
   };
   return (
     <Dialog title="Page" width={460} onClose={onClose} typed={[name, icon, tone, appId]} class="pg-dialog"
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" onClick={() => void save()}>Save</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={() => void save()}>Save</Button></>}>
       <div class="pg-form">
         <Field label="Name" value={name} onInput={(v) => setName([...v].slice(0, NAME_MAX).join(""))} onEnter={() => void save()} />
         <Select label="Comes up by itself" value={appId} onChange={setAppId}
@@ -36,7 +36,7 @@ export function PageDialog({ ctl, pages, page, onClose }: { ctl: RemoteCtl; page
 export function NewPageDialog({ ctl, pages, onBlank, onFile, onClose }: { ctl: RemoteCtl; pages: Pages; onBlank: () => void; onFile: () => void; onClose: () => void }) {
   const [list] = useState(() => starters(ctl.snapshot, ctl.target.app, pages.doc, 5));
   return (
-    <Dialog title="New page" width={560} onClose={onClose} class="pg-dialog" footer={<Button kind="ghost" onClick={onClose}>Cancel</Button>}>
+    <Dialog title="New page" width={560} onClose={onClose} class="pg-dialog" footer={<Button onClick={onClose}>Cancel</Button>}>
       <div class="pg-starters">
         {list.map((s) => <StarterCard key={s.id} s={s} onPick={() => void pages.change(addPage(s.page)).then((ok) => { if (ok) { pages.pick(s.page.id); onClose(); } })} />)}
         <button type="button" class="pg-starter pg-blank" onClick={onBlank}>
