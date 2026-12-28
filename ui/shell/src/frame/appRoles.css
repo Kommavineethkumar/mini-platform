@@ -1,12 +1,14 @@
 /* Who can do what in an app somebody made (frame/AppRolesDialog.tsx): one choice for everybody on top, then the people (whoCanSee.css). */
 .who-can-do > .db { display: flex; flex-direction: column; gap: var(--sp-4); }
 .who-do-all { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--wash); }
+.who-do-project { display: flex; align-items: center; gap: var(--sp-3); padding-inline: var(--sp-3); }
+.who-do-project > button { flex: none; }
 .who-do-all .who-sees-text > span { font-weight: var(--fw-semibold); }
 .who-do-says { flex: none; color: var(--ink2); font-size: var(--fs-body); }
 /* The two choices of a row and the one above stand under each other. */
 .who-can-do .who-sees > li { padding-inline: var(--sp-3); }
 @media (max-width: 560px) {
-  .who-do-all, .who-can-do .who-sees > li { flex-wrap: wrap; }
+  .who-do-all, .who-do-project, .who-can-do .who-sees > li { flex-wrap: wrap; }
   .who-can-do .who-sees > li { padding-inline: 0; }
   .who-do-all .who-sees-text, .who-can-do .who-sees-text { flex-basis: 60%; }
 }
