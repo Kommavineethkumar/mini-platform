@@ -5,6 +5,7 @@
 import type { SharedTo } from "@mini/types/sharedItem";
 import { namePicker, type NamePicker } from "./atNames";
 import { sameData } from "./protocol";
+import { type ImportNews, withImports } from "./teamImports";
 import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
 
 type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk" | "files";
@@ -159,6 +160,23 @@ export function newsRow(c: TeamChange, words: TableWords | undefined, now: numbe
   const text = c.gone ? `${who} removed ${title}` : c.back ? `${who} put back ${title}` : c.added ? `${who} added ${title}${also.length ? `, ${namesOf(also)} changed it` : ""}` : `${namesOf([who, ...also])} changed ${title}`;
   return { key: `${c.table}/${c.id}`, text, when: whenOf(c.at, now), ...(more ? { more } : {}) };
 }
+/** One spreadsheet in words: "Asha brought in 120 leads and 3 firms from a spreadsheet". The names of some of them stand under it. */
+export function importRow(x: ImportNews, words: TableWords | undefined, now: number): NewsRow {
+  const count = (all: readonly TeamChange[]) => {
+    const by = new Map<string, number>();
+    for (const c of all) by.set(c.table, (by.get(c.table) ?? 0) + 1);
+    return namesOf([...by].sort((a, b) => b[1] - a[1]).map(([t, many]) => { const w = words?.[t], one = w?.one || "record"; return `${many.toLocaleString()} ${many === 1 ? one : w?.many || `${one}s`}`; }));
+  };
+  const who = x.by || "Someone", first = x.removed.length ? x.removed : x.added.length ? x.added : x.changed.length ? x.changed : x.restored;
+  const text = x.removed.length ? `${who} removed ${count(x.removed)} that came from a spreadsheet${x.restored.length ? ` and put ${count(x.restored)} back as ${x.restored.length === 1 ? "it was" : "they were"}` : ""}`
+    : x.restored.length ? `${who} put ${count(x.restored)} back as ${x.restored.length === 1 ? "it was" : "they were"} before a spreadsheet`
+    : x.added.length ? `${who} brought in ${count(x.added)} from a spreadsheet${x.changed.length ? ` and updated ${count(x.changed)}` : ""}`
+    : `${who} updated ${count(x.changed)} from a spreadsheet`;
+  // The ones that the most came of: the leads, not the firms that came with them.
+  const table = [...new Set(first.map((c) => c.table))].sort((a, b) => first.filter((c) => c.table === b).length - first.filter((c) => c.table === a).length)[0];
+  const names = first.filter((c) => c.table === table).map((c) => titleOf(c.table, c.value, words)), rest = first.length - Math.min(names.length, 3);
+  return { key: x.key, text, when: whenOf(x.at, now), more: rest > 0 ? `${names.slice(0, 3).join(", ")} and ${rest.toLocaleString()} more` : namesOf(names) };
+}
 
 /**
  * Who works on the same records with another version of the app. A maker often has the next one before anyone else, so the line by
@@ -180,7 +198,7 @@ function versionsOf(team: Pick<TeamRecords, "people" | "me">, version: string | 
 }
 
 /** What the line says and offers, as plain data. */
-export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack" | "comments" | "comment" | "uncomment" | "records" | "people" | "files">, app: BarApp = {}, now = Date.now(), most = ROWS, at: BarAt = {}): BarView | null {
+export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack" | "putAllBack" | "comments" | "comment" | "uncomment" | "records" | "people" | "files">, app: BarApp = {}, now = Date.now(), most = ROWS, at: BarAt = {}): BarView | null {
   const cancel: Choice = { label: "Cancel", go: "none" };
   const share = async (copy: boolean) => { await team.share({ copy }); app.did?.("shared", null); };
   const lost: Choice[] = s.unsent ? [{ label: "Send again", primary: true, run: () => team.resend() }, { label: "Let them go", danger: true, run: () => team.letGo() }] : [];
@@ -195,10 +213,16 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     if (panel === "news" && s.news) {
       // What has one's own name in it stands first; the rest stays newest first.
       const { open } = app, me = team.me().name, news = team.news(), names = othersOf(team), yours = news.filter((c) => namesMe(c, app.words, me, names));
-      const all = [...yours, ...news.filter((c) => !yours.includes(c))];
+      const all = [...yours, ...withImports(news.filter((c) => !yours.includes(c)))];
       return {
         icon: "team", text: "New since you were last here",
         rows: all.slice(0, most).map((c) => {
+          if ("removed" in c) {
+            const row = importRow(c, app.words, now);
+            return s.readOnly || s.offline || !c.removed.length ? row : { ...row, act: { label: c.removed.length === 1 ? "Put it back" : "Put them back", about: row.text, run: async () => {
+              for (const t of new Set(c.removed.map((x) => x.table))) { await team.putAllBack(t, c.removed.filter((x) => x.table === t).map((x) => x.id)); app.did?.("put back", t); }
+            } } };
+          }
           const row = newsRow(c, app.words, now, me, linked), on = { table: c.table, id: c.id };
           if (c.said) return { ...row, on };
           if (!c.gone) return { ...row, ...(open ? { open: () => open(c.table, c.id) } : {}), ...(s.talk && !s.readOnly ? { act: { label: "Comment", about: titleOf(c.table, c.value, app.words), on } } : {}) };
@@ -288,9 +312,11 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     };
     const said = s.talk ? team.comments().length : 0;
     const peers = s.here.length ? `${namesOf(s.here)} ${s.here.length === 1 ? "has" : "have"} it open too.` : "";
-    const named = s.news ? team.news().filter((c) => namesMe(c, app.words, team.me().name, othersOf(team))).length : 0;
+    const fresh = s.news ? team.news() : [], yours = fresh.filter((c) => namesMe(c, app.words, team.me().name, othersOf(team))), named = yours.length;
+    // One spreadsheet is one change, as in the list.
+    const changes = s.news - fresh.length + yours.length + withImports(fresh.filter((c) => !yours.includes(c))).length;
     const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : going ? `${n(going, "file")} ${going === 1 ? "is" : "are"} on the way to the team.` : [peers, versionsOf(team, app.version, s.readOnly).line].filter(Boolean).join(" ") || undefined;
-    return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: newOf(s.news, team.news().filter((c) => c.said).length) + (named ? `, ${s.news > 1 ? `${named} ` : ""}with your name` : ""), go: "news" as const }] : []), ...(s.talk && !s.opening && (!s.readOnly || said) ? [{ label: said ? n(said, "comment") : "Comment", go: "talks" as const }] : []), ...(held ? [{ label: `Share ${n(held, "file")}`, go: "files" as const }] : []), { label: "Manage", go: "manage" }] };
+    return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: newOf(changes, fresh.filter((c) => c.said).length) + (named ? `, ${changes > 1 ? `${named} ` : ""}with your name` : ""), go: "news" as const }] : []), ...(s.talk && !s.opening && (!s.readOnly || said) ? [{ label: said ? n(said, "comment") : "Comment", go: "talks" as const }] : []), ...(held ? [{ label: `Share ${n(held, "file")}`, go: "files" as const }] : []), { label: "Manage", go: "manage" }] };
   }
   if (s.shared && at.later) return {
     icon: "team", text: `What you opened is in the records ${s.sharedBy ?? "someone"} shares with ${s.workspace}.`,

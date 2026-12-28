@@ -20,6 +20,7 @@ import type { SaveQueue } from "./saving";
 import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES_PLAN_TEXT, hasFiles } from "./files";
 import { fileViewer } from "./fileView";
 import { launcherUndoId } from "./launch";
+import { BROUGHT_IN } from "./broughtIn";
 import { OPEN_RECORD_BUILD_TEXT } from "./openRecord";
 import { readWork, settleWork, type Work, WORK_OPS, type WorkSide } from "./worked";
 
@@ -422,7 +423,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     }
     if (f.type === "choice") {
       const found = (f.options ?? []).find((o) => same(o, String(v))) ?? f.was?.[String(v)];
-      if (typeof found !== "string") throw new Error(`"${text(v, 60, false)}" is not a ${name}. Use ${or(f.options ?? [])}.`);
+      if (typeof found !== "string") throw new Error(`"${text(v, 60, false)}" is not ${/^[aeiou]/i.test(name) ? "an" : "a"} ${name}. Use ${or(f.options ?? [])}.`);
       return found;
     }
     if (f.type === "link") {
@@ -589,7 +590,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
         continue;
       }
       if (!has || blank(given[f.name])) {
-        if (f.required && f.type !== "choice" && f.type !== "yesno") throw new Error(`Give the ${say(f)} of the ${t.one}.`);
+        if (f.required && f.type !== "choice" && f.type !== "yesno") throw new Error(say(f) === t.one ? `Write what the ${t.one} is.` : `Give the ${say(f)} of the ${t.one}.`);
         out[f.name] = empty(f);
         continue;
       }
@@ -675,7 +676,9 @@ export interface RecordStore {
    */
   saveAll?(moves: Move[], saved: (part: Move[], sure?: boolean) => void): Promise<void>;
   /** While a workspace shares what this store holds: its name, how many records a table takes, and why nothing can be changed now. */
-  sharing?(): { workspace: string; rows: number; problem?: string } | null;
+  sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
+  /** Whether this person may do that now, to a table's records or to one of them. A store without it holds only their own: always. */
+  may?(what: "add" | "edit" | "remove" | "manage", table?: string, id?: string): boolean;
   /** Calls `fn` when a record was changed by anyone, this page included; `record` is null when it is gone. Without `id`: look again at everything. */
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
@@ -696,13 +699,16 @@ export interface RecordsIo {
   any(table: string): boolean;
   /** Records a table takes. */
   limit(): number;
-  sharing(): { workspace: string; rows: number; problem?: string } | null;
+  sharing(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
+  may(what: "add" | "edit" | "remove" | "manage", table: string, id?: string): boolean;
   /** All of it or nothing: what was saved before something went wrong is taken back. The app redraws once. */
   apply(moves: Move[]): Promise<void>;
   /** The kept files, for an app that has some. */
   file?: { url(kept: unknown): Promise<string>; put(id: string, address: string): void; show(kept: unknown, all?: unknown): boolean };
   /** Calls `fn` after any change, whoever made it. */
   onChange(fn: () => void): void;
+  /** What the window itself remembers from one time to the next, on this device. */
+  note?: { get(): Promise<unknown>; set(v: unknown): Promise<unknown> };
   /** The window was closed: back to what opened it. */
   back?(): void;
 }
@@ -813,6 +819,9 @@ interface RecordBootConfig {
   prefix: string;
   seeded: string;
   rows: number;
+  /** What a record says of the spreadsheet it came from (broughtIn.ts), and where the window that brings it in keeps its notes. */
+  brought: string;
+  notes: string;
 }
 type LocalShim = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void) => Record<string, unknown>;
@@ -825,7 +834,7 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
-  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows };
+  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, notes: "mn:records" };
   return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"},${viewer});${more}})((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}));`;
 }
 
@@ -884,7 +893,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
   };
 
   mb.plug(
-    (_host, local, fail) => {
+    (host, local, fail) => {
       const any = () => Array.from(rows.values()).some((m) => m.size > 0);
       let real = !loaded || any() || local.getItem(cfg.seeded) === "1";
       const settle = () => {
@@ -906,8 +915,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       const copy = (r: AppRecord, t: TableSpec): AppRecord => {
         const out = tools.copy(r, t) as Record<string, unknown>;
         for (const f of t.hidden ?? []) out[f.name] = f.type === "choice" ? "" : tools.empty(f);
+        if (aside(t)) delete out[cfg.brought];
         return out as AppRecord;
       };
+      /** Where a record came from is Mini's to know, unless the app has a field of that name. */
+      const aside = (t: TableSpec) => !t.fields.some((f) => f.name === cfg.brought);
       const all = (t: TableSpec) => Array.from(live(t.name).values()).sort(tools.order).map((r) => copy(r, t));
       /** What removed records held in fields that were taken away: the app's own copy, which Undo puts back, does not have it. */
       const away = new Map<string, Record<string, unknown>>();
@@ -1022,7 +1034,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           remove: (id: unknown) => {
             const r = live(t.name).get(String(id));
             if (!r) return null;
-            if (t.hidden) away.set(r.id, Object.fromEntries(t.hidden.filter((f) => r[f.name] !== undefined).map((f) => [f.name, r[f.name]])));
+            const unseen = [...(t.hidden ?? []).map((f) => f.name), ...(aside(t) ? [cfg.brought] : [])].filter((name) => r[name] !== undefined);
+            if (unseen.length > 0) away.set(r.id, Object.fromEntries(unseen.map((name) => [name, r[name]])));
             live(t.name).delete(r.id);
             removed.add(r.id);
             if (real) store?.drop(t.name, r.id);
@@ -1140,7 +1153,9 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           any: (name) => (rows.get(name)?.size ?? 0) > 0,
           limit: () => store?.sharing?.()?.rows ?? cfg.rows,
           sharing: () => store?.sharing?.() ?? null,
+          may: (what, name, id) => store?.may?.(what, name, id) ?? true,
           apply,
+          ...(host ? { note: { get: async () => ((await host.cap("storage.kv", "get", { key: cfg.notes })) as { value?: unknown } | null)?.value, set: (value) => host.cap("storage.kv", "set", { key: cfg.notes, value }) } } : {}),
           ...(files ? { file: { url: fileUrl, put: files.put, show: viewFile } } : {}),
           onChange: (fn) => {
             const before = drawn;
