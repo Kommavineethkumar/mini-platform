@@ -1,0 +1,23 @@
+/* Request forms of the apps made in Builder (MadeFormsDialog.tsx): the forms, one being filled in, one being made, and a request as whoever asked sees it. */
+.mf { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; overflow-wrap: anywhere; }
+.mf p, .mf h3 { margin: 0; }
+.mf section { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.mf section + section { margin-top: var(--sp-2); }
+.mf-list { margin-inline: calc(-1 * var(--sp-2)); }
+.mf-app { display: flex; align-items: center; gap: var(--sp-2); }
+.mf-seen { display: flex; align-items: flex-start; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.mf-seen > svg { flex: none; margin-top: var(--sp-05); }
+.mf-note { color: var(--muted); font-size: var(--fs-sm); }
+.mf-pick label { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); cursor: pointer; }
+.mf-err { color: var(--danger-ink); font-size: var(--fs-sm); }
+.mf-asks { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.mf-asks > li { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border-radius: var(--r-lg); background: var(--wash); }
+.mf-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.mf-title { display: flex; align-items: center; gap: var(--sp-2); }
+.mf-title > svg { flex: none; color: var(--ok-ink); }
+.mf-facts { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); margin: 0; }
+.mf-facts dt { color: var(--muted); }
+.mf-facts dd { margin: 0; white-space: pre-wrap; }
+.mf-said { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.mf-said p { white-space: pre-wrap; }
+@media (max-width: 480px) { .mf-facts { grid-template-columns: minmax(0, 1fr); gap: 0; } .mf-facts dd { margin-bottom: var(--sp-2); } }
