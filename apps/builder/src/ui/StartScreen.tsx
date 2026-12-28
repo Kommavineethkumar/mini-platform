@@ -163,6 +163,8 @@ export interface StartScreenProps {
   sketch?: ComponentChildren;
   /** Make an app from this (Labs; ui/SeedCard.tsx): what another app handed over, above the box, and the apps that suit it, under it. */
   seed?: { card: ComponentChildren; offers: readonly SeedOffer[]; /** It is a table: its card (ui/SeedSheet.tsx) stands in the place of all of these, and of the box. */ table?: ComponentChildren };
+  /** The open app or a change to it was cut off (core/app/unfinished.ts): what it was, and the way on. */
+  cutOff?: { text: string; onGoOn: () => void; onDiscard: () => void };
   /** Why a send from another app was not filled in, in plain words. */
   problem?: string;
   onDismissProblem?: () => void;
@@ -266,6 +268,10 @@ export function StartScreen(p: StartScreenProps) {
         {p.problem && (
           <Banner tone="warn" role="status" title={p.problem}
             action={p.onDismissProblem && <Button size="sm" onClick={p.onDismissProblem}>Dismiss</Button>} />
+        )}
+        {p.cutOff && !p.trouble && (
+          <Banner tone="info" role="status" title={p.cutOff.text}
+            action={<span class="bd-start-cut"><Button size="sm" onClick={p.cutOff.onGoOn}>Go on</Button><Button kind="ghost" size="sm" onClick={p.cutOff.onDiscard}>Discard</Button></span>} />
         )}
         {/* One of these at a time, the one that can cost the person their work first. */}
         {p.trouble}
