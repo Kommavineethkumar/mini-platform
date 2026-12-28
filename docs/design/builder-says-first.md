@@ -42,7 +42,7 @@ Nobody else gets the change by this. Everyone keeps the version they have until 
 
 The words stay with the change (`Turn.said`), closed, under **What changes for people**. The page that was written is compared with the one before
 (`lossesBetween`), and what is really gone counts, not what was expected. If something that people put in no longer shows, that is said
-openly under the change, with **Keep it for them**, which puts the ask to keep it in the box. The words that were true of any change are not kept.
+openly under the change, with **Keep it for them**, which puts the ask to keep it in the box. The box over the app says it too. The words that were true of any change are not kept.
 
 When the next version is shared, what the changes since then mean for people is the first go at what they are told (`newsToTell`), as long as
 every one of those changes has words of its own.
@@ -55,4 +55,4 @@ In a narrow window the chat is on show while the words are, and the app comes ba
   from. What they add is seen there, and the one who shares it still hears what would go.
 - Who uses the app, and how many, is not asked or said.
 
-Tests: `test/say-first.test.ts`, `test/say-first.ui.test.tsx`.
+Tests: `test/say-first.test.ts`, `test/say-first.ui.test.tsx`; as four people in Mini's window, `tools/e2e/builder-update-team.e2e.mjs`.
