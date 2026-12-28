@@ -14,6 +14,7 @@
 // Like surfaces.ts this is one plain script on both sides, serialised with `toString()`: none of `recordTools`,
 // `kvRecordStore`, `bootRecords` and `recordActions` may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
+import { timesHere } from "@mini/types/recordTimes";
 import { REPEAT_OPTIONS, type RepeatPlan, repeatPlanOf, type RepeatRules, repeatRules, type Rolled } from "@mini/types/recordRepeat";
 import { IMPORT_ROWS, type rowTaker } from "./bring";
 import type { PageSaving } from "./runtime";
@@ -876,6 +877,8 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, beside, over, holder, needed, make, id, order, read, roll, linked, nextId };
 }
 /** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
+/** `kvRecordStore` for a page or a worker. */
+export const recordStoreSource = (): string => `((h,p,q)=>(${kvRecordStore.toString()})(h,p,q,(${timesHere.toString()})))`;
 export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}${tables.some((t) => t.repeats) ? `,(${repeatRules.toString()})()` : ""})`;
 
 // ---- where records are kept --------------------------------------------------------------------------
@@ -1018,9 +1021,9 @@ type CapHost = {
 
 /**
  * Records in the app's own storage, one key each. Serialised into the page and the worker. `queue` is how a page saves (saving.ts);
- * the worker has none, and writes with calls of its own.
+ * the worker has none, and writes with calls of its own. `here` puts the times of a shared record on this person's clock.
  */
-export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue): Omit<RecordStore, "load"> & { load(table: string, keep?: (saved: unknown) => unknown): Promise<unknown[]>; shared(): Promise<((table: string) => Promise<unknown[]>) | null> } {
+export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, here: (value: Record<string, unknown>) => Record<string, unknown> = timesHere): Omit<RecordStore, "load"> & { load(table: string, keep?: (saved: unknown) => unknown): Promise<unknown[]>; shared(): Promise<((table: string) => Promise<unknown[]>) | null> } {
   const call = async (op: string, args: Record<string, unknown>) => (host ? host.cap("storage.kv", op, args) : null);
   /** Everything under a key prefix, with its key. `keep` takes what it needs of each as it comes: a worker has little room. */
   const rows = async (start: string, keep: (saved: unknown) => unknown = (v) => v): Promise<[string, unknown][]> => {
@@ -1051,7 +1054,7 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue):
         const start = `${at}${table}/e/`;
         return (await rows(start)).flatMap(([k, e]) => {
           const kept = e as { value?: unknown; tomb?: true; at?: number } | null;
-          return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...kept.value, id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
+          return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...here(kept.value as Record<string, unknown>), id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
         });
       };
     },
@@ -1142,7 +1145,7 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()});${more}})(${recordToolsSource(tables)});`;
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()});${more}})(${recordToolsSource(tables)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */

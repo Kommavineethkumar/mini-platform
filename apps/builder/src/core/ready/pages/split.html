@@ -50,12 +50,12 @@ legend { padding: 0 0 7px; font-size: 13px; color: var(--muted); }
 .who[data-minus] .sum { color: var(--minus); }
 .who[data-even] .sum { color: var(--muted); }
 .who .name { overflow-wrap: anywhere; }
-.total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 4px 16px; padding: 18px 20px; border-radius: 16px; background: var(--accent); color: var(--on-accent); }
+.total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 4px 16px; padding: 18px 20px; border-radius: 16px; background: linear-gradient(145deg, color-mix(in srgb, var(--accent-light) 60%, var(--card)), var(--accent-light)); color: var(--accent-deep); }
 .total strong { display: block; font-size: clamp(30px, 8vw, 40px); line-height: 1.1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 /* Who gives what to whom. */
 .gives { display: grid; gap: 12px; }
-.give { display: grid; grid-template-columns: auto minmax(40px, 1fr) auto; align-items: center; gap: 8px 14px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.give { display: grid; grid-template-columns: auto minmax(40px, 1fr) auto; align-items: center; gap: 8px 14px; padding: 16px; }
 .give .way { display: grid; justify-items: center; gap: 2px; min-width: 0; }
 .give .way strong { font-size: 19px; font-variant-numeric: tabular-nums; }
 .give .way svg { width: 100%; height: 12px; color: var(--muted); }
@@ -304,7 +304,7 @@ function drawEven() {
   $("gives").replaceChildren(...(list.length ? list.map((p) => {
     const from = personOf(g, p.from), to = personOf(g, p.to), way = el("div", { class: "way" }, el("strong", null, money(p.n)));
     way.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 100 12" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M0 6h98M93 1l6 5-6 5"></path></svg>');
-    return el("div", { class: "give" }, el("div", { class: "end" }, face(from, true), from.name), way, el("div", { class: "end" }, face(to, true), to.name),
+    return el("div", { class: "panel give" }, el("div", { class: "end" }, face(from, true), from.name), way, el("div", { class: "end" }, face(to, true), to.name),
       el("button", { class: "button", type: "button", "aria-label": `${from.name} has paid ${to.name} ${money(p.n)}`, onclick: () => {
         const undo = before();
         g.costs.push({ id: uid(), what: "Paid back", back: true, amount: p.n, by: p.from, for: [p.to], date: today() });
