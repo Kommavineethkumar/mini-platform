@@ -26,6 +26,8 @@ const PIECE = /^(?:\/\*\*.*\*\/\n)?(?:function (\w+)\((?:.*\}|[\s\S]*?\n\})|cons
 function usedBy(page: string): string {
   let all = script.trim();
   if (!copies(page)) all = all.replace(/\/\/ ---- Copying as text ----\n[\s\S]*?(?=\/\/ ---- Drawing)/, "");
+  // Nothing here has a name that a hand-over changes.
+  if (!/\bHOLDS\b/.test(page)) all = all.replace(/\/\*\* Handed over in Mini[\s\S]*?\n\}\);\n/, "");
   for (let was = ""; was !== all; ) {
     was = all;
     all = all.replace(PIECE, (piece, fn?: string, value?: string) => ((page + was).match(new RegExp(`\\b${fn ?? value}\\b`, "g"))?.length === 1 ? "" : piece));
