@@ -17,6 +17,7 @@ import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
 import { useMoreRows, useRowMotion } from "../pages/common/hooks";
+import { acrossListed } from "../state/acrossDayStore";
 import { audienceContext, lockedNow } from "../state/audience";
 import { deskHourOn, listedAbove } from "../state/deskHourStore";
 import { glanceRequest, shields } from "../state/glanceSafe";
@@ -25,7 +26,6 @@ import { entryDoing, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, rec
 import { appsInOrder, appsShown, blocksOf, FIRST_MAX, moved, orderFirst, setFirstApps } from "../state/homeArrange";
 import { arrange, arrangingHome, canArrange, homeView, openArrange } from "../state/homeArrangeStore";
 import { homeIdeas, homeIdeasOff } from "../state/homeIdeas";
-import { acrossListed } from "../state/acrossDayStore";
 import { isKept } from "../state/homeKeptStore";
 import type { HomePartId } from "../state/homeParts";
 import { newsOfProjects } from "../state/homeProjectsNewsStore";

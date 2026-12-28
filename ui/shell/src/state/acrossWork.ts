@@ -7,6 +7,7 @@
 import { parseDatesList } from "@mini/sdk/dates";
 import type { Context, ContextsTree } from "@mini/types";
 import { plainName } from "@mini/types/projectNames";
+import { clock } from "./acrossDay";
 import type { Got } from "./askApp";
 import { resolveContext } from "./contextSwitch";
 import { dueWords } from "./crossSources";
@@ -43,7 +44,7 @@ export function readOrgTasks(raw: unknown, account: string, org: string): Got<Wo
 
 /**
  * `teamboard.tasks.list.v1` of a personal workspace. Done is what Board calls done: the reviewed board's own column, else the last one.
- * A task whose column is not known is left out: it may be done.
+ * A task whose column is not known is left out: it may be done. So are the cards a new Board starts with: they show how it works, and nobody has them to do.
  */
 export function readBoardTasks(out: unknown, context: Context): Got<WorkTask[]> {
   const o = row(out), board = row(o.board);
@@ -51,7 +52,7 @@ export function readBoardTasks(out: unknown, context: Context): Got<WorkTask[]> 
   const done = str(board.doneColumn) || str(rows(board.columns).at(-1)?.id);
   return rows(o.tasks).flatMap((t): WorkTask[] => {
     const id = str(t.id), title = plainName(t.title), column = str(t.columnId);
-    return id && title && done && column && column !== done ? [{ id, title, day: dayOr(t.due), at: num(t.updatedAt), context }] : [];
+    return id && title && done && column && column !== done && t.starter !== true ? [{ id, title, day: dayOr(t.due), at: num(t.updatedAt), context }] : [];
   });
 }
 
@@ -161,10 +162,10 @@ export const workElsewhere = (rows: readonly WorkRow[]): boolean => rows.some((r
 
 // ---------------------------------------------------------------- words
 
-/** A record is on a day, it is not due: "Today", "Fri", "Jan 5". */
+/** A record is on a day, it is not due: "Today", "Fri", "Jan 5". Its time is written as the hours above the list are. */
 function recordWords(r: WorkRecord, now: number): string {
   const day = dueWords(r.day, now).replace(/^Due /, "");
-  return `${day.slice(0, 1).toUpperCase()}${day.slice(1)}${r.time ? `, ${r.time}` : ""}`;
+  return `${day.slice(0, 1).toUpperCase()}${day.slice(1)}${r.time ? `, ${clock(Date.parse(`${r.day}T${r.time}`))}` : ""}`;
 }
 /** A row for a screen reader: everything on it, in one sentence each. */
 export const rowWords = (r: WorkRow): string =>

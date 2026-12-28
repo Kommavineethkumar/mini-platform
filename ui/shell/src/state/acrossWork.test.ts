@@ -1,6 +1,7 @@
 // The list of "Your work across workspaces": what is read of each place, one row for one piece of work, the workspace on each, and its order.
 import { describe, expect, it } from "vitest";
 import type { ContextsTree, OrgNotification } from "@mini/types";
+import { clock } from "./acrossDay";
 import { WORK_MAX, moreWork, placeIn, readBoardTasks, readOrgTasks, readRecords, rowWords, say, unreadWords, workElsewhere, workRows, type WorkInput, type WorkRecord, type WorkTask } from "./acrossWork";
 import { group, toItems } from "./inboxLogic";
 
@@ -33,6 +34,7 @@ describe("what a place said", () => {
     expect(ids({ board: { columns }, tasks })).toEqual(["a", "b"]);
     expect(ids({ board: { columns, doneColumn: "review" }, tasks })).toEqual(["a", "c"]);
     expect(ids({ tasks })).toEqual([]);
+    expect(ids({ board: { columns }, tasks: [t("a", "todo"), { ...t("shows how", "todo"), starter: true }] })).toEqual(["a"]);
     expect(ids({})).toBe("failed");
   });
   it("an app's dates: all of them in a personal workspace, in a team's only what is the person's, and nothing that is over", () => {
@@ -75,7 +77,7 @@ describe("one list", () => {
     }).rows;
     expect(got.map((r) => r.title)).toEqual(["asked", "late", "visit", "today", "tomorrow", "friday", "new", "old"]);
     expect(got.map((r) => r.late)).toEqual([false, true, false, false, false, false, false, false]);
-    expect(got.find((r) => r.title === "visit")).toMatchObject({ kind: "record", from: "Visits", when: "Today, 09:00" });
+    expect(got.find((r) => r.title === "visit")).toMatchObject({ kind: "record", from: "Visits", when: `Today, ${clock(Date.parse(`${TODAY}T09:00`))}` });
     expect(got[1]?.place.name).toBe("Personal");
   });
   it("a task somebody also asks about is one row, with the task's day", () => {
