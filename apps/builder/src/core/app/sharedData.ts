@@ -145,9 +145,12 @@ export function stripComments(code: string): string {
 
 /** Fields that say how to reach or pay a person, or what only they should tell. Offered only when the app names them itself. */
 const PERSONAL = /(?:^|[^a-z])(?:e-?mail|phone|mobile|tel|whatsapp|address|birth(?:day|date)?|dob|salary|wage|pay|iban|bank|account|card|passport|ssn|tax|password|passcode|pin|secret|token|health|medical|diagnosis|allerg(?:y|ies)|private)(?![a-z])/i;
-const describesIt = (f: TableField): boolean => f.type !== "long" && f.type !== "email" && !PERSONAL.test(humanLabel(f.name)) && !PERSONAL.test(f.label ?? "")
+/** The same for a field that is called this and nothing more: "Contact next" is a date, "Contact" is somebody's number. */
+const PERSONAL_NAME = /^\s*(?:contacts?(?: details| info| number)?|food|diet|dietary needs|medicines?|medication|symptoms?)\s*$/i;
+const isPersonal = (name: string): boolean => PERSONAL.test(name) || PERSONAL_NAME.test(name);
+const describesIt = (f: TableField): boolean => f.type !== "long" && f.type !== "email" && !isPersonal(humanLabel(f.name)) && !isPersonal(f.label ?? "")
   // Under another name it still holds what people put in before.
-  && !(f.moved ?? []).some((o) => o.type === "email" || PERSONAL.test(humanLabel(o.name)));
+  && !(f.moved ?? []).some((o) => o.type === "email" || isPersonal(humanLabel(o.name)));
 
 /** What the rows of a set from `table` are, when the set has the field that names one. */
 function recordOf(table: TableSpec, fields: readonly SharedFieldSpec[], said?: string): SharedRecordSpec | undefined {
