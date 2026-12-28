@@ -156,7 +156,7 @@ describe("a whole recipe, pasted", () => {
 });
 
 describe("shopping", () => {
-  const empty = (): Shopping => ({ lines: {}, meals: {}, groups: {} });
+  const empty = (): Shopping => ({ lines: {}, meals: {}, groups: {}, known: {} });
   let n = 0;
   const id = (): string => `i${++n}`;
   const type = (s: Shopping, text: string) => put(s, typedNeeds(text, s.groups), id, ++n);
