@@ -466,6 +466,22 @@ describe("the ready-made apps for a team", () => {
     });
   });
 
+  it("asks for a new yes when one person said yes to an amount while another made it more", { timeout: 60_000 }, async () => {
+    await use({ ...purchases, html: purchases.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      const { buys } = (by.win as unknown as { kept: { buys: { all(): { id: string }[]; update(id: string, v: object): void } } }).kept;
+      await by.press("Spent"); await by.press("Add a budget");
+      await by.fill({ name: "Office", owner: "Tom Reed", monthly: "300" });
+      await by.press("Ask to buy");
+      await by.fill({ what: "Desk lamp", cost: "40", askedBy: "Mina Park" });
+      // Both were away: the yes was to 40, and 90 arrives beside it.
+      buys.update(buys.all()[0]?.id ?? "", { state: "Approved", asked: 40, answeredBy: "Tom Reed", cost: 90 }); await drawn();
+      expect(by.text("#buy")).toBe("");
+      expect(by.text("#waiting")).toMatch(/Desk lamp.*Mina Park asks.*Tom Reed said yes to \$40/);
+      await by.press("Approve: Desk lamp");
+      expect(by.text("#buy")).toMatch(/Desk lamp.*Tom Reed said yes.*\$90/);
+    }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+
   it("closes a month with its list, keeps what it adds up to, and starts the next one the same", { timeout: 60_000 }, async () => {
     await use(purchases, async (by) => {
       await by.press("Spent");
