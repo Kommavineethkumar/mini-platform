@@ -1,6 +1,6 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: these strings are pieces of the app's own script, whose template literals run there
 // Ready-made apps for looking after things (spec.ts says what each part is): what people report, visits, plants and goals.
-import { js, NOTE_LOOK, NOTES, on, type ReadySpec, STYLES } from "./spec";
+import { HUE, js, NOTE_LOOK, NOTES, on, type ReadySpec, STYLES } from "./spec";
 
 const feedback: ReadySpec = {
   id: "feedback", name: "Bugs and feedback", icon: "chat", style: STYLES.feedback,
@@ -17,13 +17,14 @@ const feedback: ReadySpec = {
     closed: { kind: "list", label: "Finished", about: "what is done or will not be done", table: "reports", keep: js("(r) => !isOpen(r)"), search: js("(r) => [r.title, r.part, r.from, r.details]"), sort: js("(a, b) => b.updatedAt - a.updatedAt"), empty: ["Nothing finished yet", "A report moves here when its status is Done or Not now."] },
   },
   show: {
-    reports: { sub: js("(r) => line(r.kind, r.part, r.from && `from ${r.from}`)"), tag: js("(r) => r.status"), done: js("(r) => !isOpen(r)"), steps: { field: "timesAsked", more: "One more asked" } },
+    reports: { lead: js("(r) => mark(r.kind)"), sub: js("(r) => line(r.kind, r.part, r.from && `from ${r.from}`)"), tag: js("(r) => r.status"), done: js("(r) => !isOpen(r)"), steps: { field: "timesAsked", more: "One more asked" } },
     notes: NOTE_LOOK,
   },
   pages: {
     reports: { sub: js("(r) => line(r.kind, `added ${dateWords(dayOf(new Date(r.createdAt)))}`)"), quick: ["status"], facts: ["part", "from", ["Asked", js('count(r.timesAsked || 0, "time", "times")')]], texts: ["details", "photo"], lists: [{ table: "notes", by: "report", sort: js('newestFirst("date")'), notes: true }] },
   },
-  tones: { "Looking at it": "wait", Planned: "wait", Done: "calm", "Not now": "calm" },
+  hues: { New: HUE.violet, "Looking at it": HUE.amber, Planned: HUE.blue, Done: HUE.green, "Not now": HUE.grey, Problem: HUE.red, Idea: HUE.amber, Question: HUE.blue },
+  marks: { Problem: "warn", Idea: "idea", Question: "chat" },
   headline: js(`() => {
   const open = rows("reports").filter(isOpen);
   const broken = open.filter((r) => r.kind === "Problem").length;
@@ -71,19 +72,19 @@ const visits: ReadySpec = {
       filters: { Place: js('(r) => nameOf("places", r.place)'), Person: js("(r) => r.who") }, sort: js('byDate("due")'), group: js("(r) => dueGroup(r.due)"), empty: ["Nothing to fix", "Add what you find on a visit, with who fixes it and by when."] },
     visits: { kind: "list", label: "Visits", about: "every visit, the newest first, with its result", table: "visits", search: js('(r) => [nameOf("places", r.place), r.by, r.whatISaw]'),
       filters: { Result: js("(r) => r.result"), Place: js('(r) => nameOf("places", r.place)') }, sort: js('newestFirst("date")'), group: js('(r) => asDate(r.date).toLocaleDateString(undefined, { month: "long", year: "numeric" })'), empty: ["No visits yet", "Add one while you are there. You can take a photo with it."] },
-    places: { kind: "list", label: "Places", about: "each place with its last visit, and when the next one is due", table: "places", search: js("(r) => [r.place, r.address, r.contact]"), sort: js('byName("place")'), empty: ["No places yet", "Add a building, a garden, a machine or a shop you look after."] },
+    places: { kind: "list", label: "Places", cards: true, about: "each place with its last visit, and when the next one is due", table: "places", search: js("(r) => [r.place, r.address, r.contact]"), sort: js('byName("place")'), empty: ["No places yet", "Add a building, a garden, a machine or a shop you look after."] },
   },
   show: {
-    places: { sub: js('(r) => { const last = lastOf(r); return line(last ? `Last visit ${dateWords(last.date)}` : "No visit yet", openAt(r) > 0 && `${openAt(r)} to fix`); }'), tag: js('(r) => lastOf(r)?.result || ""'), due: js("nextVisit") },
-    visits: { title: js('(r, from) => (from === "places" ? dateWords(r.date) : nameOf("places", r.place) || "Removed place")'), sub: js('(r, from) => line(from !== "places" && dateWords(r.date), r.by, (r.photo || r.secondPhoto) && "with photos")'), tag: js("(r) => r.result") },
-    fixes: { sub: js('(r, from) => line(from !== "places" && nameOf("places", r.place), r.who, often(r.repeats))'), due: js("(r) => r.due"), done: js("(r) => r.fixed"), tick: js("(r) => ({ fixed: !r.fixed })"), tickWord: "Fixed" },
+    places: { lead: js("(r) => mark(\"\", r.place)"), sub: js('(r) => { const last = lastOf(r); return line(last ? `Last visit ${dateWords(last.date)}` : "No visit yet", openAt(r) > 0 && `${openAt(r)} to fix`); }'), tag: js('(r) => lastOf(r)?.result || ""'), due: js("nextVisit") },
+    visits: { lead: js("(r) => leaf(r.date)"), title: js('(r, from) => (from === "places" ? dateWords(r.date) : nameOf("places", r.place) || "Removed place")'), sub: js('(r, from) => line(from !== "places" && dateWords(r.date), r.by, (r.photo || r.secondPhoto) && "with photos")'), tag: js("(r) => r.result") },
+    fixes: { lead: js("(r) => face(r.who)"), sub: js('(r, from) => line(from !== "places" && nameOf("places", r.place), r.who, often(r.repeats))'), due: js("(r) => r.due"), done: js("(r) => r.fixed"), tick: js("(r) => ({ fixed: !r.fixed })"), tickWord: "Fixed" },
   },
   pages: {
     places: { sub: js("(r) => r.address"), facts: ["contact", ["Next visit", js("dateWords(nextVisit(r))")]], texts: ["notes"],
       lists: [{ table: "fixes", by: "place", sort: js('(a, b) => a.fixed - b.fixed || byDate("due")(a, b)'), empty: "Nothing to fix here." }, { table: "visits", by: "place", sort: js('newestFirst("date")'), empty: "No visit yet." }] },
     visits: { sub: js("(r) => line(dateWords(r.date), r.by)"), quick: ["result"], facts: [], texts: ["whatISaw", "photo", "secondPhoto"] },
   },
-  tones: { "All fine": "calm", "Something to fix": "wait", "Not safe": "hot" },
+  hues: { "All fine": HUE.green, "Something to fix": HUE.amber, "Not safe": HUE.red },
   headline: js(`() => {
   const open = rows("fixes").filter((r) => !r.fixed);
   const due = rows("places").filter((p) => nextVisit(p) && daysTo(nextVisit(p)) <= 7).length;
@@ -147,16 +148,18 @@ const plants: ReadySpec = {
   views: {
     today: { kind: "list", label: "Water next", about: "the plants to water now and in the next days; tick one when it is watered", table: "plants", keep: js("(r) => daysTo(waterOn(r)) <= 3"), search: js("(r) => [r.name, r.where]"),
       sort: js("(a, b) => waterOn(a).localeCompare(waterOn(b)) || byName(\"name\")(a, b)"), group: js('(r) => (daysTo(waterOn(r)) <= 0 ? "Water now" : "Next 3 days")'), empty: ["Nothing needs water", "Plants show here three days before they need it."] },
-    all: { kind: "list", label: "All plants", about: "every plant by where it stands", table: "plants", search: js("(r) => [r.name, r.where, r.care]"), filters: { Light: js("(r) => r.light") }, order: { Light: ["Bright", "Some shade", "Shade"] },
+    all: { kind: "list", label: "All plants", cards: true, about: "every plant by where it stands", table: "plants", search: js("(r) => [r.name, r.where, r.care]"), filters: { Light: js("(r) => r.light") }, order: { Light: ["Bright", "Some shade", "Shade"] },
       sort: js('(a, b) => (a.where || "~").localeCompare(b.where || "~") || byName("name")(a, b)'), group: js('(r) => r.where || "No place yet"'), empty: ["No plants yet", "Add one, with how many days it can wait for water."] },
   },
   show: {
-    plants: { sub: js('(r) => line(r.where, !r.lastWatered ? "not watered yet" : daysTo(r.lastWatered) >= -1 ? `watered ${nearWords(r.lastWatered).toLowerCase()}` : `watered ${dateWords(r.lastWatered)}`)'), due: js("waterOn"), done: js("() => false"), tick: js("() => ({ lastWatered: today() })"), tickWord: "Watered" },
+    plants: { lead: js("(r) => mark(r.light)"), sub: js('(r) => line(r.where, !r.lastWatered ? "not watered yet" : daysTo(r.lastWatered) >= -1 ? `watered ${nearWords(r.lastWatered).toLowerCase()}` : `watered ${dateWords(r.lastWatered)}`)'), due: js("waterOn"), done: js("() => false"), tick: js("() => ({ lastWatered: today() })"), tickWord: "Watered" },
     notes: NOTE_LOOK,
   },
   pages: {
     plants: { sub: js("(r) => r.where"), figures: js('(r) => [["Next water", nearWords(waterOn(r)), `every ${count(r.waterEvery, "day", "days")}`]]'), facts: ["light", "lastWatered"], texts: ["care", "photo"], lists: [{ table: "notes", by: "plant", sort: js('newestFirst("date")'), notes: true }] },
   },
+  hues: { Bright: HUE.amber, "Some shade": HUE.green, Shade: HUE.indigo },
+  marks: { Bright: "sun", "Some shade": "plant", Shade: "moon" },
   headline: js(`() => {
   const now = rows("plants").filter((r) => daysTo(waterOn(r)) <= 0).length;
   return now ? \`\${count(now, "plant needs", "plants need")} water today\` : "Nothing needs water today";
@@ -217,7 +220,7 @@ const goals: ReadySpec = {
       sort: js("(a, b) => b.quarter.localeCompare(a.quarter) || a.createdAt - b.createdAt"), group: js("(r) => quarterWords(r.quarter)"), empty: ["No goals yet", "Add the first one, then how you will know that you reached it."] },
   },
   show: {
-    goals: { sub: js('(r) => line(r.who, count(linked("results", "goal", r.id).length, "key result", "key results"))'), side: js("(r) => percent(along(r))"), bar: js("along") },
+    goals: { lead: js("(r) => ring(along(r))"), sub: js('(r) => line(r.who, count(linked("results", "goal", r.id).length, "key result", "key results"))') },
     results: { sub: js('(r) => line(`${amount(r.now || 0)} of ${amount(r.target)}${r.unit ? ` ${r.unit}` : ""}`, r.who)'), side: js("(r) => percent(share(r))"), bar: js("share") },
     notes: NOTE_LOOK,
   },

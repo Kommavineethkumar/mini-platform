@@ -791,7 +791,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (!hid && wantsWords.peek() && wordsFor()) openWord({ word: msg.word });
           break;
         case "shared.ask": // a hidden view opens nothing
-          if (!hid) askShared(it.id, msg.act, msg.to);
+          if (!hid) askShared(it.id, msg.act, msg.to, msg.note);
           break;
         case "shared.roles": { // the app says which of its own records; the workspace and the app are the ones this frame is
           const scope = hid ? null : scopePayload()?.scope;

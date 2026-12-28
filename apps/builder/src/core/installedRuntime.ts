@@ -480,7 +480,7 @@ export function installedHost(): InstalledHost {
           if (["collab.local", "collab.status", "shared.did", "shared.show", "shared.ask", "shared.roles", "toast"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
         },
         raw: async (method, path, body) => {
-          if (!init || !/^\/api\/v1\/collab\/workspace\/[^/?#]+\/[^/?#]+(?:\/ops|\/presence)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");
+          if (!init || !/^\/api\/v1\/collab\/workspace\/[^/?#]+\/[^/?#]+(?:\/ops|\/presence|\/past)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");
           const response = await send(init.hostUrl + path, {
             method,
             headers: { Authorization: `Bearer ${init.token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },

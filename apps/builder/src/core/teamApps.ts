@@ -266,6 +266,9 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
       // A drawn icon can be large. The app is shown with its letters rather than not at all.
       const mark = app.mark && JSON.stringify(app.mark).length <= PIECE_CHARS ? app.mark : undefined;
       await run(async () => {
+        // Stopped from a Builder that did not know it was built together: shown again, it is not until its maker starts that again.
+        const old = `build~${key}~${me}`;
+        if (!room.get(key) && room.get(old)) { await dropBuild(collab, key).catch(() => {}); await room.remove(old); }
         const page = await openPage(key);
         try {
           const all = [first, ...(other ? [other] : [])].flatMap((s) => s.pieces.map((t, i) => ({ id: `${s.sum.slice(0, 16)}~${i}~${me}`, t })));

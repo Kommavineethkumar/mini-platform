@@ -55,5 +55,5 @@ export function passRunner(browser, smokeMod) {
 /** `runSmoke` for one browser: `(html, signal) => SmokeResult`, everyday use, the look at a narrow window and ease included. */
 export function smokeRunner(browser, smokeMod) {
   const smokePass = passRunner(browser, smokeMod);
-  return (html, signal) => smokeMod.runSmoke((seed, s, mode) => smokePass(html, seed, s, mode), { signal, narrow: true, everyday: true, ease: true });
+  return (html, signal) => smokeMod.runSmoke((seed, s, mode) => smokePass(html, seed, s, mode), { signal, narrow: true, everyday: true, ease: true, clear: html });
 }

@@ -180,7 +180,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
       <Body t={t} item={item} hand={hand && !task} decided={entry?.decided} tasks={entry?.tasks} lit={lit} onLeft={() => setLit(null)} onTask={(m) => { setHand(false); setAsking(null); setTask(m); }} onWrite={write} />
       <WaitingComments list={waitingAt(ref)} onEdit={canWrite && !task && !hand && !asking ? () => setPut((n) => n + 1) : undefined} />
       <div ref={foot} class="idisc-end">{t?.status === "ready" && (t.canWrite
-        ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand key={s.to?.id} t={t} item={item} to={s.to} onDone={closeHand} onCancel={onlyHand ? closeDiscussions : closeHand} />
+        ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand key={`${s.to?.id ?? ""} ${s.note ?? ""}`} t={t} item={item} to={s.to} begun={s.note} onDone={closeHand} onCancel={onlyHand ? closeDiscussions : closeHand} />
           : asking === "question" ? <AskForm key={ref} t={t} title={titleOf(item) || item.title} onDone={asked} />
             : asking ? <LookForm key={`${ref} ${asking.instead?.m.id ?? ""}`} t={t} item={item} title={titleOf(item) || item.title} ask={asking} onDone={asked} />
               : <Composer key={ref} t={t} item={item} still={toComment.current} put={put} asks={!unread} onAsk={() => setAsking("question")} onLook={() => setAsking({ people: [] })} />
@@ -411,10 +411,10 @@ function Composer({ t, item, still, put, asks, onAsk, onLook }: { t: Thread; ite
 
 const PEOPLE_SHOWN = 8;
 
-function Hand({ t, item, to, onDone, onCancel }: { t: Thread; item: DiscussedItem; /** Whom its app has on it: chosen already once the team knows them. */ to?: SharedTo; onDone: () => void; onCancel: () => void }) {
+function Hand({ t, item, to, begun, onDone, onCancel }: { t: Thread; item: DiscussedItem; /** Whom its app has on it: chosen already once the team knows them. */ to?: SharedTo; /** What its app begins the note with. */ begun?: string; onDone: () => void; onCancel: () => void }) {
   const [q, setQ] = useState("");
   const [who, setWho] = useState<Person | null>(null);
-  const [note, setNote] = useState<Draft>({ text: "", picked: [] });
+  const [note, setNote] = useState<Draft>({ text: begun ?? "", picked: [] });
   const noteField = useRef<HTMLTextAreaElement>(null);
   const at = useMentions({ t, item, field: noteField, words: note, change: setNote, only: "#" });
   const [busy, setBusy] = useState(false);
@@ -462,7 +462,7 @@ function Hand({ t, item, to, onDone, onCancel }: { t: Thread; item: DiscussedIte
       {covers && <div><Button size="sm" label={`Hand it to ${covers.name}, who covers for ${who?.name}`} disabled={busy} onClick={() => setWho({ address: `user:${covers.id}`, name: covers.name })}>Choose {covers.name} instead</Button></div>}
       <div class="idisc-write">
         {at.list}
-        <textarea ref={noteField} class="inp" rows={2} aria-label="Note" placeholder="Add a note (optional)" value={note.text}
+        <textarea ref={noteField} class="inp" rows={begun ? 4 : 2} aria-label="Note" placeholder="Add a note (optional)" value={note.text}
           onInput={(e) => { setNote({ ...note, text: e.currentTarget.value }); at.look(e.currentTarget); }} onKeyDown={(e) => { if (!e.isComposing && e.keyCode !== 229) at.key(e); }} {...at.field} />
       </div>
       {failed && <ErrorNote error={`Not handed over. ${failed}`} />}

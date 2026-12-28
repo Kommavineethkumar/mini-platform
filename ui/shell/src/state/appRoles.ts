@@ -107,7 +107,7 @@ export interface ForProject {
 }
 /** What it takes to keep the records to the people of the project the app is open in, or to let in who came to it since. Null where
  *  that changes nothing. Nobody of the project gets more than they have; whoever runs the workspace sees the records all the same. */
-export function forProject(rows: readonly PersonRow[], inside: ReadonlySet<string>, all: TeamLevel): ForProject | null {
+export function forProject(rows: readonly PersonRow[], inside: ReadonlyMap<string, string>, all: TeamLevel): ForProject | null {
   const here = rows.filter((p) => inside.has(p.id)), kept = all === "none";
   if (here.length < 2 || !rows.some((p) => !inside.has(p.id) && !p.fixed)) return null;
   const people = rows.filter((p) => !p.fixed).flatMap((p): ForProject["people"] => {
@@ -119,6 +119,11 @@ export function forProject(rows: readonly PersonRow[], inside: ReadonlySet<strin
   if (kept && !people.length) return null;
   return { without: kept ? people.map((p) => p.name) : [], names: here.map((p) => p.name), all: "none", people };
 }
+
+/** Who is in the project and not in the workspace, so that these records are not shown to them whatever is chosen: a guest of the
+ *  project alone, or somebody of another workspace that shares it. */
+export const outOfReach = (rows: readonly PersonRow[], inside: ReadonlyMap<string, string>): string[] =>
+  [...inside].filter(([id, name]) => name && !rows.some((p) => p.id === id)).map(([, name]) => name).sort((a, b) => a.localeCompare(b));
 
 /** What the toast says once it holds: "Ben can add records in CRM now". */
 export function roleDone(app: string, workspace: string, can: TeamLevel, person: { name: string } | null): string {

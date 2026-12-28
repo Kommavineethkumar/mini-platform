@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Contacts</title></head>
+<body><main class="page">
+<div class="bar"><h1>Contacts</h1></div>
+<input class="field" type="search" id="q" aria-label="Search contacts">
+<ul class="list" id="list"></ul>
+<div class="empty" id="empty" hidden><h2>No contacts yet</h2><p>Add the first one.</p></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+if (!localStorage.getItem("app:seeded")) { localStorage.setItem("app:contacts", JSON.stringify(["Asha", "Ben"])); localStorage.setItem("app:seeded", "1"); }
+const all = JSON.parse(localStorage.getItem("app:contacts") || "[]");
+function draw() {
+  const found = all.filter((n) => n.toLowerCase().includes($("#q").value.toLowerCase()));
+  $("#list").replaceChildren(...found.map((n) => { const li = document.createElement("li"); li.className = "item"; li.textContent = n; return li; }));
+  $("#empty").hidden = found.length > 0;
+}
+$("#q").oninput = draw; draw();
+</script></body></html>

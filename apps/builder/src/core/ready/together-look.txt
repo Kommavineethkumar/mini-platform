@@ -1,10 +1,8 @@
-body { --good: #187545; --wait: #8a5c00; --faint: color-mix(in srgb, var(--text) 5%, transparent); --rest: color-mix(in srgb, var(--text) 12%, transparent); --soft: 0 1px 2px rgb(20 20 50 / .04), 0 10px 24px -14px rgb(20 20 50 / .16); }
+body { --good: #187545; --wait: #8a5c00; --faint: color-mix(in srgb, var(--text) 5%, transparent); --rest: color-mix(in srgb, var(--text) 12%, transparent); }
 :root.dark body, :root[data-theme="dark"] body { --good: #5fcf92; --wait: #e3b341; }
-.panel, .area, .on { border-color: color-mix(in srgb, var(--border) 70%, transparent); border-radius: 20px; box-shadow: var(--soft); }
-.button.primary { background: linear-gradient(transparent, color-mix(in srgb, var(--text) 9%, transparent)) var(--accent); box-shadow: var(--soft); }
 .view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
 .view > * { min-width: 0; }
-.examples { padding: 10px 16px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 7%, transparent); font-size: 13px; }
+.examples { padding: 10px 16px; border-radius: 14px; background: var(--accent-soft); font-size: 13px; }
 [data-mini-team]:empty { display: none; }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .head > .grow > h2, .head > h2 { font-size: 20px; overflow-wrap: anywhere; }
@@ -27,7 +25,7 @@ body { --good: #187545; --wait: #8a5c00; --faint: color-mix(in srgb, var(--text)
 .state::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
 .state.none { color: var(--muted); }
 .state.none::before { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
-.box { appearance: none; flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin: 0; border: 1.5px solid color-mix(in srgb, var(--muted) 75%, var(--card)); border-radius: 7px; background: var(--card); cursor: pointer; }
+.box { appearance: none; flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin: 0; border: 1.5px solid var(--muted); border-radius: 7px; background: var(--card); cursor: pointer; }
 .box:checked { border-color: var(--good); background: var(--good); }
 .box:disabled { cursor: default; opacity: .6; }
 .box:checked::after { content: ""; width: 9px; height: 5px; border: solid var(--card); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }

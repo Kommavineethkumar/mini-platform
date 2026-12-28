@@ -2,6 +2,7 @@
 // CONTRACT § 5, "Records of the team's own apps"). An app's declaration and every entry of its rooms were written by somebody else:
 // what is not in the expected shape is left out. Pure.
 import { APP_RECORDS, appValue, appWords, isAppId, isFieldName, isRecordId, type AppField, type AppFieldType, type AppFieldValue, type AppRecordKind, type AppRecord } from "@mini/types/appRecords";
+import { timesHere } from "@mini/types/recordTimes";
 import type { CoreEntry } from "./coreRooms";
 
 /** An action as the app's manifest has it. */
@@ -79,8 +80,10 @@ const sign = (v: unknown): string => {
 
 /** The entry with every field under the name it has now. */
 export function settled(e: CoreEntry, { kind, moved }: Pick<Declared, "kind" | "moved">): CoreEntry {
-  if (!moved || !isObj(e.value)) return e;
-  const kept = e.value, value = { ...kept };
+  if (!isObj(e.value)) return e;
+  // Its times on this person's clock (sdk/types/recordTimes.ts).
+  const kept = timesHere(e.value), value = { ...kept };
+  if (!moved) return kept === e.value ? e : { ...e, value: kept };
   /** What a new record starts with: nobody put that in. */
   const start = (v: unknown, name: string) => v === undefined || v === null || v === false || (typeof v === "string" && (!v.trim() || v === kind.fields.find((f) => f.name === name)?.options?.[0]));
   const found = (name: string, [old, ...older]: readonly string[]): unknown => {
