@@ -86,6 +86,7 @@ export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWo
       if (v === null || v === undefined || v === "") return "";
       if (f.type === "yesno") return own?.words[v === true ? "Yes" : "No"] ?? (v === true ? "Yes" : "No");
       if (f.type === "link") return linked(String(f.table), String(v));
+      if (f.repeat) return own?.words[String(v)] ?? String(v);
       if (f.type === "date" || f.type === "datetime") return day(String(v));
       if (Array.isArray(v)) return v.map((x) => (x && typeof x === "object" ? String((x as { name?: unknown }).name ?? "") : String(x))).join(", ");
       if (typeof v === "object") return String((v as { name?: unknown }).name ?? "");
@@ -524,7 +525,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (f.type === "choice" || f.type === "link") {
         const pick = doc.createElement("select");
         const to = tables.find((o) => o.name === f.table);
-        const options = f.type === "choice" ? (f.options ?? []).map((o) => [o, o]) : to ? mini().table(to.name).all().map((o) => [o.id, nameOf(to.name, o.id)]).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
+        const options = f.type === "choice" ? (f.options ?? []).map((o) => [o, f.repeat ? say(o) : o]) : to ? mini().table(to.name).all().map((o) => [o.id, nameOf(to.name, o.id)]).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
         if (f.type === "link" && (!f.required || !v)) options.unshift(["", say("None")]);
         // A link to a record that is gone stays what it was until something else is picked.
         if (f.type === "link" && v && !options.some((o) => o[0] === v)) options.unshift([String(v), say("One that was deleted")]);

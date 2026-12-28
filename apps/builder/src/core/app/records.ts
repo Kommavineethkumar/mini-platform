@@ -494,7 +494,16 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       const m = /^(.+)_r(\d{1,6})$/.exec(r.id), first = m?.[1] ?? r.id, n = Number(m?.[2] ?? 1);
       if (n > (last.get(first)?.n ?? 0)) last.set(first, { n, r });
     }
-    return Array.from(last.values(), (x) => x.r);
+    // In a copy of an app its records have new ids, which say nothing of what came after what: the only one still to do is the one meant.
+    const plan = t.repeats, titles = new Map<string, AppRecord[]>();
+    for (const { r } of last.values()) {
+      const k = title(t, r).trim().toLowerCase() || r.id, had = titles.get(k);
+      if (had) had.push(r); else titles.set(k, [r]);
+    }
+    return Array.from(titles.values()).flatMap((alike) => {
+      const open = alike.length < 2 ? alike : alike.filter((r) => !plan.done.includes((r as Record<string, unknown>)[plan.status] as string | boolean));
+      return open.length === 1 ? open : alike;
+    });
   };
   /** The record `wanted` names: its id, or its title when only one record has it. */
   const pick = (t: TableSpec, rows: RowList, wanted: unknown): AppRecord => {

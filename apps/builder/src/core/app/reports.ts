@@ -106,16 +106,21 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
   // When something was said or came in is often kept as words, so that a calendar does not show every bit of it. It is a day all the same.
   const moment = (f: TableField | undefined) => f?.type === "text" && /^(at|when|came|began|started|opened|created|received|happened|asked|said(at|on)|ended|closed|finished)$/i.test(f.name);
   const isDay = (t: TableSpec, by: string | undefined) => { const f = by && by !== ADDED ? fieldOf(t, by) : undefined; return by === ADDED || ["date", "datetime"].includes(f?.type ?? "") || moment(f); };
+  /** Choices that are all kinds of money, whatever the field is called: "EUR", "₹", "USD ($)". */
+  const moneys = (options: readonly string[] | undefined) => {
+    const known = new Intl.DisplayNames("en", { type: "currency", fallback: "none" });
+    return (options?.length ?? 0) > 1 && options?.every((o) => { const m = /^(?:\p{Sc}|([A-Z]{3})(?:\s*\(?\p{Sc}\)?)?|\p{Sc}\s*\(?([A-Z]{3})\)?)$/u.exec(o.trim()), code = m?.[1] ?? m?.[2]; return m !== null && (!code || known.of(code) !== undefined); }) === true;
+  };
   /** The field that says which money a record's amounts are in, where an app keeps more than one kind. */
-  const moneyIn = (t: TableSpec) => t.fields.find((f) => ["choice", "text"].includes(f.type) && !f.works && [f.name, f.label ?? ""].some((n) => /currency$/i.test(n.trim())));
+  const moneyIn = (t: TableSpec) => t.fields.find((f) => ["choice", "text"].includes(f.type) && !f.works && ([f.name, f.label ?? ""].some((n) => /(?:currency|währung|waehrung|devise|moneda|moeda|valuta|waluta|para ?birimi|валюта|mata ?uang|loại tiền|tiền tệ|मुद्रा|நாணயம்|కరెన్సీ|عملة|通貨|통화|币种|货币)$/i.test(n.trim())) || moneys(f.options)));
   /** Whether a number is an amount of money: not how many, how long or how good. */
-  const isMoney = (f: TableField) => f.works || /price|amount|cost|total|value|fee|budget|sum|paid|pay|revenue|income|expense|salary|rent|bill|invoice|deposit|balance|spen[dt]|charge|tax/i.test(`${f.name} ${f.label ?? ""}`);
+  const isMoney = (f: TableField) => f.works || /price|amount|cost|total|value|fee|budget|sum|paid|pay|revenue|income|expense|salary|rent|bill|invoice|deposit|balance|spen[dt]|charge|tax|preis|betrag|kosten|summe|umsatz|gebühr|miete|rechnung|prix|montant|co[uû]t|valeur|loyer|facture|precio|importe|monto|valor|factura|pre[cç]o|custo|fatura|prezzo|importo|fattura|bedrag|prijs|pris(?!m|o)|belopp|kostnad|cena|kwota|koszt|fiyat|tutar|ücret|цен|сумм|стоим|harga|biaya|giá|tiền|कीमत|राशि|मूल्य|விலை|தொகை|ధర|సొమ్ము|سعر|مبلغ|تكلفة|金額|価格|料金|费用|金额|价|가격|금액|비용/i.test(`${f.name} ${f.label ?? ""}`);
   const groupable = (f: TableField) => !f.works && ["choice", "list", "yesno", "link", "record", "text"].includes(f.type);
 
   /** The day a record is about: its own first date, unless that is when something is to happen, else the day it was added. */
   const ownDay = (t: TableSpec, rows: readonly AppRecord[]) =>
     (t.fields.find((f) => moment(f) && !/^(end|close|finish)/i.test(f.name) && rows.length > 0 && rows.slice(0, 50).every((r) => dayIn(r, f.name))) ??
-      t.fields.find((f) => ["date", "datetime"].includes(f.type) && !/due|deadline|until|^end|expire|expiry|next|again|follow|remind|return|review|renew/i.test(f.name)))?.name ?? ADDED;
+      t.fields.find((f) => ["date", "datetime"].includes(f.type) && !/due|deadline|until|^end|expire|expiry|next|again|follow|remind|return|review|renew|fällig|faellig|frist|ablauf|échéance|echeance|prochain|vence|venci|pr[oó]xim|scaden|prossim|verval|förfall|termin|son ?tarih|bitiş|срок|tenggat|hạn|मियाद|期限|到期|截止|마감/i.test(`${f.name} ${f.label ?? ""}`)))?.name ?? ADDED;
   const dayIn = (r: AppRecord, day: string): string => {
     const v = day === ADDED ? r.createdAt : (r as Record<string, unknown>)[day];
     if (typeof v === "number" && v > 0) return dayKey(new Date(v));

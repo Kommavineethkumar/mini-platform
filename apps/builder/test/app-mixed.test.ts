@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { withApp } from "../src/core/app/history";
 import { draftOf } from "../src/core/blueprints";
 import { installPackage } from "../src/core/package";
+import { recordsFor } from "../src/core/takeRecords";
 import type { AppDraft, Draft } from "../src/core/types";
 import { unzipStored } from "../src/core/zip";
 import { office } from "./office";
@@ -402,5 +403,56 @@ describe("while the app is closed", () => {
     expect(api(p).visits.all()).toMatchObject([{ what: "Boiler", state: "Finished", cost: 25, when: "2099-01-05" }, { what: "Roof", state: "Under way" }, { what: "Boiler", state: "Planned", cost: 25, when: "2099-01-12", repeats: "Every week" }]);
     // An older version of the app shows the same.
     expect(kv.get("tb:visits:v1")).toMatchObject({ price: 25 });
+  });
+});
+
+describe("an app in another language", () => {
+  const PRUEFUNGEN = {
+    one: "Prüfung", many: "Prüfungen", title: "was", labels: { faellig: "Fällig", waehrung: "Währung", wieder: "Wiederholt sich" }, defaults: { stand: "In Arbeit" },
+    fields: { was: "text!", faellig: "date", stand: "choice: Offen | In Arbeit | Erledigt", waehrung: "choice: EUR | INR", betrag: "number", wieder: "repeat: faellig" },
+  };
+  const deutsch = page(PRUEFUNGEN, 'window.form = () => fields(document.body.appendChild(document.createElement("div")), "visits", {});\n').replace("<html>", '<html lang="de">').replace(/v\.what/g, "v.was").replace("v.status", "v.stand");
+  const row = (id: string, more: object = {}): [string, unknown] => [`tb:visits:${id}`, { id, createdAt: 1, updatedAt: 1, was: id, faellig: "2099-01-05", stand: "Offen", waehrung: "EUR", betrag: 20, wieder: "Does not repeat", ...more }];
+
+  it("knows that work is finished, and starts the next one as its form does", async () => {
+    const p = await alone([row("Kessel", { wieder: "Every week" })], deutsch), { visits } = api(p);
+    visits.update("Kessel", { stand: "Erledigt" });
+    expect(visits.all()).toMatchObject([{ stand: "Erledigt", wieder: "Does not repeat" }, { stand: "In Arbeit", faellig: "2099-01-12", wieder: "Every week" }]);
+  });
+
+  it("says how often in its own words, and keeps what everything else goes by", async () => {
+    const p = await alone([], deutsch), form = (p.win as unknown as { form(): { read(): Rec } }).form();
+    const pick = [...p.win.document.querySelectorAll("select")].find((x) => x.name === "wieder") as unknown as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.textContent)).toContain("Jede Woche");
+    pick.selectedIndex = 3;
+    p.win.document.querySelector("#mini-field-1")?.setAttribute("value", "x");
+    (p.win.document.querySelector("#mini-field-1") as unknown as HTMLInputElement).value = "Kessel";
+    expect(form.read()).toMatchObject({ was: "Kessel", stand: "In Arbeit", wieder: "Every week" });
+  });
+
+  it("keeps the amounts of a report apart, whatever the field for the money is called", async () => {
+    for (const [name, label] of [["waehrung", "Währung"], ["geld", "Geld"]] as const) {
+      const { waehrung, ...rest } = PRUEFUNGEN.fields, spec = { ...PRUEFUNGEN, labels: { [name]: label }, fields: { ...rest, [name]: waehrung } };
+      const p = await alone([row("a", { [name]: "EUR" }), row("b", { [name]: "INR", betrag: 900 })], deutsch.replace(JSON.stringify(PRUEFUNGEN), JSON.stringify(spec))), h = hand(p, "reports");
+      await h.open();
+      await wait(() => expect(h.figures().length).toBeGreaterThan(1));
+      expect(h.figures().slice(1).map((f) => f[0])).toEqual([expect.stringContaining("EUR"), expect.stringContaining("INR")]);
+    }
+  });
+});
+
+describe("a copy that took its records along", () => {
+  it("still knows which visit is to be done", async () => {
+    const p = await alone([WEEKLY]), { visits } = api(p);
+    visits.update("a", { status: "Done" });
+    const got = recordsFor(page(), [{ table: "visits", rows: visits.all() }], "copy", true);
+    const rows = (got?.held?.parts ?? []).flatMap((x) => x.records) as Rec[];
+    expect(rows.map((r) => [r.what, r.status, r.repeats])).toEqual([["a", "Done", "Does not repeat"], ["a", "Planned", "Every week"]]);
+    const copy = await alone(rows.map((r, i) => visit(`copy-0-${i}`, { ...r, id: `copy-0-${i}`, createdAt: i + 1 }))), h = hand(copy, "records");
+    await h.open();
+    await h.press("Open the table");
+    await h.title("Look after many at once");
+    await h.press("Find the same visit twice");
+    await h.say("No two visits have the same what.");
   });
 });
