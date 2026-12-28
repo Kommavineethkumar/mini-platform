@@ -172,7 +172,6 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The lists share the 
 ## Made for a team
 
 Most apps can be shared; twenty-one are made for several people from the first minute. Each does a job that a team has together and that no app of
-Most apps can be shared; nineteen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
