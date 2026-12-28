@@ -21,6 +21,7 @@ import { FirstQuestions, type FirstQuestionsProps } from "./FirstQuestions";
 import { pressLine, pressRows, type StepsRead } from "../core/planSteps";
 import { useActedSettle } from "./motion";
 import { useEnterSend } from "./useEnterSend";
+import { ApartFirst, type ApartView } from "./ApartFirst";
 import { SaidOf, SayFirst } from "./SayFirst";
 import { useNewestLine } from "./useNewestLine";
 import { QUIET_LINE } from "../core/app/noAnswer";
@@ -101,6 +102,14 @@ export interface ThreadProps {
   onFixLeft?: (ask: string) => void;
   onAllow?: () => void;
   onNotNow?: () => void;
+  /** In a copy of an app that others have too: the change that waits, with what to know first (useOwnCopy.ts). */
+  waiting?: ApartView;
+  /** Said while a change is made: whose app it changes, where it still is the same as the others'. */
+  only?: string;
+  /** Who gets a change that is said first, and when; the usual words when absent. */
+  saidFoot?: string;
+  /** One thing to do with the newest version, now that it is there. */
+  offer?: { text: string; label: string; onPress: () => void };
   /** The ask that keeps what people would no longer see, when the version on screen shows less of it than theirs. */
   keepTheirs?: string;
   /** Asks offered under a finished turn while the lab below is off; a press only fills the box. Defaults to FOLLOW_UPS; an empty list shows none. */
@@ -533,7 +542,7 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onFixLeft, onAllow, onNotNow, keepTheirs, suggestions = FOLLOW_UPS, ideas, onPass, pins, onUnpin, onPin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, cutOff: cutAsk, cutShort, docked = false, apart = false, told = false, atOnce }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onFixLeft, onAllow, onNotNow, waiting, only, saidFoot, offer, keepTheirs, suggestions = FOLLOW_UPS, ideas, onPass, pins, onUnpin, onPin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, cutOff: cutAsk, cutShort, docked = false, apart = false, told = false, atOnce }: ThreadProps) {
   const answers = ask?.asked ?? atOnce;
   const [text, setText] = useState(() => words?.get() || words?.kept || "");
   const wordsRef = useRef(words);
@@ -619,7 +628,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
 
   const { logRef, below, toNewest } = useNewestLine(
     // What the person did, or has to answer: always brought into view. A change that starts from the line by itself is neither.
-    [lineUp?.lifted ? undefined : running?.ask, running?.saidAsks, running?.approval, running?.uses, lineUp?.waiting[lineUp.waiting.length - 1]?.id, planQuestion?.questions],
+    [lineUp?.lifted ? undefined : running?.ask, running?.saidAsks, running?.approval, running?.uses, waiting?.say, lineUp?.waiting[lineUp.waiting.length - 1]?.id, planQuestion?.questions],
     [turns.length, running?.progress, running?.said, problem, lineUp?.hold, unsent?.message, cutAsk?.ask, cutAsk?.why, stopped, ask?.answering?.soFar, answers?.length],
   );
   // The box under the app and the column beside it show different lengths of the same chat: each opens at its end.
@@ -710,8 +719,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   useEffect(() => { if (!apart && !docked) setFresh(false); }, [apart, docked]);
   const cutOff = running || planQuestion ? undefined : cutAsk;
   const failedNow = last !== undefined && head === lastIndex && last.status === "failed" && !running;
-  const wasStopped = stopped === true && !running && !unsent && !planQuestion && !cutOff;
-  const held = ((running !== undefined || wasStopped || failedNow || unsent !== undefined || cutOff !== undefined) && !told) || running?.saidAsks === true || running?.uses !== undefined || (running?.approval?.length ?? 0) > 0 || planQuestion !== undefined || pinned.length > 0 || text.trim() !== ""
+  const wasStopped = stopped === true && !running && !unsent && !waiting && !planQuestion && !cutOff;
+  const held = ((running !== undefined || wasStopped || failedNow || unsent !== undefined || cutOff !== undefined || waiting !== undefined) && !told) || running?.saidAsks === true || running?.uses !== undefined || (running?.approval?.length ?? 0) > 0 || planQuestion !== undefined || pinned.length > 0 || text.trim() !== ""
     || ask?.answering !== undefined || ask?.problem !== undefined || (lineUp?.waiting.length ?? 0) > 0;
   const open = !docked || held || inside || (fresh && !told);
   const close = () => {
@@ -723,7 +732,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const latest = answers?.filter((a) => a.after >= turns.length) ?? [];
   const dockLog = !docked ? null : (
     <>
-      {failedNow ? turnAt(lastIndex) : last && !running && !planQuestion && !unsent && !cutOff && (
+      {failedNow ? turnAt(lastIndex) : last && !running && !planQuestion && !unsent && !cutOff && !waiting && (
         <DockedTurn turn={turns[head] ?? last} version={(turns[head] ? head : lastIndex) + 1} count={turns.length} newest={head === lastIndex} first={head <= 0} onShowChanges={onShowChanges}
           {...(where && turns[head]?.sha === where.sha ? { where } : {})} onClose={held ? undefined : close} />
       )}
@@ -760,10 +769,13 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           </article>
         )}
         {ask?.problem && !ask.answering && <p class="bd-asked-problem" role="status">{ask.problem}</p>}
-        {offerNow && ideas && !unsent && !cutOff && (
+        {offer && offerNow && !unsent && !cutOff && !waiting && (
+          <div class="bd-turn-line bd-offer"><span class="bd-turn-mark" aria-hidden="true"><Icon name="users" size={14} /></span><p class="muted">{offer.text}</p><Button kind="ghost" size="sm" onClick={offer.onPress}>{offer.label}</Button></div>
+        )}
+        {offerNow && ideas && !unsent && !cutOff && !waiting && (
           <NextIdeas key={last.id} ideas={ideas} short={docked} onMake={(idea) => sendNow(idea.ask)} onWords={fill} {...(onPass ? { onPass } : {})} />
         )}
-        {chips.length > 0 && !cutOff && (
+        {chips.length > 0 && !cutOff && !waiting && (
           <ChipGroup class="bd-turn-next" label="Ideas for a next change">
             {chips.map((ask) => <Chip key={ask} size="sm" onClick={() => fill({ ask, why: "" })}>{ask}</Chip>)}
           </ChipGroup>
@@ -774,7 +786,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             {!splitPointed(running.ask).said.startsWith(EACH_HEAD) && <PointedLine names={splitPointed(running.ask).pointed} />}
             {/* The kit's shimmer says "still working" without a spinner; under reduced motion it is plain muted text. The clock
                 beside it says the change is alive when one step takes long (affectUI's Thinking State keeps the same count). */}
-            {running.said && <SayFirst said={running.said} asks={running.saidAsks === true} onGoOn={onAllow} onNotNow={() => { onNotNow?.(); handBack(); }} />}
+            {only && !running.said && <p class="bd-turn-line muted" role="status"><span class="bd-turn-mark" aria-hidden="true"><Icon name="users" size={14} /></span><span>{only}</span></p>}
+            {running.said && <SayFirst said={running.said} asks={running.saidAsks === true} {...(saidFoot ? { foot: saidFoot } : {})} onGoOn={onAllow} onNotNow={() => { onNotNow?.(); handBack(); }} />}
             {running.done && running.done.length > 0 && (
               <ul class="bd-turn-done" aria-label="Done so far">
                 {running.done.map((line, i) => <li key={`${i} ${line}`}><Icon name="check" size={12} /><span>{line}</span></li>)}
@@ -843,6 +856,13 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         {wasStopped && (
           <p class="bd-turn-line bd-turn-stopped muted" role="status"><span class="bd-turn-mark" aria-hidden="true"><Icon name="info" size={14} /></span><span>You stopped this change. Your app is as it was, and your words are in the box.</span></p>
         )}
+        {waiting && !running && (
+          <article class="bd-turn bd-turn-unsent" role="status">
+            <p class="bd-turn-ask">{splitPointed(waiting.ask).said}</p>
+            {!splitPointed(waiting.ask).said.startsWith(EACH_HEAD) && <PointedLine names={splitPointed(waiting.ask).pointed} />}
+            <ApartFirst view={waiting} onNotNow={() => { waiting.onNotNow(); fill({ ask: splitPointed(waiting.ask).said, why: "" }); }} />
+          </article>
+        )}
         {unsent && !running && !planQuestion && (
           <article class="bd-turn bd-turn-unsent" role="status">
             <p class="bd-turn-ask">{splitPointed(unsent.ask).said}</p>
@@ -863,7 +883,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
       </div>
       {apart && (
         <div class="bd-thread-news" role="status">
-          {fresh && last && !running && !failedNow && !planQuestion && !unsent && !cutOff && head === lastIndex && (
+          {fresh && last && !running && !failedNow && !planQuestion && !unsent && !cutOff && !waiting && head === lastIndex && (
             <DockedTurn turn={last} version={lastIndex + 1} count={turns.length} newest first={lastIndex === 0} onShowChanges={onShowChanges}
               {...(where && last.sha === where.sha ? { where } : {})} onClose={() => { setFresh(false); boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true }); }} closing={{ icon: "x", label: "Dismiss" }} />
           )}

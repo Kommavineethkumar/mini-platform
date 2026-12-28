@@ -144,8 +144,21 @@ export async function setRecord(scope: CollabScope, app: string, key: string, fi
   }
 }
 
+/** A record as a rule leaves it with this in one field, if nobody has changed it since `seq`. Null when somebody has; "not_yours" when it is not this person's to change. Throws while the team cannot be reached. */
+export async function writeByRule(scope: CollabScope, t: SharedTable, row: { id: string; seq: number; value: Record<string, unknown> }, field: string, to: unknown): Promise<number | "not_yours" | null> {
+  const { id, seq } = row, value = { ...row.value, [field]: to, ...alongside({ [field]: to }, t.moved) };
+  const r = await writeTeamRoom(scope, t.appId, recordsRoom(t.team, t.table), ruleSession, [{ op: "set", id, value, ifSeq: seq }]), at = r?.applied[0]?.seq;
+  if (at === undefined) return r?.rejected.some((x) => x.code === "not_yours") ? "not_yours" : null;
+  wroteIt(t.appId, id, at);
+  return at;
+}
+
 /** What a field of this kind holds in a record nobody has filled in, as the app's own page writes it. */
 const EMPTY: Record<MadeTable["fields"][number]["type"], unknown> = { text: "", long: "", email: "", url: "", number: null, date: null, datetime: null, link: null, yesno: false, choice: "", list: [] };
+/** A new record with every field its table has, as the app's own page writes one. */
+export const freshRecord = (t: SharedTable, set: Record<string, unknown>, who: { id: string; name: string }, now: number): Record<string, unknown> =>
+  ({ ...Object.fromEntries(t.fields.map((f) => [f.name, f.type === "choice" ? (f.options?.[0] ?? "") : EMPTY[f.type]])), ...set, ...alongside(set, t.moved), createdAt: now, addedBy: who.name, addedById: who.id });
+export const newRecordId = (now: number): string => now.toString(36) + randomWord(6);
 export type RecordAdded = { ok: true; key: string; name: string; seq: number; /** It was there already, by the same id. */ there?: true } | { ok: false; why: string; away?: true };
 /** Add a record as the app's own page does. Each field is held to what the table declares, and one that every record needs has to be given. `id` names it when the same thing may be asked for twice. */
 export async function addRecord(scope: CollabScope, app: string, table: string, fields: RecordFields, doer: Doer & { id?: string; /** The record of the same app it is about: it is linked to that one. */ about?: string } = {}): Promise<RecordAdded> {
@@ -160,8 +173,7 @@ export async function addRecord(scope: CollabScope, app: string, table: string, 
     const left = [t.title, ...(t.required ?? [])].find((n) => !(n in set));
     if (left) return no(`${t.app} needs “${t.fields.find((f) => f.name === left)?.words ?? left}” for a new ${t.one}.`);
     if (!scope.capabilities.canWrite || !scope.self) return no(LOOK_ONLY);
-    const now = Date.now(), id = doer.id ?? now.toString(36) + randomWord(6);
-    const value = { ...Object.fromEntries(t.fields.map((f) => [f.name, f.type === "choice" ? (f.options?.[0] ?? "") : EMPTY[f.type]])), ...set, ...alongside(set, t.moved), createdAt: now, addedBy: scope.self.name, addedById: scope.self.id };
+    const now = Date.now(), id = doer.id ?? newRecordId(now), value = freshRecord(t, set, scope.self, now);
     const done = { ok: true as const, key: recordKeyOf({ table, id }), name: String(set[t.title]) };
     const r = await writeTeamRoom(scope, t.appId, recordsRoom(t.team, t.table), doer.rule ? ruleSession : session, [{ op: "set", id, value: recordTimes().sent(id, value), ifSeq: 0 }]);
     if (r?.applied[0]) { if (doer.rule) wroteIt(t.appId, id, r.applied[0].seq); return { ...done, seq: r.applied[0].seq }; }
@@ -188,12 +200,15 @@ export async function dropRecord(scope: CollabScope, app: string, key: string, s
 /** The app shows it among what people say about the record: a record has the app's own comments, and no discussion in Mini. Null when it is written, or why not. */
 export async function sayOnRecord(scope: CollabScope, app: string, key: string, text: string): Promise<string | null> {
   const at = await recordAt(app, key);
-  if (!at) return "This app does not share its records with the workspace.";
+  return at ? sayOn(scope, at.table, at.on, text) : "This app does not share its records with the workspace.";
+}
+/** The same, for a table known from elsewhere: a person can ask for something in an app they do not have (madeForms.ts). */
+export async function sayOn(scope: CollabScope, table: SharedTable, on: RecordAt, text: string): Promise<string | null> {
   if (!scope.capabilities.canWrite || !scope.self) return LOOK_ONLY;
-  if (!(await readRecord(scope, at.table, at.on.id))) return `This ${at.table.one} is not there any more.`;
+  if (!(await readRecord(scope, table, on.id))) return `This ${table.one} is not there any more.`;
   const id = `c-${Date.now().toString(36)}-${randomWord(8)}`, by = appLine(scope.self.name, 80);
-  const r = await writeTeamRoom(scope, app, commentsRoom(at.table.team), session, [{ op: "set", id, value: { t: at.on.table, r: at.on.id, text, ...(by ? { by } : {}) }, ifSeq: 0 }]);
-  return r?.applied.length ? null : `${at.table.app} did not take it.`;
+  const r = await writeTeamRoom(scope, table.appId, commentsRoom(table.team), session, [{ op: "set", id, value: { t: on.table, r: on.id, text, ...(by ? { by } : {}) }, ifSeq: 0 }]);
+  return r?.applied.length ? null : `${table.app} did not take it.`;
 }
 
 /** The record a task on the Board was made from, by what the Board keeps of it. */

@@ -13,12 +13,17 @@ A team makes an app in Builder, shares its records, and works on them from Mini'
 | Inbox | A comment that names someone, a record handed over and an ask for approval are answered there | Mini writes the answer beside the record |
 | Team rules, Agent | A rule starts with a record or changes one; the Agent reads what everyone reads | The person whose work set the rule off |
 
+Two apps the team made work together by a team rule as well: a sale in one lowers the stock in the other
+([team-rules.md](team-rules.md), "One made app reacts to another").
+
 ## Where it is kept
 
 The app's own rooms in the workspace (`sdk/js/src/teamRecords.ts`): `<key>.t-<table>` for records, `<key>.comments`, and `<key>.links` for
 what Mini's apps know of a record (`sdk/types/recordLinks.ts`): `task:<table>:<id>` and `approval:<table>:<id>`. The Board keeps its side in
 `board.work`, as for anything else a task was made of. Everyone who may change the records may write these, so each reader checks an entry
 as someone else's word.
+
+`<key>.forms` and `<key>.requests` belong to request forms ([request-forms.md](request-forms.md)).
 
 `<key>` and what a table keeps come from the app's own list action (`x-record`, read by `sdk/js/src/madeRecords.ts`).
 
@@ -49,6 +54,9 @@ as someone else's word.
   which is for Mini's own apps only.
 - **Once.** The Mini of whoever did something does the rest of it. Others only hear of the result.
 - **Never in a circle.** A side is changed only while the two do not `agree`. A team with more options than columns keeps its finer word.
+- **Who touched nothing changes nothing.** A phone, an agent or an older Mini sets one side and leaves the other, so the two can differ for a
+  while. `task:<table>:<id>` keeps what the record's own status was when they were last brought together (`says`), so new words on the
+  task or a new date on the record undo nothing that a teammate said in between.
 - **The record is the workspace's, a project is not.** A task on a project's board is told of by the record's own name and its column,
   never by the task's title or who has it.
 - **A no stays a no.** When the Board asks for a review first, the record keeps what the person said, and Mini says why the task did not move.

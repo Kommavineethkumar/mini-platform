@@ -14,7 +14,7 @@
   </nav>
   <section data-tab="board"><div class="toolbar"><div id="filter"></div><div id="find" class="grow"></div></div><br><div id="lanes"></div>
 <ul id="late" class="list"></ul></section>
-  <section data-tab="calendar" class="panel" hidden><div id="cal"></div></section>
+  <section data-tab="calendar" class="panel" hidden><div id="cal"></div><div id="ways"></div></section>
   <section data-tab="money" hidden>
     <div class="form-grid">
       <section class="panel whole"><h2>Value per week</h2><br><div id="bars"></div></section>
@@ -54,6 +54,7 @@ function draw() {
   board($("lanes"), { columns: STAGES, records: rows, by: "stage", title: (r) => r.title, sub: (r) => [client(r), r.value ? money.format(r.value) : ""].filter(Boolean).join(", "), onMove: (id, stage) => jobs.update(id, { stage }), onOpen: (id) => open(id) });
   month($("cal"), { records: all, date: "start", end: "followUp", title: (r) => r.title, at, onOpen: (id) => open(id), onDay: (d) => open(null, d), onMonth: (m) => { at = m; draw(); } });
   longList($("late"), rows.filter((r) => r.followUp && r.stage !== "Done"), (r) => { const li = document.createElement("li"); li.textContent = r.title; return li; });
+  recordViews($("ways"), "jobs", { records: rows, by: "stage", date: "start", end: "followUp" });
   const weeks = [["Nov 9", 820], ["Nov 16", 1460], ["Nov 23", 0], ["Nov 30", 2210], ["Dec 7", 1730], ["Dec 14", 3120], ["Dec 21", total(all)]].map(([label, value]) => ({ label, value }));
   chart($("bars"), { rows: weeks, kind: "bars", format: (v) => money.format(v), label: "Value per week" });
   chart($("line"), { rows: days(all.map((r) => ({ at: r.start, n: r.value })), "at", "n", 30), kind: "line", format: (v) => money.format(v), label: "Value per day" });
