@@ -1,11 +1,11 @@
 // Who is away, said wherever a task is given to somebody: the same answer of Schedule as Who has room (Labs) reads. What people shared
 // with this team is said to whoever gives them work, so it needs no switch. A sheet or a dialog opens far more often than that view, so
-// an answer of the last few minutes does for the next one.
+// an answer of the last few minutes does for the next one, unless Schedule was not opened on this computer yet and knows nobody's days.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { Ctx, Person } from "./core";
 import { callInstalled } from "./installed";
-import { EVENTS, awayThen, awayWhenDue, coverThen, daysAsked, readAhead } from "./roomAhead";
+import { EVENTS, awayThen, awayWhenDue, coverThen, daysAsked, neverOpened, readAhead } from "./roomAhead";
 
 const KEPT_MS = 5 * 60_000;
 let kept: { key: string; at: number; said: Promise<unknown> } | null = null;
@@ -13,7 +13,7 @@ const keyOf = (today: string): string => { const c = mini.context as Ctx | undef
 function ask(today: string): Promise<unknown> {
   const key = keyOf(today);
   if (kept?.key === key && Date.now() - kept.at < KEPT_MS) return kept.said;
-  const mine = { key, at: Date.now(), said: Promise.resolve().then(() => callInstalled<unknown>(EVENTS, daysAsked(today))).catch(() => { if (kept === mine) kept = null; return null; }) };
+  const mine = { key, at: Date.now(), said: Promise.resolve().then(() => callInstalled<unknown>(EVENTS, daysAsked(today))).then((a) => { if (neverOpened(a) && kept === mine) kept = null; return a; }).catch(() => { if (kept === mine) kept = null; return null; }) };
   kept = mine;
   return mine.said;
 }

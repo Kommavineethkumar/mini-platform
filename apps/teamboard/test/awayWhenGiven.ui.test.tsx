@@ -65,6 +65,15 @@ it("asks Schedule once for the next sheet too, and says nothing of who is away o
   expect(sdk.call).toHaveBeenCalledTimes(1);
 });
 
+it("asks again when Schedule was not opened here yet, and so knows nobody's days", async () => {
+  sdk.call.mockResolvedValueOnce({ events: [], away: [], unopened: true });
+  await open(task({ assignee: "user:b" as Task["assignee"], assigneeLabel: "Ben" }));
+  expect(under()).toBe("");
+  act(() => render(null, root));
+  await open(task({ assignee: "user:b" as Task["assignee"], assigneeLabel: "Ben" }));
+  expect(under()).toMatch(/^Away .+\. Cy covers\.$/);
+});
+
 it("says it in Hand over with a note", async () => {
   await open(task({ assignee: "user:a" as Task["assignee"], assigneeLabel: "Asha" }));
   await press([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Hand over with a note"));

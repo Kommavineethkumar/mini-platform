@@ -13,7 +13,7 @@ import { userAddress } from "@mini/types";
 import { giveBackBody, handoverBody, openAsk, remindedWords, takeBody } from "@mini/briefs/handover";
 import { namesById } from "./boardPeople";
 import { assignedUserId, assigneeName, boardDoneColumn, dayString, explain, isAssignedTo } from "./core";
-import type { BoardData, Comment, Task } from "./core";
+import type { BoardData, Comment, Person, Task } from "./core";
 import type { BoardApi } from "./portal";
 import { handOver } from "./room";
 import { standing } from "./handing";
