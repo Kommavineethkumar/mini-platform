@@ -13,7 +13,7 @@ Remove|Remove the |Choose a file or drop it here|Adding the file|Wait a moment: 
 Show fewer| more|Today|Previous month|Next month|, today|Nothing this month|Hold | and press an arrow key to move this to another day.|
 nothing|Nothing to show yet|Other|Chart|
 Undo|Cancel|Save|Edit |New |Closed without saving|1 record in | records in | still belongs to this. Move or remove it first.| still belong to this. Move or remove them first.| removed|
-Search|Search |Newest first|, A to Z|In order|, soonest first|, lowest first|, latest first|, highest first|Not |
+Search|Search |Newest first|Oldest first|, A to Z|In order|, soonest first|, lowest first|, latest first|, highest first|Not |
 All|: all|: not here any more|Sort|Clear| of |Nothing matches|Show all |Show all|
 View|Name|Made by |Edit view|Save view|Only me|Everyone in |Everyone who can see these records can use this view.|It goes away for everyone else.|Nobody else sees this view.|Who it is for|
 View: |Everything|Views|Yours|The team's|Save for everyone|Save changes|Save as new view|Open |
@@ -56,7 +56,7 @@ Entfernen|Entfernen: |Datei auswählen oder hierher ziehen|Datei wird hinzugefü
 Weniger anzeigen| weitere|Heute|Voriger Monat|Nächster Monat|, heute|Nichts in diesem Monat|Mit | und einer Pfeiltaste auf einen anderen Tag verschieben.|
 nichts|Noch nichts zu zeigen|Sonstige|Diagramm|
 Rückgängig|Abbrechen|Speichern|Bearbeiten: |Neu: |Ohne Speichern geschlossen|1 Eintrag in | Einträge in | gehört noch hierzu. Bitte zuerst verschieben oder entfernen.| gehören noch hierzu. Bitte zuerst verschieben oder entfernen.| entfernt|
-Suchen|Suchen: |Neueste zuerst|, A bis Z|Der Reihe nach|, früheste zuerst|, niedrigste zuerst|, späteste zuerst|, höchste zuerst|Nicht: |
+Suchen|Suchen: |Neueste zuerst|Älteste zuerst|, A bis Z|Der Reihe nach|, früheste zuerst|, niedrigste zuerst|, späteste zuerst|, höchste zuerst|Nicht: |
 Alle|: alle|: nicht mehr vorhanden|Sortieren|Zurücksetzen| von |Keine Treffer|Alle anzeigen: |Alle anzeigen|
 Ansicht|Name|Erstellt von |Ansicht bearbeiten|Ansicht speichern|Nur ich|Alle in |Alle, die diese Einträge sehen, können diese Ansicht nutzen.|Für alle anderen verschwindet sie.|Sonst sieht niemand diese Ansicht.|Für wen sie ist|
 Ansicht: |Alles|Ansichten|Eigene|Vom Team|Für alle speichern|Änderungen speichern|Als neue Ansicht speichern|Öffnen: |
@@ -79,7 +79,7 @@ Supprimer|Supprimer : |Choisissez un fichier ou déposez-le ici|Ajout du fichier
 Afficher moins| de plus|Aujourd’hui|Mois précédent|Mois suivant|, aujourd’hui|Rien ce mois-ci|Maintenez | et appuyez sur une flèche pour changer de jour.|
 rien|Rien à afficher pour le moment|Autres|Graphique|
 Annuler l’action|Annuler|Enregistrer|Modifier : |Nouveau : |Fermé sans enregistrer|1 élément dans | éléments dans | y est encore lié. Déplacez-le ou supprimez-le d’abord.| y sont encore liés. Déplacez-les ou supprimez-les d’abord.| : supprimé|
-Rechercher|Rechercher : |Plus récents d’abord|, de A à Z|Dans l’ordre|, plus proche d’abord|, croissant|, plus tardif d’abord|, décroissant|Non : |
+Rechercher|Rechercher : |Plus récents d’abord|Plus anciens d’abord|, de A à Z|Dans l’ordre|, plus proche d’abord|, croissant|, plus tardif d’abord|, décroissant|Non : |
 Tout| : tout| : n’existe plus|Trier|Effacer| sur |Aucun résultat|Tout afficher: |Tout afficher|
 Vue|Nom|Créée par |Modifier la vue|Enregistrer la vue|Moi uniquement|Tout le monde dans |Toute personne qui voit ces données peut utiliser cette vue.|Elle disparaît pour les autres.|Personne d’autre ne voit cette vue.|Pour qui|
 Vue : |Tout|Vues|Les vôtres|Celles de l’équipe|Enregistrer pour tous|Enregistrer les modifications|Enregistrer comme nouvelle vue|Ouvrir : |
@@ -102,7 +102,7 @@ Eliminar|Eliminar: |Elige un archivo o suéltalo aquí|Añadiendo el archivo|Un 
 Mostrar menos| más|Hoy|Mes anterior|Mes siguiente|, hoy|Nada este mes|Mantén pulsada | y pulsa una flecha para moverlo a otro día.|
 nada|Todavía no hay nada que mostrar|Otros|Gráfico|
 Deshacer|Cancelar|Guardar|Editar: |Añadir: |Cerrado sin guardar|1 registro en | registros en | todavía depende de esto. Muévelo o elimínalo primero.| todavía dependen de esto. Muévelos o elimínalos primero.|: eliminado|
-Buscar|Buscar: |Más recientes primero|, de la A a la Z|En orden|, más próximo primero|, de menor a mayor|, más lejano primero|, de mayor a menor|No: |
+Buscar|Buscar: |Más recientes primero|Más antiguos primero|, de la A a la Z|En orden|, más próximo primero|, de menor a mayor|, más lejano primero|, de mayor a menor|No: |
 Todo|: todo|: ya no existe|Ordenar|Borrar| de |Sin resultados|Mostrar todo: |Mostrar todo|
 Vista|Nombre|Creada por |Editar vista|Guardar vista|Solo yo|Todos en |Quien pueda ver estos registros puede usar esta vista.|Desaparece para los demás.|Nadie más ve esta vista.|Para quién es|
 Vista: |Todo|Vistas|Tuyas|Del equipo|Guardar para todos|Guardar cambios|Guardar como vista nueva|Abrir: |
@@ -125,7 +125,7 @@ Remover|Remover: |Escolha um arquivo ou solte aqui|Adicionando o arquivo|Um mome
 Mostrar menos| a mais|Hoje|Mês anterior|Próximo mês|, hoje|Nada neste mês|Segure | e pressione uma seta para mover para outro dia.|
 nada|Ainda não há nada para mostrar|Outros|Gráfico|
 Desfazer|Cancelar|Salvar|Editar: |Adicionar: |Fechado sem salvar|1 registro em | registros em | ainda depende disto. Mova ou remova primeiro.| ainda dependem disto. Mova ou remova primeiro.|: removido|
-Buscar|Buscar: |Mais recentes primeiro|, de A a Z|Em ordem|, mais próximo primeiro|, do menor ao maior|, mais distante primeiro|, do maior ao menor|Não: |
+Buscar|Buscar: |Mais recentes primeiro|Mais antigos primeiro|, de A a Z|Em ordem|, mais próximo primeiro|, do menor ao maior|, mais distante primeiro|, do maior ao menor|Não: |
 Tudo|: tudo|: não existe mais|Ordenar|Limpar| de |Nenhum resultado|Mostrar tudo: |Mostrar tudo|
 Visão|Nome|Criada por |Editar visão|Salvar visão|Só eu|Todos em |Quem pode ver estes registros pode usar esta visão.|Ela some para os outros.|Ninguém mais vê esta visão.|Para quem é|
 Visão: |Tudo|Visões|Suas|Da equipe|Salvar para todos|Salvar alterações|Salvar como nova visão|Abrir: |
@@ -148,7 +148,7 @@ Rimuovi|Rimuovi: |Scegli un file o trascinalo qui|Aggiunta del file in corso|Un 
 Mostra meno| in più|Oggi|Mese precedente|Mese successivo|, oggi|Niente questo mese|Tieni premuto | e premi una freccia per spostarlo a un altro giorno.|
 niente|Ancora niente da mostrare|Altro|Grafico|
 Annulla azione|Annulla|Salva|Modifica: |Aggiungi: |Chiuso senza salvare|1 elemento in | elementi in | dipende ancora da questo. Prima spostalo o rimuovilo.| dipendono ancora da questo. Prima spostali o rimuovili.|: rimosso|
-Cerca|Cerca: |Prima i più recenti|, dalla A alla Z|In ordine|, prima il più vicino|, dal più basso|, prima il più lontano|, dal più alto|Non: |
+Cerca|Cerca: |Prima i più recenti|Prima i più vecchi|, dalla A alla Z|In ordine|, prima il più vicino|, dal più basso|, prima il più lontano|, dal più alto|Non: |
 Tutto|: tutto|: non esiste più|Ordina|Azzera| di |Nessun risultato|Mostra tutto: |Mostra tutto|
 Vista|Nome|Creata da |Modifica vista|Salva vista|Solo io|Tutti in |Chi può vedere questi dati può usare questa vista.|Sparisce per gli altri.|Nessun altro vede questa vista.|Per chi è|
 Vista: |Tutto|Viste|Le tue|Del team|Salva per tutti|Salva modifiche|Salva come nuova vista|Apri: |
@@ -171,7 +171,7 @@ Verwijderen|Verwijderen: |Kies een bestand of sleep het hierheen|Bestand wordt t
 Minder tonen| meer|Vandaag|Vorige maand|Volgende maand|, vandaag|Niets deze maand|Houd | ingedrukt en druk op een pijltoets om dit naar een andere dag te verplaatsen.|
 niets|Nog niets te tonen|Overig|Grafiek|
 Ongedaan maken|Annuleren|Opslaan|Bewerken: |Nieuw: |Gesloten zonder opslaan|1 item in | items in | hoort hier nog bij. Verplaats of verwijder het eerst.| horen hier nog bij. Verplaats of verwijder ze eerst.| verwijderd|
-Zoeken|Zoeken: |Nieuwste eerst|, A tot Z|Op volgorde|, vroegste eerst|, laagste eerst|, laatste eerst|, hoogste eerst|Niet: |
+Zoeken|Zoeken: |Nieuwste eerst|Oudste eerst|, A tot Z|Op volgorde|, vroegste eerst|, laagste eerst|, laatste eerst|, hoogste eerst|Niet: |
 Alles|: alles|: bestaat niet meer|Sorteren|Wissen| van |Niets gevonden|Alles tonen: |Alles tonen|
 Weergave|Naam|Gemaakt door |Weergave bewerken|Weergave opslaan|Alleen ik|Iedereen in |Iedereen die deze items ziet, kan deze weergave gebruiken.|Voor de anderen verdwijnt hij.|Niemand anders ziet deze weergave.|Voor wie|
 Weergave: |Alles|Weergaven|Van jou|Van het team|Opslaan voor iedereen|Wijzigingen opslaan|Opslaan als nieuwe weergave|Openen: |
@@ -194,7 +194,7 @@ Ta bort|Ta bort: |Välj en fil eller släpp den här|Lägger till filen|Ett ögo
 Visa färre| till|I dag|Föregående månad|Nästa månad|, i dag|Inget den här månaden|Håll ned | och tryck på en piltangent för att flytta till en annan dag.|
 inget|Inget att visa än|Övrigt|Diagram|
 Ångra|Avbryt|Spara|Redigera: |Ny: |Stängdes utan att spara|1 post i | poster i | hör fortfarande hit. Flytta eller ta bort den först.| hör fortfarande hit. Flytta eller ta bort dem först.| togs bort|
-Sök|Sök: |Nyast först|, A till Ö|I ordning|, tidigast först|, lägst först|, senast först|, högst först|Inte: |
+Sök|Sök: |Nyast först|Äldst först|, A till Ö|I ordning|, tidigast först|, lägst först|, senast först|, högst först|Inte: |
 Alla|: alla|: finns inte längre|Sortera|Rensa| av |Inga träffar|Visa alla: |Visa alla|
 Vy|Namn|Skapad av |Redigera vy|Spara vy|Bara jag|Alla i |Alla som ser de här posterna kan använda vyn.|Den försvinner för alla andra.|Ingen annan ser den här vyn.|Vem den är för|
 Vy: |Allt|Vyer|Dina|Teamets|Spara för alla|Spara ändringar|Spara som ny vy|Öppna: |
@@ -217,7 +217,7 @@ Usuń|Usuń: |Wybierz plik lub upuść go tutaj|Dodawanie pliku|Chwileczkę: | �
 Pokaż mniej| więcej|Dzisiaj|Poprzedni miesiąc|Następny miesiąc|, dzisiaj|Nic w tym miesiącu|Przytrzymaj | i naciśnij strzałkę, aby przenieść na inny dzień.|
 nic|Nie ma jeszcze czego pokazać|Inne|Wykres|
 Cofnij|Anuluj|Zapisz|Edytuj: |Dodaj: |Zamknięto bez zapisywania|1 × | × | – nadal z tym powiązane. Najpierw przenieś lub usuń.| – nadal z tym powiązane. Najpierw przenieś lub usuń.| – usunięto|
-Szukaj|Szukaj: |Od najnowszych|, od A do Z|Po kolei|, od najwcześniejszych|, od najniższych|, od najpóźniejszych|, od najwyższych|Nie: |
+Szukaj|Szukaj: |Od najnowszych|Od najstarszych|, od A do Z|Po kolei|, od najwcześniejszych|, od najniższych|, od najpóźniejszych|, od najwyższych|Nie: |
 Wszystko|: wszystko|: już nie istnieje|Sortuj|Wyczyść| z |Brak wyników|Pokaż wszystko: |Pokaż wszystko|
 Widok|Nazwa|Autor: |Edytuj widok|Zapisz widok|Tylko ja|Wszyscy w |Każdy, kto widzi te dane, może użyć tego widoku.|Zniknie dla pozostałych.|Nikt inny nie widzi tego widoku.|Dla kogo|
 Widok: |Wszystko|Widoki|Twoje|Zespołu|Zapisz dla wszystkich|Zapisz zmiany|Zapisz jako nowy widok|Otwórz: |
@@ -240,7 +240,7 @@ Kaldır|Kaldır: |Dosya seçin veya buraya bırakın|Dosya ekleniyor|Bir dakika:
 Daha az göster| tane daha|Bugün|Önceki ay|Sonraki ay|, bugün|Bu ay bir şey yok|Başka bir güne taşımak için | tuşunu basılı tutup bir ok tuşuna basın.|
 yok|Henüz gösterilecek bir şey yok|Diğer|Grafik|
 Geri al|Vazgeç|Kaydet|Düzenle: |Ekle: |Kaydedilmeden kapatıldı|1 × | × | hâlâ buna bağlı. Önce taşıyın veya kaldırın.| hâlâ buna bağlı. Önce taşıyın veya kaldırın.| kaldırıldı|
-Ara|Ara: |Önce en yeni|, A’dan Z’ye|Sırayla|, önce en erken|, önce en düşük|, önce en geç|, önce en yüksek|Değil: |
+Ara|Ara: |Önce en yeni|Önce en eski|, A’dan Z’ye|Sırayla|, önce en erken|, önce en düşük|, önce en geç|, önce en yüksek|Değil: |
 Tümü|: tümü|: artık yok|Sırala|Temizle| / |Sonuç yok|Tümünü göster: |Tümünü göster|
 Görünüm|Ad|Oluşturan: |Görünümü düzenle|Görünümü kaydet|Yalnızca ben|Herkes: |Bu kayıtları görebilen herkes bu görünümü kullanabilir.|Diğer herkes için kaybolur.|Bu görünümü başka kimse görmez.|Kimin için|
 Görünüm: |Hepsi|Görünümler|Sizinkiler|Ekibin|Herkes için kaydet|Değişiklikleri kaydet|Yeni görünüm olarak kaydet|Aç: |
@@ -263,7 +263,7 @@ $2: “$1” seçenekler arasında yok.|$1: evet ya da hayır olmalı.|$1: “$2
 Свернуть| ещё|Сегодня|Предыдущий месяц|Следующий месяц|, сегодня|В этом месяце ничего нет|Удерживайте | и нажмите стрелку, чтобы перенести на другой день.|
 ничего|Пока нечего показать|Другое|Диаграмма|
 Отменить|Отмена|Сохранить|Изменить: |Добавить: |Закрыто без сохранения|1 × | × |: ещё есть связь. Сначала переместите или удалите.|: ещё есть связь. Сначала переместите или удалите.|: удалено|
-Поиск|Поиск: |Сначала новые|, от А до Я|По порядку|, сначала ранние|, по возрастанию|, сначала поздние|, по убыванию|Не: |
+Поиск|Поиск: |Сначала новые|Сначала старые|, от А до Я|По порядку|, сначала ранние|, по возрастанию|, сначала поздние|, по убыванию|Не: |
 Все|: все|: больше не существует|Сортировка|Сбросить| из |Ничего не найдено|Показать все: |Показать все|
 Вид|Название|Автор: |Изменить вид|Сохранить вид|Только я|Все в |Этим видом может пользоваться каждый, кто видит эти записи.|Для остальных он исчезнет.|Больше никто не видит этот вид.|Для кого|
 Вид: |Всё|Виды|Ваши|Командные|Сохранить для всех|Сохранить изменения|Сохранить как новый вид|Открыть: |
@@ -286,7 +286,7 @@ Hapus|Hapus: |Pilih file atau letakkan di sini|Menambahkan file|Tunggu sebentar:
 Tampilkan lebih sedikit| lagi|Hari ini|Bulan sebelumnya|Bulan berikutnya|, hari ini|Tidak ada apa-apa bulan ini|Tahan | lalu tekan tombol panah untuk memindahkannya ke hari lain.|
 tidak ada|Belum ada yang bisa ditampilkan|Lainnya|Grafik|
 Urungkan|Batal|Simpan|Ubah: |Tambah: |Ditutup tanpa disimpan|1 catatan di | catatan di | masih terkait dengan ini. Pindahkan atau hapus dulu.| masih terkait dengan ini. Pindahkan atau hapus dulu.| dihapus|
-Cari|Cari: |Terbaru dulu|, A sampai Z|Sesuai urutan|, paling awal dulu|, terendah dulu|, paling akhir dulu|, tertinggi dulu|Bukan: |
+Cari|Cari: |Terbaru dulu|Terlama dulu|, A sampai Z|Sesuai urutan|, paling awal dulu|, terendah dulu|, paling akhir dulu|, tertinggi dulu|Bukan: |
 Semua|: semua|: sudah tidak ada|Urutkan|Bersihkan| dari |Tidak ada yang cocok|Tampilkan semua: |Tampilkan semua|
 Tampilan|Nama|Dibuat oleh |Ubah tampilan|Simpan tampilan|Hanya saya|Semua orang di |Semua yang bisa melihat catatan ini bisa memakai tampilan ini.|Tampilan ini hilang bagi yang lain.|Tidak ada orang lain yang melihat tampilan ini.|Untuk siapa|
 Tampilan: |Semuanya|Tampilan|Milik Anda|Milik tim|Simpan untuk semua|Simpan perubahan|Simpan sebagai tampilan baru|Buka: |
@@ -309,7 +309,7 @@ Xóa|Xóa: |Chọn tệp hoặc thả vào đây|Đang thêm tệp|Chờ một c
 Thu gọn| mục nữa|Hôm nay|Tháng trước|Tháng sau|, hôm nay|Tháng này chưa có gì|Giữ | và nhấn phím mũi tên để chuyển sang ngày khác.|
 không có|Chưa có gì để hiển thị|Khác|Biểu đồ|
 Hoàn tác|Hủy|Lưu|Sửa: |Thêm: |Đã đóng mà không lưu|1 mục trong | mục trong | vẫn thuộc mục này. Hãy chuyển hoặc xóa trước.| vẫn thuộc mục này. Hãy chuyển hoặc xóa trước.| đã bị xóa|
-Tìm|Tìm: |Mới nhất trước|, A đến Z|Theo thứ tự|, sớm nhất trước|, thấp nhất trước|, muộn nhất trước|, cao nhất trước|Không: |
+Tìm|Tìm: |Mới nhất trước|Cũ nhất trước|, A đến Z|Theo thứ tự|, sớm nhất trước|, thấp nhất trước|, muộn nhất trước|, cao nhất trước|Không: |
 Tất cả|: tất cả|: không còn nữa|Sắp xếp|Xóa bộ lọc| / |Không tìm thấy|Hiện tất cả: |Hiện tất cả|
 Chế độ xem|Tên|Tạo bởi |Sửa chế độ xem|Lưu chế độ xem|Chỉ mình tôi|Mọi người trong |Ai xem được các mục này đều dùng được chế độ xem này.|Những người khác sẽ không còn thấy.|Không ai khác thấy chế độ xem này.|Dành cho ai|
 Chế độ xem: |Tất cả|Chế độ xem|Của bạn|Của nhóm|Lưu cho mọi người|Lưu thay đổi|Lưu thành chế độ xem mới|Mở: |
@@ -332,7 +332,7 @@ $2: “$1” không có trong các lựa chọn.|$1: hãy chọn có hoặc khô
 कम दिखाएँ| और|आज|पिछला महीना|अगला महीना|, आज|इस महीने कुछ नहीं|दूसरे दिन ले जाने के लिए | दबाए रखें और तीर वाली कुंजी दबाएँ।|
 कुछ नहीं|अभी दिखाने को कुछ नहीं|अन्य|चार्ट|
 वापस लाएँ|रद्द करें|सहेजें|बदलें: |नया: |बिना सहेजे बंद किया|1 × | × | अब भी इससे जुड़ा है। पहले उसे कहीं और ले जाएँ या हटाएँ।| अब भी इससे जुड़े हैं। पहले उन्हें कहीं और ले जाएँ या हटाएँ।| हटाया गया|
-खोजें|खोजें: |सबसे नए पहले|, अ से ह|क्रम से|, सबसे पहले वाला ऊपर|, कम से ज़्यादा|, सबसे बाद वाला ऊपर|, ज़्यादा से कम|नहीं: |
+खोजें|खोजें: |सबसे नए पहले|सबसे पुराने पहले|, अ से ह|क्रम से|, सबसे पहले वाला ऊपर|, कम से ज़्यादा|, सबसे बाद वाला ऊपर|, ज़्यादा से कम|नहीं: |
 सभी|: सभी|: अब मौजूद नहीं|क्रम|साफ़ करें| / |कुछ नहीं मिला|सभी दिखाएँ: |सभी दिखाएँ|
 दृश्य|नाम|बनाने वाले: |दृश्य बदलें|दृश्य सहेजें|सिर्फ़ मैं|सभी लोग: |जो भी ये रिकॉर्ड देख सकता है, वह इस दृश्य का उपयोग कर सकता है।|बाकी सबके लिए यह हट जाएगा।|यह दृश्य और किसी को नहीं दिखता।|किसके लिए|
 दृश्य: |सब कुछ|दृश्य|आपके|टीम के|सबके लिए सहेजें|बदलाव सहेजें|नए दृश्य के रूप में सहेजें|खोलें: |
@@ -355,7 +355,7 @@ $2: “$1” विकल्पों में नहीं है।|$1: ह�
 குறைவாகக் காட்டு| மேலும்|இன்று|முந்தைய மாதம்|அடுத்த மாதம்|, இன்று|இந்த மாதம் எதுவும் இல்லை|வேறு நாளுக்கு நகர்த்த | விசையை அழுத்திக்கொண்டு அம்பு விசையை அழுத்தவும்.|
 எதுவுமில்லை|காட்ட இன்னும் எதுவும் இல்லை|மற்றவை|வரைபடம்|
 செயல்தவிர்|ரத்து செய்|சேமி|திருத்து: |புதியது: |சேமிக்காமல் மூடப்பட்டது|1 × | × | இன்னும் இதைச் சார்ந்துள்ளது. முதலில் அதை நகர்த்தவும் அல்லது நீக்கவும்.| இன்னும் இதைச் சார்ந்துள்ளன. முதலில் அவற்றை நகர்த்தவும் அல்லது நீக்கவும்.| நீக்கப்பட்டது|
-தேடு|தேடு: |புதியவை முதலில்|, அ முதல் ஹ வரை|வரிசைப்படி|, முன்னதாக உள்ளவை முதலில்|, குறைந்தவை முதலில்|, பின்னதாக உள்ளவை முதலில்|, அதிகமானவை முதலில்|இல்லை: |
+தேடு|தேடு: |புதியவை முதலில்|பழையவை முதலில்|, அ முதல் ஹ வரை|வரிசைப்படி|, முன்னதாக உள்ளவை முதலில்|, குறைந்தவை முதலில்|, பின்னதாக உள்ளவை முதலில்|, அதிகமானவை முதலில்|இல்லை: |
 அனைத்தும்|: அனைத்தும்|: இப்போது இல்லை|வரிசைப்படுத்து|அழி| / |எதுவும் கிடைக்கவில்லை|அனைத்தையும் காட்டு: |அனைத்தையும் காட்டு|
 காட்சி|பெயர்|உருவாக்கியவர்: |காட்சியைத் திருத்து|காட்சியைச் சேமி|நான் மட்டும்|அனைவரும்: |இந்தப் பதிவுகளைப் பார்க்கக்கூடிய அனைவரும் இந்தக் காட்சியைப் பயன்படுத்தலாம்.|மற்ற அனைவருக்கும் இது மறைந்துவிடும்.|இந்தக் காட்சியை வேறு யாரும் பார்க்க முடியாது.|யாருக்கானது|
 காட்சி: |எல்லாம்|காட்சிகள்|உங்களுடையவை|குழுவுடையவை|அனைவருக்கும் சேமி|மாற்றங்களைச் சேமி|புதிய காட்சியாகச் சேமி|திற: |
@@ -378,7 +378,7 @@ $2: “$1” தேர்வுகளில் இல்லை.|$1: ஆம் �
 తక్కువ చూపు| మరిన్ని|ఈ రోజు|మునుపటి నెల|తదుపరి నెల|, ఈ రోజు|ఈ నెలలో ఏమీ లేదు|మరో రోజుకు తరలించడానికి | నొక్కి ఉంచి బాణం కీని నొక్కండి.|
 ఏమీ లేదు|చూపించడానికి ఇంకా ఏమీ లేదు|ఇతరాలు|చార్ట్|
 చర్యరద్దు|రద్దు చేయి|సేవ్ చేయి|సవరించు: |కొత్తది: |సేవ్ చేయకుండా మూసివేయబడింది|1 × | × | ఇంకా దీనికి చెందింది. ముందు దాన్ని తరలించండి లేదా తీసివేయండి.| ఇంకా దీనికి చెందినవి. ముందు వాటిని తరలించండి లేదా తీసివేయండి.| తీసివేయబడింది|
-వెతుకు|వెతుకు: |కొత్తవి ముందు|, అ నుండి హ వరకు|వరుసగా|, ముందువి మొదట|, తక్కువవి మొదట|, తర్వాతవి మొదట|, ఎక్కువవి మొదట|కాదు: |
+వెతుకు|వెతుకు: |కొత్తవి ముందు|పాతవి ముందు|, అ నుండి హ వరకు|వరుసగా|, ముందువి మొదట|, తక్కువవి మొదట|, తర్వాతవి మొదట|, ఎక్కువవి మొదట|కాదు: |
 అన్నీ|: అన్నీ|: ఇప్పుడు లేదు|క్రమం|క్లియర్ చేయి| / |ఏదీ సరిపోలలేదు|అన్నీ చూపించు: |అన్నీ చూపించు|
 వీక్షణ|పేరు|రూపొందించినవారు: |వీక్షణను సవరించు|వీక్షణను సేవ్ చేయి|నేను మాత్రమే|అందరూ: |ఈ రికార్డులను చూడగలిగే అందరూ ఈ వీక్షణను ఉపయోగించవచ్చు.|మిగతా అందరికీ ఇది కనిపించదు.|ఈ వీక్షణ మరెవరికీ కనిపించదు.|ఎవరి కోసం|
 వీక్షణ: |అంతా|వీక్షణలు|మీవి|బృందానివి|అందరికీ సేవ్ చేయి|మార్పులను సేవ్ చేయి|కొత్త వీక్షణగా సేవ్ చేయి|తెరువు: |
@@ -401,7 +401,7 @@ $2: “$1” ఎంపికలలో లేదు.|$1: అవును లే�
 عرض أقل| أخرى|اليوم|الشهر السابق|الشهر التالي|، اليوم|لا شيء هذا الشهر|اضغط مطولًا على | ثم على أحد الأسهم للنقل إلى يوم آخر.|
 لا شيء|لا شيء لعرضه بعد|أخرى|مخطط|
 تراجع|إلغاء|حفظ|تعديل: |جديد: |أُغلق دون حفظ|1 × | × | ما زال مرتبطًا بهذا. انقله أو أزله أولًا.| ما زالت مرتبطة بهذا. انقلها أو أزلها أولًا.|: تمت الإزالة|
-بحث|بحث: |الأحدث أولًا|، من أ إلى ي|بالترتيب|، الأقرب أولًا|، من الأقل|، الأبعد أولًا|، من الأعلى|ليس: |
+بحث|بحث: |الأحدث أولًا|الأقدم أولًا|، من أ إلى ي|بالترتيب|، الأقرب أولًا|، من الأقل|، الأبعد أولًا|، من الأعلى|ليس: |
 الكل|: الكل|: لم يعد موجودًا|ترتيب|مسح| من |لا نتائج|عرض الكل: |عرض الكل|
 طريقة العرض|الاسم|أنشأها: |تعديل طريقة العرض|حفظ طريقة العرض|أنا فقط|الجميع في |يمكن لكل من يرى هذه السجلات استخدام طريقة العرض هذه.|ستختفي لدى الآخرين.|لا يرى أحد غيرك طريقة العرض هذه.|لمن هي|
 طريقة العرض: |كل شيء|طرق العرض|الخاصة بك|الخاصة بالفريق|حفظ للجميع|حفظ التغييرات|حفظ كطريقة عرض جديدة|فتح: |
@@ -424,7 +424,7 @@ $2: “$1” ليس ضمن الخيارات.|$1: اختر نعم أو لا.|$1: 
 表示を減らす| 件をさらに表示|今日|前の月|次の月|、今日|今月は何もありません|別の日に移すには、| を押しながら矢印キーを押します。|
 なし|まだ表示するものがありません|その他|グラフ|
 元に戻す|キャンセル|保存|編集：|新規：|保存せずに閉じました|1 件： | 件： | がまだこれを使っています。先に移動するか削除してください。| がまだこれを使っています。先に移動するか削除してください。| を削除しました|
-検索|検索：|新しい順|：五十音順|並び順|：早い順|：小さい順|：遅い順|：大きい順|以外：|
+検索|検索：|新しい順|古い順|：五十音順|並び順|：早い順|：小さい順|：遅い順|：大きい順|以外：|
 すべて|：すべて|：もうありません|並べ替え|クリア| / |見つかりませんでした|すべて表示：|すべて表示|
 表示|名前|作成者：|表示を編集|表示を保存|自分だけ|全員：|この記録を見られる人は誰でもこの表示を使えます。|ほかの人からは見えなくなります。|この表示はほかの人には見えません。|対象|
 表示：|すべて|保存した表示|自分の|チームの|全員に保存|変更を保存|新しい表示として保存|開く：|
@@ -447,7 +447,7 @@ $2:「$1」は選択肢にありません。|$1:「はい」か「いいえ」�
 간단히 보기|개 더 보기|오늘|이전 달|다음 달|, 오늘|이번 달에는 없습니다|다른 날로 옮기려면 | 키를 누른 채 화살표 키를 누르세요.|
 없음|아직 표시할 내용이 없습니다|기타|차트|
 실행 취소|취소|저장|수정: |추가: |저장하지 않고 닫았습니다|1개: |개: | 항목이 아직 여기에 연결되어 있습니다. 먼저 옮기거나 삭제하세요.| 항목이 아직 여기에 연결되어 있습니다. 먼저 옮기거나 삭제하세요.| 삭제됨|
-검색|검색: |최신순|, 가나다순|순서대로|, 빠른 날짜순|, 낮은 순|, 늦은 날짜순|, 높은 순|아님: |
+검색|검색: |최신순|오래된순|, 가나다순|순서대로|, 빠른 날짜순|, 낮은 순|, 늦은 날짜순|, 높은 순|아님: |
 전체|: 전체|: 더 이상 없음|정렬|지우기| / |결과 없음|모두 보기: |모두 보기|
 보기|이름|만든 사람: |보기 수정|보기 저장|나만|모두: |이 기록을 볼 수 있는 사람은 누구나 이 보기를 쓸 수 있습니다.|다른 사람에게는 사라집니다.|다른 사람은 이 보기를 볼 수 없습니다.|대상|
 보기: |전체|보기|내 보기|팀 보기|모두에게 저장|변경 사항 저장|새 보기로 저장|열기: |
@@ -470,7 +470,7 @@ $2: “$1”은(는) 선택할 수 있는 항목이 아닙니다.|$1: 예 또는
 收起| 项更多|今天|上个月|下个月|，今天|这个月没有内容|按住 | 再按方向键，可移到另一天。|
 无|还没有可显示的内容|其他|图表|
 撤销|取消|保存|编辑：|新建：|已关闭，未保存|1 条： | 条： | 仍与此项关联。请先移动或移除。| 仍与此项关联。请先移动或移除。| 已移除|
-搜索|搜索：|最新在前|，按拼音排序|按顺序|，最早在前|，从低到高|，最晚在前|，从高到低|非：|
+搜索|搜索：|最新在前|最早在前|，按拼音排序|按顺序|，最早在前|，从低到高|，最晚在前|，从高到低|非：|
 全部|：全部|：已不存在|排序|清除| / |没有匹配项|全部显示：|全部显示|
 视图|名称|创建者：|编辑视图|保存视图|仅自己|所有人：|能看到这些记录的人都可以使用此视图。|其他人将不再看到它。|其他人看不到此视图。|适用对象|
 视图：|全部|视图|我的|团队的|为所有人保存|保存更改|另存为新视图|打开：|

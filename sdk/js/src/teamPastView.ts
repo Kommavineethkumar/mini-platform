@@ -20,6 +20,7 @@ const holdsFile = (v: unknown) => (Array.isArray(v) ? v.length > 0 : !!v);
 /** A file that no record names stays in the workspace for this long (teamFiles.ts). */
 const FILE_MS = 7 * 24 * 60 * 60_000, OLD_FILE = "A file is kept for a week after it is taken off its record, so this one may not open any more.";
 
+const WRITTEN_DATE = /^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d(\.\d+)?)?Z?)?$/;
 /** A field's value as a person reads it, whole enough to tell two of them apart. `linked`: what a record of another table is called. */
 export function pastValue(v: unknown, f: PastField, linked: (table: string, id: unknown) => string): string {
   if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return "empty";
@@ -27,7 +28,9 @@ export function pastValue(v: unknown, f: PastField, linked: (table: string, id: 
   if (Array.isArray(v)) return short(v.map((x) => (f.type === "file" ? pastValue(x, f, linked) : String(x))).join(", "), f.type === "file" ? 600 : 160);
   if (typeof v === "object") { const { name } = v as { name?: unknown }; return typeof name === "string" && name ? short(name, 80) : f.type === "record" ? "a record" : "a file"; }
   if (f.type === "long") return short(String(v), 600);
-  return (typeof v === "string" && !/^date/.test(f.type) ? short(v, 160) : fieldValue(v, f.type)) || String(v);
+  // A day or a time that an app keeps as words is still a day or a time.
+  const dated = /^date/.test(f.type) ? f.type : typeof v === "string" && WRITTEN_DATE.test(v) ? (v.length > 10 ? "datetime" : "date") : "";
+  return (typeof v === "string" && !dated ? short(v, 160) : fieldValue(v, dated || f.type)) || String(v);
 }
 /** Two long texts that begin the same are told from a little before where they part. */
 export function apart(was: string, now: string): [string, string] {
