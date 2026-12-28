@@ -76,7 +76,7 @@ export async function newsLine(win: Window & typeof globalThis, cfg: NewsConfig,
   const CSS = [
     ":host{all:initial;display:block}",
     // The app may keep its column by a rule for its own children: this one keeps to a readable width by itself.
-    "section{box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2,8px) var(--sp-3,12px);margin:0 0 var(--sp-3,12px);padding:var(--sp-2,8px) var(--sp-3,12px);border:1px solid var(--border,var(--hair));border-radius:var(--r-lg,10px);background:var(--card,transparent);color:var(--text,CanvasText);font:400 var(--fs-sm,13px)/1.45 var(--font-ui,system-ui,sans-serif)}",
+    "section{box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2,8px) var(--sp-3,12px);margin:0 0 var(--sp-3,12px);padding:var(--sp-2,8px) var(--sp-3,12px);border:1px solid var(--border,var(--hair));border-radius:var(--r-lg,10px);background:var(--card,transparent);color:var(--text,CanvasText);font:400 var(--fs-sm,calc(13px*var(--text-scale,1)))/1.45 var(--font-ui,system-ui,sans-serif)}",
     "div{flex:1 1 14rem;min-width:0;overflow-wrap:anywhere}",
     "b{font-weight:600}",
     "ul{margin:var(--sp-1,4px) 0 0;padding-inline-start:var(--sp-4,16px)}",
