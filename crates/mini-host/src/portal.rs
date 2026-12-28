@@ -1611,6 +1611,10 @@ fn parse_catalog_items(acct_id: &str, resp: &Value) -> Option<Vec<Value>> {
         if let Some(rollout) = it.get("rollout") {
             entry["rollout"] = rollout.clone();
         }
+        // shared with chosen people, not with everyone there
+        if it["forPeople"] == true {
+            entry["forPeople"] = json!(true);
+        }
         // The maker's own words, for the offer of an update. Only text, and no longer than a package may write it.
         let said = |key: &str, max: usize| it["listing"][key].as_str().map(|t| t.chars().take(max).collect::<String>());
         let (summary, whats_new) = (said("summary", crate::listing::SUMMARY_MAX), said("whatsNew", crate::listing::WHATS_NEW_MAX));
@@ -3702,6 +3706,19 @@ pub fn spawn_event_sync(state: &S) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_listing_says_when_it_is_for_chosen_people() {
+        let read = |extra: Value| {
+            let mut item = json!({ "packageId": "com.a.lunch", "version": "1.0.0", "scopeKind": "workspace", "scopeId": "ws_1" });
+            item.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            parse_catalog_items("acc", &json!({ "items": [item] })).unwrap().remove(0)
+        };
+        assert_eq!(read(json!({ "forPeople": true }))["forPeople"], true);
+        for other in [json!({}), json!({ "forPeople": false }), json!({ "forPeople": "yes" })] {
+            assert!(read(other).get("forPeople").is_none());
+        }
+    }
 
     #[tokio::test]
     async fn generic_portal_proxy_reserves_the_agent_progress_namespace() {

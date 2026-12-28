@@ -1030,6 +1030,8 @@ export interface CatalogEntry {
   kind?: AppKind;
   /** The widgets the package offers, with previews, so the Widget Gallery can show them before install (AK8). */
   widgets?: CatalogWidget[];
+  /** It is shared with chosen people of its workspace or project, not with everyone there. */
+  forPeople?: true;
 }
 
 export interface Layout {
