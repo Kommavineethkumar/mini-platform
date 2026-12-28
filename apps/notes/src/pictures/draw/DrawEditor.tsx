@@ -156,7 +156,7 @@ export function DrawEditor({ start, label, changes, begun: before, onKeep, unkep
     if (ids.size && !typed) {
       const some = itemsNow().filter((it) => ids.has(it.id)), all = boundsOfAll(some), one = some.length === 1 ? some[0] : undefined;
       if (all) {
-        const knob = (p: Pt) => { ctx.beginPath(); ctx.arc(p.x, p.y, HANDLE * px, 0, 2 * Math.PI); ctx.fillStyle = "#fff"; ctx.fill(); ctx.stroke(); };
+        const knob = (p: Pt) => { ctx.beginPath(); ctx.arc(p.x, p.y, HANDLE * px, 0, 2 * Math.PI); ctx.fillStyle = "#fff"; ctx.fill(); ctx.stroke(); }; // style-ok: a handle is white on the paper in both themes, with a ring in the accent
         if (one && (one.k === "line" || one.k === "arrow")) { knob({ x: one.x1, y: one.y1 }); knob({ x: one.x2, y: one.y2 }); }
         else {
           const m = 4 * px, r = { x: all.x - m, y: all.y - m, w: all.w + 2 * m, h: all.h + 2 * m };

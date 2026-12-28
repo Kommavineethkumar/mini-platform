@@ -226,7 +226,7 @@ export function FolderTile({ f, tab }: { f: Folder; tab: 0 | -1 }) {
   const at = (x: number, y: number) => setMenu({ x, y });
   return (
     <span class="app-wrap sp-tile" data-grid-cell="" data-tile={f.id} data-tile-kind="folder" {...tileMarks(f.id)}>
-      <button type="button" class="app-btn sb-pin sp-folder" {...anchor} aria-label={`${f.name}, folder, ${count}${n ? `, ${n} new` : asks ? ", needs attention" : ""}`} aria-expanded={open} aria-current={!open && !!front && f.apps.includes(front) ? "true" : undefined}
+      <button type="button" class="app-btn sb-pin sp-folder" {...anchor} aria-label={`${f.name}, folder, ${count}${n ? `, ${n} new` : asks ? ", needs attention" : ""}`} aria-expanded={open} aria-current={!open && front && f.apps.includes(front) ? "true" : undefined}
         aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight F2" tabIndex={tab} data-grid-focus="" style={ink(f.color)}
         onPointerDown={(e) => beginTileDrag(e, { kind: "folder", id: f.id, title: f.name })}
         onClick={() => setFolderOpen(f.id, !open)}
@@ -277,6 +277,7 @@ function FolderPanel({ f, col, tab, app }: { f: Folder; col: number; tab: (i: nu
     <div class="sp-panel" role="group" aria-label={f.name} style={{ ...ink(f.color), "--sp-col": String(col) }} data-tile-panel={f.id} data-over={over?.on === "panel" && over.id === f.id ? "into" : undefined}
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setFolderOpen(f.id, false); keepOn(tileButton(f.id)); } }}>
       <div class="sp-panel-head" data-rest-scope>
+        {/* keys-ok: the button beside it opens the name and the apps */}
         {naming.value === f.id ? <NameField key={f.id} f={f} /> : <span class="t" title="Double-click to rename" onDblClick={() => { naming.value = f.id; }}>{f.name}</span>}
         <button type="button" class="sb-ib" data-rest="hover" data-grid-cell="" data-grid-focus="" tabIndex={tab(0)} aria-label={`Edit ${f.name}`} title="Name and apps…" onClick={() => { spaceAsk.value = { kind: "folder", id: f.id }; }}><Icon name="edit" size={13} /></button>
       </div>

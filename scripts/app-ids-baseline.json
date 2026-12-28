@@ -72,7 +72,6 @@
   "ui/shell/src/frame/stainNotes.ts": 1,
   "ui/shell/src/frame/touchPortal.ts": 1,
   "ui/shell/src/frame/voice/start.ts": 1,
-  "ui/shell/src/pages/activity/index.tsx": 1,
   "ui/shell/src/pages/library/index.tsx": 1,
   "ui/shell/src/pages/onboarding/index.tsx": 1,
   "ui/shell/src/pages/relay/index.tsx": 1,

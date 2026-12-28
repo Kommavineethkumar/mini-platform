@@ -18,7 +18,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const rec = (id: string, fields: object) => ({ id, createdAt: 1, updatedAt: 1, ...fields });
 
 /** The page's boot and the app's script, over a storage and a Mini that opens it somewhere. */
-async function open(script: string, seed: Record<string, unknown> = {}, first?: OpenedAt, html = page(script)) {
+async function open(script: string, seed: Record<string, unknown> = {}, first?: OpenedAt, html = page(script), host: Record<string, unknown> = {}) {
   const win = new Window();
   const posted: Array<{ type: string; message?: string }> = [];
   Object.defineProperty(win, "parent", { value: { postMessage: (m: { type: string }) => posted.push(m) } });
@@ -33,6 +33,7 @@ async function open(script: string, seed: Record<string, unknown> = {}, first?: 
   const watchers: Array<(keys: string[] | null) => void> = [];
   let to: (at: OpenedAt) => void = () => undefined;
   mb.kv({
+    ...host,
     watch: (fn: any) => void watchers.push(fn),
     onOpen: (fn: any) => { to = fn; if (first) fn(first); },
     cap: async (_c: string, op: string, args: any) => {
@@ -146,6 +147,18 @@ describe("what arrives from outside", () => {
     p.press("Close");
     expect(p.shown()).toBeNull();
   });
+
+  it("a record a teammate shares, for someone who uses their own: Mini's line above the app takes it, and nobody says it was deleted", async () => {
+    const asked: unknown[] = [];
+    let shares = true;
+    const p = await open(SILENT, SEED, undefined, undefined, { share: async (own: object) => ({ ...own, missing: (on: unknown) => { asked.push(on); return shares; } }) });
+    await p.at("timeEntries", "theirs", 2900);
+    expect(asked).toEqual([{ table: "timeentries", id: "theirs" }]);
+    expect(p.shown()).toBeNull();
+    shares = false;
+    await p.at("customers", "gone", 2900);
+    expect(p.shown()).toContain("That customer was deleted");
+  }, 15_000);
 
   it("a table that is not declared, or an id that is none, opens nothing", async () => {
     const p = await open(SILENT, SEED);

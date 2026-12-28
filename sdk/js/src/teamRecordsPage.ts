@@ -105,6 +105,8 @@ export interface PageStore {
   comments?(table: string, id: string): { count: number; open(): void; /** Opens Mini's "Hand to a teammate" for it. Missing where this person cannot. */ hand?(): void } | null;
   /** The person has this record's page open, or none any more. Teammates see who has a shared one open; a private one is told to nobody. */
   showing?(on: { table: string; id: string } | null, by: "page" | "sheet"): void;
+  /** The app was opened at a record that this page does not have. True: it may be in the shared ones, and the line above the app offers those. */
+  missing?(on: { table: string; id: string }): boolean;
   /** Many changes at once, settled when all are kept; `saved` hears of each part as it is (records.ts `RecordStore`). */
   saveAll?(moves: PageMove[], saved: (part: PageMove[], sure?: boolean) => void): Promise<void>;
   /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
@@ -123,7 +125,7 @@ export interface PageMove { table: string; from: PageRecord | null; to: PageReco
 
 const isRow = (r: unknown): r is PageRecord => isRecord(r) && typeof r.id === "string" && r.id !== "";
 /** The id names the row and the time belongs to the change, so neither is part of what two people edit. */
-const valueOf = ({ id: _id, updatedAt: _time, ...value }: PageRecord): RecordValue => value;
+const valueIn = ({ id: _id, updatedAt: _time, ...value }: PageRecord): RecordValue => value;
 
 /** Who added a record goes with it from the moment others can see it. An app that has a field of that name keeps its own. */
 const signed = (value: RecordValue, me: { id: string; name: string }): RecordValue => ("addedBy" in value ? value : { ...value, addedBy: me.name, addedById: me.id });
@@ -134,7 +136,7 @@ export function privateSide(own: PageStore, table: string, me: () => { id: strin
   const saved = () => (saving ??= Promise.resolve().then(() => { saving = null; return own.stored ? own.stored() : own.flush(); }));
   return {
     // What was typed a moment ago is still on its way: counted and shared like the rest. What cannot be saved is said elsewhere.
-    async load() { await saved().catch(() => {}); return (await own.load(table)).filter(isRow).map((r) => ({ id: r.id, value: signed(valueOf(r), me()), at: r.updatedAt })); },
+    async load() { await saved().catch(() => {}); return (await own.load(table)).filter(isRow).map((r) => ({ id: r.id, value: signed(valueIn(r), me()), at: r.updatedAt })); },
     async set(id, value) { own.put(table, { createdAt: Date.now(), ...value, id, updatedAt: Date.now() }); await saved(); },
     async remove(id) { own.drop(table, id); await saved(); },
     // A change to the private records reaches the page from the app's own store, with the record it was (`watch` below).
@@ -163,7 +165,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
   /** A record as it is sent: signed when it is new, and without what only this page works out. */
   const outgoing = (t: string, record: PageRecord): RecordValue => {
     if ("mine" in record && typeof record.addedById !== "string") ownMine.add(t);
-    const { mine, ...rest } = valueOf(record);
+    const { mine, ...rest } = valueIn(record);
     const value = mine !== undefined && ownMine.has(t) ? { ...rest, mine } : rest;
     return seen(t).has(record.id) ? value : signed(value, team.me());
   };
@@ -271,12 +273,13 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     bridge.post("shared.did", { words: didWords(what, on, o.words, many), item: { key: itemKey(on), title: titleOfAll(on ? [on] : o.tables, o.words) }, whole: true });
   };
   let talk: ((table: string, id: string) => void) | undefined;
-  const told = teamShown(bridge, team, (table, value) => itemTitle(team.records(), table, value, o.words));
+  const told = teamShown(bridge, team, (table, value) => (value ? itemTitle(team.records(), table, value, o.words) : itemTitle([], table, {}, o.words)));
   // Somebody whose name is on the record is most likely whom it goes to: they are chosen already.
   let handed: Parameters<NonNullable<BarApp["onHand"]>>[0] | undefined;
   const shown: TeamShown = { ...told, hand: (on, to) => { told.hand(on, to ?? personOn(team, o.words, on)); handed?.(on); } };
   let kept: Parameters<NonNullable<BarApp["onKept"]>>[0] | undefined;
   let counts: (() => void) | undefined;
+  let missing: Parameters<NonNullable<BarApp["onMissing"]>>[0] | undefined;
   team.onState(() => shown.look());
   for (const t of o.tables) team.store(t).subscribe(() => shown.look());
   /** Mini's window for who can do what. An older Mini has none and does not answer. */
@@ -288,9 +291,9 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     bridge.post("shared.roles", { key: o.key });
   });
   const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown, (on, was, now) => kept?.(on, was, now), () => counts?.());
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
     onShow: (on) => shown.at("line", on ?? null), can: shown.can, hand: shown.hand, ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
-  return store;
+  return { ...store, missing: (on) => missing?.({ table: on.table, record: on.id }) ?? false };
 }

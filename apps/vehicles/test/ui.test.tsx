@@ -279,7 +279,6 @@ function watchMoves(): string[] {
   return seen;
 }
 /** Nobody pressed anything lately: the last thing was a letter typed. */
-const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
 const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
 
 describe("what moves", () => {

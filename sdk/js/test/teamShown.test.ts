@@ -2,16 +2,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordKey, teamShown } from "../src/teamShown";
 import type { TeamRecords, TeamState } from "../src/teamRecords";
+import type { TeamRoles } from "../src/teamRoles";
 
 const on = { table: "deals", id: "a" }, key = "record:deals:a", item = { key, title: "Acme", discussion: "handOver" };
 function setup(first: Partial<TeamState> = {}) {
   const state = { using: "team", readOnly: false, offline: false, opening: false, ...first } as TeamState;
   const records = [{ table: "deals", id: "a", value: { name: "Acme" }, at: 1 }, { table: "deals", id: "b", value: { name: "" }, at: 1 }];
   const sent: [string, unknown][] = [], say = vi.fn();
+  let roles: TeamRoles | null = null;
   let info: (m: Record<string, unknown>) => void = () => {};
-  const team = { state: () => state, records: () => records, say } as unknown as TeamRecords;
-  const shown = teamShown({ post: (t, p) => { sent.push([t, p]); }, on: (_t, cb) => { info = cb; } }, team, (_t, v) => String(v.name || "Untitled deal"));
-  return { state, records, sent, say, shown, info: (k: string, available = true) => info({ key: k, available, comments: 0, unread: 0, resolved: false }) };
+  const team = { state: () => state, records: () => records, say, roles: () => roles } as unknown as TeamRecords;
+  const shown = teamShown({ post: (t, p) => { sent.push([t, p]); }, on: (_t, cb) => { info = cb; } }, team, (_t, v) => String(v ? v.name || "Untitled deal" : "A deal"));
+  return { state, records, sent, say, shown, roles: (r: TeamRoles | null) => { roles = r; }, info: (k: string, available = true) => info({ key: k, available, comments: 0, unread: 0, resolved: false }) };
 }
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -31,6 +33,16 @@ describe("what Mini is told is on show", () => {
     expect(s.sent.at(-1)).toEqual(["shared.show", { item: { ...item, title: "Acme Ltd" } }]);
     s.records.shift(); s.shown.look();
     expect(s.sent.at(-1)).toEqual(["shared.show", { item: null }]);
+  });
+  it("is called what it is while somebody in the workspace may not see the records", () => {
+    const s = setup(), owner = { id: "u_asha", name: "Asha" }, last = () => s.sent.at(-1)?.[1];
+    s.shown.at("page", on);
+    s.roles({ all: "edit", owner, people: { u_ben: { can: "none", name: "Ben" } } }); s.shown.look();
+    expect(last()).toEqual({ item: { ...item, title: "A deal" } });
+    s.roles({ all: "none", owner, people: { u_ben: { can: "edit", name: "Ben" } } }); s.shown.look();
+    expect(last()).toEqual({ item: { ...item, title: "A deal" } });
+    s.roles({ all: "view", owner, people: { u_ben: { can: "add", name: "Ben" } } }); s.shown.look();
+    expect(last()).toEqual({ item });
   });
   it("is never a private record, nor one that is not there, whatever the app says", () => {
     const s = setup({ using: "mine" });

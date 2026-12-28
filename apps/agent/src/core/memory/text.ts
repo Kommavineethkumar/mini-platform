@@ -127,7 +127,7 @@ export function matchStem(w: string, derive = true): string {
 export type StemMode = "plain" | "match";
 
 /** They only say how two letters are drawn together (Hindi, Malayalam, Persian), and are written or left out alike. */
-const JOINERS = /[\u200c\u200d\ufe0f]/g;
+const JOINERS = /\u200c|\u200d|\ufe0f/g;
 /** Every word of a text as it is written, in any script. A vowel sign (Hindi, Tamil, Thai) belongs to its letter, so it never cuts a
  *  word: without \p{M} "किराया" is three single letters. */
 export const wordsIn = (text: string): string[] => text.replace(JOINERS, "").match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) ?? [];
