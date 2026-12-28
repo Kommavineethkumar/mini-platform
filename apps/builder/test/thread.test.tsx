@@ -238,6 +238,18 @@ describe("Thread", () => {
     expect(onFix).toHaveBeenCalledOnce();
   });
 
+  it("says what does not work yet in an app that runs, and asks for it in plain words", async () => {
+    const left = [{ code: "everyday.keep", message: "What a person adds is lost: gone." }];
+    const onFixLeft = vi.fn();
+    show({ turns: [turn("a", { left })], head: 0, onFixLeft });
+    expect(texts(".bd-turn-problem p")).toEqual(["One thing doesn't work yet: What you add is gone when the app is opened again."]);
+    await click("Fix it");
+    expect(onFixLeft).toHaveBeenCalledWith("Fix what doesn't work yet: What you add is gone when the app is opened again.");
+    // Only of the version on screen.
+    show({ turns: [turn("a", { left }), turn("b")], head: 1, onFixLeft });
+    expect(button("Fix it")).toBeUndefined();
+  });
+
   it("does not offer a fix for a turn that worked", () => {
     show({ turns: [turn("a")], head: 0, problem: "stale", onFix: vi.fn() });
     expect(root.textContent).not.toContain("Something's still wrong");

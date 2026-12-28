@@ -396,6 +396,8 @@ const appUiOptions = (outdir, plugins) => ({
 
 const RUNTIME_MODULES = ["@mini/kit", "@mini/sdk", "preact", "preact/hooks", "preact/jsx-runtime"];
 const RUNTIME_RE = /^(?:@mini\/kit|@mini\/sdk|preact|preact\/hooks|preact\/jsx-runtime)$/;
+/** One file of the kit or the SDK, asked for by its path (`sharedFiles` says which of them are in the runtime too). */
+const RUNTIME_FILE_RE = /^@mini\/(?:kit\/src|sdk)\/[\w/-]+$/;
 /** `import { … } from "x"` and `export { … } from "x"` statements of a source file, each at the start of a line (a comment may say "import"); `import type` ones do not match. */
 const NAMED_IMPORT_RE = /^[ \t]*(?:import|export)\s+(?!type\b)([^;"'()]*?)\s*from\s*["']([^"']+)["']/gm;
 
@@ -413,28 +415,74 @@ function sourcesOf(appDir, found = new Map()) {
   return found;
 }
 
-/** The names a group's apps import from each module of the runtime, sorted: `{ "@mini/kit": ["Button", …], … }`. */
+/** The names a group's apps import from each module of the runtime, sorted: `{ "@mini/kit": ["Button", …], …, "@mini/kit/src/platform": […] }`. */
 export function runtimeNames(appDirs) {
   const names = Object.fromEntries(RUNTIME_MODULES.map((m) => [m, new Set()]));
   for (const name of ["jsx", "jsxs", "Fragment"]) names["preact/jsx-runtime"].add(name); // the JSX transform's own imports
   const found = new Map();
   for (const dir of appDirs) sourcesOf(dir, found);
+  const files = new Map();
   for (const src of found.values()) {
     if (!existsSync(src)) continue;
     for (const file of readdirSync(src, { recursive: true })) {
       if (!/\.[jt]sx?$/.test(file) || /\.test\./.test(file)) continue;
       for (const [, clause, from] of readFileSync(join(src, file), "utf8").matchAll(NAMED_IMPORT_RE)) {
-        if (!names[from]) continue;
+        const isFile = RUNTIME_FILE_RE.test(from);
+        if (!names[from] && !isFile) continue;
         const list = /^\{([^}]*)\}$/.exec(clause.trim());
+        if (isFile && !list) continue; // the app's own build has that file
         if (!list) throw new Error(`[mini] ${join(src, file)}: import and export names from ${from} in braces; its app shares a runtime with others (docs/APPS.md)`);
         for (const item of list[1].split(",")) {
           const name = item.trim().split(/\s+as\s+/)[0];
-          if (name && !name.startsWith("type ")) names[from].add(name);
+          if (!name || name.startsWith("type ")) continue;
+          if (isFile && !files.has(from)) files.set(from, new Set());
+          (isFile ? files.get(from) : names[from]).add(name);
         }
       }
     }
   }
-  return Object.fromEntries(RUNTIME_MODULES.map((m) => [m, [...names[m]].sort()]));
+  return Object.fromEntries([...Object.entries(names), ...[...files].sort(([a], [b]) => (a < b ? -1 : 1))].map(([m, of]) => [m, [...of].sort()]));
+}
+
+/** The names each of `modules` gives, sorted. */
+async function namesGiven(modules, from, outdir) {
+  const entry = { name: "mini-given", setup(b) {
+    b.onResolve({ filter: /^mini-given:/ }, ({ path }) => ({ path: path.slice("mini-given:".length), namespace: "mini-given" }));
+    b.onLoad({ filter: /.*/, namespace: "mini-given" }, ({ path }) => ({ contents: `export * from "${path}";`, resolveDir: from, loader: "js" }));
+  } };
+  const res = await esbuild.build({ ...appUiOptions(outdir, [entry, ...createMiniEsbuildPlugins({ usedSharedKitCss: false })]), entryPoints: Object.fromEntries(modules.map((m, i) => [`given${i}`, `mini-given:${m}`])), write: false });
+  return new Map(Object.values(res.metafile.outputs).filter((o) => o.entryPoint?.startsWith("mini-given:")).map((o) => [o.entryPoint.slice("mini-given:".length), o.exports.sort()]));
+}
+
+const groupOf = (parent, group) => readdirSync(parent).sort().map((name) => join(parent, name)).filter((dir) => existsSync(join(dir, "package.json")) && runtimeOf(dir) === group);
+const sharedBuilds = new Map();
+
+/**
+ * The files of the kit and the SDK that the runtime of `appDir`'s group has beside what it takes through their `index.ts`: the
+ * ones an app asks for by their path that are, or use, a file which every app of the group has anyway and which does something
+ * when it is read. In the app's own build they would bring a second copy of it, which listens on its own beside the first. Any
+ * other stays with the app that asks for it, where what only a later part uses of it can come later (esbuild-split.mjs).
+ */
+function sharedFiles(appDir) {
+  const group = runtimeOf(appDir), parent = dirname(resolve(appDir)), key = `${parent}\0${group}`;
+  if (!sharedBuilds.has(key)) sharedBuilds.set(key, (async () => {
+    const dirs = groupOf(parent, group), each = dirs.map((dir) => runtimeNames([dir])), base = ["@mini/kit", "@mini/sdk"];
+    const byPath = [...new Set(each.flatMap((names) => Object.keys(names).filter((m) => RUNTIME_FILE_RE.test(m))))].sort();
+    if (!byPath.length) return new Set();
+    const contents = `import "@mini/kit";\nimport "@mini/sdk";\n${byPath.map((m, i) => `export * as f${i} from "${m}";`).join("\n")}`;
+    const { metafile: { inputs } } = await esbuild.build({ ...appUiOptions(join(parent, ".runtime"), createMiniEsbuildPlugins({ usedSharedKitCss: false })), stdin: { contents, resolveDir: dirs[0], sourcefile: "shared.js", loader: "js" }, write: false });
+    const resolved = Object.fromEntries(inputs[Object.keys(inputs).find((f) => f.endsWith("shared.js"))].imports.map((i) => [i.original, i.path]));
+    const everyones = Object.fromEntries(base.map((m) => [m, new Set(each[0][m].filter((name) => each.every((names) => names[m].includes(name))))]));
+    const imports = await narrowed(esbuild, inputs, { resolved, extra: { everyone: everyones } });
+    const reached = (from, found = new Set()) => {
+      for (const i of imports[from] ?? []) if (i.kind === "import-statement" && !i.external && !found.has(i.path) && /\.[jt]sx?$/.test(i.path)) reached(i.path, found.add(i.path));
+      return found;
+    };
+    const has = reached("everyone");
+    const acts = (f) => has.has(f) && runsAlone(realpathSync(resolve(f)));
+    return new Set(byPath.filter((m) => acts(resolved[m]) || [...reached(resolved[m])].some(acts)));
+  })());
+  return sharedBuilds.get(key);
 }
 
 const runtimeBuilds = new Map();
@@ -468,8 +516,12 @@ const firstBuilds = new Map();
 function firstBuild(appDir) {
   const key = resolve(appDir);
   if (!firstBuilds.has(key)) firstBuilds.set(key, (async () => {
+    const shared = runtimeOf(appDir) ? await sharedFiles(appDir) : new Set();
     const { entry } = pageEntry(appDir), state = { usedSharedKitCss: false }, outdir = join(appDir, "dist/ui");
-    const apart = { name: "mini-runtime-apart", setup(b) { b.onResolve({ filter: RUNTIME_RE }, ({ path }) => ({ path, external: true, sideEffects: false })); } };
+    const apart = { name: "mini-runtime-apart", setup(b) {
+      b.onResolve({ filter: RUNTIME_RE }, ({ path }) => ({ path, external: true, sideEffects: false }));
+      b.onResolve({ filter: RUNTIME_FILE_RE }, ({ path, importer, kind }) => (kind === "import-statement" && shared.has(path) && namesAskedBy(importer).get(path) ? { path, external: true, sideEffects: false } : null));
+    } };
     const res = await esbuild.build({ entryPoints: { index: entry }, ...appUiOptions(outdir, [...(runtimeOf(appDir) ? [apart] : []), ...createMiniEsbuildPlugins(state)]), write: false });
     return { res, state, entry, ...await inHalves(res.metafile, [entry]) };
   })());
@@ -478,29 +530,30 @@ function firstBuild(appDir) {
 
 /** What an app asks of the runtime's modules: at start, and in all. */
 async function runtimeUse(appDir) {
-  const { graph, split, entry } = await firstBuild(appDir), { reach } = readEntries(graph), asked = askedIn(split, new Map());
+  const [{ graph, split, entry }, shared] = await Promise.all([firstBuild(appDir), sharedFiles(appDir)]), { reach } = readEntries(graph), asked = askedIn(split, new Map());
   const start = 1n << BigInt(graph.entries.findIndex((e) => resolve(e) === resolve(entry)));
   const use = { start: {}, all: {} };
   for (const m of RUNTIME_MODULES) { use.start[m] = new Set(); use.all[m] = new Set(); }
   for (const [file, mask] of reach) for (const [m, names] of file.startsWith("mini-rest:") ? asked("mini-rest", resolve(file.slice("mini-rest:".length))) : asked("file", resolve(file))) {
-    if (!use.all[m] || !names) continue;
+    if (!names || !(use.all[m] || shared.has(m))) continue;
+    use.all[m] ??= new Set();
+    use.start[m] ??= new Set();
     for (const name of names) { use.all[m].add(name); if (mask & start) use.start[m].add(name); }
   }
   return use;
 }
 
 async function buildRuntime(parent, group) {
-  const appDirs = readdirSync(parent).sort().map((name) => join(parent, name)).filter((dir) => existsSync(join(dir, "package.json")) && runtimeOf(dir) === group);
-  const names = runtimeNames(appDirs);
+  const appDirs = groupOf(parent, group), shared = await sharedFiles(appDirs[0]);
+  const names = Object.fromEntries(Object.entries(runtimeNames(appDirs)).filter(([m]) => RUNTIME_MODULES.includes(m) || shared.has(m))), modules = Object.keys(names), byPath = modules.slice(RUNTIME_MODULES.length);
   // A type may be imported without saying so; it is no value, so there is none of that name to give. Of Preact, which is small,
   // everything is there: a library an app uses (preact/compat) may ask for any of it.
-  await Promise.all(RUNTIME_MODULES.slice(0, 4).map(async (m) => {
-    const all = await esbuild.build({ ...appUiOptions(join(parent, ".runtime"), createMiniEsbuildPlugins({ usedSharedKitCss: false })), stdin: { contents: `export * from "${m}";`, resolveDir: appDirs[0], loader: "js" }, write: false });
-    const given = Object.values(all.metafile.outputs).find((o) => o.entryPoint).exports.sort();
-    names[m] = m.startsWith("@") ? names[m].filter((name) => given.includes(name)) : given;
+  await Promise.all([...RUNTIME_MODULES.slice(0, 4).map((m) => [m]), byPath].map(async (list) => {
+    const given = await namesGiven(list, appDirs[0], join(parent, ".runtime"));
+    for (const m of list) names[m] = m.startsWith("@") ? names[m].filter((name) => given.get(m).includes(name)) : given.get(m);
   }));
-  const alias = (m, name) => `m${RUNTIME_MODULES.indexOf(m)}_${name}`;
-  const text = (of) => `import "@mini/kit";\n${RUNTIME_MODULES.map((m) => `export { ${of[m].map((name) => `${name} as ${alias(m, name)}`).join(", ")} } from "${m}";`).join("\n")}`;
+  const alias = (m, name) => `m${modules.indexOf(m)}_${name}`;
+  const text = (of) => `import "@mini/kit";\n${modules.filter((m) => of[m].length || RUNTIME_MODULES.includes(m)).map((m) => `export { ${of[m].map((name) => `${name} as ${alias(m, name)}`).join(", ")} } from "${m}";`).join("\n")}`;
   const state = { usedSharedKitCss: false };
   const outdir = join(parent, ".runtime"); // names only: nothing is written there
   const rel = (p) => relative(outdir, resolve(p)).replaceAll("\\", "/");
@@ -513,7 +566,7 @@ async function buildRuntime(parent, group) {
   // The build that is kept has two entries for each app: what it uses at start, and all it uses.
   const entries = {}, own = {};
   for (const [dir, use] of await Promise.all(appDirs.filter((d) => existsSync(join(d, "index.html"))).map(async (d) => [d, await runtimeUse(d)]))) {
-    const of = (used) => Object.fromEntries(RUNTIME_MODULES.map((m) => [m, m.startsWith("@") ? names[m].filter((name) => used[m].has(name)) : names[m]]));
+    const of = (used) => Object.fromEntries(modules.map((m) => [m, m.startsWith("@") ? names[m].filter((name) => used[m]?.has(name)) : names[m]]));
     const start = `${basename(dir)}.js`, later = `${basename(dir)}.later.js`;
     own[basename(dir)] = { start, later, atStart: of(use.start), inAll: of(use.all) };
     entries[start] = own[basename(dir)].atStart;
@@ -522,7 +575,7 @@ async function buildRuntime(parent, group) {
   const at = (name) => `mini-runtime-entry:${name}`;
   const wholeEntry = Object.keys(whole.metafile.inputs).find((f) => f.endsWith(`runtime-${group}.js`));
   const resolved = Object.fromEntries(whole.metafile.inputs[wholeEntry].imports.map((i) => [i.original, i.path]));
-  const imports = await narrowed(esbuild, whole.metafile.inputs, { resolved, extra: Object.fromEntries(Object.entries(entries).map(([name, of]) => [at(name), Object.fromEntries(RUNTIME_MODULES.map((m) => [m, new Set(of[m])]))])) });
+  const imports = await narrowed(esbuild, whole.metafile.inputs, { resolved, extra: Object.fromEntries(Object.entries(entries).map(([name, of]) => [at(name), Object.fromEntries(modules.filter((m) => of[m].length || RUNTIME_MODULES.includes(m)).map((m) => [m, new Set(of[m])]))])) });
   // A later entry finds what its app has from the start.
   for (const { start, later } of Object.values(own)) imports[at(start)].push({ path: at(later), kind: "dynamic-import" });
   const sizes = new Map(graphOf(whole.metafile).sizes);
@@ -557,7 +610,7 @@ async function buildRuntime(parent, group) {
   const outputOf = (name) => Object.keys(outputs).find((path) => path.endsWith(".js") && outputs[path].entryPoint === at(name));
   return (appDir) => {
     const { start, later, atStart, inAll } = own[basename(appDir)], first = outputOf(start), rest = outputOf(later);
-    const needsRest = RUNTIME_MODULES.some((m) => inAll[m].length > atStart[m].length);
+    const needsRest = modules.some((m) => inAll[m].length > atStart[m].length);
     return {
       files: [...styles, ...[...new Set([...files(first, true), ...(needsRest ? files(rest, true) : [])])].filter((path) => contents.has(resolve(path))).map((path) => ({ rel: rel(path), contents: contents.get(resolve(path)) }))],
       /** The entry and every file it needs before it can run: the page asks for all of them at once. */
@@ -565,6 +618,7 @@ async function buildRuntime(parent, group) {
       cssRel: sheet ? rel(sheet) : "",
       usedSharedKitCss: state.usedSharedKitCss,
       /** Where each name of a module is: in the file read at start, or in the one for later. */
+      has: (m) => modules.includes(m),
       from: (m) => [[`./${basename(first)}`, atStart[m]], [`./${basename(rest)}`, inAll[m].filter((name) => !atStart[m].includes(name))]],
       alias,
     };
@@ -579,7 +633,8 @@ const runtimePlugin = (runtime, asks) => ({
   name: "mini-group-runtime",
   setup(build) {
     build.onResolve({ filter: /^\.\// }, (args) => (args.namespace === "mini-runtime" ? { path: args.path, external: true, sideEffects: false } : null));
-    build.onResolve({ filter: RUNTIME_RE }, ({ path: m, importer, namespace }) => {
+    build.onResolve({ filter: /^(?:@mini\/|preact)/ }, ({ path: m, importer, namespace, kind }) => {
+      if (!RUNTIME_RE.test(m) && !(RUNTIME_FILE_RE.test(m) && kind === "import-statement" && asks(namespace, importer)?.get(m) && runtime.has(m))) return null;
       // What asks for nothing but names of the start gets a module that knows of no other file. The JSX transform's imports are of the start too.
       const asked = asks(namespace, importer)?.get(m), [, start] = runtime.from(m)[0];
       const all = asked && [...asked].some((name) => !start.includes(name));
