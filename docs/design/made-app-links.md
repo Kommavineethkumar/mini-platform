@@ -93,6 +93,7 @@ Mini's window reads the records for Canvas and Notes, as the person who looks (`
 `shared.look` for the ones on show, `shared.find` for a search by words, and `shared.onRecords` when one changed. No app was given a new
 permission for it, and a teammate who may not read a record is told only that.
 
+- **What it is called.** The record's name, and what it is about where it has one such field: "Ben, ThinkPad" for a loan, "Team plan, Alder Books" for a renewal. Either word finds it. Schedule says it the same way.
 - **What is kept.** The link, and the name the person chose it by. Dates, status and people are never written on the board or in the note. On
   a project's board, or in a project's note, the picker writes "A record in Sales": not everyone in a project is in the workspace.
 - **When it can't be read.** Out of reach keeps what this window last knew and says so ("Was New. Can't be read now"). No longer shared
@@ -148,9 +149,23 @@ everyone in the workspace can open those. Whoever a comment names or answers get
 message stays between the two. Taking the comment back, or changing its words, does the same to the message while the window it was sent from is open.
 
 **Approval** (`recordApproval.ts`) is Mini's "Ask for a look". Only the people asked count. One of them who wants changes comes first; it is approved once
-all of them said so, or when the ask is closed and those who answered did; ended with no answer, nothing is said of it any more. The words they wrote with
-it stand beside "Needs changes". "Needs changes…" in an inbox row asks what should change at once, which can be left empty. A table with an option for it (`approvalValue`) gets that too, from the press and never from looking. Whoever asked hears
-of the answer in the discussion, and so in their inbox. Someone who may only look can answer: the Mini of whoever asked writes that down.
+all of them said so, or when the ask is closed and those who answered did; ended with no answer, nothing is said of it any more. With "One yes is enough",
+which the form offers once two are picked, the first yes approves it, also after somebody wanted changes, and the Mini of whoever asked closes the
+question. The words they wrote with it stand beside "Needs changes". "Needs changes…" in an inbox row asks what should change at once, which can be left empty. A table with an option for it (`approvalValue`) gets that too, from the press and
+never from looking; asked again it goes back to its option for waiting, or to its first one when it still said the old answer. Whoever asked hears of the
+answer in the discussion, and so in their inbox. An answer of someone who may only look counts: the Mini of whoever asked writes that down.
+
+- **Person by person.** The entry has everyone who was asked (`people`), with what each said, when, and for changes in which words; `from` and `ask` say
+  whose question it is. The app shows one row for each above the comments of the record (`sdk/js/src/approvalView.ts`, `teamBar.ts`), Mini's window of a
+  record the same lines, and `mini.links` gives them to the app as `people`, `lines`, `yours` and `changed`. An entry an older Mini wrote has only the last
+  word, and reads as it did. An older Mini reads a newer entry as the kind it knows.
+- **What waits.** "2 to approve" in the line above the app lists what waits for the person using it, then what they asked for and is still open. With
+  nothing to answer the button says "1 approval open", and it is gone when there is nothing.
+- **Answering is never done in the app.** The line and the app's own code share one page, so "Answer…" (`shared.ask` with `act: "answer"`) opens the
+  record's discussion in Mini's own window at the question, as the inbox does. Whoever asked gets "Remind who was asked…" there.
+- **Changed since.** With each yes stands a mark of what the record said then (`markOf`), without the fields for its status and its approval. When the
+  record says something else now, "It was changed since." is under that yes. It takes nothing back: whoever asked can ask again. A record that was
+  changed before anybody's Mini wrote the yes down counts as changed.
 
 **Taken in the inbox.** "I have this" stands with the comments. A text field for who has the record (owner, assignee, taken by…) gets their name when it is empty
 or still has the name of whoever handed it over. Somebody else's name stays.
@@ -167,7 +182,7 @@ are in `inboxAppsLogic.ts`). It is made in one window, opened from a row's "…"
 A new way for an app to tell somebody asks `appReaches(scope, app)` first, and needs no choice of its own.
 
 Not brought along: what an agent wrote for somebody, and what was written where no Mini with this ran (a phone, an older Mini), though an approval is caught
-up when the record is next on show. Asking again does not set the record's own field back.
+up when the record is next on show.
 
 ## What the app answers
 

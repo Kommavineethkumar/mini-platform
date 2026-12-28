@@ -298,12 +298,21 @@ impl Hub {
     /// instead of at their next period, which for a list of tasks is minutes away. What is not on screen costs nothing now, but is due,
     /// so it is read when it is shown rather than showing what was true before the change.
     pub fn touched(&self, app_id: &str) {
+        self.bring_forward(|e| e.app_id == app_id);
+    }
+
+    /// The Portal of this account answers again: what its widgets read while it did not may be a copy, or nothing.
+    pub fn back_online(&self, account: &str) {
+        self.bring_forward(|e| e.ctx.account.as_deref() == Some(account));
+    }
+
+    fn bring_forward(&self, about: impl Fn(&Entry) -> bool) {
         let sooner = {
             let mut inner = self.lock();
             let now = self.now();
             let Inner { entries, holders, .. } = &mut *inner;
             let shown: HashSet<&String> = holders.values().flatten().collect();
-            entries.iter_mut().filter(|(_, e)| e.app_id == app_id).fold(false, |any, (k, e)| (e.touch(now) && shown.contains(k)) || any)
+            entries.iter_mut().filter(|(_, e)| about(e)).fold(false, |any, (k, e)| (e.touch(now) && shown.contains(k)) || any)
         };
         if sooner {
             self.poke();
@@ -611,6 +620,21 @@ fn merged_input(base: Option<&Value>, own: &Value) -> Value {
         }
     }
     Value::Object(out)
+}
+
+/// Does this write to an app's own storage change what a small live view of an app made in Builder shows? Its page saves with no action,
+/// so nothing else says so. Such an app keeps each record under `tb:` (apps/builder/src/core/app/records.ts `RECORD_PREFIX`) and the summary
+/// it writes itself under `ls:app:widget`. Any other write (a draft, where a list was scrolled to) wakes nothing.
+pub(crate) fn writes_records(args: &Value) -> bool {
+    let is = |k: &str| k.starts_with("tb:") || k == "ls:app:widget";
+    args["key"].as_str().is_some_and(is)
+        || args["entries"].as_object().is_some_and(|m| m.keys().any(|k| is(k)))
+        || args["keys"].as_array().is_some_and(|a| a.iter().filter_map(Value::as_str).any(is))
+}
+
+/// Is this one of the rooms an app made in Builder keeps the records in that a team shares: `<key>.t-<table>`, or who may see them?
+pub(crate) fn holds_records(room: &str) -> bool {
+    room.split_once('.').is_some_and(|(_, what)| what.starts_with("t-") || what == "sharing")
 }
 
 /// Run one action as a widget feed: the app's own worker under the claim when it can, else through the dispatcher.
@@ -1254,6 +1278,37 @@ mod tests {
         let due = hub.due_keys();
         assert_eq!(due.len(), 1, "only the app that changed while its widget was hidden");
         assert!(due[0].contains("#a/w/"));
+    }
+
+    #[test]
+    fn a_portal_that_answers_again_brings_its_own_accounts_widgets_forward() {
+        let hub = Hub::default();
+        let of = |account: &str| Context { workspace: format!("{account}/w"), account: Some(account.into()), ..Default::default() };
+        hub.watch("one", &of("acct_a"), &[("a".into(), "w".into(), json!({}))]);
+        hub.watch("two", &of("acct_b"), &[("a".into(), "w".into(), json!({}))]);
+        hub.watch("three", &Context { workspace: "local:w".into(), ..Default::default() }, &[("a".into(), "w".into(), json!({}))]);
+        let now = hub.now();
+        for e in hub.lock().entries.values_mut() {
+            e.apply(now, 300, Outcome { result: Ok(json!({ "kind": "metric", "value": 1 })), stats: RunStats::default(), wall_ms: 1, timed_out: false }, 0.0);
+        }
+        hub.skew(20_000);
+        assert!(hub.due_keys().is_empty());
+        hub.back_online("acct_a");
+        let due = hub.due_keys();
+        assert_eq!(due.len(), 1, "{due:?}");
+        assert!(due[0].starts_with("acct_a|"));
+    }
+
+    #[test]
+    fn only_a_made_apps_records_bring_its_view_forward() {
+        for args in [json!({ "key": "tb:leads:a" }), json!({ "entries": { "x": 1, "tb:leads:a": {} } }), json!({ "keys": ["tb:leads:a"] }), json!({ "key": "ls:app:widget" })] {
+            assert!(writes_records(&args), "{args}");
+        }
+        for args in [json!({}), json!({ "key": "tbl" }), json!({ "entries": { "ls:draft": 1 } }), json!({ "keys": [] }), json!({ "key": "draft", "value": "tb:leads" })] {
+            assert!(!writes_records(&args), "{args}");
+        }
+        assert!(holds_records("k3y9.t-leads") && holds_records("k3y9.sharing"));
+        assert!(!holds_records("board") && !holds_records("k3y9.comments") && !holds_records("t-leads"));
     }
 
     #[tokio::test]

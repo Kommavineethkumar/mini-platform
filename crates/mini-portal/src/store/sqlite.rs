@@ -8196,6 +8196,7 @@ impl SqliteTx<'_> {
              value_json = excluded.value_json, seq = excluded.seq, by_user = excluded.by_user, at = excluded.at, tomb = excluded.tomb, field_versions_json = excluded.field_versions_json",
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, e.ns, e.key, val_json, e.seq, e.by_user, e.at, e.tomb as i64, fv_json],
         )?;
+        self.levels_changed(k, Some(&e.key));
         Ok(())
     }
     pub fn collab_room_finish_batch(
@@ -8246,7 +8247,14 @@ impl SqliteTx<'_> {
         )?;
         Ok(())
     }
+    /// Who can do what in an app made in Builder may be another now: what is cached of it is read again.
+    fn levels_changed(&self, k: &CollabRoomKey, entry: Option<&str>) {
+        if let Some(key) = crate::service::collab::collab_roles::changed_levels(&k.app_id, &k.room, entry) {
+            self.dirty.borrow_mut().dirty_conversations.push(key);
+        }
+    }
     pub fn collab_delete_room(&mut self, k: &CollabRoomKey) -> MiniResult<bool> {
+        self.levels_changed(k, None);
         // entries go with the room (ON DELETE CASCADE)
         Ok(self.exec(
             &format!("DELETE FROM collab_rooms WHERE {COLLAB_ROOM_WHERE}"),

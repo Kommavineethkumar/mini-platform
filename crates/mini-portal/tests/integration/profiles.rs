@@ -137,3 +137,21 @@ fn two_windows_do_not_write_over_each_other() {
     }
     assert_eq!(p.ok(p.get(&own, &c.rahul))["profile"]["about"], "Two");
 }
+
+#[test]
+fn hours_are_the_ones_of_the_workspaces_somebody_still_belongs_to() {
+    let p = start();
+    let c = crew(&p);
+    let own = format!("/orgs/{}/profile", c.w.org);
+    p.ok(p.put(&own, &c.rahul, full()));
+    p.ok(p.post(&format!("/workspaces/{}/members", c.w.support), &c.w.op, json!({"userId": c.rahul_id, "role": "member"})));
+    p.ok(p.delete(&format!("/workspaces/{}/members/{}", c.w.eng, c.rahul_id), &c.w.op));
+    let seen = |who: &str| p.ok(p.get(&format!("/orgs/{}/profiles/{}", c.w.org, c.rahul_id), who))["profile"].clone();
+    assert_eq!(seen(&c.outsider)["zone"], "Europe/Prague", "still said in Support");
+    // Cleared where they are, no other workspace says it for them.
+    let cleared = p.ok(p.put(&own, &c.rahul, json!({"about": "Here now and then."})))["profile"].clone();
+    assert_eq!((&cleared["zone"], &cleared["hours"]), (&Value::Null, &Value::Null));
+    for who in [&c.priya, &c.outsider] {
+        assert_eq!((&seen(who)["zone"], &seen(who)["hours"]), (&Value::Null, &Value::Null));
+    }
+}
