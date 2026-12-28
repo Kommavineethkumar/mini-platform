@@ -1,5 +1,7 @@
 import type { BridgeEnv } from "../src/bridge";
+import { mergeFields } from "../src/collab";
 import { createMini, type MiniEnv } from "../src/mini";
+import { sameData } from "../src/protocol";
 
 export const INIT = {
   hostUrl: "http://127.0.0.1:7410", token: "tok_0123456789abcdef", app: { id: "dev.test.app", version: "1.2.3" },
@@ -222,6 +224,8 @@ export function fakePortal() {
     up: true, head: 0, clock: 1000, epoch: 1, roomGeneration: "initial", entries: {} as Record<string, any>, arrangement: {} as Record<string, any>,
     calls: [] as { method: string; path: string; body?: any }[],
     reject: null as null | ((op: any) => { code: string; current?: unknown } | null),
+    /** Merge a change field by field with what is there, as the Portal does. Off, every change that says what it started from is taken. */
+    merges: false,
     /** Who the next request comes from, as the portal knows it from their session. */
     who: "usr_me",
     /** A change made by somebody else, straight on the server. */
@@ -259,6 +263,15 @@ export function fakePortal() {
         const cur = op.op === "arr" ? p.arrangement[op.key] : p.entries[op.id];
         const seqAtRead = cur && (replay || !cur.tomb) ? cur.seq : 0;
         if ((replay || op.op !== "arr") && op.ifSeq !== undefined && !("base" in op) && op.ifSeq !== seqAtRead) { res.rejected.push({ i, code: "conflict", current: cur }); return; }
+        // As the Portal does (crates/mini-portal/src/service/collab.rs): fields merge, and one that both changed refuses the whole change.
+        if (p.merges && op.op === "set" && "base" in op && !(cur && !cur.tomb && sameData(cur.value, op.base))) {
+          const merged = cur && !cur.tomb ? mergeFields(op.base, op.value, cur.value) : { ok: false as const };
+          if (!merged.ok) { res.rejected.push({ i, code: "conflict", current: cur }); return; }
+          const seq = ++p.head, at = ++p.clock;
+          p.entries[op.id] = { value: merged.value, seq, by, at };
+          res.applied.push({ i, seq, at, value: merged.value });
+          return;
+        }
         const seq = ++p.head, at = ++p.clock;
         if (op.op === "arr") p.arrangement[op.key] = op.value === null ? { tomb: true, seq, by, at } : { value: op.value, seq, by, at };
         else p.entries[op.id] = op.op === "set" ? { value: op.value, seq, by, at } : { tomb: true, seq, by, at };
