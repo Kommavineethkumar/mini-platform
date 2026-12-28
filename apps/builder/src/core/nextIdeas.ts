@@ -100,7 +100,6 @@ const NOTE_LIKE = /\b(?:note|comment|entry|log|line|message|update)s?\b/i;
 const PHOTO_OF = /recipe|plant|tool|equipment|product|room|property|repair|damage|visit|\bpet\b|\bcar\b|asset|dish|book|outfit|wine|animal|artwork|garden/i;
 const RECEIPT = /expense|receipt|spending|purchase|\bbill\b|transaction/i;
 const HANDED = /invoice|quote|\border\b|certificate|inspection/i;
-const ON_PAPER = /recipe|checklist|\brota\b|\bmenu\b|label|agenda|packing|shopping|lesson plan/i;
 
 const kept = (t: TableSpec) => t.fields.filter((f) => !f.works);
 const dates = (t: TableSpec) => kept(t).filter((f) => f.type === "date" || f.type === "datetime");
@@ -192,10 +191,8 @@ function fromShape(r: Read, input: NextInput): Fit[] {
     if (paid) out.push(offer("photo", paid, `Let me keep a photo of the receipt with each ${paid.one}`, "The receipt is what someone asks for later."));
     else if (pictured) out.push(offer("photo", pictured, `Let me add a photo to each ${pictured.one}`, `A picture tells you which ${pictured.one} it is faster than its name.`));
   }
-  once("print", (t) => {
-    if (HANDED.test(t.one)) return offer("print", t, `Let me print ${an(t.one)} on one page`, `${cap(an(t.one))} is something you hand to someone else.`);
-    return ON_PAPER.test(t.one) ? offer("print", t, `Let me print ${an(t.one)} on one page`, `${cap(an(t.one))} is handy on paper, away from the screen.`) : undefined;
-  });
+  // Records prints any record as its fields (core/app/takeOut.ts). A page of its own is for what goes to someone else.
+  once("print", (t) => HANDED.test(t.one) ? offer("print", t, `Let me print ${an(t.one)} on a page laid out to hand over`, `${cap(an(t.one))} goes to someone else. Records prints it only as a list of its details.`) : undefined);
   for (const t of mains) {
     const link = kept(t).find((f) => f.type === "link" && f.table && f.table !== t.name), to = link && r.tables.find((x) => x.name === link.table);
     if (!link || !to || new RegExp(`\\.${link.name}\\b\\s*[!=]==?|[!=]==?\\s*[\\w$.]+\\.${link.name}\\b|["'\`]${link.name}["'\`]`).test(r.script)) continue;
