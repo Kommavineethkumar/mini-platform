@@ -681,7 +681,9 @@ function draw() {
     start.textContent = $("add").textContent;
   }
   $("add").hidden = (!!page && !both) || !!v.quick || (!!start && !start.hidden) || !mini.can("add", v.table);
-  $("examples").hidden = !!page || !rows(MAIN).some((r) => r.demo);
+  const eg = $("examples");
+  eg.hidden = !!page || !rows(MAIN).some((r) => r.demo);
+  eg.textContent = mini.can("add", MAIN) ? (eg.dataset.own ??= eg.textContent) : "These are examples. What your team adds shows here.";
   for (const tab of document.querySelectorAll("[data-view]")) tab.setAttribute("aria-selected", String(tab.dataset.view === view));
   for (const section of document.querySelectorAll("[data-tab]")) section.hidden = !!page || section.dataset.tab !== view;
   if (both) $(view).hidden = false;

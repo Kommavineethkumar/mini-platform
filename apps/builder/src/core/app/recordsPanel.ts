@@ -174,6 +174,8 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
   const say = () => {
     const some = io.tables.some((t) => io.any(t.name));
     wordsOf(button).textContent = some ? "Records" : "Bring in from a spreadsheet";
+    // A person who may only look has nothing to bring.
+    button.hidden = !some && !!io.sharing()?.problem;
     wordsOf(reports).textContent = "Reports";
     // Of no records there is nothing to say.
     reports.hidden = !some;
