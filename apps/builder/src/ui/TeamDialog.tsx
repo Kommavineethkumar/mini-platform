@@ -112,14 +112,14 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
   const [left, setLeft] = useState<string>();
   const show = () => run(async () => setLeft((await onShow(question, forApp, changed, ticked, beside?.index)) || undefined), () => { setNews(undefined); setTicks({}); setPair(undefined); setView("read"); });
   const [busy, setBusy] = useState(false);
-  const at = useRef<HTMLDivElement>(null), seen = useRef(view);
+  const at = useRef<HTMLDivElement>(null), screen = shown ? view : "first", seen = useRef<string>(screen);
   useEffect(() => {
-    if (seen.current === view) return;
-    seen.current = view; setError(undefined);
+    if (seen.current === screen) return;
+    seen.current = screen; setError(undefined);
     // The button that was pressed is gone: the keyboard goes to what there is to write, or to the window itself, which says its name.
     const to = view === "version" || view === "question" || view === "hand" ? at.current?.querySelector<HTMLElement>("textarea, input") : null;
     (to ?? at.current?.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]'))?.focus({ preventScroll: true });
-  }, [view]);
+  }, [screen]);
   const [error, setError] = useState<string>();
   const run = async (work: () => Promise<void>, then?: () => void): Promise<boolean> => {
     let went = false;

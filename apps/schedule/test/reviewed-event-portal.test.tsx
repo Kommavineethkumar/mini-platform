@@ -6,13 +6,14 @@ import { createCollabRoom, MiniApiError, type CollabHost, type CollabRoomOptions
 import { capabilitiesFor, collabScopeKey, type CollabScope, type WireOp } from "@mini/types";
 import { App } from "../src/App";
 import { PRIVATE_ROOM, SCHEDULE_ROOM, validEvent, type ScheduleEvent } from "../src/model";
+import { standInRoom } from "./standInRoom";
 
 const fixture = vi.hoisted(() => ({ room: vi.fn() }));
 vi.mock("@mini/sdk", async load => ({
   ...await load<typeof import("@mini/sdk")>(),
   mini: {
     context: { account: "fixture", workspace: "team:fixture" },
-    collab: { room: fixture.room, onScope: () => () => {} },
+    collab: { room: (...asked: unknown[]) => standInRoom(fixture.room(...asked)), onScope: () => () => {} },
     ui: { setTitle() {} }, activeInterval: () => () => {}, cap: async () => ({}),
   },
 }));

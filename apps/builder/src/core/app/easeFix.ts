@@ -4,11 +4,12 @@
 // `easeByCode` writes those into the page. The rest is one short turn for the model (`easeMessages`). Neither is kept on trust: the
 // engine (engine.ts `makeEasy`) looks again, and keeps a change only when the app works as before and less is wrong. Pure.
 import { nameFor, withName, withRule } from "../testFix";
+import { CLEAR_WEIGHT, isClear } from "./clear";
 import { byWeight, type EaseFinding, type EaseKind, easeMessage } from "./ease";
 import { EDIT_PROMPT_TOKEN_BUDGET, estimateTokens, type PromptMessage, systemPrompt } from "./prompt";
 
 /** How much each kind counts: 3 shuts somebody out, 2 is in the way, 1 is a flaw. */
-const WEIGHT: Readonly<Record<EaseKind, number>> = { reach: 3, keys: 3, dialog: 3, name: 3, field: 3, contrast: 2, ring: 2, lost: 2, said: 2, state: 2, picture: 1, order: 1, heading: 1 };
+const WEIGHT: Readonly<Record<EaseKind, number>> = { reach: 3, keys: 3, dialog: 3, name: 3, field: 3, contrast: 2, ring: 2, lost: 2, said: 2, state: 2, picture: 1, order: 1, heading: 1, ...CLEAR_WEIGHT };
 export const easeScore = (all: readonly EaseFinding[]): number => all.reduce((n, f) => n + WEIGHT[f.kind], 0);
 /** A turn of the model is only worth its time when what is left adds up to at least this. */
 export const EASE_MIN_SCORE = 2;
@@ -81,12 +82,18 @@ Reply with edit blocks only, at most ten, in exactly this format:
 >>>>>>> REPLACE
 SEARCH text must match the current file character for character and be unique in it. If nothing needs doing, reply @@OK.`;
 
+/** Added when an empty, waiting or failed screen is among them (clear.ts). */
+export const CLEAR_TEXT = `It was also opened with nothing in it, with a search that finds nothing, with a website that is slow and then away, and by somebody who may only look. Where a point below is about that, the words on the screen are what is to change:
+- One line in everyday words on what is going on, and one button for what to do next, in the place where the content would be. No codes, no "error", no blame.
+- A button that tries again runs the same function as the first time.`;
+
 /** The turn on its own: the build prompt, the file and what was found. Null when it does not fit the budget. */
 export function easeMessages(html: string, findings: readonly EaseFinding[]): PromptMessage[] | null {
-  const points = byWeight(findings).slice(0, MAX_EASE_POINTS).map((f) => `- ${easeMessage(f)}${f.tag && f.kind !== "heading" ? ` It is drawn as ${f.tag}` : ""}`);
+  const worst = byWeight(findings).sort((a, b) => WEIGHT[b.kind] - WEIGHT[a.kind]).slice(0, MAX_EASE_POINTS);
+  const points = worst.map((f) => `- ${easeMessage(f)}${f.tag && f.kind !== "heading" ? ` It is drawn as ${f.tag}` : ""}`);
   const messages: PromptMessage[] = [
     { role: "system", content: systemPrompt() },
-    { role: "user", content: `The app's current file:\n${html}\n\n${EASE_TEXT}\n\nWhat was found:\n${points.join("\n")}` },
+    { role: "user", content: `The app's current file:\n${html}\n\n${EASE_TEXT}${worst.some((f) => isClear(f.kind)) ? `\n\n${CLEAR_TEXT}` : ""}\n\nWhat was found:\n${points.join("\n")}` },
   ];
   return messages.reduce((n, m) => n + estimateTokens(m.content), 0) <= EDIT_PROMPT_TOKEN_BUDGET ? messages : null;
 }

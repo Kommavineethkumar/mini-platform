@@ -987,7 +987,19 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const out = kit.out(win, io, lent, cfg, kit.sheet(tools, io.tables, io.rows), kit.print(win, cfg.ink), bulk);
   const screens = kit.screens(win, io, { ...lent, takeOut: out.open }, bulk);
 
+  // The app's own accent and surfaces: it may set them on its body, which this window is beside.
+  const dress = () => {
+    const look = win.getComputedStyle(doc.body);
+    for (const name of ["page", "card", "border", "text", "muted", "accent", "accent-soft", "on-accent", "danger"]) host.style.setProperty(`--${name}`, look.getPropertyValue(`--${name}`));
+    // Without it the boxes to tick are white in the dark.
+    const mode = doc.documentElement.classList;
+    host.style.colorScheme = mode.contains("dark") || (!mode.contains("light") && win.matchMedia?.("(prefers-color-scheme:dark)").matches) ? "dark" : "light";
+  };
+  // Mini goes light or dark while the window is open: it goes along.
+  const Watch = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+  const turned = Watch ? new Watch(dress) : null;
   dialog.addEventListener("close", () => {
+    turned?.disconnect();
     screens.away();
     out.away();
     io.back?.();
@@ -998,12 +1010,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       if (!host.isConnected) doc.documentElement.append(host);
       if (dialog.open) return;
       heading.textContent = "";
-      // The app's own accent and surfaces: it may set them on its body, which this window is beside.
-      const look = win.getComputedStyle(doc.body);
-      for (const name of ["page", "card", "border", "text", "muted", "accent", "accent-soft", "on-accent", "danger"]) host.style.setProperty(`--${name}`, look.getPropertyValue(`--${name}`));
-      // Without it the boxes to tick are white in the dark.
-      const mode = doc.documentElement.classList;
-      host.style.colorScheme = mode.contains("dark") || (!mode.contains("light") && win.matchMedia?.("(prefers-color-scheme:dark)").matches) ? "dark" : "light";
+      dress();
+      turned?.observe(doc.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
       dialog.showModal();
       if (file && !io.sharing()?.problem) take(file);
       else if (all() > 0 || io.sharing()?.problem) home();

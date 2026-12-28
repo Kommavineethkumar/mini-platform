@@ -12,7 +12,7 @@ type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({ call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), setTitle: vi.fn(), view: { params: {} as Record<string, unknown> } }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
-  return { mini: { app: { id: "dev.mini.qrcodes" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, onActive: () => () => {}, typed: () => ({ call }), call,
+  return { mini: { app: { id: "dev.mini.qrcodes" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, onActive: () => () => {}, typed: () => ({ call }), call, shared: { linkable: () => {}, onOpen: () => () => {} },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); } } };
 });
 const seen = vi.hoisted(() => ({ codes: [] as string[] }));

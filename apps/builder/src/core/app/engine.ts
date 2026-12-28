@@ -43,6 +43,7 @@ import { BARE_QUESTIONS, howMuchItSays, type PlanQuestion } from "./questions";
 import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines, withoutNext } from "./planread";
 import { armTries } from "./tries";
 import type { EaseFinding, EaseReport } from "./ease";
+import { isClear } from "./clear";
 import { asksColour, EASE_MAX_TOKENS, EASE_MIN_SCORE, easeByCode, easeMessages, easeScore, newFindings } from "./easeFix";
 import { designFindings, designMessages, sameWork } from "./designReview";
 import type { SeenScreens } from "./seen";
@@ -280,6 +281,7 @@ export const PROGRESS = {
   designFix: "Fixing how it looks…",
   polishing: "Tidying the layout…",
   easing: "Checking it with a keyboard and a screen reader…",
+  clearFix: "Making its empty and error screens clear…",
   easeFix: "Fixing it for people with a keyboard or a screen reader…",
   drawing: "Drawing the icon and the pictures…",
   shorter: "Making room in the app's file…",
@@ -1095,7 +1097,7 @@ async function makeEasy(request: TurnRequest, candidate: Candidate, old: string 
   if (!small && easeScore(left) >= EASE_MIN_SCORE) {
     const messages = easeMessages(best.html, left);
     if (messages) {
-      request.emit(PROGRESS.easeFix);
+      request.emit(left.every((f) => isClear(f.kind)) ? PROGRESS.clearFix : PROGRESS.easeFix);
       try {
         const reply = await stream(request, messages, best.html, { limit: EASE_MAX_TOKENS });
         const parsed = reviewHolds(reply) ? undefined : parseReply(reply);

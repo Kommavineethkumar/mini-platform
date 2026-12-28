@@ -25,6 +25,8 @@ describe("the list of ready-made apps", () => {
   it("names the same apps as the specs, and every picture on Start has one", () => {
     const made = [...ALL, ...Object.values(import.meta.glob<{ default: ReadyPage }>("../src/core/ready/pages/*.ts", { eager: true })).map((m) => m.default)];
     expect(READY.map((r) => [r.id, r.name, r.icon]).sort()).toEqual(made.map((s) => [s.id, s.name, s.icon]).sort());
+    // A symbol nobody draws falls back to the first letter of the name.
+    expect(READY.filter((r) => !isGlyph(r.icon)).map((r) => r.id)).toEqual([]);
     expect(Object.keys(READY_CARDS).sort()).toEqual(WORK_STARTERS.map((s) => s.picture).sort());
     for (const s of WORK_STARTERS) expect(READY.find((r) => r.id === READY_CARDS[s.picture])?.name).toBe(s.label);
   });

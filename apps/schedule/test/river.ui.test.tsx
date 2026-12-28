@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { askAgain } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { Occurrence, ScheduleEvent } from "../src/model";
+import { standInRoom } from "./standInRoom";
 
 // Monday 5 February 2024, 9:30 in the morning.
 const at = (hour: number, minute = 0) => new Date(2024, 1, 5, hour, minute).getTime();
@@ -40,7 +41,7 @@ vi.mock("@mini/sdk", async (load) => ({
       mock.onSettings = cb;
       return () => { mock.onSettings = undefined; };
     },
-    collab: { room: mock.room, onScope: (fn: typeof mock.onScope) => { mock.onScope = fn; return () => { mock.onScope = undefined; }; } },
+    collab: { room: (...asked: unknown[]) => standInRoom(mock.room(...asked)), onScope: (fn: typeof mock.onScope) => { mock.onScope = fn; return () => { mock.onScope = undefined; }; } },
     ui: { setTitle: mock.setTitle, openView: mock.openView },
     activeInterval: (fn: () => void, ms: number, o?: { immediate?: boolean }) => {
       if (ms === 5 * 60_000) mock.refreshOverlays = fn;

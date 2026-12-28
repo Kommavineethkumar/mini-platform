@@ -209,7 +209,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
       show: (s) => { list.text = box.value = s.q || ""; list.picks = { ...s.by }; list.held = { ...s.by }; },
       now: () => { const q = list.text.trim(), by = some(); return { ...(q ? { q } : {}), ...(Object.keys(by).length ? { by } : {}) }; },
       name: (s) => [...said(s), s.q].filter(Boolean).join(", ").slice(0, 40),
-      words: (s) => [...said(s), s.q ? '"' + s.q + '"' : ""].filter(Boolean).join(" · "),
+      words: (s) => [...Object.entries(s.by || {}).map(([k, v]) => k + ": " + v), s.q ? '"' + s.q + '"' : ""].filter(Boolean).join(" · "),
     };
     o.clear = () => o.show({});
     list.held = {};
