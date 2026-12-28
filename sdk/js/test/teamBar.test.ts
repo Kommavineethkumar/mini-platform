@@ -157,18 +157,19 @@ describe("what the line says", () => {
   it("asks a teammate, and says their own records stay theirs", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Keep using mine"] });
   });
-  it("leads whoever may change something to where a change to the app is suggested, and says why when that did not open", async () => {
+  it("leads everyone, those who may only look too, to where a problem or a change to the app is told, and says why when that did not open", async () => {
     const on = { shared: true, using: "team" as const }, team = fakeTeam(on).team, state = team.state();
     const labels = (s: Partial<TeamState>) => barView({ ...state, ...s }, "manage", 0, team, { suggest: async () => {} })?.choices.map((c) => c.label);
-    expect(labels({})?.[0]).toBe("Suggest a change to this app…");
-    for (const s of [{ readOnly: true }, { offline: true }]) expect(labels(s)).not.toContain("Suggest a change to this app…");
+    expect(labels({})?.[0]).toBe("Report a problem or ask for a change…");
+    expect(labels({ readOnly: true })?.[0]).toBe("Report a problem or ask for a change…");
+    expect(labels({ offline: true })).not.toContain("Report a problem or ask for a change…");
     const suggest = vi.fn(async () => { throw Error("Builder did not open. Try again."); });
     off = mountTeamBar(fakeTeam(on).team, document, undefined, { suggest }); await tick();
-    await press("Manage"); await press("Suggest a change to this app…");
+    await press("Manage"); await press("Report a problem or ask for a change…");
     expect(suggest).toHaveBeenCalledOnce();
     expect(bar()?.querySelector('[role="alert"]')?.textContent).toBe("Builder did not open. Try again.");
     suggest.mockResolvedValueOnce(undefined as never);
-    await press("Suggest a change to this app…");
+    await press("Report a problem or ask for a change…");
     expect(bar()?.textContent).toBe("Shared with DesignManage");
   });
   it("offers stopping and deleting only to those who may", () => {

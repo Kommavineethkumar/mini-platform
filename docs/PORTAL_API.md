@@ -67,6 +67,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /packages/{id}` · `…/versions` | `{package, publisher, latestVersion, isPublisher}` · `{versions}` |
 | `POST /packages/{id}/versions/{v}/listings`, `…/listings/{id}/decide`, `…/withdraw` | `{listing}` |
 | `POST /packages/{id}/unshare` | `{withdrawn, stillSharedBy}` |
+| `POST /packages/{id}/use` · `GET /packages/{id}/use` | `{counted}` · `{now, weeks}` |
 | `GET /packages/{id}/keeping?org=` · `POST …/keeping/{step}` · `GET /retired-apps?org=` | `{packageId, name, owner, isOwner, can, …}` · the same · `{context, items}` (§ Who looks after an app) |
 | `GET /catalog` | `{context:{org, workspace, project}, items}` |
 | `GET /listings/pending`, `GET /orgs/{o}/listings` | `{listings}` |
@@ -245,6 +246,10 @@ Packages and catalog
   * A listing carries `vibe: {check, checks, waitsFor?, held?, passes?, guide}` for whoever may decide on it and whoever asked. The verdict is worked out by the portal from the items, never taken from the caller. `held` says why a bot left it to an admin: `look`, `unchecked`, `wait`, `own`, `refused`, `access`, `required`, or `failed` when it was sent back. `passes` is there with `mustPass`.
   * `GET /health` lists `listing.vibe` in `features`.
 * `POST /packages/{id}/unshare {scopeKind, scopeId}` → `{withdrawn, stillSharedBy}`: withdraws every approved and pending listing the caller made of that package in that scope. `stillSharedBy` names others who still share it there.
+* **Whether an app is used** (`features` has `app.use`): how many people opened a shared app in a week, never who.
+  * `POST /packages/{id}/use` (no body) → `{counted}`: the caller opened it today. Somebody who can see an approved listing of it in an organisation, workspace or project counts, once a week however often it is sent; for anybody else it is `404`. The publisher's own opens answer `{counted: false}`.
+  * `GET /packages/{id}/use` → `{now, weeks}`, for its publisher only (`404` for everybody else). Each is `{from, people}`, or `{from, few: true}` when one or two people opened it; `from` is the Monday it starts on (UTC, unix ms). `now` is this week up to yesterday, null on a Monday; `weeks` are up to 12 weeks before, the newest first.
+  * A week that runs is kept as marks made with a secret of that week, which say nobody's name. When it is over, the marks and the secret are deleted and the number stays.
 * **Who looks after an app** (`docs/design/builder-share.md`). A package's publisher is its owner. All of it is for one organisation, `org`, and for its members only; `GET /health` lists `app.keeping`.
   * `GET /packages/{id}/keeping?org=` → `{packageId, name, owner: {id, name, here}, isOwner, can: {handOver, take, answer, retire, bringBack}, blocked?, retired?, offer?, people?}`, for whoever may see the app there, else `404`. `here`: the owner is still a member. `blocked` says why it cannot change hands (it is also shared elsewhere). `offer` (`{to, by, at, note, mine}`) is for the one who is asked and whoever may hand it over. With `people=1`, `people` has who could look after it, for whoever may hand it over.
   * `POST /packages/{id}/keeping/{step} {org, to?, note?, instead?}` → the same. `offer` (`to`, `note`) asks an active member who can share its updates everywhere it is shared (else `400`, `detail.reason: "not_able"`); a new one takes the place of the last. `accept` and `decline` are the asked one's alone (`404` for anyone else), `take_back` for whoever may hand it over, `take` for an admin of every place it is shared in. `retire` (`note` is the reason, `instead` another package that people there can get) and `bring_back` are for the owner, and for an admin of every place.

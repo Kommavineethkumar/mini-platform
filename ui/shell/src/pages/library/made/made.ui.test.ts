@@ -7,6 +7,7 @@ import type { ContextsTree, MiniEvent } from "@mini/types";
 import { HostError, api } from "../../../api/client";
 import { madePaletteCommands, runMadeCommand } from "../../../frame/madeCommands";
 import { apps, connection, contexts, eventTaps } from "../../../state/store";
+import { appAsksSheet, closeAppAsks } from "../../../state/appAsksOpen";
 import { LibraryPage } from "..";
 import type { RichEntry } from "../logic";
 
@@ -126,6 +127,29 @@ describe("one app", () => {
     expect(root.querySelectorAll(".btn.primary")).toHaveLength(1);
     await press("Made in Sales");
     expect(document.activeElement?.textContent).toBe("Lunch picker");
+  });
+  it("one made in Builder: its people can say what is wrong, and whoever made it sees how much it is used", async () => {
+    const id = "com.acme.lunch-a1b2c3", manifest = { publisher: { id: "acme" }, actions: [] };
+    const portal = vi.spyOn(api, "portal").mockResolvedValue({ now: null, weeks: [{ from: 1, people: 4, few: false }] } as never);
+    catalog = [entry(id, "Lunch picker", { manifest } as object)];
+    await open({ made: id });
+    expect(root.querySelector(".made-side")?.textContent).toContain("Asha gets a message, and answers you.");
+    const read = () => portal.mock.calls.filter(([, , path]) => String(path).endsWith("/use"));
+    expect(read()).toEqual([]);
+    await press("Report a problem or ask for a change…");
+    expect(appAsksSheet.value?.appId).toBe(id);
+    closeAppAsks();
+    act(() => render(null, root));
+    catalog = [entry(id, "Lunch picker", { publisher: "Ravi", manifest } as object)];
+    await open({ made: id });
+    await until(() => read().length > 0 && root.querySelector(".made-use"));
+    expect(root.querySelector(".made-side")?.textContent).toContain("4 people opened it last week.");
+    expect(read()).toEqual([["acc", "GET", `packages/${id}/use`]]);
+    expect(button("What people ask for…")).toBeDefined();
+    // One that was made elsewhere has no such list.
+    act(() => render(null, root));
+    await open({ made: "com.asha.lunch" });
+    expect(text()).not.toContain("Report a problem");
   });
   it("says who looks after it, and offers to change that only to whoever may", async () => {
     const says = (owner: object, can: object, offer?: object) => vi.spyOn(api, "portal").mockImplementation((async (_: string, __: string, path: string) => path === "health" ? { features: ["app.keeping"] } : path.includes("/keeping") ? { packageId: "com.asha.lunch", name: "Lunch picker", owner, isOwner: false, can, offer } : {}) as never);
