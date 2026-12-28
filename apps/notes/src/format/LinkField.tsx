@@ -19,12 +19,15 @@ export function LinkField({ start, linked, titles, onPut, onClose }: {
   onClose: () => void;
 }) {
   const [typed, setTyped] = useState(start);
-  const [picked, setPicked] = useState<number | null>(null);
+  // null follows the first suggestion; an explicitly chosen title follows that row.
+  // Empty string is no selection after that title disappeared.
+  const [picked, setPicked] = useState<string | null>(null);
   const [wrong, setWrong] = useState("");
   const field = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => { field.current?.focus({ preventScroll: true }); field.current?.select(); }, []);
   const query = titleQuery(typed), rows = query ? matchTitles(query, titles, ROWS) : [];
-  const at = Math.min(picked ?? (addressIn(typed) ? -1 : 0), rows.length - 1);
+  const at = picked === null ? Math.min(addressIn(typed) ? -1 : 0, rows.length - 1) : rows.indexOf(picked);
+  useLayoutEffect(() => { if (picked && at < 0) setPicked(""); }, [picked, at]);
 
   const put = (row = rows[at]) => {
     const target = row ? { note: row } : targetIn(typed, titles);
@@ -35,7 +38,7 @@ export function LinkField({ start, linked, titles, onPut, onClose }: {
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") onClose();
     else if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey) { if (!e.repeat) put(); }
-    else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && rows.length) setPicked((at + (e.key === "ArrowDown" ? 1 : rows.length - (at < 0 ? 0 : 1))) % rows.length);
+    else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && rows.length) setPicked(rows[(at + (e.key === "ArrowDown" ? 1 : rows.length - (at < 0 ? 0 : 1))) % rows.length] ?? "");
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -56,7 +59,7 @@ export function LinkField({ start, linked, titles, onPut, onClose }: {
           {rows.map((title, i) => (
             // biome-ignore lint/a11y/useFocusableInteractive: the keyboard stays in the field, which names the row it is on (aria-activedescendant)
             // biome-ignore lint/a11y/useKeyWithClickEvents: the field's Enter picks the row it is on
-            <div key={title} id={`${LIST}-${i}`} class="mi" role="option" aria-selected={i === at} onMouseMove={() => { if (i !== at) setPicked(i); }} onClick={() => put(title)}>
+            <div key={title} id={`${LIST}-${i}`} class="mi" role="option" aria-selected={i === at} onMouseMove={() => { if (i !== at) setPicked(title); }} onClick={() => put(title)}>
               <span class="mi-ic" aria-hidden="true"><Icon name="note" size={14} /></span><span class="t" title={title}>{title}</span>
             </div>
           ))}

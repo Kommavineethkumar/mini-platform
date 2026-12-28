@@ -208,6 +208,32 @@ describe("when the person changes it themselves", () => {
     expect(calendar.days).toEqual(["Goa with friends 2027-05-14..2027-05-19"]);
     expect(await standing(there, { id: trip.id, name: "Goa" }, "2027-05-05")).toBe("same");
   });
+  it("does not add another set of days when Schedule cannot say what is already there", async () => {
+    const trip = await onCalendar(), ids = [...calendar.held.keys()], writes: string[] = [];
+    const next = { ...trip, to: "2027-05-19" };
+    const busy: Invoke = (action, input) => {
+      if (action === "schedule.origin.events.v1") return Promise.reject(new Error("Schedule is still opening."));
+      writes.push(action);
+      return there(action, input);
+    };
+    expect(await putOn(busy, next, "2027-05-05")).toBe(false);
+    expect(writes).toEqual([]);
+    expect(calendar.days).toEqual(["Goa 2027-05-14..2027-05-18"]);
+    expect([...calendar.held.keys()]).toEqual(ids);
+    expect(await putOn(there, next, "2027-05-05")).toBe(true);
+    expect(calendar.days).toEqual(["Goa 2027-05-14..2027-05-19"]);
+    expect([...calendar.held.keys()]).toEqual(ids);
+  });
+
+  it("can put days on a confirmed empty Schedule after a refused read", async () => {
+    const { trip } = await run("trips.add.v1", GOA);
+    const busy: Invoke = (action, input) => action === "schedule.origin.events.v1" ? Promise.reject(new Error("Schedule is still opening.")) : there(action, input);
+    expect(await putOn(busy, trip, "2027-05-05")).toBe(false);
+    expect(calendar.days).toEqual([]);
+    expect(await putOn(there, trip, "2027-05-05")).toBe(true);
+    expect(calendar.days).toEqual(["Goa 2027-05-14..2027-05-18"]);
+  });
+
   it("are for the trip that stays theirs when a shared one ends, as they set them", async () => {
     const trip = await onCalendar(), id = [...calendar.held.keys()][0];
     await calendar.actions["schedule.event.change.v1"]({ id, until: "2027-05-19" });
