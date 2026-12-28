@@ -10,6 +10,8 @@ export interface SharePlace {
   key: string;
   account: string;
   me: string;
+  /** The Portal's own id of the organisation, and its name. */
+  org: string;
   orgName: string;
   kind: "workspace" | "project";
   /** The Portal's own id of the workspace or project. */
@@ -31,7 +33,7 @@ export function sharePlaces(tree: ContextsTree | null | undefined): SharePlace[]
   const active = tree?.active;
   for (const a of tree?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) {
     if (!isTeamWorkspace({ account: a.id, org: o.id, workspace: w.id })) continue;
-    const at = { account: a.id, me: a.user.id, orgName: o.name, workspace: w.id, workspaceName: w.name };
+    const at = { account: a.id, me: a.user.id, org: bare(o.id), orgName: o.name, workspace: w.id, workspaceName: w.name };
     const add = (kind: SharePlace["kind"], id: string, name: string, projectRole?: string) => {
       const role = effectiveRole({ org: o.role, workspace: w.role, project: projectRole }, kind);
       if (!READS_ONLY.has(role)) out.push({ ...at, key: `${a.id}/${kind}/${bare(id)}`, kind, id: bare(id), name, decides: role === "owner" || role === "admin" || role === "manager" });

@@ -3,7 +3,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
-import { BUILDER_APP, builderCustomiseRequest, canCustomiseApp, customiseAppInBuilder } from "../state/builderHook";
+import { BUILDER_APP, builderCustomiseRequest, canCustomiseApp, carryOnInBuilder, customiseAppInBuilder } from "../state/builderHook";
 import { BUILDER_SOURCE_FORMAT } from "../state/customiseApp";
 import { resetOtherWorkspaceForTests } from "../state/otherWorkspace";
 import { apps, contexts, layout, toasts } from "../state/store";
@@ -121,5 +121,38 @@ describe("CustomiseApp dialog", () => {
     expect(invoked).toHaveLength(1);
     expect(invoked[0]?.context).toEqual({ workspace: "local:default" });
     expect(layout.value.items.some((i) => i.appId === BUILDER_APP && (i.params as { project?: string } | undefined)?.project === "p_custom_1")).toBe(true);
+  });
+
+  it("opens the very app for whoever looks after it, with what its shared records are kept under", async () => {
+    contexts.value = makeTree(false);
+    vi.mocked(api.appSource).mockResolvedValue({ source: SAMPLE_SOURCE, teamKey: "k3y9k3y9" } as never);
+    act(() => { carryOnInBuilder("com.acme.standup-a1b2c3", "Team Standup", "1.0.0"); render(h(BuilderDialog, {}), root); });
+    await settle();
+    expect(document.body.textContent).toContain("You go on with the same app.");
+    act(() => { button("Open in Builder")?.click(); });
+    await settle();
+    expect(invoked[0]).toMatchObject({ action: "builder.app.take.v1", input: { same: { id: "com.acme.standup-a1b2c3", version: "1.0.0", teamKey: "k3y9k3y9" } } });
+    expect(toasts.value.at(-1)?.text).toContain("What you send next reaches everyone who has it.");
+  });
+
+  it("goes on in the workspace the person looks at it in, until they pick another", async () => {
+    contexts.value = makeTree(true);
+    const team = (contexts.value as unknown as { accounts: { id: string; orgs: { id: string; workspaces: { id: string }[] }[] }[] }).accounts[0];
+    const here = { account: team?.id, org: team?.orgs[0]?.id, workspace: team?.orgs[0]?.workspaces[0]?.id };
+    contexts.value = { ...(contexts.value as object), active: here } as never;
+    act(() => { carryOnInBuilder("com.acme.standup-a1b2c3", "Team Standup", "1.0.0"); render(h(BuilderDialog, {}), root); });
+    await settle();
+    act(() => { button("Open in Builder")?.click(); });
+    await settle();
+    expect((invoked[0]?.context as { workspace?: string })?.workspace).toBe(here.workspace);
+  });
+
+  it("asks for the update first when a newer version is out, so that nothing in it is lost", async () => {
+    apps.value = [row(BUILDER_APP, "Builder"), row("com.acme.standup-a1b2c3", "Team Standup", { customisable: true, version: "1.0.0" })];
+    act(() => { carryOnInBuilder("com.acme.standup-a1b2c3", "Team Standup", "1.0.3"); render(h(BuilderDialog, {}), root); });
+    await settle();
+    expect(document.body.textContent).toContain("Update Team Standup first");
+    expect(button("Open in Builder")).toBeUndefined();
+    expect(invoked).toEqual([]);
   });
 });

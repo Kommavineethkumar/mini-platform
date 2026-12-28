@@ -671,6 +671,7 @@ pub fn finalize_removal(
     m.status = MemberStatus::Removed;
     m.offboard_at = Some(m.offboard_at.unwrap_or(now).min(now));
     tx.upsert_org_member(&m)?;
+    super::app_keeping::owner_left(tx, actor, &m.org_id, &leaver, m.transfer_to.as_deref())?;
     for w in tx.workspaces_for_org(&m.org_id)? {
         super::people::drop_stale_leads(tx, actor, &w.id, None)?;
     }

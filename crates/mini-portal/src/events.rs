@@ -2737,6 +2737,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             "listing.decided"
         }
         "listing.request" | "listing.vibe" => "listing.requested",
+        "package.offer" | "package.offer_end" | "package.pass" | "package.retire" | "package.bring_back" => "package.keeping",
         "snapshot.create" => "snapshot.created",
         "snapshot.update" => "snapshot.updated",
         "snapshot.revoke" => "snapshot.revoked",
@@ -2936,6 +2937,34 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             return detail["asked"].as_array().into_iter().flatten().filter_map(Value::as_str)
                 .map(|u| one(org, kind, Audience::Owner { scope: Box::new(scope.clone()), owner: u.into() }, w.clone(), p.clone(), json!({"listingId": a.target_id})))
                 .collect();
+        }
+        // A shared app changed hands, or was retired or brought back: whoever has it there reads it again. That somebody was asked to
+        // look after it is only for them, for whoever asked and for its owner. It says which app, and the rest is read.
+        "package.keeping" => {
+            let data = json!({"packageId": a.target_id});
+            let mut out = Vec::new();
+            let mut to: Vec<&str> = detail["asked"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            to.extend(a.actor_user_id.as_deref());
+            if !matches!(a.action.as_str(), "package.offer" | "package.offer_end") {
+                for l in detail["places"].as_array().into_iter().flatten() {
+                    if let Some(people) = l["people"].as_array() {
+                        to.extend(people.iter().filter_map(Value::as_str));
+                        to.extend(str_of(l, "requestedBy"));
+                        continue;
+                    }
+                    let (audience, w, p) = match (str_of(l, "kind"), str_of(l, "id")) {
+                        (Some("workspace"), Some(id)) => (Audience::Workspace(id.into()), Some(id.to_string()), None),
+                        (Some("project"), Some(id)) => (Audience::Project(id.into()), None, Some(id.to_string())),
+                        (Some("org"), _) => (Audience::Org, None, None),
+                        _ => continue,
+                    };
+                    out.push(one(org, kind, audience, w, p, data.clone()));
+                }
+            }
+            to.sort_unstable();
+            to.dedup();
+            out.extend(to.into_iter().map(|u| one(org, kind, Audience::Owner { scope: Box::new(Audience::Org), owner: u.into() }, None, None, data.clone())));
+            return out;
         }
         // Membership, invites, blocked decisions and partner shares (ruling 20): each goes to whoever may read the changed
         // list by reloading it, through the same permission its read endpoint checks, and says only what kind of change

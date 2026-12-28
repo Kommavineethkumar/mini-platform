@@ -43,6 +43,8 @@ export interface TeamDialogProps {
   /** Where the app stands, once the person hands it over; and the app that this one carries on from: who made that, and their note. */
   hand?: TeamHand;
   carries?: { by: string; note: string };
+  /** People have it as an app of their own, added or shared: that one is handed over in Mini, not here. */
+  given?: boolean;
   /** Say that someone else can carry on with it, with a note for them; and take that back. */
   onHand?: (note: string) => Promise<void>;
   onKeep?: () => Promise<void>;
@@ -73,7 +75,7 @@ export interface TeamDialogProps {
   onClose: () => void;
 }
 
-export function TeamDialog({ name, team, number, shown, behind, since = "", app, comments, answers, picks = [], suggested, origin, doing = [], hand, carries, onHand, onKeep, waiting = [], canWrite, busy: making, onShow, onGoTo, onTry, onSee, onTell, onStop, onChange, onWords, worded, onDone, onReply, onClose }: TeamDialogProps) {
+export function TeamDialog({ name, team, number, shown, behind, since = "", app, comments, answers, picks = [], suggested, origin, doing = [], hand, carries, given = false, onHand, onKeep, waiting = [], canWrite, busy: making, onShow, onGoTo, onTry, onSee, onTell, onStop, onChange, onWords, worded, onDone, onReply, onClose }: TeamDialogProps) {
   // Suggested or shown: chosen before the first time, and kept while the team has it.
   const [suggest, setSuggest] = useState(Boolean(origin));
   const forApp = shown ? Boolean(shown.of) : suggest && Boolean(origin);
@@ -173,6 +175,7 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
           <TextArea label="What should they know? (optional)" value={word} rows={3} maxLength={MAX_HAND_NOTE} onInput={setWord} placeholder="For example: the export is half done, and Chen waits for it" />
           {behind && <p class="muted small">You are on version {number}. They don't get that one unless you show it first.</p>}
           <p class="muted small">Your own app and your chat with Builder stay with you.{app && tablesOf(app.html).length > 0 ? " If the team shares records in this app, the next one opens the same ones." : ""}</p>
+          {given && <p class="muted small">Whoever carries on here makes an app of their own. To pass on the one people have, choose Hand over or retire in Share.</p>}
         </div>
       </Dialog>
     );

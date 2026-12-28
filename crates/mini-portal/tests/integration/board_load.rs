@@ -194,7 +194,7 @@ fn load(p: &TestPortal, s: &Seeded, user_id: &str) -> Loaded {
                 let mut t = t.clone();
                 if std::ptr::eq(list, &mine) {
                     // "My tasks" adds where each card lives on top of the card itself.
-                    for key in ["columnName", "done", "scope"] {
+                    for key in ["begun", "columnName", "done", "scope"] {
                         t.as_object_mut().unwrap().remove(key);
                     }
                 }

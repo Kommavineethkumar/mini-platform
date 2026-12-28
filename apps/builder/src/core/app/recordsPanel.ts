@@ -386,7 +386,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
           const { from, to } = m;
           const mine = from && to && here ? t.fields.filter((f) => !alike(from[f.name], to[f.name])) : [];
           const back = here && from ? mine.filter((f) => alike(here[f.name], to?.[f.name])) : [];
-          if (here && from && back.length > 0) moves.push({ table: t.name, from: here, to: { ...here, ...Object.fromEntries(back.map((f) => [f.name, from[f.name]])), updatedAt: Date.now() } });
+          if (here && from && back.length > 0) moves.push({ table: t.name, from: here, to: { ...here, ...tools.along(t, Object.fromEntries(back.map((f) => [f.name, from[f.name]])), here), updatedAt: Date.now() } });
           if (back.length < mine.length || mine.length === 0) kept++;
         }
       }

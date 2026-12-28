@@ -85,3 +85,40 @@ it("waits with the new version while the page still holds something that is not 
   await act(async () => { markUnsaved("i1", false); await vi.advanceTimersByTimeAsync(10); });
   expect(frame()).not.toBe(old);
 });
+
+// Someone in the middle of typing (docs/design/builder-updates.md, "Getting the new version").
+const phase = async (version: string) => {
+  show(version);
+  running();
+  const { setTyping } = await import("../state/unsaved");
+  setTyping("i1", true);
+};
+
+it("waits for what is being typed, says so, and has the page save again before it goes", async () => {
+  const { setTyping } = await import("../state/unsaved");
+  const { heldUpdates } = await import("../state/updateHold");
+  await phase("1.0.0");
+  const old = frame();
+  show("1.1.0");
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(frame()).toBe(old);
+  expect(heldUpdates.value.has("i1")).toBe(true);
+  posted.length = 0;
+  await act(async () => { setTyping("i1", false); await vi.advanceTimersByTimeAsync(10); });
+  expect(told()).toEqual(["token", "lifecycle"]);
+  expect(frame()).toBe(old);
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(frame()).not.toBe(old);
+  expect(heldUpdates.value.has("i1")).toBe(false);
+});
+
+it("goes at once when they press Open it now", async () => {
+  const { openNow, setOpenNow } = await import("../state/updateHold");
+  await phase("1.0.0");
+  const old = frame();
+  show("1.1.0");
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  await act(async () => { setOpenNow("i1"); await vi.advanceTimersByTimeAsync(1500); });
+  expect(frame()).not.toBe(old);
+  expect(openNow.value.size).toBe(0);
+});
