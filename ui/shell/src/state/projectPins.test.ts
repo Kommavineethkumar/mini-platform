@@ -6,7 +6,6 @@ import type { Context, ContextsTree, InstalledApp, MiniEvent } from "@mini/types
 import type { FrameCtx } from "../frame/bridge";
 import { made } from "./appRecordsFixture";
 
-type Level = "none" | "view" | "add" | "edit";
 type Entry = { value?: unknown; seq: number; by: string; at: number; tomb?: boolean };
 const h = vi.hoisted(() => ({
   me: "u", now: 100, rooms: new Map<string, { head: number; entries: Record<string, Entry> }>(),
