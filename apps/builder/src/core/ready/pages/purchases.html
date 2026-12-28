@@ -54,7 +54,7 @@
   </section>
 
   <section class="view" data-tab="close" hidden>
-    <div class="panel empty" id="calm"><h2>Close the month together</h2><p>What to do and who does it, from four usual steps that you can change. The next month starts with the same list.</p><button class="button primary" type="button" id="start" data-mini-needs="add months">Start a list</button></div>
+    <div class="panel empty" id="calm"><h2>Close the month together</h2><p>What to do and who does it, from four usual steps you can change. The next month gets the same list.</p><button class="button primary" type="button" id="start" data-mini-needs="add months">Start a list</button></div>
     <div class="view" id="closing">
       <section class="panel"><div class="head"><div class="grow"><h2 id="close-name"></h2><p class="sub" id="close-due"></p></div><div class="head" id="close-acts"></div></div><p class="big digits" id="close-left"></p><p class="sub" id="close-sum"></p></section>
       <section class="panel" id="loose-box"><h2>Look at these first</h2><ul class="list" id="loose"></ul></section>
@@ -109,14 +109,14 @@ const monthWords = (key) => asDate(`${key}-01`).toLocaleDateString(undefined, { 
 const monthLater = (date) => { const key = addMonths(monthOf(date), 1), d = asDate(`${addMonths(key, 1)}-01`); d.setDate(0); return `${key}-${two(Math.min(d.getDate(), Number(date.slice(8))))}`; };
 const oldest = (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1);
 const soonest = (day) => (a, b) => (a[day] || "9999").localeCompare(b[day] || "9999") || oldest(a, b);
-// Two people can start a month at once: the first list stays, the other goes (drawClose).
+// Two people may start a month at once: the first list stays (drawClose).
 const lists = (key) => rows("months").filter((m) => m.month === key).sort(oldest);
 const closed = (key) => lists(key).some((m) => m.over);
 const going = () => rows("months").filter((m) => !closed(m.month)).sort(soonest("month"))[0];
 function monthNow() { let key = monthOf(today()); while (closed(key)) key = addMonths(key, 1); return key; }
 
 const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE = (navigator.language || "").split("-").pop();
-// Kept with the budgets, so that everybody reads the same amount.
+// Kept with the budgets, one for everybody.
 const currency = () => [...rows("budgets")].sort(oldest).find((b) => COINS.includes(b.currency))?.currency || COINS.find((c) => c.slice(0, 2) === HERE) || (/^(DE|FR|ES|IT|NL|IE|AT|PT)$/i.test(HERE) ? "EUR" : "USD");
 const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { minimumFractionDigits: 0, maximumFractionDigits: 0 }) }).format(n || 0);
 const total = (list) => Math.round(list.reduce((n, r) => n + price(r), 0) * 100) / 100;
@@ -143,11 +143,11 @@ function effect(r) {
 const leftWords = (n) => (n < 0 ? `${money(-n)} over` : `${money(n)} left`);
 const missing = (r) => isBought(r) && !r.receipt && !r.none;
 
-const set = (r, values, said) => changeAll("buys", [[r.id, values]], said);
+const set = (r, values, said) => changeAll("buys", [[r.id, values]], said, r);
 let saying = null;
-function say(title, reason, then) {
+function say(title, reason, then, r) {
   if (!reason && me()) return then(me(), "");
-  saying = { reason, then };
+  saying = { reason, then, r };
   put("say-name", title);
   $("say-text-label").hidden = !reason;
   $("say-who-label").hidden = !!me();
@@ -160,7 +160,7 @@ function say(title, reason, then) {
 $("say-form").addEventListener("submit", (e) => {
   e.preventDefault();
   if (!saying) return;
-  const text = $("say-text").value.trim(), who = me() || $("say-who").value.trim(), quiet = saying.reason && !text, wrong = quiet ? "Write a few words." : who ? "" : "Write your name.";
+  const text = $("say-text").value.trim(), who = me() || $("say-who").value.trim(), quiet = saying.reason && !text, now = saying.r && TABLES.buys.get(saying.r.id), wrong = now && now.state !== "Waiting" ? `${now.answeredBy || "Somebody"} answered this first: ${now.state}.` : quiet ? "Write a few words." : who ? "" : "Write your name.";
   put("say-error", wrong);
   $("say-error").hidden = !wrong;
   if (wrong) return $(quiet ? "say-text" : "say-who").focus();
@@ -188,7 +188,6 @@ function withBudget(then) {
   addBudget((b) => then(b.id), "Add the budget, and who says yes.");
 }
 on("ask", () => withBudget((budget) => part(ASKING, { given: { askedBy: me(), ...(budget && { budget }) }, title: "Ask to buy", why: "It goes to the one who looks after that budget.", then: (r) => { if (!r.demo) show("asks"); } })));
-/** More money or another budget needs a new yes. */
 function change(r) {
   part(isBought(r) ? BUYING : r.state === "Approved" ? [...ASKING, "who"] : ASKING, { id: r.id, then: (now, was) => {
     const more = was.state === "Approved" && (now.cost > (was.asked ?? was.cost) || now.budget !== was.budget);
@@ -197,8 +196,8 @@ function change(r) {
     toast(more ? "It needs a new yes" : "Asked again");
   } });
 }
-const approve = (r) => say("Approve", false, (by) => set(r, { state: "Approved", asked: r.cost, answeredBy: by, answer: "" }, `Approved: ${short(r.what)}`));
-const sendBack = (r) => say("Send it back", true, (by, answer) => set(r, { state: "Sent back", answeredBy: by, answer }, "Sent back"));
+const approve = (r) => say("Approve", false, (by) => set(r, { state: "Approved", asked: r.cost, answeredBy: by, answer: "" }, `Approved: ${short(r.what)}`), r);
+const sendBack = (r) => say("Send it back", true, (by, answer) => set(r, { state: "Sent back", answeredBy: by, answer }, "Sent back"), r);
 function order(r) {
   part(["paid", "where", "receipt", "none", "month"], { id: r.id, title: "It is ordered", why: r.what, then: (now, was) => undoToast(`Ordered: ${short(r.what)}`, () => takeBack([["buys", was, now]])) });
   stays();

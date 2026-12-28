@@ -444,6 +444,22 @@ describe("the ready-made apps for a team", () => {
       await by.press("Cancel");
     }, { "app:me": JSON.stringify("Tom Reed") });
   });
+  it("keeps a yes for a purchase that came while somebody wrote why not", { timeout: 60_000 }, async () => {
+    await use({ ...purchases, html: purchases.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      const { buys } = (by.win as unknown as { kept: { buys: { all(): { id: string; state: string }[]; update(id: string, v: object): void } } }).kept;
+      await by.press("Spent"); await by.press("Add a budget");
+      await by.fill({ name: "Office", owner: "Tom Reed", monthly: "300" });
+      await by.press("Ask to buy");
+      await by.fill({ what: "Desk lamp", cost: "40", askedBy: "Mina Park" });
+      await by.press("Send back: Desk lamp");
+      buys.update(buys.all()[0]?.id ?? "", { state: "Approved", answeredBy: "Tom Reed" });
+      by.type("say-text", "Not now"); by.type("say-who", "Jonas Berg");
+      await by.send("#say-form");
+      expect(by.text("#say-error")).toBe("Tom Reed answered this first: Approved.");
+      expect(buys.all()[0]?.state).toBe("Approved");
+    });
+  });
+
   it("closes a month with its list, keeps what it adds up to, and starts the next one the same", { timeout: 60_000 }, async () => {
     await use(purchases, async (by) => {
       await by.press("Spent");
