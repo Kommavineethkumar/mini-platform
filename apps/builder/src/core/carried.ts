@@ -34,7 +34,7 @@ export const readTooks = (raw: unknown): TookAt[] => (Array.isArray(raw) ? raw.s
   return took && typeof time === "number" && Number.isFinite(time) ? [{ ...took, time }] : [];
 });
 
-/** Copy an app to another workspace: on for everyone, off only when explicitly turned off in Builder settings. */
+/** Move or copy an app to another workspace: on for everyone, off only when explicitly turned off in Builder settings. */
 export const CARRY_SETTING = "labsCarry";
 export const carryOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.[CARRY_SETTING] !== false;
 
@@ -43,6 +43,11 @@ export const CARRY_COMMAND = "labs.carry";
 export function carryWord(cmd: unknown): boolean | null {
   const c = cmd as { name?: unknown; args?: { on?: unknown } } | null;
   return c && typeof c === "object" && c.name === CARRY_COMMAND ? c.args?.on === true : null;
+}
+/** Said with that command when the window has moved an app away from here: Builder may have it open, and must not save it again. */
+export function carryAway(cmd: unknown): string | undefined {
+  const app = carryWord(cmd) !== null && (cmd as { args?: { away?: unknown } }).args?.away;
+  return typeof app === "string" && PROJECT.test(app) ? app : undefined;
 }
 /** Said with that command when the window has changed an app that Builder may have open: look at what is kept. */
 export const carryLook = (cmd: unknown): boolean => carryWord(cmd) !== null && (cmd as { args?: { look?: unknown } }).args?.look === true;

@@ -238,6 +238,11 @@ const OLD_MINI = "Update Mini to see what these records were before.";
 /** Two people changed the same words of a record. Who was first is what the other one wants to know. */
 const FIRST = " changed this first, so your change was not saved.";
 const changedFirst = (who: string) => `${who || "Someone else"}${FIRST}`;
+/** Two people did the same thing: finished one task and made the same next one, say. Who wrote it, and when, is not what they did. */
+const alike = (mine: unknown, theirs: unknown): boolean => {
+  const said = (v: unknown) => { const { createdAt: _at, updatedAt: _on, addedBy: _by, addedById: _id, ...rest } = v as RecordValue; return rest; };
+  return isRecord(mine) && isRecord(theirs) && sameData(said(mine), said(theirs));
+};
 const OFFLINE = "You are offline. Try again when you are connected.";
 /** How long the line says that the connection is back, and what that brought. */
 const BACK_MS = 20_000;
@@ -627,11 +632,12 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       room.subscribe("waiting", look);
       room.subscribe("unsent", (e) => { for (const w of e.writes) { const k = `${room.name}/${w.id}/${w.at}`; if (!stoodAt.has(k)) stoodAt.set(k, room.get(w.id)?.seq ?? 0); } });
       // The change on this device was not kept: what it said is not what the record was.
-      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); if (!backing.has(k)) notice = wasFirst(there); call(stateSubs); });
+      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); if (!backing.has(k) && !alike(e.mine, (e.theirs ?? there)?.value)) notice = wasFirst(there); call(stateSubs); });
       // Changed with no connection, and not taken now: `set` settled long ago, so nobody else has the words any more.
       room.subscribe("refused", (e) => {
         for (const w of e.writes) {
           held.refused(t, w.id);
+          if (w.code === "conflict" && w.op === "set" && alike(w.value, room.get(w.id)?.value)) continue;
           if (w.code === "conflict" && (w.op === "del" ? clashed(t, w.id) : w.op === "set" && isRecord(w.value) && isRecord(w.base) && clashed(t, w.id, w.value, w.base))) { if (notice?.endsWith(FIRST)) notice = undefined; continue; }
           const why = w.code === "conflict" ? wasFirst(room.get(w.id)) : w.code === "forbidden" ? `${READ_ONLY} What you changed while offline was not saved.` : w.code === "not_yours" ? `${notYours()} What you changed while offline was not saved.` : w.code === "too_large" ? "This record is too large to share." : "What you changed while offline was not saved.";
           if (w.code !== "conflict") notice = why;

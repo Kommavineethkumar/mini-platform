@@ -204,8 +204,8 @@ describe("More menu", () => {
     expect(moreRows({ visual: false, bot: false, org: false })).toHaveLength(6);
     const app = moreRows({ visual: false, bot: false, org: true, send: true, app: true, team: "show", carry: true });
     expect(app.length).toBeLessThanOrEqual(10);
-    expect(app.map((r) => r.label)).toContain("Copy to another workspace…");
-    expect(moreRows({ visual: false, bot: false, org: true, app: true }).map((r) => r.label)).not.toContain("Copy to another workspace…");
+    expect(app.map((r) => r.label)).toContain("Move or copy to another workspace…");
+    expect(moreRows({ visual: false, bot: false, org: true, app: true }).map((r) => r.label)).not.toContain("Move or copy to another workspace…");
   });
 
   it("the studio's panes an app no longer lists in More are one press away from Code", async () => {

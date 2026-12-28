@@ -6,7 +6,7 @@ import { deckWorthy } from "@mini/deck/markdown";
 import { MAKE_APP_LABEL, mini } from "@mini/sdk";
 import { MAKE_CARDS_LABEL } from "@mini/sdk/makeCards";
 import { ON_BOARD_ICON } from "@mini/sdk/onBoards";
-import { Button, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
+import { Button, IconButton, MenuItem, MenuSep, MOVE_WORK_LABEL, Popover, formatShortcut } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ADD_WORK_ICON, ADD_WORK_LABEL } from "../addWork";
 import { agentsOnlyRead, kindOf, titleOf, type AgentAccess, type NoteKind, type NoteView } from "../core";
@@ -42,7 +42,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, onLook, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSteps, onSources, openTogether, onAddToTask, onStickies, layOut, onSession, onMakeApp, onMakeCards, onGather, onDraw, onRecord, support, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, going, onCalm, onPresent, onAloud, selected, sendTo, onForSomeone }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, onLook, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSteps, onSources, openTogether, onAddToTask, onStickies, layOut, onSession, onMakeApp, onMakeCards, onGather, onDraw, onRecord, support, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, onMoveAway, going, onCalm, onPresent, onAloud, selected, sendTo, onForSomeone }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -93,6 +93,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onBringBack?: () => void;
   /** Move the chosen lines to another note (labs, movewords/). Absent: not offered. */
   onMoveWords?: () => void;
+  /** To another of the person's workspaces, in Mini's own window. Absent: there is none, or they may not take it from here. */
+  onMoveAway?: (() => void) | undefined;
   /** Go through the note's list one step at a time (labs, gothrough/). Absent: no list, or the switch is off. */
   going?: GoWay | undefined;
   /** The open note alone, for writing (calm/). Absent where it cannot be written in. */
@@ -155,7 +157,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const groups = [
     // What few people need: the kind, the Markdown, what agents may do (in sight while it is on), the note as a file, as stickies.
     count(canKind, onPresent, onAloud, onRecord, !blank, setAgentAccess && current && !locked, !blank, !blank, !blank, true, slides, files.pick, layOut ?? onStickies, onSession, onMakeApp, !blank && onMakeCards, link, onChecklist, true),
-    count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
+    count(canAlso, canShare, onMoveAway, onAddToTask, onBoard || (board && !onAddToTask)),
     count(onFollowUp, onTemplate, onRunRecipe, onSteps, onSources, onPublish && current),
     count(onSentence, onLook, onArrange, openTogether, onMoveWords, onBringBack, onConnections, files.print, onCalm),
   ];
@@ -211,6 +213,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const placeRows = <>
     {canAlso && <MenuItem icon="sync" disabled={!current} onClick={() => { close(); if (!at) return; setFollow("also"); setAlsoMenu({ x: at.x, y: at.y }); }}>Also on…</MenuItem>}
     {canShare && <MenuItem icon="share" disabled={!draft.trim()} onClick={() => { close(); onShareBrief(); }}>Share as project brief…</MenuItem>}
+    {onMoveAway && <MenuItem icon="move" disabled={!draft.trim() || deleting !== null} onClick={() => { close(); setTimeout(onMoveAway, 0); }}>{MOVE_WORK_LABEL}</MenuItem>}
   </>;
   // Board takes the note itself, its open to-dos and decisions, or, with none to take, is just opened.
   const taskRow = onAddToTask && <MenuItem icon={ADD_WORK_ICON} disabled={deleting !== null} onClick={() => { close(); onAddToTask(); }}>{ADD_WORK_LABEL}</MenuItem>;

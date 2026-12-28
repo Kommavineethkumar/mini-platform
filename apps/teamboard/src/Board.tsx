@@ -5,6 +5,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { MAKE_APP_LABEL, mini } from "@mini/sdk";
 import { mineId } from "@mini/sdk/linked";
 import { openTeamRules } from "./ViaPill";
+import { MOVE_WORK_LABEL, followMoved, moveBoard, useArchived, useCanMoveBoard } from "./moveAway";
 import { SHOW_TASK, shownId } from "@mini/sdk/showItem";
 import { tellFirstDone } from "@mini/sdk/firstDone";
 import type { Context } from "@mini/types";
@@ -28,7 +29,7 @@ import { completionPending, type PendingCompletion } from "./completionPending";
 import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
 import { CardFaces, OpenBy, useOpenTasksBy } from "./presence";
 import { boardDoneColumn, reviewMoveReason } from "./core";
-import { taskLinkKey } from "./linkedTasks";
+import { isBoardKey, taskLinkKey } from "./linkedTasks";
 import { AssigneeMark, BlockedPill, BotRun, LabelPill, MilestoneBadge, NoMatches, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
@@ -342,6 +343,7 @@ const activeInspectionScope = (ctx: Ctx) => {
 };
 
 export function Board({ ctx }: { ctx: Ctx }) {
+  const mayMove = useCanMoveBoard(ctx), archived = useArchived(ctx, !inOrganisation(ctx));
   // in a local workspace there is no portal: the board is the personal one, kept in storage.kv on this device
   const personal = !inOrganisation(ctx);
   const local = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx) : null), [personal, ctx.workspace]);
@@ -977,10 +979,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }), [personal]);
   // A task that was linked to, or a request form a teammate linked to: Mini opened this board where the link says it is, and gives only its
   // key. A person's own and a team's have keys of their own, and one is never taken for the other.
-  useEffect(() => mini.shared?.onOpen((key) => { const id = personal ? mineId(key) : taskOfKey(key), form = formOfKey(key); if (id) queueOpen(id, "open"); else if (form) setFormsOpen({ start: form }); else unfound(); }), [personal]);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = personal ? mineId(key) : taskOfKey(key), form = formOfKey(key); if (isBoardKey(key)) return; if (id) queueOpen(id, "open"); else if (form) setFormsOpen({ start: form }); else unfound(); }), [personal]);
   const boardContext = (project: string | undefined) => ({ account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(project ? { project } : {}) });
   const unfound = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
-  const missing = (id: string) => { unfound(); openRows.current?.forget(id); };
+  /** `pressed`: the person asked for this task just now, so where its board was moved to may open. A layout that comes back by itself never takes them there. */
+  const missing = (id: string, pressed: boolean) => {
+    openRows.current?.forget(id);
+    void (pressed ? followMoved(id, personal) : Promise.resolve(false)).then((went) => { if (!went) unfound(); });
+  };
   /**
    * The project of a row's task that is not on this board: sidebar rows span the projects of this workspace. Null when it is not
    * on any other. Only a still-assigned exact card counts for one of mine; any other open task is asked of the portal itself.
@@ -1000,11 +1006,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // Beside a draft: the board to show a pressed task on, in a pane of its own.
   const elsewhere = useRef<(id: string, row: RowKind) => Promise<Context | null>>(async () => null);
   elsewhere.current = async (id, row) => {
-    if (personal) { missing(id); return null; }
+    if (personal) { missing(id, true); return null; }
     try {
       const at = await Promise.race([projectOf(id, row), new Promise<never>((_, late) => setTimeout(late, WHERE_MS))]);
       if (at) return boardContext(at.project);
-      missing(id);
+      missing(id, true);
     } catch { unfound(); } // the portal may just be out of reach: the row stays
     return null;
   };
@@ -1085,7 +1091,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     // This board may have been read before the task was added somewhere else in Mini, so it is read again before saying so.
     const notHere = () => {
-      if (reread === "read") missing(id);
+      if (reread === "read") missing(id, !!row);
       else if (reread) mini.ui.toastError("This board could not be read just now, so that task was not found. Try again.");
       else void load(true).then((read) => {
         if (!current() || liveBoardApi.current !== api) return;
@@ -1623,7 +1629,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const mine = usePrivateWork({ enabled: !!data, store: prefs, storeKey: privateKey(ctx), workspace: ctx.workspace, tasks, isGone });
   const links = useMemo(() => allLinks(linked.links, mine.links), [linked.links, mine.links]);
   const privateLinks = useMemo(() => allLinks(NO_LINKS, mine.links), [mine.links]);
-  const copyTo = useCopyTo({ ctx, taskOpen: !!openId, board: data?.board.project?.name ?? data?.board.workspace?.name ?? "another board", store: prefs, link: mine.add });
+  const copyTo = useCopyTo({ ctx, taskOpen: !!openId, mayAdd: personal || can.write, board: data?.board.project?.name ?? data?.board.workspace?.name ?? "another board", store: prefs, link: mine.add });
   /** The task "Link something…" is open for. */
   const [linking, setLinking] = useState<string | null>(null);
   const linkingTo = linking !== null && linking === openId ? linking : null;
@@ -1636,7 +1642,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [freshWork, setFreshWork] = useState<string>();
   const cameFrom = useCallback((id: string) => origins.of(id), [origins.known]);
   const linkedCount = useCallback((id: string) => links.get(id)?.length ?? 0, [links]);
-  const canTalk = useCreativeHere(!!data && tasks.length > 0);
+  const canTalk = useCreativeHere(!!data && (personal || can.write) && tasks.length > 0);
   const surface = useBoardSurface({ scope: personal ? personalKey(ctx.workspace) : `org:${bare(ctx.workspace)}`, personal, data, setData, linkApi, openId, say });
   const currentChecks = (store: typeof checkStore) => !!store && liveBoardApi.current === api && checkScope.current === store;
   const forgetCheck = async (store: NonNullable<typeof checkStore>, entry: PendingCompletion) => {
@@ -2568,7 +2574,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const nothingMatches = filtering && !searchPending && shown.length === 0 && tasks.length > 0;
   const noMatches = <NoMatches words={query.trim() ? `No tasks match “${query.trim()}”${activeCount > 0 ? " with these filters" : ""}.` : undefined} onShowAll={showAllTasks} />;
   const embedded = inShell();
-  const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board<span class="tb-personal-where"> · On this device</span></Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
+  const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board<span class="tb-personal-where"> · On this device</span></Pill></span> : archived && subtitle ? <>{subtitle} <Pill icon="box">Archived</Pill></> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
   // the empty state owns the primary "New task", so the header leaves it out while the board is empty
   // The empty state carries its own "New task" unless it reports a failed read, so the header leaves it out only then.
   const emptyHasNew = empty && !(!personal && boardReadError);
@@ -2662,9 +2668,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const round = open && rounds.kept ? { words: `${openRule ? `${everyWords(openRule.every)}. ` : ""}On this device only`, onOpen: () => rounds.set(open.id) } : undefined;
   const closeMore = () => setMoreMenu(null);
   const forApp = makeApp && moreMenu && data ? boardSeed(data) : null;
+  const movable = mayMove && !!data && data.tasks.length > 0;
   // A long menu keeps how the board is set up under one name, and what brings tasks in and out under another when it is still long.
   const setUpRows = [data && planning.known, data && !personal, data, data && !personal, canConfigure].filter(Boolean).length;
-  const moreRows = [data, data && labs.plan, labs.walk && data && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, data && several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, data && tasks.length > 0, data && !personal && mayShareHere(mini), data && personal, data && !personal && can.restore, !personal].filter(Boolean).length + 2;
+  const moreRows = [data, data && labs.plan, labs.walk && data && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, data && several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, data && tasks.length > 0, data && !personal && mayShareHere(mini), data && personal, data && !personal && can.restore, !personal, movable].filter(Boolean).length + 2;
   const setUpFolds = setUpRows > 1 && setUpRows + moreRows > MORE_ROWS, shareFolds = moreRows + (setUpFolds ? 1 : setUpRows) > MORE_ROWS;
   // Room in a column (Labs): the undo bar says when the card went into a column that now holds too many.
   const undoOver = undo && !undo.kind && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
@@ -2812,6 +2819,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {data && can.write && <MenuItem icon="upload" onClick={() => { closeMore(); if (!keepPendingAdd()) setBringOpen(true); }}>Import tasks</MenuItem>}
           {data && tasks.length > 0 && <MenuItem icon="download" onClick={() => { closeMore(); exportTasks(data, milestones); }}>Export tasks</MenuItem>}
           {data && !personal && mayShareHere(mini) && <MenuItem icon="share" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
+          {movable && <MenuItem icon="move" onClick={() => { closeMore(); if (!keepPendingAdd()) void moveBoard(personal, data?.board.project?.name ?? "", sheetHeld() ? "draft" : waitsHere ? "waiting" : null); }}>{MOVE_WORK_LABEL}</MenuItem>}
           </MenuGroup>
           {data && personal && <MenuItem icon="layers" onClick={() => { closeMore(); setProjectOpen(true); }}>Set up a project</MenuItem>}
           {data && !personal && can.restore && <MenuItem icon="trash" onClick={() => { closeMore(); setGoneOpen(true); }}>Recently deleted…</MenuItem>}

@@ -3,7 +3,7 @@
 // model: the words go through Mini's own hand-off, and Mini says where they went, with Open.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, IconButton, useMakesRoom } from "@mini/kit";
+import { Button, IconButton, mayWriteHere, useMakesRoom } from "@mini/kit";
 import { emptyVoiceSession } from "@mini/sdk/voice-session";
 import { DEST, DESTS, dataFor, firstLine, isLong, suggest, tooLong, whenIn, type Dest, type When } from "@mini/sdk/write-down";
 import { askProblem, canAsk, TOO_LONG, type AskResult } from "../core/ownCalls";
@@ -19,6 +19,8 @@ type Kept = Exclude<Dest, "ask">;
 /** The place whose writing style each of them has. */
 const PLACE: Record<Dest, Place> = { ask: "agent", note: "notes", task: "board", event: "board" };
 const KEPT = DESTS.filter((d): d is Kept => d !== "ask");
+/** A task is the team's own, so it is no place for words of somebody who may only look here. A note and an event are their own. */
+const offered = (d: Dest): boolean => d !== "task" || mayWriteHere(mini);
 /** What is said when it did not go, "" when it did or the person changed their mind. `none`: no app here takes it. */
 interface Went { ok: boolean; said: string; none?: boolean }
 
@@ -61,7 +63,7 @@ export function KeepAs({ text, words, when: given, request, onDone }: { /** The 
       {!done && (
         <fieldset class="wd-to" aria-label="Keep it as">
           <span class="sub" aria-hidden="true">Keep it as</span>
-          {[first, ...KEPT.filter((d) => d !== first)].map((d) => (
+          {[first, ...KEPT.filter((d) => d !== first && offered(d))].map((d) => (
             <Button key={d} size="sm" icon={DEST[d].icon} kind={d === first ? "" : "ghost"} disabled={busy} label={`Keep as ${d === "event" ? "an event" : `a ${d}`}${d === "event" && when ? `, ${when.said}` : ""}`} onClick={() => void keep(d)}>{DEST[d].label}{d === "event" && first === "event" && when && <span class="faint num wd-when">{when.said}</span>}</Button>
           ))}
         </fieldset>
@@ -104,7 +106,7 @@ export function WriteDown({ draft, setDraft, agent, who, ask, first, speech, can
   useEffect(() => { onSpeaking?.(mine); }, [mine]);
   // Once the words went, the places to send them close and what is under the box comes up. While typing nothing moves.
   useMakesRoom(form, text.trim() ? "words" : said, ":scope > .wd-said");
-  const blank = !text.trim(), now = Date.now(), nobody = agent ? out : new Set<Dest>([...out, "ask"]);
+  const blank = !text.trim(), now = Date.now(), nobody = new Set<Dest>([...out, ...DESTS.filter((d) => (d === "ask" ? !agent : !offered(d)))]);
   // While the words stand as they came the rule reads them without a style, or a full stop more or less would send them elsewhere.
   const asCame = take && Object.values(PLACE).some((p) => text === textOf(take, p)) ? take : null, reads = asCame ? joined(asCame.base, asCame.made.plain.text) : text;
   const to = picked && !nobody.has(picked) ? picked : suggest(reads, now, last, nobody, pasted || (!!draft.spoken && isLong(reads))).to, when = whenIn(firstLine(reads), now);
@@ -113,7 +115,7 @@ export function WriteDown({ draft, setDraft, agent, who, ask, first, speech, can
     const next = textOf(asCame, PLACE[to]);
     if (next !== text) setDraft((was) => ({ ...was, text: next }));
   }, [to, asCame]);
-  const places = DESTS.filter((d) => d !== "ask" || agent);
+  const places = DESTS.filter((d) => (d !== "ask" || agent) && offered(d));
   const change = (value: string) => { setDraft({ text: value, last, ...(draft.spoken && value.trim() ? { spoken: true } : {}) }); setSaid(""); if (!value.trim()) { setPicked(null); setPasted(false); } };
   const send = async (dest: Dest) => {
     // Another place than the one it was written for: its own style, as pressing Down to it would have shown.
@@ -143,7 +145,7 @@ export function WriteDown({ draft, setDraft, agent, who, ask, first, speech, can
   const enter = to === "ask" ? `Enter asks ${who}` : `Enter ${DEST[to].enter}${to === "event" ? (when ? ` on ${when.said}` : ", and you pick the day there") : to === "task" && when ? `, due ${when.said.split(",").slice(0, 2).join(",")}` : ""}`;
   return (
     <form ref={form} class={canSpeak && !speaking ? "wd speaks" : "wd"} data-mini-region="talk/type" data-mini-region-label="Type it" onSubmit={(e) => { e.preventDefault(); void send(to); }}>
-      <textarea ref={box} rows={1} class="wd-in" value={text} aria-label="Type it" aria-describedby={blank ? undefined : "wd-hint"} placeholder={!agent ? "Type a note, a task or an event" : first ? "Type a note, a task, an event or a question" : "Or type it: a question, a note, a task, an event"}
+      <textarea ref={box} rows={1} class="wd-in" value={text} aria-label="Type it" aria-describedby={blank ? undefined : "wd-hint"} placeholder={!agent ? (offered("task") ? "Type a note, a task or an event" : "Type a note or an event") : first ? (offered("task") ? "Type a note, a task, an event or a question" : "Type a note, an event or a question") : offered("task") ? "Or type it: a question, a note, a task, an event" : "Or type it: a question, a note, an event"}
         onInput={(e) => change(e.currentTarget.value)} onKeyDown={key} onPaste={(e) => { if (blank && isLong(e.clipboardData?.getData("text/plain") ?? "")) setPasted(true); }} />
       {canSpeak && !speaking && <span class="wd-mic"><IconButton icon="mic" label={blank ? "Speak into this box" : "Speak more into this box"} title="Write down what you say, to read and fix before it goes anywhere" onClick={() => { setSaid(""); d.start(); }} /></span>}
       {speaking && d.interim && <p class="sub wd-interim" dir="auto">{d.interim}</p>}

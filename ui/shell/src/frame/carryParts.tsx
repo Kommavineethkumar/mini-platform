@@ -26,15 +26,16 @@ export const given = ({ project, name, about, icon, header, html, number, versio
   ({ from: { workspace, app: project, number, version }, name, about, ...(icon ? { icon } : {}), header, html, ...known });
 
 /** A workspace's Builder keeps the app, and says what it is called there and which version that is. */
-export async function takeWith(place: Pick<CarryPlace, "context">, parcel: CarryParcel, input: Record<string, unknown>): Promise<{ project: string; title: string; number: number }> {
-  const out = await askThere(place, TAKE, input) as { project?: unknown; name?: unknown; number?: unknown } | null;
+export async function takeWith(place: Pick<CarryPlace, "context">, parcel: CarryParcel, input: Record<string, unknown>): Promise<{ project: string; title: string; number: number; mark?: string }> {
+  const out = await askThere(place, TAKE, input) as { project?: unknown; name?: unknown; number?: unknown; mark?: unknown } | null;
   if (typeof out?.project !== "string") throw new Error("Builder did not answer there.");
-  return { project: out.project, title: typeof out.name === "string" && out.name ? out.name : parcel.name, number: typeof out.number === "number" ? out.number : parcel.number };
+  return { project: out.project, title: typeof out.name === "string" && out.name ? out.name : parcel.name, number: typeof out.number === "number" ? out.number : parcel.number, ...(typeof out.mark === "string" ? { mark: out.mark } : {}) };
 }
 
-/** The other workspace's Builder keeps the app: as a new one, or as the next version of `row`, there already, put together with it when `both`. */
-export const takeThere = (place: CarryPlace, from: string, parcel: CarryParcel, row?: CopyRow, both = false) => takeWith(place, parcel, {
-  ...given(parcel, from, knownTo(parcel, place.context.workspace)),
+/** The other workspace's Builder keeps the app: as a new one, or as the next version of `row`, there already, put together with it when `both`.
+ *  `token`: the press that asks, so that asking again makes no second copy. */
+export const takeThere = (place: CarryPlace, from: string, parcel: CarryParcel, row?: CopyRow, both = false, token?: string) => takeWith(place, parcel, {
+  ...given(parcel, from, knownTo(parcel, place.context.workspace)), ...(token ? { token } : {}),
   ...(row ? { onto: row.project, ...(row.source ? { origin: row.project } : {}), ...(row.at ? { at: row.at } : {}), ...(both ? { both: true } : {}) } : {}),
 });
 

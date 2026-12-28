@@ -416,7 +416,7 @@ export function previewReach(win: Window, cfg: PreviewReachConfig): ReachOptions
     el.setAttribute("data-mini-sample-note", "");
     el.textContent = cfg.sampleNote;
     // style-ok: drawn inside the person's own app, whose page has the app kit's variables and none of Mini's tokens
-    el.style.cssText = "position:fixed;inset-inline-end:12px;bottom:12px;z-index:60;max-width:calc(100vw - 24px);padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--muted);font-size:12px;pointer-events:none";
+    el.style.cssText = "position:fixed;inset-inline-end:12px;bottom:12px;z-index:60;max-width:calc(100vw - 24px);padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--muted);font-size:calc(12px*var(--text-scale,1));pointer-events:none";
     win.document.body.append(el);
   };
   const samples = [...(cfg.samples ?? [])].sort((a, b) => b.of.length - a.of.length);
