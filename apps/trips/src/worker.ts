@@ -4,7 +4,7 @@ import { linkedItems, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { isStill, leftAs } from "@mini/sdk/undo";
-import { type Also, besideChanged, besideGone, besideNew, follow, type Invoke, putOn, takeOff } from "./alongside";
+import { type Also, besideChanged, besideGone, besideNew, follow, type Invoke, NOT_BACK, putOn, takeOff } from "./alongside";
 import { nextWidget, findScreen, openScreen, tripChoices, type Glimpse } from "./cards";
 import {
   compareTrips, duplicate, emptyContents, findTrip, full, isAhead, isTheirs, line, linkKey, movedAlong, NAME_MAX, parseDay, parsePackLine, parsePlanLine, noteChanged, pickByName, plural, problem, rowOf, setAside, takeOut, TRIPS_MAX, turnBack, withBooking, withPack, withPlan, withTrip, written,
@@ -67,7 +67,7 @@ interface Added { id: string; name: string; amount: number; group: string }
 export interface StartWith { plan?: PlanFields[]; bookings?: (BookingFields & { bookedBy?: string })[]; todo?: { text?: string; day?: string }[]; packing?: Omit<Extract<StartFrom, { from: "questions" }>, "from"> & { items?: string[]; /** The ready list for its nights, too. */ usual?: boolean } }
 /** For an assistant: what stands in other apps because of the trip and is not in step with it yet. The person's own change takes the days on
  *  their Schedule along by itself, and says so (`schedule`). */
-interface Beside { also?: Also[]; schedule?: string }
+interface Beside { also?: Also[]; schedule?: string; /** Schedule did not take it: the view offers to try again. */ missed?: true }
 
 export type Actions = FileActions & {
   "trips.list.v1": { input: { filter?: "ahead" | "past" | "all" }; output: TripList };
@@ -134,7 +134,8 @@ const thereAs = <T extends { id: string }>(ctx: WorkerCtx, all: readonly T[], ma
 const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
 /** The way to other apps. Left out where the action runs for a team's trip in the view, which follows it by itself (schedule.ts `andFollow`). */
 const otherApps = (ctx: WorkerCtx): Invoke | undefined => (typeof ctx.invoke === "function" ? (action, input) => ctx.invoke(action, input) : undefined);
-const said = (schedule: string | undefined): Beside => (schedule ? { schedule } : {});
+/** What to say once a trip's days should be on the person's Schedule again. */
+const putBack = async (invoke: Invoke | undefined, trip: Trip): Promise<Beside> => (await putOn(invoke, trip, today()) ? { schedule: "Back on your Schedule too" } : { schedule: NOT_BACK, missed: true });
 const also = (all: Also[]): Beside => (all.length ? { also: all } : {});
 
 const list = <T,>(v: T[] | undefined, what: string): T[] => {
@@ -329,8 +330,8 @@ export default defineWorker<Actions>({
     const groups = [["name"], ["from", "to", "when"], ["places"], ["note"]] as const;
     const held = (t: Trip) => Object.fromEntries(groups.filter((g) => g.some((k) => before[k] !== after[k])).flatMap((g) => g.map((k) => [k, t[k] ?? ""])));
     const apps = otherApps(ctx), person = !assists(ctx) && !after.team, followed = person ? await follow(apps, before, after, today()) : undefined;
-    const back = person && !followed && onSchedule === true && isAhead(rowOf(after, today())) && await putOn(apps, after, today());
-    const beside: Beside = assists(ctx) ? also(await besideChanged(apps, before, after, today())) : said(followed?.schedule ?? (back ? "Back on your Schedule too" : undefined));
+    const back = person && !followed && onSchedule === true && isAhead(rowOf(after, today())) ? await putBack(apps, after) : {};
+    const beside: Beside = assists(ctx) ? also(await besideChanged(apps, before, after, today())) : followed ? { schedule: followed.schedule, ...(followed.missed ? { missed: true } : {}) } : back;
     return { trip: rowOf(after, today()), ...(moved.length ? { moved: moved.length } : {}), ...(outside.length ? { outside } : {}), ...beside, undo: { action: "trips.update.v1", input: { trip: id, ...held(before), expected: leftAs(held(after)), ...(moved.length ? { movePlan: true, moveOnly: moved } : {}), ...(followed?.off ? { onSchedule: true } : {}) }, title: `Change “${before.name}” back` } };
   },
 
@@ -349,14 +350,14 @@ export default defineWorker<Actions>({
     if (assists(ctx)) beside = also(await besideGone(otherApps(ctx), id));
     else {
       const { were, off } = await takeOff(otherApps(ctx), id);
-      if (off) await markScheduled(ctx, id);
-      if (were) beside = { schedule: off ? "Taken off your Schedule too" : "Its days on your Schedule could not be taken off" };
+      // Marked also when they are still there: they may be taken off with a second try, and come back with the trip all the same.
+      if (were) { await markScheduled(ctx, id); beside = off ? { schedule: "Taken off your Schedule too" } : { schedule: "Its days on your Schedule could not be taken off", missed: true }; }
     }
     return { deleted: { id, name }, ...beside, undo: { action: "trips.restore.v1", input: { id }, title: `Bring back “${name}”` } };
   },
   async "trips.restore.v1"(input, ctx) {
     const { scheduled, ...trip } = await restoreTrip(ctx, input?.id ?? "");
-    const beside = assists(ctx) ? also(await besideNew(otherApps(ctx), trip, today())) : scheduled && await putOn(otherApps(ctx), trip, today()) ? { schedule: "Back on your Schedule too" } : {};
+    const beside = assists(ctx) ? also(await besideNew(otherApps(ctx), trip, today())) : scheduled ? await putBack(otherApps(ctx), trip) : {};
     return { trip: rowOf(trip, today()), ...beside, undo: { action: "trips.delete.v1", input: { trip: trip.id }, title: `Delete “${trip.name}” again` } };
   },
 

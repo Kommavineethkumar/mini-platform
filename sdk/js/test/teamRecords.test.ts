@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabRole, CollabScope } from "@mini/types";
 import { MiniApiError } from "../src/errors";
 import { openTeamRecords, type RecordRow, type RecordStore, type TeamRecords } from "../src/teamRecords";
+import { levelOf, readRoles } from "../src/teamRoles";
 import { pageStore, type PageStore } from "../src/teamRecordsPage";
 import { fakeCollabHost, fakeKv, fakePortal, personalScope, teamScope, tick } from "./harness";
 
@@ -28,7 +29,7 @@ function privateStores(seed: Record<string, RecordRow[]> = {}) {
 function office() {
   const rooms = new Map<string, ReturnType<typeof fakePortal>>();
   const people: { host: ReturnType<typeof fakeCollabHost>; id: string }[] = [];
-  const state = { up: true, full: false, wait: null as Promise<void> | null, removed: new Set<string>(), refuse: null as null | ((room: string, op: { op: string; id: string; value?: unknown }) => { code: string; current?: unknown } | null) };
+  const state = { up: true, full: false, /** A Portal that knows levels, and who runs the workspace. */ levels: null as null | { runs: string[] }, wait: null as Promise<void> | null, removed: new Set<string>(), refuse: null as null | ((room: string, op: { op: string; id: string; value?: unknown }) => { code: string; current?: unknown } | null) };
   const roomOf = (path: string) => {
     const name = decodeURIComponent(path.split("?")[0]?.split("/")[6] ?? "");
     let r = rooms.get(name);
@@ -51,7 +52,19 @@ function office() {
         room.who = id;
         // The Portal has one clock for all its rooms.
         room.clock = Math.max(...[...rooms.values()].map((r) => r.clock));
+        if (state.levels) {
+          const can = canOf(id), what = name.slice(KEY.length + 1), no = new MiniApiError("forbidden", "These records are not shared with you.", 403, { code: "collab_forbidden" });
+          if (can === "none" && method === "GET" && what !== "sharing") throw no;
+          const gate = room.reject;
+          // The part of crates/mini-portal/src/service/collab_roles.rs that these tests need.
+          room.reject = (op) => {
+            const was = room.entries[op.id], own = op.op !== "arr" && (!was || was.tomb || (was.value.addedById ?? was.by) === id);
+            const may = what === "sharing" ? op.id === `p-${id}` || can === "manage" || (!rooms.get(name)?.entries.roles && !rooms.get(name)?.entries.sharing?.value?.on) : can === "edit" || can === "manage" || (can === "add" && own);
+            return may ? gate(op) : { code: "not_yours" };
+          };
+        }
         const res = await room.request(method, path, body);
+        if (state.levels && method === "GET") Object.assign(res as object, { made: { can: canOf(id) } });
         if (path.includes("/presence")) for (const p of people) p.host.hostEmit("portal.collab.presence", { orgId: "org_1", account: "acc_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { kind: "collab", id: `dev.test.app/${name}` }, data: { peer: body } });
         if (method === "POST" && path.includes("/ops")) announce(name, { head: room.head, roomGeneration: room.roomGeneration, session: (body as { session?: string }).session });
         return res;
@@ -62,6 +75,10 @@ function office() {
     const open = async (tables = ["deals"], version?: string) => { const t = await openTeamRecords(host.host, { key: KEY, tables, mine: mine.store, ...(version ? { version } : {}) }); await t.checked; return t; };
     return { host, mine, kv, open, scope };
   }
+  const canOf = (id: string) => {
+    const said = rooms.get(`${KEY}.sharing`)?.entries ?? {}, roles = readRoles(said), sharer = said.sharing?.value?.by?.id;
+    return state.levels?.runs.includes(id) || (!roles && sharer === id) ? "manage" : levelOf(roles, id);
+  };
   const announce = (room: string, data: Record<string, unknown>) => {
     for (const p of people) if (!state.removed.has(p.id)) p.host.hostEmit("portal.collab.ops", {
       orgId: "org_1", account: "acc_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { kind: "collab", id: `dev.test.app/${room}` }, data,
@@ -1036,4 +1053,117 @@ it("refuses a table or key name the Portal would not take", async () => {
   const p = office().person("sam");
   await expect(openTeamRecords(p.host.host, { key: "No Good", tables: ["deals"], mine: p.mine.store })).rejects.toThrow();
   await expect(openTeamRecords(p.host.host, { key: KEY, tables: ["Bad Name"], mine: p.mine.store })).rejects.toThrow();
+});
+
+describe("who can do what", () => {
+  const LOOK = "You can look at these records but not change them.", OWN = "You can add records here and change the ones you added, not other people's.";
+  async function shop() {
+    const o = office();
+    o.state.levels = { runs: ["boss"] };
+    const ana = o.person("ana"), ben = o.person("ben");
+    const a = await ana.open();
+    await a.share({ copy: false });
+    const b = await ben.open();
+    await b.join(); await settle();
+    await a.store("deals").set("a1", { name: "Ana's", addedById: "ana" });
+    await b.store("deals").set("b1", { name: "Ben's", addedById: "ben" });
+    await settle();
+    return { o, ana, ben, a, b };
+  }
+
+  it("until somebody says so everybody changes everything, and who shared manages", async () => {
+    const { a, b } = await shop();
+    expect([a.state().can, a.state().canSetRoles, b.state().can, b.state().canSetRoles, b.state().canStop]).toEqual(["manage", true, "edit", false, false]);
+    expect([b.roles(), b.may("edit", "deals", "a1"), b.may("add", "deals"), b.may("manage")]).toEqual([null, true, true, false]);
+    await expect(b.setRole({ can: "view" })).rejects.toThrow("Only the people who manage this app");
+  });
+
+  it("an older Portal holds nobody to levels, so none are offered", async () => {
+    const o = office(), a = await o.person("ana").open();
+    await a.share({ copy: false });
+    expect(a.state()).toMatchObject({ can: "manage", canSetRoles: false });
+    await expect(a.setRole({ can: "view" })).rejects.toThrow("Portal has to be updated");
+  });
+
+  it("who adds changes their own records, and hears why not the others, before and after sending", async () => {
+    const { o, a, b } = await shop();
+    let drawn = 0;
+    b.store("deals").subscribe(() => { drawn++; });
+    await a.setRole({ can: "add" }); await settle();
+    expect(a.roles()).toMatchObject({ all: "add", owner: { id: "ana", name: "Ana" }, people: {} });
+    expect([b.state().can, b.state().readOnly, drawn > 0]).toEqual(["add", false, true]);
+    expect([b.may("add", "deals"), b.may("edit", "deals", "b1"), b.may("edit", "deals", "a1"), b.may("remove", "deals", "a1"), b.may("edit", "deals")]).toEqual([true, true, false, false, false]);
+    await b.store("deals").set("b1", { name: "Ben's, changed", addedById: "ben" });
+    await b.store("deals").set("b2", { name: "New", addedById: "ben" });
+    await expect(b.store("deals").set("a1", { name: "Mine now", addedById: "ana" })).rejects.toThrow(OWN);
+    await expect(b.store("deals").remove("a1")).rejects.toThrow(OWN);
+    await expect(b.now("deals", "a1", null)).rejects.toThrow(OWN);
+    await expect(b.many("deals", [{ id: "b3", value: { n: 1 } }, { id: "a1", value: null }], () => {})).rejects.toThrow(OWN);
+    // The Portal knew before this device did.
+    o.state.refuse = (room) => (room.includes(".t-") ? { code: "not_yours" } : null);
+    await expect(b.store("deals").set("b2", { name: "Again", addedById: "ben" })).rejects.toThrow(OWN);
+    o.state.refuse = null;
+    expect((await rowsOf(a)).map((r) => [r.id, r.value.name])).toEqual([["a1", "Ana's"], ["b1", "Ben's, changed"], ["b2", "New"]]);
+  });
+
+  it("one person's level goes before everybody's, and is taken back again", async () => {
+    const { a, b } = await shop();
+    await a.setRole({ can: "view", person: { id: "ben", name: "Ben" } }); await settle();
+    expect(a.roles()).toMatchObject({ all: "edit", people: { ben: { can: "view", name: "Ben" } } });
+    expect([b.state().can, b.state().readOnly, b.may("add", "deals")]).toEqual(["view", true, false]);
+    await expect(b.store("deals").set("b9", { name: "x" })).rejects.toThrow(LOOK);
+    await a.setRole({ can: null, person: { id: "ben", name: "Ben" } }); await settle();
+    expect([b.state().can, b.state().readOnly]).toEqual(["edit", false]);
+    await b.store("deals").set("b9", { name: "x" });
+    await expect(a.setRole({ can: "view", person: { id: "ana", name: "Ana" } })).rejects.toThrow("You look after this app");
+    // Who may manage says it as well, and still not who looks after the app.
+    await a.setRole({ can: "manage", person: { id: "ben", name: "Ben" } }); await settle();
+    expect(b.state()).toMatchObject({ can: "manage", canSetRoles: true, canStop: true });
+    await b.setRole({ can: "view" }); await settle();
+    expect(b.roles()?.owner.id).toBe("ana");
+    await expect(b.setRole({ can: "view", person: { id: "ana", name: "Ana" } })).rejects.toThrow("Ana looks after this app");
+  });
+
+  it("without access the records leave the device, and come back with it", async () => {
+    const { ben, a, b } = await shop();
+    const kept = () => [...ben.kv.store.keys()].filter((k) => k.includes(`${KEY}.t-deals/e/`)).length;
+    expect(kept()).toBeGreaterThan(0);
+    await a.setRole({ can: "none", person: { id: "ben", name: "Ben" } }); await settle(); await settle();
+    expect(b.state()).toMatchObject({ using: "mine", barred: true, undecided: false, removed: false, shared: true });
+    expect([await rowsOf(b), kept()]).toEqual([[], 0]);
+    await expect(b.join()).rejects.toThrow("not with you");
+    expect(a.people().map((p) => p.name)).toEqual(["Ana"]);
+    await a.setRole({ can: "view", person: { id: "ben", name: "Ben" } }); await settle(); await settle();
+    expect(b.state()).toMatchObject({ using: "team", barred: false, can: "view" });
+    expect((await rowsOf(b)).map((r) => r.id)).toEqual(["a1", "b1"]);
+  });
+
+  it("a change made offline that is not theirs any more is told, with the words", async () => {
+    const { o, ben, a, b } = await shop();
+    const lost: unknown[] = [];
+    b.onLost((_t, id, value, why) => lost.push([id, value.name, why]));
+    o.state.up = false;
+    await b.store("deals").set("a1", { name: "Ben was here", addedById: "ana" });
+    o.state.up = true;
+    await a.setRole({ can: "add" });
+    ben.host.hostEmit("portal.resync", { orgId: "org_1" });
+    await vi.waitFor(() => expect(lost).toEqual([["a1", "Ben was here", `${OWN} What you changed while offline was not saved.`]]), { timeout: 5000 });
+  });
+
+  it("who can do what may be said before anybody sees a record, and goes with the records", async () => {
+    const o = office();
+    o.state.levels = { runs: ["boss"] };
+    const a = await o.person("ana").open(), b = await o.person("ben").open(), boss = await o.person("boss", "owner").open();
+    await a.setRole({ can: "view" });
+    await a.share({ copy: false }); await settle();
+    await b.join();
+    expect(b.state()).toMatchObject({ can: "view", readOnly: true });
+    await a.stop({}); await settle();
+    // Off, but what was said stands: sharing again is not Ben's.
+    expect(b.state()).toMatchObject({ canShare: false, canSetRoles: false });
+    await expect(b.share({ copy: false })).rejects.toThrow("Only the people who manage this app");
+    await boss.deleteKept(); await settle();
+    expect(b.state().canShare).toBe(true);
+    expect(o.room("sharing")?.entries.roles?.tomb).toBe(true);
+  });
 });

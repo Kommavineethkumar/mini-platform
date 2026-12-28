@@ -1419,3 +1419,88 @@ fn old_canvas_workshop_close_has_no_receipt_and_cannot_create_a_seal() {
     assert_eq!(p.ok(ops(&p, &r, &c.priya, json!([{"op":"set","id":slot,"value":close}])))["applied"].as_array().unwrap().len(), 1);
     assert_eq!(p.get(&format!("{r}/workshop-ballot-receipt/abcdefghijkl?seal=fake"), &c.rahul).0, 404);
 }
+
+/// An app made in Builder: who may do what with its shared records holds here, not only on its screen.
+#[test]
+fn a_made_apps_levels_hold_for_every_writer() {
+    let p = start();
+    let c = crew(&p);
+    let (vera, vera_id) = p.join(&c.w.op, &c.w.org, "vera@acme.test", "member", &[&c.w.eng]);
+    let at = |name: &str| format!("/orgs/{}/collab/workspace/{}/local.crm/ab12cd.{name}", c.w.org, c.w.eng);
+    let (control, leads, talk) = (at("sharing"), at("t-leads"), at("comments"));
+    let set = |id: &str, value: Value| json!([{"op": "set", "id": id, "value": value}]);
+    let del = |id: &str| json!([{"op": "del", "id": id}]);
+    let send = |room: &str, t: &str, list: Value| p.ok(ops(&p, room, t, list))["rejected"].as_array().unwrap().iter().map(|r| r["code"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let can = |t: &str| p.ok(p.get(&control, t))["made"]["can"].as_str().unwrap_or("").to_string();
+    let took: Vec<String> = Vec::new();
+    let no = vec!["not_yours".to_string()];
+    let mine = |who: &str, n: i64| json!({"n": n, "addedById": who});
+
+    // Rahul shares. Nothing is said about who can do what: everybody changes everything, as before, but the switch is his.
+    assert_eq!(send(&control, &c.rahul, set("sharing", json!({"on": true, "by": {"id": c.rahul_id, "name": "Rahul"}, "at": 1}))), took);
+    assert_eq!(send(&leads, &c.rahul, set("r1", mine(&c.rahul_id, 1))), took);
+    assert_eq!(send(&leads, &vera, set("r1", mine(&c.rahul_id, 2))), took);
+    assert_eq!((can(&c.rahul), can(&vera), can(&c.priya), can(&c.lena)), ("manage".into(), "edit".into(), "manage".into(), "view".into()));
+    assert_eq!(send(&control, &vera, set("sharing", json!({"on": false, "by": {"id": c.rahul_id}, "at": 1}))), no);
+    assert_eq!(send(&control, &vera, set("roles", json!({"all": "edit", "owner": {"id": vera_id}}))), no);
+
+    // Everybody adds. Vera changes and removes what she added, not what Rahul did; the rest of her request goes through.
+    let all = |level: &str| set("roles", json!({"all": level, "owner": {"id": c.rahul_id, "name": "Rahul"}}));
+    assert_eq!(send(&control, &c.rahul, all("add")), took);
+    assert_eq!(can(&vera), "add");
+    let mixed = json!([{"op": "set", "id": "r1", "value": mine(&c.rahul_id, 3)}, {"op": "set", "id": "r2", "value": mine(&vera_id, 1)}, {"op": "del", "id": "r1"}]);
+    let r = p.ok(ops(&p, &leads, &vera, mixed));
+    assert_eq!(receipts(&r["applied"]).as_array().unwrap().len(), 1);
+    assert_eq!(r["rejected"], json!([{"i": 0, "code": "not_yours"}, {"i": 2, "code": "not_yours"}]));
+    assert_eq!(p.ok(p.get(&leads, &c.rahul))["entries"]["r1"]["value"]["n"], 2, "it is as it was");
+    assert_eq!(send(&leads, &c.rahul, set("r2", mine(&vera_id, 5))), took);
+    assert_eq!(send(&leads, &vera, set("r2", mine(&vera_id, 6))), took);
+    assert_eq!(send(&talk, &vera, set("c-1", json!({"t": "leads", "r": "r1", "text": "Ours?"}))), took);
+    assert_eq!(send(&control, &vera, set(&format!("role-{vera_id}"), json!({"can": "manage"}))), no);
+
+    // Vera only looks, whatever everybody else may do, and then does not see them at all.
+    let role = |level: &str| set(&format!("role-{vera_id}"), json!({"can": level, "name": "Vera"}));
+    assert_eq!(send(&control, &c.rahul, role("view")), took);
+    assert_eq!(send(&leads, &vera, set("r3", mine(&vera_id, 1))), no);
+    assert_eq!(send(&leads, &vera, del("r2")), no);
+    assert_eq!(send(&talk, &vera, del("c-1")), no);
+    assert_eq!(p.ok(p.get(&leads, &vera))["entries"].as_object().unwrap().len(), 2);
+    assert_eq!(send(&control, &c.rahul, role("none")), took);
+    for (room, path) in [(&leads, leads.clone()), (&leads, format!("{leads}?since=1")), (&talk, talk.clone())] {
+        let (status, body) = p.get(&path, &vera);
+        assert_eq!((status, body["error"]["detail"]["code"].as_str()), (403, Some("collab_forbidden")), "{room} {body}");
+    }
+    assert_eq!(send(&leads, &vera, set("r3", mine(&vera_id, 1))), no);
+    let seen = p.ok(p.get(&control, &vera));
+    assert_eq!(seen["made"], json!({"can": "none"}));
+    assert!(seen["entries"].as_object().unwrap().keys().all(|k| ["sharing", "roles"].contains(&k.as_str()) || k.ends_with(&vera_id)), "{seen}");
+
+    // Somebody Rahul lets manage says who can do what, and not who looks after the app. An admin of the workspace can.
+    assert_eq!(send(&control, &c.rahul, role("manage")), took);
+    assert_eq!(send(&control, &vera, all("view")), took);
+    assert_eq!(send(&control, &vera, set("roles", json!({"all": "view", "owner": {"id": vera_id}}))), no);
+    assert_eq!(send(&control, &vera, set("roles", json!({"all": "everything", "owner": {"id": c.rahul_id}}))), vec!["invalid".to_string()]);
+    assert_eq!(send(&control, &c.priya, set("roles", json!({"all": "view", "owner": {"id": vera_id}}))), took);
+    assert_eq!((can(&vera), can(&c.rahul)), ("manage".into(), "view".into()));
+}
+
+/// The notice of a change goes to the whole workspace, so once an app has levels it says that something changed and not what.
+#[test]
+fn a_made_apps_changes_are_not_told_to_who_may_not_see_them() {
+    let p = start();
+    let c = crew(&p);
+    let at = |name: &str| format!("/orgs/{}/collab/workspace/{}/local.crm/ab12cd.{name}", c.w.org, c.w.eng);
+    let stream = p.sse(&format!("/orgs/{}/events", c.w.org), &c.lena, None);
+    let set = |room: &str, id: &str, value: Value| p.ok(ops(&p, &at(room), &c.rahul, json!([{"op": "set", "id": id, "value": value}])));
+    set("sharing", "sharing", json!({"on": true, "by": {"id": c.rahul_id}, "at": 1}));
+    set("t-leads", "r1", json!({"name": "open to all"}));
+    set("sharing", "roles", json!({"all": "none", "owner": {"id": c.rahul_id}}));
+    set("t-leads", "r2", json!({"name": "for a few"}));
+    let mut told = Vec::new();
+    while told.len() < 4 {
+        let e = stream.next_event(WAIT).expect("a notice of every change");
+        if e.event == "collab.ops" { told.push(e.data); }
+    }
+    assert!(told[1].contains("open to all"), "{}", told[1]);
+    assert!(told[3].contains("ab12cd.t-leads") && !told[3].contains("for a few"), "{}", told[3]);
+}
