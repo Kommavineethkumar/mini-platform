@@ -29,7 +29,7 @@ describe("widget declarations", () => {
 describe("other host data", () => {
   it("actions", () => {
     const a = parseActions([{ id: "a.b.v1", appId: "a", title: "T", sideEffect: "none", input: { type: "object" } }, { id: "c.v1", sideEffect: "weird" }, { nope: 1 }]);
-    expect(a.map((x) => [x.id, x.sideEffect])).toEqual([["a.b.v1", "none"], ["c.v1", "none"]]);
+    expect(a.map((x) => [x.id, x.sideEffect])).toEqual([["a.b.v1", "none"], ["c.v1", "external"]]);
   });
   it("pending requests only", () => {
     const r = parseRequests([{ id: "r1", kind: "action", summary: "Run it", risk: "high", status: "pending", actor: { kind: "agent" }, createdAt: 5 }, { id: "r2", status: "allowed" }, { nope: 1 }]);
