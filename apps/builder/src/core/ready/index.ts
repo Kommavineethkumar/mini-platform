@@ -4,6 +4,7 @@
 import type { AppHeader } from "../app/format";
 import { HOME_STARTERS, WORK_STARTERS } from "../examples";
 import type { ReadyPage } from "./made";
+import { TEAMS } from "./teams";
 import { TOOLS } from "./tools";
 
 export const READY_GROUPS = ["Work", "Team", "Customers and sales", "Home", "Learning"] as const;
@@ -121,7 +122,7 @@ const LISTS: readonly ReadyApp[] = [
     next: ["Repeat a lesson every week", "Count the lessons a student has paid for", "Add a group of students to one lesson"] },
 ];
 
-export const READY: readonly ReadyApp[] = [...LISTS, ...TOOLS];
+export const READY: readonly ReadyApp[] = [...LISTS, ...TEAMS, ...TOOLS];
 
 export const readyById = (id: string | undefined): ReadyApp | undefined => READY.find((r) => r.id === id);
 
@@ -168,13 +169,14 @@ export function findIn<T extends Pick<ReadyApp, "name" | "find" | "has"> & { gro
   return from.map((r) => ({ r, n: score(r) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).map((x) => x.r);
 }
 
-/** The page of a tool or a game. Each is a file of its own, so one that is used brings no other. */
+/** The page of a tool, a game or an app for a team. Each is a file of its own, so one that is used brings no other. */
 const PAGES: Readonly<Record<string, () => Promise<{ default: ReadyPage }>>> = {
   meeting: () => import("./pages/meeting"), mood: () => import("./pages/mood"), price: () => import("./pages/price"), quiz: () => import("./pages/quiz"),
   retro: () => import("./pages/retro"), score: () => import("./pages/score"), wheel: () => import("./pages/wheel"), workout: () => import("./pages/workout"),
   till: () => import("./pages/till"), register: () => import("./pages/register"), sums: () => import("./pages/sums"),
   room: () => import("./pages/room"), kitchen: () => import("./pages/kitchen"), palette: () => import("./pages/palette"),
   invoice: () => import("./pages/invoice"), split: () => import("./pages/split"), habits: () => import("./pages/habits"),
+  launch: () => import("./pages/launch"), starters: () => import("./pages/starters"), incident: () => import("./pages/incident"), runsheet: () => import("./pages/runsheet"),
 };
 const pageOf = async (id: string): Promise<ReadyPage> => {
   const page = PAGES[id];
@@ -184,7 +186,7 @@ const pageOf = async (id: string): Promise<ReadyPage> => {
 
 /** One ready-made app, written out: its page, its header and the plan kept with it. */
 export async function makeReady(id: string): Promise<{ html: string; header: AppHeader; plan: string }> {
-  if (TOOLS.some((t) => t.id === id)) {
+  if (PAGES[id]) {
     const [{ composePage }, page] = await Promise.all([import("./made"), pageOf(id)]);
     return { ...composePage(page), plan: page.plan };
   }

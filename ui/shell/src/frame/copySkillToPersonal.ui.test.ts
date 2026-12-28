@@ -174,6 +174,21 @@ describe("CopySkillToPersonal dialog", () => {
     expect(copySkillRequest.value).toBeNull();
   });
 
+  it("says that a description is too long, and cuts nothing off", async () => {
+    const saveSpy = vi.spyOn(api, "savePersonalSkill");
+    const req = { name: "team-triage", description: "Triage", body: "1. Step one." };
+    copySkillRequest.value = req;
+    act(() => { render(h(CopySkillToPersonal, { request: req }), root); });
+    await settle();
+    const what = document.querySelectorAll<HTMLInputElement>("input")[1];
+    if (!what) throw new Error("There is no box for what it does");
+    await act(async () => { what.value = "x".repeat(301); what.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy to Personal")?.click(); });
+    await settle();
+    expect(document.body.textContent).toContain("What it does can be at most 300 characters.");
+    expect(saveSpy).not.toHaveBeenCalled();
+  });
+
   it("shows a clear message when refused from a remote session", async () => {
     vi.spyOn(api, "savePersonalSkill").mockRejectedValueOnce(
       new HostError(403, { code: "forbidden", message: "Remote", detail: { reason: "remote_session" } }),
