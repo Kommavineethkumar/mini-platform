@@ -320,9 +320,7 @@ $("more").addEventListener("click", () => { most += 100; redraw(); });
 $("add-item").addEventListener("click", () => edit("items", { given: { low: 5 } }));
 for (const id of ["first", "add-branch"]) $(id).addEventListener("click", () => edit("branches"));
 $("order").addEventListener("click", () => {
-  const by = new Map();
-  for (const x of toOrder()) by.set(x.i.supplier || "No supplier yet", [...(by.get(x.i.supplier || "No supplier yet") || []), `- ${x.i.item}, for ${x.b.name} (${said(x.n)} left)`]);
-  copyText("What to order", [...by].map(([who, some]) => [who, ...some].join("\n")).join("\n\n"));
+  copyText("What to order", () => [...partsBy(toOrder(), (x) => x.i.supplier || "No supplier yet")].map(([who, some]) => [who, ...some.map((x) => `- ${x.i.item}, for ${x.b.name} (${said(x.n)} left)`)].join("\n")).join("\n\n"));
 });
 function openRecord(table, r) {
   $("find").value = "";

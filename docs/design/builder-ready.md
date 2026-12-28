@@ -236,7 +236,8 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
 - **Each says what everybody can read.** They keep names, dates and work, and nothing about health, pay or papers.
 - **They stay quick with thousands of records.** Every change by anybody draws the page again, so a page reads, sorts and groups a table once
   for each drawing (`once`, `rows`, `partsOf`, `partsBy`, `get` in `together.txt`), never again for each row, and draws long lists a hundred at
-  a time (`upTo`, or `firstOf` where a list stands in groups). `node tools/builder-eval/big.mjs --ready <id>` says how long a new page takes
+  a time (`upTo`, or `firstOf` where a list stands in groups). What is copied as text is given to `copyText` as a function,
+  so it reads as quickly. `node tools/builder-eval/big.mjs --ready <id>` says how long a new page takes
   with 5,000 records: it should open in under a second.
 - **Two people can do the same thing at once.** In Support, whoever writes a reply hears that somebody else has the request, or replied first.
   What a record says of itself can be older than what stands with it (a teammate was offline, a task was moved on the Board), so where it
