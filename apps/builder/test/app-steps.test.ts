@@ -45,7 +45,7 @@ describe("the declaration", () => {
     expect(problems({ steps: { photos: "Photos taken" } })).toBe("");
   });
   it("stays where the fields are changed by hand", () => {
-    expect(readFields(html()).tables?.[0]).toBeTruthy();
+    expect(readFields(html())!.tables?.[0]).toBeTruthy();
   });
 });
 
@@ -176,13 +176,13 @@ describe("on the page", () => {
     await wait(() => expect(root.querySelector(".count")?.textContent).toBe("0 of 2 done"));
     const tick = root.querySelector<HTMLInputElement>("input[type=checkbox]") as HTMLInputElement;
     tick.checked = true;
-    tick.dispatchEvent(new p.win.Event("change"));
+    tick.dispatchEvent(new (p.win as any).Event("change"));
     await wait(() => expect(root.querySelector(".count")?.textContent).toBe("1 of 2 done"));
     expect(root.querySelector("li .who")?.textContent).toMatch(/\d/);
     (root.querySelector("button.plus") as HTMLElement).click();
     const line = root.querySelector<HTMLInputElement>("form input") as HTMLInputElement;
     line.value = "Keys returned";
-    line.dispatchEvent(new p.win.Event("input"));
+    line.dispatchEvent(new (p.win as any).Event("input"));
     (root.querySelector("form") as HTMLFormElement).dispatchEvent(new p.win.Event("submit", { cancelable: true }));
     await wait(() => expect(root.querySelector(".count")?.textContent).toBe("1 of 3 done"));
     expect(root.querySelector<HTMLInputElement>("form input")?.value).toBe("");

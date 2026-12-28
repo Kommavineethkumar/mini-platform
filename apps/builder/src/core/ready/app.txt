@@ -525,9 +525,7 @@ function drawRecord() {
   remind.hidden = !(remind.onclick = due?.remind);
   $("record-due").textContent = due?.line || "";
   $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
-  // What has to be done before it is finished: Mini fills this in.
-  $("record-steps").setAttribute("data-mini-record", id);
-  $("record-steps").setAttribute("data-mini-steps", table);
+  Object.assign($("record-steps").dataset, { miniRecord: id, miniSteps: table });
   const facts = keeps(table).lines(r, about.facts);
   const texts = keeps(table).lines(r, about.texts, true);
   $("record-facts").replaceChildren(
@@ -612,9 +610,8 @@ $("editor-form").addEventListener("submit", (e) => {
     $("editor").close();
     if (then) edit(then.table, null, { ...then.given, [then.by]: added.id });
   } catch (err) {
-    // Mini shows what is still to do first, and saves this once that is done.
-    if (err.shown) return $("editor").close();
-    form.error(err.message);
+    if (err.shown) $("editor").close();
+    else form.error(err.message);
   }
 });
 $("editor-cancel").addEventListener("click", () => { form?.drop(); $("editor").close(); });
