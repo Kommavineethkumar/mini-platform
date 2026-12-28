@@ -153,7 +153,13 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
         const next = tools.make([...tables], t, { [f.name]: to }, from, over, true);
         // Only this field: the others are not even written down again.
         if (same(next[f.name], from[f.name])) plan.already++;
-        else plan.moves.push({ table: t.name, from, to: { ...from, [f.name]: next[f.name], updatedAt: Date.now() } });
+        else {
+          const to = { ...from, [f.name]: next[f.name], updatedAt: Date.now() };
+          // Finished here like anywhere else. Set back, it is set back alone: Undo takes both.
+          const got = tools.roll(t, from, to, (k) => now.get(k));
+          plan.moves.push({ table: t.name, from, to: got.drop ? to : got.to });
+          if (got.next) plan.moves.push({ table: t.name, from: null, to: got.next });
+        }
       } catch (err) {
         plan.left.push({ id, message: said(err) });
       }

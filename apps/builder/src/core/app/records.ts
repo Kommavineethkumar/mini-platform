@@ -14,6 +14,7 @@
 // Like surfaces.ts this is one plain script on both sides, serialised with `toString()`: none of `recordTools`,
 // `kvRecordStore`, `bootRecords` and `recordActions` may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
+import { REPEAT_OPTIONS, type RepeatPlan, repeatPlanOf, type RepeatRules, repeatRules, type Rolled } from "@mini/types/recordRepeat";
 import { IMPORT_ROWS, type rowTaker } from "./bring";
 import type { PageSaving } from "./runtime";
 import type { SaveQueue } from "./saving";
@@ -74,6 +75,8 @@ export interface TableField {
    * in as a record is read. Whatever sets fields has to pass one of these over.
    */
   works?: Work;
+  /** `choice`: how often the record comes back once it is finished, and what of it starts empty then. Read into `TableSpec.repeats`. */
+  repeat?: { date?: string; clear: string[] };
 }
 
 export interface TableSpec {
@@ -88,6 +91,8 @@ export interface TableSpec {
   fields: TableField[];
   /** Fields a person took away by hand: records keep what is in them, the app reads them as empty, and nothing else sees them. */
   hidden?: TableField[];
+  /** How its records come back when they are finished (sdk/types/recordRepeat.ts). Absent: they do not. */
+  repeats?: RepeatPlan;
   /** Who sees the records. Absent: this Mini only. Reserved for shared tables; nothing reads another value yet. */
   share?: string;
   /**
@@ -192,6 +197,16 @@ export function readTables(html: string): TablesRead {
     const seen = fields.filter((f) => !hidden.includes(f));
     if (!seen.some((f) => !f.works)) continue;
     fields.splice(0, fields.length, ...seen);
+    // A field that somebody took away by hand can be the date it goes by: then the records just stop coming back.
+    const often = fields.filter((f) => f.repeat);
+    let repeats: RepeatPlan | undefined;
+    if (often.length > 1) problems.push(`The table "${given}" says twice how often a record comes back: "${often[0]?.name}" and "${often[1]?.name}". Keep one.`);
+    else if (often[0]) {
+      const at = `"${plain(given, 40)}.${often[0].name}"`;
+      const got = repeatPlanOf(fields, often[0], at);
+      if (typeof got !== "string") repeats = got;
+      else if (!hidden.length) problems.push(got);
+    }
     const wanted = typeof def.title === "string" ? def.title : "";
     const own = fields.filter((f) => !f.works);
     const title = own.find((f) => f.name === wanted) ?? own.find((f) => f.type === "text" && f.required) ?? own.find((f) => f.type === "text") ?? own[0];
@@ -217,6 +232,7 @@ export function readTables(html: string): TablesRead {
       title: title?.name ?? "",
       fields,
       ...(hidden.length ? { hidden } : {}),
+      ...(repeats ? { repeats } : {}),
       ...(share ? { share } : {}),
       ...(shareData !== undefined ? { shareData } : {}),
     });
@@ -251,6 +267,10 @@ export function readField(table: string, name: string, type: unknown, free = fal
   const only = typeof type === "string" ? UNIQUE_RE.exec(type.trim()) : null;
   const m = only ? TYPE_RE.exec(`${only[1]}${only[2]}`) : typeof type === "string" ? TYPE_RE.exec(type.trim()) : null;
   const kind = m?.[1]?.toLowerCase();
+  if (m && kind === "repeat" && !free) {
+    const [date = "", ...clear] = (m[3] ?? "").split("|").map((o) => plain(o, 40));
+    return { name, type: "choice", required: false, options: [...REPEAT_OPTIONS], repeat: { ...(date ? { date } : {}), clear: clear.filter(Boolean) } };
+  }
   if (!m || !(FIELD_TYPES as readonly string[]).includes(kind ?? "")) return `${at} has the type "${plain(String(type), 60)}". Use one of ${FIELD_TYPES.join(", ")}, with "!" when it is required.`;
   const field: TableField = { name, type: kind as FieldType, required: m[2] === "!" || m[4] === "!" };
   const more = (m[3] ?? "").trim();
@@ -344,7 +364,7 @@ type Held = (f: TableField, value: unknown, but?: string) => AppRecord | undefin
  * What both sides do with a record, so the page and the Agent keep the same rules. Everything that does not fit is an
  * Error whose message is a plain sentence for the person. Serialised into both.
  */
-export function recordTools(limits: typeof RECORD_LIMITS) {
+export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null) {
   /** A field as a person reads it: its label, else its name in words. */
   const say = (f: string | Pick<TableField, "name" | "label">) =>
     typeof f !== "string" && f.label ? f.label : (typeof f === "string" ? f : f.name).replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase();
@@ -639,8 +659,24 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     return { ...out, id: r.id, createdAt: at(r.createdAt), updatedAt: at(r.updatedAt) } as AppRecord;
   };
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, over, holder, needed, make, id, order, read };
+  /** The fields a record of `t` keeps, the ones that were taken away too. */
+  const names = (t: TableSpec) => [...t.fields, ...(t.hidden ?? [])].filter((f) => !f.works).map((f) => f.name);
+  /** What a change of a record comes to in a table whose records come back (sdk/types/recordRepeat.ts): the next one with it, or that one gone again. */
+  const roll = (t: TableSpec, from: AppRecord, to: AppRecord, there: (id: string) => AppRecord | undefined): Rolled<AppRecord> => (rules ? rules.roll(t.repeats, names(t), from, to, there) : { to });
+  /** Whether a record of any table points at this one. */
+  const linked = (tables: TableSpec[], t: TableSpec, id: string, rowsOf: Rows): boolean =>
+    tables.some((o) => {
+      const links = o.fields.filter((f) => f.type === "link" && f.table === t.name);
+      if (links.length > 0) for (const r of rowsOf(o.name)) if (links.some((f) => r[f.name] === id)) return true;
+      return false;
+    });
+  /** The record made after this one, whether or not it is there. */
+  const nextId = (id: string): string => rules?.nextId(id) ?? "";
+
+  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, over, holder, needed, make, id, order, read, roll, linked, nextId };
 }
+/** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
+export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}${tables.some((t) => t.repeats) ? `,(${repeatRules.toString()})()` : ""})`;
 
 // ---- where records are kept --------------------------------------------------------------------------
 
@@ -653,6 +689,8 @@ export interface RecordStore {
   /** `from`: the record as it was before this change, so what someone else changed on it a moment ago is not written over. */
   put(table: string, record: AppRecord, from?: AppRecord): void;
   drop(table: string, id: string): void;
+  /** The record after one that comes back. Settled when it is there, also when a teammate who finished the same one made it first. Absent: `put` does it. */
+  follow?(table: string, record: AppRecord): Promise<void>;
   /** Saves what is waiting: one try, which never rejects. */
   flush(): Promise<void>;
   /** The same, for a caller that has to know: it rejects while something is not stored. */
@@ -847,7 +885,7 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"});${more}})((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}));`;
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"});${more}})(${recordToolsSource(tables)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */
@@ -895,6 +933,14 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       made.set(t.name, next[next.length - 1]?.createdAt ?? 0);
     }
     loaded = true;
+  };
+
+  /** What a change of a record comes to where records come back. One that was made after it stays once anyone has done something with it. */
+  const rolled = (t: TableSpec, from: AppRecord, to: AppRecord, rowsOf: (table: string) => ReturnType<typeof tools.over>): Rolled<AppRecord> => {
+    const got = tools.roll(t, from, to, (id) => rowsOf(t.name).get?.(id));
+    if (!got.drop) return got;
+    const on = store?.links?.(t.name, got.drop);
+    return store?.comments?.(t.name, got.drop)?.count || on?.task || on?.approval || tools.linked(cfg.tables, t, got.drop, rowsOf) ? { to } : got;
   };
 
   mb.plug(
@@ -955,12 +1001,19 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         for (const t of cfg.tables) tell(t.name);
       };
 
-      const save = (t: TableSpec, r: AppRecord, from?: AppRecord) => {
+      const save = (t: TableSpec, r: AppRecord, from?: AppRecord, follows = false) => {
         if (!rows.get(t.name)?.has(r.id) && (rows.get(t.name)?.size ?? 0) >= cfg.rows) throw new Error(`This app can keep ${cfg.rows} ${t.many}. Remove some first.`);
         removed.delete(r.id);
         keep(t.name, r);
         files?.saved(t, r);
-        store?.put(t.name, r, from);
+        if (follows && store?.follow) store.follow(t.name, r).catch(() => undefined);
+        else store?.put(t.name, r, from);
+        tell(t.name);
+      };
+      const take = (t: TableSpec, r: AppRecord) => {
+        live(t.name).delete(r.id);
+        removed.add(r.id);
+        if (real) store?.drop(t.name, r.id);
         tell(t.name);
       };
       /** An example the person's own record points at becomes theirs, or the link would lead nowhere. */
@@ -981,6 +1034,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           all: () => all(t),
           get: (id: unknown) => {
             const r = live(t.name).get(String(id));
+            return r ? copy(r, t) : null;
+          },
+          /** The record that came after this one, in a table whose records come back. */
+          next: (id: unknown) => {
+            const r = t.repeats && live(t.name).get(tools.nextId(String(id)));
             return r ? copy(r, t) : null;
           },
           add: asked((input: unknown) => {
@@ -1024,23 +1082,24 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
               });
               throw new Error(`Changed since you opened this: ${now.join(", ")}. Save again to use yours instead.`);
             }
-            const r = { ...from, ...next, updatedAt: Date.now() } as AppRecord;
+            const { to: r, next: after, drop } = rolled(t, from, { ...from, ...next, updatedAt: Date.now() } as AppRecord, rowsOf);
+            // The next one first: a table with no room for it says so before anything is changed.
+            if (real && after) save(t, after, undefined, true);
             // An example is tried out in place and stays an example: nothing about it is saved.
             if (real) save(t, r, from);
             else {
-              examples.get(t.name)?.set(r.id, r);
+              for (const x of after ? [r, after] : [r]) examples.get(t.name)?.set(x.id, x);
               tell(t.name);
             }
+            const early = drop && live(t.name).get(drop);
+            if (early) take(t, early);
             return copy(r, t);
           }),
           remove: (id: unknown) => {
             const r = live(t.name).get(String(id));
             if (!r) return null;
             if (t.hidden) away.set(r.id, Object.fromEntries(t.hidden.filter((f) => r[f.name] !== undefined).map((f) => [f.name, r[f.name]])));
-            live(t.name).delete(r.id);
-            removed.add(r.id);
-            if (real) store?.drop(t.name, r.id);
-            tell(t.name);
+            take(t, r);
             return copy(r, t);
           },
           /** Puts back what `remove` returned: the Undo of a removal. */
@@ -1221,8 +1280,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         const from = id === undefined || id === "" ? null : tools.pick(t, own, id);
         const fields = tools.make(cfg.tables, t, given, from, rowsOf, false, held.get(t.name)?.find);
         const item = (from ? { ...from, ...fields, updatedAt: now } : { ...fields, id: tools.id(), createdAt: now, updatedAt: now }) as AppRecord;
-        await store.changeShared(t.name, item.id, item);
-        return { item: tools.work(t, item) };
+        const { to, next, drop } = from ? rolled(t, from, item, rowsOf) : { to: item };
+        if (next) await store.follow?.(t.name, next);
+        await store.changeShared(t.name, to.id, to);
+        if (drop) await store.changeShared(t.name, drop, null);
+        return { item: tools.work(t, to), ...(next ? { next: tools.work(t, next) } : {}) };
       });
     },
   );
@@ -1304,7 +1366,7 @@ function recordSchema(t: TableSpec): Record<string, unknown> {
  * The table in the words of its declaration, for an app that offers it to the person (sdk/js/src/madeRecords.ts): Recipes' "When a customer
  * is added", a card of a customer in Canvas. `team`: the key its shared records are kept under, for Mini's own window.
  */
-const recordWords = (t: TableSpec, team?: string) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type])), ...(team ? { team } : {}) });
+const recordWords = (t: TableSpec, team?: string) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type])), ...(t.repeats ? { repeats: t.repeats } : {}), ...(team ? { team } : {}) });
 
 /** The filters a list takes: words, then what each kind of field can be narrowed by. */
 function listInput(tables: readonly TableSpec[], t: TableSpec): Record<string, unknown> {
@@ -1640,9 +1702,18 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const own = await rows.whole(t.name);
       const from = tools.pick(t, own, q.id);
       const { id: _id, ...patch } = q;
-      const r = { ...from, ...tools.make(cfg.tables, t, patch, from, (name) => (name === t.name ? own : tools.over(linked.get(name) ?? none))), updatedAt: Date.now() } as AppRecord;
-      await ctx.cap("storage.kv", "set", { key: key(r.id), value: r });
-      return { item: show(r, linked, true) };
+      const to = { ...from, ...tools.make(cfg.tables, t, patch, from, (name) => (name === t.name ? own : tools.over(linked.get(name) ?? none))), updatedAt: Date.now() } as AppRecord;
+      let { to: r, next, drop } = tools.roll(t, from, to, (id) => own.find((x) => x.id === id));
+      if (next && own.length >= cfg.rows) throw new Error(`This app can keep ${cfg.rows} ${t.many}, and there is no room for the next one. Remove some first.`);
+      if (drop) {
+        const pointing = new Map<string, AppRecord[]>([[t.name, own]]);
+        for (const o of cfg.tables) if (o.name !== t.name && o.fields.some((f) => f.type === "link" && f.table === t.name)) pointing.set(o.name, await rows.whole(o.name));
+        if (tools.linked(cfg.tables, t, drop, (name) => pointing.get(name) ?? [])) [r, drop] = [to, undefined];
+      }
+      if (next) await ctx.cap("storage.kv", "setMany", { entries: { [key(next.id)]: next, [key(r.id)]: r } });
+      else await ctx.cap("storage.kv", "set", { key: key(r.id), value: r });
+      if (drop) await ctx.cap("storage.kv", "delete", { key: key(drop) });
+      return { item: show(r, linked, true), ...(next ? { next: show(next, linked, true) } : {}) };
     };
 
     table[ids.remove] = async (input, ctx) => {

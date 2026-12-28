@@ -2,6 +2,7 @@
 // own declaration. All of it is read from the host's list of actions, where an app made in Builder says
 // `x-record` beside its list (apps/builder/src/core/app/records.ts `recordWords`). An app's words are text to show, nothing more:
 // they are cut to one short line, and a table that does not say itself in the expected shape is not offered. Pure.
+import { type RepeatPlan, readRepeatPlan } from "@mini/types/recordRepeat";
 
 /** `tabId`, `created_at`, `HTMLText` → its words, lower case. */
 export function keyWords(key: string): string[] {
@@ -34,6 +35,8 @@ export interface MadeTable {
   team?: string;
   /** The fields a new record cannot be without. */
   required?: string[];
+  /** How its records come back once they are finished. */
+  repeats?: RepeatPlan;
 }
 
 const TYPES: ReadonlySet<string> = new Set(["text", "long", "number", "date", "datetime", "yesno", "choice", "link", "email", "url", "list"]);
@@ -71,7 +74,8 @@ export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
     });
     if (!one || !many || !fields.some((f) => f.name === title) || fields.some((f) => f.name === "createdAt" || f.name === "updatedAt")) continue;
     const needs = (adds.get(`${a.appId} ${besideList(a.id, "add")}`) ?? []).filter((n): n is string => fields.some((f) => f.name === n));
-    out.push({ appId: a.appId, app: appLine(a.appName) || upper(a.appId.split(".").pop() ?? a.appId), table: m[1].split(".").pop() ?? "", one, many, title, list: a.id, fields, ...(typeof said.team === "string" && TEAM.test(said.team) ? { team: said.team } : {}), ...(needs.length ? { required: needs } : {}) });
+    const repeats = readRepeatPlan(said.repeats, (n) => fields.some((f) => f.name === n));
+    out.push({ appId: a.appId, app: appLine(a.appName) || upper(a.appId.split(".").pop() ?? a.appId), table: m[1].split(".").pop() ?? "", one, many, title, list: a.id, fields, ...(typeof said.team === "string" && TEAM.test(said.team) ? { team: said.team } : {}), ...(needs.length ? { required: needs } : {}), ...(repeats ? { repeats } : {}) });
   }
   return out.sort((a, b) => a.app.localeCompare(b.app));
 }
