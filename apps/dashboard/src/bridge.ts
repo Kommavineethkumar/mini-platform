@@ -89,19 +89,32 @@ export function createBridge(env: Env = windowEnv(window)): Bridge {
   };
 }
 
-/** Subscribe only while visible; a burst of Portal events causes one refresh. */
-export function watchPortal(subscribe: (type: string, fn: () => void) => () => void, refresh: () => void) {
+/** How long after a change the tiles are read again, and how far apart two such reads are at least. */
+const SOON_MS = 100, EVERY_MS = 3_000;
+/** The same after a change in a shared list (a note typed in, a status, a reaction): hardly a tile shows one, and a team makes many. */
+const LISTS_EVERY_MS = 30_000;
+
+/**
+ * Subscribe only while visible. Each refresh reads every tile again, so a team that keeps changing things gets one now and
+ * then one every few seconds, never one per change. The last change is always followed by a refresh.
+ */
+export function watchPortal(subscribe: (type: string, fn: (event?: unknown) => void) => () => void, refresh: () => void) {
   let off: (() => void)[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let due = Infinity, last = -Infinity;
+  const stop = () => { clearTimeout(timer); timer = undefined; due = Infinity; };
   return (visible: boolean) => {
     if (!visible) {
       for (const f of off) f(); off = [];
-      if (timer !== undefined) clearTimeout(timer);
-      timer = undefined;
+      stop();
     } else if (!off.length) {
-      const changed = () => {
-        if (timer !== undefined) clearTimeout(timer);
-        timer = setTimeout(() => { timer = undefined; refresh(); }, 100);
+      const changed = (event?: unknown) => {
+        const action = (event as { action?: unknown } | undefined)?.action, now = Date.now();
+        const at = Math.max(now + SOON_MS, last + (typeof action === "string" && action.startsWith("collab.") ? LISTS_EVERY_MS : EVERY_MS));
+        if (due <= at) return;
+        stop();
+        due = at;
+        timer = setTimeout(() => { stop(); last = Date.now(); refresh(); }, at - now);
       };
       off = [subscribe("portal.invalidate", changed), subscribe("portal.event", changed)];
     }

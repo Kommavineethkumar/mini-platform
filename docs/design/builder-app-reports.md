@@ -18,7 +18,8 @@ before this get it when they are published again; no line of the app is about it
   number (hours, a cost) is counted by it, a day field gives the chart over time, the first choice field ("Status") the split, a link
   ("Client", also one kept in another app) and, where people share, who added it, the others.
 - **Time**: all, the last 7 or 30 days, this month, the last one, this year. A figure then says how it compares with the same stretch
-  before. A day field of the app decides when a record was ("Day" of a visit), else the day it was added.
+  before. A day field of the app decides when a record was ("Day" of a visit), else the day it was added. A moment kept as words
+  ("When it came", so that Schedule leaves it out) counts as such a day when every record has one; a day on which something is still to happen does not.
 - **New report**: a name, the time it starts with, and up to 12 parts. A part is one sentence made of choices: about *visits*, count
   *total cost*, split by *day*, one step is *a month*, shown as *bars*, only those with *status* that is *done*. The picture under the choices
   is the real one, from the real records.

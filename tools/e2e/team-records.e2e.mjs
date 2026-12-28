@@ -174,7 +174,7 @@ try {
     await sam.add("Beta"); await kim.sees(["Acme · Won", "Beta · New"], 8000);
     await kim.picture("4-together");
     await kim.view.setViewportSize({ width: 420, height: 760 }); await kim.view.emulateMedia({ colorScheme: "dark" }); await kim.press("Manage");
-    await kim.picture("4-narrow-dark"); await kim.press("Cancel");
+    await kim.picture("4-narrow-dark"); await kim.press("Close");
     await kim.view.setViewportSize({ width: 1180, height: 760 }); await kim.view.emulateMedia({ colorScheme: "light" });
   });
   await check("the app's actions look up the shared records, not Kim's own, and change neither", async () => {

@@ -163,7 +163,7 @@ export class ViewportCache {
     if (typeof g.drawImage !== "function") return false;
     if (!g.canvas || typeof g.canvas.width !== "number" || typeof g.canvas.height !== "number") return false;
     // Liquid Glass (transparent stage) or animated whole-board effects bypass static opaque caching.
-    if (pal.stage === "transparent" || pal.stage === "rgba(0, 0, 0, 0)") return false;
+    if (pal.stage === "transparent" || pal.stage === "rgba(0, 0, 0, 0)") return false; // style-ok: what a browser answers for "transparent"
     if (scene.lanterns?.length || scene.focus || scene.flow?.hush) return false;
     if (scene.arriving?.size || scene.growing?.size || scene.rubbed || scene.editing !== null) return false;
     if (scene.pages?.moving) return false;
