@@ -285,6 +285,51 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
     await until("Ben's view at Asha's", async () => (await a.r.views.list()).length === 2, WAIT);
   }), 240_000);
 
+  // The Portal keeps what a record was before (sdk/js/src/teamPast.ts). A Mini from before that writes as ever, and what it wrote can be put back too.
+  it("what a record was before, once the Portal is updated: a change by a teammate from before is there, goes back, and he goes on from it", () => withTeam({ ben: "older", portal: "older" }, async (t, opened) => {
+    const a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened);
+    await a.r.share({ copy: false });
+    await a.r.store("deals").set("acme", row("Acme", "Call Lee"));
+    await joined(b);
+    await same("Acme at Ben's", [b], { acme: row("Acme", "Call Lee") });
+    // Nothing keeps it yet, so nothing is offered.
+    expect(a.r.state().past).toBe(false);
+    a.r.close(); b.r.close();
+    await t.portal.stop();
+    await t.portal.start("newer");
+    const [asha, ben] = [await sit(t, "Asha", opened), await sit(t, "Ben", opened)];
+    await until("the records at both", async () => (await asha.rows()).acme && (await ben.rows()).acme, WAIT);
+    await until("that it is kept", () => asha.r.state().past, WAIT);
+    await ben.r.store("deals").set("acme", row("Acme"), row("Acme", "Call Lee"));
+    await ben.r.store("deals").set("beta", row("Beta"));
+    await same("Ben's changes at Asha's", [asha], { acme: row("Acme"), beta: row("Beta") });
+    const { changes } = await asha.r.past.read({ table: "deals", id: "acme" });
+    expect(changes).toMatchObject([{ kind: "edit", mine: false, by: { name: "Ben" }, before: row("Acme", "Call Lee"), after: row("Acme") }]);
+    expect(await asha.r.past.putBack("deals", [{ id: "acme", value: row("Acme", "Call Lee"), base: row("Acme") }])).toEqual({ done: ["acme"], left: [] });
+    await same("what was put back, at both", [asha, ben], { acme: row("Acme", "Call Lee"), beta: row("Beta") });
+    await ben.r.store("deals").remove("acme");
+    await until("it to be gone", async () => !(await asha.rows()).acme, WAIT);
+    const gone = await asha.r.past.read({ table: "deals", gone: true });
+    expect(gone.changes).toMatchObject([{ kind: "gone", id: "acme", by: { name: "Ben" } }]);
+    await asha.r.past.putBack("deals", [{ id: "acme", value: row("Acme", "Call Lee"), base: null }]);
+    await same("the record, back at both", [asha, ben], { acme: row("Acme", "Call Lee"), beta: row("Beta") });
+  }), 240_000);
+  it("an app that shows what a record was before, in a Mini that cannot ask for it yet", () => withTeam({ ben: "older", portal: "newer" }, async (t, opened) => {
+    const a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened, "newer");
+    await a.r.share({ copy: false });
+    await a.r.store("deals").set("acme", row("Acme"));
+    await joined(b);
+    await b.r.store("deals").set("acme", row("Acme", "From Ben"), row("Acme"));
+    await same("Ben's change at both", [a, b], { acme: row("Acme", "From Ben") });
+    await until("that it is kept", () => a.r.state().past, WAIT);
+    await expect(b.r.past.read({ table: "deals", id: "acme" })).rejects.toThrow("Update Mini to see what these records were before.");
+    b.r.close();
+    await t.of("Ben").update();
+    const again = await sit(t, "Ben", opened);
+    await until("the history at Ben's, once he is updated", () => again.r.state().past, WAIT);
+    expect((await again.r.past.read({ table: "deals", id: "acme" })).changes).toMatchObject([{ kind: "edit", mine: true, after: row("Acme", "From Ben") }, { kind: "add", by: { name: "Asha" } }]);
+  }), 240_000);
+
   it.each<[Version, Version, Version]>([["newer", "older", "older"], ["newer", "older", "newer"], ["newer", "newer", "older"], ["older", "newer", "newer"]])("an app from a %s Builder, a Portal that is %s and a teammate's Mini that is %s: it arrives, and so does its update", (by, portal, has) => withTeam({ asha: by, ben: has, portal }, async (t) => {
     const [asha, ben] = [t.of("Asha"), t.of("Ben")], id = "local.leads", send = async (version: string, html: string, news?: string) => {
       const file = await packOf(by, id, version, html, news);

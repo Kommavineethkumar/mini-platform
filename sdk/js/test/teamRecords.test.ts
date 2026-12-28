@@ -1483,6 +1483,9 @@ describe("what a record was before", () => {
     expect((await rowsOf(sam))[0]?.value).toMatchObject({ stage: "New" });
     await lee.past.forget("deals", "a");
     expect(asked.at(-1)).toEqual(["DELETE", `${KEY}.t-deals`, "id=a"]);
+    // A Mini from before that has no way to ask, whatever the Portal keeps.
+    o.state.past = () => { throw new MiniApiError("not_found", "No such endpoint.", 404); };
+    await expect(lee.past.read({ table: "deals", id: "a" })).rejects.toThrow("Update Mini to see what these records were before.");
     o.state.up = false; await lee.store("deals").set("b", { name: "Offline" }).catch(() => {}); await settle();
     await expect(lee.past.putBack("deals", [{ id: "a", value: { name: "x" }, base: null }])).rejects.toThrow();
   });

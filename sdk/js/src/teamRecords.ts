@@ -230,6 +230,7 @@ const FULL = "There is no more room in this shared table. Remove records nobody 
 export const READ_ONLY = "You can look at these records but not change them.";
 export const OWN_ONLY = "You can add records here and change the ones you added, not other people's.";
 const BARRED = "These records are shared, but not with you.";
+const OLD_MINI = "Update Mini to see what these records were before.";
 /** Two people changed the same words of a record. Who was first is what the other one wants to know. */
 const FIRST = " changed this first, so your change was not saved.";
 const changedFirst = (who: string) => `${who || "Someone else"}${FIRST}`;
@@ -1269,7 +1270,11 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         if (offline) throw new Error(OFFLINE);
         const q = new URLSearchParams(query).toString();
         try { return await request<unknown>(method, path(s, roomName(t), action) + (q ? `&${q}` : ""), body); }
-        catch (e) { throw e instanceof MiniApiError && e.status === 403 && method === "GET" ? new Error(BARRED) : plain(e); }
+        catch (e) {
+          // The Portal keeps it, but this person's own Mini is from before it could be asked for.
+          if (action === "/past" && [404, 405].includes((e as { status?: number }).status ?? 0)) throw new Error(OLD_MINI);
+          throw e instanceof MiniApiError && e.status === 403 && method === "GET" ? new Error(BARRED) : plain(e);
+        }
       },
       writable(t) {
         const room = roomOf(t);
