@@ -5,6 +5,7 @@ import type { CollabScope, Context } from "@mini/types";
 import type { CoreAnswer, CoreEntry } from "@mini/types/coreRoom";
 import { commentsRoom, linkEntryOf, linkTo, linksRoom, recordKeyOf, recordOfKey, recordsRoom, type RecordAt } from "@mini/types/recordLinks";
 import { repeatRules } from "@mini/types/recordRepeat";
+import { ruleTools, type RuleValue } from "@mini/types/recordRules";
 import { misfit, type Says, startsWith } from "@mini/types/recordSays";
 import { recordTimes, type RecordTimes } from "@mini/types/recordTimes";
 import type { RecordFields, RecordSet } from "@mini/types/sharedItem";
@@ -95,15 +96,38 @@ export function changed(scope: CollabScope, app: string, table: string, id: stri
 export const refused = (scope: CollabScope, app: string, table: string, id: string, t: { says?: Says; fields: readonly { name: string; type: string; words: string }[] }, to: Record<string, unknown>, from: Record<string, unknown>): string | null =>
   misfit(t.says, t.fields, to, [from, before.get(placeOf(scope, app, table, id)) ?? from]);
 type Ops = Parameters<typeof writeTeamRoom>[4];
-const rules = repeatRules();
+const rules = repeatRules(), acts = ruleTools();
 interface Comes { value: Record<string, unknown>; next?: { id: string; value: Record<string, unknown> }; drop?: { id: string; seq: number } }
-/** What a change of a record comes to where the app's records come back (sdk/types/recordRepeat.ts), as the app's own page does it. */
+/**
+ * With what the app does by itself at a stage (sdk/types/recordRules.ts), as the app's own page does it: in the same change, as the person (`me`).
+ * Why, and what was there before, is kept in the record, where the app tells it and offers Undo. `given`: what a new record was filled in with.
+ */
+function byItself(table: SharedTable, me: string, from: Record<string, unknown> | null, to: Record<string, unknown>, given?: readonly string[]): Record<string, unknown> {
+  const types = Object.fromEntries(table.fields.map((f) => [f.name, f.type as string]));
+  const known = (v: RuleValue) => ("same" in v ? v.same in types : !("day" in v) || !v.day.of || v.day.of in types);
+  // What the app would refuse from a person is left out, and the change itself goes through.
+  const no = new Set<string>();
+  let out = to;
+  for (let had = -1; had < no.size; ) {
+    had = no.size;
+    out = acts.act(table.rules?.map((r) => ({ ...r, set: r.set.filter((s) => s.field in types && !no.has(s.field) && known(s.to)) })), types, from, to, me, given);
+    for (const [name, says] of Object.entries(table.says ?? {}))
+      if (misfit({ [name]: says }, table.fields, out, [to])) for (const f of [name, ...(says.checks ?? []).flatMap((c) => ("field" in c.to ? [c.to.field] : []))]) no.add(f);
+  }
+  return out === to ? to : { ...out, ...alongside(Object.fromEntries(table.fields.filter((f) => !same(out[f.name], to[f.name])).map((f) => [f.name, out[f.name] ?? null])), table.moved) };
+}
+/** What a change of a record comes to: the one that comes after it (sdk/types/recordRepeat.ts), and what the app does by itself, as its own page does it. */
 export async function comesBack(scope: CollabScope, table: SharedTable, id: string, from: Record<string, unknown>, to: Record<string, unknown>): Promise<Comes> {
+  const comes = await rolled(scope, table, id, from, to);
+  return { ...comes, value: byItself(table, scope.self?.name ?? "", from, comes.value) };
+}
+async function rolled(scope: CollabScope, table: SharedTable, id: string, from: Record<string, unknown>, to: Record<string, unknown>): Promise<Comes> {
   const plan = table.repeats;
   if (!plan || ![plan.field, plan.date, plan.status].every((n) => table.fields.some((f) => f.name === n)) || same(from[plan.status], to[plan.status])) return { value: to };
   // Mini's window does not know every kind of field, such as a photo. What the next one starts without holds for those too.
   const names = [...new Set([...table.fields.map((f) => f.name), ...Object.keys(plan.clear)])], there = await readRecord(scope, table, rules.nextId(id)), after = there?.id === rules.nextId(id) ? there : null;
-  const got = rules.roll(plan, names, { ...from, id }, { ...to, id }, (k) => (after && k === after.id ? { ...after.value, id: k } : undefined));
+  // The next one starts from the record as people filled it in.
+  const got = rules.roll(plan, names, { ...acts.plain(from), id }, { ...to, id }, (k) => (after && k === after.id ? { ...after.value, id: k } : undefined));
   /** As it is kept: what this set goes under the names those fields had before as well. */
   const kept = (r: Record<string, unknown>) => ({ ...bare(r), ...alongside(Object.fromEntries(names.filter((n) => JSON.stringify(r[n]) !== JSON.stringify(to[n])).map((n) => [n, r[n] ?? null])), table.moved) });
   if (got.drop && after) return (await untouched(scope, table, after.id)) ? { value: kept(got.to), drop: { id: after.id, seq: after.seq } } : { value: to };
@@ -180,7 +204,7 @@ const EMPTY: Record<MadeTable["fields"][number]["type"], unknown> = { text: "", 
 /** A new record with every field its table has, as the app's own page writes one. */
 export const freshRecord = (t: SharedTable, set: Record<string, unknown>, who: { id: string; name: string }, now: number): Record<string, unknown> => {
   const given = { ...startsWith(t.says, t.fields.filter((f) => !f.fixed)), ...set };
-  return { ...Object.fromEntries(t.fields.map((f) => [f.name, f.type === "choice" ? (f.options?.[0] ?? "") : EMPTY[f.type]])), ...given, ...alongside(given, t.moved), createdAt: now, addedBy: who.name, addedById: who.id };
+  return byItself(t, who.name, null, { ...Object.fromEntries(t.fields.map((f) => [f.name, f.type === "choice" ? (f.options?.[0] ?? "") : EMPTY[f.type]])), ...given, ...alongside(given, t.moved), createdAt: now, addedBy: who.name, addedById: who.id }, Object.keys(given));
 };
 export const newRecordId = (now: number): string => now.toString(36) + randomWord(6);
 export type RecordAdded = { ok: true; key: string; name: string; seq: number; /** It was there already, by the same id. */ there?: true } | { ok: false; why: string; away?: true };

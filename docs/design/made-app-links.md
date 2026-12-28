@@ -80,6 +80,8 @@ as someone else's word.
   link of the other shows it (the task: in an app published since it answers for both). Undo gives each its own task again. An open ask for approval of the one that went is dropped.
 - A task that was there before works the same: the record is linked, and from then on the two follow each other.
 - Someone who may only look sees and opens the record. A link they make is only theirs, and moves nothing.
+- What the app does by itself at a stage (`builder-app-records.md`, "What happens by itself") goes along with the same change, as the person, and the app says why
+  and offers Undo. Moving straight back takes it away again. A value that the table's `checks` would refuse is left out.
 - A record that comes back (`builder-app-records.md`, "Work that comes back") and is finished by its task makes the next record, in the team's app only.
   The task stays with the finished one. Moving the task back opens that one again.
 - A Mini that does not know `from: "made"` does not show the link, and leaves it as it is.

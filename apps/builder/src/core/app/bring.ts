@@ -186,7 +186,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
     },
     done: (): Taken => {
       // Finished here like anywhere else. Set back, it is set back alone.
-      for (const [id, u] of t.repeats ? changed : []) {
+      for (const [id, u] of t.repeats || (o.ids && t.rules?.length) ? changed : []) {
         const got = tools.roll(t, u.from, u.to, (k) => next.get(k));
         changed.set(id, { from: u.from, to: got.stays ?? got.to });
         if (got.next) out.after.push(got.next);
