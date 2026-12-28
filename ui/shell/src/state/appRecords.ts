@@ -203,7 +203,7 @@ export async function changeRecord(from: Asker, c: Change): Promise<AppRecordCha
     if (!atLeast(list.can ?? "edit", "add")) { tell(list); return no(only); }
     if (isLocked(list, now)) return no(own);
     const moved = movedOn(kind, now, c.expect);
-    if (moved) { tell(list); return no(`Somebody changed the ${moved.words} of “${String(is.fields[kind.title] ?? kind.one).slice(0, 80)}” first. It is here now.`); }
+    if (moved) { tell(list); return no(`Somebody changed “${moved.words.charAt(0).toUpperCase()}${moved.words.slice(1)}” of “${String(is.fields[kind.title] ?? kind.one).slice(0, 80)}” first. It is here now.`); }
     const value = { ...(now.value as Record<string, unknown>), ...checked.fields, ...alongside(checked.fields, shared.moved) };
     try {
       const r = await req<Partial<CoreAnswer> | null>("POST", path, { session, ops: [{ op: "set", id: c.record, value, ifSeq: now.seq }] }), took = Array.isArray(r?.applied) ? r.applied[0] : undefined;

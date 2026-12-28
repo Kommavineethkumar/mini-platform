@@ -79,12 +79,11 @@ export function AppsView({ views, view, source, kinds, keep, onHome, onTakeOff, 
     if (!mini.shared.openItem({ app: r.kind.app, key: itemKey(r), ...(workspace ? { context: { workspace } } : {}) })) say.error(`Mini could not open “${r.title}”. Open ${r.kind.appName} and look for it there.`);
   };
   const set = async (r: Row, fields: Fields, words: string, undoing = false) => {
-    const role = asked?.role ?? "open", there = parts.find((p) => p.kind?.app === r.kind.app && p.kind.table === r.kind.table)?.read.records.find((x) => x.id === r.id);
-    const was = Object.fromEntries(Object.keys(fields).map((f) => [f, there?.fields[f] ?? ""]));
+    const role = asked?.role ?? "open", was = Object.fromEntries(Object.keys(fields).map((f) => [f, r.fields[f] ?? ""]));
     back.current = { key: r.key, role };
     const answer = await change(r, fields);
     if (!answer.ok) { say.error(answer.says); return; }
-    if (!undoing) say.undo(words, () => { void set(r, was, "", true); });
+    if (!undoing) say.undo(words, () => { void set({ ...r, fields: { ...r.fields, ...fields } }, was, "", true); });
   };
   const at = (e: MouseEvent, width: number) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), y: r.bottom + 4 }; };
   const pick = (go: () => void) => () => { setMenu(undefined); go(); };

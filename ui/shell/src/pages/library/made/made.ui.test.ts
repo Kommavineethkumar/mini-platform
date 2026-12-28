@@ -200,12 +200,14 @@ describe("one app", () => {
     expect(asked).not.toHaveBeenCalled();
   });
   it("one that was retired keeps its page: who retired it, and a plain Add for its records", async () => {
-    const [lunch] = catalog, retired = { at: 1, by: { id: "u1", name: "Asha" }, reason: "" };
+    const lunch = entry("com.asha.lunch-a1b2c3", "Lunch picker", { manifest: { publisher: { id: "acme" }, actions: [] } } as object), retired = { at: 1, by: { id: "u1", name: "Asha" }, reason: "" };
     catalog = catalog.slice(1);
-    vi.spyOn(api, "portal").mockImplementation((async (_: string, __: string, path: string) => path === "health" ? { features: ["app.keeping"] } : path.startsWith("retired-apps") ? { items: [{ ...lunch, publisher: { name: "Asha" }, retired }] } : path.includes("/keeping") ? { packageId: "com.asha.lunch", name: "Lunch picker", owner: { id: "u1", name: "Asha", here: true }, isOwner: false, can: {}, retired } : {}) as never);
-    await open({ made: "com.asha.lunch" });
+    vi.spyOn(api, "portal").mockImplementation((async (_: string, __: string, path: string) => path === "health" ? { features: ["app.keeping"] } : path.startsWith("retired-apps") ? { items: [{ ...lunch, publisher: { name: "Asha" }, retired }] } : path.includes("/keeping") ? { packageId: "com.asha.lunch-a1b2c3", name: "Lunch picker", owner: { id: "u1", name: "Asha", here: true }, isOwner: false, can: {}, retired } : {}) as never);
+    await open({ made: "com.asha.lunch-a1b2c3" });
     await until(() => root.querySelector("h1")?.textContent === "Lunch picker");
     await until(() => text().includes("Asha retired this app"));
+    // Nobody works on it any more, so nobody is asked for a change.
+    expect(text()).not.toContain("Report a problem");
     expect(frame()).toBeNull();
     expect(button("Add Lunch picker").classList.contains("primary")).toBe(false);
     await press("Made in Sales");
