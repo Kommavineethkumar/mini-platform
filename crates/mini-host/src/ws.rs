@@ -145,7 +145,7 @@ fn event_kind_bit(kind: &str) -> Option<u64> {
         "relay.sessions" => 18,
         "relay.sessions.changed" => 19,
         "notification.shown" => 20,
-        "portal.collab.presence" => 21,
+        PRESENCE_EVENT => 21,
         "view.open.here" => 22,
         "channels.changed" => 23,
         "sidebar.changed" => 24,
@@ -564,6 +564,14 @@ fn wants_page(filter: Option<&[String]>, frame: &crate::state::Frame) -> bool {
     }
 }
 
+const PRESENCE_EVENT: &str = "portal.collab.presence";
+
+fn people_heard(s: &S, caller: &Caller) -> Vec<Message> {
+    let heard = s.people_here.lock().map(|h| h.heard(mini_contract::now_ms())).unwrap_or_default();
+    heard.into_iter().map(|p| Event::new(PRESENCE_EVENT, p)).filter(|e| visible(caller, e))
+        .filter_map(|e| serde_json::to_string(&e).ok()).map(|t| Message::Text(t.into())).collect()
+}
+
 async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Delivery>, binary: bool, mut socket: WebSocket) {
     let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Events);
     // Held while this stream is open, dropped with it however it ends.
@@ -587,6 +595,7 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
             // Counted (after subscribing) while this stream may read `remote.state`; see `remote_events_ctl`.
             let mut remote_reader = reads_remote_state(&caller).then(|| s.remote.state_reader());
             let mut explicit_remote_interest = None;
+            let mut told_people = false;
             // Frames go only to their owning app's tokens: the shell and external agents never subscribe.
             let mut frames = frame_app.map(|_| s.frames.subscribe());
             // Optional per-view page filter (`frames.pages`): None = legacy app-wide delivery.
@@ -688,6 +697,14 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                                                 break 'events;
                                             }
                                         }
+                                    }
+                                }
+                                // Once: who a team's people are, heard before this window was there to hear it (people_here.rs).
+                                if !told_people && caller.is_user() && wants(&topics, PRESENCE_EVENT) {
+                                    told_people = true;
+                                    let mut msgs = people_heard(&s, &caller);
+                                    if !msgs.is_empty() && !ws_send_batch(&mut socket, &mut msgs).await {
+                                        break 'events;
                                     }
                                 }
                                 continue;
@@ -1333,6 +1350,30 @@ mod frame_tests {
         let (_, closed) = drain(&mut ws, Duration::from_millis(1200)).await;
         assert!(closed, "the events socket outlived an external revocation by more than 1.2 s");
         println!("events socket closed {:?} after an external revocation", revoked.elapsed());
+        host.stop().await.unwrap();
+    }
+
+    /// Who is here: a window that opens after a teammate was heard is told of them once, and an app never.
+    #[tokio::test]
+    async fn a_window_that_opens_is_told_once_who_is_here() {
+        use futures_util::SinkExt;
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let s = host.state.clone();
+        s.people_here.lock().unwrap().hear(
+            &serde_json::json!({"account": "acc", "orgId": "org", "mine": false, "scope": {"kind": "workspace", "workspaceId": "ws"},
+                "target": {"id": "core/people"}, "data": {"session": "s1", "peer": {"id": "ben", "name": "Ben"}}}),
+            mini_contract::now_ms(),
+        );
+        let app = s.mint_token(TokenKind::App, Some("browser"), None, serde_json::json!({}), None).unwrap().0;
+        let sub = |topics: &str| Wire::Text(format!(r#"{{"id": 1, "method": "events.sub", "params": {{"topics": ["{topics}"]}}}}"#).into());
+        let heard = |got: &[String]| got.iter().filter(|t| t.contains("portal.collab.presence") && t.contains("\"Ben\"") && t.contains("\"ago\"")).count();
+        for (token, topics, want) in [(&host.shell_token, "*", 1), (&host.shell_token, "contexts.changed", 0), (&app, "*", 0)] {
+            let mut ws = open(host.addr, token).await;
+            ws.send(sub(topics)).await.unwrap();
+            ws.send(sub(topics)).await.unwrap();
+            assert_eq!(heard(&drain(&mut ws, Duration::from_millis(300)).await.0), want, "{topics}");
+        }
         host.stop().await.unwrap();
     }
 

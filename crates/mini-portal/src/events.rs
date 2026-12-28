@@ -12,6 +12,7 @@
 //! workspace or project they cannot see.
 
 use crate::model::*;
+use crate::people_beats::{self, PeopleBeats};
 use crate::perm::{self, Perm, Target};
 use crate::service;
 use crate::store::{Store, Tx};
@@ -82,7 +83,7 @@ pub struct Event {
     /// for replay and never returned by the poll (`collab.presence`).
     pub ephemeral: bool,
     /// Lazily pre-encoded complete SSE wire frame (`Bytes` is Arc-backed: 0-copy clone across 100k+ streams).
-    sse_frame: std::sync::OnceLock<Bytes>,
+    pub(crate) sse_frame: std::sync::OnceLock<Bytes>,
 }
 
 /// Who may read one message, as the database said at one permission version: the conversation's scope, and for each
@@ -199,6 +200,11 @@ impl Event {
             "target": {"kind": self.target_kind.as_ref(), "id": self.target_id},
             "data": self.data,
         })
+    }
+
+    /// A copy whose frame is not encoded yet, so its `data` may be changed.
+    pub(crate) fn anew(&self) -> Self {
+        Self { sse_frame: std::sync::OnceLock::new(), ..self.clone() }
     }
 
     /// Zero-DOM single-buffer SSE frame serializer: writes canonical JSON directly into one `Vec<u8>`
@@ -1662,6 +1668,8 @@ struct OrgBus {
     /// Lock-free mirror of `log.tx.is_some()` so presence skips locking `log` when no legacy broadcast listener exists.
     has_legacy: std::sync::atomic::AtomicBool,
     active_conns: std::sync::atomic::AtomicUsize,
+    /// Who is here, for the next stream that opens. Goes with the bus, so only while somebody listens.
+    people: Mutex<PeopleBeats>,
 }
 
 impl OrgBus {
@@ -1672,6 +1680,7 @@ impl OrgBus {
             head: AtomicU64::new(head),
             has_legacy: std::sync::atomic::AtomicBool::new(false),
             active_conns: std::sync::atomic::AtomicUsize::new(0),
+            people: Mutex::new(PeopleBeats::default()),
         }
     }
 }
@@ -2376,6 +2385,11 @@ impl EventHub {
             ephemeral: true,
             sse_frame: std::sync::OnceLock::new(),
         });
+        if ev.target_id == people_beats::TARGET {
+            if let Some(bus) = &live_bus {
+                bus.people.lock().unwrap_or_else(|e| e.into_inner()).hear(&ev);
+            }
+        }
         if let Some(topics) = topics_guard {
             let eph_id = self.ephemeral_seq.fetch_add(1, Ordering::Relaxed);
             topics.dispatch(&ev, eph_id);
@@ -2486,6 +2500,17 @@ impl EventHub {
             log.buf.range(start..).cloned().collect()
         };
         (conn_id, conn, replay, head, resync)
+    }
+
+    /// Who is here now, as frames for a stream just registered: the last heartbeat of each window it would have been sent.
+    fn people_for(&self, org_id: &str, conn_id: u32, user_id: &str) -> Vec<Bytes> {
+        let OrgSlot::Live(bus) = self.slot(org_id) else { return Vec::new() };
+        let heard = bus.people.lock().unwrap_or_else(|e| e.into_inner()).others(user_id, now_ms());
+        if heard.is_empty() {
+            return Vec::new();
+        }
+        let topics = bus.topics.read().unwrap_or_else(|e| e.into_inner());
+        heard.iter().filter(|ev| topics.conn_sees_audience(conn_id, &ev.audience, ev)).map(Event::to_sse_bytes).collect()
     }
 
     fn unregister_stream(&self, org_id: &str, conn_id: u32) {
@@ -3730,6 +3755,10 @@ pub async fn stream(
     if resync {
         let reason = if sub_resync { "cursor" } else { "replay" };
         out.push_back(resync_frame(head, reason, hub.epoch()));
+    }
+    // Live from here on; who was heard before is told now, or each would show only at their next heartbeat.
+    if scopes.active {
+        out.extend(hub.people_for(&org_id, conn_id, &user.id));
     }
     let replay = match visible {
         Ok(list) if !list.is_empty() => Some(Box::new(ReplayState {

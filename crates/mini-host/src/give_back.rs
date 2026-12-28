@@ -2,6 +2,8 @@
 //!
 //! glibc keeps what a thread frees for the next time that thread asks, so a Mini that does some background work on many threads
 //! every few minutes ends up holding far more than it uses: after days of watched pages, 100 of its 230 MB were free.
+//! Starting is such work too: opening the profile, signing in and unpacking apps left 180 MB held with 92 MB of it in use. So are a
+//! person's own bursts, which show as memory that grew.
 //! The scheduler's minute loop calls this after its runs. Only for glibc: other systems were not measured.
 
 use std::sync::Mutex;
@@ -9,20 +11,38 @@ use std::time::{Duration, Instant};
 
 /// How long after one time the next may come: walking the free lists took about 50 ms with 230 MB.
 const APART: Duration = Duration::from_secs(10 * 60);
+/// So much more held than after the last time is worth a look whatever it came from.
+const GREW: u64 = 32 * 1024 * 1024;
 
 /// Kept by the loop that does the work.
-#[derive(Default)]
 pub(crate) struct GiveBack {
     used: bool,
     last: Option<Instant>,
+    /// The least this process has held since the last time, in bytes.
+    least: Option<u64>,
+}
+
+impl Default for GiveBack {
+    /// Mini has just started, which is work.
+    fn default() -> Self {
+        Self { used: true, last: None, least: None }
+    }
 }
 
 impl GiveBack {
-    /// A minute went by; `ran` when it started something. True when it is time: something ran since the last time, and that is a while ago.
-    fn due(&mut self, ran: bool, now: Instant) -> bool {
+    /// A minute went by; `ran` when it started something, `held` what the process holds of its own. True when it is time: something ran or
+    /// memory grew since the last time, and that is a while ago.
+    fn due(&mut self, ran: bool, held: Option<u64>, now: Instant) -> bool {
+        let grew = matches!((held, self.least), (Some(h), Some(least)) if h >= least + GREW);
         // What starts in this minute is still busy. What ran before it is done.
-        let due = self.used && self.last.is_none_or(|t| now.saturating_duration_since(t) >= APART);
+        let due = (self.used || grew) && self.last.is_none_or(|t| now.saturating_duration_since(t) >= APART);
         self.used = ran || (self.used && !due);
+        self.least = match held {
+            // Measured anew in a minute, once the memory is back.
+            _ if due => None,
+            Some(h) => Some(self.least.map_or(h, |l| l.min(h))),
+            None => self.least,
+        };
         if due {
             self.last = Some(now);
         }
@@ -32,9 +52,24 @@ impl GiveBack {
 
 /// Called once a minute by the scheduler. Costs nothing while nothing runs.
 pub(crate) fn after_a_minute(kept: &Mutex<GiveBack>, ran: bool) {
-    if kept.lock().unwrap_or_else(|p| p.into_inner()).due(ran, Instant::now()) {
+    if kept.lock().unwrap_or_else(|p| p.into_inner()).due(ran, held(), Instant::now()) {
         tokio::task::spawn_blocking(now);
     }
+}
+
+/// What this process holds that is not a file's, in bytes.
+fn held() -> Option<u64> {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        let s = std::fs::read_to_string("/proc/self/statm").ok()?;
+        let mut pages = s.split(' ').skip(1).map_while(|n| n.trim().parse::<u64>().ok());
+        let (resident, files) = (pages.next()?, pages.next()?);
+        // SAFETY: asks for a constant.
+        let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
+        Some(resident.saturating_sub(files) * page)
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    None
 }
 
 fn now() {
@@ -49,27 +84,41 @@ fn now() {
 mod tests {
     use super::*;
 
+    const MB: u64 = 1024 * 1024;
+
     #[test]
-    fn only_after_work_and_not_too_often() {
+    fn a_minute_after_the_start_then_after_work_and_not_too_often() {
         let (mut g, t) = (GiveBack::default(), Instant::now());
         let at = |m: u64| t + Duration::from_secs(m * 60);
-        assert!(!g.due(false, at(0)), "nothing ran");
-        assert!(!g.due(true, at(1)), "it only started");
-        assert!(g.due(false, at(2)), "the minute after it");
-        assert!(!g.due(true, at(3)));
-        assert!(!g.due(true, at(11)), "too soon after the last time");
-        assert!(g.due(true, at(12)));
-        assert!(g.due(false, at(22)), "for what started at 12");
-        assert!(!g.due(false, at(60)), "nothing ran since");
+        assert!(g.due(false, None, at(1)), "starting was work");
+        assert!(!g.due(false, None, at(20)), "nothing ran since");
+        assert!(!g.due(true, None, at(21)), "it only started");
+        assert!(g.due(false, None, at(22)), "the minute after it");
+        assert!(!g.due(true, None, at(23)));
+        assert!(!g.due(true, None, at(31)), "too soon after the last time");
+        assert!(g.due(true, None, at(32)));
+        assert!(g.due(false, None, at(42)), "for what started at 32");
+        assert!(!g.due(false, None, at(80)), "nothing ran since");
+    }
+
+    #[test]
+    fn also_when_much_more_is_held_than_before() {
+        let (mut g, t) = (GiveBack::default(), Instant::now());
+        let at = |m: u64| t + Duration::from_secs(m * 60);
+        assert!(g.due(false, Some(180 * MB), at(1)));
+        assert!(!g.due(false, Some(92 * MB), at(2)), "what is left is what it uses");
+        assert!(!g.due(false, Some(120 * MB), at(20)), "a little more is not worth it");
+        assert!(g.due(false, Some(124 * MB), at(21)));
+        assert!(!g.due(false, Some(124 * MB), at(22)), "it was all in use");
+        assert!(!g.due(false, Some(130 * MB), at(60)), "so it is not looked at again");
+        assert!(!g.due(false, Some(100 * MB), at(61)));
+        assert!(g.due(false, Some(132 * MB), at(62)), "the least it held counts");
     }
 
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]
     fn freed_memory_goes_back_to_the_system() {
-        let held = || {
-            let s = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap();
-            s.lines().find_map(|l| l.strip_prefix("Anonymous:")).unwrap().trim().trim_end_matches(" kB").parse::<i64>().unwrap() / 1024
-        };
+        let held = || held().unwrap() / MB;
         // Another thread frees 96 MB but keeps the last block, so that nothing goes back by itself.
         let last = std::thread::spawn(|| {
             let mut blocks: Vec<Vec<u8>> = (0..96 * 1024).map(|_| vec![1u8; 1000]).collect();
