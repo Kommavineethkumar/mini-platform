@@ -70,6 +70,8 @@ as someone else's word.
   From a copy on this device, or with no answer, it shows as it was added.
 - **One task goes with a record.** A record can be on more tasks, and those only show it. When the first is deleted, or the record is taken
   off it, the next one goes with it.
+- **Two records made one.** The one that stays goes with the task of the other, unless it has its own, and a card or a link of the
+  other shows it. Undo gives each its own task again. An open ask for approval of the one that went is dropped.
 - A task that was there before works the same: the record is linked, and from then on the two follow each other.
 - Someone who may only look sees and opens the record. A link they make is only theirs, and moves nothing.
 - A record that comes back (`builder-app-records.md`, "Work that comes back") and is finished by its task makes the next record, in the team's app only.
