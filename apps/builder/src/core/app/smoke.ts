@@ -12,7 +12,8 @@ import { buildAppDoc } from "../preview";
 import type { FixtureRun, FixtureStep } from "../workshop";
 import { syntaxProblem } from "./check";
 import type { SmokeProblem } from "./engine";
-import { EASE_LIMITS, EASE_PASS, type EaseMode, type EaseReport, easeLine, easeProblems, easeScript, readEase } from "./ease";
+import { byWeight, EASE_LIMITS, EASE_PASS, type EaseFinding, type EaseMode, type EaseReport, easeLine, easeProblems, easeScript, readEase } from "./ease";
+import { AS_IT_OPENS, CLEAR_LIMITS, CLEAR_PASS, clearLine, type ClearMode, type ClearPart, clearParts, clearScript } from "./clear";
 import { screenTabs } from "../screens";
 import { EVERYDAY_ERROR, EVERYDAY_PASS, type EverydayMode, type EverydayReport, everydayLine, everydayProblems, everydayScript, readEveryday, withKept } from "./flows";
 import { RECORD_PREFIX } from "./records";
@@ -159,7 +160,7 @@ export interface SmokeResult {
   ease?: EaseReport;
 }
 /** What a frame is for, when it isn't the ordinary run: using the app as a person does, or a look in a narrow window, with nothing filled or pressed. */
-export type FrameMode = EverydayMode | EaseMode | { kind: "narrow" };
+export type FrameMode = EverydayMode | EaseMode | ClearMode | { kind: "narrow" };
 /**
  * Runs the app once in a frame with `seed` in its storage: pressing everything, or what `mode` says (hand it to `smokeDoc`; a
  * narrow look also needs `SMOKE_NARROW_STYLE`). Must reject or settle when `signal` aborts.
@@ -176,6 +177,8 @@ const TIMING: SmokeTiming = { settleMs: 150, stepMs: 40 };
 const EVERYDAY_SHOW_MS = 600;
 /** After a key press: a redraw, and the page's own help (easeHelp.ts), which waits a frame for it. */
 const EASE_STEP_MS = 70;
+/** After a press or typing in the look at empty and failed screens (clear.ts). */
+const CLEAR_STEP_MS = 50;
 const MAX_SAVED_VALUE = 256 * 1024;
 
 /** The frame's document: the app's preview (§1.9) with the smoke script booted on its store. */
@@ -189,6 +192,10 @@ export function smokeDoc(
 ): string {
   const narrow = mode?.kind === "narrow";
   if (mode?.kind === "ease") return buildAppDoc(html, { theme: "light", kv: seed, smoke: easeScript({ channel, ...timing, stepMs: Math.max(timing.stepMs, EASE_STEP_MS), ...EASE_LIMITS }, screenTabs.toString()) }, channel);
+  if (mode?.kind === "clear") {
+    const cfg = { channel, part: mode.part, known: mode.known ?? [], opens: AS_IT_OPENS, ...timing, stepMs: Math.max(timing.stepMs, CLEAR_STEP_MS), showMs: EVERYDAY_SHOW_MS, ...CLEAR_LIMITS };
+    return buildAppDoc(html, { theme: "light", kv: seed, smoke: clearScript(cfg, screenTabs.toString()), ...(mode.part === "slow" || mode.part === "look" ? { as: mode.part } : {}) }, channel);
+  }
   if (mode && mode.kind !== "narrow") {
     const showMs = timing.stepMs === 0 ? 100 : EVERYDAY_SHOW_MS;
     return buildAppDoc(html, { theme: "light", kv: seed, smoke: everydayScript({ channel, mode, ...timing, showMs, maxValue: MAX_SAVED_VALUE }) }, channel);
@@ -223,7 +230,7 @@ export function smokeDoc(
  * turns the reports into a `FixtureRun` and problems. With `everyday`, the app is used as a person uses it at the same time
  * (flows.ts), and with `ease` it is looked at with a keyboard and a screen reader in mind (ease.ts), each in frames of its own.
  */
-export async function runSmoke(runPass: SmokePassRunner, options: { signal: AbortSignal; deadlineMs?: number; narrow?: boolean; everyday?: boolean; ease?: boolean }): Promise<SmokeResult> {
+export async function runSmoke(runPass: SmokePassRunner, options: { signal: AbortSignal; deadlineMs?: number; narrow?: boolean; everyday?: boolean; ease?: boolean; /** The app's page, to look at its empty, waiting and failed screens too. */ clear?: string }): Promise<SmokeResult> {
   const { signal } = options;
   const deadlineMs = options.deadlineMs ?? SMOKE_DEADLINE_MS;
   const steps: FixtureStep[] = [];
@@ -234,6 +241,9 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
   using?.catch(() => undefined);
   const easing = options.ease ? timed((seed, passSignal) => runPass(seed, passSignal, { kind: "ease" }), {}, signal, deadlineMs) : undefined;
   easing?.catch(() => undefined);
+  const parts = options.clear === undefined ? [] : clearParts(options.clear);
+  const clearing = lookClear(parts, (seed, mode) => timed((s, passSignal) => runPass(s, passSignal, mode), seed, signal, deadlineMs));
+  clearing.catch(() => undefined);
   const empty = await timed(runPass, {}, signal, deadlineMs);
   record(PASS_NAMES.empty, empty, steps, problems, warnings);
   let sample: Record<string, string> = {};
@@ -278,14 +288,36 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
   }
 
   const eased = empty !== "timeout" && !empty.syntax ? await easing : undefined;
-  const ease = eased === "timeout" ? undefined : eased?.ease;
+  let ease = eased === "timeout" ? undefined : eased?.ease;
   if (ease) {
     steps.push({ action: EASE_PASS, ok: true, output: easeLine(ease) });
     problems.push(...easeProblems(ease));
   }
+  const cleared = empty !== "timeout" && !empty.syntax ? await clearing : undefined;
+  if (cleared?.done.length) {
+    const { findings, done } = cleared;
+    steps.push({ action: CLEAR_PASS, ok: true, output: clearLine(findings, done) });
+    problems.push(...easeProblems({ findings }));
+    // Put right in the same turn (engine.ts `makeEasy`), which goes by the look with a keyboard: without that one nothing is.
+    if (ease) ease = { ...ease, findings: [...ease.findings, ...findings] };
+  }
 
   const found = capPerCode(dedupe(problems, (p) => `${p.code}\n${p.line ?? ""}\n${p.message}`));
   return { run: { fixture: SMOKE_FIXTURE, passed: !found.some((p) => p.severity !== "warn"), steps }, problems: found, sample, ...(seen.wide || seen.narrow ? { seen } : {}), ...(used ? { everyday: used.report } : {}), ...(ease ? { ease } : {}) };
+}
+
+/**
+ * Opens the app in each situation of `parts` (clear.ts), at the same time but for the empty one: that is compared with the words of the
+ * one with sample records. A frame that did not finish says nothing.
+ */
+export async function lookClear(parts: readonly ClearPart[], frame: (seed: Record<string, string>, mode: ClearMode) => Promise<SmokePass | "timeout">): Promise<{ findings: EaseFinding[]; done: ClearPart[] }> {
+  const open = async (part: ClearPart, known?: readonly string[]) => {
+    const r = await frame(part === "fresh" || part === "look" ? { ...FRESH_SEED } : {}, { kind: "clear", part, ...(known?.length ? { known } : {}) });
+    return r === "timeout" ? undefined : r.ease;
+  };
+  const search = parts.includes("search") ? open("search") : undefined;
+  const all = await Promise.all(parts.map(async (part) => ({ part, ease: await (part === "search" ? search : part === "fresh" ? open(part, (await search)?.said) : open(part)) })));
+  return { findings: byWeight(dedupe(all.flatMap((x) => x.ease?.findings ?? []), (f) => `${f.kind}\n${f.where}\n${f.what}`)), done: all.filter((x) => x.ease).map((x) => x.part) };
 }
 
 /** Uses the app from its first launch, then opens it again with what was saved. Undefined when the first frame did not finish. */
