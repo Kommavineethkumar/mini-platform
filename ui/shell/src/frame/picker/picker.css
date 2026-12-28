@@ -83,6 +83,8 @@
 @media (max-width: 560px) { .pal-foot > :is(.pal-tip, .pal-tip-esc, .pal-call-toggle) { display: none; } }
 
 /* The Actions menu sits over the list, at the foot's end, where its button is. */
+/* Room for the menu over a list of one or two rows, where it showed its first action alone. */
+:is(.lp-body, .pal-body):has(> .lp-actions) { min-height: min(calc(var(--hit) * 7), 50vh); }
 .lp-actions-away { position: absolute; inset: 0; z-index: 1; /* style-ok: over the list inside the launcher only */ }
 .lp-actions { position: absolute; z-index: 2; /* style-ok: over the list inside the launcher only */ inset-inline-end: var(--sp-2); bottom: var(--sp-2); width: min(320px, calc(100% - 2 * var(--sp-2))); max-height: calc(100% - 2 * var(--sp-2)); display: flex; flex-direction: column; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; animation: mini-fade-c var(--dur-fast) var(--ease); }
 /* Its edge is the shadow's ring, which More contrast strengthens by itself; forced colours draw no shadow, so there it gets a line. */

@@ -310,10 +310,10 @@ export const EVERYDAY_SIGNATURES: readonly string[] = [
 ];
 
 /** What every app that keeps records does, whether or not the person asked. Goes in the build prompt under RECORDS. */
-export const EVERYDAY_TEXT = `EVERYDAY USE (of every app that keeps records, seldom asked for)
-- Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
-- A list that can pass ten records has a finder and longList(), its filters and first sort chosen for the job: due, open or largest first.
-- Records with a stage or a day: recordViews beside their list, not a second view.
-- What one press changes (done, next stage) changes in place, shows at once and can be pressed back.
-- Work that is not a table (a text, a drawing) saves with save() after each change and has its own Undo button.
-- Opened again, the app is as it was left: every record, setting and the open view.`;
+export const EVERYDAY_TEXT = `EVERYDAY USE (of every app with records, seldom asked for)
+- Every record can be added, changed, removed: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
+- A list that can pass ten has a finder and longList(), its filters and first sort for the job: due, open or largest first.
+- Records with a stage or a day: recordViews beside the list, no second view.
+- In an English app, end each row, card and record with li.append(mini.quick("leads", lead)): next stage, done, take it, tomorrow, Undo. Any other press can be pressed back.
+- Work not in a table (a text, a drawing): save() after each change, with its own Undo.
+- Opened again, the app is as it was left: records, settings, view.`;
