@@ -20,9 +20,8 @@
 .bar > i { flex: none; background: var(--accent-strong); }
 .bar > .soon { opacity: .4; }
 .bar > .over { background: var(--danger); }
-.budgets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: var(--gap, 20px); }
+.budgets { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--gap, 20px); }
 .month { min-width: 132px; text-align: center; }
-.done .what { color: var(--muted); text-decoration: line-through; }
 </style>
 </head>
 <body>
@@ -39,7 +38,7 @@
   <section class="view" data-tab="asks">
     <h2 id="asks-name"></h2>
     <section class="panel" id="waiting-box"><h2>Waiting for a yes</h2><ul class="list" id="waiting"></ul></section>
-    <section class="panel" id="buy-box"><h2>To buy</h2><p class="sub">Order it as you usually do, then say what it cost.</p><ul class="list" id="buy"></ul></section>
+    <section class="panel" id="buy-box"><h2>To buy</h2><p class="sub">Order it, then say what it cost.</p><ul class="list" id="buy"></ul></section>
     <section class="panel" id="way-box"><h2>On its way</h2><ul class="list" id="way"></ul></section>
     <section class="panel" id="back-box"><h2>Sent back</h2><ul class="list" id="back"></ul></section>
     <div class="panel empty" id="asks-none"><h2>Nothing is asked for</h2><p>What you ask for shows here until it has arrived.</p></div>
@@ -244,7 +243,6 @@ function bar(spent, soon, whole) {
 }
 const receipt = (r) => (r.receipt ? miniFile(r.receipt, true) : r.none ? make("span", "sub", "No receipt for it") : act("Add the receipt", "quiet", r, () => part(["receipt", "none"], { id: r.id, title: "The receipt", why: r.what })));
 const above = (r) => r.asked != null && price(r) > r.asked && make("span", "bad", ` \u00b7 ${money(price(r) - r.asked)} more than was approved`);
-/** One with purchases in it stays: the months add up. */
 const openBudget = (b) => { const used = rows("buys").some((r) => r.budget === b.id); edit("budgets", { id: b.id, why: used ? "It has purchases in it, so it is not removed." : "" }); if (used) stays(); };
 function drawSpent() {
   const key = shown || monthNow(), list = boughtIn(key).sort((a, b) => b.createdAt - a.createdAt), soon = total(promised(key)), spent = total(list), whole = rows("budgets").reduce((n, b) => n + (b.monthly || 0), 0), over = lists(key).find((m) => m.over), gone = list.filter(missing).length;
@@ -315,9 +313,8 @@ function drawClose() {
   $("close-acts").replaceChildren(shut, changer("Change", "quiet", "months", m.id, () => edit("months", { id: m.id }), "month"));
   fill("loose", open, ([r, words, asks]) => buyRow(r, [`for ${r.askedBy}`, words], [], asks ? named(button("Show it", "quiet", () => show("asks"), `see ${r.id}`), `Show it: ${r.what}`) : receipt(r)));
   $("steps").replaceChildren(...steps.map((s) => {
-    const behind = !s.done && s.due && daysTo(s.due) < 0, el = make("li", "item", ticker("steps", s, s.step, () => changeAll("steps", [[s.id, { done: !s.done, doneBy: s.done ? "" : me() }]], !s.done && `Done: ${short(s.step)}`)), make("div", "grow", nameOf("steps", s, s.step), make("p", behind ? "bad" : "sub", s.done ? line("Done", s.doneBy) : behind ? `was due ${nearly(s.due)}` : s.due && nearly(s.due))), taker("steps", s.id, s.who, s.step, () => changeAll("steps", [[s.id, { who: me() }]], `You do: ${short(s.step)}`)), ...talk("steps", s));
-    if (s.done) el.classList.add("done");
-    return el;
+    const behind = !s.done && s.due && daysTo(s.due) < 0;
+    return make("li", "item", ticker("steps", s, s.step, () => changeAll("steps", [[s.id, { done: !s.done, doneBy: s.done ? "" : me() }]], !s.done && `Done: ${short(s.step)}`)), make("div", "grow", nameOf("steps", s, s.step), make("p", behind ? "bad" : "sub", s.done ? line("Done", s.doneBy) : behind ? `was due ${nearly(s.due)}` : s.due && nearly(s.due))), taker("steps", s.id, s.who, s.step, () => changeAll("steps", [[s.id, { who: me() }]], `You do: ${short(s.step)}`)), ...talk("steps", s));
   }));
 }
 on("add-step", () => { const m = going(); edit("steps", { given: { month: m.id, who: "", due: m.due } }); });
