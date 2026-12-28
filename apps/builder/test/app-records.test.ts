@@ -7,6 +7,7 @@ import { checkApp } from "../src/core/app/check";
 import { readCatalog } from "../src/core/app/crossApp";
 import { deriveCaps } from "../src/core/app/permissions";
 import { FILE_LIMITS } from "../src/core/app/files";
+import { JOINED_FROM } from "../src/core/app/joined";
 import { launcherNote } from "../src/core/app/launch";
 import { readTables, RECORD_LIMITS, recordManifestActions, recordNotes, sharedManifestActions, tableProblems, tablesOf } from "../src/core/app/records";
 import { appBootSource } from "../src/core/app/runtime";
@@ -513,6 +514,12 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
     expect(all.total).toBe(1);
     expect(all.note).toMatch(/shared with the workspace.*last time Pipeline was open/);
     expect((await run("leads.list", { id: "S" })).note).toBe(all.note);
+  });
+  it("a link to one that was joined into another has the name of the one that stays", async () => {
+    const was = { value: { name: "Priya", createdAt: 5, [JOINED_FROM]: ["P"] }, seq: 1, at: 9, by: "kim" };
+    const run = worker(shared({ "collab/v1/t/w:a/o/ws/k3y9.t-contacts/e/P": { tomb: true, seq: 2, at: 9, by: "kim" }, "collab/v1/t/w:a/o/ws/k3y9.t-contacts/e/Q": was }));
+    expect((await run("leads.list")).items).toMatchObject([{ id: "S", contactName: "Priya" }]);
+    expect((await run("contacts.list")).total).toBe(1);
   });
 
   it("a look-up reads what the workspace has now, and a word that is no choice is refused", async () => {

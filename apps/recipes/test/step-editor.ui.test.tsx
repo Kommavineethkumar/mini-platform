@@ -26,6 +26,8 @@ const TEST: ActionInfo = {
     tags: { type: "array", items: { type: "string" } }, options: { type: "object" },
   } },
 };
+/** The apps the tests below fill in steps of: a list of every app's actions takes seconds to draw and search in happy-dom. */
+const FEW = [...ACTIONS.filter((a) => ["dev.mini.platform", "dev.mini.recipes", "dev.mini.notes", "dev.mini.browser"].includes(a.appId)), TEST];
 const recipe = (steps: Recipe["steps"], o: Partial<Recipe> = {}): Recipe => ({
   id: "fixture", title: "Fixture", description: "", icon: "wand", category: "other", mode: "ask", prompt: "", apps: [],
   inputs: [{ name: "url", label: "Page address", type: "url", required: true }], actions: [...new Set(steps.map((s) => s.action))], steps, ...o,
@@ -45,7 +47,7 @@ afterEach(async () => {
 });
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
-const open = async (r?: Recipe, draft?: RecipeForm, actions = [...ACTIONS, TEST]) => { await act(() => render(<Editor recipe={r} draft={draft} actions={actions} onClose={() => {}} onSaved={() => {}} />, root)); await settle(); };
+const open = async (r?: Recipe, draft?: RecipeForm, actions = FEW) => { await act(() => render(<Editor recipe={r} draft={draft} actions={actions} onClose={() => {}} onSaved={() => {}} />, root)); await settle(); };
 const all = <T extends HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)];
 const card = (n: number) => { const c = all("[data-step]")[n - 1]; if (!c) throw new Error(`no step ${n}`); return c; };
 const field = <T extends HTMLElement = HTMLTextAreaElement>(n: number, label: string): T => {
@@ -72,7 +74,7 @@ const saved = () => save.mock.calls[0]?.[0];
 
 describe("a recipe left as it was", () => {
   it.each(BUILTIN.map((r) => [r.title, r] as const))("saves the same steps: %s", async (_, r) => {
-    await open(r);
+    await open(r, undefined, ACTIONS);
     await press("Save");
     expect(document.querySelector('[role="alert"]')).toBeNull();
     expect(JSON.stringify(saved()?.steps)).toBe(JSON.stringify(validateRecipe(r).steps));

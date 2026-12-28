@@ -59,7 +59,7 @@
     </div>
     <div class="view" id="launch" hidden>
       <section class="panel answer" aria-labelledby="launch-name">
-        <div><h2 id="launch-name"></h2><p class="verdict" id="verdict"></p><p class="why" id="why"></p><p class="sub" id="about"></p></div>
+        <div><h2 id="launch-name"></h2><p class="verdict" id="verdict"></p><p class="why" id="why"></p><div class="sub" id="about"></div></div>
         <p class="days" id="days"><strong class="digits" id="days-number"></strong><span class="sub" id="days-words"></span></p>
         <div class="lamps" id="lamps" aria-hidden="true"></div>
         <div class="toolbar" id="acts"></div>
@@ -136,7 +136,7 @@ function areaCard(a) {
   const card = make("li", "panel area",
     make("h3", "", nameOf("areas", a, a.name)),
     taker("areas", a.id, a.who, a.name, () => changeAll("areas", [[a.id, { who: me() }]], `Yours: ${short(a.name)}`)),
-    a.state === "Not ready" && make("div", "other", make("p", "missing", a.missing || "Nothing written down about what is missing."), a.due && make("p", daysTo(a.due) < 0 ? "bad" : "", `${daysTo(a.due) < 0 ? "Was to be solved" : "To be solved"} by ${nearly(a.due)}`)),
+    a.state === "Not ready" && make("div", "other", a.missing ? make("div", "missing", mini.long(a.missing)) : make("p", "missing", "Nothing written down about what is missing."), a.due && make("p", daysTo(a.due) < 0 ? "bad" : "", `${daysTo(a.due) < 0 ? "Was to be solved" : "To be solved"} by ${nearly(a.due)}`)),
     a.state !== "Not checked" && a.saidOn && make("p", "sub", `Said ${a.saidBy && a.saidBy !== a.who ? `by ${a.saidBy} ` : ""}${daysTo(a.saidOn) < -1 ? "on " : ""}${nearly(a.saidOn)}`),
     make("div", "foot", press("Ready", "yes"), press("Not ready", "no"), talk("areas", a)));
   card.dataset.state = a.state;
@@ -153,7 +153,7 @@ function drawCheck() {
   $("verdict").textContent = said.words;
   $("verdict").className = `verdict ${said.tone}`;
   $("why").textContent = said.why;
-  $("about").textContent = l.about;
+  $("about").replaceChildren(l.about ? mini.long(l.about) : "");
   $("days-number").textContent = number;
   $("days-words").textContent = line(words, dateWords(l.day));
   const ordered = areas.sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
