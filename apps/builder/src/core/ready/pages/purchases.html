@@ -100,26 +100,26 @@ const CHECK = {
 //together
 
 const on = (id, press) => $(id).addEventListener("click", press);
-const fill = (id, list, one) => { $(id).replaceChildren(...list.map(one)); $(`${id}-box`).hidden = !list.length; };
+const fill = (id, list, one) => { $(id).replaceChildren(...upTo(id, list, one)); $(`${id}-box`).hidden = !list.length; };
 const put = (id, words) => { $(id).textContent = words; };
 
 // ---- Months and money ----
 const monthOf = (date) => date.slice(0, 7);
 const addMonths = (key, n) => { const [y, m] = key.split("-").map(Number); return dayOf(new Date(y, m - 1 + n, 1, 12)).slice(0, 7); };
-const monthWords = (key) => asDate(`${key}-01`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+const monthWords = (key) => written(asDate(`${key}-01`), { month: "long", year: "numeric" });
 const monthLater = (date) => { const key = addMonths(monthOf(date), 1), d = asDate(`${addMonths(key, 1)}-01`); d.setDate(0); return `${key}-${two(Math.min(d.getDate(), Number(date.slice(8))))}`; };
 const oldest = (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1);
 const soonest = (day) => (a, b) => (a[day] || "9999").localeCompare(b[day] || "9999") || oldest(a, b);
 // Two people may start a month at once: the first list stays (drawClose).
-const lists = (key) => rows("months").filter((m) => m.month === key).sort(oldest);
+const lists = (key) => partsOf("months", "month", key).sort(oldest);
 const closed = (key) => lists(key).some((m) => m.over);
 const going = () => rows("months").filter((m) => !closed(m.month)).sort(soonest("month"))[0];
-function monthNow() { let key = monthOf(today()); while (closed(key)) key = addMonths(key, 1); return key; }
+const monthNow = () => once("this month", () => { let key = monthOf(today()); while (closed(key)) key = addMonths(key, 1); return key; });
 
 const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE = window.miniHome?.country || (navigator.language || "").split("-").pop();
 // Kept with the budgets, one for everybody.
-const currency = () => [...rows("budgets")].sort(oldest).find((b) => COINS.includes(b.currency))?.currency || COINS.find((c) => c.slice(0, 2) === HERE) || (/^(DE|FR|ES|IT|NL|IE|AT|PT)$/i.test(HERE) ? "EUR" : "USD");
-const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { minimumFractionDigits: 0, maximumFractionDigits: 0 }) }).format(n || 0);
+const currency = () => once("currency", () => rows("budgets").sort(oldest).find((b) => COINS.includes(b.currency))?.currency || COINS.find((c) => c.slice(0, 2) === HERE) || (/^(DE|FR|ES|IT|NL|IE|AT|PT)$/i.test(HERE) ? "EUR" : "USD"));
+const money = (n) => written(n || 0, { style: "currency", currency: currency(), ...(n % 1 ? {} : { minimumFractionDigits: 0, maximumFractionDigits: 0 }) });
 const total = (list) => Math.round(list.reduce((n, r) => n + price(r), 0) * 100) / 100;
 
 // ---- Words for a purchase ----
@@ -128,15 +128,15 @@ const stateOf = (r) => (r.state === "Approved" && r.asked != null && r.cost > r.
 const isBought = (r) => r.state === "Ordered" || r.state === "Arrived";
 const price = (r) => r.paid ?? r.cost ?? 0;
 const budgets = () => [...rows("budgets")].sort((a, b) => a.name.localeCompare(b.name));
-const budgetOf = (r) => TABLES.budgets.get(r.budget) || { name: "A budget that is gone", owner: "" };
+const budgetOf = (r) => get("budgets", r.budget) || { name: "A budget that is gone", owner: "" };
 const first = (name) => (name || "").trim().split(/\s+/)[0];
 /** Who says yes: never the one who asks. */
 const ownerIn = (r) => { const { owner } = budgetOf(r); return same(r.askedBy, owner) ? "" : owner; };
 const forYes = (r) => stateOf(r) === "Waiting" && isMe(ownerIn(r)) && !isMe(r.askedBy);
 const inBudget = (r, budget) => !budget || r.budget === budget;
-const boughtIn = (key, budget) => rows("buys").filter((r) => isBought(r) && r.month === key && inBudget(r, budget));
+const boughtIn = (key, budget) => (once("bought", () => partsBy(rows("buys").filter(isBought), (r) => r.month)).get(key) || []).filter((r) => inBudget(r, budget));
 /** Has a yes, not ordered yet: it counts in this month. */
-const promised = (key, budget) => (key === monthNow() ? rows("buys").filter((r) => stateOf(r) === "Approved" && inBudget(r, budget)) : []);
+const promised = (key, budget) => (key === monthNow() ? once("promised", () => rows("buys").filter((r) => stateOf(r) === "Approved")).filter((r) => inBudget(r, budget)) : []);
 function effect(r) {
   const b = budgetOf(r), key = monthNow();
   if (b.monthly == null) return "";
@@ -226,7 +226,7 @@ function at(r) {
 }
 function drawAsks() {
   const of = (state) => rows("buys").filter((r) => stateOf(r) === state).sort(soonest("by"));
-  const waiting = of("Waiting").sort((a, b) => forYes(b) - forYes(a)), buy = of("Approved"), way = of("Ordered"), back = of("Sent back"), forYou = waiting.filter(forYes).length;
+  const all = of("Waiting"), yours = all.filter(forYes), waiting = [...yours, ...all.filter((r) => !yours.length || !forYes(r))], buy = of("Approved"), way = of("Ordered"), back = of("Sent back"), forYou = yours.length;
   put("asks-name", forYou ? `${count(forYou, "request")} ${forYou === 1 ? "waits" : "wait"} for your yes` : waiting.length ? `${count(waiting.length, "request")} waiting` : "Nothing waits for a yes");
   fill("waiting", waiting, (r) => {
     const owner = ownerIn(r), other = owner && !isMe(owner) ? ` for ${first(owner)}` : "";
@@ -261,7 +261,7 @@ function drawSpent() {
     const s = total(boughtIn(key, b.id)), p = total(promised(key, b.id)), left = b.monthly - s - p;
     return make("section", "panel", opens("budgets", b, () => openBudget(b)), make("p", "sub", line(b.about, `${b.owner} says yes`)), bar(s, p, b.monthly), make("p", "digits", b.monthly == null ? `${money(s)} spent` : `${money(s)} of ${money(b.monthly)}`), b.monthly != null && make("p", left < 0 ? "bad" : "sub", line(leftWords(left), p && `${money(p)} still to order`)));
   }));
-  $("bought").replaceChildren(...list.map((r) => buyRow(r, [`for ${r.askedBy}`, r.answeredBy ? `${r.answeredBy} said yes` : "nobody was asked", r.state === "Ordered" && "on its way"], [above(r), at(r)], receipt(r))));
+  $("bought").replaceChildren(...upTo("bought", list, (r) => buyRow(r, [`for ${r.askedBy}`, r.answeredBy ? `${r.answeredBy} said yes` : "nobody was asked", r.state === "Ordered" && "on its way"], [above(r), at(r)], receipt(r))));
   $("bought-none").hidden = list.length > 0;
 }
 const turn = (n) => { shown = addMonths(shown || monthNow(), n); redraw(); };
@@ -303,7 +303,7 @@ function drawClose() {
   const m = going(), past = [...new Map(rows("months").filter((x) => x.over).sort((a, b) => oldest(b, a)).map((x) => [x.month, x])).values()].sort((a, b) => b.month.localeCompare(a.month));
   $("calm").hidden = !!m;
   $("closing").hidden = !m;
-  fill("past", past, (x, i) => row(make("p", "what", x.name), [`Closed ${line(dateWords(x.over), x.closedBy)}`], total(boughtIn(x.month)), i === 0 && act("Open it again", "quiet", x, () => changeAll("months", lists(x.month).map((y) => [y.id, { over: "", closedBy: "" }]), `${x.name} is open again`), "months")));
+  fill("past", past, (x) => row(make("p", "what", x.name), [`Closed ${line(dateWords(x.over), x.closedBy)}`], total(boughtIn(x.month)), x === past[0] && act("Open it again", "quiet", x, () => changeAll("months", lists(x.month).map((y) => [y.id, { over: "", closedBy: "" }]), `${x.name} is open again`), "months")));
   if (!m) return;
   const steps = partsOf("steps", "month", m.id).sort((a, b) => a.done - b.done || soonest("due")(a, b)), left = steps.filter((s) => !s.done).length, late = daysTo(m.due) < 0, open = loose(m.month);
   put("close-name", m.name);

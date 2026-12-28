@@ -111,25 +111,25 @@ const CHECK = {
 
 // ---- Clients and what is made for them ----
 const piecesOf = (c) => partsOf("pieces", "client", c.id);
-const clientOf = (p) => TABLES.clients.get(p.client);
+const clientOf = (p) => get("clients", p.client);
 const clientName = (p) => clientOf(p)?.client || "The client";
-const roundsOf = (p) => partsOf("rounds", "piece", p.id).sort((a, b) => a.createdAt - b.createdAt);
-const last = (p) => roundsOf(p).pop();
+const roundsOf = (p) => once(`rounds ${p.id}`, () => partsOf("rounds", "piece", p.id).sort((a, b) => a.createdAt - b.createdAt));
+const last = (p) => roundsOf(p).at(-1);
 const wishesOf = (p) => partsOf("wishes", "piece", p.id);
 const open = (p) => wishesOf(p).filter((w) => !w.done);
 const STAGES = ["Changes to make", "To look at first", "Ready to send", "No answer yet", "With the client", "To make", "Signed off"];
-function stageOf(p) {
+const stageOf = (p) => once(`stage ${p.id}`, () => {
   const r = last(p);
   return !r ? "To make" : r.state === "Signed off" ? "Signed off" : r.state === "Changes" ? "Changes to make" : r.state === "With the client" ? (r.answer && daysTo(r.answer) < 0 ? "No answer yet" : "With the client") : r.state === "Fine to send" ? "Ready to send" : "To look at first";
-}
+});
 /** How many rounds the client has seen, and what that says about the price. */
 const shownTo = (p) => roundsOf(p).filter((r) => r.sentOn).length;
 const extra = (p) => { const inPrice = clientOf(p)?.rounds; return inPrice ? Math.max(0, shownTo(p) - inPrice) : 0; };
 const roundWords = (p) => { const n = shownTo(p), all = clientOf(p)?.rounds; return !n && !all ? "" : extra(p) ? `${count(extra(p), "round")} more than in the price` : all ? `${n} of ${count(all, "round")} used` : `${count(n, "round")} shown`; };
 const inOrder = (all) => all.sort((a, b) => STAGES.indexOf(stageOf(a)) - STAGES.indexOf(stageOf(b)) || (a.due || "9").localeCompare(b.due || "9") || a.createdAt - b.createdAt);
-const goingOn = () => rows("clients").filter((c) => !c.closed).sort((a, b) => a.client.localeCompare(b.client));
+const goingOn = () => once("going on", () => rows("clients").filter((c) => !c.closed).sort((a, b) => a.client.localeCompare(b.client)));
 const picked = () => { const c = TABLES.clients.get(load("client", "")); return c && !c.closed ? c : undefined; };
-const shown = () => { const c = picked(); return inOrder(c ? piecesOf(c) : goingOn().flatMap(piecesOf)); };
+const shown = () => once("shown", () => { const c = picked(); return inOrder(c ? piecesOf(c) : goingOn().flatMap(piecesOf)); });
 const current = () => { const all = shown(); return all.find((p) => p.id === load("open", "")) || all[0]; };
 const dueWords = (p) => (p.due && stageOf(p) !== "Signed off" ? make("span", daysTo(p.due) < 0 ? "bad" : "", `Sign-off ${daysTo(p.due) < 0 ? "was " : ""}due ${nearly(p.due)}`) : "");
 const leadOf = (c) => taker("clients", c.id, c.lead, c.client, () => changeAll("clients", [[c.id, { lead: me() }]], `Yours: ${short(c.client)}`), "I look after them", "Nobody looks after them yet");
@@ -170,7 +170,7 @@ function drawWork() {
   $("nothing").hidden = !!p;
   $("one").hidden = !p;
   let part = "";
-  $("everything").replaceChildren(...shown().flatMap((x) => {
+  $("everything").replaceChildren(...upTo("everything", shown(), (x) => {
     const stage = stageOf(x), head = stage !== part && make("li", "part", stage), el = button("", "", () => openPiece(x), `open ${x.id}`);
     part = stage;
     el.className = "";
@@ -180,7 +180,7 @@ function drawWork() {
   }));
   if (p) drawOne(p);
 }
-const stageCount = (all) => line(...STAGES.map((s, i) => [all.filter((x) => stageOf(x) === s).length, ["to change", "to look at first", "to send", "with no answer yet", "with the client", "to make", "signed off"][i]]).filter(([n]) => n).map(([n, s]) => `${n} ${s}`));
+const stageCount = (all, by = partsBy(all, stageOf)) => line(...STAGES.map((s, i) => [by.get(s)?.length, ["to change", "to look at first", "to send", "with no answer yet", "with the client", "to make", "signed off"][i]]).filter(([n]) => n).map(([n, s]) => `${n} ${s}`));
 
 function drawOne(p) {
   const all = roundsOf(p), r = all.at(-1), stage = stageOf(p), c = clientOf(p), wants = wishesOf(p), left = open(p);
@@ -286,13 +286,13 @@ function turnOf(p) {
   if (stage === "To look at first") return c?.lead && !same(c.lead, p.who) ? [c.lead] : everyone().filter((n) => !same(n, p.who));
   return [stage === "To make" ? p.who : c?.lead || p.who];
 }
-const todo = () => goingOn().flatMap(piecesOf).filter((p) => stageOf(p) !== "Signed off").map((p) => ({ p, group: GROUPS[GROUP_OF[stageOf(p)]], whose: turnOf(p) })).sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || (a.p.due || "9").localeCompare(b.p.due || "9"));
+const todo = () => once("todo", () => goingOn().flatMap(piecesOf).filter((p) => stageOf(p) !== "Signed off").map((p) => ({ p, group: GROUPS[GROUP_OF[stageOf(p)]], whose: turnOf(p) })).sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || (a.p.due || "9").localeCompare(b.p.due || "9")));
 function drawTodo() {
   drawWhose($("whose"));
   const list = todo().filter((x) => !mine || x.whose.some(isMe)), now = list.filter((x) => x.group !== GROUPS[5]).length;
   $("todo-name").textContent = now ? `${count(now, "thing")} to do` : "Nothing to do";
   $("todo").replaceChildren(...(list.length
-    ? GROUPS.map((g) => list.filter((x) => x.group === g)).filter((some) => some.length).map((some) => make("section", "group", make("h2", "", some[0].group), make("ul", "list", some.map(({ p, group, whose }) => make("li", "item todo",
+    ? GROUPS.map((g) => list.filter((x) => x.group === g)).filter((some) => some.length).map((some) => make("section", "group", make("h2", "", some[0].group), make("ul", "list", upTo(some[0].group, some, ({ p, group, whose }) => make("li", "item todo",
       make("div", "grow", button(p.piece, "press", () => openPiece(p), `go ${p.id}`), make("p", "sub", line(clientName(p), group === GROUPS[0] && (open(p).length ? count(open(p).length, "change") : "Show the next round"), group === GROUPS[5] && last(p).answer && `Answer by ${nearly(last(p).answer)}`, group === GROUPS[3] && `Was due ${nearly(last(p).answer)}`), group !== GROUPS[5] && p.due && " \u00b7 ", group !== GROUPS[5] && dueWords(p))),
       group === GROUPS[4] ? makerOf(p) : person(whose.length === 1 ? whose[0] : "", whose.length > 1 ? "Anybody else" : "Nobody yet"))))))
     : [make("p", "sub", mine ? (me() ? "Nothing waits for you at the moment." : "Type your name to see what is yours.") : "Everything is signed off.")]));
@@ -300,7 +300,7 @@ function drawTodo() {
 
 // ---- Clients, adding and opening ----
 function drawClients() {
-  $("clients").replaceChildren(...rows("clients").sort((a, b) => a.closed - b.closed || a.client.localeCompare(b.client)).map((c) => {
+  $("clients").replaceChildren(...upTo("clients", rows("clients").sort((a, b) => a.closed - b.closed || a.client.localeCompare(b.client)), (c) => {
     const all = piecesOf(c);
     return make("section", "panel", make("h3", "", nameOf("clients", c, c.client)), leadOf(c), make("p", "sub", line(c.closed && "Finished", c.says && `${c.says} signs off`, c.rounds && `${count(c.rounds, "round")} in the price`)), c.note && make("p", "note", c.note),
       make("p", "", stageCount(all) || "Nothing yet"),
@@ -320,7 +320,7 @@ $("add-client").addEventListener("click", newClient);
 
 const widget = () => {
   const list = todo().filter(({ p, group, whose }) => !p.demo && group !== GROUPS[5] && (!me() || whose.some(isMe)));
-  return { label: "Sign-offs", caption: list.length ? `${count(list.length, "thing")} to do` : "Nothing to do", ...(list.length ? {} : { value: "0" }), items: list.map(({ p, group }) => ({ title: p.piece, subtitle: clientName(p), badge: group, table: "pieces", record: p.id })) };
+  return { label: "Sign-offs", caption: list.length ? `${count(list.length, "thing")} to do` : "Nothing to do", ...(list.length ? {} : { value: "0" }), items: list.slice(0, 20).map(({ p, group }) => ({ title: p.piece, subtitle: clientName(p), badge: group, table: "pieces", record: p.id })) };
 };
 /** In the morning of the day an answer is due, and of the day something has to be signed off. */
 const reminders = (own) => own("pieces").flatMap((p) => {

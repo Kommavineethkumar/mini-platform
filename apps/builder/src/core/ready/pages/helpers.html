@@ -105,10 +105,10 @@ const isOver = (j) => endOf(j) < Date.now();
 const times = (j) => `${clock(j.at)}${j.until ? ` to ${clock(`${j.at.slice(0, 11)}${j.until}`)}` : ""}`;
 const dayIn = (j) => j.at.slice(0, 10);
 const inTime = (a, b) => a.at.localeCompare(b.at) || a.createdAt - b.createdAt;
-const coming = () => rows("jobs").filter((j) => !isOver(j)).sort(inTime);
+const coming = () => once("coming", () => rows("jobs").filter((j) => !isOver(j)).sort(inTime));
 /** Who has a place, who comes when somebody cannot, and how many are still needed. Nobody counts twice: where a name is there more than once
  * (an organiser wrote it, and they said something themselves), the last word counts. Whoever said yes first has the place. */
-function placesOf(j) {
+const placesOf = (j) => once(`places ${j.id}`, () => {
   const people = new Map();
   for (const n of partsOf("names", "job", j.id).sort((a, b) => (a.since || "").localeCompare(b.since || "") || a.createdAt - b.createdAt || a.id.localeCompare(b.id))) {
     const key = n.who.trim().toLowerCase(), was = people.get(key), yes = n.state === "Coming";
@@ -116,13 +116,13 @@ function placesOf(j) {
   }
   const all = [...people.values()].sort((a, b) => a.from.localeCompare(b.from)), yes = all.filter((p) => p.yes).map((p) => p.n);
   return { in: yes.slice(0, j.needed), reserve: yes.slice(j.needed), off: all.filter((p) => !p.yes).map((p) => p.n), left: Math.max(0, j.needed - yes.length) };
-}
+});
 const goes = (j) => { const p = placesOf(j); return [...p.in, ...p.reserve]; };
 const onIt = (job, who, but) => { const j = TABLES.jobs.get(job); return !!j && goes(j).some((n) => n.id !== but && same(n.who, who)); };
 const mineIn = (j) => goes(j).filter((n) => isMe(n.who));
 const said = (j) => mineIn(j).length > 0;
 /** Something else one said yes to at the same time. */
-const clashOf = (j) => coming().find((x) => x.id !== j.id && said(x) && ms(x.at) < endOf(j) && ms(j.at) < endOf(x));
+const clashOf = (j) => once("said", () => coming().filter(said)).find((x) => x.id !== j.id && ms(x.at) < endOf(j) && ms(j.at) < endOf(x));
 const list = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 function help(j) {
@@ -216,8 +216,8 @@ function drawWanted() {
   $("for").replaceChildren(new Option("Everything", ""), ...whatFor.map((f) => new Option(f, f)));
   $("for").value = whatFor.find((f) => same(f, about)) || "";
   $("open-only").setAttribute("aria-pressed", String(openOnly));
-  const days = [...new Set(shown.map(dayIn))];
-  $("days").replaceChildren(...days.slice(0, 60).flatMap((day) => [make("h3", "date", nearWords(day)), make("ul", "panel list days", ...shown.filter((j) => dayIn(j) === day).map(jobRow))]));
+  const [now, more] = firstOf("days", shown);
+  $("days").replaceChildren(...[...partsBy(now, dayIn)].flatMap(([day, jobs]) => [make("h3", "date", nearWords(day)), make("ul", "panel list days", ...jobs.map(jobRow))]), ...more);
   $("none").hidden = shown.length > 0;
   $("none-name").textContent = all.length ? "Everything has enough people" : "Nothing needs a hand yet";
   $("none-why").textContent = all.length ? "Thank you. Press Still needs people again to see all of it." : "Add what there is to do, when, and how many people it takes. Then everybody can put their name down.";
@@ -253,14 +253,13 @@ function helpedOnes() {
 const hoursWords = (h) => h && count(Math.round(h * 10) / 10, "hour");
 /** What was for the same thing goes together, so a whole day can be planned again. */
 function drawHelped() {
-  const people = helpedOnes(), over = rows("jobs").filter(isOver).sort((a, b) => inTime(b, a)), groups = new Map();
-  for (const j of over) { const key = j.for ? j.for.trim().toLowerCase() : j.id; groups.set(key, [...(groups.get(key) || []), j]); }
+  const people = helpedOnes(), over = rows("jobs").filter(isOver).sort((a, b) => inTime(b, a)), groups = partsBy(over, (j) => (j.for ? j.for.trim().toLowerCase() : j.id));
   $("helped-none").hidden = over.length > 0;
   $("over-box").hidden = !over.length;
   $("thanks-box").hidden = !people.length;
   $("thanks-sum").textContent = `${count(people.length, "person", "people")} helped in the last twelve months`;
-  $("thanks").replaceChildren(...people.map((p) => make("li", "", face(p.name), make("span", "", make("strong", "", p.name), make("span", "sub", line(count(p.times, "time"), hoursWords(p.hours)))))));
-  $("over").replaceChildren(...[...groups.values()].slice(0, 100).map((jobs) => {
+  $("thanks").replaceChildren(...upTo("thanks", people, (p) => make("li", "", face(p.name), make("span", "", make("strong", "", p.name), make("span", "sub", line(count(p.times, "time"), hoursWords(p.hours)))))));
+  $("over").replaceChildren(...upTo("over", [...groups.values()], (jobs) => {
     const j = jobs[0], name = j.for || j.what, who = [...new Map(jobs.flatMap((x) => placesOf(x).in).map((n) => [n.who.trim().toLowerCase(), n.who.trim()])).values()];
     return make("li", "item", make("div", "grow", nameOf("jobs", j, j.for ? line(name, jobs.length > 1 ? count(jobs.length, "job") : j.what) : name, renamed), make("p", "sub", line(dateWords(dayIn(jobs.at(-1))), who.length ? list(who.length > 5 ? [...who.slice(0, 4), `${who.length - 4} more`] : who) : "nobody was on the list"))),
       named(adder("Plan it again", "quiet", "jobs", () => (jobs.length > 1 ? planAgain(name, jobs) : sameAgain(j)), `plan ${j.id}`), `Plan it again: ${name}`));
