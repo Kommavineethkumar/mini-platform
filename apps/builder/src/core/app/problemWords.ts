@@ -47,6 +47,8 @@ const isTechnical = (text: string) => CODE_RE.test(text) || IDS.some((id) => tex
 
 /** The problem in everyday words, without a full stop. Undefined for technical text of a kind not known here. */
 function known(problem: Pick<RepairProblem, "message"> & { code?: string }): string | undefined {
+  const test = /^The app's own test "(.+?)" fails:/.exec(problem.message)?.[1];
+  if (test) return `“${test}” doesn't work`;
   // The text first: one code can hold several kinds (`app.tables` is a list that is not kept, or one that is not set up right).
   const kind = KINDS.find(([, text]) => text.test(problem.message)) ?? KINDS.find(([codes]) => problem.code !== undefined && codes.includes(problem.code));
   if (kind) return kind[2];
