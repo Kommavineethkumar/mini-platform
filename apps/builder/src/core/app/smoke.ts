@@ -1031,6 +1031,15 @@ function smokeInFrame(
     // biome-ignore lint/performance/useDomNodeTextContent: only text a person can see is worth telling
     return String(el?.innerText ?? el?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, cfg.maxSaw);
   };
+  /** What the last press brought may still be fading in: an Undo in a message, a dialog. */
+  const soon = async <E extends Element>(find: () => E | null): Promise<E | null> => {
+    for (let i = 0; i < 8; i++) {
+      const el = find();
+      if (el) return el;
+      await wait(50);
+    }
+    return find();
+  };
   let tried: TryReport | undefined;
   const runTries = async () => {
     const total = cfg.tries.length;
@@ -1042,14 +1051,14 @@ function smokeInFrame(
       let said = "";
       if (step.kind === "press") {
         said = `pressing "${step.name}"`;
-        const el = control(step.name);
+        const el = await soon(() => control(step.name));
         if (el) {
           (el as HTMLElement).click();
           ok = true;
         }
       } else if (step.kind === "fill") {
         said = `filling "${step.name}"`;
-        const el = field(step.name);
+        const el = await soon(() => field(step.name));
         if (el) {
           // A choice is named by the words a person sees; its value may be anything.
           const choice = el.tagName === "SELECT" ? Array.from((el as unknown as HTMLSelectElement).options).find((o) => norm(o.text) === norm(step.value)) : undefined;
