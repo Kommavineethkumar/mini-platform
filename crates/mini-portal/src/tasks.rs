@@ -761,12 +761,18 @@ fn board_json(tx: &mut Tx<'_>, b: &Board, cfg: &BoardConfig) -> MiniResult<Value
 /// [`people`], as far as `user` may know them.
 fn known_people(tx: &mut Tx<'_>, user: &User, sc: &Scope) -> MiniResult<Vec<Value>> {
     let mut all = people(tx, sc)?;
-    if let Some(project) = sc.project_id.as_deref().map(|id| tx.project_by_id(id)).transpose()?.flatten() {
-        if let Some(named) = crate::service::project_shares::named_people(tx, user, &project)? {
-            all.retain(|p| p["id"].as_str().is_some_and(|id| named.contains(id)));
-        }
+    if let Some(named) = named_here(tx, user, sc)? {
+        all.retain(|p| p["id"].as_str().is_some_and(|id| named.contains(id)));
     }
     Ok(all)
+}
+
+/// Whom `user` may be told about by name on this board: `None` for everyone ([`crate::service::project_shares::named_people`]).
+fn named_here(tx: &mut Tx<'_>, user: &User, sc: &Scope) -> MiniResult<Option<std::collections::HashSet<String>>> {
+    match sc.project_id.as_deref().map(|id| tx.project_by_id(id)).transpose()?.flatten() {
+        Some(project) => crate::service::project_shares::named_people(tx, user, &project),
+        None => Ok(None),
+    }
 }
 
 /// Active org members who can work on the board (the people tasks can be assigned to).
@@ -957,6 +963,7 @@ fn board_level(sc: &Scope) -> (Level, ScopeIds) {
 /// fills in defaults and insists on required fields. Returns the new stored values and the ids that changed.
 fn apply_fields(
     tx: &mut Tx<'_>,
+    user: &User,
     sc: &Scope,
     defs: &[FieldDef],
     current: &Map<String, Value>,
@@ -995,9 +1002,11 @@ fn apply_fields(
         let value = match boardcfg::check_value(def, &raw)? {
             Some(v) if def.kind == FieldKind::Person => Some(json!(resolve_person(
                 tx,
+                user,
                 sc,
                 def,
-                v.as_str().unwrap_or("")
+                v.as_str().unwrap_or(""),
+                current.get(&def.id).and_then(Value::as_str)
             )?)),
             other => other,
         };
@@ -1034,12 +1043,15 @@ fn apply_fields(
     Ok((next, changed))
 }
 
-/// A person field holds a user id. Accepts an id, an email or a name of someone who can work on the board.
+/// A person field holds a user id. Accepts an id, an email or a name of someone who can work on the board, as far as `user`
+/// may know them, and whoever it holds now (`current`).
 fn resolve_person(
     tx: &mut Tx<'_>,
+    user: &User,
     sc: &Scope,
     def: &FieldDef,
     written: &str,
+    current: Option<&str>,
 ) -> MiniResult<String> {
     let nobody = || {
         MiniError::invalid(format!(
@@ -1052,14 +1064,15 @@ fn resolve_person(
             .org_member(&sc.org_id, &u.id)?
             .map(|m| m.status == MemberStatus::Active)
             .unwrap_or(false);
-        if active && perm::can(tx, &u, Perm::WriteTasks, &sc.target())? {
+        let named = current == Some(u.id.as_str()) || named_here(tx, user, sc)?.is_none_or(|ids| ids.contains(&u.id));
+        if active && named && perm::can(tx, &u, Perm::WriteTasks, &sc.target())? {
             return Ok(u.id);
         }
         return Err(nobody());
     }
     let w = written.trim().to_lowercase();
     let mut found: Vec<String> = Vec::new();
-    for p in people(tx, sc)? {
+    for p in known_people(tx, user, sc)? {
         if p["email"]
             .as_str()
             .map(|e| e.to_lowercase() == w)
@@ -1121,6 +1134,7 @@ pub fn create_task(
     let via_app = clean_via_app(via.as_deref(), input.via_app.as_deref())?;
     let (fields, _) = apply_fields(
         tx,
+        user,
         &sc,
         &cfg.fields,
         &Map::new(),
@@ -3174,7 +3188,7 @@ pub fn update_task(tx: &mut Tx<'_>, user: &User, id: &str, mut p: TaskPatch) -> 
         }
     }
     if let Some(input) = p.fields {
-        let (next, changed) = apply_fields(tx, &sc, &cfg.fields, &t.fields, input, false)?;
+        let (next, changed) = apply_fields(tx, user, &sc, &cfg.fields, &t.fields, input, false)?;
         if !changed.is_empty() {
             t.fields = next;
             fields.extend(changed.into_iter().map(|c| format!("field:{c}")));
@@ -4082,7 +4096,7 @@ pub(crate) fn event_label(tx: &mut Tx<'_>, t: &TaskRow) -> MiniResult<Option<Str
 /// board, or one of the caller's reports (directly or not) who can see it while the caller can too and is not a guest. A bot
 /// must be registered (`org_bot_members`) and is called by its registered name, and its owner must be able to work on the
 /// board; whose work it then starts on at once is its `accepts_from` (decided when the work runs, `work::trust`).
-/// A lead bot (`acting_as`) assigns only its owner's other registered bots.
+/// A lead bot (`acting_as`) assigns only its owner's other registered bots. Whoever has the task already (`current`) can keep it.
 fn validate_assignee(
     tx: &mut Tx<'_>,
     sc: &Scope,
@@ -4116,7 +4130,9 @@ fn validate_assignee(
         && perm::can(tx, &u, Perm::ReadTasks, &target)?
         && perm::can(tx, user, Perm::ReadTasks, &target)?
         && people::manages(tx, &sc.org_id, &user.id, &u.id)?;
-    if !active || !(works_here || managed) {
+    // Somebody the caller is not told about here is refused like anyone else who is not on the board.
+    let named = current == Some(&a) || named_here(tx, user, sc)?.is_none_or(|ids| ids.contains(&u.id));
+    if !active || !named || !(works_here || managed) {
         let who = if a.is_bot() { format!("Bots of {}", u.name) } else { u.name.clone() };
         return Err(MiniError::invalid(format!("{who} cannot work on this board: {} is not a member of it.", u.name)));
     }

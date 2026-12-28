@@ -239,6 +239,37 @@ fn an_offer_stands_while_whoever_made_it_can_still_make_it() {
 }
 
 #[test]
+fn who_came_through_a_share_gives_work_to_the_people_of_the_project() {
+    let t = two();
+    let (rae, rae_id) = t.p.join(&t.w.op, &t.w.org, "rae@acme.test", "member", &[&t.w.eng]);
+    let fields = json!([{"id": "tester", "name": "Tester", "type": "person"}, {"id": "size", "name": "Size", "type": "number"}]);
+    t.p.ok(t.p.put(&format!("/workspaces/{}/apps/dev.mini.teamboard/config", t.w.eng), &t.priya, json!({"values": {"fields": fields}})));
+    t.shared();
+    let tasks = format!("{}/tasks", t.project());
+    let give = |who: &str, to: &str| t.p.post(&tasks, who, json!({"title": "Try it", "assignee": format!("user:{to}")}));
+    let test = |who: &str, to: &str| t.p.post(&tasks, who, json!({"title": "Try it", "fields": {"Tester": to}}));
+    let said = |r: Resp| (r.0, r.1["error"]["message"].as_str().unwrap_or("").to_string());
+
+    // Nobody in the project has worked with Rae, so for Nia it is as with somebody of another workspace.
+    let (status, words) = said(give(&t.nia, &rae_id));
+    assert_eq!((status, words.contains("is not a member of it")), (400, true), "{words}");
+    assert_eq!(said(give(&t.nia, &t.uma_id)).0, 400);
+    for written in [rae_id.as_str(), "rae@acme.test"] {
+        assert_eq!(said(test(&t.nia, written)), (400, format!("Tester: '{written}' is not a member of this board.")));
+    }
+    assert_eq!((give(&t.nia, &t.nia_id).0, test(&t.nia, &t.nia_id).0), (200, 200));
+
+    // Rahul can, and what he chose stays when Nia changes something else.
+    let one = t.p.ok(test(&t.rahul, &rae_id))["task"]["id"].as_str().unwrap().to_string();
+    let kept = t.p.ok(t.p.patch(&format!("/tasks/{one}"), &t.nia, json!({"fields": {"Tester": rae_id, "Size": 3}})));
+    assert_eq!(kept["task"]["fields"].as_object().unwrap().len(), 2, "{kept}");
+    let two = t.p.ok(give(&t.rahul, &rae_id))["task"]["id"].as_str().unwrap().to_string();
+    t.p.ok(t.p.patch(&format!("/tasks/{two}"), &t.nia, json!({"title": "Try it again", "assignee": format!("user:{rae_id}")})));
+    // Rae has work here now, so Nia knows her.
+    assert_eq!((give(&t.nia, &rae_id).0, give(&rae, &rae_id).0), (200, 200));
+}
+
+#[test]
 fn it_ends_from_either_side_and_with_the_workspace() {
     // Either side stops it.
     for owner in [true, false] {
