@@ -57,7 +57,7 @@ export function SharedPage(props: PageProps) {
   );
   return (
     <Page><Body max={720}>
-      <PageHead icon="layers" title="Shared between apps" sub="Apps read each other's data only after you say yes. You can change that here at any time." />
+      <PageHead icon="layers" title="Shared between apps" sub="Apps use each other's data only after you say yes. You can change that here at any time." />
       {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data ? <Loading rows={3} /> : (
         <>
           {pairs.length > 0 && (

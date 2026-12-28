@@ -2480,6 +2480,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             if def.side_effect != SideEffect::None {
                 crate::together::answered(state, &actor, req.task.as_deref(), &def.id, &req.input, &output);
                 state.widgets.touched(&app.id);
+                if let Some(caller) = &calls_for {
+                    crate::made_access::changed(state, caller, app, def);
+                }
             }
             // A read (`sideEffect: none`) an app's own view makes of its own action is not worth a row: any view that
             // refreshes would fill the log (CR RC5). Writes, other actors and other apps' actions are always logged.

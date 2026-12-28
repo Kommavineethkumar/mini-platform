@@ -96,7 +96,7 @@ impl T {
         if !verbs.is_empty() {
             m["sharedData"] = json!([{ "id": "clients", "title": "Clients", "description": "Who we work for.", "fields": [{ "id": "name", "name": "Name", "kind": "text" }], "record": { "kind": "customer", "one": "client", "name": "name" } }]);
         }
-        let mut body: String = m["actions"].as_array().unwrap().iter().map(|a| format!("{}(i, c) {{ return {{ did: true }}; }},\n async ", a["id"])).collect();
+        let mut body: String = m["actions"].as_array().unwrap().iter().map(|a| format!("{}(i, c) {{ if (i.no) throw new Error(\"You can look at these records but not change them.\"); return {{ did: true }}; }},\n async ", a["id"])).collect();
         body.push_str(r#""shared.data.host.v1"() { return { rows: [{ _id: "c1", name: "Ada" }] }; }"#);
         self.install(m, format!("export default {{ async {body} }};")).await;
     }
@@ -171,6 +171,9 @@ impl T {
 async fn looking_needs_no_more_than_the_install_and_each_kind_of_change_is_asked_once_by_itself() {
     let t = T::start().await;
     assert_eq!((t.call(LIST).await.0, t.asked().await), (200, 0));
+    let (_, (st, r)) = t.answered("/api/v1/actions/invoke", json!({ "action": ADD, "input": { "no": true } }), "allow_once").await;
+    assert_ne!(st, 200, "{r}");
+    assert!(t.page().await["kinds"][0]["changedAt"].is_null(), "a change the other app turned down is none");
     let (q, (st, r)) = t.ask(ADD, "allow_always").await;
     assert_eq!((st, q["summary"].as_str()), (200, Some("Job sheet wants to change “Clients” in Client book")), "{r}");
     assert_eq!((t.call(ADD).await.0, t.asked().await), (200, 0), "one yes is enough");

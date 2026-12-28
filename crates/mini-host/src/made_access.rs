@@ -165,7 +165,13 @@ pub(crate) async fn pass(state: &S, actor: &Actor, ctx: &Context, reader: &Insta
         // They may have chosen less while the question stood.
         closed(state, reader, other, def)?;
     }
-    note(state, reader, other, &kind, change)
+    // A change is one once it is made (`changed`): somebody who may only look can say yes here and still be told no by the other app.
+    note(state, reader, other, &kind, (!change).then_some(false))
+}
+pub(crate) fn changed(state: &HostState, reader: &InstalledApp, other: &InstalledApp, def: &ActionDef) {
+    if let Some(kind) = kind_between(reader, other, &def.id).filter(|_| def.side_effect != SideEffect::None) {
+        let _ = note(state, reader, other, &kind, Some(true));
+    }
 }
 
 async fn ask(state: &S, actor: &Actor, ctx: &Context, reader: &InstalledApp, other: &InstalledApp, kind: &str, effect: SideEffect) -> MiniResult<()> {
@@ -248,15 +254,19 @@ fn kind_of(app: &str, action: &str) -> String {
     parts(action).filter(|(a, _)| a == app).map_or_else(|| WHOLE.to_string(), |(_, k)| k)
 }
 
-/// When it was last used, and what both were called then.
-fn note(state: &HostState, reader: &InstalledApp, other: &InstalledApp, kind: &str, change: bool) -> MiniResult<()> {
+/// When it was last used (a change: `Some(true)`), and what both were called then.
+fn note(state: &HostState, reader: &InstalledApp, other: &InstalledApp, kind: &str, used: Option<bool>) -> MiniResult<()> {
     let mut e = entry(state, &reader.id, &other.id, kind)?;
     let title = title_of(&other.manifest, kind).unwrap_or_default();
-    let at = if change { e.changed_at } else { e.looked_at };
-    if at.is_some_and(|at| now_ms() - at < NOTE_MS) && e.app_name == other.manifest.name && e.title == title {
+    let fresh = used.is_none_or(|change| (if change { e.changed_at } else { e.looked_at }).is_some_and(|at| now_ms() - at < NOTE_MS));
+    if fresh && e.app_name == other.manifest.name && e.title == title {
         return Ok(());
     }
-    if change { e.changed_at = Some(now_ms()) } else { e.looked_at = Some(now_ms()) }
+    match used {
+        Some(true) => e.changed_at = Some(now_ms()),
+        Some(false) => e.looked_at = Some(now_ms()),
+        None => {}
+    }
     (e.app_name, e.title) = (other.manifest.name.clone(), title);
     keep(state, &reader.id, &other.id, kind, &e)
 }
@@ -314,7 +324,7 @@ pub(crate) fn set_used(state: &HostState, reader: &InstalledApp, other: &Install
     if !between(reader, other) {
         return Ok(());
     }
-    note(state, reader, other, set, false)
+    note(state, reader, other, set, Some(false))
 }
 
 // ---------------------------------------------------------------- apps that come and go
