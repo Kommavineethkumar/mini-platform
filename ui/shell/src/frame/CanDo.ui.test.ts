@@ -5,7 +5,6 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { closeTeam, teamSheet } from "../state/aboutStore";
 import { rankItems } from "../state/rank";
-import { readAnew } from "../state/sameRead";
 import { canDoSheet, closeCanDo, openCanDo, teamJobs } from "../state/canDoStore";
 import { awaySheet, closeAway } from "../state/coverStore";
 import { rulesSheet } from "../state/teamRulesOpen";
@@ -44,7 +43,7 @@ const ASHA = { userId: "u_asha", name: "Asha", role: "admin" }, ME = { userId: "
 
 beforeEach(async () => {
   root = document.createElement("div"); document.body.appendChild(root);
-  resetAloneForTests(); readAnew(); portal.members = [ME, ASHA]; be("member");
+  resetAloneForTests(); portal.members = [ME, ASHA]; be("member");
   act(() => render(h(CanDoDialog, {}), root)); await flush();
 });
 afterEach(() => { act(() => { closeCanDo(); closeTeam(); closeAway(); closeGoals(); closeDiscussions(); closeActivity(); closeShelf(); closeWhoSees(); closeAsk(); peopleOpen.value = false; paletteOpen.value = false; render(null, root); }); root.remove(); contexts.value = null; layout.value = { ...layout.value, items: [] }; });

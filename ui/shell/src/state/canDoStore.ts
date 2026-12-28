@@ -44,7 +44,7 @@ function startNote(): void { paletteSeed.value = "new note "; paletteOpen.value 
 export const teamJobs = computed<JobGroup[]>(() => {
   const scope = sharedPlace.value;
   if (!scope) return [];
-  const front = discussable(focused.value?.id), self = !!scope.self, look = looksOnly(scope);
+  const front = discussable(focused.value?.id), self = !!scope.self, look = looksOnly(scope), writes = mayRun({ id: "platform.team.message.send.v1" });
   const talk: Job = front ? { id: "talk", title: look ? `Read what is said about “${front.title}”` : `Talk about “${front.title}”`, sub: look ? "Its comments open beside it" : "Its comments open beside it. Type @ and a name to tell somebody", icon: "chat", open: () => openDiscussion(front) }
     : { id: "talk", title: "Find what your team talks about", sub: "Every item with comments, open questions and decisions", icon: "chat", open: openDiscussionList };
   const here: Job = { id: "here", title: "See who is here now", sub: "Go to what a teammate has open, or follow along", icon: "users", open: openPeopleHere };
@@ -53,7 +53,7 @@ export const teamJobs = computed<JobGroup[]>(() => {
   const goals = self && { id: "goals", title: "See what you are working toward", sub: "The goals here, how far each one is, and how the week went", icon: "flag" as const, open: () => openGoals(scope) };
   const know: { title: string; jobs: (Job | false)[] } = { title: "Know your team", jobs: [
     look && here,
-    teamScope.value?.self != null && { id: "meet", title: "Meet your team", sub: "What everybody does, and how to reach them", icon: "user", open: () => openTeam() },
+    teamScope.value?.self != null && { id: "meet", title: "Meet your team", sub: writes ? "What everybody does, and how to reach them" : "What everybody does, and when they are usually here", icon: "user", open: () => openTeam() },
     self && { id: "ask", title: "Find out who to ask", sub: "Who looks after what here", icon: "info", open: () => openAsk(scope) },
     { id: "see", title: "Check who can see this", sub: "Everyone who can see what is shared here, and who can change it", icon: "eye", open: () => openWhoSees(scope) },
   ] };
@@ -66,7 +66,7 @@ export const teamJobs = computed<JobGroup[]>(() => {
     // Theirs, whatever their role here: the note is their own, and a message goes through the organisation.
     { title: "Write", jobs: [
       appById.value.has(NOTES) && { id: "note", title: "Write a note for yourself", sub: "Only you see it, also while you are here", icon: "note", open: startNote },
-      self && mayRun({ id: "platform.team.message.send.v1" }) && { id: "message", title: "Write to a teammate", sub: "Pick somebody, and your message goes to their inbox", icon: "send", open: () => openTeam() },
+      self && writes && { id: "message", title: "Write to a teammate", sub: "Pick somebody, and your message goes to their inbox", icon: "send", open: () => openTeam() },
     ] },
     know,
   ] : [

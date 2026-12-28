@@ -38,7 +38,7 @@ function Team({ scope, who, write }: { scope: CollabScope; who?: string; write: 
   if (writing && all) return <Write scope={scope} mine={mine ?? null} onBack={write ? closeTeam : () => setWriting(false)} backWord={write ? "Cancel" : "Back to the team"} />;
   if (meets) return <FindTimeDialog scope={scope} m={meets} onBack={() => { setBack(meets.id); setMeets(null); }} onClose={closeTeam} />;
   return (
-    <Dialog class="meet-team" title={`Your team in ${place}`} sub="What everybody does, how to reach them, and when they are usually here." width={620} onClose={closeTeam} footer={<Button onClick={closeTeam}>Close</Button>}>
+    <Dialog class="meet-team" title={`Your team in ${place}`} sub={canWriteTo.value ? "What everybody does, how to reach them, and when they are usually here." : "What everybody does, and when they are usually here."} width={620} onClose={closeTeam} footer={<Button onClick={closeTeam}>Close</Button>}>
       {all && people ? <>
         {(may || mine) && (
           <section class="meet-team-me" aria-label="What you say about yourself">

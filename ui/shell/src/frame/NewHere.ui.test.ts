@@ -136,7 +136,7 @@ describe("who sees it", () => {
     await show();
     expect(texts(".look-only p")).toEqual(["You are a guest of Acme. You can open and read everything that is shared here, but not change it or write messages."]);
     expect(texts(".home-row-title")).toEqual(["Atlas brief"]);
-    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Got it"]);
+    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "See what you can do here", "Got it"]);
     await press("Ask for access");
     expect(seeSheet.value).toMatchObject({ ask: true, scope: { label: { workspace: "Design" } } });
     closeWhoSees();
