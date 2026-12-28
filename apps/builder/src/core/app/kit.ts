@@ -61,6 +61,9 @@ const BASE_CSS = [
   "p{margin:0}",
   // A tick box is 18px and answers a press 5px around it (28px in all). `:where` lets any rule of the app's win.
   ':where(input[type="checkbox"],input[type="radio"]){position:relative;flex:none;width:18px;height:18px;margin:0;accent-color:var(--accent)}',
+  // On Linux the browser draws an empty one white, also in the dark.
+  ':where(input[type="checkbox"]:not(:checked,:indeterminate),input[type="radio"]:not(:checked)){appearance:none;border:1.5px solid var(--muted);border-radius:4px;background:var(--card)}',
+  ':where(input[type="radio"]:not(:checked)){border-radius:50%}',
   ':where(input[type="checkbox"],input[type="radio"])::before{content:"";position:absolute;inset:-5px}',
   ":focus-visible{outline:2px solid var(--accent);outline-offset:2px}",
   // The browser's own placeholder grey is under 3:1 on a card.
