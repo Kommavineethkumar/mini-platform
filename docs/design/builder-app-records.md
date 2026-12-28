@@ -113,6 +113,7 @@ A field of type `file` keeps a picture or a document with its record: a receipt,
 
 - A field of type `files` holds up to 12 of them as a list, `[]` when there is none (`{ type: "file", many: true }` in `core/app/records.ts`).
   A record from before the field changed keeps its file: one becomes the first of several, and several show the first as the one.
+  When two people change it at once, what each added and took away holds.
 - `await mini.keepFile(file)` reads the file the person picked. A photo over 400 KB is drawn again as a JPEG of at most 1600 pixels.
   Anything over 2 MB after that is refused in a sentence. `await mini.fileUrl(kept)` gives the address for an `<img>` or a download.
 - `mini.viewFile(kept, all)` opens a file in Mini's own viewer (`core/app/fileView.ts`): a picture large, and at its full size on a

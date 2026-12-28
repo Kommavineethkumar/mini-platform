@@ -274,8 +274,9 @@ function months() {
 }`] : []),
   ].join("\n");
 
-  const long = rest.filter((f) => f.type === "long");
-  const facts = rest.filter((f) => f.type !== "long" && f !== status);
+  const wide = (f: OwnKey) => f.type === "long" || f.type === "file" || f.type === "files";
+  const long = rest.filter(wide);
+  const facts = rest.filter((f) => !wide(f) && f !== status);
   // A number that adds up is written as one; every other field shows as its kind does (blocks.ts `tableFields`).
   const fact = (f: OwnKey) => (adds.has(f) ? [f.key, js(`numberWords(r.${f.key})`)] as const : f.key);
   const dueSet = due ? [`counted(rows(MAIN).filter(soon).length || "nothing", "coming up", "coming up")`] : [];

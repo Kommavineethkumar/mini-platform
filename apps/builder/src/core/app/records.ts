@@ -644,6 +644,14 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     return out;
   };
 
+  /** The files of a field that holds several, after two changes to `was`; undefined where there is nothing to join, or too many. */
+  const bothFiles = (f: TableField, was: unknown, mine: unknown, there: unknown): unknown[] | undefined => {
+    if (!f.many || !Array.isArray(was) || !Array.isArray(mine) || !Array.isArray(there) || equal(was, there)) return undefined;
+    const has = (list: unknown[], k: unknown) => list.some((o) => (o as { id?: unknown } | null)?.id === (k as { id?: unknown } | null)?.id);
+    const out = [...there.filter((k) => has(mine, k) || !has(was, k)), ...mine.filter((k) => !has(was, k) && !has(there, k))];
+    return out.length > limits.files ? undefined : out;
+  };
+
   /** What stands in a record beside its fields, for Mini alone. */
   const aside = (r: Record<string, unknown>, t?: Pick<TableSpec, "fields">): string[] => {
     const olds = new Set((t?.fields ?? []).flatMap((f) => (f.moved ?? []).map((o) => o.name)));
@@ -801,7 +809,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     return { ...out, id: r.id, createdAt: at(r.createdAt), updatedAt: at(r.updatedAt) } as AppRecord;
   };
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, over, holder, needed, make, id, order, read };
+  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, bothFiles, over, holder, needed, make, id, order, read };
 }
 
 // ---- where records are kept --------------------------------------------------------------------------
@@ -1167,6 +1175,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             const had = (opened && typeof opened === "object" ? opened : {}) as Record<string, unknown>;
             // Left alone, so not looked at either: what it points to may be gone by now. A form gives text, also for a number.
             for (const f of t.fields) if (had[f.name] !== undefined && (JSON.stringify(given[f.name]) === JSON.stringify(had[f.name]) || (f.type === "number" && String(given[f.name]) === String(had[f.name])))) delete given[f.name];
+            // Two people changed the files of one field: what each added and took away holds.
+            const joined = new Set<string>();
+            for (const f of t.fields) {
+              const both = tools.bothFiles(f, had[f.name], given[f.name], from[f.name]);
+              if (both) { given[f.name] = both; joined.add(f.name); }
+            }
             const next = tools.make(cfg.tables, t, given, from, rowsOf, true, real ? held.get(t.name)?.find : undefined);
             for (const f of t.fields) if (had[f.name] !== undefined && JSON.stringify(next[f.name]) === JSON.stringify(had[f.name])) next[f.name] = from[f.name];
             tools.along(t, next, from);
@@ -1174,7 +1188,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             const over = t.fields.filter((f) => {
               const [mine, there, was] = [next[f.name], from[f.name], had[f.name]].map((v) => JSON.stringify(v));
               const heard = `${t.name}/${from.id}/${f.name}/${there}`;
-              if (!real || was === undefined || there === was || there === mine || told.has(heard)) return false;
+              if (!real || was === undefined || there === was || there === mine || joined.has(f.name) || told.has(heard)) return false;
               told.add(heard);
               return true;
             });
