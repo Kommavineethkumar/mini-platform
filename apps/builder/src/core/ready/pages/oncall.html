@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>On call</title>
+<style>
+/*together*/
+
+/* Who to tell, to be read at a glance. */
+.duty { display: grid; gap: 16px; padding: 24px; }
+.duty h2 { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+.who { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.who > .face { min-width: 52px; height: 52px; border-radius: 26px; font-size: 18px; }
+.who > .face + .face { margin-inline-start: -22px; box-shadow: 0 0 0 3px var(--card); }
+.who > .grow { min-width: 180px; }
+/* How much of the shift is over. */
+.gone { height: 8px; overflow: hidden; border-radius: 4px; background: var(--rest); }
+.gone i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+.note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.list + .note, h2 + .note, .person + .note { margin-top: 10px; }
+.item .press { font-weight: 600; }
+.item[data-done] .press { color: var(--muted); font-weight: 400; text-decoration: line-through; }
+.item .about { color: var(--accent); font-size: 13px; font-weight: 400; text-decoration: none; }
+.day { padding-top: 14px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.day:first-child { padding-top: 0; }
+@media (max-width: 480px) { .duty { padding: 18px; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>On call</h1><p class="sub">Who to tell now, and what the next one should know</p></div><button class="button primary" type="button" id="new" data-mini-needs="add shifts">Add shifts</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a shift of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="now">Now</button>
+    <button type="button" role="tab" data-view="shifts">Shifts</button>
+    <button type="button" role="tab" data-view="past">Handed over</button>
+  </nav>
+
+  <section class="view" data-tab="now">
+    <section class="panel duty" id="duty" aria-label="On call now"></section>
+    <section class="panel" id="handed"><h2 id="handed-by"></h2><p class="note" id="handed-note"></p></section>
+    <section class="panel"><div class="head"><h2 class="grow">Still open</h2><button class="button" type="button" id="add-point" data-mini-needs="add points">Add what is open</button></div><ul class="list" id="points"></ul><p class="sub" id="points-none">Nothing is open. What the next one has to go on with is listed here, and goes along at every handover until it is done.</p></section>
+  </section>
+  <section class="view" data-tab="shifts" hidden>
+    <div class="head"><h2 class="grow" id="ahead-name"></h2><div class="whose" id="whose"></div><button class="button" type="button" id="week" data-mini-needs="add shifts">Same again next week</button></div>
+    <div class="panel"><ul class="list" id="ahead"></ul><p class="sub" id="ahead-none">Say who is on call and until when. A time nobody has is shown here too.</p></div>
+    <p class="sub">Times are on your own clock. In a shared app, teammates in other places see them on theirs.</p>
+  </section>
+  <section class="view" data-tab="past" hidden>
+    <div class="panel"><ul class="list" id="past"></ul><p class="sub" id="past-none">Each shift that is over stands here with what was handed over.</p></div>
+  </section>
+</main>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"shifts":{"one":"shift","many":"shifts","title":"who","fields":{"who":"text!","start":"datetime!","end":"text!","days":"number","note":"long","taken":"text"},"labels":{"who":"who is on call","start":"from","end":"until","days":"for how many days","note":"what the next one should know","taken":"taken over at"}},
+ "points":{"one":"open thing","many":"open things","title":"what","fields":{"what":"text!","who":"text","detail":"long","about":"record: incident","done":"yesno"},"labels":{"what":"what is open","who":"who has it","detail":"what to know","about":"the incident it is about"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { shifts: mini.table("shifts"), points: mini.table("points") };
+/** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
+const PARTS = {};
+const WHO = { shifts: ["who"], points: ["who"] };
+// The end is kept as text, so that Schedule shows a shift once.
+const MOMENTS = { shifts: { end: "datetime-local" } };
+const QUIET = { shifts: ["note", "taken"], points: ["done"] };
+const CHECK = {
+  shifts: (v) => (!(v.end > v.start) ? "The shift ends before it begins." : v.days != null && !(v.days >= 1 && v.days <= 31) ? "Give the days as a number from 1 to 31." : ""),
+};
+
+//together
+
+const dayIn = (at) => at.slice(0, 10);
+const ms = (at) => +new Date(at);
+const now = () => timeOf(new Date());
+const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+const first = (name) => name.split(" ")[0];
+const both = (names) => names.join(names.length > 2 ? ", " : " and ");
+const whenIn = (at) => `${nearly(dayIn(at))}, ${clock(at)}`;
+/** The form with only these fields in it. */
+function only(...names) {
+  const all = [...$("editor-fields").querySelectorAll("[name]")];
+  for (const el of all) el.closest(".label").hidden = !names.includes(el.name);
+  all.find((el) => names.includes(el.name)).focus();
+}
+
+// ---- Shifts ----
+const shifts = () => rows("shifts").filter((s) => s.end > s.start).sort((a, b) => a.start.localeCompare(b.start));
+const onCall = () => shifts().filter((s) => s.start <= now() && s.end > now());
+/** The shift that ends as this one begins, of somebody else. */
+const before = (s) => shifts().filter((x) => x.start < s.start && !same(x.who, s.who) && Math.abs(ms(s.start) - ms(x.end)) < 3600000).pop();
+const waits = (s) => !s.taken && !!before(s) && ms(s.start) - Date.now() < 3600000;
+const open = () => rows("points").filter((p) => !p.done).sort((a, b) => a.createdAt - b.createdAt);
+/** Whoever begins has what is still open, and the times say when that really was. */
+function takeOver(s) {
+  const last = before(s), at = now(), done = [], set = (table, r, values) => done.push([table, r, TABLES[table].update(r.id, values)]);
+  set("shifts", s, { taken: at, ...(s.start > at && { start: at }) });
+  if (last.end > at) set("shifts", last, { end: at });
+  const mine = open().filter((p) => !p.who || same(p.who, last.who));
+  for (const p of mine) set("points", p, { who: s.who });
+  undoToast(line("You are on call", mine.length && `${count(mine.length, "open thing")} came with it`), () => takeBack(done));
+}
+function handOver(s) {
+  edit("shifts", { id: s.id, title: "What the next one should know", why: "They see it when their shift begins. What is still open goes along by itself." });
+  only("note");
+  $("editor-remove").hidden = true;
+}
+function addShifts(who) {
+  const start = who ? now() : shifts().reduce((at, s) => (s.end > at ? s.end : at), now()), on = (at, n) => addDays(dayIn(at), n) + at.slice(10);
+  edit("shifts", { given: { who, start, end: timeOf(new Date(ms(start) + 8 * 3600000)), days: 1 }, title: "New shifts", why: "The same hours on each of the days, on your own clock.", then: (s) => { for (let n = 1; n < s.days; n += 1) add("shifts", { who: s.who, start: on(s.start, n), end: on(s.end, n) }); } });
+}
+const changeShift = (s) => { edit("shifts", { id: s.id }); only("who", "start", "end"); };
+
+// ---- Now ----
+function drawNow() {
+  const on = onCall(), next = shifts().find((s) => s.start > now()), own = on.find((s) => isMe(s.who)), turn = [...on, next].find((s) => s && isMe(s.who) && waits(s)), late = on.find((s) => waits(s) && !isMe(s.who));
+  const until = on.map((s) => s.end).sort()[0], from = on.map((s) => s.start).sort().pop();
+  const then = next && (same(until, next.start) ? `then ${next.who}` : `next is ${next.who}, ${whenIn(next.start)}`);
+  const acts = [
+    turn && changer(`Take over from ${first(before(turn).who)}`, "primary", "shifts", turn.id, () => takeOver(turn), "over"),
+    own && changer(own.note ? "Change what you hand over" : "Write what you hand over", "", "shifts", own.id, () => handOver(own), "note"),
+    !on.length && adder("I am on call now", "", "shifts", () => addShifts(me()), "on"),
+    ...(on[0] ? talk("shifts", on[0]) : [])].filter(Boolean);
+  mini.viewing?.(on[0] ? "shifts" : undefined, on[0]?.id);
+  $("duty").replaceChildren(...[
+    make("div", "who", on.map((s) => face(s.who)), make("div", "grow", make("p", on.length ? "state good" : "state bad", on.length ? "On call now" : "Nobody is on call now"), make("h2", "", on.length ? both(on.map((s) => s.who)) : next ? `${next.who} is next` : "Who can be told?"),
+      make("p", "sub", on.length ? line(`Until ${whenIn(until)}`, then) : next ? `From ${whenIn(next.start)}` : "Add who is on call, so that everybody knows who to tell."), late && make("p", "bad", `${late.who} has not taken over yet`))),
+    on.length && make("div", "gone", make("i")), acts.length && make("div", "toolbar", acts)].filter(Boolean));
+  if (on.length) $("duty").querySelector("i").style.width = `${Math.round((100 * (Date.now() - ms(from))) / (ms(until) - ms(from)))}%`;
+  const last = on.map(before).find((s) => s?.note);
+  $("handed").hidden = !last;
+  $("handed-by").textContent = last ? `What ${first(last.who)} handed over` : "";
+  $("handed-note").textContent = last?.note || "";
+  const all = open(), done = rows("points").filter((p) => p.done && Date.now() - p.updatedAt < 86400000);
+  $("points").replaceChildren(...[...all, ...done].map(pointRow));
+  $("points-none").hidden = all.length + done.length > 0;
+}
+/** What it is about is kept in the team's app for incidents. Pressed, it opens there. */
+function aboutOf(p) {
+  if (!p.about?.name) return null;
+  return mini.records && p.about.ref ? Object.assign(button(p.about.name, "press", () => mini.records("incident").show(p.about), `about ${p.id}`), { className: "press about" }) : make("span", "sub", p.about.name);
+}
+function pointRow(p) {
+  const li = make("li", "item", ticker("points", p, p.what), make("div", "grow", nameOf("points", p, p.what), p.detail && make("p", "sub note", p.detail), aboutOf(p)), p.done ? person(p.who) : taker("points", p.id, p.who, p.what, () => changeAll("points", [[p.id, { who: me() }]], `Yours: ${short(p.what)}`)), ...(p.done ? [] : talk("points", p)));
+  li.toggleAttribute("data-done", p.done);
+  return li;
+}
+
+// ---- Shifts to come, and the ones that are over ----
+const hours = (s) => `${clock(s.start)} to ${dayIn(s.end) === dayIn(s.start) ? clock(s.end) : whenIn(s.end)}`;
+function drawAhead() {
+  drawWhose($("whose"));
+  const every = shifts().filter((s) => s.end > now()), all = every.filter((s) => forMe(s.who));
+  let until = now(), day = "";
+  $("ahead-name").textContent = every.length ? "Who is on call when" : "No shifts yet";
+  $("ahead").replaceChildren(...(mine ? all : every).flatMap((s) => {
+    const gap = !mine && s.start > until && make("li", "item", make("span", "bad", `Nobody from ${whenIn(until)} to ${whenIn(s.start)}`)), at = dayIn(s.start), head = at !== day && make("li", "day", nearWords(at));
+    const early = gap && dayIn(until) !== at;
+    if (s.end > until) until = s.end;
+    day = at;
+    return [early && gap, head, !early && gap, make("li", "item", make("div", "grow", person(s.who), make("p", "sub", hours(s))), s.start <= now() && make("span", "state good", "Now"), named(changer("Change", "quiet", "shifts", s.id, () => changeShift(s), `shift ${s.id}`), `Change the shift of ${s.who}, ${whenIn(s.start)}`))].filter(Boolean);
+  }));
+  $("ahead-none").hidden = all.length > 0;
+  $("ahead-none").textContent = mine && every.length ? "None of these is yours." : "Say who is on call and until when. A time nobody has is shown here too.";
+  $("week").hidden = !shifts().length;
+}
+function drawPast() {
+  const all = shifts().filter((s) => s.end <= now()).reverse().slice(0, 60);
+  $("past").replaceChildren(...all.map((s) => make("li", "item", make("div", "grow", person(s.who), make("p", "sub", line(nearWords(dayIn(s.start)), hours(s))), make("p", s.note ? "note" : "sub", s.note || "Nothing was written down")), changer(s.note ? "Change" : "Write it down", "quiet", "shifts", s.id, () => handOver(s), `past ${s.id}`))));
+  $("past-none").hidden = all.length > 0;
+}
+
+function openRecord(table, r) { show(table === "points" || onCall().some((s) => s.id === r.id) ? "now" : r.end > now() ? "shifts" : "past"); }
+$("new").addEventListener("click", () => addShifts());
+$("add-point").addEventListener("click", () => edit("points", { given: { who: onCall().find((s) => isMe(s.who))?.who || onCall()[0]?.who || me() }, title: "What is still open", why: "It stays here until it is done, whoever is on call." }));
+/** The last seven days of the plan once more, each a week later. */
+$("week").addEventListener("click", () => {
+  const all = shifts(), last = all[all.length - 1].start, on = (at, n) => addDays(dayIn(at), n) + at.slice(10);
+  const added = all.filter((s) => s.start > on(last, -7)).map((s) => add("shifts", { who: s.who, start: on(s.start, 7), end: on(s.end, 7) }));
+  undoToast(`${count(added.length, "shift")} added`, () => { for (const s of added) TABLES.shifts.remove(s.id); });
+});
+let minute = now();
+setInterval(() => { if (!document.hidden && minute !== now()) { minute = now(); redraw(); } }, 1000);
+
+const widget = (own) => {
+  const ahead = own("shifts").filter((s) => s.end > now()).sort((a, b) => a.start.localeCompare(b.start)), left = own("points").filter((p) => !p.done).length;
+  return { label: "On call", value: ahead[0]?.start <= now() ? first(ahead[0].who) : "Nobody", caption: left ? `${count(left, "thing")} still open` : "Nothing is open", items: ahead.slice(0, 4).map((s) => ({ title: s.who, subtitle: `Until ${whenIn(s.end)}`, time: ms(s.start), table: "shifts", record: s.id })) };
+};
+const reminders = (own) => own("shifts").filter((s) => isMe(s.who)).flatMap((s) => [
+  { at: ms(s.start), text: `You are on call until ${whenIn(s.end)}` },
+  { at: ms(s.end) - 15 * 60000, text: "Your shift ends in 15 minutes. Write what the next one should know." },
+]);
+function draw() { drawNow(); drawAhead(); drawPast(); }
+
+// ---- Examples ----
+{
+  const at = (hours) => timeOf(new Date(Date.now() + hours * 3600000));
+  TABLES.shifts.examples([
+    { who: "Jonas Berg", start: at(-13), end: at(-5), note: "Quiet until four. The nightly copy took twice as long as usual, and I don't know why yet." },
+    { who: "Priya Nair", start: at(-5), end: at(3), taken: at(-5) },
+    { who: "Tom Reed", start: at(3), end: at(11) },
+    { who: "Jonas Berg", start: at(11), end: at(19) },
+  ]);
+  TABLES.points.examples([
+    { what: "Find out why the nightly copy is slow", who: "Priya Nair", detail: "It began on Sunday. The disk is not full." },
+    { what: "Ring the card company back about the test account", who: "" },
+    { what: "Turn the second machine on again", who: "Jonas Berg", done: true },
+  ]);
+}
+redraw();
+</script>
+</body>
+</html>

@@ -13,7 +13,7 @@ export const TEAMS: readonly ReadyApp[] = [
     next: ["Have a usual list for each kind of job", "Add a short note after each week", "Let the new person write what was missing"] },
   { id: "incident", name: "Incidents", group: "Team", find: "outage down broken status page emergency problem on call postmortem support it disruption", icon: "alarm",
     text: "For when something stops working: say what is wrong and who leads, move it from looking into it to over, write updates that everybody reads, count how long it takes and when the next word is due, copy a text for customers, and keep what to do after.",
-    has: ["How long it takes, who leads, and what is known", "A short text for customers to copy", "What to do after, with who and by when"],
+    has: ["How long it takes, who leads, and who helps", "A short text for customers to copy", "A look back, and what to do after with who and by when"],
     next: ["Show which part breaks most often on a chart", "Add a list of who to call for what", "Let me attach a picture to an update"] },
   { id: "runsheet", name: "Event day", group: "Team", find: "run sheet running order schedule programme timeline wedding fair conference workshop volunteers show", icon: "flag",
     text: "The plan of an event minute by minute for everybody who helps: what is on now and next with the time left, who does it and where, move everything that is still to come when it runs late, tick off what is done, print it and copy it.",
@@ -35,4 +35,8 @@ export const TEAMS: readonly ReadyApp[] = [
     text: "For a school, a club or any group where many people help now and then: what there is to do, when, and how many people it takes. Everybody puts their own name down with one press, whoever comes when all places are taken is in reserve, and I see at once where people are still needed. Say thank you to everybody who helped.",
     has: ["Put your name down, or say you can't come", "Where people are still needed, to copy into a chat", "Plan the same day again with every job on it"],
     next: ["Let somebody bring children or friends along", "Show each day as a page to print for the door", "Add what each helper has to bring"] },
+  { id: "oncall", name: "On call", group: "Team", find: "on-call duty standby shift handover hand over rota roster pager night weekend escalation who to call time zone incident support it", icon: "phone",
+    text: "For a team that takes turns to be reachable: who is on call now and until when, the shifts to come with every time nobody has, and a handover. Whoever ends a shift writes what the next one should know, the next one takes over with one press, and what is still open goes along until it is done. Each person sees the times on their own clock.",
+    has: ["Who to tell now, and who is next", "Take over with one press, with what is still open", "Times nobody has, before they come"],
+    next: ["Add a second person for when the first does not answer", "Count how many nights each of us had", "Let two people swap a shift"] },
 ];
