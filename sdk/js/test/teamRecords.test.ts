@@ -1602,6 +1602,22 @@ describe("who can do what", () => {
     await expect(b.setRole({ can: "view", person: { id: "ana", name: "Ana" } })).rejects.toThrow("Ana looks after this app");
   });
 
+  it("Mini lets go of the records' names when somebody no longer sees them, when sharing stops and when what was kept is deleted", async () => {
+    const { o, ana, ben, a } = await shop(), gone = (p: typeof ana) => p.host.postsOf("shared.gone").map((m) => m.payload);
+    await a.setRole({ can: "view" }); await settle();
+    expect(gone(ana)).toEqual([]);
+    await a.setRole({ can: "none", person: { id: "ben", name: "Ben" } }); await settle();
+    expect(gone(ana)).toEqual([{ under: "record:" }]);
+    // From then on Mini has no names: a second person changes nothing.
+    await a.setRole({ can: "none" }); await settle();
+    expect(gone(ana)).toHaveLength(1);
+    await a.stop({}); await settle();
+    expect(gone(ana)).toHaveLength(2);
+    const bossP = o.person("boss", "admin"), boss = await bossP.open();
+    await boss.deleteKept();
+    expect([gone(bossP), gone(ben)]).toEqual([[{ under: "record:" }], []]);
+  });
+
   it("without access the records leave the device, and come back with it", async () => {
     const { ben, a, b } = await shop();
     const kept = () => [...ben.kv.store.keys()].filter((k) => k.includes(`${KEY}.t-deals/e/`)).length;

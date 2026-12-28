@@ -298,7 +298,10 @@ export function wireActivity(): void {
   wired = true;
   eventTaps.add(onEvent);
   didTaps.add(tell);
-  goneTaps.add((item) => hush(sharedRef(item.scope.key, item.appId, item.key)));
+  goneTaps.add((item) => {
+    if (!item.under) { hush(sharedRef(item.scope.key, item.appId, item.key)); return; }
+    for (const [ref, d] of due) if (d.item.scope.key === item.scope.key && d.item.appId === item.appId && d.item.key.startsWith(item.key)) hush(ref);
+  });
   try { window.addEventListener("storage", (e) => { if (e.key === MARKS_KEY) marks.value = storedMarks() ?? {}; }); } catch { /* no window */ }
   effect(() => {
     const want = new Map<string, CollabScope>();

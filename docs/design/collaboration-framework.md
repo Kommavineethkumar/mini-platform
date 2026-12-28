@@ -834,6 +834,7 @@ mini.shared.gone?.(id); // the key that `show` and `did` gave it
 - **The team shelf** no longer has it. Shared again within a minute, as with Undo, it is back where it was.
 - **Its discussion** stays, for the people who wrote in it. It is called "Something no longer shared", and has its name again when the item is shared again and opened.
 - **It gets through.** What could not be reached, or was refused because somebody wrote at the same moment, is tried again once a minute, also after a restart, for 30 days. What is stored for that on this computer is a hash of the item, not its key or its name.
+- **Many at once.** `shared.gone {under}` takes back all of the app's items whose keys start alike, in the workspace and its projects. Mini reads the three rooms to see which it holds. Apps made in Builder send it for their records ([builder-team-data.md](builder-team-data.md)); what is stored for trying again is then the app and that start.
 - **Who.** Someone who may write, with "Show teammates what I have open" on or off. An app can say it only of its own items.
 - **What people wrote themselves**, in a message or as a link in another app, stays as they wrote it.
 
