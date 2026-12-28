@@ -43,6 +43,20 @@ function show(over: Partial<ThreadProps> = {}) {
 }
 
 describe("Thread", () => {
+  it("says what a change also took away, and Put it back writes the ask without sending it", async () => {
+    const turns = [turn("a"), turn("b", { gone: ["the “Export” button", "the Past view"] })];
+    const { onSend } = show({ turns, head: 1 });
+    expect(root.textContent).toContain("This change also took away the “Export” button and the Past view.");
+    await click("Put them back");
+    expect(box().value).toBe("Put back the “Export” button and the Past view, as before. Keep everything else as it is now.");
+    expect(onSend).not.toHaveBeenCalled();
+    // Undone, or changed again since: nothing to put back from here.
+    show({ turns, head: 0 });
+    expect(root.textContent).not.toContain("also took away");
+    show({ turns: [...turns, turn("c")], head: 2 });
+    expect(button("Put them back")).toBeUndefined();
+  });
+
   it("does not offer a follow-up the person has already asked for in this thread", () => {
     show({ turns: [turn("a", { ask: "Make it look friendlier" }), turn("b", { ask: "add a search box." })], head: 1, suggestions: ["Make it look friendlier", "Add a search box", "Make the buttons bigger"] });
     expect(texts(".bd-turn-next button")).toEqual(["Make the buttons bigger"]);

@@ -62,7 +62,7 @@ function Parts({ story: s, missing, word, now }: { story: Story; missing: readon
   const [came, setCame] = useState<number | "weeks" | null>(null);
   useMakesRoom(box, came === null ? "" : `${all} ${wide.size}`, "[data-came]");
   const lost = missing.length > 0 && <p class="story-lost" role="status">Mini could not read {said(missing)}, so this is not all of it.</p>;
-  if (!hasPast(s) && !s.next.length) return <>{lost}<Empty icon="history" title="Nothing has happened here yet" sub={`What gets finished, written and planned in this ${word} is told here.`} /></>;
+  if (!hasPast(s) && !s.next.length && !s.under.length) return <>{lost}<Empty icon="history" title="Nothing has happened here yet" sub={`What gets finished, written and planned in this ${word} is told here.`} /></>;
   const weeks = all ? s.weeks : s.weeks.slice(0, WEEKS), earlier = s.weeks.length - weeks.length;
   const row = (m: Moment) => <Row icon={ICONS[m.kind]} title={m.title} sub={m.sub} goes={m.goes} />;
   return (
@@ -77,6 +77,13 @@ function Parts({ story: s, missing, word, now }: { story: Story; missing: readon
         </section>
       )}
       {s.done + s.open > 0 && <p class="story-count">{s.done ? `${count(s.done, "task", "tasks")} finished, ${s.open} still open.` : `${count(s.open, "task is", "tasks are")} open. None is finished yet.`}</p>}
+      {s.under.length > 0 && (
+        <section aria-labelledby="story-under">
+          <h3 id="story-under">Under way now</h3>
+          <ul class="team-list">{s.under.map((n) => <li key={n.key}><Row icon="clock" title={n.title} sub={n.sub} meta={n.day && nextDay(n, now)} late={n.late} goes={n.goes} /></li>)}</ul>
+          {s.moreUnder > 0 && <p class="story-more">{s.moreUnder} more on the board.</p>}
+        </section>
+      )}
       {s.next.length > 0 && (
         <section aria-labelledby="story-next">
           <h3 id="story-next">What is next</h3>

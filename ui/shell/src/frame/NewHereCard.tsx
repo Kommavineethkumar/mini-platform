@@ -37,7 +37,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
   useHomeCard("welcome", it?.scope.key, quiet);
   if (!it || quiet) return null;
   const { scope, started, people, words, things, first, join, past, guest } = it;
-  const others = (abouts.value ?? []).some((a) => a.who !== scope.self?.id);
+  const others = (abouts.value ?? []).some((a) => a.who !== scope.self?.id) || people.shown.some((p) => p.on);
   const nothingYet = abouts.value !== null && !others && !first && !join && !past && !asks.value.length && !appsMissing.value.length;
   const start = first || join || things.length ? null : starterOffer.value;
   const open = (t: Thing) => { if (openThing(t)) focusFrontView(); };
@@ -55,7 +55,12 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
           return (
             <li key={p.id}>
               <Avatar name={p.name} size={28} />
-              <span class="new-here-who"><span>{p.name}</span>{(p.here || (p.word && !about && !does)) && <small data-here={p.here ? "" : undefined}>{p.here ? "Here now" : p.word}</small>}{does ? <small>{markWords(does, wordsIn(scope), openWord)}</small> : about && <small>Ask about {about}</small>}</span>
+              <span class="new-here-who">
+                <button type="button" class="new-here-name" title={`More about ${p.name}`} onClick={() => openTeam({ who: p.id })}>{p.name}</button>
+                {(p.here || (p.word && !about && !does && !p.on)) && <small data-here={p.here ? "" : undefined}>{p.here ? "Here now" : p.word}</small>}
+                {does ? <small>{markWords(does, wordsIn(scope), openWord)}</small> : about && <small>Ask about {about}</small>}
+                {p.on && <small class="new-here-on">{p.on}</small>}
+              </span>
             </li>
           );
         })}
@@ -67,7 +72,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
             <li key={t.key}>
               <button type="button" class="home-row" onClick={() => open(t)}>
                 <span class="home-row-icon">{t.kind === "task" ? <AppIcon src={api.iconUrl(STARTER_APPS.task.id)} size={18} fallback="check" /> : t.kind === "hello" ? <AppIcon src={api.iconUrl(STARTER_APPS.event.id)} size={18} fallback="calendar" />
-                  : t.kind === "meeting" ? <Icon name="cal" size={18} /> : t.kind === "item" ? (appById.value.get(t.app) ? <AppIcon src={api.iconUrl(t.app)} size={18} fallback="note" /> : <Icon name="note" size={18} />) : <Icon name="bookmark" size={18} />}</span>
+                  : t.kind === "meeting" ? <Icon name="cal" size={18} /> : t.kind === "item" ? (appById.value.get(t.app) ? <AppIcon src={api.iconUrl(t.app)} size={18} fallback="note" /> : <Icon name="note" size={18} />) : t.kind === "app" ? <Icon name="layers" size={18} /> : <Icon name="bookmark" size={18} />}</span>
                 <span class="home-row-text"><span class="home-row-title">{t.title}</span><span class="home-row-sub">{t.sub}</span></span>
                 {t === first && <span class="new-here-first">Start here</span>}
               </button>
@@ -79,7 +84,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
       {!scope.capabilities.canWrite && <LookOnly scope={scope} class="in-welcome">{guest ? `You are a guest of ${scope.label.org ?? "this organisation"}. You can open and read everything that is shared here, but not change it or write messages.` : "You can open and read everything that is shared here, but not change it."}</LookOnly>}
       {scope.capabilities.canWrite && <p class="new-here-own"><Icon name="lock" size={13} />Notes, tasks and meetings you make here are for everyone in {placeName(scope)}. Your own workspace stays on this computer.</p>}
       <div class="new-here-acts">
-        {first && <Button size="sm" kind="primary" onClick={() => { if (first.kind !== "task" || !first.take) open(first); else if (takeThing(first)) focusFrontView(); }}>{first.kind === "item" ? "Open what the team made last" : first.kind !== "task" ? "Read what the team keeps" : first.take ? "Take the first task" : "Open the first task"}</Button>}
+        {first && <Button size="sm" kind="primary" onClick={() => { if (first.kind !== "task" || !first.take) open(first); else if (takeThing(first)) focusFrontView(); }}>{first.kind === "item" ? "Open what the team made last" : first.kind === "app" ? (first.app ? `Add ${first.title}` : "See the apps your team shared") : first.kind !== "task" ? "Read what the team keeps" : first.take ? "Take the first task" : "Open the first task"}</Button>}
         {join && <Button size="sm" kind="primary" onClick={() => { if (joinThem(join.id)) focusFrontView(); }}>See what {join.name} has open</Button>}
         {/* Nobody has made anything here yet: one way to begin, the same as the line this card holds back. */}
         {start && <Button size="sm" kind="primary" onClick={() => openStarters(start)}>Start with first tasks and notes…</Button>}
@@ -90,7 +95,8 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
         {others ? <Button size="sm" onClick={() => openTeam()}>Meet your team</Button> : asks.value.length > 0 && <Button size="sm" onClick={() => openAsk(scope)}>See who to ask</Button>}
         {/* Nothing here to open, read or ask about yet: say once what a team does in Mini. */}
         {nothingYet && <Button size="sm" onClick={() => openCanDo()}>See what your team can do</Button>}
-        {notSaidYet.value && <Button size="sm" onClick={() => openTeam({ write: true })}>Introduce yourself</Button>}
+        {/* Meeting the team begins with it, so it has a button of its own only where there is nobody to read about. */}
+        {notSaidYet.value && !others && <Button size="sm" onClick={() => openTeam({ write: true })}>Introduce yourself</Button>}
         {explained(teamWords.value ?? []).length > 0 && <Button size="sm" onClick={() => openWords()}>Look up the words we use</Button>}
         <Button size="sm" kind="ghost" onClick={() => { gotIt(); keepHomeFocus(); }}>Got it</Button>
       </div>
