@@ -57,15 +57,15 @@ it("has it for everyone in a team workspace, with what that leaves behind, and o
   expect(document.querySelector(".mini-dialog")).toBeNull(); // It is done, so the window is gone.
   expect(h.asked[1]?.input).toMatchObject({ team: true, fromName: "Home", from: HOME });
   expect(h.refresh).toHaveBeenCalled();
-  const toast = toasts.value[0]!;
-  toast.second?.run();
+  const toast = toasts.value[0];
+  toast?.second?.run();
   expect(h.open).toHaveBeenLastCalledWith("dev.mini.teamboard", "board", undefined, { ...DESIGN, project: "acct_1/prj_9" });
   // A link to one of its tasks leads to the project.
   h.said = [];
   await say({ act: "follow", key: "mine:t1", within: "mine:board" });
   expect(h.said).toEqual([true]);
   expect(h.open).toHaveBeenLastCalledWith("dev.mini.teamboard", "board", undefined, { ...DESIGN, project: "acct_1/prj_9" });
-  await act(async () => { toast.onAction?.(); await new Promise((r) => setTimeout(r, 10)); });
+  await act(async () => { toast?.onAction?.(); await new Promise((r) => setTimeout(r, 10)); });
   expect(steps().slice(3)).toEqual(["back", "untake"]);
   expect(h.asked.at(-1)).toMatchObject({ context: DESIGN, input: { key: "board", mark: "m2", team: true } });
   await say({ act: "follow", key: "mine:t1", within: "mine:board" });
