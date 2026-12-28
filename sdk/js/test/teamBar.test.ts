@@ -8,7 +8,7 @@ import { pageHost, type PageBridge } from "../src/teamRecordsPage";
 import type { TeamChange, TeamRecords, TeamState } from "../src/teamRecords";
 import { personalScope, teamScope, tick } from "./harness";
 
-const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0, news: 0, here: [], talk: false, can: "manage", there: "edit", canSetRoles: false, barred: false };
+const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0, news: 0, here: [], talk: false, can: "manage", there: "edit", canSetRoles: false, barred: false, past: false };
 function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   let state: TeamState = { ...base, ...first };
   const subs = new Set<() => void>();
@@ -195,6 +195,15 @@ describe("what the line says", () => {
     suggest.mockResolvedValueOnce(undefined as never);
     await press("Report a problem or ask for a change…");
     expect(bar()?.textContent).toBe("Shared with DesignManage");
+  });
+  it("has the history of the records where the Portal keeps one and the app can show it", async () => {
+    const on = { shared: true, using: "team" as const, past: true }, history = vi.fn();
+    expect(says(on)?.buttons).toEqual(["Manage"]);
+    const { team } = fakeTeam({ ...on, news: 1 });
+    off = mountTeamBar(team, document, undefined, { history }); await tick();
+    expect([...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual(["1 new change", "History", "Manage"]);
+    await press("History");
+    expect(history).toHaveBeenCalledWith(undefined);
   });
   it("offers stopping and deleting only to those who may", () => {
     const on = { shared: true, using: "team" as const };
@@ -678,10 +687,10 @@ describe("comments on a record", () => {
   });
 
   it("among what is new: what they said, with one's own name first, and a way to answer or to comment on a change", async () => {
-    const { team, records } = talkTeam({ news: 3 }, [ben("Nice")]);
+    const { team, records } = talkTeam({ news: 3, past: true }, [ben("Nice")]), history = vi.fn();
     const change = (over: Partial<TeamChange>): TeamChange => ({ table: "deals", id: "a", by: "Ben", at: Date.now(), added: false, value: { name: "Acme" }, ...over });
     Object.assign(team, { news: () => [change({ id: "b", value: { name: "Beta" }, added: true }), change({ said: { key: "1", text: "Nice" } }), change({ said: { key: "2", text: "@kim, can you call?" } })] });
-    off = mountTeamBar(team, document, undefined, { words, open: vi.fn() }); await tick();
+    off = mountTeamBar(team, document, undefined, { words, open: vi.fn(), history }); await tick();
     await press("1 new change and 2 comments, 1 with your name");
     expect(rows()).toEqual(["Ben commented on Acme | @kim, can you call?", "Ben added Beta", "Ben commented on Acme | Nice"]);
     expect([...(bar()?.querySelectorAll(".mt-act") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Comment: Beta"]);
@@ -693,6 +702,8 @@ describe("comments on a record", () => {
     await press("Ben commented on Acme"); records.splice(0, 1);
     await press("Open Acme");
     expect(bar()?.textContent).toContain("Someone removed this record.");
+    await press("History");
+    expect(history).toHaveBeenLastCalledWith({ table: "deals", id: "a" });
   });
 
   it("opening the record leaves the keyboard where the app puts it", async () => {

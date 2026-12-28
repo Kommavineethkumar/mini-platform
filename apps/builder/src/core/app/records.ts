@@ -407,7 +407,7 @@ ${RECORD_LINK_TEXT}
 - Mini lets the person share the records with their workspace, at the top or in an empty <div data-mini-team></div>. Write no sharing or sign-in, never say only this person sees them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
 ${NEEDS_BUILD_TEXT}
 - mini.people() -> [{ name, me }], who uses the shared records, or []. For who does something, suggest these (<datalist>), kept as text.
-- mini.comments("leads", id) -> { count, open(), hand? } or null: a record's page has a Comment button calling open() and, with hand, "Hand over" calling hand(). mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.`;
+- mini.comments("leads", id) -> { count, open(), hand?, history? } or null: a record's page has a Comment button calling open() and, with hand, "Hand over" calling hand(), with history, "History" calling history(). mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
 export function tableProblems(html: string, script: string): string[] {
@@ -666,6 +666,8 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     if (own !== undefined && r[mark(f.name)] === undefined && !blank(own) && !equal(own, empty(f))) return own;
     return turn(f, was) ?? empty(f);
   };
+  /** Where a record holds more of `f` than its own value. */
+  const beside = (f: TableField): string[] => [kept(f.name), mark(f.name), ...(f.moved ?? []).flatMap((o) => [o.name, mark(o.name)])];
   /**
    * What goes with the fields of `out` under the names they had before, and what no longer holds of them. Only for a field whose value is
    * another one than in `from`: a record that is saved for something else keeps every word that was put in.
@@ -674,8 +676,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     for (const f of t.fields) {
       if (f.works || !(f.name in out)) continue;
       const olds = f.moved ?? [];
-      const names = [kept(f.name), mark(f.name), ...olds.flatMap((o) => [o.name, mark(o.name)])];
-      for (const k of names) delete out[k];
+      for (const k of beside(f)) delete out[k];
       if (from && equal(out[f.name], from[f.name])) continue;
       if (from && !blank(from[kept(f.name)])) out[kept(f.name)] = null;
       let here = f;
@@ -871,7 +872,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, over, holder, needed, make, id, order, read, roll, linked, nextId };
+  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, beside, over, holder, needed, make, id, order, read, roll, linked, nextId };
 }
 /** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
 export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}${tables.some((t) => t.repeats) ? `,(${repeatRules.toString()})()` : ""})`;
@@ -899,7 +900,7 @@ export interface RecordStore {
   /** Who uses the shared records: for an app that gives work to someone. */
   people?(): { name: string; me: boolean }[];
   /** What teammates said about one shared record: how much, and a way to Mini's own comments on it. Null where there are none to have. */
-  comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null;
+  comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null;
   /** This person handed a shared record on, by the teammate's name, or took it back (null). */
   handed?(fn: (table: string, id: string, to: string | null) => void): void;
   /** The person has the page of this record open, or none any more: while records are shared, teammates see who has one open. */
@@ -1429,12 +1430,57 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         });
       };
 
+      /**
+       * A teammate's earlier version of this app, or of Mini, does not know that a record comes back: one finished there is done and
+       * still says how often, which nothing here ever writes. Whoever has the app open then makes the next one, as if it had been
+       * finished here. Only of a record that was seen open, or that changed long after it was made: a list of old work brought in from
+       * elsewhere stays as it is. A moment later, so one that is opened again at once is left alone.
+       */
+      const seenOpen = new Set<string>();
+      const late = new Map<string, [TableSpec, string]>();
+      const often = (t: TableSpec, r: AppRecord) => t.fields.some((f) => f.name === t.repeats?.field && f.options?.[0] !== r[f.name]);
+      const isDone = (t: TableSpec, r: AppRecord) => t.repeats?.done.includes(r[t.repeats.status] as string) === true;
+      let comes: ReturnType<typeof setTimeout> | null = null;
+      const comeBack = () => {
+        comes = null;
+        const list = Array.from(late.values());
+        late.clear();
+        if (store?.sharing?.()?.problem) return;
+        for (const [t, id] of list) {
+          const r = rows.get(t.name)?.get(id);
+          if (!r || !t.repeats || !isDone(t, r) || !often(t, r)) continue;
+          const { to, next } = rolled(t, { ...r, [t.repeats.status]: t.repeats.open }, r, (n) => tools.over(rows.get(n) ?? new Map<string, AppRecord>()));
+          if (to === r) continue;
+          try {
+            // Whose the record is, the next one is too: it is not of whoever happened to look.
+            if (next) save(t, { ...next, ...(typeof r.addedById === "string" ? { addedBy: r.addedBy, addedById: r.addedById } : {}) }, undefined, true);
+            save(t, { ...to, updatedAt: Date.now() }, r);
+          } catch {
+            // No room for the next one: the record still says how often.
+          }
+        }
+      };
+      const look = () => {
+        for (const t of cfg.tables)
+          if (t.repeats)
+            for (const r of rows.get(t.name)?.values() ?? []) {
+              if (!often(t, r)) continue;
+              const key = `${t.name}/${r.id}`;
+              if (!isDone(t, r)) seenOpen.add(key);
+              else if (seenOpen.has(key) || r.updatedAt - r.createdAt > 3_600_000) late.set(key, [t, r.id]);
+            }
+        if (late.size > 0 && !comes) comes = setTimeout(comeBack, 3000);
+      };
+      look();
+
       // Changes made elsewhere: the Agent, another app, or this app open in a second pane.
       store?.watch((name, id, saved) => {
+        look();
         if (!name || !id) {
           void load().then(() => {
             if (any()) settle();
             tellAll();
+            look();
           }, () => undefined);
           return;
         }
@@ -1453,6 +1499,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           tellAll();
         }
         tell(t.name);
+        look();
       });
 
       /** One's own examples can be tried out, whatever is shared. `record`: one of the table's, or its id. */
@@ -1592,7 +1639,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       store = own;
       // Without a way to share, or when it fails, the app keeps its records here as it always did.
       // A shared record is stored without its id, which stands beside it: `read` takes none without one.
-      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type, ...(f.table ? { table: f.table } : {}), ...(f.moved?.length ? { was: f.moved.map((x) => x.name) } : {}) })), read: (saved: unknown) => tools.read(t, saved && typeof saved === "object" ? { id: "-", ...saved } : saved) }]))).catch(() => own);
+      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type, ...(f.table ? { table: f.table } : {}), also: tools.beside(f), ...(f.moved?.length ? { was: f.moved.map((x) => x.name) } : {}) })), read: (saved: unknown) => tools.read(t, saved && typeof saved === "object" ? { id: "-", ...saved } : saved) }]))).catch(() => own);
       store.handed?.((table, id, to) => { for (const fn of hands) fn(table, id, to); });
       // Not waited for: the app starts without it.
       if (await read(load)) void files?.sweep(cfg.tables, (name) => rows.get(name)?.values() ?? [], Date.now()).catch(() => undefined);
