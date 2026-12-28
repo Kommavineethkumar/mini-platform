@@ -37,9 +37,10 @@ export interface InstalledHost {
   send(intent: string, data: Record<string, unknown>): Promise<SendAnswer>;
   /**
    * Asks the shell to open one thing in the app it lives in (app/shows.ts): the same `intent.send`, by the thing's id. Without `choose`,
-   * since one of Mini's own apps only shows it, and with `arrive`, so it comes beside this app and not in its place.
+   * since one of Mini's own apps only shows it, and with `arrive`, so it comes beside this app and not in its place. `to` is the one app
+   * that has it: a record of another made app (app/sharedRecordLinks.ts).
    */
-  show(intent: string, data: Record<string, unknown>): Promise<OpenAnswer>;
+  show(intent: string, data: Record<string, unknown>, to?: string): Promise<OpenAnswer>;
   /** After the handshake (or its 5 s timeout): the origin of the Mini that sent it, or null outside Mini. */
   origin(): Promise<string | null>;
   /**
@@ -105,7 +106,10 @@ export function installedHost(): InstalledHost {
       if (onSent) onSent(sent);
       return;
     }
-    const p = params && typeof params === "object" ? (params as { table?: unknown; record?: unknown }) : {};
+    // Another app opens one record of this one (CONTRACT § 3.8 `show.record`): by its set, which the page knows as a table.
+    const told = params && typeof params === "object" ? (params as { intent?: unknown; data?: unknown }) : {};
+    const asked = told.intent === "show.record" && told.data && typeof told.data === "object" ? (told.data as { set?: unknown; id?: unknown }) : null;
+    const p = asked ? { table: asked.set, record: asked.id } : params && typeof params === "object" ? (params as { table?: unknown; record?: unknown }) : {};
     if (typeof p.table !== "string" || typeof p.record !== "string") return;
     openedAt = { table: p.table, record: p.record };
     onOpened?.(openedAt);
@@ -391,7 +395,7 @@ export function installedHost(): InstalledHost {
     },
     open: (url) => intent("open.url", { url }, "Open this app inside Mini to open websites.", "Mini did not answer. Try again."),
     send: (name, data) => intent(name, data, "Open this app inside Mini to send things to other apps.", "Mini did not answer. Look in the other app before you send it again."),
-    show: (name, data) => intent(name, data, "Open this app inside Mini to open this.", "Mini did not answer. Try again.", { arrive: "glow" }),
+    show: (name, data, to) => intent(name, data, "Open this app inside Mini to open this.", "Mini did not answer. Try again.", { arrive: "glow", ...(to ? { to } : {}) }),
     origin: async () => {
       await ready;
       return init ? new URL(init.hostUrl).origin : null;
@@ -539,7 +543,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
       ...(caps.team
         ? {
             // Records a workspace shares: `__mbTeam` is Mini's own script, put in this page before the app's (package.ts).
-            share: async (own: RecordStore, tables: string[], words?: Record<string, { one: string; many?: string; title: string; fields?: { name: string; type: string }[] }>) => {
+            share: async (own: RecordStore, tables: string[], words?: Record<string, { one: string; many?: string; title: string; fields?: { name: string; type: string }[]; read?(value: unknown): Record<string, unknown> | null }>) => {
               const team = (window as Window & { __mbTeam?: MiniTeamGlobal }).__mbTeam;
               await fence();
               const bridge = team ? await host.bridge() : null;
@@ -554,7 +558,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
       ...(caps.jobsOf ? { moveTime: (trigger: string, at: string | null) => fence().then(() => host.moveTime(caps.jobsOf ?? "", trigger, at)) } : {}),
       ...(caps.open ? { open: (url: string) => host.open(url) } : {}),
       ...(caps.send ? { send: (intent: string, data: Record<string, unknown>) => host.send(intent, data) } : {}),
-      ...(caps.show ? { show: (intent: string, data: Record<string, unknown>) => host.show(intent, data) } : {}),
+      ...(caps.show ? { show: (intent: string, data: Record<string, unknown>, to?: string) => host.show(intent, data, to) } : {}),
     },
     // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
     { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length, uses: caps.uses ? [...caps.uses] : [] },

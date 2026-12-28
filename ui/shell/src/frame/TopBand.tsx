@@ -402,9 +402,10 @@ export function TopBand() {
     if (pill) ro.observe(pill);
     return () => { window.removeEventListener("mini:sidebar-settled", onSettled); ro.disconnect(); clear(); };
   }, []);
-  // Another view may have a longer name while its title keeps the same width, which no observer sees.
-  const named = solo ? itemTitle(solo).app : title;
-  useLayoutEffect(() => { measureTitle.current?.(); }, [named, solo?.id, bv?.itemId]);
+  // Another view may have a longer name while its title keeps the same width, which no observer sees. The same for what is open in
+  // it: an app says that a moment after it opens, and the title was cut to "G…" beside free room.
+  const said = solo ? itemTitle(solo) : null, named = said ? said.app : title;
+  useLayoutEffect(() => { measureTitle.current?.(); }, [named, said?.title, solo?.id, bv?.itemId]);
   // Another view in front: its name and its own buttons come in together, standing still, and the app's buttons with them when it is
   // another app's. Never as the window starts.
   const front = bv?.itemId ?? solo?.id ?? "";

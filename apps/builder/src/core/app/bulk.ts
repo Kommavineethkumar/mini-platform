@@ -153,7 +153,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
         const next = tools.make([...tables], t, { [f.name]: to }, from, over, true);
         // Only this field: the others are not even written down again.
         if (same(next[f.name], from[f.name])) plan.already++;
-        else plan.moves.push({ table: t.name, from, to: { ...from, [f.name]: next[f.name], updatedAt: Date.now() } });
+        else plan.moves.push({ table: t.name, from, to: { ...from, ...tools.along(t, { [f.name]: next[f.name] }, from), updatedAt: Date.now() } });
       } catch (err) {
         plan.left.push({ id, message: said(err) });
       }
@@ -253,7 +253,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     // The others are deleted in the same act, so what only one may have is free.
     const held = (f: TableField, v: unknown) => rowsOf(t.name).find((r) => r.id !== kept.id && !going.has(r.id) && fold(String(r[f.name] ?? "")) === fold(String(v)));
     for (const f of t.fields) {
-      if ((!canSet(f) && f.type !== "file") || !tools.blank(kept[f.name])) continue;
+      if ((!canSet(f) && f.type !== "file" && f.type !== "record") || !tools.blank(kept[f.name])) continue;
       for (const r of others) {
         const v = r[f.name];
         if (tools.blank(v) || (f.type === "link" && f.table === t.name && (v === kept.id || going.has(String(v))))) continue;
@@ -277,8 +277,9 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     const going = new Set(others.map((r) => r.id));
     const edits = new Map<string, Move>();
     const edit = (table: string, r: AppRecord, fields: Record<string, unknown>) => {
-      const had = edits.get(`${table}:${r.id}`);
-      edits.set(`${table}:${r.id}`, { table, from: r, to: { ...(had?.to ?? r), ...fields, updatedAt: Date.now() } });
+      const now = edits.get(`${table}:${r.id}`)?.to ?? r;
+      const spec = tables.find((o) => o.name === table);
+      edits.set(`${table}:${r.id}`, { table, from: r, to: { ...now, ...(spec ? tools.along(spec, { ...fields }, now) : fields), updatedAt: Date.now() } });
     };
     if (Object.keys(filled).length > 0) edit(t.name, kept, filled);
     let links = 0;

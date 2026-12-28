@@ -104,6 +104,22 @@ describe("the panel", () => {
     expect(got.onKeep).toHaveBeenCalledWith(expect.stringContaining('"birthday": "date"'), "Change what it keeps: rename Phone to Mobile in customers, add Birthday in customers");
     expect(got.onClose).toHaveBeenCalled();
   });
+  it("keeps a list away from the person's other apps with one switch, also in an app that draws its fields itself", async () => {
+    const got = await open();
+    expect(root.querySelector(".bd-fields-offer")?.textContent).toMatch(/^Your other apps can use theseThe name, .* of each customer\. Mini asks you about each app first\.$/);
+    await press("Your other apps can use its customers");
+    expect(root.querySelector(".bd-fields-offer")?.textContent).toContain("Only this app has its customers.");
+    await press("Keep");
+    expect(got.onKeep).toHaveBeenCalledWith(expect.stringContaining('"shareData": false'), "Change what it keeps: keep customers away from your other apps");
+    render(null, root);
+    const own = '<script type="application/json" data-mini-tables>{"visits":{"one":"visit","many":"visits","shareData":false,"fields":{"place":"text!"}}}</script><script>mini.table("visits")</script>';
+    const other = await open({ html: own });
+    expect(button("Write it")).toBeTruthy();
+    await press("Your other apps can use its visits");
+    await press("Keep");
+    expect(other.onKeep).toHaveBeenCalledWith(expect.not.stringContaining("shareData"), "Change what it keeps: let your other apps use visits");
+    expect(other.onAsk).not.toHaveBeenCalled();
+  });
   it("puts the app back on Cancel, and closes on Escape only while nothing is changed", async () => {
     const got = await open();
     await type(field("Name of field 4"), "Mobile");

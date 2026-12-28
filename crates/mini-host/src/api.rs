@@ -1018,7 +1018,7 @@ async fn get_app_source(State(s): State<S>, c: Caller, Path(id): Path<String>) -
         let app = apps::visible_app_arc(&s, &ctx, &id)?
             .ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
         let source = apps::read_builder_source(&app)?;
-        Ok(json!({ "source": source }))
+        Ok(json!({ "source": source, "teamKey": apps::builder_team_key(&app) }))
     }).await?)
 }
 
@@ -1512,6 +1512,7 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
             }
         }
     }
+    let drops = crate::portal::catalog_drops(&s);
     // Local entries first, then the portals'; `kind`, `extends`, screenshots, `whatsNew`, `permissionsAdded` and the update
     // policy are added by updates.rs (AK5, AK6).
     let search = q.get("q").map(String::as_str);
@@ -1552,7 +1553,10 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
         };
         let resp = cached_catalog_response(&headers, &entry);
         if let Ok(mut guard) = s.caches.catalog_swr_body.write() {
-            *guard = Some(entry);
+            // Dropped while this was put together: it may be missing what the drop was about.
+            if crate::portal::catalog_drops(&s) == drops {
+                *guard = Some(entry);
+            }
         }
         return Ok(resp);
     }

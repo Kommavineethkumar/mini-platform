@@ -31,6 +31,7 @@ import { makePages } from "./pages";
 import { makeFiles } from "./fileDrop";
 import { makePhone } from "./phone";
 import { makeWords } from "./words";
+import { makeAppRecords } from "./appRecords";
 import { makePlaces } from "./places";
 import { makeShared } from "./shared";
 import { sharedKeyOf } from "@mini/types/sharedItem";
@@ -731,6 +732,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       emit("sidebar", { visible: m.visible });
     });
     b.on("audience", (m) => { if (setAudience(m.audience)) emit("audience", audience); });
+    b.on("appRecords.changed", (m) => appRecords.changed(m as { app?: unknown; table?: unknown }));
     b.on("team", (m) => { if (setTeam(m.team)) emit("team", team); });
     b.on("room", (m) => { if (setRoom(m.room)) emit("room", room); });
     b.on("rect", (m) => emit("rect", frameRect(m)));
@@ -1075,6 +1077,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (!opts.standalone && bridge.initMessage) applyInitBundle(bridge.initMessage);
       layoutEdit?.announce();
       shared.connected();
+      appRecords.connected();
       pages.connected();
       files.connected();
       phone.connected();
@@ -1239,6 +1242,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const intents = makeIntents(requestShell, () => state?.view.params, () => seam.placeNow());
   const links = makeLinks(requestShell, (payload) => bridge?.post("links.open", payload));
   const addOns = makeAddOns(requestShell);
+  const appRecords = makeAppRecords(requestShell);
   const places = makePlaces(requestShell);
 
   const collab = makeCollabLazy(callerBase, {
@@ -1465,6 +1469,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /** The words the team uses and what each means, to mark them where this app shows what people wrote: `useTeamWords(mini.words)` of `@mini/kit`. Empty outside a team workspace. CONTRACT § 5, "The team's words". */
     words: words.api,
     /** This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". */
+    appRecords: appRecords.api,
     places,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */
     surface,

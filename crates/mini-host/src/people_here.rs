@@ -1,6 +1,7 @@
 //! Who a team's people are heard from right now, kept for `portal.api` `peopleHere`: the last heartbeat of each teammate's window in
 //! Mini's own room `core/people` (docs/design/collaboration-framework.md, "For agents"). The shell keeps the same from the same
-//! events (ui/shell/src/state/peopleHereLogic.ts); an app's worker has no window and hears nothing, so the host remembers for it.
+//! events (ui/shell/src/state/peopleHereLogic.ts); an app's worker has no window and hears nothing, so the host remembers for it. A
+//! window that opens later than the host is told what it missed ([`PeopleHere::heard`]).
 //!
 //! Only in memory, only what the Portal sent this person's account, and only for [`TTL_MS`]. The Portal says who
 //! sent a heartbeat; `live` is what their computer wrote, handed on as it came for the reader to check.
@@ -66,11 +67,16 @@ impl PeopleHere {
             }
             return;
         }
+        // The Portal says who was there already when this host began to listen, and how long ago each was heard.
+        let at = now - data["ago"].as_i64().unwrap_or(0).clamp(0, TTL_MS);
+        if self.windows.get(&key).is_some_and(|b| b.at > at) {
+            return;
+        }
         let live = &data["peer"]["live"];
         let live = if live.is_object() && live.to_string().len() <= LIVE_MAX { live.clone() } else { Value::Null };
         let name = text(&data["peer"]["name"], 80).unwrap_or_else(|| "A teammate".into());
         let (who, new) = (key.clone(), !self.windows.contains_key(&key));
-        self.windows.insert(key, Beat { name, workspace, project, live, at: now });
+        self.windows.insert(key, Beat { name, workspace, project, live, at });
         if new {
             let theirs = |w: &Window| w.account == who.account && w.org == who.org && w.user == who.user;
             if self.windows.keys().filter(|w| theirs(w)).count() > PER_PERSON {
@@ -86,6 +92,20 @@ impl PeopleHere {
         if let Some(w) = self.windows.iter().filter(|(w, _)| *w != but && among(w)).min_by_key(|(_, b)| b.at).map(|(w, _)| w.clone()) {
             self.windows.remove(&w);
         }
+    }
+
+    /// Everyone still counted, as the `portal.collab.presence` payloads they came in, each with how long `ago` (ms) that was.
+    pub fn heard(&self, now: i64) -> Vec<Value> {
+        self.windows.iter().filter(|(_, b)| now - b.at <= TTL_MS).map(|(w, b)| {
+            let kind = if b.project.is_some() { "project" } else { "workspace" };
+            let mut peer = json!({"id": w.user, "name": b.name, "session": w.session});
+            if !b.live.is_null() { peer["live"] = b.live.clone(); }
+            json!({
+                "account": w.account, "orgId": w.org, "actorId": w.user, "mine": false,
+                "scope": {"kind": kind, "workspaceId": b.workspace, "projectId": b.project}, "target": {"kind": "collab", "id": TARGET},
+                "data": {"session": w.session, "peer": peer, "ago": now - b.at},
+            })
+        }).collect()
     }
 
     /// Every window heard from in a workspace and its projects, or in one project: `[{id, name, session, projectId, live, seenAt}]`.
@@ -128,6 +148,27 @@ mod tests {
             assert_eq!(h.windows(account, org, ws, None, 3_000), json!([]));
         }
         assert_eq!(ids(&h, None, 2_000 + TTL_MS + 1), ["vic/s2"]);
+    }
+
+    #[test]
+    fn a_window_that_opens_later_is_told_who_was_heard_and_how_long_ago() {
+        let mut h = PeopleHere::default();
+        let mut early = beat("ben", "s1", Some("p1"), json!({"v": 1, "app": "dev.mini.notes"}));
+        early["data"]["ago"] = json!(12_000);
+        h.hear(&early, 100_000);
+        h.hear(&beat("vic", "s2", None, Value::Null), 90_000);
+        let mut told = h.heard(101_000);
+        told.sort_by_key(|p| p["actorId"].to_string());
+        assert_eq!(told.iter().map(|p| (p["actorId"].as_str().unwrap(), p["data"]["ago"].as_i64().unwrap())).collect::<Vec<_>>(), [("ben", 13_000), ("vic", 11_000)]);
+        // It reads as the heartbeat it was.
+        let mut again = PeopleHere::default();
+        for p in &told { again.hear(p, 101_000); }
+        assert_eq!(again.windows("acc", "org", "ws", None, 101_000), h.windows("acc", "org", "ws", None, 101_000));
+        // What was heard since is not put back.
+        h.hear(&beat("ben", "s1", Some("p2"), Value::Null), 102_000);
+        h.hear(&early, 103_000);
+        assert_eq!(ids(&h, Some("p2"), 103_000), ["ben/s1"]);
+        assert_eq!(h.heard(102_001 + TTL_MS), Vec::<Value>::new());
     }
 
     #[test]

@@ -137,6 +137,7 @@
       },
       "model": {},
       "portal.api": {},
+      "shared.data": {},
       "shell.sidebar": {
         "create": "New app"
       },
@@ -712,6 +713,7 @@
         "create": "Open a table",
         "privacy": "private"
       },
+      "shell.views": {},
       "storage.kv": {}
     }
   },

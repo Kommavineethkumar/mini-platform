@@ -22,7 +22,8 @@ export function Sealed({ app }: { app: MadeApp }) {
     setGot({ is: "loading" });
     void (async () => {
       const [{ source }, m] = await Promise.all([api.listedSource({ account, packageId: id, version }), import("./sealedDoc")]);
-      const channel = crypto.randomUUID(), doc = m.sealedDoc(source, was.current = resolvedTheme.peek(), channel);
+      was.current = resolvedTheme.peek();
+      const channel = crypto.randomUUID(), doc = m.sealedDoc(source, was.current, channel);
       code.current = m;
       if (!gone) setGot(doc ? { is: "app", doc, channel } : { is: "none" });
     })().catch((e: unknown) => {

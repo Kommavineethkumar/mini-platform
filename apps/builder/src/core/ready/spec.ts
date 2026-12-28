@@ -21,7 +21,7 @@ export const STYLES = { tracker: "board #6d4fd8 regular sans", desk: "list-detai
   // style-ok: as above
   invoice: "list-detail #24507a regular book", split: "dashboard #0e6d78 regular rounded", habits: "focus #35713b regular rounded",
   // style-ok: the apps for a team (together.ts), as above
-  launch: "dashboard #35508f regular sans", starters: "list-detail #117a52 regular sans", incident: "focus #4a5d78 regular sans", runsheet: "list-detail #8f3f97 regular sans" } as const;
+  launch: "dashboard #4560c4 regular sans", starters: "list-detail #127d58 regular sans", incident: "focus #52678c regular sans", runsheet: "list-detail #95479f regular sans", access: "list-detail #22728a regular sans", interviews: "list-detail #1a7386 regular sans" } as const;
 
 export interface ReadyTable {
   /** One and many of them, in words. */

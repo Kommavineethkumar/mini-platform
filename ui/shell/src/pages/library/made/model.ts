@@ -22,6 +22,8 @@ export interface MadeApp {
   entry: Entry;
   /** How it stands on this Mini: here, with an update, to add, or not to be had and why. */
   member: Member;
+  /** It was retired here: nothing new comes, and it is offered only for the records in it. */
+  retired?: boolean;
 }
 
 /** An app someone shows to the team while it is being made. */
@@ -51,6 +53,10 @@ export function madeHere(around: Around, scope: Pick<CollabScope, "account">, tr
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** An app that was retired here, as its page shows it: nothing new comes, and what they have of it still opens. */
+export const madeRetired = (e: Entry, around: Around, tree: Parameters<typeof isSharedByMe>[1]): MadeApp =>
+  ({ id: e.packageId, name: e.name, about: e.description || "", by: e.publisher, mine: isSharedByMe(e, tree), version: e.version, entry: e, member: memberOf(e.packageId, { ...around, entries: [e] }), retired: true });
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** Someone's words on one line, with nothing in them that a screen cannot show, never ending in half a character. */
