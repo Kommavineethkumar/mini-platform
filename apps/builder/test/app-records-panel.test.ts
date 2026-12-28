@@ -487,7 +487,7 @@ describe("while a workspace shares the records", () => {
     await wait(() => expect(sam.el("[data-mini-team-bar] .mt-row > [data-mini-records]")).toBeTruthy());
     sam.press("Manage"); await says(sam, "Stop sharing");
     await wait(() => expect(way()).toHaveLength(0));
-    sam.press("Cancel");
+    sam.press("Close");
     await wait(() => expect(sam.el("[data-mini-team-bar] .mt-row > [data-mini-records]")).toBeTruthy());
     expect(way()).toHaveLength(1);
   });

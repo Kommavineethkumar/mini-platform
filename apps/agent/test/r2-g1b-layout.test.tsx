@@ -80,7 +80,7 @@ describe("palette rows", () => {
 
 describe("narrow panes", () => {
   it("lets a long fork origin shrink with an ellipsis instead of widening the pane (the badge ran 29px past a 378px window)", () => {
-    expect(readFileSync("src/ui/Chat.tsx", "utf8")).toContain('<span class="ag-fork-name">{origin.title}</span>');
+    expect(readFileSync("src/ui/map/Directions.tsx", "utf8")).toContain('<span class="ag-fork-name">{origin.title}</span>');
     expect(rule(".ag-fork-name")).toContain("text-overflow: ellipsis");
     expect(rule(".ag-fork-badge")).toContain("max-width: 100%");
   });
