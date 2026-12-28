@@ -169,6 +169,21 @@ window, and the window before the page. "Hand to a teammate" shows the record, w
 form (`shared.ask`); without an answer in 4 s the line says so. The key that comes back in `sharedItem` is another person's word: the page's boot
 only takes it apart (`installedRuntime.ts`), and the line opens it once the shared records are in use here.
 
+## Times
+
+A field `datetime` holds a time as its writer's clock shows it, `2026-12-29T02:30`, with no zone. In a team in two countries that is
+two moments, so a shared record also says which one was meant.
+
+- **What is kept.** Beside each such field, `~at:<field>` holds the same words with the writer's zone on that day: `2026-12-29T02:30+05:30`.
+  Text that holds a time in that form gets one too. The app never sees these.
+- **What is read.** Everybody gets the moment on their own clock: the page, "What changed", questions after a clash, Undo, the Agent's
+  look-ups, scheduled work, other apps, and Mini's own views of the records (`timesHere` in `sdk/types/recordTimes.ts`; around the room, `sdk/js/src/teamTimes.ts`).
+- **What is written.** A time that nobody changed goes back exactly as it came, so saving a record never looks like a change to its times.
+  A new or changed one is this device's.
+- **Before this.** A time without the words beside it is shown as it was written, as before. A Mini from before this ignores them, and when it
+  changes the field they no longer match it and count for nothing.
+- A `date` is a day and not a moment: it reads the same everywhere. Private records keep no zone.
+
 ## Files
 
 A record holds a short note of its file (`builder-app-records.md`, "Files"). The file goes to the workspace after its record
