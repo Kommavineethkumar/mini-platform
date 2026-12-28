@@ -32,7 +32,8 @@ const TABLES = {
 };
 const CLIENTS = [{ id: "c2", name: "Birch" }, { id: "c1", name: "Alder" }];
 
-let mini: { table(name: string): { all(): unknown[] }; keepFile?: (f: unknown) => Promise<unknown> } | undefined;
+let mini: { table(name: string): { all(): unknown[] }; keepFile?: (f: unknown) => Promise<unknown>; fileUrl?: (f: unknown) => Promise<string>; viewFile?: (...a: unknown[]) => boolean } | undefined;
+let viewed: unknown[][] = [];
 const load = () =>
   new Function("mini", `${blocksFor(Object.keys(BLOCKS).map((n) => `${n}();`).join(""))}\nreturn { ${Object.keys(BLOCKS).join(", ")} };`)(mini) as Blocks;
 
@@ -52,7 +53,8 @@ let b: Blocks;
 beforeEach(() => {
   document.head.innerHTML = "";
   document.body.innerHTML = `<script type="application/json" data-mini-tables>${JSON.stringify(TABLES)}</script><form id="form"><div id="host"></div><button id="save">Save</button></form>`;
-  mini = { table: () => ({ all: () => CLIENTS }), keepFile: async () => ({ id: "abcdefgh1", name: "scan.pdf", type: "application/pdf", size: 3 }) };
+  mini = { table: () => ({ all: () => CLIENTS }), keepFile: async () => ({ id: "abcdefgh1", name: "scan.pdf", type: "application/pdf", size: 3 }), fileUrl: async () => "data:image/png;base64,AA==", viewFile: (...a) => { viewed.push(a); return true; } };
+  viewed = [];
   host = $("#host");
   b = load();
 });
@@ -65,9 +67,9 @@ afterEach(() => {
 describe("fields", () => {
   it("draws a labelled control of the right kind for every field, and says which are needed", () => {
     b.fields($("#form"), "leads", {});
-    expect($$("[data-mini-fields] label").map((l) => l.textContent)).toEqual(["Company (required)", "Stage", "Value", "Follow up", "At", "Hot", "Client (required)", "Mail", "Site", "Tags", "Scan", "Notes"]);
+    expect($$("[data-mini-fields] label").map((l) => l.textContent)).toEqual(["Company (required)", "Stage", "Value", "Follow up", "At", "Hot", "Client (required)", "Mail", "Site", "Tags", "Scan", "Choose a file or drop it here", "Notes"]);
     expect($$("[data-mini-fields] [name]").map((n) => (n as HTMLInputElement).type)).toEqual(["text", "select-one", "number", "date", "datetime-local", "checkbox", "select-one", "email", "url", "text", "file", "textarea"]);
-    for (const n of $$("[data-mini-fields] [name]")) expect((n as HTMLInputElement).labels?.length, n.getAttribute("name") ?? "").toBe(1);
+    for (const n of $$("[data-mini-fields] [name]")) expect((n as HTMLInputElement).labels?.length, n.getAttribute("name") ?? "").toBe(n.getAttribute("name") === "scan" ? 2 : 1);
     expect($("[name=company]").getAttribute("aria-required")).toBe("true");
     expect($("[name=value]").hasAttribute("aria-required")).toBe(false);
     // The form's own controls are left where they were.
@@ -129,8 +131,25 @@ describe("fields", () => {
     expect(() => form.read()).toThrow("Wait a moment: the scan is still being added.");
     await vi.waitFor(() => expect(form.read().scan).toMatchObject({ name: "scan.pdf" }));
     expect($(".mk-file").textContent).toContain("scan.pdf");
-    $(".mk-file button").click();
+    expect($(".mk-drop").hidden).toBe(true);
+    $(".mk-file .mk-see").click();
+    expect(viewed).toEqual([[expect.objectContaining({ name: "scan.pdf" }), undefined]]);
+    $(".mk-file [aria-label='Remove the scan']").click();
     expect(form.read().scan).toBeNull();
+    expect($(".mk-drop").hidden).toBe(false);
+  });
+
+  it("takes a file that is dropped on it, and says why one cannot be kept", async () => {
+    const form = b.fields(host, "leads", {});
+    const drop = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [new Blob(["x"])] } });
+    $(".mk-drop").dispatchEvent(drop);
+    expect(drop.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(form.read().scan).toMatchObject({ name: "scan.pdf" }));
+    $(".mk-file [aria-label='Remove the scan']").click();
+    if (mini) mini.keepFile = async () => { throw new Error("\"film\" is too large: a file can be up to 2 MB."); };
+    $(".mk-drop").dispatchEvent(Object.assign(new Event("drop", { bubbles: true }), { dataTransfer: { types: ["Files"], files: [new Blob(["x"])] } }));
+    await vi.waitFor(() => expect($(".form-error:not([hidden])").textContent).toContain("too large"));
+    expect($(".mk-drop").hidden).toBe(false);
   });
 
   it("leaves a file field out where files cannot be kept, and names a table that is not there", () => {

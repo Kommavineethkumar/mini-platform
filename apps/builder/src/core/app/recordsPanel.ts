@@ -386,7 +386,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
           const { from, to } = m;
           const mine = from && to && here ? t.fields.filter((f) => !alike(from[f.name], to[f.name])) : [];
           const back = here && from ? mine.filter((f) => alike(here[f.name], to?.[f.name])) : [];
-          if (here && from && back.length > 0) moves.push({ table: t.name, from: here, to: { ...here, ...Object.fromEntries(back.map((f) => [f.name, from[f.name]])), updatedAt: Date.now() } });
+          if (here && from && back.length > 0) moves.push({ table: t.name, from: here, to: { ...here, ...tools.along(t, Object.fromEntries(back.map((f) => [f.name, from[f.name]])), here), updatedAt: Date.now() } });
           if (back.length < mine.length || mine.length === 0) kept++;
         }
       }
@@ -883,7 +883,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
             for (const r of io.rows(t.name)) {
               const id = (r[f.name] as { id?: string } | null)?.id;
               if (!id || files[id]) continue;
-              // A teammate's file is on their computer. 80 MB of them is as much as one file takes well.
+              // 80 MB of them is as much as one file takes well.
               const address = size < 80_000_000 ? await io.file.url(r[f.name]).catch(() => "") : "";
               size += address.length;
               if (address) files[id] = address;

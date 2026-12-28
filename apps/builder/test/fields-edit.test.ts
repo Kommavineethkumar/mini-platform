@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { checkApp } from "../src/core/app/check";
 import { lossesBetween } from "../src/core/app/keeps";
+import { movedTo } from "../src/core/app/moved";
 import { applyLook } from "../src/core/look";
 import { readTables, recordTools, RECORD_LIMITS, tablesOf } from "../src/core/app/records";
 import { sanitize } from "../src/core/app/sanitize";
@@ -185,5 +186,24 @@ describe("rows", () => {
     const l = [1, 2, 3];
     expect(moved(l, 0, 2)).toEqual([2, 3, 1]);
     expect(moved(l, 0, -1)).toBe(l);
+  });
+});
+
+describe("a field that has another name than before", () => {
+  it("keeps saying so through a change by hand, until the old field is shown again", () => {
+    const html = pageOf("customers");
+    const t = read(html)[0] as TableRows, gone = t.rows.find((r) => r.type === "text" && r.id !== t.rows[0]?.id) as FieldRow;
+    const out = done(html, edit(read(html), t.name, (rows) => [...rows.filter((r) => r.id !== gone.id), newRow("Extra words", "text")]));
+    const [loss] = lossesBetween(html, out);
+    if (!loss?.move) throw new Error("nothing to move");
+    expect(loss.move.to[0]?.name).toBe("extraWords");
+    const next = movedTo(out, t.name, loss.move.from, "extraWords");
+    expect(lossesBetween(html, next)).toEqual([]);
+    const field = (page: string, name: string) => tablesOf(page).find((x) => x.name === t.name)?.fields.find((f) => f.name === name);
+    const more = done(next, edit(read(next), t.name, (rows) => [...rows, newRow("Later", "date")]));
+    expect(field(more, "extraWords")?.moved?.[0]?.name).toBe(gone.id);
+    const back = done(more, edit(read(more), t.name, (rows) => [...rows, gone]));
+    expect(field(back, "extraWords")?.moved).toBeUndefined();
+    expect(field(back, gone.id)).toBeDefined();
   });
 });

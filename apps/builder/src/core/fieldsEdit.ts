@@ -37,7 +37,7 @@ export const SHARED_WORDS: ReadonlySet<string> = new Set(["Amounts are in", "Ave
   // The currencies an app with amounts can show (`money`, core/ready/app.txt).
   ..."USD CAD AUD NZD GBP INR JPY CNY KRW BRL MXN ZAR NGN KES CHF SEK NOK DKK PLN TRY IDR PHP SGD AED EUR".split(" ")]);
 
-type Def = Record<string, unknown> & { fields: Record<string, string>; title?: string; labels?: Record<string, string>; hidden?: string[]; added?: string[]; was?: Record<string, Record<string, string>> };
+type Def = Record<string, unknown> & { fields: Record<string, string>; title?: string; labels?: Record<string, string>; hidden?: string[]; added?: string[]; was?: Record<string, Record<string, string>>; moved?: Record<string, string | string[]> };
 
 /** The declaration as it is written, by table; null when it cannot be written again safely. */
 function declared(html: string): Record<string, Def> | null {
@@ -46,7 +46,7 @@ function declared(html: string): Record<string, Def> | null {
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const plainName = (key: string) => capital(key.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase());
+export const plainName = (key: string) => capital(key.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase());
 const same = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 // biome-ignore lint/suspicious/noControlCharactersInRegex: they are what is taken out
 const tidy = (s: string) => s.replace(/[<>|\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
@@ -222,9 +222,12 @@ export function applyFields(html: string, next: readonly TableRows[], taken: Rea
     }
     const hidden = known.filter((f) => !(f.name in fields)).map((f) => f.name);
     for (const name of hidden) fields[name] = def.fields[name] as string;
+    // A field shown under its old name again is a field of its own from here on (records.ts `moved`).
+    const olds = (v: string | string[]) => [v].flat().filter((o) => { const name = o.split(":")[0]?.trim() ?? ""; return hidden.includes(name) || !(name in fields); });
+    const moved = def.moved && Object.fromEntries(Object.entries(def.moved).map(([k, v]) => [k, olds(v)] as const).filter(([, v]) => v.length).map(([k, v]) => [k, v.length === 1 ? v[0] : v]));
     const some = (o: object) => (Object.keys(o).length ? o : undefined);
-    const { fields: _f, labels: _l, hidden: _h, added: _a, was: _w, ...said } = def;
-    defs[t.name] = { ...said, labels: some(labels), hidden: hidden.length ? hidden : undefined, was: some(was), added: added.length ? added : undefined, fields } as Def;
+    const { fields: _f, labels: _l, hidden: _h, added: _a, was: _w, moved: _m, ...said } = def;
+    defs[t.name] = { ...said, labels: some(labels), hidden: hidden.length ? hidden : undefined, was: some(was), added: added.length ? added : undefined, moved: moved && some(moved), fields } as Def;
   }
   // A first web address needs the button that opens one.
   if (next.some((t) => t.rows.some((r) => r.type === "url")) && !page.includes("function website(")) page = page.replace("\n// ---- Records ", () => `\n${WEBSITE}\n\n// ---- Records `);

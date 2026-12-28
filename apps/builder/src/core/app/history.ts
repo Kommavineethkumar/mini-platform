@@ -15,6 +15,7 @@ import { readIcon } from "@mini/draw";
 import type { AppHeader, AppPermission } from "./format";
 import { reviveIcon } from "../appIcon";
 import { readTook } from "../carried";
+import { carryMoved } from "./moved";
 import { packApp, pageOrder, unpackPages } from "./pack";
 import { isTeamKey, newTeamKey } from "./team";
 import type { AppDraft, Draft, PastTurn, Turn, TurnStatus } from "../types";
@@ -102,13 +103,15 @@ function setAside(app: AppDraft | undefined): PastTurn[] {
  * `head` are set aside first. Throws when the source is too large to store.
  */
 export async function commit(app: AppDraft | undefined, input: TurnInput): Promise<AppDraft> {
-  const bytes = byteLength(input.html);
+  // A field that got another name some versions ago is still that field (moved.ts).
+  const html = app ? carryMoved(app.html, input.html) : input.html;
+  const bytes = byteLength(html);
   if (bytes > MAX_SOURCE_BYTES) {
     throw new Error(`The app is too large to save (${Math.ceil(bytes / 1024)} KB). Keep it under ${MAX_SOURCE_BYTES / 1024} KB.`);
   }
   const header = input.header ?? app?.header;
   if (!header) throw new Error("The first turn of an app needs its header.");
-  const sha = await snapshotSha(input.html);
+  const sha = await snapshotSha(html);
   const kept = app ? app.turns.slice(0, app.head + 1) : [];
   const parent = kept[kept.length - 1]?.sha;
   const past = setAside(app);
@@ -133,11 +136,11 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
   const turns = [...kept, turn];
   const reply = input.reply ?? app?.lastReply;
   return prune({
-    html: input.html,
+    html,
     header,
     turns,
     head: turns.length - 1,
-    snapshots: { ...app?.snapshots, ...(input.took ? { [input.took.from.page]: input.took.page } : {}), [sha]: input.html },
+    snapshots: { ...app?.snapshots, ...(input.took ? { [input.took.from.page]: input.took.page } : {}), [sha]: html },
     ...(app?.kept?.length ? { kept: app.kept } : {}),
     ...(past.length ? { past } : {}),
     ...(reply !== undefined ? { lastReply: reply } : {}),

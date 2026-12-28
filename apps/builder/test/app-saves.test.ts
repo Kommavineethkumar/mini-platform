@@ -207,6 +207,67 @@ describe("the page of an installed app", () => {
   const write = (text: string) => { el<HTMLTextAreaElement>("#notes").value = text; el("#notes").dispatchEvent(new win.Event("input") as unknown as Event); };
   const visits = () => [...kv].filter(([k]) => k.startsWith("tb:")).map(([, v]) => (v as { who: string }).who);
 
+  // A new version of the app waits while someone is in the middle of typing (docs/design/builder-updates.md, "Getting the new version").
+  describe("what is being typed", () => {
+    const typed = () => toShell.filter((m) => m.type === "typing").map((m) => m.on);
+    const key = async (s: string, value: string, kind = "input") => {
+      const f = el<HTMLInputElement>(s);
+      f.focus();
+      f.value = value;
+      f.dispatchEvent(new win.Event(kind, { bubbles: true }) as unknown as Event);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    const later = () => vi.advanceTimersByTimeAsync(1100);
+    const form = (inner = '<input id="name" value="Acme"><select id="stage"><option>New</option><option>Won</option></select>') => el("main").insertAdjacentHTML("beforeend", `<form id="edit">${inner}</form>`);
+
+    it("counts words outside a form while the caret is in them, and no longer", async () => {
+      await start();
+      el<HTMLInputElement>("#who").focus();
+      await later();
+      expect(typed()).toEqual([]);
+      await key("#who", "Harb");
+      await key("#who", "Harbor");
+      expect(typed()).toEqual([true]);
+      el<HTMLInputElement>("#who").blur();
+      await later();
+      expect(typed()).toEqual([true, false]);
+    });
+
+    it("counts a form that was changed until it is sent, also when the caret is elsewhere", async () => {
+      await start(); form();
+      await key("#stage", "Won", "change");
+      el("#stage").blur();
+      await later();
+      expect(typed()).toEqual([true]);
+      el("#edit").dispatchEvent(new win.Event("submit", { bubbles: true }) as unknown as Event);
+      await later();
+      expect(typed()).toEqual([true, false]);
+      // The next change in the same form starts from what was sent.
+      await key("#name", "Acme Ltd");
+      expect(typed()).toEqual([true, false, true]);
+    });
+
+    it("ends when the words are put back, emptied, or their form goes away", async () => {
+      await start(); form();
+      await key("#name", "Acme Ltd");
+      await key("#name", "Acme");
+      await later();
+      expect(typed()).toEqual([true, false]);
+      await key("#name", "Other");
+      el("#edit").remove();
+      await later();
+      expect(typed()).toEqual([true, false, true, false]);
+    });
+
+    it("leaves out a search and what the app fills in itself", async () => {
+      await start(); form('<input id="find" type="search"><input id="name">');
+      await key("#find", "acme");
+      el<HTMLInputElement>("#name").value = "Set by the app";
+      await later();
+      expect(typed()).toEqual([]);
+    });
+  });
+
   it("says nothing while saving works", async () => {
     await start();
     add("Harbor Dental"); write("Gate code");

@@ -520,6 +520,10 @@ pub fn catalog_items(
             item["availability"] = json!(Availability::Available);
         }
         item["manifest"] = v.manifest;
+        // what the package says of itself and of this version; absent when it says nothing
+        if let Some(words) = v.scan.get("listing").filter(|w| w.is_object()) {
+            item["listing"] = words.clone();
+        }
         // newest first; absent when none is blocked, so an older host sees the same entry as before
         if let Some(b) = blocked.get(&p.id) {
             let mut list: Vec<(&String, &i64)> = b.iter().collect();
