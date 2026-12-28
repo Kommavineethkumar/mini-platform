@@ -384,7 +384,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
   let span: ReportSpan | null = null;
   let heard: ReportStore | null = null;
   const shares = () => io.reports.shared();
-  const place = () => io.sharing()?.workspace ?? "";
+  const readers = () => io.sharing()?.readers ?? "";
   const storeOf = (shared: boolean) => (shared ? shares() : io.reports.own);
   let asked = 0;
   const readAll = async () => {
@@ -427,7 +427,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     const all = results(report);
     const names = [{ label: "Overview", value: "" }, ...kept.map((k) => ({ label: `${k.report.title}${k.shared && k.by && !k.mine ? ` (${k.by})` : !k.shared && shares() ? " (only you)" : ""}`, value: k.id }))];
     const may = one ? (storeOf(one.shared)?.may(one.id) ?? false) : false;
-    const who = !one ? `Mini makes this one from what ${cfg.app} keeps.` : one.waiting ? `Only you see this report until the connection is back. Then everyone in ${place()} does.` : one.shared ? `Everyone in ${place()} sees this report.${one.by && !one.mine ? ` ${one.by} made it.` : ""}` : shares() ? "Only you see this report." : "";
+    const who = !one ? `Mini makes this one from what ${cfg.app} keeps.` : one.waiting ? `Only you see this report until the connection is back. Then ${readers().replace("E", "e")} does.` : one.shared ? `${readers()} sees this report.${one.by && !one.mine ? ` ${one.by} made it.` : ""}` : shares() ? "Only you see this report." : "";
     const text = `${spanWords(report.span)}. ${new Date().toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })}`;
     const file = `${cfg.app} ${report.title}`;
     show("view", one ? report.title : "Reports", [
@@ -528,7 +528,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       making = null;
       await readAll();
       // One that waits says so itself.
-      view(m.shared && !kept.find((k) => k.id === id)?.waiting ? `Saved. Everyone in ${place()} sees it.` : "Saved.");
+      view(m.shared && !kept.find((k) => k.id === id)?.waiting ? `Saved. ${readers()} sees it.` : "Saved.");
     };
     const go = button("Save", keep, "go");
     show("edit", m.was ? "Change the report" : "New report", [
@@ -537,7 +537,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       el("div", { class: "two" },
         labelled("Name", title),
         labelled("Time it starts with", choose("Time it starts with", about.spans.map((s) => ({ label: s.label, value: s.span })), (v) => v === report.span, (v) => { report.span = v; })),
-        shared && labelled("Who sees it", choose("Who sees it", [...(shared.may(m.was?.shared ? m.was.id : undefined) ? [{ label: `Everyone in ${place()}`, value: true }] : []), { label: "Only me", value: false }], (v) => v === m.shared, (v) => { m.shared = v; }))),
+        shared && labelled("Who sees it", choose("Who sees it", [...(shared.may(m.was?.shared ? m.was.id : undefined) ? [{ label: readers(), value: true }] : []), { label: "Only me", value: false }], (v) => v === m.shared, (v) => { m.shared = v; }))),
       el("section", {}, el("h3", {}, "What it shows"),
         report.parts.length > 0 && el("ul", { class: "parts" }, ...report.parts.map((p, i) => {
           const name = about.titleOf(p, io.rows);
@@ -556,7 +556,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     ]);
   };
   const gone = (k: Kept) =>
-    show("gone", `Remove “${k.report.title}”?`, [el("p", {}, k.shared ? `It goes for everyone in ${place()}. The records stay as they are.` : "The records stay as they are.")], [
+    show("gone", `Remove “${k.report.title}”?`, [el("p", {}, k.shared ? `It goes for ${readers().replace("E", "e")}. The records stay as they are.` : "The records stay as they are.")], [
       button("Keep it", () => edit()),
       button("Remove", async () => {
         try {
