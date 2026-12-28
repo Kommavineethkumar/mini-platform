@@ -83,4 +83,8 @@ export const TEAMS: readonly ReadyApp[] = [
     text: "Rooms that many people share: every room with its bookings along the hours of a day, a free room for the time I ask for with one press to book it, and the week with rooms down and days across. Refuse a second booking at the same time and say which rooms are free then. Say that a room is ready, has to be got ready, has something missing or is out of use, with a list for whoever gets rooms ready. Repeat a booking for the next weeks.",
     has: ["A free room for the time you ask for", "Every room along the hours, and the week", "What to get ready, what is missing, and what is out of use"],
     next: ["Add a picture of each room", "Show how many hours each room is used in a month", "Let me print the week of one room for its door"] },
+  { id: "research", name: "User research", group: "Team", find: "interviews customers users findings insights discovery usability survey vote voting prioritise prioritize roadmap product what to build evidence", icon: "science",
+    text: "For a team that talks to customers and then decides what to build: a question to answer, an interview with each person, and what they said, one thing at a time. Put what several people say under a finding and show how many said it, add ideas to each finding, give everybody three votes, and decide build it, later or not now with why. Once it is out, say who to tell.",
+    has: ["What each person said, in their own words", "How many people said it, the most first", "Three votes each, and a decision with why"],
+    next: ["Let me attach a recording to each interview", "Show the findings of all questions together", "Give the ideas a score for effort and value"] },
 ];
