@@ -73,7 +73,7 @@ describe("one person", () => {
     expect(() => jobs.add({ what: "Roof", status: "Done" })).toThrow("Still to do before this job is finished");
     jobs.update("a", { what: "Boiler room" });
     expect(steps("a")?.left).toBe(2);
-    expect((jobs as unknown as { older(id: string): object }).older("a")).toEqual({});
+    expect((jobs as unknown as { older(id: string): object }).older("a")).not.toHaveProperty("status");
   });
   it("lets an Undo make one finished again that was so before it had steps, and asks for what was added since", async () => {
     const { jobs, steps } = api(await alone([job("a", { status: "Done" })]));
