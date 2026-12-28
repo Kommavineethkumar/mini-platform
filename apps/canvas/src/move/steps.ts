@@ -6,7 +6,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { collabScopeKey } from "@mini/types";
 import { type BackInput, changedSince, type GiveInput, isMoveToken, type LeaveInput, type MoveParcel, moverOnly, type Needs, readTake, type RoomOp, type RoomRow, rowsIn, type StepOutput, type TakeInput, type TakeOutput, type UntakeInput, usedThere } from "@mini/types/moveWork";
-import { type Boards, cameBack, deleted, isOwnBoard, MAX_BOARDS, movedAway, updateBoards, withBoard } from "../boards";
+import { type Boards, cameBack, isOwnBoard, MAX_BOARDS, movedAway, UNDO_MS, updateBoards, withBoard } from "../boards";
 import { isChatBoard } from "../chatBoard";
 import { CANVAS_ROOM, COORDS, readRoom } from "../collab";
 import { COPY_PREFIX } from "../duplicate";
@@ -248,7 +248,7 @@ export const moveActions: { [K in keyof MoveActions]: (input: MoveActions[K]["in
         ...(rows.length ? [{ room: id, ops: rows.map((r) => ({ op: "del" as const, id: r.id, ifSeq: r.seq })) }] : []),
       ] };
     }
-    const id = boardFor(input.token), list = await listOf(ctx), row = list.boards.find((b) => b.id === id), off = (b: Boards) => deleted(b, id, Date.now());
+    const id = boardFor(input.token), list = await listOf(ctx), row = list.boards.find((b) => b.id === id), off = (b: Boards) => movedAway(b, id, input.token, Date.now(), UNDO_MS);
     if (row) {
       const b = await keptBoard(ctx, id, row.title);
       if (input.mark !== undefined && b.mark !== input.mark) throw usedThere("board");
