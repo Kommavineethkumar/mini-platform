@@ -47,6 +47,10 @@ as someone else's word.
 - **As the person.** A record is only ever changed as somebody who may change it, through `ui/shell/src/state/madeRecords.ts`: the table has
   to have the field, the value has to be of its kind, and a teammate's change in between is kept. A frame asks for it with `shared.set`,
   which is for Mini's own apps only.
+- **As the app would.** The app says beside its fields what fits them, what a new record starts with and what an option was called before
+  (`x-record.says`, read by `sdk/types/recordSays.ts`). Schedule, the Board, team rules and Tables are refused what the app's own form
+  refuses, in its words, and a record they add starts as the form does. An Undo may put back what no longer fits. Finishing repeating
+  work from any of them makes the next one.
 - **Once.** The Mini of whoever did something does the rest of it. Others only hear of the result.
 - **Never in a circle.** A side is changed only while the two do not `agree`. A team with more options than columns keeps its finer word.
 - **The record is the workspace's, a project is not.** A task on a project's board is told of by the record's own name and its column,
@@ -130,7 +134,7 @@ Somebody who has not opened the shared records in that app yet is asked to first
 
 - **A rule** hears of a record from the Portal's own message about the room, compares it with what the record was, and runs in the Mini of whoever
   changed it. It adds with `addRecord` and changes with `setRecord` (`ui/shell/src/state/madeRecords.ts`), so what a table refuses from a
-  person it refuses from a rule. Its writes carry a session of their own, which is how every Mini knows not to start from them
+  person it refuses from a rule. A rule written before a field or an option got another name goes on: it is read by the names of today (`ruleNow`). Its writes carry a session of their own, which is how every Mini knows not to start from them
   ([team-rules.md](team-rules.md)).
 - **The Agent** reads what the workspace has now, for a person who uses the shared records. It changes them with `<ns>.<table>.change-shared.v1`, which the
   app's page answers, or one Mini opens out of sight, after the person says yes. The plain add and change say so in their description, so the
