@@ -356,10 +356,11 @@ function easeInFrame(
     const layers: Rgba[][] = [];
     for (const n of chain) {
       if (/^(?:img|canvas|video|picture)$/i.test(n.tagName)) return null;
-      const s = css(n), image = s.backgroundImage && s.backgroundImage !== "none" ? s.backgroundImage : "";
+      const s = css(n), nth = (list: string, i: number) => { const all = list.split(","); return all[i % all.length] ?? ""; };
       // An arrow or a line drawn with a gradient stands beside the words and not under them.
-      const spot = image && s.backgroundRepeat.split(",").every((x) => /no-repeat/.test(x)) && s.backgroundSize.split(",").every((x) => /^\s*\d+(?:\.\d+)?px/.test(x));
-      if (image && !spot) {
+      const image = s.backgroundImage.split(/,\s*(?=(?:none|url|image-set|element|(?:repeating-)?(?:linear|radial|conic)-gradient)\b)/)
+        .filter((one, i) => one !== "none" && one !== "" && !(/no-repeat/.test(nth(s.backgroundRepeat, i)) && /^\s*\d+(?:\.\d+)?px/.test(nth(s.backgroundSize, i)))).join(", ");
+      if (image) {
         if (/url\(|image-set|element\(/.test(image)) return null;
         const stops = (image.match(/(?:rgba?|color|oklch|oklab|hsla?)\([^()]*\)/g) ?? []).map(colour).filter((c): c is Rgba => c !== null);
         if (stops.length === 0) return null;
