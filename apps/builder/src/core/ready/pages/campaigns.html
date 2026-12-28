@@ -90,7 +90,7 @@ h3 { font-size: 16px; }
 <script type="application/json" data-mini-tables>
 {"campaigns":{"one":"campaign","many":"campaigns","title":"campaign","fields":{"campaign":"text!","lead":"text","starts":"date","ends":"date","says":"long","goal":"number","unit":"text","after":"long","done":"yesno"},"labels":{"campaign":"what is the campaign?","lead":"who leads it","says":"what every piece says","goal":"how many should it bring?","unit":"how many what? sign-ups, visits, sales","after":"what we do differently next time","done":"it is over"}},
  "pieces":{"one":"piece","many":"pieces","title":"piece","fields":{"piece":"text!","campaign":"link!: campaigns","channel":"choice: Newsletter | Website | Instagram | LinkedIn | Video | Print | Other","day":"date","who":"text","asks":"text","also":"text","brief":"long","link":"url","got":"number","done":"yesno","down":"yesno"},"labels":{"piece":"what goes out?","channel":"where","day":"goes out on","who":"who makes it","asks":"who says yes","also":"who else has to say yes","brief":"what it has to do","link":"where it can be seen","got":"what it brought","done":"it is out","down":"it was taken down"}},
- "drafts":{"one":"draft","many":"drafts","title":"what","fields":{"piece":"link!: pieces","what":"text!","words":"long","picture":"link: pictures","files":"files","page":"url"},"labels":{"what":"what is this draft?","words":"the words","picture":"a picture you may use","files":"or files of its own","page":"or a link to it"}},
+ "drafts":{"one":"draft","many":"drafts","title":"what","fields":{"piece":"link!: pieces","what":"text!","words":"long","picture":"link: pictures","files":"files","page":"url","inbox":"text"},"labels":{"what":"what is this draft?","words":"the words","picture":"a picture you may use","files":"or files of its own","page":"or a link to it"}},
  "answers":{"one":"answer","many":"answers","title":"who","fields":{"who":"text!","draft":"link!: drafts","answer":"choice: It can go out | Change it","said":"long","seen":"text"},"labels":{"who":"who says so","said":"what should change"}},
  "pictures":{"one":"picture","many":"pictures","title":"name","fields":{"name":"text!","files":"files","page":"url","by":"text","until":"date","rules":"long","campaign":"link: campaigns"},"labels":{"name":"what is it?","files":"the picture or the file","page":"or where it is kept","by":"who made it, as it has to be named","until":"may be used until","rules":"where it may be used","campaign":"made for"}}}
 </script>
@@ -101,7 +101,7 @@ const TABLES = { campaigns: mini.table("campaigns"), pieces: mini.table("pieces"
 const PARTS = { campaigns: [["pieces", "campaign"]], pieces: [["drafts", "piece"]], drafts: [["answers", "draft"]] };
 const WHO = { campaigns: ["lead"], pieces: ["who", "asks", "also"], answers: ["who"] };
 const HOLDS = { campaigns: "lead", pieces: "who" };
-const QUIET = { campaigns: ["done"], pieces: ["done", "down"], drafts: ["piece"], answers: ["draft", "answer", "seen"] };
+const QUIET = { campaigns: ["done"], pieces: ["done", "down"], drafts: ["piece", "inbox"], answers: ["draft", "answer", "seen"] };
 const CHECK = {
   campaigns: (v) => (v.starts && v.ends && v.ends < v.starts ? "It ends before it starts." : v.goal !== null && v.goal <= 0 ? "Give a number above 0, or leave it out." : ""),
   drafts: (v) => (v.words || v.files?.length || v.picture || v.page ? "" : "Write the words, or add a picture, a file or a link."),
@@ -118,8 +118,15 @@ const draftsOf = (p) => partsOf("drafts", "piece", p.id).sort((a, b) => a.create
 const last = (p) => draftsOf(p).pop();
 /** What a draft holds, as a short word. A yes is for exactly this: once the draft is changed, it is asked for again. */
 const print = (d) => [...JSON.stringify([d.words || "", d.picture || "", d.page || "", (d.files || []).map((f) => f.name)])].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7).toString(36);
+/** What was asked and answered in Mini's inbox. That knows of no version, so the draft keeps what it was asked for. */
+const askedIn = (d) => mini.links?.("drafts", d.id) || {};
+function fromInbox(d) {
+  const { approval: a } = askedIn(d);
+  if (!a || a.state === "asked" || d.inbox !== print(d)) return [];
+  return a.state === "approved" ? (a.to || [a.by]).map((who) => ({ who, answer: ANSWERS[0] })) : [{ who: a.by, answer: ANSWERS[1], said: a.note }];
+}
 /** The last word of each person on a draft as it is now. */
-const saidOn = (d) => (d ? partsOf("answers", "draft", d.id).filter((a) => a.seen === print(d)).sort((a, b) => a.createdAt - b.createdAt).reduce((all, a) => [...all.filter((x) => !same(x.who, a.who)), a], []) : []);
+const saidOn = (d) => (d ? [...fromInbox(d), ...partsOf("answers", "draft", d.id).filter((a) => a.seen === print(d)).sort((a, b) => a.createdAt - b.createdAt)].reduce((all, a) => [...all.filter((x) => !same(x.who, a.who)), a], []) : []);
 const ANSWERS = SAID.answers.fields.answer.replace("choice: ", "").split(" | ");
 const no = (a) => a.answer !== ANSWERS[0];
 const asked = (p) => [p.asks, p.also].filter((n) => n?.trim());
@@ -199,10 +206,13 @@ function drawOne(p) {
   // Whose yes was for the draft as it was: a word was changed since, or somebody was offline.
   const was = d ? [...new Set(partsOf("answers", "draft", d.id).filter((a) => !no(a) && a.seen !== print(d) && !answers.some((b) => same(a.who, b.who))).map((a) => a.who))] : [];
   const mineToSay = left.some(isMe) || !asked(p).length;
+  const { approve, approval } = d ? askedIn(d) : {}, there = approval?.state === "asked" && d.inbox === print(d);
+  // Once per draft: an old yes in the inbox would else count for the words as they are now.
+  const inbox = left.length > 0 && !mineToSay && approve && !approval && !d.demo && act("Ask in the inbox", "primary", () => { TABLES.drafts.update(d.id, { inbox: print(d) }); approve(); });
   const say = (words, name, how) => adder(words, name, "answers", () => ask(p, d, how), words);
   const [title, why, acts] = {
     "To make": ["Nothing to read yet", p.brief || !may("edit", "pieces", p.id) ? "" : "Write what it has to do under Change, so that whoever makes it knows.", () => [next]],
-    "To say yes to": [left.length ? `${left.join(" and ")} ${left.length > 1 ? "have" : "has"} to say yes` : "Somebody has to say yes", line(was.length && `${was.join(" and ")} said yes before it was changed`, left.length ? answers.length > 0 && `${answers.map((a) => a.who).join(" and ")} said yes` : "Nobody is named, so one yes will do."), () => [say("It can go out", mineToSay ? "primary" : "", "yes"), say("Change something", "", "no"), next]],
+    "To say yes to": [left.length ? `${left.join(" and ")} ${left.length > 1 ? "have" : "has"} to say yes` : "Somebody has to say yes", line(was.length && `${was.join(" and ")} said yes before it was changed`, left.length ? answers.length > 0 && `${answers.map((a) => a.who).join(" and ")} said yes` : "Nobody is named, so one yes will do.", there && "asked in the inbox"), () => [inbox, say("It can go out", mineToSay ? "primary" : "", "yes"), say("Change something", "", "no"), next]],
     "To change": ["Something has to change", "A new draft is asked about again.", () => [next, say("It can go out", "quiet", "yes")]],
     "Ready to go out": [`${answers.map((a) => a.who).join(" and ")} said yes`, line(p.day && !late(p) && daysTo(p.day) > 0 ? `It waits for ${nearly(p.day)}` : "", "This app posts nothing: put it out the way you always do, then say so here."), () => [act("It is out", p.day && daysTo(p.day) > 0 ? "" : "primary", () => goOut(p)), d.words && button("Copy the words", "", () => copyText(p.piece, d.words), "words"), next]],
     Out: [p.down ? "It was taken down" : p.got === null || p.got === undefined ? "It is out" : `It brought ${p.got.toLocaleString()} ${c?.unit || ""}`.trim(), left.length || !answers.length ? "It went out without the yes that was asked for." : "", () => [act(p.got ? "Change what it brought" : "Write what it brought", p.got ? "quiet" : "primary", () => edit("pieces", { id: p.id, title: "It is out", why: "Where it can be seen, and what it brought so far." })), outside({ link: p.link }), act("It is not out", "quiet", () => changeAll("pieces", [[p.id, { done: false, down: false }]], `Not out: ${short(p.piece)}`))]],

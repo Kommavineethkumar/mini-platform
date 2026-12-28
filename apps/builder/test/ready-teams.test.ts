@@ -352,6 +352,36 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#todo-name")).toBe("Nothing to do");
     } finally { await close(); }
   });
+  it("takes a yes for a draft from the inbox, for the words it was asked for and no others", { timeout: 60_000 }, async () => {
+    const { win, close } = await openApp(composePage(campaigns).html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS =").replaceAll("mini.links?.(", "window.links?.("), { "app:me": JSON.stringify("Tom Reed") });
+    try {
+      type Kept = { add(v: object): { id: string }; update(id: string, v: object): void };
+      const { campaigns: c, pieces, drafts } = (win as unknown as { kept: Record<"campaigns" | "pieces" | "drafts", Kept> }).kept, by = hands(win);
+      let approval: object | null = null, now = 0;
+      (win as unknown as { links: unknown }).links = () => ({ task: null, approval, approve: () => { now++; } });
+      const post = pieces.add({ piece: "Sun", campaign: c.add({ campaign: "Summer" }).id, who: "Tom Reed", asks: "Ana Costa", also: "Lena Moss" }).id;
+      const d = drafts.add({ piece: post, what: "First draft", words: "Hello" }).id;
+      const again = async () => { await drawn(); await by.press("To do"); await by.press("Pieces"); };
+      await again(); await by.press("Ask in the inbox");
+      expect(now).toBe(1);
+      approval = { state: "asked", by: "Tom Reed", to: ["Ana Costa", "Lena Moss"] };
+      await again();
+      expect(by.text("#verdict")).toMatch(/asked in the inbox/);
+      expect(by.text("#verdict")).not.toContain("Ask in the inbox");
+      approval = { state: "changes", by: "Ana Costa", note: "Say good morning" };
+      await again();
+      expect(by.text("#one-stage")).toBe("To change \u00b7 Draft 1");
+      expect(by.text("#draft")).toMatch(/Ana Costa.*wants a change.*Say good morning/);
+      approval = { state: "approved", by: "Lena Moss", to: ["Ana Costa", "Lena Moss"] };
+      await again();
+      expect(by.text("#one-stage")).toBe("Ready to go out \u00b7 Draft 1");
+      // Other words: that yes was not for them, and it can't be asked for again under the same draft.
+      drafts.update(d, { words: "Good morning" });
+      await again();
+      expect(by.text("#one-stage")).toBe("To say yes to \u00b7 Draft 1");
+      expect(by.text("#verdict")).not.toContain("inbox");
+    } finally { await close(); }
+  });
   it("puts one's name down, keeps the next one in reserve, and gives a free place on", { timeout: 60_000 }, async () => {
     await use(helpers, async (by) => {
       await by.press("New job");

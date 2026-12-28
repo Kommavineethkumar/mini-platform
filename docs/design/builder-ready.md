@@ -246,7 +246,8 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   place for the others.
 - **A yes is for exactly one draft.** In Campaigns each yes keeps a short mark of the words, the picture and the files it was given to. When
   any of them changes, also by somebody who was offline or in the same moment, the piece asks for the yes again and says why. Every draft and
-  every answer stays, and a change that was wanted is worked into the next draft, which starts from the words of the last one. Nobody is
+  every answer stays, and a change that was wanted is worked into the next draft, which starts from the words of the last one. A yes
+  asked for in the inbox counts the same way, for the words the draft had when it was asked. Nobody is
   offered a yes to their own piece unless they are the one who is asked, and a yes that somebody gave elsewhere is written down in their name.
 - **What people say is a record, so two at once both count.** In Branch stock nobody writes how many there are: what came in, went out, was
   sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
