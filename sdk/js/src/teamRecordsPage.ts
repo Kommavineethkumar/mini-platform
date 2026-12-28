@@ -7,7 +7,7 @@ import type { CollabHost } from "./collab";
 import { errorFrom } from "./http";
 import { MiniApiError } from "./errors";
 import { isRecord, sameData } from "./protocol";
-import { didWords, mountTeamBar, personOn, titleOf, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
+import { didWords, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
 import type { OwnFiles } from "./teamFiles";
 import { offerNames } from "./teamNames";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
@@ -267,7 +267,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     bridge.post("shared.did", { words: didWords(what, on, o.words, many), item: { key: itemKey(on), title: titleOfAll(on ? [on] : o.tables, o.words) }, whole: true });
   };
   let talk: ((table: string, id: string) => void) | undefined;
-  const told = teamShown(bridge, team, (table, value) => { const t = titleOf(table, value, o.words); return t.charAt(0).toUpperCase() + t.slice(1); });
+  const told = teamShown(bridge, team, (table, value) => itemTitle(team.records(), table, value, o.words));
   // Somebody whose name is on the record is most likely whom it goes to: they are chosen already.
   let handed: Parameters<NonNullable<BarApp["onHand"]>>[0] | undefined;
   const shown: TeamShown = { ...told, hand: (on, to) => { told.hand(on, to ?? personOn(team, o.words, on)); handed?.(on); } };

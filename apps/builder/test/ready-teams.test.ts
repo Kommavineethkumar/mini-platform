@@ -6,6 +6,7 @@ import { findReady, makeReady, READY } from "../src/core/ready";
 import { composePage } from "../src/core/ready/made";
 import access from "../src/core/ready/pages/access";
 import incident from "../src/core/ready/pages/incident";
+import interviews from "../src/core/ready/pages/interviews";
 import launch from "../src/core/ready/pages/launch";
 import runsheet from "../src/core/ready/pages/runsheet";
 import starters from "../src/core/ready/pages/starters";
@@ -48,7 +49,7 @@ const hands = (win: Window) => {
 
 describe("the ready-made apps for a team", () => {
   it("are found by the words people use for them", () => {
-    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["offboarding", "access"], ["permissions", "access"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
+    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["scorecard", "interviews"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
     expect(READY.filter((r) => TEAMS.includes(r))).toHaveLength(TEAMS.length);
   });
   it.each(TEAMS.map((t) => t.id))("%s keeps its records in tables a team can share, with a place for who uses it", async (id) => {
@@ -130,12 +131,12 @@ describe("the ready-made apps for a team", () => {
     }, seed);
   });
   it("offers nothing to change to somebody who may only look", { timeout: 60_000 }, async () => {
-    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [runsheet, ["All events", "The day"]], [access, ["Who has what", "Requests"]]] as const) {
+    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [runsheet, ["All events", "The day"]], [access, ["Who has what", "Requests"]], [interviews, ["To do", "Jobs", "Candidates"]]] as const) {
       await use(page, async (by) => {
         (by.win as unknown as { can: unknown }).can = (what: string, table: string) => { expect(["add", "edit"]).toContain(what); expect(composePage(page).html).toContain(`"${table}":{"one"`); return false; };
         for (const tab of tabs) await by.press(tab);
         const left = [...by.win.document.querySelectorAll("main button, main input")].filter((el) => !el.closest("[hidden], [data-mini-needs]") && !(el as unknown as HTMLButtonElement).disabled).map((el) => (el.getAttribute("aria-label") || el.textContent || "").trim());
-        expect(left.filter((x) => /^(Change|Take|Keep|Approve|Send back|It is|Ask|Be the|Done|Ready|Not ready|Go$|No go|Add|New|Move|\d+ min)/.test(x))).toEqual([]);
+        expect(left.filter((x) => /^(Change|Set a|Say what|Make an|They|Take|Keep|Approve|Send back|It is|Ask|Be the|Done|Ready|Not ready|Go$|No go|Add|New|Move|\d+ min)/.test(x))).toEqual([]);
       }, { "app:me": JSON.stringify("Tom Reed") });
     }
   });
@@ -329,6 +330,66 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#todo")).toContain("Take Payroll away from Jonas Berg");
       await by.press("It is taken away: Payroll, Jonas Berg");
       expect(by.text("#todo")).toBe("");
+    }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+  const hiring = async (by: ReturnType<typeof hands>, second = "Mira Olsen") => {
+    await by.press("Jobs"); await by.press("Add a job");
+    await by.fill({ job: "Shop assistant", lead: "Ana Costa", places: "1" });
+    await by.press("New candidate");
+    await by.fill({ name: "Sam Lee" });
+    for (const [about, who] of [["Selling", "Tom Reed"], ["Working together", second]] as const) { await by.press("Add an interview"); await by.fill({ about, who }); }
+  };
+  it("takes a candidate from the interviews to hired, with every reason", { timeout: 60_000 }, async () => {
+    await use(interviews, async (by) => {
+      await hiring(by);
+      expect(by.text("#examples")).toBe("");
+      expect(by.text("#everybody")).toBe("InterviewsSam Lee2 to come");
+      for (const [says, good] of [["Yes", "Asked what the customer needs"], ["No", "Knows the shop"]] as const) {
+        await by.press("Say what you think"); await by.press("Save");
+        expect(by.text("#say-error")).toMatch(/Choose one/);
+        await by.press(says); await by.fill({ "say-text": "" });
+        expect(by.text("#say-error")).toMatch(/Write one thing/);
+        await by.fill({ "say-text": good });
+      }
+      expect(by.text("#verdict h3")).toBe("1 yes \u00b7 1 no");
+      expect(by.text("#one-stage")).toBe("Ready to decide");
+      await by.press("Make an offer"); await by.fill({ "say-text": "" });
+      expect(by.text("#say-error")).toMatch(/Write why/);
+      await by.fill({ "say-text": "Learns fast", "say-who": "Ana Costa" });
+      expect(by.text("#verdict")).toMatch(/We make an offerLearns fastDecided by Ana Costa/);
+      await by.press("They said yes");
+      expect(by.text("#job")).toMatch(/1 of 1 hired \u00b7 Filled/);
+      await by.press("Undo");
+      expect(by.text("#job")).toMatch(/0 of 1 hired$/);
+      await by.press("New candidate"); await by.fill({ name: "sam lee " });
+      expect(by.text(".form-error")).toMatch(/already a candidate/);
+      await by.fill({ name: "Kim Vu" });
+      await by.press("The same as Sam Lee");
+      expect(by.all("#talks .head > .grow")).toEqual(["Selling", "Working together"]);
+      await by.press("Not now"); await by.fill({ "say-text": "The job is taken" });
+      await by.press("To do");
+      expect(by.text("#todo")).toMatch(/^Tell themKim Vu/);
+      await by.press("They know it");
+      expect(by.text("#todo-name")).toBe("Nothing to do");
+    });
+  });
+  it("keeps what the others think closed until one has answered, and says when two interviews are at the same time", { timeout: 60_000 }, async () => {
+    await use(interviews, async (by) => {
+      await hiring(by, "");
+      await by.press("To do"); await by.press("Working together with Sam Lee");
+      (by.win.document.querySelectorAll("#talks .toolbar button")[1] as unknown as HTMLElement).click();
+      await by.press("Strong yes"); await by.fill({ "say-text": "Listens well", "say-who": "Mira Olsen" });
+      expect(by.text("#verdict h3")).toBe("Your answer is missing");
+      expect(by.text("#talks")).not.toMatch(/Strong yes|Listens well/);
+      expect(by.text("#talks")).toMatch(/Has answered/);
+      expect(by.text("main")).not.toMatch(/Copy as text/);
+      await by.press("Say what you think"); await by.press("No"); await by.fill({ "say-doubt": "Never sold anything" });
+      expect(by.text("#talks")).toMatch(/Listens well/);
+      await by.press("New candidate"); await by.fill({ name: "Kim Vu" });
+      for (const about of ["Selling", "A walk"]) { await by.press("Add an interview"); await by.fill({ about, who: about === "Selling" ? "Tom Reed" : "", at: `${day(1)}T10:00` }); }
+      expect(by.text("#talks")).toMatch(/At the same time as A walk with Kim Vu/);
+      await by.press("Take it: A walk. Nobody has it yet");
+      expect(by.text("#talks")).toMatch(/Tom Reed.*Tom Reed/);
     }, { "app:me": JSON.stringify("Tom Reed") });
   });
 });

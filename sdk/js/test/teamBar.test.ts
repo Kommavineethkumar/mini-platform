@@ -3,7 +3,7 @@
 // a page with no SDK reaches team rooms through the bridge its boot gives it.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TeamLevel } from "../src/teamRoles";
-import { barView, didWords, mountTeamBar, namesOf, personOn, newsRow, saysMe, titleOfAll } from "../src/teamBar";
+import { barView, didWords, itemTitle, mountTeamBar, namesOf, personOn, newsRow, saysMe, titleOfAll } from "../src/teamBar";
 import { pageHost, type PageBridge } from "../src/teamRecordsPage";
 import type { TeamChange, TeamRecords, TeamState } from "../src/teamRecords";
 import { personalScope, teamScope, tick } from "./harness";
@@ -68,6 +68,13 @@ it("says who has a newer version of the app, and in Manage who is still on an ol
   for (const [mine, theirs] of [[undefined, "1.0.8"], ["1.0.9", undefined], ["1.0.9", "1.0.9"]]) expect(more(mine, [theirs, theirs]) + more(mine, [theirs], "manage")).not.toContain("version");
 });
 
+it("names what a record belongs to in Mini's own places", () => {
+  const words = { candidates: { one: "candidate", title: "name" }, talks: { one: "interview", title: "about", fields: [{ name: "candidate", type: "link", table: "candidates" }] } };
+  const records = [{ table: "candidates", id: "c1", value: { name: "Sam Lee" } }];
+  expect(itemTitle(records, "talks", { about: "selling", candidate: "c1" }, words)).toBe("Selling · Sam Lee");
+  expect(itemTitle(records, "talks", { candidate: "gone" }, words)).toBe("An interview");
+  expect(itemTitle(records, "candidates", { name: "Sam Lee" }, words)).toBe("Sam Lee");
+});
 describe("opened from Mini's Share window", () => {
   it("opens on the question, and shares nothing before a person presses Share", async () => {
     const { team } = fakeTeam({}, 2);
@@ -100,6 +107,7 @@ describe("what the line says", () => {
   });
   it("says who can see the records before anything is shared, and what sharing does before it happens", () => {
     expect(says({})).toEqual({ text: "Only you can see these records", more: undefined, buttons: ["Share"] });
+    expect(says({ project: "Hiring" }, "share", 12)?.more).toContain("Everyone in the workspace, not only the people of Hiring, can see and change them.");
     expect(says({}, "share", 12)).toEqual({ text: "Share this app's records with Design?", more: "Everyone in the workspace can see and change them. Guests and viewers can only look.", buttons: ["Share with my 12 records", "Share without them", "Cancel"] });
     expect(says({ kept: true, canDelete: true }, "share")?.buttons).toContain("Delete the ones shared before");
     expect(says({ kept: true }, "share")?.buttons).not.toContain("Delete the ones shared before");
