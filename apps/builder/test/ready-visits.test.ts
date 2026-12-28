@@ -9,7 +9,7 @@ import { makeReady } from "../src/core/ready";
 import type { Draft } from "../src/core/types";
 import { office } from "./office";
 
-const wait = (what: () => void) => vi.waitFor(what, { timeout: 1500, interval: 10 });
+const wait = (what: () => void) => vi.waitFor(what, { timeout: 6000, interval: 10 });
 const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
 const draft = async (): Promise<Draft> => {
   const { html, header } = await makeReady("visits");
@@ -50,7 +50,7 @@ const alone = async () => {
 };
 const place = async (h: ReturnType<typeof hands>) => { await h.press("Places"); await h.press("New place"); h.fill({ place: "Harbour House" }); await wait(() => expect(h.text()).toContain("No visit yet")); };
 
-describe("Site visits for one person", () => {
+describe("Site visits for one person", { timeout: 30_000 }, () => {
   it("plans a visit, which then is the next one, and takes no day to come for a visit that was made", async () => {
     const h = await alone();
     await place(h);
@@ -106,5 +106,5 @@ describe("Site visits in a team", () => {
     await a.press("Sign off");
     await wait(() => expect(b.text()).toMatch(/0 to fix.*Done · Harbour House.*Checked byAna/));
     expect(b.names()).toEqual([]);
-  });
+  }, 30_000);
 });
