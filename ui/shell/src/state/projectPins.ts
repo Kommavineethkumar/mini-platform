@@ -24,7 +24,9 @@ interface Page { place: Place; project: string; /** This person may change what 
 function pageAt(appId: string, at: Context): Page | null {
   const tree = contexts.peek(), place = PAGES.has(appId) && at.account && at.project ? placeAt(at, appId) : null;
   const scope = place && tree ? scopeFor({ ...tree, active: { ...place.context, project: at.project } }) : null;
-  return place && at.project && scope?.kind === "project" && scope.capabilities.canRead ? { place, project: at.project, mayPin: scope.capabilities.canWrite } : null;
+  // An id that is no project of this person's: an account that is offline would let it pass.
+  const theirs = tree?.accounts.find((a) => a.id === at.account)?.orgs.find((o) => o.id === at.org)?.workspaces.find((w) => w.id === at.workspace)?.projects.some((p) => p.id === at.project);
+  return place && theirs && at.project && scope?.kind === "project" && scope.capabilities.canRead ? { place, project: at.project, mayPin: scope.capabilities.canWrite } : null;
 }
 
 interface Source { app: string; appName: string; kinds: Shared[]; pins: List }
