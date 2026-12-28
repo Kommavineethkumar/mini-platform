@@ -837,7 +837,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     call(stateSubs);
     if (was !== using) for (const subs of tableSubs.values()) call(subs);
   }
-  const check = () => step(async () => { if (closed) return; await read(); if (closed) return; await settle(); if (team && using === "team" && rooms) { await enrol(team, true); await copyIn(team).catch((e) => { notice = plain(e).message; call(stateSubs); }); } });
+  /** Only an owner or admin can delete, so the files that an earlier Mini left when it deleted the records wait for one who has this one. */
+  const sweep = async () => { if (files && known.sharing?.gone && known.canWrite === true && known.canManage === true && !offline && !removed && Number.isFinite(stoppedAt)) await files.swept(stoppedAt).catch(() => {}); };
+  const check = () => step(async () => { if (closed) return; await read(); if (closed) return; await settle(); await sweep(); if (team && using === "team" && rooms) { await enrol(team, true); await copyIn(team).catch((e) => { notice = plain(e).message; call(stateSubs); }); } });
 
   /** The workspace this app is open in: what this device remembers of it. The Portal is asked after, so an app never waits for it to open. */
   async function enter() {

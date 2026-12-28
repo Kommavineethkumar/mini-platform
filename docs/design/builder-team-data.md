@@ -157,7 +157,8 @@ A record holds a short note of its file (`builder-app-records.md`, "Files"). The
 - **Offline.** A device keeps the 60 files that were opened last, up to about 32 MB.
 - **When it ends.** Stopping with a copy brings the files along, and does not go on when one of them cannot be fetched. Deleting the
   shared records deletes the files. A file that no record names is marked, and goes after a week, so putting a record back finds it.
-- **An older Mini** shows the name of a teammate's file, as before.
+- **An older Mini** shows the name of a teammate's file, as before. When it deletes the shared records it does not know their files:
+  those go when an owner or admin next has a newer version of the app open.
 
 ## Who can do what
 
