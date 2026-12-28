@@ -1,0 +1,1 @@
+minor: A ready-made app for a car workshop: Car workshop, with what each car waits for, who said yes to more work and its price, parts on their way, the hours still free in the next seven days, and what is due next for each car

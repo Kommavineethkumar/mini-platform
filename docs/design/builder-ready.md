@@ -274,6 +274,13 @@ asked first, and somebody who asked for a full car moves up when a seat gets fre
 team stay in Members and fees, whose groups give each team its players; pitches are booked in Rooms, and what the club lends is in the Equipment
 log.
 
+Then **Car workshop** (`garage.ts`: which cars are here and what each one waits for, a customer's yes to more work with its price, parts on
+their way, the hours still free in the next seven days, and each car with what was done, what its owner turned down and what is due next), for
+whoever repairs cars, vans or bikes that come in. How far a car is, is worked out from what is still open, so nobody keeps a stage by hand; work
+found on the way counts only once somebody wrote down who said yes, and a car can't be ready while that is open. Parts taken from the shelf have
+the fields Field jobs has, so Branch stock takes them off the same way; a part on its way is a record of its own and leaves no stock. Lifts and
+bays are rooms: Rooms books them. Field jobs stays the place for work at the customer's.
+
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once,
 and says which lots to use first when an item has a use-by date; with one place, such as a supply cupboard, it leaves out what only compares places), **Daily numbers** (each branch enters its day, and everybody sees them together
