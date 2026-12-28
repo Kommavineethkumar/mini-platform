@@ -58,6 +58,8 @@ const draw = () => { list.textContent = deals.all().map((d) => d.name).join(",")
 deals.onChange(draw); draw(); document.body.setAttribute("data-started", "");`;
 const BODY: Record<string, string> = { de: "Geschäfte und Firmen im Überblick", ar: "الصفقات والشركات في مكان واحد", en: "Deals and firms in one place" };
 const app = (lang: string): AppDraft => ({ html: `<!doctype html><html lang="${lang}"><head><title>Crm</title></head><body><main class="page"><p>${BODY[lang]}</p><ul id="list"></ul></main>${TABLES}<script>${SCRIPT}</script></body></html>`, header: { name: "Crm", description: "Crm.", icon: "list", permissions: [] }, turns: [], head: -1, snapshots: {} });
+/** Words that German has not. */
+const ENGLISH = /\b(?:the|are|were|of|with|and|or|your|you|rows?|back|copy|here|take|bring|add|added|this|one|not|there|empty|choose|sheet)\b/i;
 const wait = (what: () => void) => vi.waitFor(what, { timeout: 4000, interval: 10 });
 const CSV = "Name,Status,Price,Firm\r\nUndo,won,\"1,200\",Records\r\nBirch,Lost,abc,Records\r\n,New,1,\r\nCedar,New,3,Pine\r\n";
 
@@ -153,7 +155,7 @@ describe("the Records window in another language", () => {
   it("is in German, and leaves a table called Records and a record called Undo as they are", async () => {
     speak("de");
     const on = await through("de"), check = on.check?.join(" ") ?? "";
-    const left = Object.entries(on).flatMap(([screen, texts]) => texts.filter((t) => /\b(?:the|are|were|of|with|and|or|your|you|rows?|back|copy|here|take|bring|add|added|this|one|not|there|empty|choose|sheet)\b/i.test(t.replace(/Google Sheets/g, ""))).map((t) => `${screen}: ${t}`));
+    const left = Object.entries(on).flatMap(([screen, texts]) => texts.filter((t) => ENGLISH.test(t.replace(/Google Sheets/g, ""))).map((t) => `${screen}: ${t}`));
     expect(left).toEqual([]);
     expect(on.wrong?.join(" ")).toContain("Das ist keine Tabelle, die Mini lesen kann.");
     expect(check).toMatch(/Neu: 3 deals/);
@@ -168,5 +170,25 @@ describe("the Records window in another language", () => {
     expect(on.way).toEqual(["Bring in from a spreadsheet"]);
     expect(on.check?.join(" ")).toContain("3 deals are added and 1 is left out. 2 records are added too.");
     expect(on.home?.join(" ")).toContain("3 deals and 2 records were removed.");
+  });
+
+  it("saves a copy and puts it back in German", async () => {
+    speak("de");
+    const h = await open("de", [["tb:records:f", { id: "f", name: "Undo", createdAt: 1, updatedAt: 1 }], ["tb:deals:a", { id: "a", name: "Records", stage: "Won", value: 5, firm: "f", createdAt: 1, updatedAt: 1 }]]), { say } = h;
+    await wait(() => expect(h.way()?.textContent).toBe("Einträge"));
+    h.way().click();
+    await h.title("Einträge");
+    await h.press("Kopie von allem speichern");
+    await wait(() => expect(h.read().join(" ")).toMatch(/Gespeichert als Crm Kopie \S+\.json, Einträge darin: 2\./));
+    const text = (await h.p.saved[0]?.text()) ?? "", bytes = new TextEncoder().encode(text);
+    await h.press("Kopie zurückspielen");
+    const input = h.p.el("[data-mini-records-window]").shadowRoot?.querySelector('input[type="file"]') as unknown as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [{ name: "copy.json", size: bytes.length, arrayBuffer: async () => bytes.buffer, text: async () => text }] });
+    input.dispatchEvent(new h.p.win.Event("change") as never);
+    await h.title(say("Put a copy back"));
+    const seen = h.read();
+    expect(seen).toContain("Es ist schon dasselbe");
+    expect(seen.join(" ")).toContain("Eine Kopie von Crm, gespeichert am ");
+    expect(seen.filter((t) => ENGLISH.test(t))).toEqual([]);
   });
 });
