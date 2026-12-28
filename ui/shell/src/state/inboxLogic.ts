@@ -315,7 +315,9 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const said = isAppNotification(n) ? undefined : [wrote && !isAppNotification(wrote.note) && saidIn(wrote.note, me)?.replace(/[\p{L}\p{N}”")]$/u, "$&."), saidIn(n, me)].filter(Boolean).join(" ") || undefined;
   const spoken = !given || !waitsOnMe(given.note, words?.me?.(given.account)) ? [] : open.filter((i) => i !== item && i !== wrote && !isAppNotification(i.note) && (i.note.kind === "message" || i.note.kind === "task") && !plain(i.note) && !cameOf(i) && !isMove(i.note) && !handedOver(i.note, words?.me?.(i.account)));
   const other = (spoken.find((i) => isQuestion(i.note as OrgNotification)) ?? spoken[0])?.note as OrgNotification | undefined, theirs = other && saidIn(other, me);
-  const also = other && theirs ? { who: notificationWords(other).who, words: theirs } : undefined;
+  // Two people changed one record: the row says what each did, a comment before a change.
+  const next = made && !item.pack ? fresh.filter((i) => i !== item && madeOf(i.note) && !isAppNotification(i.note) && saidIn(i.note, me)) : [], beside = (next.find((i) => madeOf(i.note)?.what === "said") ?? next[0])?.note as OrgNotification | undefined;
+  const also = other && theirs ? { who: notificationWords(other).who, words: theirs } : beside ? { who: beside.sender, words: saidIn(beside, me) ?? "" } : undefined;
   const pack = item.pack ? packWords(fresh.length ? fresh : all) : null;
   const title = pack?.title ?? request?.what ?? noteTitle(item, words);
   const place = placeNames(tree, item), where = place.words;
