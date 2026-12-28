@@ -108,7 +108,7 @@ async function app(mini: ReturnType<typeof fakeMini>, html = APP) {
     box.leads = m.table("leads");
     box.contacts = m.table("contacts");
   });
-  return { leads: box.leads as Table, contacts: box.contacts as Table, flush: () => mb.flush(), leave: () => win.dispatchEvent(new win.Event("pagehide")), posted };
+  return { leads: box.leads as Table, contacts: box.contacts as Table, flush: () => mb.flush(), leave: () => win.dispatchEvent(new win.Event("pagehide")), posted, away: (on: boolean) => win.document.documentElement.toggleAttribute("data-frame-hidden", on) };
 }
 
 /** The package's worker.js, read as the host reads it. */
@@ -702,6 +702,59 @@ async function pageOf(mini: ReturnType<typeof fakeMini>, html = STOCK) {
   await mb.start((_l, _s, m) => { api = m; });
   return { table: (n: string) => (api as Api).table(n), flush: () => mb.flush() };
 }
+
+describe("an app that nobody sees", () => {
+  /** A change made elsewhere, as Mini tells of it. */
+  const elsewhere = async (mini: ReturnType<typeof fakeMini>, value: number) => {
+    mini.kv.set("tb:leads:L", { id: "L", company: "Acme", stage: "New", value, notes: "", followUp: null, hot: false, contact: null, tags: [], createdAt: 1, updatedAt: value });
+    mini.tell(["tb:leads:L"]);
+    await settle();
+  };
+  const open = async () => {
+    const mini = fakeMini(), a = await app(mini), drawn: unknown[] = [];
+    a.leads.onChange((all) => drawn.push(all[0]?.value));
+    await elsewhere(mini, 1);
+    drawn.length = 0;
+    return { mini, a, drawn };
+  };
+
+  it("draws again for each change while it is on screen", async () => {
+    const { mini, drawn } = await open();
+    await elsewhere(mini, 2);
+    await elsewhere(mini, 3);
+    expect(drawn).toEqual([2, 3]);
+  });
+
+  it("holds changes made elsewhere while out of sight, has the records right all the same, and draws once the moment it is shown", async () => {
+    const { mini, a, drawn } = await open();
+    a.away(true);
+    await elsewhere(mini, 2);
+    await elsewhere(mini, 3);
+    expect(drawn).toEqual([]);
+    expect(a.leads.get("L")?.value).toBe(3);
+    a.away(false);
+    await settle();
+    expect(drawn).toEqual([3]);
+    a.away(true);
+    a.away(false);
+    await settle();
+    expect(drawn).toEqual([3]);
+  });
+
+  it("draws by itself after a while, for what it shows in other places, and at once for what its own page does", async () => {
+    const { mini, a, drawn } = await open();
+    a.away(true);
+    await elsewhere(mini, 2);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(drawn).toEqual([2]);
+    await elsewhere(mini, 3);
+    a.leads.update("L", { value: 4 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(drawn).toEqual([2, 4]);
+    await a.flush();
+  });
+});
 
 describe("fields a person changed by hand", () => {
   const CHANGED = page({
