@@ -44,6 +44,8 @@ const FROM_APP = "rcm-";
 const markOf = (comment: string, team: string): string => `${FROM_APP}${comment}_${team}`;
 const MARK = /^rcm-([^_]+)(?:_([a-z0-9]{2,16}))?$/;
 export const FROM_ANSWER = "rca-";
+/** Somebody is named in a note of the record (recordNames.ts): the note says it already, and the app's comments do not say it again. */
+export const FROM_NOTE = "rnm-";
 const quietly = (work: Promise<unknown>): void => { work.catch((e) => console.warn("[mini] what was said about a record could not be brought along", e)); };
 
 // ---------------------------------------------------------------- which record a conversation is about
@@ -239,7 +241,7 @@ async function said(scope: CollabScope, conversation: string, seq: number, sent:
   if (!away) return;
   const m = parseMessage(sent) ?? parseMessage((await get<{ messages?: unknown[] }>(scope, `conversations/${enc(conversation)}/messages?since=${seq - 1}&limit=1`))?.messages?.[0]);
   // An ask for approval and its answer stand in a line of their own, and what was written for a person is not their word.
-  if (!m || m.seq !== seq || m.from !== `user:${scope.self?.id}` || m.via || m.subject === QUESTION_SUBJECT || m.clientId?.startsWith(FROM_ANSWER)) return;
+  if (!m || m.seq !== seq || m.from !== `user:${scope.self?.id}` || m.via || m.subject === QUESTION_SUBJECT || m.clientId?.startsWith(FROM_ANSWER) || m.clientId?.startsWith(FROM_NOTE)) return;
   await keepComment(scope, away, m, again);
   const taken = r && !again ? HAVE.exec(m.body)?.[1] : undefined;
   if (r && taken) await take(scope, r, taken);

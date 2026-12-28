@@ -101,6 +101,6 @@ builds, publishes or shares by this, as D31 says.
 
 ## Not done
 
-- A new field that a person must fill in is not checked against the records that lack it.
+- Nobody is told how many records lack a new field that must be filled in. Each says it when it is opened (`builder-app-forms.md`).
 - An app opened on another computer: its chat and versions stay on the one it was made on. A copy of it is not a way to go on with it.
   What the person keeps in the app can be on both (`builder-own-devices.md`).
