@@ -91,6 +91,8 @@ export interface PageStore {
   /** `from`: the record as it was before this change; the app's own store then keeps what an open copy changed on it meanwhile. */
   put(table: string, record: PageRecord, from?: PageRecord): void;
   drop(table: string, id: string): void;
+  /** The record after one that comes back (sdk/types/recordRepeat.ts). Settled when it is there, whoever made it. */
+  follow?(table: string, record: PageRecord): Promise<void>;
   flush(): Promise<void>;
   /** The same, for a caller that has to know: it rejects while something is not stored. */
   stored?(): Promise<void>;
@@ -193,6 +195,16 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       seen(t).delete(id);
       const hand = byHand();
       team.store(t).remove(id).then(() => { if (hand && team.sent(t, id)) did("removed", t); }, (e) => undo(e));
+    },
+    async follow(t, record) {
+      if (!shared()) { own.put(t, record); mineNow(); return; }
+      const value = outgoing(t, record);
+      seen(t).set(record.id, value);
+      try { await team.store(t).set(record.id, value); } catch (e) {
+        // Two people finished the same record: the first one's next is everybody's.
+        if (!team.records().some((r) => r.table === t && r.id === record.id)) { undo(e); throw e; }
+        tell();
+      }
     },
     flush: () => own.flush(),
     teamFile: (note) => (shared() && team.files ? team.files.url(note) : null),

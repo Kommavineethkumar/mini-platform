@@ -340,10 +340,11 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
         const apply = button("", () => {
           try {
             const plan = bulk.change(t, ticked, f, now.v);
-            const n = plan.moves.length;
+            const n = plan.moves.filter((m) => m.from).length;
+            const next = plan.moves.length - n;
             const value = tools.blank(now.v) ? "empty" : bulk.show(f, plan.moves[0]?.to?.[f.name] ?? now.v).slice(0, 80);
             const tail = `${plan.already > 0 ? ` ${num(plan.already)} had that already.` : ""}${leftWords(plan.left)}`;
-            if (n > 0) return void run(`Changing ${count(n, t)}`, `${label(f)} is now ${value} in ${count(n, t)}.${tail}`, plan.moves);
+            if (n > 0) return void run(`Changing ${count(n, t)}`, `${label(f)} is now ${value} in ${count(n, t)}.${next > 0 ? ` The next ${next === 1 ? "one is" : `${num(next)} are`} added.` : ""}${tail}`, plan.moves);
             problem.textContent = plan.left.length > 0 ? tail.trim() : `${are(ticked.size, "It has", "They all have")} that already.`;
           } catch (err) {
             problem.textContent = ui.said(err);
