@@ -452,6 +452,20 @@ describe("while a workspace shares the records", () => {
     await a.press("Take it back");
     await wait(() => expect(kim.list()).toBe(""));
   });
+  it("lets a person bring something in as soon as the connection is back, when it was opened before that", async () => {
+    const o = office(draft()), sam = await share(o), h = hand(sam);
+    sam.portal = "down";
+    sam.add("From the train");
+    await says(sam, "You are offline.");
+    await h.open();
+    await h.title("Records");
+    expect(h.text()).toContain("You are offline.");
+    sam.portal = "up";
+    sam.win.dispatchEvent(new sam.win.Event("online") as never);
+    await wait(() => { expect(h.text()).toContain("These records are shared with Sales."); });
+    await h.press("Bring in from a spreadsheet");
+    await h.title("Bring in from a spreadsheet");
+  });
   it("makes way while the person has something open in the line, and is back in it afterwards", async () => {
     const sam = await share(office(draft())), way = () => sam.win.document.querySelectorAll("[data-mini-records]");
     await wait(() => expect(sam.el("[data-mini-team-bar] .mt-row > [data-mini-records]")).toBeTruthy());

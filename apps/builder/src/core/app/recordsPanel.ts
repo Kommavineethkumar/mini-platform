@@ -405,10 +405,22 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
 
   // ---- the first screen
 
-  let hurdle: string | undefined;
+  let hurdle: string | undefined, looking = false;
+  /** The shared records opened, or the connection went or came back, while this screen stood there: what can be pressed follows. */
+  const follow = () => {
+    looking = false;
+    if (!dialog.open || busy || heading.textContent !== "Records" || !io.sharing()) return;
+    if (io.sharing()?.problem !== hurdle) return home();
+    looking = true;
+    setTimeout(follow, 700);
+  };
   const home = (word = "", bad = false) => {
     const with_ = io.sharing();
     hurdle = with_?.problem;
+    if (with_ && !looking) {
+      looking = true;
+      setTimeout(follow, 700);
+    }
     const full = io.tables.filter((t) => io.rows(t.name).length > 0);
     const files = io.file && io.tables.some((t) => t.fields.some((f) => f.type === "file"));
     show("Records", [
@@ -935,10 +947,6 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     },
   }, kit.bulk(tools, io.tables, io.rows));
 
-  // The shared records opened, or the connection came back, while this stood there: what could not be pressed now can.
-  io.onChange(() => {
-    if (dialog.open && !busy && heading.textContent === "Records" && io.sharing()?.problem !== hurdle) home();
-  });
   dialog.addEventListener("close", () => {
     screens.away();
     io.back?.();
