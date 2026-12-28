@@ -8,7 +8,7 @@ import { askWords, isReachAsk } from "../core/app/reach";
 import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
 import type { Idea } from "../core/ideas";
 import type { Asked } from "../core/askabout";
-import { andList } from "../core/touch";
+import { andList } from "../core/andList";
 import { planForPeople } from "../core/app/planread";
 import { putBackAsk } from "../core/app/keepPrompt";
 import { problemWords } from "../core/app/problemWords";
