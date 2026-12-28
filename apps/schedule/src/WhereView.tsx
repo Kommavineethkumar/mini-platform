@@ -66,7 +66,7 @@ const WORDS_FROM = 14;
 /** The way to an event and back, in the grid: lighter than the event, over and under it. Its words are in the event's own label. */
 export function TravelStretch({ span, way, lead, tail, scale, hour12, onOpen }: { span: Span; way: Way; /** How tall each is drawn, in pixels. */ lead: number; tail: number; scale: number; hour12: boolean; onOpen: () => void }) {
   const part = (kind: "there" | "back", height: number, words: string | null, short: string) => height > 0 && (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a press is only a shortcut for the event beside it, which has the keyboard and the words.
+    // A press is only a shortcut for the event beside it, which has the keyboard and the words.
     <div class={`ev-way ${kind}`} aria-hidden="true" title={words ?? undefined} style={{ height }} onPointerDown={(e) => e.stopPropagation()} onClick={onOpen}>
       {height >= WORDS_FROM * scale && <><span class="t">{words}</span><span class="t short">{short}</span></>}
     </div>

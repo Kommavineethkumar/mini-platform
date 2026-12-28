@@ -1,0 +1,678 @@
+// "Reports" in an app that keeps records (docs/design/builder-app-reports.md): figures and charts of what it keeps, which a person
+// can make, share, print and save as numbers. Mini draws it, not the model, like the Records window (recordsPanel.ts), whose look
+// it has: what is worked out is in reports.ts, and this is the window.
+//
+// One closed function, serialised with `toString()` into a file of its own beside the page (`REPORTS_FILE`), so nothing outside
+// its own body. What is printed is drawn once more in the page itself, on white, since only what is in the page can be.
+import { PRINT_CSS, printer } from "./print";
+import type { RecordsIo } from "./records";
+import { WINDOW_CSS } from "./recordsPanel";
+import { type Report, REPORT_LIMITS, type ReportLook, type ReportPart, type ReportPer, type ReportResult, type ReportStore, REPORTS_NAME, type ReportSpan, reportTools, type SavedReport } from "./reports";
+
+/** The figures and charts, in the window and on paper. `$`: what they are in. */
+const DRAWN = [
+  "$ .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--sp-3)}",
+  "$ .fig{display:grid;align-content:start;gap:var(--sp-1);padding:var(--sp-35);border:1px solid var(--border,currentColor);border-radius:var(--r-lg);min-width:0}",
+  "$ .fig p{margin:0;overflow-wrap:anywhere}",
+  "$ .fig .big{font-size:24px;font-weight:600;line-height:1.2;letter-spacing:-.01em}", // style-ok: the size of a figure, as the kit's own .stat has it
+  "$ .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:var(--sp-3)}",
+  "$ .card{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:var(--sp-3);padding:var(--sp-4);border:1px solid var(--border,currentColor);border-radius:var(--r-lg);min-width:0}",
+  "$ .card h3{margin:0;font-size:inherit;font-weight:600}",
+  "$ .card .sub{margin:0}",
+  "$ .plot{position:relative}",
+  "$ .plot svg{display:block;width:100%;height:auto;overflow:visible}",
+  "$ .plot svg:focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:4px;border-radius:var(--r-md)}",
+  "$ .grid{stroke:var(--border,currentColor);stroke-width:1}",
+  "$ .tick{fill:var(--muted,currentColor);font-size:11px}", // style-ok: the ticks of a chart, as in the kit's own
+  "$ .area{fill:var(--accent,currentColor);opacity:.1}",
+  "$ .path{fill:none;stroke:var(--accent,currentColor);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}",
+  "$ .dot{fill:var(--accent,currentColor);stroke:var(--card,Canvas);stroke-width:2}",
+  "$ .col{fill:var(--accent,currentColor)}",
+  "$ .dim .col:not(.on){opacity:.45}",
+  "$ .bars,$ .key{display:grid;gap:var(--sp-2);margin:0;padding:0;list-style:none}",
+  "$ :is(.bars,.key) li{padding:0;border:0}",
+  "$ .bars{grid-template-columns:minmax(0,max-content) minmax(0,1fr)}",
+  "$ .bars li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;gap:var(--sp-3)}",
+  "$ .bars .name{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+  "$ .bars .run{display:flex;align-items:center;gap:var(--sp-2);min-width:0}",
+  "$ .bars i{flex:0 1 auto;height:16px;min-width:0;border-radius:0 var(--r-sm,4px) var(--r-sm,4px) 0;background:var(--accent,currentColor)}",
+  "$ .bars b{flex:none;font-weight:500}",
+  "$ .shares{display:grid;gap:var(--sp-3)}",
+  "$ .split{display:flex;gap:var(--sp-05,2px);height:28px}",
+  "$ .split i{min-width:3px}",
+  "$ .split i:first-child{border-radius:var(--r-sm,4px) 0 0 var(--r-sm,4px)}",
+  "$ .split i:last-child{border-radius:0 var(--r-sm,4px) var(--r-sm,4px) 0}",
+  "$ .split i:only-child{border-radius:var(--r-sm,4px)}",
+  "$ .key li{display:flex;align-items:center;gap:var(--sp-2)}",
+  "$ .key i{flex:none;width:10px;height:10px;border-radius:var(--r-xs,3px)}",
+  "$ .key .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+  "$ .key b{font-weight:500}",
+  "$ .key .part{min-width:44px;text-align:right;color:var(--muted,inherit)}",
+  "$ table{width:100%;border-collapse:collapse}",
+  "$ td,$ th{padding:var(--sp-15) 0 var(--sp-15) var(--sp-3);border-top:1px solid var(--border,currentColor);text-align:right;font-weight:400;vertical-align:top}",
+  "$ thead th{border-top:0;color:var(--muted,inherit)}",
+  "$ tr>:first-child{padding-left:0;text-align:left;overflow-wrap:anywhere}",
+].join("");
+
+const CSS = [
+  WINDOW_CSS,
+  DRAWN.replaceAll("$", ".report"),
+  ".report{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-4)}",
+  ".picks{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}",
+  ".picks select{flex:0 1 220px;width:auto;min-width:0}",
+  ".picks .b{margin-left:auto}",
+  ".tip{position:absolute;top:0;left:0;z-index:1;display:grid;padding:var(--sp-15) var(--sp-2);border:1px solid var(--border,currentColor);border-radius:var(--r-md);background:var(--card,Canvas);box-shadow:var(--pop-shadow,none);font-size:var(--fs-body,1em);white-space:nowrap;pointer-events:none}", // style-ok: over its own chart
+  ".tip b{font-weight:600}",
+  ".more{justify-self:start;min-height:28px;padding:0;border:0;background:none;color:var(--muted,inherit);font-size:var(--fs-body,1em);text-decoration:underline;text-underline-offset:3px;cursor:pointer}",
+  ".more:hover{color:var(--text,inherit)}",
+  ".tall{max-height:260px;overflow:auto}",
+  ".tall thead th{position:sticky;top:0;background:var(--card,Canvas)}",
+  "input[type=text]{width:100%;min-height:36px;padding:0 var(--sp-3);border:1px solid var(--border,currentColor);border-radius:var(--r-lg);background:var(--card,transparent)}",
+  ".parts{gap:0;width:100%;border:1px solid var(--border,currentColor);border-radius:var(--r-lg)}",
+  ".parts li{display:flex;align-items:center;gap:var(--sp-1);padding:var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-35)}",
+  ".parts li+li{border-top:1px solid var(--border,currentColor)}",
+  ".parts .what{flex:1;min-width:0;overflow-wrap:anywhere}",
+  ".x:disabled{opacity:.35;cursor:default}",
+  ".x svg{display:block;width:16px;height:16px}",
+  "@media (max-width:480px){.picks select{flex:1 1 130px}.picks .b{margin-left:0;flex:1 1 100%}.report .bars .name{max-width:110px}}",
+  "@media (pointer:coarse){.x{width:44px;height:44px;padding:var(--sp-3)}.more,input[type=text]{min-height:44px}}",
+].join("");
+
+/** On paper: in the page's own document, so what the app says about its elements is taken back first. */
+const PAPER = [
+  // style-ok: ink on paper. What is printed is black on white whatever theme it is shown in
+  "[data-mini-report]{--card:#fff;--text:#18181b;--muted:#52525b;--border:#d4d4d8;--sp-1:4px;--sp-15:6px;--sp-2:8px;--sp-3:12px;--sp-35:14px;--sp-4:16px;--r-lg:8px;--r-md:6px;--r-sm:4px;--r-xs:3px;color:#18181b;background:#fff;print-color-adjust:exact;-webkit-print-color-adjust:exact}",
+  "[data-mini-report] :not(svg,svg *,style){all:revert;box-sizing:border-box}",
+  "[data-mini-report] h1{margin:0;font-size:22px;font-weight:600;line-height:1.25}", // style-ok: a heading on paper
+  "[data-mini-report]>p{margin:var(--sp-1) 0 var(--sp-4);color:var(--muted)}",
+  "[data-mini-report]>.figs{margin-bottom:var(--sp-3)}",
+  "[data-mini-report] .sub{color:var(--muted);font-size:12px}", // style-ok: on paper
+  DRAWN.replaceAll("$", "[data-mini-report]"),
+  "[data-mini-report] :is(.fig,.card){break-inside:avoid}[data-mini-report] .card:has(tr:nth-child(25)){break-inside:auto}[data-mini-report] thead{display:table-header-group}",
+].join("");
+
+interface WindowConfig { app: string; css: string; paper: string; ink: string; limits: typeof REPORT_LIMITS }
+interface WindowKit { report: typeof reportTools; print: typeof printer }
+
+const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+
+/** The window, as the text of `REPORTS_FILE`. */
+export function reportsPanelSource(app: string): string {
+  const config: WindowConfig = { app, css: CSS, paper: PAPER, ink: PRINT_CSS, limits: REPORT_LIMITS };
+  return `// Mini's own: figures and charts of what this app keeps, to share, print and save.\nwindow.${REPORTS_NAME}=(io)=>(${reportsPanel.toString()})(window,io,${json(config)},{report:(${reportTools.toString()}),print:(${printer.toString()})});\n`;
+}
+
+function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: WindowKit) {
+  const doc = win.document;
+  const about = kit.report(io.tools, cfg.limits, io.tables);
+  const print = kit.print(win, cfg.ink);
+  const { num } = about;
+
+  // ---- small things
+
+  type Child = Node | string | null | false | undefined;
+  const real = (list: Child[]) => list.filter((c): c is Node | string => c !== null && c !== false && c !== undefined && c !== "");
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...children: Child[]): HTMLElementTagNameMap[K] => {
+    const e = doc.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k.startsWith("on")) e.addEventListener(k.slice(2), v as EventListener);
+      else if (typeof v === "boolean") (e as unknown as Record<string, boolean>)[k] = v;
+      else if (v !== undefined) e.setAttribute(k, String(v));
+    }
+    e.append(...real(children));
+    return e;
+  };
+  const svg = (tag: string, props: Record<string, string | number>, ...children: Child[]) => {
+    const e = doc.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(props)) e.setAttribute(k, typeof v === "number" ? String(Math.round(v * 10) / 10) : v);
+    e.append(...real(children));
+    return e;
+  };
+  const icon = (d: string) => svg("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, svg("path", { d }));
+  const button = (text: string, run: () => unknown, look = "", more: Record<string, unknown> = {}) => el("button", { type: "button", class: `b ${look}`.trim(), onclick: () => void run(), ...more }, text);
+  const small = (name: string, d: string, run: () => unknown, disabled = false) => {
+    const b = el("button", { type: "button", class: "x", "aria-label": name, title: name, disabled, onclick: () => void run() });
+    b.append(icon(d));
+    return b;
+  };
+  const choose = <T>(name: string, options: { label: string; value: T }[], is: (v: T) => boolean, pick: (v: T) => unknown) => {
+    const select = el("select", { "aria-label": name, onchange: () => void pick((options[select.selectedIndex] as { value: T }).value) }, ...options.map((o) => el("option", {}, o.label)));
+    select.selectedIndex = Math.max(0, options.findIndex((o) => is(o.value)));
+    return select;
+  };
+  const labelled = (name: string, field: HTMLElement) => el("label", {}, el("span", { class: "sub" }, name), field);
+  const said = (err: unknown) => (err instanceof Error && err.message ? err.message : "That did not work. Try again.");
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+  const share = new Intl.NumberFormat(undefined, { style: "percent" });
+  const shown = (v: number | null) => (v === null ? "None" : num(v));
+  const LOOK: Record<ReportLook, string> = { figure: "One figure", bars: "Bars", split: "Shares of the whole", line: "Line", table: "Table" };
+  const spanWords = (s: ReportSpan) => about.spans.find((x) => x.span === s)?.label ?? "";
+
+  // ---- the window
+
+  const host = el("div", { "data-mini-reports-window": "" });
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.append(el("style", {}, cfg.css));
+  const heading = el("h2", { tabindex: "-1", id: "t" });
+  const body = el("div", { class: "body" });
+  const foot = el("footer");
+  const dialog: HTMLDialogElement = el("dialog", { class: "base wide", "aria-labelledby": "t" }, el("header", {}, heading, small("Close", "M6 6l12 12M18 6L6 18", () => dialog.close())), body, foot);
+  shadow.append(dialog);
+  // The app's own keys are for the app: nothing typed here reaches it.
+  for (const type of ["keydown", "keyup", "keypress", "paste", "input", "change", "click"]) host.addEventListener(type, (e) => e.stopPropagation());
+
+  let screen = "";
+  const show = (name: string, title: string, content: Child[], buttons: Child[]) => {
+    // The same screen drawn again: the keyboard stays where it was.
+    const at = shadow.activeElement;
+    const peers = () => Array.from(shadow.querySelectorAll<HTMLElement>("dialog button,dialog select,dialog input,dialog svg[tabindex]"));
+    const place = at ? peers().indexOf(at as HTMLElement) : -1;
+    const called = at?.getAttribute("aria-label");
+    const top = body.scrollTop;
+    heading.textContent = title;
+    body.replaceChildren(...real(content));
+    foot.replaceChildren(...real(buttons));
+    if (screen === name) {
+      const now = peers();
+      if (place >= 0) (now.find((e) => called && e.getAttribute("aria-label") === called) ?? now[place])?.focus();
+      body.scrollTop = top;
+      return;
+    }
+    screen = name;
+    body.scrollTop = 0;
+    heading.focus();
+  };
+
+  // ---- drawing
+
+  /** Round steps from 0 (or the lowest) to past the highest. */
+  const ticks = (low: number, high: number, whole: boolean) => {
+    const raw = (high - low || Math.abs(high) || 1) / 4;
+    const ten = 10 ** Math.floor(Math.log10(raw));
+    let step = [1, 2, 2.5, 5, 10].map((v) => v * ten).find((v) => v >= raw - 1e-9) ?? ten * 10;
+    if (whole && step < 1) step = 1;
+    const list = [Math.floor(low / step + 1e-9) * step];
+    while ((list[list.length - 1] as number) < high - 1e-9 || list.length < 2) list.push(Number(((list[0] as number) + step * list.length).toFixed(10)));
+    return list;
+  };
+  /** A line or upright bars over time. `live`: pointing at it and the arrow keys say one step at a time. */
+  const overTime = (r: ReportResult, width: number, live: boolean) => {
+    const rows = r.chart;
+    const values = rows.map((x) => x.value).filter((v): v is number => v !== null);
+    const marks = ticks(Math.min(0, ...values), Math.max(0, ...values), values.every(Number.isInteger));
+    const [lo, hi] = [marks[0] as number, marks[marks.length - 1] as number];
+    const tick = (v: number) => (Math.abs(v) >= 10_000 ? compact.format(v) : num(v));
+    const [h, up, down] = [200, 10, 26];
+    const left = Math.max(...marks.map((v) => tick(v).length)) * 6.5 + 10;
+    const slot = (width - left - 6) / rows.length;
+    const x = (i: number) => left + slot * (i + 0.5);
+    const y = (v: number) => up + ((hi - v) / (hi - lo)) * (h - up - down);
+    // One or two points are no line.
+    const line = r.look === "line" && rows.length > 2;
+    const pic = svg("svg", { viewBox: `0 0 ${width} ${h}`, role: "img", "aria-label": `${r.title}: ${rows.map((v) => `${v.long ?? v.label} ${shown(v.value)}`).slice(-31).join(", ")}`, ...(live ? { tabindex: "0" } : {}) });
+    for (const v of marks) pic.append(svg("line", { class: "grid", x1: left, x2: width, y1: y(v), y2: y(v) }), svg("text", { class: "tick", x: left - 8, y: y(v) + 4, "text-anchor": "end" }, tick(v)));
+    const size = Math.max(...rows.map((v) => v.label.length)) * 6;
+    const every = Math.max(1, Math.ceil((size + 14) / slot));
+    rows.forEach((v, i) => {
+      if ((rows.length - 1 - i) % every === 0) pic.append(svg("text", { class: "tick", x: Math.max(size / 2, Math.min(width - (v.label.length * 6) / 2, x(i))), y: h - 6, "text-anchor": "middle" }, v.label));
+    });
+    const bars: Element[] = [];
+    const rule = svg("line", { class: "grid", y1: up, y2: h - down });
+    const dot = svg("circle", { class: "dot", r: 5 });
+    if (line) {
+      // Where a step has no value the line has a gap.
+      let run: number[] = [];
+      const draw = () => {
+        const at = run.map((i) => `${x(i).toFixed(1)} ${y(rows[i]?.value ?? 0).toFixed(1)}`);
+        const [a, b] = [run[0], run[run.length - 1]];
+        if (a !== undefined && b !== undefined) {
+          if (a === b) pic.append(svg("circle", { class: "dot", r: 5, cx: x(a), cy: y(rows[a]?.value ?? 0) }));
+          pic.append(svg("path", { class: "area", d: `M${at.join("L")}L${x(b).toFixed(1)} ${y(0).toFixed(1)}L${x(a).toFixed(1)} ${y(0).toFixed(1)}Z` }), svg("path", { class: "path", d: `M${at.join("L")}` }));
+        }
+        run = [];
+      };
+      rows.forEach((v, i) => {
+        if (v.value === null) draw();
+        else run.push(i);
+      });
+      const end = run[run.length - 1];
+      draw();
+      if (end !== undefined) pic.append(svg("circle", { class: "dot", r: 5, cx: x(end), cy: y(rows[end]?.value ?? 0) }));
+    } else
+      rows.forEach((v, i) => {
+        const wide = Math.max(1, Math.min(24, slot - 2));
+        const [a, zero] = [x(i) - wide / 2, y(0)];
+        const to = y(v.value ?? 0);
+        const c = Math.min(4, wide / 2, Math.abs(zero - to));
+        const way = to <= zero ? 1 : -1;
+        const bar = svg("path", { class: "col", d: v.value ? `M${a.toFixed(1)} ${zero.toFixed(1)}V${(to + way * c).toFixed(1)}q0 ${-way * c} ${c} ${-way * c}h${(wide - 2 * c).toFixed(1)}q${c} 0 ${c} ${way * c}V${zero.toFixed(1)}Z` : "M0 0" });
+        bars.push(bar);
+        pic.append(bar);
+      });
+    const plot = el("div", { class: "plot" }, pic);
+    if (!live) return plot;
+    const tip = el("div", { class: "tip", role: "status", hidden: true });
+    plot.append(tip);
+    let on = -1;
+    const point = (i: number) => {
+      const v = rows[i];
+      on = v ? i : -1;
+      tip.hidden = !v;
+      pic.classList.toggle("dim", !!v);
+      bars.forEach((b, n) => void b.classList.toggle("on", n === i));
+      rule.remove();
+      dot.remove();
+      if (!v) return;
+      tip.replaceChildren(el("span", { class: "sub" }, v.long ?? v.label), el("b", {}, shown(v.value)));
+      if (line) {
+        rule.setAttribute("x1", String(x(i)));
+        rule.setAttribute("x2", String(x(i)));
+        pic.append(rule);
+        if (v.value !== null) {
+          dot.setAttribute("cx", String(x(i)));
+          dot.setAttribute("cy", String(y(v.value)));
+          pic.append(dot);
+        }
+      }
+      const scale = (plot.clientWidth || width) / width;
+      const side = x(i) * scale;
+      tip.style.transform = `translate(${Math.round(side + (side + tip.offsetWidth + 12 > width * scale ? -tip.offsetWidth - 10 : 10))}px,0)`;
+    };
+    pic.addEventListener("pointermove", (e) => {
+      const box = pic.getBoundingClientRect();
+      point(Math.max(0, Math.min(rows.length - 1, Math.floor((((e as PointerEvent).clientX - box.left) * (width / (box.width || width)) - left) / slot))));
+    });
+    pic.addEventListener("pointerleave", () => point(-1));
+    pic.addEventListener("blur", () => point(-1));
+    pic.addEventListener("keydown", (e) => {
+      const key = (e as KeyboardEvent).key;
+      const to = ({ ArrowLeft: on < 0 ? rows.length - 1 : Math.max(0, on - 1), ArrowRight: Math.min(rows.length - 1, on + 1), Home: 0, End: rows.length - 1 } as Record<string, number>)[key];
+      if (key === "Escape" && on >= 0) {
+        // Only what it says goes, not the window.
+        e.preventDefault();
+        point(-1);
+      }
+      if (to === undefined) return;
+      e.preventDefault();
+      point(to);
+    });
+    return plot;
+  };
+  const drawBars = (r: ReportResult) => {
+    const most = Math.max(...r.chart.map((x) => Math.abs(x.value ?? 0))) || 1;
+    // The value has its own room beside the longest bar.
+    return el("ul", { class: "bars", "aria-label": r.title }, ...r.chart.map((x) => {
+      const fill = el("i", { "aria-hidden": "true" });
+      fill.style.width = `calc((100% - ${Math.max(...r.chart.map((v) => shown(v.value).length)) + 2}ch) * ${(Math.abs(x.value ?? 0) / most).toFixed(4)})`;
+      return el("li", {}, el("span", { class: "name", title: x.label }, x.label), el("span", { class: "run" }, !!x.value && fill, el("b", {}, shown(x.value))));
+    }));
+  };
+  const drawSplit = (r: ReportResult) => {
+    const parts = r.chart.filter((x) => (x.value ?? 0) > 0);
+    const whole = parts.reduce((n, x) => n + (x.value ?? 0), 0);
+    const steps = [100, 74, 54, 38, 24, 12];
+    const fill = (e: HTMLElement, i: number) => {
+      e.style.background = `color-mix(in srgb,var(--accent) ${steps[i]}%,var(--card))`;
+      return e;
+    };
+    return el("div", { class: "shares" },
+      el("div", { class: "split", "aria-hidden": "true" }, ...parts.map((x, i) => {
+        const piece = fill(el("i"), i);
+        piece.style.flex = `${x.value} 1 0`;
+        return piece;
+      })),
+      el("ul", { class: "key", "aria-label": r.title }, ...parts.map((x, i) => el("li", {}, fill(el("i", { "aria-hidden": "true" }), i), el("span", { class: "name", title: x.label }, x.label), el("b", {}, shown(x.value)), el("span", { class: "part" }, share.format((x.value ?? 0) / whole))))));
+  };
+  const drawTable = (r: ReportResult) => {
+    const [head = [], ...rows] = about.lines(r);
+    return el("table", {}, el("thead", {}, el("tr", {}, ...head.map((h) => el("th", { scope: "col" }, String(h))))), el("tbody", {}, ...rows.map((row) => el("tr", {}, ...row.map((c, i) => (i === 0 ? el("th", { scope: "row" }, String(c)) : el("td", {}, typeof c === "number" ? num(c) : c)))))));
+  };
+  const figure = (r: ReportResult) => el("div", { class: "fig" }, el("p", { class: "sub" }, r.title), el("p", { class: "big" }, shown(r.total)), r.change && el("p", { class: "sub" }, `${r.change}.`), r.notes.length > 0 && el("p", { class: "sub" }, r.notes.join(" ")));
+
+  /** Charts whose numbers are open, by what they show. */
+  const opened = new Set<string>();
+  const chart = (r: ReportResult, width: number, live: boolean) => {
+    const card = el("div", { class: "card" }, el("h3", {}, r.title));
+    const nothing = !r.rows.some((x) => x.value !== null && x.value !== 0);
+    if (nothing) card.append(el("p", { class: "sub" }, "Nothing to show for this time."));
+    else if (r.look === "table") card.append(el("div", { class: live ? "tall" : "", ...(live && r.rows.length > 8 ? { tabindex: "0", role: "group", "aria-label": r.title } : {}) }, drawTable(r)));
+    else {
+      const shares = r.look === "split" && !r.chart.some((x) => (x.value ?? 0) < 0);
+      card.append(r.look === "line" || r.split === "Day" || r.split === "Week" || r.split === "Month" || r.split === "Year" ? overTime(r, width, live) : shares ? drawSplit(r) : drawBars(r));
+    }
+    if (r.notes.length > 0) card.append(el("p", { class: "sub" }, r.notes.join(" ")));
+    if (live && !nothing && r.look !== "table") {
+      const table = el("div", { class: "tall", hidden: !opened.has(r.title) });
+      const more = el("button", { type: "button", class: "more", "aria-expanded": String(!table.hidden), onclick: () => {
+        if (table.hidden) opened.add(r.title);
+        else opened.delete(r.title);
+        set();
+      } });
+      const set = () => {
+        const on = opened.has(r.title);
+        table.hidden = !on;
+        if (on && !table.firstChild) table.append(drawTable(r));
+        more.textContent = on ? "Hide the numbers" : "Show the numbers";
+        more.setAttribute("aria-label", `${more.textContent}: ${r.title}`);
+        more.setAttribute("aria-expanded", String(on));
+      };
+      set();
+      card.append(more, table);
+    }
+    return card;
+  };
+  const results = (r: Report) => r.parts.map((p) => about.result(p, r.span, io.rows));
+  /** How wide one chart is in the window: the charts are drawn for it, so that their words keep their size. */
+  const roomFor = (n: number) => {
+    const inner = (body.clientWidth || 640) - 48;
+    return Math.max(220, Math.round((inner >= 732 && n > 1 ? (inner - 12) / 2 : inner) - 34));
+  };
+  const draw = (all: ReportResult[], width: number, live: boolean): Child[] => {
+    const figures = all.filter((r) => !r.split);
+    const charts = all.filter((r) => r.split);
+    return [figures.length > 0 && el("div", { class: "figs" }, ...figures.map(figure)), charts.length > 0 && el("div", { class: "charts" }, ...charts.map((r) => chart(r, width, live)))];
+  };
+
+  // ---- the reports there are
+
+  interface Kept { id: string; report: Report; shared: boolean; by: string; mine: boolean; rev?: number; waiting?: true }
+  let kept: Kept[] = [];
+  /** What went wrong with reading them, in words. */
+  let trouble = "";
+  let at = "";
+  let span: ReportSpan | null = null;
+  let heard: ReportStore | null = null;
+  const shares = () => io.reports.shared();
+  const place = () => io.sharing()?.workspace ?? "";
+  const storeOf = (shared: boolean) => (shared ? shares() : io.reports.own);
+  let asked = 0;
+  const readAll = async () => {
+    const mine = ++asked;
+    const shared = shares();
+    if (shared && heard !== shared) {
+      heard = shared;
+      shared.onChange(() => { if (dialog.open) void readAll(); });
+    }
+    let bad = "";
+    const from = async (store: ReportStore | null, isShared: boolean): Promise<Kept[]> => {
+      try {
+        const list: SavedReport[] = store ? await store.list() : [];
+        return list.flatMap((s) => {
+          const report = about.read(s.value);
+          return report ? [{ id: s.id, report, shared: isShared, by: s.by ?? "", mine: s.mine, ...(s.rev === undefined ? {} : { rev: s.rev }), ...(s.waiting ? { waiting: true as const } : {}) }] : [];
+        });
+      } catch (err) {
+        bad = `${isShared ? "The shared reports" : "Your reports"} could not be read. ${said(err)}`;
+        return kept.filter((k) => k.shared === isShared);
+      }
+    };
+    const [own, team] = await Promise.all([from(io.reports.own, false), from(shared, true)]);
+    if (mine !== asked) return;
+    trouble = bad;
+    kept = [...team, ...own.sort((a, b) => a.report.title.localeCompare(b.report.title))];
+    if (dialog.open && screen === "view") view();
+  };
+  const overview = () => about.starting(io.rows, shares() !== null);
+  const copyOf = (r: Report): Report => JSON.parse(JSON.stringify(r)) as Report;
+
+  // ---- the first screen: one report
+
+  const view = (word = "", bad = false) => {
+    const one = kept.find((k) => k.id === at);
+    if (at && !one && !word) word = "That report is no longer here.";
+    if (!one) at = "";
+    const report = { ...(one?.report ?? overview()) };
+    if (span) report.span = span;
+    const all = results(report);
+    const names = [{ label: "Overview", value: "" }, ...kept.map((k) => ({ label: `${k.report.title}${k.shared && k.by && !k.mine ? ` (${k.by})` : !k.shared && shares() ? " (only you)" : ""}`, value: k.id }))];
+    const may = one ? (storeOf(one.shared)?.may(one.id) ?? false) : false;
+    const who = !one ? `Mini makes this one from what ${cfg.app} keeps.` : one.waiting ? `Only you see this report until the connection is back. Then everyone in ${place()} does.` : one.shared ? `Everyone in ${place()} sees this report.${one.by && !one.mine ? ` ${one.by} made it.` : ""}` : shares() ? "Only you see this report." : "";
+    const text = `${spanWords(report.span)}. ${new Date().toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })}`;
+    const file = `${cfg.app} ${report.title}`;
+    show("view", one ? report.title : "Reports", [
+      word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word),
+      trouble && el("p", { class: "bad", role: "alert" }, trouble),
+      el("div", { class: "picks" },
+        kept.length > 0 && choose("Report", names, (v) => v === at, (v) => { at = v; span = null; view(); }),
+        choose("Time", about.spans.map((s) => ({ label: s.label, value: s.span })), (v) => v === report.span, (v) => { span = v; view(); }),
+        button("New report", () => begin({ title: "", span: report.span, parts: [] }))),
+      el("div", { class: "report" }, ...draw(all, roomFor(all.filter((r) => r.split).length), true), all.length === 0 && el("p", { class: "sub" }, "There is nothing in this report that the app still keeps.")),
+      who && el("p", { class: "sub" }, who),
+    ], [
+      button(may ? "Change" : "Make your own from this", () => (may && one ? begin(copyOf(one.report), one) : begin({ ...copyOf(report), title: one ? report.title : "" })), "", {}),
+      button("Save the numbers", () => {
+        save(`${fileName(`${file} ${today()}`)}.csv`, about.csv(`${cfg.app}: ${report.title}`, all, text));
+        view("The numbers are in your downloads, as a spreadsheet.");
+      }),
+      button("Print or save as PDF", () => onPaper(report, all, text, file), "go"),
+    ]);
+  };
+  const today = () => {
+    const d = new Date();
+    return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  };
+  const fileName = (s: string) => s.replace(/[\p{Cc}\\/:*?"<>|]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "Report";
+  const save = (name: string, text: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+    const a = el("a", { href: url, download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  };
+  const onPaper = async (report: Report, all: ReportResult[], text: string, name: string) => {
+    const paper = el("div", { "data-mini-report": "" }, el("style", {}, cfg.paper), el("h1", {}, `${cfg.app}: ${report.title}`), el("p", {}, text), ...draw(all, 560, false));
+    // The app's own accent, which it may have set on its body.
+    paper.style.setProperty("--accent", win.getComputedStyle(doc.body).getPropertyValue("--accent"));
+    const away = el("div", {}, paper);
+    away.style.display = "none";
+    doc.body.append(away);
+    try {
+      if ((await print(paper, name)) === "saved") view("The print window did not open here, so the report is in your downloads. Open it in a browser and print it there.");
+    } catch (err) {
+      view(said(err), true);
+    } finally {
+      away.remove();
+    }
+  };
+
+  // ---- making one
+
+  /** What is being made or changed. It stays while the window is closed. */
+  let making: { was?: Kept; report: Report; shared: boolean } | null = null;
+  const begin = (report: Report, was?: Kept) => {
+    making = { ...(was ? { was } : {}), report, shared: was ? was.shared : (shares()?.may() ?? false) };
+    edit();
+  };
+  const leave = (word = "", bad = false) => {
+    making = null;
+    view(word, bad);
+  };
+  const edit = (problem = "", word = "") => {
+    const m = making;
+    if (!m) return view();
+    const { report } = m;
+    const shared = shares();
+    // Sharing ended meanwhile: it can still be kept by the person.
+    if (!shared) m.shared = false;
+    const title = el("input", { type: "text", maxlength: cfg.limits.title, placeholder: "Weekly summary", "aria-label": "Name", value: report.title, oninput: () => { report.title = title.value; } });
+    const move = (i: number, by: number) => {
+      const [p] = report.parts.splice(i, 1);
+      if (p) report.parts.splice(i + by, 0, p);
+      edit();
+    };
+    const keep = async () => {
+      const store = storeOf(m.shared);
+      const { was } = m;
+      if (!report.title.trim()) {
+        edit("Give the report a name.");
+        return void (shadow.querySelector('input[aria-label="Name"]') as HTMLElement | null)?.focus();
+      }
+      if (report.parts.length === 0) return edit("Add a figure or a chart first.");
+      if (!store) return edit("The shared records are still opening.");
+      const value = { ...report, title: report.title.replace(/\s+/g, " ").trim() };
+      const stays = !!was && was.shared === m.shared;
+      if (stays && same(was.report, value)) return leave();
+      if (!stays && !m.shared && kept.filter((k) => !k.shared).length >= cfg.limits.reports) return edit(`There is room for ${cfg.limits.reports} reports of your own. Remove one you do not need.`);
+      const id = stays && was ? was.id : io.tools.id();
+      go.disabled = true;
+      try {
+        await store.save(id, value, stays ? was?.rev : 0);
+        // It went from only you to everyone, or back: the other one goes once this one is there.
+        if (was && !stays) await storeOf(was.shared)?.remove(was.id, was.rev);
+      } catch (err) {
+        await readAll();
+        return edit(said(err));
+      }
+      at = id;
+      span = null;
+      making = null;
+      await readAll();
+      // One that waits says so itself.
+      view(m.shared && !kept.find((k) => k.id === id)?.waiting ? `Saved. Everyone in ${place()} sees it.` : "Saved.");
+    };
+    const go = button("Save", keep, "go");
+    show("edit", m.was ? "Change the report" : "New report", [
+      problem && el("p", { class: "bad", role: "alert" }, problem),
+      word && el("p", { role: "status" }, word),
+      el("div", { class: "two" },
+        labelled("Name", title),
+        labelled("Time it starts with", choose("Time it starts with", about.spans.map((s) => ({ label: s.label, value: s.span })), (v) => v === report.span, (v) => { report.span = v; })),
+        shared && labelled("Who sees it", choose("Who sees it", [...(shared.may(m.was?.shared ? m.was.id : undefined) ? [{ label: `Everyone in ${place()}`, value: true }] : []), { label: "Only me", value: false }], (v) => v === m.shared, (v) => { m.shared = v; }))),
+      el("section", {}, el("h3", {}, "What it shows"),
+        report.parts.length > 0 && el("ul", { class: "parts" }, ...report.parts.map((p, i) => {
+          const name = about.titleOf(p, io.rows);
+          return el("li", {}, el("div", { class: "what" }, name, el("br"), el("span", { class: "sub" }, LOOK[p.look])),
+            small(`Move up: ${name}`, "M12 19V5M6 11l6-6 6 6", () => move(i, -1), i === 0),
+            small(`Move down: ${name}`, "M12 5v14M6 13l6 6 6-6", () => move(i, 1), i === report.parts.length - 1),
+            small(`Change: ${name}`, "M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4", () => part(i)),
+            small(`Take out: ${name}`, "M6 6l12 12M18 6L6 18", () => { report.parts.splice(i, 1); edit(); }));
+        })),
+        report.parts.length === 0 && el("p", { class: "sub" }, "Add the figures and charts you want to look at together."),
+        report.parts.length < cfg.limits.parts && button("Add a figure or chart", () => part(-1), report.parts.length === 0 ? "go" : "")),
+    ], [
+      m.was && button("Remove this report", () => gone(m.was as Kept), "stop"),
+      button("Cancel", () => leave()),
+      go,
+    ]);
+  };
+  const gone = (k: Kept) =>
+    show("gone", `Remove “${k.report.title}”?`, [el("p", {}, k.shared ? `It goes for everyone in ${place()}. The records stay as they are.` : "The records stay as they are.")], [
+      button("Keep it", () => edit()),
+      button("Remove", async () => {
+        try {
+          await storeOf(k.shared)?.remove(k.id, k.rev);
+        } catch (err) {
+          await readAll();
+          return edit(said(err));
+        }
+        at = "";
+        making = null;
+        await readAll();
+        // For as long as this says so, it can come back.
+        view();
+        body.prepend(el("div", { class: "note" }, el("p", { role: "status" }, `“${k.report.title}” was removed.`), button("Undo", async () => {
+          try {
+            await storeOf(k.shared)?.save(k.id, k.report, 0);
+            at = k.id;
+            await readAll();
+            view("It is back.");
+          } catch (err) {
+            view(said(err), true);
+          }
+        })));
+      }, "stop"),
+    ]);
+
+  // ---- one figure or chart of it
+
+  const part = (index: number) => {
+    const m = making;
+    if (!m) return view();
+    // What the app is mostly about, as in Mini's own report.
+    const first = overview().parts[0]?.table ?? io.tables[0]?.name ?? "";
+    let p: ReportPart = index < 0 ? { table: m.report.parts[m.report.parts.length - 1]?.table ?? first, look: "figure" } : { ...(m.report.parts[index] as ReportPart) };
+    const paint = () => {
+      const t = about.byName(p.table);
+      if (!t) return edit();
+      const set = (next: ReportPart) => {
+        p = next;
+        const can = about.looks(p);
+        if (!can.includes(p.look)) p.look = can[0] as ReportLook;
+        paint();
+      };
+      const measures = about.measures(t);
+      const splits = about.splits(t, shares() !== null);
+      const only = [...splits.filter((s) => s.by && !about.isDay(t, s.by))];
+      const values = p.only ? about.valuesOf(t, p.only.field, io.rows) : [];
+      const can = about.looks(p);
+      const { of: _of, average: _average, ...counted } = p;
+      const { by: _by, per: _per, ...unsplit } = p;
+      const { per: _step, ...fitting } = p;
+      const { only: _only, ...every } = p;
+      const PER: { label: string; value: ReportPer | undefined }[] = [{ label: "What fits", value: undefined }, { label: "Day", value: "day" }, { label: "Week", value: "week" }, { label: "Month", value: "month" }, { label: "Year", value: "year" }];
+      const result = about.result(p, m.report.span, io.rows);
+      show("part", index < 0 ? "Add a figure or chart" : "Change it", [
+        el("div", { class: "two" },
+          io.tables.length > 1 && labelled("About", choose("About", io.tables.map((x) => ({ label: `${x.many.charAt(0).toUpperCase()}${x.many.slice(1)}`, value: x.name })), (v) => v === p.table, (table) => set({ table, look: p.look }))),
+          labelled("Count", choose("Count", measures.map((x) => ({ label: x.label, value: x })), (v) => v.of === p.of && !!v.average === !!p.average, (v) => set({ ...counted, ...(v.of ? { of: v.of } : {}), ...(v.average ? { average: true } : {}) }))),
+          labelled("Split by", choose("Split by", splits.map((x) => ({ label: x.label, value: x.by })), (v) => v === p.by, (by) => set({ ...unsplit, ...(by ? { by } : {}), ...(p.by ? {} : { look: about.looks({ ...unsplit, ...(by ? { by } : {}) })[0] as ReportLook }) }))),
+          about.isDay(t, p.by) && labelled("One step is a", choose("One step is a", PER, (v) => v === p.per, (per) => set({ ...fitting, ...(per ? { per } : {}) }))),
+          can.length > 1 && labelled("Show as", choose("Show as", can.map((value) => ({ label: LOOK[value], value })), (v) => v === p.look, (look) => set({ ...p, look }))),
+          only.length > 0 && labelled("Only those with", choose("Only those with", [{ label: "Anything", value: "" }, ...only.map((x) => ({ label: x.label, value: x.by as string }))], (v) => v === (p.only?.field ?? ""), (field) => set(field ? { ...every, only: { field, is: about.valuesOf(t, field, io.rows)[0]?.is ?? "" } } : every))),
+          p.only && labelled("That is", choose("That is", values.map((v) => ({ label: v.label, value: v.is })), (v) => v === p.only?.is, (is) => set({ ...p, only: { field: p.only?.field ?? "", is } })))),
+        el("div", { class: "report", role: "group", "aria-label": "How it looks" }, ...draw([result], roomFor(1), true)),
+      ], [
+        button("Back", () => edit()),
+        button(index < 0 ? "Add" : "Done", () => {
+          if (index < 0) m.report.parts.push(p);
+          else m.report.parts[index] = p;
+          edit();
+        }, "go"),
+      ]);
+    };
+    again = paint;
+    paint();
+  };
+
+  // ---- as the records change
+
+  let again: () => void = () => undefined;
+  let due: ReturnType<typeof setTimeout> | null = null;
+  const redraw = () => {
+    if (!dialog.open || due) return;
+    due = setTimeout(() => {
+      due = null;
+      if (!dialog.open) return;
+      if (shares() !== heard && shares()) void readAll();
+      // While a list of choices is open it would close under the person's hand.
+      if (shadow.activeElement?.tagName === "SELECT") return;
+      if (screen === "view") view();
+      else if (screen === "part") again();
+    }, 250);
+  };
+  io.onChange(redraw);
+  let wide = 0;
+  win.addEventListener("resize", () => {
+    if (body.clientWidth !== wide) redraw();
+    wide = body.clientWidth;
+  });
+  dialog.addEventListener("close", () => io.back?.());
+
+  return {
+    open: () => {
+      if (!host.isConnected) doc.documentElement.append(host);
+      if (dialog.open) return;
+      screen = "";
+      // The app's own accent and surfaces: it may set them on its body, which this window is beside.
+      const look = win.getComputedStyle(doc.body);
+      for (const name of ["page", "card", "border", "text", "muted", "accent", "accent-soft", "on-accent", "danger"]) host.style.setProperty(`--${name}`, look.getPropertyValue(`--${name}`));
+      const mode = doc.documentElement.classList;
+      host.style.colorScheme = mode.contains("dark") || (!mode.contains("light") && win.matchMedia?.("(prefers-color-scheme:dark)").matches) ? "dark" : "light";
+      dialog.showModal();
+      wide = body.clientWidth;
+      if (making) edit("", "You were making this report. It is as you left it.");
+      else view();
+      void readAll();
+    },
+  };
+}

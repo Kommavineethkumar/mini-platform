@@ -259,7 +259,7 @@ fn made(tx: &mut Tx<'_>, user: &User, p: &RoomPath, room: &Room, roles: &perm::R
 }
 
 fn not_shared_with_you() -> MiniError {
-    MiniError::forbidden("These records are not shared with you.").with_detail(json!({"code": "collab_forbidden"}))
+    MiniError::forbidden("These records are not shared with you.").with_detail(json!({"code": "collab_forbidden", "can": "none"}))
 }
 
 fn capabilities(r: &perm::Roles) -> Value {
@@ -535,6 +535,10 @@ fn send_with_limit(
     let mut votes_hidden = creative && collab_unsigned::hides_votes(collab_unsigned::rules(tx, &room.key)?.as_ref());
     let (mut quiet, mut shown) = (false, false);
     let mut role = made(tx, user, p, &room, &roles)?;
+    // Not a refusal of each change: what waits on their device is still theirs to send when they see the records again.
+    if role.as_ref().is_some_and(collab_roles::Made::closed) {
+        return Err(not_shared_with_you());
+    }
     let (mut batch_delta_count, mut batch_delta_bytes) = (0i64, 0i64);
     for (i, op) in ops.into_iter().enumerate() {
         let Some(op) = op else {

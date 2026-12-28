@@ -17,3 +17,17 @@
 .shd-offered h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .shd-offered li { padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); }
 .shd-fields { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); }
+/* What one made app may do in another (between.tsx). */
+.shd-pair { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); }
+.shd-pair > div { min-width: 0; flex: 1; }
+.shd-pair h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.shd-pair p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.shd-says { margin: 0; padding: 0 var(--sp-4) var(--sp-3); font-size: var(--fs-sm); color: var(--muted); text-wrap: pretty; }
+.shd-kinds { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.shd-kinds li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); min-height: var(--hit-lg); padding: var(--sp-2) var(--sp-4); }
+.shd-kinds li + li { border-top: 1px solid var(--line); }
+.shd-kind { display: grid; flex: 1 1 12rem; min-width: 0; }
+.shd-kind b { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.shd-kind span { font-size: var(--fs-sm); color: var(--muted); }
+.shd-head { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.shd-group + .shd-group { margin-top: var(--sp-6); }

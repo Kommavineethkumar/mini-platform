@@ -1,0 +1,7 @@
+{
+  "home": { "elements": 260, "apiRequests": 75 },
+  "board": { "elements": 3600, "apiRequests": 92 },
+  "boardBusy": { "apiRequests": 50 },
+  "inbox": { "elements": 900, "apiRequests": 10 },
+  "made": { "elements": 1000, "apiRequests": 18 }
+}

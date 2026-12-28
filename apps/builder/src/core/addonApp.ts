@@ -397,7 +397,7 @@ export function addonProblems(addon: AddonDraft): string[] {
     } else {
       try {
         // Syntax check only — never executes code here.
-        // biome-ignore lint/security/noGlobalEval: syntax validation via Function constructor without invocation
+        // Syntax validation via Function constructor without invocation
         new Function("input", "ctx", `return (async () => {\n${cmd.code}\n})();`);
       } catch (err) {
         out.push(`"${label}" has a JavaScript syntax error: ${err instanceof Error ? err.message : String(err)}`);

@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { useStainCardEnv, must, replayUser as user, replayRunItem as runItem, replayTool as tool, replayRun as run, replaySnap as snap, STAIN_INIT as init, replaySettle as settle, settleUntil } from "./replayHarness";
+import { useStainCardEnv, must, replayUser as user, replayRunItem as runItem, replayTool as tool, replayRun as run, STAIN_INIT as init } from "./replayHarness";
 
 const RECIPES = join(dirname(fileURLToPath(import.meta.url)), "../../recipes");
 const recipes = (await import(/* @vite-ignore */ join(RECIPES, "src/worker.ts"))).default as Record<string, (input: Record<string, unknown>, ctx: unknown) => Promise<unknown>>;

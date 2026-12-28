@@ -8,6 +8,10 @@ Canvas and Creative; the rest of Builder is described in its code (`apps/builder
 Start asks one question, `What do you want to make?`, with one box and `Make it`. The box has the keyboard when Start opens.
 Enter makes the app; Shift+Enter starts a new line.
 
+When the words say too little ("inventory", "make me an app"), Builder asks one or two quick questions before it makes anything.
+Each has answers to tap, or you type your own. `Choose for me` goes on without an answer. A request that already says what the app
+keeps or does is built at once, and nothing is asked twice ([how it decides](../design/builder-plan-first.md)).
+
 `Style: Mini standard` in the foot of the box is how the app will look and read. A press lists the styles of the workspace or
 project, or Mini's own four. Mini standard gives each app a colour, headings and corners that suit what it is about; another style gives all its apps the same ones. What you ask for in your own words comes first: "make it green" is green in any style. `Styles and
 checks…` at the end of the list is where an owner or admin sets the styles, the one people start with, and whether an app gets a

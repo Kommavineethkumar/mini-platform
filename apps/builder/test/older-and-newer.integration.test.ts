@@ -1,0 +1,290 @@
+// A team updates one by one: the records an app made in Builder shares, with a real Portal and a real Mini for each person,
+// some of today and some from before (tools/e2e/two-people.ts, `mini: "older"`). Whatever the mix, nobody loses what they wrote.
+// Skips itself unless MINI_E2E_BINARY and MINI_E2E_OLDER are both there: docs/dev/TESTING.md, "Old and new Minis together".
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Window } from "happy-dom";
+import { afterAll, describe, expect, it } from "vitest";
+import type { RecordStore, RecordValue, TeamRecords, TeamRecordsOptions } from "../../../sdk/js/src/teamRecords";
+import type { CollabHost } from "../../../sdk/js/src/collab";
+import type * as Package from "../src/core/package";
+import type * as Blueprints from "../src/core/blueprints";
+import type * as History from "../src/core/app/history";
+import type * as Ready from "../src/core/ready/index";
+import type * as Runtime from "../src/core/app/runtime";
+import type * as Surfaces from "../src/core/app/surfaces";
+import type { OwnFiles } from "../../../sdk/js/src/teamFiles";
+import { BROUGHT_IN, importBook } from "../src/core/app/broughtIn";
+import { type AppRecord, readTables, recordTools } from "../src/core/app/records";
+import { hasOlder, moduleOf, team, until, type Version } from "../../../tools/e2e/two-people";
+
+const APP = "local.deals", VERSIONS: Version[] = ["newer", "older"], WAIT = 60_000;
+type Team = Awaited<ReturnType<typeof team>>;
+
+const dir = mkdtempSync(join(tmpdir(), "older-and-newer-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+/** The app as Builder of that version makes it. */
+const made = new Map<Version, Promise<string>>();
+const packageOf = (v: Version) => {
+  const now = made.get(v) ?? (async () => {
+    const part = <T>(name: string) => moduleOf<T>(v, `apps/builder/src/core/${name}.ts`);
+    const { installPackage } = await part<typeof Package>("package"), { draftOf } = await part<typeof Blueprints>("blueprints"), { withApp } = await part<typeof History>("app/history"), { makeReady } = await part<typeof Ready>("ready/index");
+    const file = join(dir, `${v}.minipkg`), { html, header } = await makeReady("desk");
+    writeFileSync(file, installPackage(withApp({ ...draftOf("focus"), id: APP, name: "Deals" }, { html, header, turns: [], head: -1, snapshots: {} })));
+    return file;
+  })();
+  made.set(v, now);
+  return now;
+};
+
+/** The records before anybody shares them: not what this is about. */
+const nothing: RecordStore = { load: async () => [], set: async () => {}, remove: async () => {}, subscribe: () => () => {}, readOnly: false };
+/** The files that somebody put on records, as their own device keeps them. */
+const filesOf = (all: Record<string, string>): OwnFiles => ({ ids: async () => Object.keys(all), read: async (id) => all[id] ?? null, write: async (id, a) => { all[id] = a; } });
+interface Seat { r: TeamRecords; lost: unknown[][]; rows(): Promise<Record<string, RecordValue>> }
+/** One person with the app open. `sdk`: the version of Builder the app was made with, whose records script is in its page. */
+async function sit(t: Team, who: string, opened: TeamRecords[], sdk?: Version, own?: Record<string, string>): Promise<Seat> {
+  const p = t.of(who), m = await p.mini(APP), lost: unknown[][] = [];
+  const { openTeamRecords } = await moduleOf<{ openTeamRecords(host: CollabHost, o: TeamRecordsOptions): Promise<TeamRecords> }>(sdk ?? p.version, "sdk/js/src/teamRecords.ts");
+  const r = await openTeamRecords({
+    kv: m.kv, scope: () => m.collab.scope(), workspace: () => p.context.workspace, appId: () => APP, onScope: () => () => {},
+    request: (method: string, path: string, body?: unknown) => m.request(method, path, body), hostEvent: (type: string, cb: never) => m.on(type, cb),
+  } as unknown as CollabHost, { key: "k3y9", tables: ["deals"], mine: () => nothing, ...(own ? { files: { fields: { deals: ["photo"] }, own: filesOf(own) } } : {}) });
+  opened.push(r);
+  r.onLost?.((...a) => { lost.push(a); });
+  await r.checked;
+  return { r, lost, rows: async () => Object.fromEntries((await r.store("deals").load()).map((x) => [x.id, x.value])) };
+}
+const joined = async (s: Seat) => { await until("the shared records", () => s.r.state().shared, WAIT); if (s.r.state().using !== "team") await s.r.join(); };
+const same = (what: string, seats: Seat[], want: Record<string, unknown>) => until(what, async () => { for (const s of seats) expect(await s.rows()).toEqual(want); return true; }, WAIT);
+async function withTeam(o: { asha?: Version; ben?: Version; portal: Version }, run: (t: Team, opened: TeamRecords[]) => Promise<void>) {
+  const t = await team({ people: [{ name: "Asha", mini: o.asha ?? "newer" }, { name: "Ben", mini: o.ben ?? "newer" }], apps: [], portal: o.portal }), opened: TeamRecords[] = [];
+  try { for (const p of t.people) await p.install(await packageOf(p.version)); await run(t, opened); }
+  finally { for (const r of opened) r.close(); await t.end(); }
+}
+
+describe.skipIf(!hasOlder)("a team that updates one by one", () => {
+  describe.each(VERSIONS)("with a Portal that is %s", (portal) => {
+    it.each<[Version, Version, Version]>([["newer", "older", "older"], ["older", "newer", "newer"], ["newer", "newer", "older"], ["newer", "newer", "newer"]])("Asha's Mini is %s, Ben's is %s with an app that is %s: both keep what they wrote, also with no connection", (asha, ben, app) => withTeam({ asha, ben, portal }, async (t, opened) => {
+      const a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened, app);
+      await a.r.share({ copy: false });
+      await a.r.store("deals").set("acme", { name: "Acme", stage: "new", note: "" });
+      await joined(b);
+      await b.r.store("deals").set("beta", { name: "Beta", stage: "new", note: "" });
+      const start = { acme: { name: "Acme", stage: "new", note: "" }, beta: { name: "Beta", stage: "new", note: "" } };
+      await same("both deals at both", [a, b], start);
+      // Ben loses the network. Both change the same deal, each something else, and Ben adds one and removes one.
+      await t.of("Ben").offline();
+      await until("Ben to be offline", () => b.r.state().offline, WAIT);
+      await b.r.store("deals").set("acme", { ...start.acme, note: "From the train" }, start.acme);
+      await b.r.store("deals").set("gamma", { name: "Gamma", stage: "new", note: "Also from the train" });
+      await b.r.store("deals").remove("beta");
+      await a.r.store("deals").set("acme", { ...start.acme, stage: "won" }, start.acme);
+      await a.r.comment("deals", "acme", "Won it, @Ben!");
+      await t.of("Ben").online();
+      await same("everything at both", [a, b], { acme: { name: "Acme", stage: "won", note: "From the train" }, gamma: { name: "Gamma", stage: "new", note: "Also from the train" } });
+      await until("the comment at Ben's", () => b.r.comments("deals", "acme").length === 1, WAIT);
+      await until("Ben to be back", () => !b.r.state().offline, WAIT);
+      await b.r.comment("deals", "acme", "Cake!");
+      await until("the answer at Asha's", () => a.r.comments("deals", "acme").length === 2, WAIT);
+      expect([a.lost, b.lost, a.r.state().unsent, b.r.state().unsent]).toEqual([[], [], 0, 0]);
+    }), 240_000);
+  });
+
+  const row = (name: string, note = "") => ({ name, note });
+  it.each(VERSIONS)("a change that waits in a Mini that is %s goes out from the other version, once the person opened that", (from) => withTeam({ ben: from, portal: "newer" }, async (t, opened) => {
+    const to = from === "older" ? "newer" : "older", a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened), ben = t.of("Ben");
+    await a.r.share({ copy: false });
+    await a.r.store("deals").set("acme", row("Acme"));
+    await joined(b);
+    await same("Acme at Ben's", [b], { acme: row("Acme") });
+    await ben.offline();
+    await until("Ben to be offline", () => b.r.state().offline, WAIT);
+    await b.r.store("deals").set("acme", row("Acme", "From the train"), row("Acme"));
+    await b.r.store("deals").set("beta", row("Beta"));
+    b.r.close();
+    await ben.update(to);
+    const again = await sit(t, "Ben", opened);
+    await same("what waits, on Ben's screen", [again], { acme: row("Acme", "From the train"), beta: row("Beta") });
+    await ben.online();
+    await same("it at both", [a, again], { acme: row("Acme", "From the train"), beta: row("Beta") });
+    expect([again.lost, again.r.state().unsent]).toEqual([[], 0]);
+  }), 240_000);
+
+  it("the Portal is updated under two people at work: what they wrote meanwhile and who can do what are all there, also after somebody tried to put the older one back", () => withTeam({ ben: "older", portal: "older" }, async (t, opened) => {
+    const a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened), want: Record<string, unknown> = {};
+    await a.r.share({ copy: false });
+    await joined(b);
+    expect(a.r.state()).toMatchObject({ canSetRoles: false, can: "manage" });
+    const away = async (back: () => Promise<unknown>) => {
+      await t.portal.stop();
+      await until("both to be offline", () => a.r.state().offline && b.r.state().offline, WAIT);
+      for (const [who, s] of [["Asha", a], ["Ben", b]] as const) { const id = `${who}-${Object.keys(want).length}`; await s.r.store("deals").set(id, row(id)); want[id] = row(id); }
+      await back();
+      await same("everything at both", [a, b], want);
+    };
+    await away(() => t.portal.start("newer"));
+    await until("levels to be there", () => a.r.state().canSetRoles, WAIT);
+    await a.r.setRole({ can: "add" });
+    await a.r.setRole({ can: "edit", person: { id: t.of("Ben").id, name: "Ben" } });
+    const said = a.r.roles();
+    expect(said).toMatchObject({ all: "add", people: { [t.of("Ben").id]: { can: "edit" } } });
+    // An older Portal does not open what a newer one has written to, and leaves it as it is.
+    await away(async () => { await expect(t.portal.start("older")).rejects.toThrow("migrated by a newer portal"); await t.portal.start("newer"); });
+    await until("levels to be back", () => a.r.state().canSetRoles, WAIT);
+    expect(a.r.roles()).toEqual(said);
+  }), 240_000);
+
+  it.each(VERSIONS)("who can do what holds for a Mini that is %s, and what it may not send is said and given back", (ben) => withTeam({ ben, portal: "newer" }, async (t, opened) => {
+    const a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened), deals = b.r.store("deals");
+    await a.r.setRole({ can: "add" });
+    await a.r.share({ copy: false });
+    await a.r.store("deals").set("acme", row("Acme"));
+    await joined(b);
+    await same("Acme at Ben's", [b], { acme: row("Acme") });
+    await deals.set("beta", row("Beta"));
+    await deals.set("beta", row("Beta", "Mine"), row("Beta"));
+    await expect(deals.set("acme", row("Acme", "Not mine"), row("Acme"))).rejects.toThrow();
+    await expect(deals.remove("acme")).rejects.toThrow();
+    await same("only what Ben may do", [a, b], { acme: row("Acme"), beta: row("Beta", "Mine") });
+    // With no connection he adds one, and Asha says meanwhile that he only looks.
+    await t.of("Ben").offline();
+    await until("Ben to be offline", () => b.r.state().offline, WAIT);
+    await deals.set("gamma", row("Gamma", "From the train"));
+    await a.r.setRole({ can: "view" });
+    await t.of("Ben").online();
+    await until("his words to come back to Ben", () => b.lost.length, WAIT);
+    expect(b.lost).toEqual([["deals", "gamma", row("Gamma", "From the train"), expect.any(String)]]);
+    await same("no Gamma", [a, b], { acme: row("Acme"), beta: row("Beta", "Mine") });
+  }), 240_000);
+
+  // A Mini from before levels takes "not for you" as an answer to what waits: it says so and gives the words back, where a newer one
+  // keeps them until the records are the person's again. Neither lets them go without a word.
+  it.each(VERSIONS)("what waits while the records are not shared with somebody is sent later or given back, never gone: a Mini that is %s", (ben) => withTeam({ ben, portal: "newer" }, async (t, opened) => {
+    const a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened), beta = row("Beta", "From the train");
+    await a.r.share({ copy: false });
+    await a.r.store("deals").set("acme", row("Acme"));
+    await joined(b);
+    await same("Acme at Ben's", [b], { acme: row("Acme") });
+    await t.of("Ben").offline();
+    await until("Ben to be offline", () => b.r.state().offline, WAIT);
+    await b.r.store("deals").set("beta", beta);
+    await a.r.setRole({ can: "none" });
+    await t.of("Ben").online();
+    if (ben === "newer") await until("nothing of it on Ben's screen", async () => !("acme" in (await b.rows())), WAIT);
+    else {
+      await until("his words to come back to Ben", () => b.lost.length, WAIT);
+      expect(b.lost).toEqual([["deals", "beta", beta, expect.any(String)]]);
+    }
+    await a.r.store("deals").set("acme", row("Acme", "Meanwhile"), row("Acme"));
+    expect(await a.rows()).toEqual({ acme: row("Acme", "Meanwhile") });
+    await a.r.setRole({ can: "edit" });
+    if (ben === "older") {
+      await same("Ben's records again", [b], { acme: row("Acme", "Meanwhile") });
+      await until("Ben to be back", () => !b.r.state().offline, WAIT);
+      await b.r.store("deals").set("beta", beta);
+    }
+    await same("all of it at both", [a, b], { acme: row("Acme", "Meanwhile"), beta });
+  }), 240_000);
+
+  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==", photo = (id: string) => ({ id, name: `${id}.png`, type: "image/png", size: 16 });
+  it.each(VERSIONS)("files on records, with a Portal that is %s: a teammate from before them loses none, and theirs come once they are updated", (portal) => withTeam({ ben: "older", portal }, async (t, opened) => {
+    const his = { mb0photo02: PNG }, a = await sit(t, "Asha", opened, undefined, { mb0photo01: PNG }), b = await sit(t, "Ben", opened, undefined, his), ben = t.of("Ben");
+    await a.r.share({ copy: false });
+    const acme = { ...row("Acme"), photo: photo("mb0photo01") }, beta = { ...row("Beta"), photo: photo("mb0photo02") };
+    await a.r.store("deals").set("acme", acme);
+    await joined(b);
+    await same("Acme at Ben's", [b], { acme });
+    // He changes a word of a record with a file, and puts one of his own on another.
+    await b.r.store("deals").set("acme", { ...acme, note: "Seen" }, acme);
+    await b.r.store("deals").set("beta", beta);
+    const all = { acme: { ...acme, note: "Seen" }, beta };
+    await same("both, each with its file named", [a, b], all);
+    b.r.close();
+    await ben.update("newer");
+    const again = await sit(t, "Ben", opened, undefined, his);
+    await same("both after the update", [again], all);
+    expect(await again.r.files?.url(acme.photo)).toBe(PNG);
+    // What he put there before is his to send: nothing goes by itself.
+    await until("his own file to be offered", () => again.r.files?.held() === 1, WAIT);
+    await again.r.files?.shareHeld();
+    await until("it at Asha's", async () => (await a.r.files?.url(beta.photo).catch(() => "")) === PNG, WAIT);
+    expect([a.lost, b.lost, again.lost]).toEqual([[], [], []]);
+  }), 240_000);
+});
+
+// The records script of a page is the one of the Builder it was made with. Two teammates with two versions of one app, each made by
+// another Builder, work over the same records: here over one storage, as the shared ones are read and written.
+describe.skipIf(!hasOlder)("two versions of one app, made by an older and a newer Builder, over the same records", () => {
+  type Rec = Record<string, unknown> & { id: string };
+  interface Table { all(): Rec[]; add(r: object): Rec; update(id: string, patch: object): Rec; remove(id: string): Rec | null; restore(r: object): Rec }
+  const page = (fields: Record<string, string>, more: object = {}) =>
+    `<!doctype html><html><head><title>Leads</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify({ leads: { one: "lead", title: "company", ...more, fields } })}</script><script>mini.table("leads");</script></body></html>`;
+  const WAS = page({ company: "text!", phone: "text", client: "text", notes: "long" });
+  const NOW = page({ company: "text!", mobile: "text", customer: "record: customer", notes: "long", photo: "file" }, { moved: { mobile: "phone", customer: "client: text" } });
+  const storage = () => {
+    const kv = new Map<string, unknown>(), copy = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+    return { kv, host: { watch: () => undefined, cap: async (_c: string, op: string, args: Record<string, unknown> = {}) => {
+      const starts = [...kv.keys()].filter((k) => k.startsWith(String(args.prefix ?? ""))).sort();
+      if (op === "getPrefix") return { entries: starts.map((key) => ({ key, value: copy(kv.get(key)) })) };
+      if (op === "list") return { keys: starts };
+      if (op === "get") return { value: copy(kv.get(String(args.key))) };
+      if (op === "getMany") return { values: Object.fromEntries((args.keys as string[]).filter((k) => kv.has(k)).map((k) => [k, copy(kv.get(k))])) };
+      if (op === "set") kv.set(String(args.key), copy(args.value));
+      if (op === "setMany") for (const [k, v] of Object.entries(args.entries as object)) kv.set(k, copy(v));
+      if (op === "delete") kv.delete(String(args.key));
+      return { ok: true };
+    } } };
+  };
+  type Storage = ReturnType<typeof storage>;
+  /** Opens the app as that Builder makes it, does something in it and closes it again. */
+  async function run<T>(s: Storage, by: Version, act: (leads: Table) => T): Promise<T> {
+    const { appBootSource } = await moduleOf<typeof Runtime>(by, "apps/builder/src/core/app/runtime.ts"), { surfacesOf } = await moduleOf<typeof Surfaces>(by, "apps/builder/src/core/app/surfaces.ts");
+    const win = new Window();
+    Object.defineProperty(win, "parent", { value: { postMessage: () => undefined } });
+    new Function("window", "document", appBootSource(surfacesOf(by === "older" ? WAS : NOW)))(win, win.document);
+    const mb = (win as unknown as { __mb: { kv(h: unknown): void; start(fn: (l: unknown, s: unknown, m: { table(n: string): Table }) => void): Promise<void>; flush(): Promise<void> } }).__mb;
+    mb.kv(s.host);
+    let out: T | undefined;
+    await mb.start((_l, _s, m) => { out = act(m.table("leads")); });
+    await mb.flush();
+    return out as T;
+  }
+  const one = (l: Table) => l.all()[0] as Rec;
+
+  it("a field with another name: each sees what the other put in, and nothing beside it goes", async () => {
+    const s = storage(), { id } = await run(s, "older", (l) => l.add({ company: "Acme", phone: "1", client: "Birch Ltd", notes: "Call" }));
+    expect(await run(s, "newer", one)).toMatchObject({ company: "Acme", mobile: "1", notes: "Call" });
+    await run(s, "newer", (l) => l.update(id, { mobile: "2", photo: { id: "mb0photo01", name: "a.png", type: "image/png", size: 16 } }));
+    expect(await run(s, "older", one)).toMatchObject({ phone: "2" });
+    await run(s, "older", (l) => l.update(id, { notes: "Called" }));
+    expect(await run(s, "newer", one)).toMatchObject({ mobile: "2", notes: "Called", photo: { id: "mb0photo01" } });
+    await run(s, "older", (l) => l.update(id, { phone: "3" }));
+    expect(await run(s, "newer", one)).toMatchObject({ mobile: "3", photo: { id: "mb0photo01" } });
+    await run(s, "older", (l) => l.restore(l.remove(id) as Rec));
+    expect(await run(s, "newer", one)).toMatchObject({ mobile: "3", photo: { id: "mb0photo01" } });
+  });
+
+  it("a word that became a record of another app: the older version goes on with its name", async () => {
+    const s = storage(), { id } = await run(s, "older", (l) => l.add({ company: "Acme", client: "Birch Ltd" })), birch = { ref: "local.crm/customers/c1", name: "Birch & Co" };
+    expect(await run(s, "newer", one)).toMatchObject({ customer: { ref: "", name: "Birch Ltd" } });
+    await run(s, "newer", (l) => l.update(id, { customer: birch }));
+    const seen = await run(s, "older", one);
+    expect(seen.client).toBe("Birch & Co");
+    // A form there saves every field it shows.
+    await run(s, "older", (l) => l.update(id, { client: seen.client, notes: "Seen" }));
+    expect(await run(s, "newer", one)).toMatchObject({ customer: birch, notes: "Seen" });
+  });
+
+  it("an import is taken back whole, and what somebody with the older version changed since stays", async () => {
+    const s = storage(), { tables } = readTables(NOW), tools = recordTools({ record: 60_000, text: 5_000, rows: 5_000 } as never), book = importBook(tools, tables, BROUGHT_IN);
+    const moves = ["Acme", "Birch"].map((company, i) => ({ table: "leads", from: null, to: { id: `r${i}`, createdAt: i + 1, updatedAt: i + 1, company, mobile: `${i}`, customer: null, notes: "", photo: null } as unknown as AppRecord }));
+    for (const m of book.stamp(moves)) s.kv.set(`tb:leads:${m.to?.id}`, m.to);
+    await run(s, "older", (l) => l.update("r1", { notes: "Rang them" }));
+    const rows = () => [...s.kv].filter(([k]) => k.startsWith("tb:leads:")).map(([, v]) => tools.read(tables[0] as never, v)).filter((r) => r !== null);
+    const [brought] = book.list(rows), back = book.back(brought?.id ?? "", rows, () => true);
+    expect(back.moves.map((m) => [m.from?.company, m.to])).toEqual([["Acme", null]]);
+    expect(back.later.map((x) => x.r.company)).toEqual(["Birch"]);
+  });
+});

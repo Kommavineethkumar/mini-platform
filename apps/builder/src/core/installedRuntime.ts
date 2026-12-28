@@ -127,6 +127,12 @@ export function installedHost(): InstalledHost {
       (err) => say({ error: { code: "invalid_input", message: err instanceof Error ? err.message : String(err) }, handled: true }),
     );
   };
+  // Mini keeps only the last list of events a page asks for, so the team's records and another app's records ask with one list.
+  const events = new Set<string>();
+  const subscribe = (types: string[]) => {
+    for (const type of types) events.add(type);
+    parent.postMessage({ mini: 1, type: "events.sub", types: [...events] }, "*");
+  };
   const heard: Record<string, ((m: Record<string, unknown>) => void)[]> = {
     command: [command],
     context: [],
@@ -136,6 +142,7 @@ export function installedHost(): InstalledHost {
     "host.event": [],
     "events.status": [],
     "shared.info": [],
+    "shared.rolesOpen": [],
   };
   const pageHeard: Array<(what: "leaving" | "back") => void> = [];
   const tellPage = (what: "leaving" | "back") => {
@@ -415,7 +422,7 @@ export function installedHost(): InstalledHost {
       };
       heard["host.event"].push(wrap);
       void ready.then(() => {
-        if (init) parent.postMessage({ mini: 1, type: "events.sub", types: ["app.event"] }, "*");
+        if (init) subscribe(["app.event"]);
       });
       return () => {
         const i = heard["host.event"].indexOf(wrap);
@@ -448,8 +455,9 @@ export function installedHost(): InstalledHost {
           if (!r.ok && r.status !== "cancelled") throw Error(r.status === "none" ? "Builder is not on in this Mini, so there is nowhere to write it." : r.message ?? "Builder did not open. Try again.");
         },
         post: (type, payload) => {
+          if (type === "events.sub") return subscribe(Array.isArray(payload?.types) ? payload.types.map(String) : []);
           // The team script's own; its "toast" gives back words that were not sent, also when Mini has left this app's workspace.
-          if (["collab.local", "collab.status", "events.sub", "shared.did", "shared.show", "shared.ask", "toast"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
+          if (["collab.local", "collab.status", "shared.did", "shared.show", "shared.ask", "shared.roles", "toast"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
         },
         raw: async (method, path, body) => {
           if (!init || !/^\/api\/v1\/collab\/workspace\/[^/?#]+\/[^/?#]+(?:\/ops|\/presence)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");

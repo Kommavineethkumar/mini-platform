@@ -25,6 +25,7 @@
 // must not reference anything outside its own body: constants come in through `config`.
 
 import { printBootSource } from "./print";
+import { easeBootSource } from "./easeHelp";
 import { pressBootSource } from "./press";
 import { jobBootSource } from "./jobs";
 import { toolBootSource } from "./tools";
@@ -34,6 +35,7 @@ import { agentWorkBootSource } from "./agentSetup";
 import { type SendAnswer, sendBootSource } from "./sends";
 import { showBootSource } from "./shows";
 import { watchBootSource } from "./watch";
+import { changeBootSource } from "./crossChange";
 import { siteBootSource } from "./siteCalls";
 import { webReaderSource } from "./webData";
 import { sharedDataBootSource } from "./sharedData";
@@ -110,8 +112,8 @@ export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders"
   const config: BootConfig = { prefix: KV_PREFIX, sources: SOURCES_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts),
-  // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts), `mini.web` (webData.ts), `mini.shared` (sharedData.ts) or `mini.records` (sharedRecords.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${surfaces?.sharedRead ? sharedDataBootSource(html) : ""}${sharedRecordsBootSource(html, usesRecordLinks(html, surfaces?.tables ?? []) ? [recordLinksPart()] : [])}${siteBootSource(html)}${agentWorkBootSource(html)}${pressBootSource(html)}`;
+  // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts), `mini.web` (webData.ts), `mini.shared` (sharedData.ts), `mini.records` (sharedRecords.ts) or `mini.change` (crossChange.ts).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${surfaces?.sharedRead ? sharedDataBootSource(html) : ""}${sharedRecordsBootSource(html, usesRecordLinks(html, surfaces?.tables ?? []) ? [recordLinksPart()] : [])}${siteBootSource(html)}${changeBootSource(html)}${agentWorkBootSource(html)}${pressBootSource(html)}${easeBootSource()}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
@@ -612,7 +614,8 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
                   if (over) return;
                   const msg = e instanceof Error && e.message ? e.message : typeof e === "string" ? e : "The shared data could not be read.";
                   const code = (e as { code?: unknown } | null)?.code;
-                  onProblem?.(msg, code === "request_denied" ? "said_no" : fallbackWhy);
+                  const reason = String((e as { detail?: { reason?: unknown } | null } | null)?.detail?.reason);
+                  onProblem?.(msg, code === "request_denied" || ["said_no", "not_let", "not_allowed_yet"].includes(reason) ? "said_no" : reason === "not_offered" ? reason : fallbackWhy);
                 };
                 const refresh = async () => {
                   const mine = ++turn;

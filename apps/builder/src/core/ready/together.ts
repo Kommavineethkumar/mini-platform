@@ -1,4 +1,4 @@
-// What the ready-made apps made for a team (launch, starters, incident, runsheet, access, interviews) share: the look and the script of people, forms,
+// What the ready-made apps made for a team (launch, starters, incident, runsheet, access, interviews, support) share: the look and the script of people, forms,
 // comments, Undo and the widget. It is written into each page, so the app a person gets is one page like any other.
 // Pure: no DOM, no Preact.
 import look from "./together-look.txt?raw";
@@ -8,7 +8,7 @@ import script from "./together.txt?raw";
 const WINDOWS = `<dialog class="dialog" id="editor" aria-labelledby="editor-name"><form id="editor-form" autocomplete="off">
   <div><h2 id="editor-name">New</h2><p class="sub" id="editor-why"></p></div>
   <div id="editor-fields"></div>
-  <div class="toolbar"><button class="button primary" id="editor-save">Save</button><button class="button quiet" type="button" id="editor-cancel">Cancel</button><span class="grow"></span><button class="button quiet" type="button" id="editor-board" hidden></button><button class="button quiet danger" type="button" id="editor-remove">Remove</button></div>
+  <div class="toolbar"><button class="button primary" id="editor-save">Save</button><button class="button quiet" type="button" id="editor-cancel">Cancel</button><span style="flex:1"></span><button class="button quiet" type="button" id="editor-board" hidden></button><button class="button quiet danger" type="button" id="editor-remove">Remove</button></div>
 </form></dialog>
 <dialog class="dialog" id="copy" aria-labelledby="copy-name">
   <div><h2 id="copy-name">Copy as text</h2><p class="sub" id="copy-said" role="status"></p></div>

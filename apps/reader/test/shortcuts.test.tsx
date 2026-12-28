@@ -223,11 +223,11 @@ describe("Find a shortcut (APP-READER-12)", () => {
     const onClose = vi.fn();
     await act(async () => { render(<Shortcuts onClose={onClose} platform="mac" />, host); });
     await type("pres");
-    const escape = () => act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
-    await escape();
+    const pressEscape = () => act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await pressEscape();
     expect(field().value).toBe("");
     expect(onClose).not.toHaveBeenCalled();
-    await escape();
+    await pressEscape();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

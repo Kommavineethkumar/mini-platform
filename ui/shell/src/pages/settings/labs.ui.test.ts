@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, HostError } from "../../api/client";
 import { BUILDER_APP, CANVAS_APP, CREATIVE_APP, LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
+import { labTold } from "../../state/labsTold";
 import { LAB_SHELVES, labShelves } from "../../state/labShelves";
 import { labShort } from "../../state/labShort";
 import { apps, boot } from "../../state/store";
@@ -177,7 +178,7 @@ describe("Settings › Advanced › Labs", () => {
   it("says that Mini comes with a lab on when the person turned it off", async () => {
     core = { "labs.kin": false };
     await mount();
-    expect(row("kin").querySelector(".su")?.textContent).toBe(`Off. Mini comes with this on. Where: ${labOf("kin").where}.`);
+    expect(row("kin").querySelector(".su")?.textContent).toBe(`Off. Mini comes with this on. Where: ${labTold(labOf("kin")).where}.`);
   });
 
   describe("the tools that come with No-code view", () => {
@@ -477,17 +478,17 @@ describe("Settings › Advanced › Labs", () => {
     for (const lab of LABS) {
       const r = row(lab.id);
       expect(r.querySelector(".ti")?.textContent, lab.id).toContain(lab.name);
-      expect(r.querySelector(".su")?.textContent, lab.id).toContain(`Where: ${labWords(lab.where)}.`);
+      expect(r.querySelector(".su")?.textContent, lab.id).toContain(`Where: ${labWords(labTold(lab).where)}.`);
       expect(toggle(lab.id).getAttribute("aria-label"), lab.id).toBe(lab.name);
     }
     // What it does is on the row in one plain line; the whole sentence waits behind the "?".
     for (const lab of LABS) expect(row(lab.id).querySelector(".wh")?.textContent, lab.id).toBe(labShort(lab));
     const pond = labOf("pond");
-    expect(root.textContent).not.toContain(pond.sentence);
+    expect(root.textContent).not.toContain(labTold(pond).sentence);
     const about = row("pond").querySelector<HTMLButtonElement>(`[aria-label="About ${pond.name}"]`) as HTMLButtonElement;
     act(() => about.click());
     expect(about.getAttribute("aria-expanded")).toBe("true");
-    expect(root.querySelector('[role="tooltip"]')?.textContent).toBe(pond.sentence);
+    expect(root.querySelector('[role="tooltip"]')?.textContent).toBe(labTold(pond).sentence);
   });
 
   it("shows default-on labs on and the rest off when nothing has been saved, with one read per source", async () => {
@@ -563,7 +564,7 @@ describe("Settings › Advanced › Labs", () => {
     expect(core).toMatchObject({ "labs.fork": true, "labs.tape": true });
     expect(toggle("tape").getAttribute("aria-checked")).toBe("true");
     expect(offer()).toBeUndefined();
-    expect(row("fork").querySelector(".su")?.textContent).toBe(`Where: ${labOf("fork").where}.`);
+    expect(row("fork").querySelector(".su")?.textContent).toBe(`Where: ${labTold(labOf("fork")).where}.`);
   });
 
   it("says a lab waits only while neither of the two labs that would do is on", async () => {
@@ -572,7 +573,7 @@ describe("Settings › Advanced › Labs", () => {
     await mount();
     expect(row("follow").querySelector(".su")?.textContent).toContain(`Needs ${labOf("edgemarks").name} on too`);
     await press("rollcall");
-    expect(row("follow").querySelector(".su")?.textContent).toBe(`Where: ${labOf("follow").where}.`);
+    expect(row("follow").querySelector(".su")?.textContent).toBe(`Where: ${labTold(labOf("follow")).where}.`);
   });
 
   it("offers the other app's switch when a lab waits on one, and says so instead when that app is not here", async () => {
@@ -588,7 +589,7 @@ describe("Settings › Advanced › Labs", () => {
     act(() => must(row("fanoutcreative").querySelector<HTMLButtonElement>(".lab-update button"), "Turn on Fan out too").click());
     await settle();
     expect(perApp[BUILDER_APP]).toEqual({ labsFanOut: true });
-    expect(text()).toBe(`Where: ${labOf("fanoutcreative").where}.`);
+    expect(text()).toBe(`Where: ${labTold(labOf("fanoutcreative")).where}.`);
   });
 
   it("turns a core lab on and off in core settings and says where to look", async () => {
@@ -596,7 +597,7 @@ describe("Settings › Advanced › Labs", () => {
     const paper = labOf("paper");
     await press("paper");
     expect(toggle("paper").getAttribute("aria-checked")).toBe("true");
-    expect(props.toast).toHaveBeenLastCalledWith(`${paper.name} is on. Look in ${paper.where}.`);
+    expect(props.toast).toHaveBeenLastCalledWith(`${paper.name} is on. Look in ${labTold(paper).where}.`);
     expect(JSON.stringify(core)).toContain("true");
     act(() => render(null, root));
     await mount(); // a fresh visit reads it back from the host

@@ -2,7 +2,7 @@
 // changing one. A change shows at once. It goes back to what the app says when the app refused it, or has the new value itself.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AppsSource, Changed, Fields, KindRead } from "./appsSource";
-import { type FromApp, kindId, type ListedView, type MadeKind, type MadeRecord, rolesOf, type Row, rowKeyOf, toRow } from "./appsModel";
+import { type FromApp, kindId, type ListedView, type MadeKind, rolesOf, type Row, rowKeyOf, toRow } from "./appsModel";
 
 /** Undefined until they were asked for, null where they could not be. Nothing is asked for without a source. */
 export function useKinds(source: AppsSource | undefined, turn = 0): readonly MadeKind[] | null | undefined {
@@ -58,11 +58,11 @@ export function useAppsRecords(source: AppsSource, view: ListedView, kinds: read
 
   const now = useRef({ parts, source }); now.current = { parts, source };
   const change = useCallback(async (row: Row, fields: Fields): Promise<Changed> => {
-    const { parts: ps, source: s } = now.current, there: MadeRecord | undefined = ps.find((p) => p.kind && kindId(p.kind) === kindId(row.kind))?.read.records.find((r) => r.id === row.id);
-    if (!there) return { ok: false, says: `“${row.title}” is not in ${row.kind.appName} any more.` };
+    const { parts: ps, source: s } = now.current;
+    if (!ps.some((p) => p.kind && kindId(p.kind) === kindId(row.kind) && p.read.records.some((r) => r.id === row.id))) return { ok: false, says: `“${row.title}” is not in ${row.kind.appName} any more.` };
     const mine: Waiting = { fields, at: Date.now() }, mineOnly = (to?: Waiting) => setWaiting((was) => { if (was.get(row.key) !== mine) return was; const next = new Map(was); if (to) next.set(row.key, to); else next.delete(row.key); return next; });
     setWaiting((was) => new Map(was).set(row.key, mine));
-    const answer = await s.change(row.kind, row.id, fields, Object.fromEntries(Object.keys(fields).map((f) => [f, there.fields[f]]))).catch((): Changed => ({ ok: false, says: `${row.kind.appName} could not be reached. Nothing was changed.` }));
+    const answer = await s.change(row.kind, row.id, fields, Object.fromEntries(Object.keys(fields).map((f) => [f, row.fields[f]]))).catch((): Changed => ({ ok: false, says: `${row.kind.appName} could not be reached. Nothing was changed.` }));
     mineOnly(answer.ok ? { ...mine, at: Date.now(), taken: true } : undefined);
     return answer;
   }, []);

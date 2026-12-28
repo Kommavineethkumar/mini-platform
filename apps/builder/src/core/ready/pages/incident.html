@@ -94,7 +94,7 @@
       <form class="panel post" id="post" data-mini-needs="add updates" autocomplete="off">
         <label class="label" for="post-text">What do you know now?</label>
         <textarea class="field" id="post-text" maxlength="1000" placeholder="What changed, what you try next"></textarea>
-        <div class="toolbar"><input class="field" id="post-who" list="people" maxlength="60" aria-label="Your name" placeholder="Your name"><button class="button primary" id="post-go">Tell everybody</button><span class="sub grow" id="post-due"></span></div>
+        <div class="toolbar"><input class="field" id="post-who" list="people" maxlength="60" aria-label="Your name" placeholder="Your name"><button type="submit" class="button primary" id="post-go">Tell everybody</button><span class="sub grow" id="post-due"></span></div>
         <p class="form-error" id="post-error" role="alert" hidden></p>
       </form>
       <section class="panel"><h2>What happened</h2><ol class="line" id="line"></ol></section>
@@ -165,11 +165,11 @@ function tickNow() {
 
 /** Writes down what happened, and moves the stage. */
 function tell(i, text, state, who) {
-  const at = timeOf(new Date()), was = { state: i.state, end: i.end };
+  const at = timeOf(new Date()), was = TABLES.incidents.get(i.id);
   const said = add("updates", { incident: i.id, at, text, state: state === i.state ? "" : state, who });
-  if (state !== i.state) TABLES.incidents.update(i.id, { state, end: state === "Over" ? at : null });
+  const now = state !== i.state && TABLES.incidents.update(i.id, { state, end: state === "Over" ? at : null });
   if (state === "Over") save("open", i.id);
-  undoToast(state === i.state ? "Everybody sees it" : state === "Over" ? "It is over" : state, () => { TABLES.updates.remove(said.id); if (state !== was.state) TABLES.incidents.update(i.id, was); });
+  undoToast(state === i.state ? "Everybody sees it" : state === "Over" ? "It is over" : state, () => { TABLES.updates.remove(said.id); if (now) takeBack([["incidents", was, now]]); });
 }
 const WORDS = { "Looking into it": "Still looking into it.", "Found the cause": "The cause is found.", "Fix is in place": "The fix is in place. Watching if it holds.", Over: "It is over. Everything works again." };
 

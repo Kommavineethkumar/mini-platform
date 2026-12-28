@@ -23,7 +23,7 @@ function office() {
       if (state.removed.has(id)) throw new MiniApiError("not_found", "Workspace not found.", 404);
       if (!state.up) throw new MiniApiError("network_error", "The portal cannot be reached.");
       const name = decodeURIComponent(path.split("?")[0]?.split("/")[6] ?? ""), room = rooms.get(name) ?? fakePortal();
-      rooms.set(name, room);
+      if (method !== "GET") rooms.set(name, room);
       state.calls.push(`${id} ${method} ${name}`);
       const no = state.refuse?.(id, name);
       if (no && method !== "GET") throw no;
@@ -230,6 +230,36 @@ describe("when it ends", () => {
     await t.share({ copy: false });
     await t.store("bills").set("b", { photo: note() });
     await wait(() => o.pieces() === 1);
+  });
+
+  it("files left by an earlier Mini that deleted the records alone go when an admin has the app open, and not for a member", async () => {
+    const o = office(), sam = o.person("sam", "admin", { files: { [ID]: PNG } }), t = await sam.open();
+    await t.share({ copy: false });
+    await t.store("bills").set("a", { photo: note() });
+    await wait(() => o.pieces() === 1);
+    t.close();
+    const say = (value: unknown) => sam.host.host.request?.("POST", `/api/v1/collab/workspace/ws_1/${KEY}.sharing/ops`, { session: "older_mini", ops: [{ op: "set", id: "sharing", value }] });
+    const was = o.rooms.get(`${KEY}.sharing`)?.entries.sharing?.value as object;
+    await say({ ...was, on: false });
+    o.rooms.delete(`${KEY}.t-bills`);
+    await say({ ...was, on: false, gone: true });
+    (await o.person("kim").open()).close();
+    expect(o.pieces()).toBe(1);
+    const back = await sam.open();
+    await wait(() => !o.rooms.has(ROOM(ID)));
+    expect(o.rooms.get(LIST)?.entries[ID]?.tomb).toBe(true);
+    // Looked at once, and what is shared after it stays.
+    const reads = () => o.state.calls.filter((c) => c.endsWith(LIST)).length, before = reads();
+    sam.host.hostEmit("hello", {});
+    await tick(20);
+    expect(reads()).toBe(before);
+    await back.share({ copy: false });
+    await back.store("bills").set("b", { photo: note() });
+    await wait(() => o.pieces() === 1);
+    sam.host.hostEmit("hello", {});
+    await tick(30);
+    expect(o.pieces()).toBe(1);
+    back.close();
   });
 
   it("someone removed from the workspace keeps no copies", async () => {

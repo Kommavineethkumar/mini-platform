@@ -2,18 +2,19 @@
 // The line in an app that shares records: what it says for each state, that it survives an app redrawing its page, and that
 // a page with no SDK reaches team rooms through the bridge its boot gives it.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { TeamLevel } from "../src/teamRoles";
 import { barView, didWords, itemTitle, mountTeamBar, namesOf, personOn, newsRow, saysMe, titleOfAll } from "../src/teamBar";
 import { pageHost, type PageBridge } from "../src/teamRecordsPage";
 import type { TeamChange, TeamRecords, TeamState } from "../src/teamRecords";
 import { personalScope, teamScope, tick } from "./harness";
 
-const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0, news: 0, here: [], talk: false, can: "manage", canSetRoles: false, barred: false };
+const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0, news: 0, here: [], talk: false, can: "manage", there: "edit", canSetRoles: false, barred: false };
 function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   let state: TeamState = { ...base, ...first };
   const subs = new Set<() => void>();
   const to = (next: Partial<TeamState>) => { state = { ...state, ...next }; for (const cb of subs) cb(); };
   const team = {
-    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], me: () => ({ id: "me", name: "Kim Park" }), roles: () => null,
+    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], me: () => ({ id: "me", name: "Kim Park" }), roles: () => null, may: () => !state.readOnly,
     share: vi.fn(async () => to({ shared: true, using: "team", sharedBy: "Me", canStop: true })), join: vi.fn(async () => to({ using: "team", undecided: false })),
     leave: vi.fn(async () => to({ using: "mine", undecided: false })), stop: vi.fn(async () => to({ shared: false, using: "mine" })), dismiss: vi.fn(() => to({ notice: undefined })),
   } as unknown as TeamRecords & Record<"share" | "join" | "leave" | "stop" | "dismiss", ReturnType<typeof vi.fn>>;
@@ -46,6 +47,17 @@ it("only a person can press it: the app's own script cannot share the records", 
   expect(caught).toEqual([]);
   await press("Open the shared records");
   expect(team.join).toHaveBeenCalledOnce();
+});
+
+it("a Mini without the window for who can do what: the line says so, and stays open", async () => {
+  const { team } = fakeTeam({ shared: true, using: "team", canStop: true, canSetRoles: true });
+  let there = false;
+  off = mountTeamBar(team, document, undefined, { roles: async () => { if (!there) throw new Error("Update Mini to choose who can do what."); } }); await tick();
+  await press("Manage"); await press("Who can do what…");
+  expect(bar()?.querySelector(".mt-error")?.textContent).toBe("Update Mini to choose who can do what.");
+  there = true;
+  await press("Who can do what…");
+  expect(bar()?.querySelector(".mt-error")).toBeNull();
 });
 
 it("says who has a newer version of the app, and in Manage who is still on an older one", () => {
@@ -118,6 +130,25 @@ describe("what the line says", () => {
     expect(says({ ...on, unsent: 0 })?.buttons).toEqual(["Got it"]);
     expect(says({ ...on, notice: undefined })).toMatchObject({ text: "Shared with Design", more: "2 changes are waiting on this device.", buttons: ["Send again", "Let them go", "Manage"] });
   });
+  it("says how far this person and everybody goes, where somebody said so", () => {
+    const { team } = fakeTeam(), on = { ...base, shared: true, using: "team" as const, sharedBy: "Sam" }, owner = { id: "sam", name: "Sam" };
+    const view = (s: Partial<TeamState>, panel: Parameters<typeof barView>[1], all: TeamLevel, people: Record<string, { can: TeamLevel; name: string }> = {}) => {
+      const v = barView({ ...on, ...s }, panel, 0, { ...team, roles: () => ({ all, owner, people }) }, { roles: async () => {} });
+      return `${v?.text} ${v?.more ?? ""} [${v?.choices.map((c) => c.label).join(", ")}]`;
+    };
+    expect(view({ can: "add" }, "none", "add")).toBe("Shared with Design You can add, and change what you added. [Manage]");
+    expect(view({ can: "add" }, "manage", "add")).toContain("Everyone in Design can see these records. Sam shared them. You can add, and change what you added. Everyone here");
+    expect(view({ can: "manage", canSetRoles: true }, "manage", "view")).toMatch(/Only the people chosen for it can change them\. .*\[Who can do what…, /);
+    expect(view({}, "manage", "edit", { ben: { can: "none", name: "Ben" } })).toContain("Not everyone in Design can see these records.");
+    expect(view({}, "manage", "none")).toContain("Only the people chosen for this app can see these records.");
+    expect(view({ canSetRoles: true, offline: true }, "manage", "edit")).not.toContain("Who can do what…");
+    // Said before anything is shared, by whoever is about to.
+    expect(view({ shared: false, using: "mine", canShare: true, canSetRoles: true }, "share", "add")).toBe("Share this app's records with Design? Everyone in the workspace can see them, add more, and change what they added. Guests and viewers can only look. [Share with Design, Who can do what…, Cancel]");
+    expect(view({ using: "mine", barred: true, can: "none" }, "none", "none")).toBe("Only you can see these records Sam shares records here with other people in Design. Ask them if you need to see those. []");
+    // Asked to open the shared ones: what this person can do there.
+    expect(view({ using: "mine", undecided: true, there: "add" }, "none", "none")).toContain("everyone who sees these records can see too");
+    expect(view({ using: "mine", undecided: true, there: "view" }, "none", "add")).toContain("You can look at them but not change them.");
+  });
   it("opens the comments while it has something to say, and says it there and again once they are closed", () => {
     const { team } = fakeTeam(), on = { table: "leads", id: "a" }, notice = "Someone else changed this first, so your change was not saved.";
     Object.assign(team, { records: () => [{ table: "leads", id: "a", value: { name: "Acme" }, at: 1 }], comments: () => [] });
@@ -130,7 +161,7 @@ describe("what the line says", () => {
   });
   it("tells somebody who may only look that they can only look, before they open the records", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" })?.more).toContain("with your name");
-    expect(says({ shared: true, undecided: true, sharedBy: "Sam", canShare: false })?.more).toBe("You can look at them but not change them.");
+    expect(says({ shared: true, undecided: true, sharedBy: "Sam", canShare: false, there: "view" })?.more).toBe("You can look at them but not change them.");
   });
   it("counts again when the person adds a record while the question is open", async () => {
     const { team } = fakeTeam();
@@ -146,7 +177,7 @@ describe("what the line says", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Keep using mine"] });
   });
   it("leads everyone, those who may only look too, to where a problem or a change to the app is told, and says why when that did not open", async () => {
-    const on = { shared: true, using: "team" as const }, team = {} as never, state = fakeTeam(on).team.state();
+    const on = { shared: true, using: "team" as const }, team = fakeTeam(on).team, state = team.state();
     const labels = (s: Partial<TeamState>) => barView({ ...state, ...s }, "manage", 0, team, { suggest: async () => {} })?.choices.map((c) => c.label);
     expect(labels({})?.[0]).toBe("Report a problem or ask for a change…");
     expect(labels({ readOnly: true })?.[0]).toBe("Report a problem or ask for a change…");
@@ -163,8 +194,8 @@ describe("what the line says", () => {
   it("offers stopping and deleting only to those who may", () => {
     const on = { shared: true, using: "team" as const };
     expect(says(on)?.buttons).toEqual(["Manage"]);
-    expect(says(on, "manage")?.buttons).toEqual(["Use only my own records", "Cancel"]);
-    expect(says({ ...on, canStop: true }, "manage")?.buttons).toEqual(["Use only my own records", "Stop sharing for everyone", "Cancel"]);
+    expect(says(on, "manage")?.buttons).toEqual(["Use only my own records", "Close"]);
+    expect(says({ ...on, canStop: true }, "manage")?.buttons).toEqual(["Use only my own records", "Stop sharing for everyone", "Close"]);
     expect(says({ ...on, canStop: true }, "stop")?.buttons).toEqual(["Stop sharing", "Stop and keep a copy for me", "Cancel"]);
     expect(says({ ...on, canStop: true, canDelete: true }, "stop")?.buttons).toContain("Stop and delete them");
   });
@@ -819,5 +850,60 @@ describe("the bridge", () => {
     expect(events).toEqual(["portal.collab.ops", "hello"]);
     await expect(h.request?.("GET", "/api/v1/collab/workspace/ws_1/x")).rejects.toMatchObject({ status: 404, code: "not_found", detail: { a: 1 } });
     expect(await h.kv.get("a", "ws_1")).toBe(7);
+  });
+});
+
+describe("changes made with no connection", () => {
+  const on = { shared: true, using: "team" as const };
+  const words = { deals: { one: "deal", title: "name", fields: [{ name: "stage", type: "choice" }, { name: "note", type: "long" }, { name: "client", type: "link", table: "clients" }] }, clients: { one: "client", title: "name" } };
+  it("counts what waits, lists it, and takes one back", async () => {
+    let rows = [{ table: "deals", id: "a", what: "changed" as const, value: { name: "Acme", stage: "Won" }, was: { name: "Acme", stage: "New" }, at: Date.now() }, { table: "deals", id: "b", what: "added" as const, value: { name: "Beta" }, at: Date.now() }];
+    const { team, to } = fakeTeam({ ...on, offline: true, waiting: 2 });
+    const takeBack = vi.fn(async (_t: string, id: string) => { rows = rows.filter((r) => r.id !== id); to({ waiting: rows.length }); });
+    Object.assign(team, { waiting: () => rows, takeBack });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    expect(bar()?.textContent).toContain("You are offline. 2 changes wait and are sent when you are back.");
+    await press("2 waiting");
+    expect([...(bar()?.querySelectorAll("li .mt-what") ?? [])].map((x) => x.textContent)).toEqual(["You changed AcmeStage: Won", "You added Beta"]);
+    expect(bar()?.querySelector("li button")?.getAttribute("aria-label")).toBe("Take back: You changed Acme");
+    await press("Take back");
+    expect(takeBack).toHaveBeenCalledWith("deals", "a");
+    expect(bar()?.textContent).not.toContain("Acme");
+    // Back online: they went out, and the list goes by itself.
+    rows = []; to({ offline: false, waiting: undefined, back: { sent: 1, came: 0 } }); await tick();
+    expect(bar()?.querySelector("li")).toBeNull();
+    expect(bar()?.textContent).toContain("You are back. 1 change was sent.");
+  });
+  it("asks which one stays, with both beside each other, and is done when all are answered", async () => {
+    let asks = [
+      { key: "deals/a/note", table: "deals", id: "a", kind: "field", field: "note", mine: "Call on Monday", theirs: "Call on Friday", value: { name: "Acme" }, by: "Sam Lee", at: 1 },
+      { key: "deals/b", table: "deals", id: "b", kind: "removed", value: { name: "Beta" }, changed: ["stage"], by: "Sam Lee", at: 2 },
+    ];
+    const { team, to } = fakeTeam({ ...on, clashes: 2 });
+    const settleClash = vi.fn(async (key: string) => { asks = asks.filter((a) => a.key !== key); to({ clashes: asks.length || undefined }); });
+    Object.assign(team, { clashes: () => asks, settleClash });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    expect(bar()?.textContent).toContain("You and Sam changed 2 of the same things.");
+    await press("Choose");
+    expect(bar()?.querySelector("li .mt-field")?.textContent).toBe("You: Call on Monday\nSam: Call on Friday");
+    expect([...(bar()?.querySelectorAll("li button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Keep both: Note of Acme", "Use mine: Note of Acme", "Keep Sam's: Note of Acme", "Keep it: Beta", "Remove it anyway: Beta"]);
+    // A script cannot answer for the person.
+    bar()?.querySelector<HTMLElement>("li button")?.click(); await tick();
+    expect(settleClash).not.toHaveBeenCalled();
+    await press("Use mine");
+    expect(settleClash).toHaveBeenCalledWith("deals/a/note", "mine");
+    expect(bar()?.contains(document.activeElement)).toBe(true);
+    await press("Keep it");
+    expect(settleClash).toHaveBeenLastCalledWith("deals/b", "theirs");
+    expect(bar()?.querySelector("li")).toBeNull();
+    expect(bar()?.textContent).toContain("Shared with Design");
+  });
+  it("says why an answer did not go through, and keeps the question", async () => {
+    const { team } = fakeTeam({ ...on, clashes: 1 });
+    Object.assign(team, { clashes: () => [{ key: "deals/a/stage", table: "deals", id: "a", kind: "field", field: "stage", mine: "Won", theirs: "", value: { name: "Acme" }, by: "", at: 1 }], settleClash: async () => { throw new Error("You can look at these records but not change them."); } });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    await press("Choose"); await press("Use mine");
+    expect(bar()?.querySelector("[role=alert]")?.textContent).toBe("You can look at these records but not change them.");
+    expect(bar()?.textContent).toContain("Someone: empty");
   });
 });
