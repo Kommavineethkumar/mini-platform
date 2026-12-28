@@ -27,6 +27,7 @@ import { type FieldRules, mustGive, readRules, startsItself } from "./fieldRules
 import { BROUGHT_IN } from "./broughtIn";
 import { kindOf } from "./recordKinds";
 import { SAMPLES_KEY, sampleMarksSource, sampleShelf } from "./sampleRecords";
+import { type YoursIo, type YoursPage, yoursSource } from "./yours";
 import { OPEN_RECORD_BUILD_TEXT } from "./openRecord";
 import { type TeamViews, VIEW_LIMITS, viewKeeper } from "./views";
 import { NEEDS_BUILD_TEXT, needsMarks } from "./needs";
@@ -401,7 +402,7 @@ export const TABLE_USE = /(?<![\w$.])mini\s*\.\s*table(?![\w$])/;
 export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. A thing kept in another of their own apps (a customer) is a field "record: customer": Mini looks it up, shows and opens it. Plan no table for it. Types: ${PLAIN_TYPES.join(", ")}; a choice lists its words in order, first one the default; a text or number can be unique (SKU, serial number). Say which numbers and dates fit (0 or more, end after start) and what a new record starts with (today, their name, the last one): Mini checks and fills those in, and keeps a form that was not saved. Work that comes back has a field for how often; Mini adds the next. Mini then lets the Agent and other apps find, add, change and remove those records, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Mini's own Records button does import, export, lists on paper and backup: plan none. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. ${FILES_PLAN_TEXT} A web address is a url field, which a button can open with mini.open; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables, each of ${RECORD_LIMITS.rows.toLocaleString("en")} records. Settings and single values stay in localStorage.`;
 
 /** What a planner may promise a team (docs/design/builder-team-data.md). */
-export const TEAM_PLAN_TEXT = `- A team: the person can share an app's tables with their Mini workspace, and then everyone in it sees and changes the same records. Mini draws the line that turns this on and asks each teammate, so plan no sharing, invites or sign-in. When the request is for a team or a department (requests, leave, expenses, a pipeline, stock), plan for it: everything people keep together is in tables, with fields for who it is for, who does it and its status; Mini adds who added each record by itself and knows the names of the teammates who use the app, to suggest when giving work to someone, so offer "Mine" and "Everyone" and show that name. Settings and anything saved outside a table stay with each person. Who only looks, who adds and who changes everything is said in Mini, for the whole app: plan no roles or permissions. No record is hidden from some of them, so never plan pay, health or other private facts about people in such an app, and do not promise that only some may do a step. It has to work just as well for one person before anything is shared.`;
+export const TEAM_PLAN_TEXT = `- A team: the person can share an app's tables with their Mini workspace, and then everyone in it sees and changes the same records. Mini draws the line that turns this on and asks each teammate, so plan no sharing, invites or sign-in. When the request is for a team or a department (requests, leave, expenses, a pipeline, stock), plan for it: everything people keep together is in tables, with fields for who it is for, who does it and its status; Mini adds who added each record by itself and knows the names of the teammates who use the app, to suggest when giving work to someone: show that name. The app opens with one's own work. Settings and anything saved outside a table stay with each person. Who only looks, who adds and who changes everything is said in Mini, for the whole app: plan no roles or permissions. No record is hidden from some of them, so never plan pay, health or other private facts about people in such an app, and do not promise that only some may do a step. It has to work just as well for one person before anything is shared.`;
 
 /** How the builder writes tables (prompt.ts, the system prompt). */
 export const RECORDS_BUILD_TEXT = `RECORDS (everything the person keeps several of)
@@ -1268,6 +1269,8 @@ interface RecordBootConfig {
   /** Where the person's own reports are. */
   reports: string;
   shelf: string;
+  /** Where the person's choice of the page the app starts with is kept. */
+  start: string;
 }
 type LocalShim = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini: () => { records?(kind: string): Partial<OthersKnown> }) => Record<string, unknown>;
@@ -1280,8 +1283,8 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
-  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue));${more}})(${recordToolsSource(tables)});`;
+  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start" };
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource()});${more}})(${recordToolsSource(tables)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */
@@ -1290,7 +1293,7 @@ function inScript(value: unknown): string {
 }
 
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
-function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => (table: string) => Several | null) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void, makeDrafts: (host: CapHost, queue: SaveQueue) => ReturnType<typeof draftKeeper>) {
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => (table: string) => Several | null) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void, makeDrafts: (host: CapHost, queue: SaveQueue) => ReturnType<typeof draftKeeper>, yours: (io: YoursIo) => YoursPage) {
   const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>) => void; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const { queue, read, no, say } = mb.saving;
@@ -1321,6 +1324,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
   let store: RecordStore | null = null;
   /** What the page does when this person hands a shared record on (`mini.handed`). */
   const hands: ((table: string, id: string, to: string | null) => void)[] = [];
+  /** The first page of shared records, with this person's own (yours.ts). */
+  let front: YoursPage | null = null;
   let kept: CapHost = null;
   let files: ReturnType<typeof fileKeeper> | null = null;
   let drafts: ReturnType<typeof draftKeeper> | null = null;
@@ -1918,6 +1923,21 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         };
         several = panel?.(io) ?? null;
         marks(io);
+        front = yours({
+          tables: cfg.tables,
+          tools,
+          rows: io.rows,
+          shared: () => !!store?.sharing?.(),
+          // Who has just joined may not be among the names others can choose yet. The page knows them all the same.
+          people: () => {
+            const all = store?.people?.() ?? [], me = store?.sharing?.()?.me?.name;
+            return !me || all.some((p) => p.me) ? all : [...all, { name: me, me: true }];
+          },
+          asks: (table, id) => !!(mini() as { links?(table: string, id: string): { approval?: { yours?: unknown } | null } | null }).links?.(table, id)?.approval?.yours,
+          open: (table, id) => (mini() as { showRecord?(table: string, id: string): void }).showRecord?.(table, id),
+          onChange: io.onChange,
+          start: { get: () => local.getItem(cfg.start), set: (v) => local.setItem(cfg.start, v) },
+        });
       }
 
       const views = makeViews(win, local, cfg.views, () => store?.views?.() ?? null, () => store?.sharing?.()?.workspace ?? null, (table) => byName(table)?.fields ?? []);
@@ -1979,6 +1999,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const t = byName(String(name));
           return !!t && (store?.missing?.({ table: t.name, id: String(id) }) ?? false);
         },
+        // Before the app is asked to show a record: gives the way back to this person's own page.
+        front: () => front?.leave() ?? null,
         handed: (fn: unknown) => { if (typeof fn === "function") hands.push(fn as (table: string, id: string, to: string | null) => void); },
         // For the finder and the ready-made lists: what is on screen now, so that a meeting can go through just that.
         listing: (name: unknown, records: unknown, el?: unknown) => {
@@ -1989,6 +2011,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         viewing: (name?: unknown, id?: unknown, sheet?: unknown) => {
           const t = name === undefined || name === null ? null : byName(String(name));
           if (t === undefined) throw new Error(`This app has no table called "${String(name)}".`);
+          if (sheet !== true) front?.viewing(!!t && !!id);
           store?.showing?.(t && id && !isSample(t.name, id) ? { table: t.name, id: String(id) } : null, sheet === true ? "sheet" : "page");
         },
       };
