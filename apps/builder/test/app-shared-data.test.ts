@@ -143,8 +143,8 @@ describe("Builder HTML apps live shared.data", () => {
 
     const res = (await worker["shared.data.host.v1"]!({ set: "upcoming" }, ctx)) as { rows: Record<string, unknown>[] };
     expect(res.rows).toEqual([
-      { name: "Internet", dueDate: "2027-01-05", amount: 49.5, paid: true },
-      { name: "Rent", dueDate: "2027-01-01", amount: 1200, paid: false },
+      { _id: "2", name: "Internet", dueDate: "2027-01-05", amount: 49.5, paid: true },
+      { _id: "1", name: "Rent", dueDate: "2027-01-01", amount: 1200, paid: false },
     ]);
     await expect(worker["shared.data.host.v1"]!({ set: "missing" }, ctx)).rejects.toMatchObject({ code: "not_found" });
   });
@@ -279,7 +279,7 @@ describe("Builder HTML apps live shared.data", () => {
       },
     };
     const res = (await worker["shared.data.host.v1"]!({ set: "upcoming" }, ctx)) as { rows: Record<string, unknown>[] };
-    expect(res.rows).toEqual([{ name: "Cloud hosting", dueDate: "2026-12-30", amount: 420, paid: false }]);
+    expect(res.rows).toEqual([{ _id: "r1", name: "Cloud hosting", dueDate: "2026-12-30", amount: 420, paid: false }]);
     expect(capCalls[0]?.[0]).toBe("collab.room");
   });
 

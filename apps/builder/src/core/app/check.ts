@@ -12,6 +12,7 @@ import { readTools, toolUseProblems } from "./tools";
 import { fetchProblems } from "./reach";
 import { tableProblems, tablesOf } from "./records";
 import { sharedDataProblems } from "./sharedData";
+import { recordKindProblems } from "./sharedRecords";
 import { BRIDGE_ATTR, scriptType } from "./sanitize";
 
 export type CheckCode =
@@ -26,6 +27,7 @@ export type CheckCode =
   | "app.setup"
   | "app.tables"
   | "app.shared"
+  | "app.records"
   | "html.inline-handler"
   | "html.storage"
   | "html.size"
@@ -50,7 +52,7 @@ const SIZE_WARN_BYTES = 48 * 1024;
 const MAX_PER_CODE = 5;
 
 const MESSAGES = {
-  miniCall: 'Call Mini plainly, so Mini can see what the app uses: if (typeof mini !== "undefined" && mini.fetch) { await mini.fetch("https://…") }. Do not write mini?.fetch, mini["fetch"] or keep mini.fetch in a variable; the same goes for mini.ask, mini.use, mini.watch, mini.shared, mini.table, mini.inbox and mini.open.',
+  miniCall: 'Call Mini plainly, so Mini can see what the app uses: if (typeof mini !== "undefined" && mini.fetch) { await mini.fetch("https://…") }. Do not write mini?.fetch, mini["fetch"] or keep mini.fetch in a variable; the same goes for mini.ask, mini.use, mini.watch, mini.shared, mini.records, mini.table, mini.inbox and mini.open.',
   noScript: "The app has no script, so nothing on it can respond.",
   navigate: 'The app tries to open another page or website. Mini apps stay on one screen. To open a website in the person\'s browser, call mini.open("https://…") from a button press, with no href and no window.open.',
   network: 'The app uses fetch, XMLHttpRequest or a socket, which Mini blocks. To get data from a website use await mini.fetch("https://…") instead, with the address written inside the call. Otherwise keep everything in the page.',
@@ -180,6 +182,7 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
   for (const problem of sharedDataProblems(html, tablesOf(html)).slice(0, MAX_PER_CODE)) {
     found.problems.push({ code: "app.shared", severity: "error", message: problem.message });
   }
+  for (const problem of recordKindProblems(html)) found.problems.push({ code: "app.records", severity: "error", message: problem.message });
 
   const toolUses = readTools(html).problems.length === 0 ? toolUseProblems(html, scripts.map((s) => s.body).join("\n")) : [];
   for (const message of toolUses.slice(0, MAX_PER_CODE)) found.problems.push({ code: "app.tool", severity: "error", message });
