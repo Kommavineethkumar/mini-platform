@@ -69,6 +69,6 @@ export const TEAMS: readonly ReadyApp[] = [
     next: ["Add a list of what to hand out and how many are left", "Let me print today's list for the wall", "Count how many people came to the desk each day"] },
   { id: "jobs", name: "Field jobs", group: "Team", find: "field service technician engineer plumber electrician repair repairs maintenance installation crew van route work order dispatch site photos before after parts used customer job sheet warehouse", icon: "tools",
     text: "For people who work at customers: the jobs of the day by who goes there, with the time, the address and what to know. Whoever arrives says so with one press, and at the end says what was done or what is left to do, with photos and the parts from the van. What is not finished stands ready for the next shift, and finished jobs can be searched.",
-    has: ["Who goes where today, and who is there now", "What is left to do, with photos, for the next shift", "Parts from the van, which Branch stock can take off"],
+    has: ["Who goes where today, and who is there now", "What is left to do, with photos, for the next shift", "Parts used from the van, ready to take off its count"],
     next: ["Let the customer sign on the screen when a job is done", "Plan the yearly checks by themselves", "Show how long each kind of job takes on a chart"] },
 ];
