@@ -105,6 +105,8 @@ Rules, in order (first match wins), mirroring collab doc § 1.1 implications:
 7. Otherwise the org role if it is `developer` or `approver`; else `member`.
 8. Unknown strings → `viewer` (fail closed).
 
+A project that another workspace shares (`sharedFrom`, 2026-12-28) counts no workspace role: `rolesInPlace(org, workspace, project)` leaves it out, so an admin of the workspace that takes part is a `viewer` there when that is what they were given.
+
 | Role | canRead | canWrite | canArrange |
 | --- | --- | --- | --- |
 | owner, admin, manager | yes | yes | yes |

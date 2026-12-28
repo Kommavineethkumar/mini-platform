@@ -96,7 +96,7 @@ interface TableApi {
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void };
+type Api = { table(name: string): TableApi; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -131,6 +131,8 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
           fail(err);
         }
       }
+      // Nobody deleted it: it is in the records a teammate shares, and this person uses their own. Mini's line above the app offers those.
+      if (!record && mini().missing?.(t.name, at.record)) return sheet?.close();
       sheet ??= makeSheet(win.document, cfg.tables, words, mini);
       if (record) sheet.show(t, record.id);
       else sheet.gone(t);
@@ -335,6 +337,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     // What Mini's own apps have on it (madeLinks.ts). Asking for approval is in its comments: this row stays short.
     const there = mini().links?.(t.name, r.id);
     if (there?.board) foot.append(button(there.task ? "Open its task" : "Add to the Board", () => there.board?.()));
+    if (said?.history) foot.append(button("History", () => said.history?.()));
     if (mini().can?.("edit", t.name, r.id) ?? true) foot.append(button("Edit", () => { editing = true; draw(); }, "main"));
     put(head(words.cap(t.one), words.title(t, r) || `${words.cap(t.one)} without a name`), body, foot);
   };

@@ -1,3 +1,6 @@
+import { tablesOf } from "../core/app/records";
+import { sampleAsk, sampleSaid } from "../core/sampleAsk";
+import { SAMPLES_ASKED } from "../core/app/sampleRecords";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, EmptyPanel, formatShortcut, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useProjectHere, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop, markActed } from "@mini/kit";
 import { DEFAULT_BLUEPRINT, blueprint } from "../core/blueprints";
@@ -28,10 +31,11 @@ import type { FanOutStart } from "./FanOut";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
 import type { HandHeld } from "./HandPanel";
-import { foldPointed, listFull, notePin, pinNext, pinOfComment, pointOn, pointedPaths, relocate, splitPointed, withPointed, type Pointed } from "../core/point";
+import { foldPointed, listFull, notePin, onOneLine, pinNext, pinOfComment, pointOn, pointedPaths, relocate, splitPointed, withPointed, type Pointed } from "../core/point";
 import { beforeOf, compareOn } from "../core/compare";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
-import { ideasFor, ideasOn } from "../core/ideas";
+import { ideasOn } from "../core/ideas";
+import { MAX_PASSED, nextIdeas } from "../core/nextIdeas";
 import type { StarterChoices } from "../core/starterChoices";
 import { READY_SAY, READY_SAY_EMPTY, makeReady, readyAsk, readyFrom, readyName } from "../core/ready";
 import { freshFollowUps } from "../core/examples";
@@ -75,6 +79,7 @@ import { duplicateName } from "../core/duplicateName";
 import { StartScreen, appName, hasRecentWork } from "./StartScreen";
 import { useScreens } from "./motion";
 import { useNaming } from "./useNaming";
+import { useUsedRows } from "./useUsedRows";
 import { readStartPrefs, withPin } from "../core/startPrefs";
 import { type PrefsStore, useStartPrefs } from "./useStartPrefs";
 import { type TypedStore, useTypedWords } from "./useTypedWords";
@@ -96,7 +101,7 @@ import { failedWords } from "../core/app/failedWords";
 import { noAnswerWords } from "../core/app/noAnswer";
 import { withAnswer } from "../core/app/planread";
 import { answerText, askedText, type PlanQuestion } from "../core/app/questions";
-import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
+import { BuildStage, CutStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
 import { Header, type MoreTarget } from "./Header";
 import { forLocalInstall, PublishMenu, type InstalledApp, randomHex } from "./PublishMenu";
@@ -115,6 +120,8 @@ import { askedArrival } from "../core/draftCreate";
 import type { TaskLink } from "@mini/sdk/taskLink";
 import { askTitle, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
 import { buildingIn } from "../core/sideRows";
+import { cutWords, type KeptWork, type Unfinished } from "../core/app/unfinished";
+import { useUnfinished } from "./useUnfinished";
 import {
   APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, changeWordsParam, suggestParam, teamAppParam, handoffId, fixVibeParam, nameAppParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
 } from "../core/handoff";
@@ -473,6 +480,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [stoppedFirst, setStoppedFirst] = useState<string | undefined>(undefined);
   /** The version whose change the person stopped: the chat says so while that version is on show and nothing else was asked. */
   const [stoppedAt, setStoppedAt] = useState<string | undefined>(undefined);
+  /** The version whose last checks were left out, because the AI model stopped answering. */
+  const [cutShortAt, setCutShortAt] = useState<string | undefined>(undefined);
+  /** What Builder has of an app or a change it was cut off from, and the way on (ui/useUnfinished.ts). */
+  const unfinished = useUnfinished(host.store, draft, running !== undefined, async (id) => buildingIn(await host.side?.api.list().catch(() => []) ?? [], Date.now()).has(id));
+  const cutOff = unfinished.left;
   /** The test is on show (ui/TestFix.tsx), and the last change came from it: what it did is said there. */
   const [testing, setTesting] = useState(false);
   const [byTest, setByTest] = useState(false);
@@ -530,7 +542,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // question, something to allow, or a change that came to nothing (with no app yet, the stage says so).
   const [side, setSide] = useState<WorkSide>("app");
   const needsAnswer = Boolean((planAsk && !draft.app && planAsk.project === draft.projectId) || running?.uses || running?.approval?.length);
-  useEffect(() => { if (needsAnswer || ((unsent || stoppedAt) && !(testing && byTest) && currentDraft.current?.app)) setSide("chat"); }, [needsAnswer, unsent, stoppedAt]);
+  useEffect(() => { if (needsAnswer || ((unsent || stoppedAt || cutOff) && !(testing && byTest) && currentDraft.current?.app)) setSide("chat"); }, [needsAnswer, unsent, stoppedAt, cutOff]);
   useEffect(() => { if (running?.ask) setSide("app"); }, [running?.ask]);
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
@@ -1115,7 +1127,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const appIdeas = useMemo(() => (atStart ? ideasFrom(readCatalog(loadedActions), dayOf(new Date()), webAtStart) : []), [atStart, loadedActions, webAtStart]);
   // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
   // was stopped or another one started meanwhile.
-  const runAsk = async (ask: string, base: Draft, ctl = new AbortController(), answered?: { question?: string }) => {
+  // `from`: what an earlier turn of the same ask had when it was cut off (core/app/unfinished.ts); this one goes on from there.
+  const runAsk = async (ask: string, base: Draft, ctl = new AbortController(), answered?: { question?: string }, from?: Unfinished) => {
     const model = host.model;
     if (!model) return;
     if (runCtl.current !== ctl) runCtl.current?.abort();
@@ -1126,6 +1139,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setUnsent(null);
     setStoppedFirst(undefined);
     setStoppedAt(undefined);
+    setCutShortAt(undefined);
     setPlanAsk(null);
     outcome.current = null;
     declined.current = false;
@@ -1143,6 +1157,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     // the person's own that takes over ends the session's turn, so the stage does not wait on it.
     const tgRun = tg.current?.ctl === ctl ? tg.current : null;
     if (!tgRun) endTogether(tg.current, "stopped");
+    // A session's turn belongs to its group, which asks again itself: nothing of it waits here.
+    const keeps = tgRun ? undefined : unfinished.begin(base, ask, { ...(answered?.question ? { answered: answered.question } : {}), ...(from ? { from } : {}) });
     let tgEnd: TogetherEnd = "stopped";
     if (tgRun) {
       tgRun.fresh = !base.app;
@@ -1196,6 +1212,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(answered?.question ? { answered: answered.question } : {}),
         // The finished app is read once against the plan's "done when" list.
         review: true,
+        ...(from ? { resume: from } : {}),
+        ...(keeps ? { onKeep: (work: KeptWork) => { if (live()) keeps.onKeep(work); } } : {}),
+        onDone: (line) => { if (live()) setRunning((r) => r && { ...r, done: [...(r.done ?? []), line] }); },
         onPlan: (plan) => { if (live()) setRunning((r) => r && { ...r, plan }); },
         onQuiet: (quiet) => { if (live()) setRunning((r) => r && { ...r, quiet }); },
         // Steps made for each build (Labs): what the writing reply says of its own steps, as it streams. A session's turn always
@@ -1216,7 +1235,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           // The version before the change, run to compare with: nothing on screen is about it.
           if (aside) { const r = await smokeRun(html, signal); return { problems: r.problems, ...(r.ease ? { ease: r.ease } : {}) }; }
           // The smoke run is the "Try it out" step: the stage's checklist hears it here, where it really starts.
-          if (live()) setRunning((r) => r && { ...r, step: "checking" });
+          if (live()) setRunning((r) => r && { ...r, step: "checking", ...(/^(Reading|Writing)/.test(r.progress ?? "") ? { progress: "Trying it out…" } : {}) });
           // Build together: the stage's sketch follows each version Builder tries.
           if (tgRun && live()) { tgRun.step = "checking"; tgRun.screen = screenFor(html); pushTogether(); }
           const r = await smokeRun(html, signal);
@@ -1230,7 +1249,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             answer.current = null;
             ctl.signal.removeEventListener("abort", refuse);
             if (tgRun && !tgRun.end) { tgRun.waiting = false; pushTogether(); }
-            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.plan ? { plan: r.plan } : {}), ...(r.steps ? { steps: r.steps } : {}) });
+            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.done ? { done: r.done } : {}), ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.plan ? { plan: r.plan } : {}), ...(r.steps ? { steps: r.steps } : {}) });
             resolve(ok);
           };
           const refuse = () => settle(false);
@@ -1258,7 +1277,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             answer.current = null;
             ctl.signal.removeEventListener("abort", refuse);
             if (tgRun && !tgRun.end) { tgRun.waiting = false; pushTogether(); }
-            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.steps ? { steps: r.steps } : {}) });
+            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.done ? { done: r.done } : {}), ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.steps ? { steps: r.steps } : {}) });
             resolve(ok);
           };
           const refuse = () => settle(false);
@@ -1271,6 +1290,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),
       });
       if (!live()) return;
+      keeps?.end();
       if (result.questions) {
         setPlanAsk({ ask, questions: result.questions, picks: [], ...(base.projectId ? { project: base.projectId } : {}) });
         outcome.current = "unsent";
@@ -1311,6 +1331,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         const named = next.app?.header.name;
         update(!next.name.trim() && named ? { ...next, name: named } : next);
         setProblem(result.status === "failed" ? result.problems[0]?.message : undefined);
+        if (result.cutShort) setCutShortAt(versionOf(next));
         outcome.current = result.status === "failed" ? "failed" : declined.current ? "declined" : "ok";
         if (tgRun) { tgRun.screen = next.app ? screenFor(next.app.html) : tgRun.screen; tgEnd = result.status === "failed" ? "failed" : "done"; }
       } else if (result.status === "failed") {
@@ -1324,8 +1345,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (!live()) return;
       outcome.current = "unsent";
       tgEnd = "failed";
-      if (e instanceof engine.ModelAccessError) setModelStatus({ access: "denied", message: e.message });
-      else setUnsent({ ask, message: noAnswerWords(e) });
+      // The model may not be used: Builder says so at the top, and what there is waits until it may.
+      const refused = e instanceof engine.ModelAccessError, message = noAnswerWords(e);
+      if (refused) setModelStatus({ access: "denied", message: e.message });
+      if (!keeps?.end("failed", refused ? undefined : message) && !refused) setUnsent({ ask, message });
     } finally {
       clearInterval(beat);
       if (live()) {
@@ -1464,6 +1487,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     await openMade({ ...composeApp(spec), plan: planOf(spec) }, { ask: ownListAsk(list), say: OWN_LIST_SAY });
   };
   const sendWithModel = async (ask: string) => {
+    // What the app can do already needs no model (core/sampleAsk.ts). The person's own rows on the stage stay there.
+    const page = (currentDraft.current ?? draft).app;
+    const samples = page && !keptRows.sample ? sampleAsk(ask) : null;
+    if (page && samples && tablesOf(page.html).length > 0) {
+      setStageData(samples === "fill" ? "sample" : "empty");
+      setUnsent(null);
+      setAsked((now) => [...now, { q: ask, say: sampleSaid(samples), told: true, after: page.turns.length }]);
+      return;
+    }
     // With no model a change cannot be made. The words stay in the chat, with the way to a model beside them; the app is as it was.
     if (modelStatus?.access === "none" && host.model) {
       const now = await host.model.catalog().catch((): ModelStatus => ({ access: "none" }));
@@ -1471,6 +1503,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (now.access === "none") { setUnsent({ ask, message: NEEDS_MODEL }); return; }
     }
     send(ask);
+  };
+  /** Goes on with what was cut off, where it stopped. */
+  const goOn = async () => {
+    const d = currentDraft.current;
+    if (!cutOff || !d) return;
+    if (modelStatus?.access === "none" && host.model) {
+      const now = await host.model.catalog().catch((): ModelStatus => ({ access: "none" }));
+      setModelStatus(now);
+      if (now.access === "none") { connectModel?.(); return; }
+    }
+    void runAsk(cutOff.ask, d, undefined, cutOff.answered ? { question: cutOff.answered } : undefined, cutOff);
   };
   const send = (ask: string) => {
     // With a question waiting, what is sent is its answer.
@@ -1681,7 +1724,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const ctl = runCtl.current;
     runCtl.current = null;
     ctl?.abort();
-    if (ctl) outcome.current = "stopped";
+    if (ctl) { outcome.current = "stopped"; unfinished.end("stopped"); }
     if (ctl && !currentDraft.current?.app) setStoppedFirst(currentDraft.current?.projectId);
     if (ctl) setStoppedAt(versionOf(currentDraft.current));
     setRunning(undefined);
@@ -1892,6 +1935,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       cancelPendingSave();
       if (leaving && stored.current !== leaving && hasRecentWork(leaving)) await host.store.save(leaving);
       const next = await host.store.project(id);
+      // Cut off while it was made: it opens where it stopped, with Go on, and not with its words on Start.
+      const kept = host.model && !next.app && !next.visual ? await unfinished.look(next) : null, cut = kept !== "elsewhere" && kept;
       if (switchSeq.current !== seq) return;
       stored.current = next;
       setNewChat((c) => (c?.project ? c : null));
@@ -1901,9 +1946,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setSample(undefined);
       setStageData("empty");
       setAtStart(false);
-      const asked = host.model ? askedArrival(next) ?? wantedArrival(next) : null;
+      const asked = host.model && !cut ? askedArrival(next) ?? wantedArrival(next) : null;
       if (!asked) setArrival((a) => (a?.from === "agent" ? null : a));
-      if (next.app) setWorking(true);
+      if (next.app || cut) setWorking(true);
       else {
         if (asked) { setArrival(asked); setArrivalProblem(undefined); }
         setWorking(false);
@@ -2641,14 +2686,31 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   useEffect(() => () => runCtl.current?.abort(), []);
   // "With sample data" before any smoke run this session (a draft opened from storage): run one to get the records.
   const appHtml = draft.app?.html;
-  // Ideas from your app (Labs): read again only when the app or what was asked changes.
-  const turnAsks = draft.app?.turns.map((t) => t.ask).join("\n") ?? "";
+  // Ideas for this app (Labs): read again only when the app, what was asked, or how it is used changes.
+  const turnAsks = draft.app?.turns.map((t) => splitPointed(t.ask).said).join("\n") ?? "";
+  const firstPlan = draft.app?.turns[0]?.plan;
+  const used = useUsedRows(ideasLab && !running, { rows: host.rows, installed: host.installed, onShown: host.onShown }, { project: draft.projectId, id: draft.id, html: appHtml, live: livePage(draft) });
   // An app that began ready-made has asks of its own to go on with (core/ready).
   const ideas = useMemo(() => {
     const next = freshFollowUps(readyFrom(draft.app?.turns ?? [])?.next ?? [], turnAsks.split("\n"));
-    if (next.length > 0) return next.map((ask) => ({ id: "follow-up" as const, ask, why: "" }));
-    return ideasLab ? ideasFor(appHtml, turnAsks ? turnAsks.split("\n") : []) : undefined;
-  }, [ideasLab, appHtml, turnAsks]);
+    if (!ideasLab) return next.length > 0 ? next.map((ask) => ({ key: ask, id: "follow-up" as const, ask, why: "" })) : undefined;
+    if (!appHtml) return [];
+    return nextIdeas({
+      html: appHtml, asked: turnAsks.split("\n"), ready: next, passed: draft.passed ?? [], ...(firstPlan ? { plan: firstPlan } : {}),
+      ...(used ? { rows: used } : {}), today: new Date(dayOf(new Date()) * 86_400_000).toISOString().slice(0, 10), sends: sendsOn(labs()),
+      // Mini's calendar is offered only where an app here can read it.
+      calendar: readCatalog(loadedActions).some((a) => a.id === "schedule.events.list.v1"),
+    });
+  }, [ideasLab, appHtml, turnAsks, firstPlan, used, draft.passed, loadedActions]);
+  /** An idea turned down stays away from this app, also after Builder was closed. */
+  const passIdea = (key: string, down: boolean) => {
+    const d = currentDraft.current;
+    if (!d) return;
+    const { passed: was = [], ...rest } = d;
+    const passed = [...was.filter((k) => k !== key), ...(down ? [key] : [])].slice(-MAX_PASSED);
+    update(passed.length > 0 ? { ...rest, passed } : rest);
+    save();
+  };
   // App notes (Labs): after a change that worked and is on show, an ask that reads like a wish for every change ("From now on…")
   // is offered as a note, once, unless it is kept already or the app has all the notes it keeps.
   const lastIndex = (draft.app?.turns.length ?? 0) - 1;
@@ -2671,6 +2733,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     update(kept.length > 0 ? { ...rest, notes: kept } : rest);
     save();
   };
+  // An app that keeps records fills itself with ones that are marked as samples (core/app/sampleRecords.ts).
+  const keepsRecords = useMemo(() => appHtml !== undefined && tablesOf(appHtml).length > 0, [appHtml]);
   const [sampleFailed, setSampleFailed] = useState<string | undefined>(undefined);
   const samplePictures = noCode && !atStart && !running;
   useEffect(() => {
@@ -2858,6 +2922,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             onDismiss: () => { setStartedFor(null); setNotHere(true); },
           } } : {})}
           {...(trailLab && arrival?.screen ? { sketch: <ArrivedSketch screen={arrival.screen} /> } : {})}
+          {...(cutOff && cutOff.why !== "stopped" && !running && (!arrival || arrival.quiet) ? { cutOff: {
+            text: draft.app ? `A change to ${activeTitle} isn't finished: ${onOneLine(splitPointed(cutOff.ask).said)}` : `Builder was cut off while it made this: ${askTitle(cutOff.ask)}`,
+            onGoOn: () => { setArrival(null); setAtStart(false); setWorking(true); void goOn(); }, onDiscard: unfinished.letGo,
+          } } : {})}
           problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
           onSend={async (ask) => {
             // With no model nothing can be made: the words stay in the box and connecting one is next, not an empty app.
@@ -3001,7 +3069,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               : {})}
             {...(unsent && !running ? { unsent: { ask: unsent.ask, message: unsent.message, ...(draft.app ? { onRetry: () => void sendWithModel(unsent.ask) } : {}) } } : {})}
             {...(stoppedAt !== undefined && stoppedAt === versionOf(draft) ? { stopped: true } : {})}
-            onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)), onPin: (path: string) => { setSide("app"); setOpenPin((o) => ({ key: (o?.key ?? 0) + 1, path })); } } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)} onFixLeft={send}
+            {...(cutOff && !unsent && !planAsk ? { cutOff: { ask: cutOff.ask, ...(cutOff.why ? { why: cutOff.why } : {}), ...(draft.app ? { words: cutWords(cutOff, false), onGoOn: () => void goOn(), onDiscard: unfinished.letGo } : {}) } } : {})}
+            {...(cutShortAt !== undefined && cutShortAt === versionOf(draft) ? { cutShort: true } : {})}
+            onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(ideasLab ? { onPass: passIdea } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)), onPin: (path: string) => { setSide("app"); setOpenPin((o) => ({ key: (o?.key ?? 0) + 1, path })); } } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)} onFixLeft={send}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             published={liveVersion(draft)?.turn} canGoTo={(i) => Boolean(draft.app && (canGoTo(draft.app, i) || canGoForwardTo(draft.app, i)))} onGoTo={versionTo}
             onAllow={() => answer.current?.(true)} onNotNow={() => { declined.current = true; answer.current?.(false); }}
@@ -3023,6 +3093,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             } } : {})}
             {...(fillAsk && fillAsk.project === draft.projectId && fillAsk.key !== filledKey.current ? { fill: fillAsk } : {})} onFilled={(key) => { filledKey.current = key; }}
             words={{ get: () => typed.current.get(chatKey) ?? "", set: (t) => { typed.current.set(chatKey, t); if (draft.projectId) keptWords.put(draft.projectId, t); }, kept: draft.projectId ? keptWords.before(draft.projectId) : undefined }}
+            {...(asked.some((a) => a.told) ? { atOnce: asked.filter((a) => a.told) } : {})}
             {...(askLab && draft.app && host.model ? { ask: {
               asked, ...(answering ? { answering } : {}), ...(askProblem ? { problem: askProblem } : {}),
               onAsk: (q: string) => { void askQuestion(q); }, onStop: stopAsking,
@@ -3043,7 +3114,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {draft.app
               ? (previewMod
                 ? <previewMod.AppStage key={draft.projectId} draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
-                    onWidth={setStageWidth} sample={keptRows.sample ?? sample} {...(keptRows.sample ? { dataName: "With your rows" } : {})}
+                    onWidth={setStageWidth} sample={keptRows.sample ?? (keepsRecords ? SAMPLES_ASKED : sample)} {...(keptRows.sample ? { dataName: "With your rows" } : {})}
                     {...(previewAnswer ? { answer: previewAnswer } : {})}
                     {...(ownReads ? { real: ownReads } : {})}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
@@ -3100,6 +3171,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
               : running
                 ? <BuildStage step={running.step} quiet={narrow && running.quiet === true} detail={running.progress} plan={running.plan} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} />
+                : cutOff && !unsent && !planAsk
+                  ? <CutStage words={cutWords(cutOff, true)} failed={cutOff.why === "failed"} goOn={() => void goOn()} {...(cutOff.why === "stopped" ? { startOver: () => send(cutOff.ask) } : { edit: () => fillBox(splitPointed(cutOff.ask).said) })} />
                 : unsent
                   ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)}
                       edit={() => fillBox(splitPointed(unsent.ask).said)} />

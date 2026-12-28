@@ -30,7 +30,8 @@ const ROOT = resolve(import.meta.dirname, "../..");
 export type Version = "newer" | "older";
 /** Both are here, so a test may use `"older"`. */
 export const hasOlder = !!process.env.MINI_E2E_BINARY && !!process.env.MINI_E2E_OLDER;
-const rootOf = (version: Version) => (version === "older" ? resolve(ROOT, process.env.MINI_E2E_OLDER ?? "") : ROOT);
+/** Where the checkout of that version is. */
+export const rootOf = (version: Version) => (version === "older" ? resolve(ROOT, process.env.MINI_E2E_OLDER ?? "") : ROOT);
 const binaryOf = (version: Version) => {
   const { MINI_E2E_BINARY: now, MINI_E2E_OLDER: older, MINI_E2E_OLDER_BINARY: olderBinary } = process.env;
   if (version === "newer" && now) return resolve(ROOT, now);
@@ -242,6 +243,8 @@ export async function team({ people, apps, project, portal: portalVersion = "new
         module: <T>(path: string) => moduleOf<T>(version, path),
         /** Adds a package from a file, the way the shell's own install window does. */
         install: (path: string) => add({ kind: "file", path }),
+        /** Adds an app from where the host says it is, for example the team's catalogue: `{ kind: "catalog", from: account, packageId, version }`. */
+        add,
         /** They close Mini and open another version on the same profile, with what waited in it. Views opened before are over. */
         update: async (to: Version = "newer"): Promise<void> => {
           if (window) throw new Error("Only a headless Mini can be updated here.");

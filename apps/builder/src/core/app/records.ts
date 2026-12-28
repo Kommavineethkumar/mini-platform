@@ -14,6 +14,7 @@
 // Like surfaces.ts this is one plain script on both sides, serialised with `toString()`: none of `recordTools`,
 // `kvRecordStore`, `bootRecords` and `recordActions` may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
+import { REPEAT_OPTIONS, type RepeatPlan, repeatPlanOf, type RepeatRules, repeatRules, type Rolled } from "@mini/types/recordRepeat";
 import { IMPORT_ROWS, type rowTaker } from "./bring";
 import type { PageSaving } from "./runtime";
 import type { SaveQueue } from "./saving";
@@ -23,7 +24,9 @@ import { launcherUndoId } from "./launch";
 import { BROUGHT_IN } from "./broughtIn";
 import { MADE_LINKS_BUILD_TEXT } from "./madeLinks";
 import { kindOf } from "./recordKinds";
+import { SAMPLES_KEY, sampleMarksSource, sampleShelf } from "./sampleRecords";
 import { OPEN_RECORD_BUILD_TEXT } from "./openRecord";
+import { type TeamViews, VIEW_LIMITS, viewKeeper } from "./views";
 import { NEEDS_BUILD_TEXT, needsMarks } from "./needs";
 import { RECORD_LINK_TEXT } from "./sharedRecordLinks";
 import { REPORT_PREFIX, type ReportStore } from "./reports";
@@ -97,6 +100,8 @@ export interface TableField {
    * in as a record is read. Whatever sets fields has to pass one of these over.
    */
   works?: Work;
+  /** `choice`: how often the record comes back once it is finished, and what of it starts empty then. Read into `TableSpec.repeats`. */
+  repeat?: { date?: string; clear: string[] };
 }
 
 export interface TableSpec {
@@ -111,6 +116,8 @@ export interface TableSpec {
   fields: TableField[];
   /** Fields a person took away by hand: records keep what is in them, the app reads them as empty, and nothing else sees them. */
   hidden?: TableField[];
+  /** How its records come back when they are finished (sdk/types/recordRepeat.ts). Absent: they do not. */
+  repeats?: RepeatPlan;
   /** Who sees the records. Absent: this Mini only. Reserved for shared tables; nothing reads another value yet. */
   share?: string;
   /**
@@ -216,6 +223,16 @@ export function readTables(html: string): TablesRead {
     const hidden = fields.filter((f) => away.has(f.name) && f.name !== def.title);
     const seen = fields.filter((f) => !hidden.includes(f));
     if (!seen.some((f) => !f.works)) continue;
+    const often = fields.filter((f) => f.repeat);
+    let repeats: RepeatPlan | undefined;
+    if (often.length > 1) problems.push(`The table "${given}" says twice how often a record comes back: "${often[0]?.name}" and "${often[1]?.name}". Keep one.`);
+    else if (often[0]) {
+      const at = `"${plain(given, 40)}.${often[0].name}"`;
+      const got = repeatPlanOf(fields, often[0], at);
+      if (typeof got === "string") problems.push(got);
+      // Without a field that somebody took away by hand the records just stop coming back.
+      else if (![got.field, got.date, got.status].some((name) => hidden.some((f) => f.name === name))) repeats = got;
+    }
     fields.splice(0, fields.length, ...seen);
     const wanted = typeof def.title === "string" ? def.title : "";
     const own = fields.filter((f) => !f.works);
@@ -242,6 +259,7 @@ export function readTables(html: string): TablesRead {
       title: title?.name ?? "",
       fields,
       ...(hidden.length ? { hidden } : {}),
+      ...(repeats ? { repeats } : {}),
       ...(share ? { share } : {}),
       ...(shareData !== undefined ? { shareData } : {}),
     });
@@ -318,6 +336,10 @@ export function readField(table: string, name: string, type: unknown, free = fal
   const only = typeof type === "string" ? UNIQUE_RE.exec(type.trim()) : null;
   const m = only ? TYPE_RE.exec(`${only[1]}${only[2]}`) : typeof type === "string" ? TYPE_RE.exec(type.trim()) : null;
   const kind = m?.[1]?.toLowerCase();
+  if (m && kind === "repeat" && !free) {
+    const [date = "", ...clear] = (m[3] ?? "").split("|").map((o) => plain(o, 40));
+    return { name, type: "choice", required: false, options: [...REPEAT_OPTIONS], repeat: { ...(date ? { date } : {}), clear: clear.filter(Boolean) } };
+  }
   if (!m || !(FIELD_TYPES as readonly string[]).includes(kind ?? "")) return `${at} has the type "${plain(String(type), 60)}". Use one of ${FIELD_TYPES.join(", ")}, with "!" when it is required.`;
   const field: TableField = { name, type: kind as FieldType, required: m[2] === "!" || m[4] === "!" };
   const more = (m[3] ?? "").trim();
@@ -360,7 +382,7 @@ export const OTHERS_PREFIX = "records/v1/";
 export const TABLE_USE = /(?<![\w$.])mini\s*\.\s*table(?![\w$])/;
 
 /** The planner's line about tables (platform.ts `BUILT_IN`). */
-export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. A thing kept in another of their own apps (a customer) is a field "record: customer": Mini looks it up, shows and opens it. Plan no table for it. Types: ${PLAIN_TYPES.join(", ")}; a choice lists its words in order, first one the default; a text or number can be unique, so that no two records have the same (SKU, serial number). Mini then lets the Agent and other apps find, add, change and remove those records with their fields, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Mini's own Records button does import, export and backup: plan none. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. ${FILES_PLAN_TEXT} A web address is a url field, which a button can open with mini.open; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables, each of ${RECORD_LIMITS.rows.toLocaleString("en")} records. Settings and single values stay in localStorage.`;
+export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. A thing kept in another of their own apps (a customer) is a field "record: customer": Mini looks it up, shows and opens it. Plan no table for it. Types: ${PLAIN_TYPES.join(", ")}; a choice lists its words in order, first one the default; a text or number can be unique, so that no two records have the same (SKU, serial number). Work that comes back has a field for how often; Mini adds the next. Mini then lets the Agent and other apps find, add, change and remove those records, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Mini's own Records button does import, export, lists on paper and backup: plan none. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. ${FILES_PLAN_TEXT} A web address is a url field, which a button can open with mini.open; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables, each of ${RECORD_LIMITS.rows.toLocaleString("en")} records. Settings and single values stay in localStorage.`;
 
 /** What a planner may promise a team (docs/design/builder-team-data.md). */
 export const TEAM_PLAN_TEXT = `- A team: the person can share an app's tables with their Mini workspace, and then everyone in it sees and changes the same records. Mini draws the line that turns this on and asks each teammate, so plan no sharing, invites or sign-in. When the request is for a team or a department (requests, leave, expenses, a pipeline, stock), plan for it: everything people keep together is in tables, with fields for who it is for, who does it and its status; Mini adds who added each record by itself and knows the names of the teammates who use the app, to suggest when giving work to someone, so offer "Mine" and "Everyone" and show that name. Settings and anything saved outside a table stay with each person. Who only looks, who adds and who changes everything is said in Mini, for the whole app: plan no roles or permissions. No record is hidden from some of them, so never plan pay, health or other private facts about people in such an app, and do not promise that only some may do a step. It has to work just as well for one person before anything is shared.`;
@@ -376,17 +398,18 @@ Then, in the script (not async; Mini saves it):
 - const leads = mini.table("leads"); leads.all() -> copies of the records, oldest first: id, createdAt, updatedAt and all the fields. Empty is "" for text, null for a number, date or link, [] for a list. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
 - leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), was from get() before and saved from update(); null when somebody changed it since, so say that theirs stays. null or "" clears a field that is not required; a choice keeps its word. Removing a record leaves links to it: clear or remove those too (the Agent cannot remove one a "link!" points at).
 - add and update throw an Error with a plain sentence when a value does not fit: show err.message where it was given. A form of your own saves with leads.update(id, values, opened), opened being the record as the form opened, so no change made meanwhile is undone.
+- Work that comes back (a weekly clean, the rent, a yearly check): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date field that moves on, then what the next one starts without. It is a choice of ${REPEAT_OPTIONS.map((o) => `"${o}"`).join(", ")}: a select in the form, its words on the row. When one is finished, by anyone and anywhere, Mini adds the next with the next date, and the finished one stays as history: write no code for it, and show open ones apart from finished ones. table.next(id) -> the one that followed, or null, to say "Done. Next on 5 Jan".
 - leads.onChange(render): called after every change, also by the Agent or a teammate, so never call render() yourself after one. A form being typed in survives a redraw. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: draw some 100 rows and a button for more.
-- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own in any table; they carry demo: true and are never saved. Give those of a linked table first, with ids to link to.
+- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own in any table; they carry demo: true and are never saved. Give 4 to 8 that differ, those of a linked table first, with ids to link to.
 ${FILES_BUILD_TEXT}
-- Mini's Records button imports, exports and backs up: write none of that.
+- Mini's Records button imports, exports, backs up and fills the app with marked sample records: write none of that.
 ${OPEN_RECORD_BUILD_TEXT}
 ${RECORD_LINK_TEXT}
 - Never store a total: work it out from the records, or declare it in one: "total": "worked: price times amount". Keep settings with save(), not in a table, and no records in localStorage. When another copy changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, a word taken out of a choice stays on them; to rename a field, give it the new name in "fields" and say what it was beside "fields": "moved": {"mobile": "phone: text"} (new name: old name and its old type). Mini then shows the old values there, also after going back. Another type keeps every value that fits it.
 - Mini lets the person share the records with their workspace, at the top or in an empty <div data-mini-team></div>. Write no sharing or sign-in, never say only this person sees them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
 ${NEEDS_BUILD_TEXT}
 - mini.people() -> [{ name, me }], who uses the shared records, or []. For who does something, suggest these (<datalist>), kept as text.
-- mini.comments("leads", id) -> { count, open(), hand? } or null: a record's page has a Comment button calling open() and, with hand, "Hand over" calling hand(). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
+- mini.comments("leads", id) -> { count, open(), hand?, history? } or null: a record's page has a Comment button calling open() and, with hand, "Hand over" calling hand(), with history, "History" calling history(). mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
 ${MADE_LINKS_BUILD_TEXT}`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
@@ -422,7 +445,7 @@ type Held = (f: TableField, value: unknown, but?: string) => AppRecord | undefin
  * What both sides do with a record, so the page and the Agent keep the same rules. Everything that does not fit is an
  * Error whose message is a plain sentence for the person. Serialised into both.
  */
-export function recordTools(limits: typeof RECORD_LIMITS) {
+export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | null = null) {
   /** A field as a person reads it: its label, else its name in words. */
   const say = (f: string | Pick<TableField, "name" | "label">) =>
     typeof f !== "string" && f.label ? f.label : (typeof f === "string" ? f : f.name).replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase();
@@ -646,6 +669,8 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     if (own !== undefined && r[mark(f.name)] === undefined && !blank(own) && !equal(own, empty(f))) return own;
     return turn(f, was) ?? empty(f);
   };
+  /** Where a record holds more of `f` than its own value. */
+  const beside = (f: TableField): string[] => [kept(f.name), mark(f.name), ...(f.moved ?? []).flatMap((o) => [o.name, mark(o.name)])];
   /**
    * What goes with the fields of `out` under the names they had before, and what no longer holds of them. Only for a field whose value is
    * another one than in `from`: a record that is saved for something else keeps every word that was put in.
@@ -654,8 +679,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     for (const f of t.fields) {
       if (f.works || !(f.name in out)) continue;
       const olds = f.moved ?? [];
-      const names = [kept(f.name), mark(f.name), ...olds.flatMap((o) => [o.name, mark(o.name)])];
-      for (const k of names) delete out[k];
+      for (const k of beside(f)) delete out[k];
       if (from && equal(out[f.name], from[f.name])) continue;
       if (from && !blank(from[kept(f.name)])) out[kept(f.name)] = null;
       let here = f;
@@ -831,8 +855,30 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     return { ...out, id: r.id, createdAt: at(r.createdAt), updatedAt: at(r.updatedAt) } as AppRecord;
   };
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, over, holder, needed, make, id, order, read };
+  /** The fields a record of `t` keeps, the ones that were taken away too. */
+  const names = (t: TableSpec) => [...t.fields, ...(t.hidden ?? [])].filter((f) => !f.works).map((f) => f.name);
+  /** What a change of a record comes to in a table whose records come back (sdk/types/recordRepeat.ts): the next one with it, or that one gone again. */
+  const roll = (t: TableSpec, from: AppRecord, to: AppRecord, there: (id: string) => AppRecord | undefined): Rolled<AppRecord> => {
+    if (!rules) return { to };
+    const got = rules.roll(t.repeats, names(t), from, to, there);
+    /** What it set goes under the names those fields had before as well. */
+    const set = (r: AppRecord): AppRecord => (r === to ? r : { ...r, ...along(t, Object.fromEntries(t.fields.filter((f) => !f.works && !equal(r[f.name], to[f.name])).map((f) => [f.name, r[f.name]])), to) });
+    return { ...got, to: set(got.to), ...(got.next ? { next: set(got.next) } : {}), ...(got.stays ? { stays: set(got.stays) } : {}) };
+  };
+  /** Whether a record of any table points at this one. */
+  const linked = (tables: TableSpec[], t: TableSpec, id: string, rowsOf: Rows): boolean =>
+    tables.some((o) => {
+      const links = o.fields.filter((f) => f.type === "link" && f.table === t.name);
+      if (links.length > 0) for (const r of rowsOf(o.name)) if (links.some((f) => r[f.name] === id)) return true;
+      return false;
+    });
+  /** The record made after this one, whether or not it is there. */
+  const nextId = (id: string): string => rules?.nextId(id) ?? "";
+
+  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, aside, along, beside, over, holder, needed, make, id, order, read, roll, linked, nextId };
 }
+/** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
+export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}${tables.some((t) => t.repeats) ? `,(${repeatRules.toString()})()` : ""})`;
 
 // ---- where records are kept --------------------------------------------------------------------------
 
@@ -845,6 +891,8 @@ export interface RecordStore {
   /** `from`: the record as it was before this change, so what someone else changed on it a moment ago is not written over. */
   put(table: string, record: AppRecord, from?: AppRecord): void;
   drop(table: string, id: string): void;
+  /** The record after one that comes back. Settled when it is there, also when a teammate who finished the same one made it first. Absent: `put` does it. */
+  follow?(table: string, record: AppRecord): Promise<void>;
   /** Saves what is waiting: one try, which never rejects. */
   flush(): Promise<void>;
   /** The same, for a caller that has to know: it rejects while something is not stored. */
@@ -855,11 +903,15 @@ export interface RecordStore {
   /** Who uses the shared records: for an app that gives work to someone. */
   people?(): { name: string; me: boolean }[];
   /** What teammates said about one shared record: how much, and a way to Mini's own comments on it. Null where there are none to have. */
-  comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null;
+  comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null;
   /** What Mini's own apps have on one shared record: its task on the Board, and whether it was approved. Null while the records are private. */
   links?(table: string, id: string): RecordLinksHere | null;
+  /** This person handed a shared record on, by the teammate's name, or took it back (null). */
+  handed?(fn: (table: string, id: string, to: string | null) => void): void;
   /** The person has the page of this record open, or none any more: while records are shared, teammates see who has one open. */
   showing?(on: { table: string; id: string } | null, by: "page" | "sheet"): void;
+  /** The app was opened at a record that is not here. True: it may be in the records a teammate shares, and Mini's line above the app offers those. */
+  missing?(on: { table: string; id: string }): boolean;
   changeShared?(table: string, id: string, record: AppRecord | null): Promise<void>;
   /** The files kept on this computer: those of records that are shared go along. */
   ownFiles?: ReturnType<typeof fileKeeper>["own"];
@@ -874,6 +926,8 @@ export interface RecordStore {
   sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them. A store without it holds only their own: always. */
   may?(what: May, table?: string, id?: string): boolean;
+  /** The saved views the workspace shares on what this store holds. Null while it is the person's own. */
+  views?(): TeamViews | null;
   /** The reports the workspace shares on what this store holds. Null while it is the person's own. */
   reports?(): ReportStore | null;
   /** Calls `fn` when a record was changed by anyone, this page included; `record` is null when it is gone. Without `id`: look again at everything. */
@@ -897,6 +951,22 @@ export interface Move {
   to: AppRecord | null;
 }
 
+/** The sample records in the app: made-up ones, kept apart from the person's own. */
+export interface RecordsSamples {
+  count(): number;
+  /** Those of one table. The page's own objects: read them, change none. */
+  rows(table: string): AppRecord[];
+  /** How many of them the person changed. */
+  changed(): number;
+  /** What the app gave as its examples. */
+  starts(table: string): readonly unknown[];
+  /** A preview that asked to be filled at the start. */
+  asked(): boolean;
+  fill(rows: Record<string, AppRecord[]>): void;
+  /** They go. With `keep`, those the person changed become records of their own. Answers with what takes it back. */
+  clear(keep: boolean): () => void;
+}
+
 /** What Mini's own Records panel (recordsPanel.ts) works on: the person's records, never the examples. */
 export interface RecordsIo {
   tables: TableSpec[];
@@ -914,6 +984,8 @@ export interface RecordsIo {
   file?: { url(kept: unknown): Promise<string>; put(id: string, address: string): void; show(kept: unknown, all?: unknown): boolean };
   /** The reports on these records (reports.ts): the person's own, and the workspace's while the records are shared. */
   reports: { own: ReportStore; shared(): ReportStore | null };
+  /** The sample records (sampleRecords.ts), which are in none of the above. */
+  samples: RecordsSamples;
   /** Calls `fn` after any change, whoever made it. */
   onChange(fn: () => void): void;
   /** What the window itself remembers from one time to the next, on this device. */
@@ -1052,11 +1124,13 @@ interface RecordBootConfig {
   prefix: string;
   seeded: string;
   rows: number;
+  views: typeof VIEW_LIMITS;
   /** What a record says of the spreadsheet it came from (broughtIn.ts), and where the window that brings it in keeps its notes. */
   brought: string;
   notes: string;
   /** Where the person's own reports are. */
   reports: string;
+  shelf: string;
 }
 type LocalShim = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini: () => { records?(kind: string): Partial<OthersKnown> }) => Record<string, unknown>;
@@ -1069,8 +1143,8 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
-  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, notes: "mn:records", reports: REPORT_PREFIX };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"},${viewer},(${needsMarks.toString()}));${more}})((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}));`;
+  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY };
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()});${more}})(${recordToolsSource(tables)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */
@@ -1079,7 +1153,7 @@ function inScript(value: unknown): string {
 }
 
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
-function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => void) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks) {
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => void) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void) {
   const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>) => void; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const { queue, read, no, say } = mb.saving;
@@ -1108,6 +1182,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
     made.set(name, Math.max(made.get(name) ?? 0, r.createdAt));
   };
   let store: RecordStore | null = null;
+  /** What the page does when this person hands a shared record on (`mini.handed`). */
+  const hands: ((table: string, id: string, to: string | null) => void)[] = [];
   let kept: CapHost = null;
   let files: ReturnType<typeof fileKeeper> | null = null;
   const fileUrl = (kept: unknown): Promise<string> => (files as NonNullable<typeof files>).url(kept, (note) => store?.teamFile?.(note) ?? null);
@@ -1118,6 +1194,10 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
     return showing(kept, all);
   };
   let loaded = false;
+  let told: (table: string) => void = () => undefined;
+  const samples = makeShelf(cfg.shelf, cfg.tables, tools, queue, (table) => told(table));
+  /** What the app gave as its examples, also when it does not show them: samples start from these. */
+  const starts = new Map<string, unknown[]>();
   const load = async () => {
     for (const t of cfg.tables) {
       const next = ((await store?.load(t.name)) ?? []).map((saved) => tools.read(t, saved)).filter((r): r is AppRecord => r !== null).sort(tools.order);
@@ -1126,6 +1206,15 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       made.set(t.name, next[next.length - 1]?.createdAt ?? 0);
     }
     loaded = true;
+  };
+
+  /** What a change of a record comes to where records come back. One that was made after it stays once anyone has done something with it. */
+  const rolled = (t: TableSpec, from: AppRecord, to: AppRecord, rowsOf: (table: string) => ReturnType<typeof tools.over>): Rolled<AppRecord> => {
+    const got = tools.roll(t, from, to, (id) => rowsOf(t.name).get?.(id));
+    // Refused in a moment, by who may do what: then there is no next one either.
+    if (got.next && store?.may && !store.may("edit", t.name, from.id)) return { to };
+    if (!got.drop) return got;
+    return store?.comments?.(t.name, got.drop)?.count || tools.linked(cfg.tables, t, got.drop, rowsOf) ? { to: got.stays ?? to } : got;
   };
 
   mb.plug(
@@ -1143,7 +1232,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           // Only a mark: without it the examples would show again on an app with nothing in it.
         }
       };
-      if (any()) settle();
+      if (any() || samples.size() > 0) settle();
       const byName = (name: string) => cfg.tables.find((t) => t.name === String(name).toLowerCase());
       /** A name typed for a record of another app is that record, where the page knows just one of that name (sharedRecordLinks.ts). */
       const known = <R extends Record<string, unknown>>(t: TableSpec, r: R): R => {
@@ -1159,6 +1248,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         const own = rows.get(name) as Map<string, AppRecord>;
         return real ? own : (examples.get(name) as Map<string, AppRecord>);
       };
+      const isSample = (name: string, id: unknown) => real && samples.of(name).has(String(id)) && !rows.get(name)?.has(String(id));
+      const one = (name: string, id: unknown) => live(name).get(String(id)) ?? (real ? samples.of(name).get(String(id)) : undefined);
       /** A copy for the app, which reads a field that was taken away as one nobody filled in. */
       const copy = (r: AppRecord, t: TableSpec): AppRecord => {
         const out = tools.copy(r, t) as Record<string, unknown>;
@@ -1174,14 +1265,14 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       };
       /** Where a record came from is Mini's to know, unless the app has a field of that name. */
       const aside = (t: TableSpec) => !t.fields.some((f) => f.name === cfg.brought);
-      const all = (t: TableSpec) => Array.from(live(t.name).values()).sort(tools.order).map((r) => copy(r, t));
+      const all = (t: TableSpec) => [...Array.from(live(t.name).values()), ...(real ? Array.from(samples.of(t.name).values()) : [])].sort(tools.order).map((r) => copy(r, t));
       /** What removed records held that the app's own copy, which Undo puts back, does not have: fields taken away, and old names. */
       const away = new Map<string, Record<string, unknown>>();
       /** The records that this page removed, for as long as an Undo can bring them back. */
       const removed = new Set<string>();
       /** Changes by someone else that this person was told of while saving their own. */
-      const told = new Set<string>();
-      const rowsOf = (name: string) => tools.over(live(name));
+      const heardOf = new Set<string>();
+      const rowsOf = (name: string): RowList => (real && samples.of(name).size > 0 ? tools.over(new Map([...Array.from(samples.of(name)), ...Array.from(live(name))])) : tools.over(live(name)));
 
       // Listeners hear about every change once per turn, whoever made it, so an app draws from one place.
       const changed = new Set<string>();
@@ -1217,24 +1308,39 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           });
         }
       });
+      told = (name) => {
+        // Filled in the same app open in another pane.
+        if (!real && samples.size() > 0) settle();
+        tell(name);
+      };
 
-      const save = (t: TableSpec, r: AppRecord, from?: AppRecord) => {
+      const save = (t: TableSpec, r: AppRecord, from?: AppRecord, follows = false) => {
         if (!rows.get(t.name)?.has(r.id) && (rows.get(t.name)?.size ?? 0) >= cfg.rows) throw new Error(`This app can keep ${cfg.rows} ${t.many}. Remove some first.`);
         removed.delete(r.id);
         keep(t.name, r);
         files?.saved(t, r);
-        store?.put(t.name, r, from);
+        if (follows && store?.follow) store.follow(t.name, r).catch(() => undefined);
+        else store?.put(t.name, r, from);
         tell(t.name);
       };
-      /** An example the person's own record points at becomes theirs, or the link would lead nowhere. */
+      const take = (t: TableSpec, r: AppRecord) => {
+        live(t.name).delete(r.id);
+        removed.add(r.id);
+        if (real) store?.drop(t.name, r.id);
+        tell(t.name);
+      };
+      /** An example, or a sample, the person's own record points at becomes theirs, or the link would lead nowhere. */
       const keepLinked = (t: TableSpec, fields: Record<string, unknown>) => {
         for (const f of t.fields) {
-          const linked = f.type === "link" ? examples.get(f.table ?? "")?.get(String(fields[f.name])) : undefined;
+          const id = String(fields[f.name]);
+          const linked = f.type === "link" ? (examples.get(f.table ?? "")?.get(id) ?? samples.of(f.table ?? "").get(id)) : undefined;
           const to = cfg.tables.find((o) => o.name === f.table);
           if (!linked || !to || rows.get(to.name)?.has(linked.id)) continue;
           const { demo: _demo, ...own } = linked;
-          keepLinked(to, own);
+          // Kept before what it points at is looked for: two may point at each other.
           save(to, own as AppRecord);
+          keepLinked(to, own);
+          samples.drop(to.name, id);
         }
       };
 
@@ -1243,7 +1349,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         // `opened`: the record as it was when a form opened on it. What the person did not change there is not put back over
         // what a teammate, the Agent or a job wrote since.
         const change = asked((id: unknown, patch: unknown, opened?: unknown) => {
-          const from = live(t.name).get(String(id));
+          const from = one(t.name, id);
+          const sample = isSample(t.name, id);
           if (!from) throw new Error(`This ${t.one} is not there any more.`);
           const given = { ...(patch && typeof patch === "object" ? patch : {}) } as Record<string, unknown>;
           // A record of another app is the same one whatever it is called by now.
@@ -1251,15 +1358,15 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const had = (opened && typeof opened === "object" ? opened : {}) as Record<string, unknown>;
           // Left alone, so not looked at either: what it points to may be gone by now. A form gives text, also for a number.
           for (const f of t.fields) if (had[f.name] !== undefined && (same(given[f.name]) === same(had[f.name]) || (f.type === "number" && String(given[f.name]) === String(had[f.name])))) delete given[f.name];
-          const next = tools.make(cfg.tables, t, given, from, rowsOf, true, real ? held.get(t.name)?.find : undefined);
+          const next = tools.make(cfg.tables, t, given, from, rowsOf, true, real && !sample ? held.get(t.name)?.find : undefined);
           for (const f of t.fields) if (had[f.name] !== undefined && same(next[f.name]) === same(had[f.name])) next[f.name] = from[f.name];
           tools.along(t, next, from);
           // Both changed one field: the person hears once what is there now, and saving again uses theirs.
           const over = t.fields.filter((f) => {
             const [mine, there, was] = [next[f.name], from[f.name], had[f.name]].map(same);
             const heard = `${t.name}/${from.id}/${f.name}/${there}`;
-            if (!real || was === undefined || there === was || there === mine || told.has(heard)) return false;
-            told.add(heard);
+            if (!real || sample || was === undefined || there === was || there === mine || heardOf.has(heard)) return false;
+            heardOf.add(heard);
             return true;
           });
           if (over.length > 0) {
@@ -1270,19 +1377,33 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             });
             throw new Error(`Changed since you opened this: ${now.join(", ")}. Save again to use yours instead.`);
           }
-          const r = { ...from, ...(real ? known(t, next) : next), updatedAt: Date.now() } as AppRecord;
-          // An example is tried out in place and stays an example: nothing about it is saved.
-          if (real) save(t, r, from);
+          const { to: r, next: after, drop } = rolled(t, from, { ...from, ...(real ? known(t, next) : next), updatedAt: Date.now() } as AppRecord, rowsOf);
+          // The next one first: a table with no room for it says so before anything is changed.
+          if (real && after && !sample) save(t, after, undefined, true);
+          // An example is tried out in place and stays an example: nothing about it is saved. A sample stays one too, and so does the one after it.
+          if (sample) for (const x of after ? [after, r] : [r]) samples.put(t.name, x);
+          else if (real) {
+            keepLinked(t, next);
+            save(t, r, from);
+          }
           else {
-            examples.get(t.name)?.set(r.id, r);
+            for (const x of after ? [r, after] : [r]) examples.get(t.name)?.set(x.id, x);
             tell(t.name);
           }
+          const early = drop && live(t.name).get(drop);
+          if (early) take(t, early);
+          else if (drop && isSample(t.name, drop)) samples.drop(t.name, drop);
           return copy(r, t);
         });
         return Object.freeze({
           all: () => all(t),
           get: (id: unknown) => {
-            const r = live(t.name).get(String(id));
+            const r = one(t.name, id);
+            return r ? copy(r, t) : null;
+          },
+          /** The record that came after this one, in a table whose records come back. */
+          next: (id: unknown) => {
+            const r = t.repeats && one(t.name, tools.nextId(String(id)));
             return r ? copy(r, t) : null;
           },
           add: asked((input: unknown) => {
@@ -1291,7 +1412,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
               keepLinked(t, fields);
               settle();
               tellAll();
-            }
+            } else keepLinked(t, fields);
             const now = Date.now();
             const last = made.get(t.name) ?? 0;
             // Records made in the same moment keep the order they were made in.
@@ -1301,14 +1422,15 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           }),
           update: change,
           remove: (id: unknown) => {
-            const r = live(t.name).get(String(id));
+            const r = one(t.name, id);
             if (!r) return null;
+            if (isSample(t.name, id)) {
+              samples.drop(t.name, r.id);
+              return copy(r, t);
+            }
             const unseen = [...tools.aside(r, t), ...(t.hidden ?? []).map((f) => f.name), ...(aside(t) ? [cfg.brought] : [])].filter((name) => r[name] !== undefined);
             away.set(r.id, Object.fromEntries(unseen.map((name) => [name, r[name]])));
-            live(t.name).delete(r.id);
-            removed.add(r.id);
-            if (real) store?.drop(t.name, r.id);
-            tell(t.name);
+            take(t, r);
             return copy(r, t);
           },
           /**
@@ -1331,6 +1453,10 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             if (there) return copy(there, t);
             for (const f of t.hidden ?? []) delete r[f.name];
             Object.assign(r, away.get(r.id));
+            if (real && r.demo === true) {
+              samples.put(t.name, r, false);
+              return copy(r, t);
+            }
             // One of the person's own (a scheduled job made it, jobs.ts) ends the examples, as add() does.
             if (!real && r.demo !== true) {
               settle();
@@ -1351,7 +1477,9 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           },
           /** Shows these until the person has a record of their own. Never saved, and never seen outside the page. */
           examples: (list: unknown) => {
-            if (real || !Array.isArray(list)) return;
+            if (!Array.isArray(list)) return;
+            starts.set(t.name, list.slice(0, 50));
+            if (real) return;
             const into = examples.get(t.name) as Map<string, AppRecord>;
             const now = Date.now();
             list.slice(0, 50).forEach((given, i) => {
@@ -1365,12 +1493,57 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         });
       };
 
+      /**
+       * A teammate's earlier version of this app, or of Mini, does not know that a record comes back: one finished there is done and
+       * still says how often, which nothing here ever writes. Whoever has the app open then makes the next one, as if it had been
+       * finished here. Only of a record that was seen open, or that changed long after it was made: a list of old work brought in from
+       * elsewhere stays as it is. A moment later, so one that is opened again at once is left alone.
+       */
+      const seenOpen = new Set<string>();
+      const late = new Map<string, [TableSpec, string]>();
+      const often = (t: TableSpec, r: AppRecord) => t.fields.some((f) => f.name === t.repeats?.field && f.options?.[0] !== r[f.name]);
+      const isDone = (t: TableSpec, r: AppRecord) => t.repeats?.done.includes(r[t.repeats.status] as string) === true;
+      let comes: ReturnType<typeof setTimeout> | null = null;
+      const comeBack = () => {
+        comes = null;
+        const list = Array.from(late.values());
+        late.clear();
+        if (store?.sharing?.()?.problem) return;
+        for (const [t, id] of list) {
+          const r = rows.get(t.name)?.get(id);
+          if (!r || !t.repeats || !isDone(t, r) || !often(t, r)) continue;
+          const { to, next } = rolled(t, { ...r, [t.repeats.status]: t.repeats.open }, r, (n) => tools.over(rows.get(n) ?? new Map<string, AppRecord>()));
+          if (to === r) continue;
+          try {
+            // Whose the record is, the next one is too: it is not of whoever happened to look.
+            if (next) save(t, { ...next, ...(typeof r.addedById === "string" ? { addedBy: r.addedBy, addedById: r.addedById } : {}) }, undefined, true);
+            save(t, { ...to, updatedAt: Date.now() }, r);
+          } catch {
+            // No room for the next one: the record still says how often.
+          }
+        }
+      };
+      const look = () => {
+        for (const t of cfg.tables)
+          if (t.repeats)
+            for (const r of rows.get(t.name)?.values() ?? []) {
+              if (!often(t, r)) continue;
+              const key = `${t.name}/${r.id}`;
+              if (!isDone(t, r)) seenOpen.add(key);
+              else if (seenOpen.has(key) || r.updatedAt - r.createdAt > 3_600_000) late.set(key, [t, r.id]);
+            }
+        if (late.size > 0 && !comes) comes = setTimeout(comeBack, 3000);
+      };
+      look();
+
       // Changes made elsewhere: the Agent, another app, or this app open in a second pane.
       store?.watch((name, id, saved) => {
+        look();
         if (!name || !id) {
           void load().then(() => {
             if (any()) settle();
             tellAll();
+            look();
           }, () => undefined);
           return;
         }
@@ -1389,12 +1562,15 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           tellAll();
         }
         tell(t.name);
+        look();
       });
 
       /** One's own examples can be tried out, whatever is shared. `record`: one of the table's, or its id. */
       const may = (what: unknown, t?: TableSpec, record?: unknown): boolean => {
         if (what !== "add" && what !== "edit" && what !== "remove" && what !== "manage") throw new Error('Ask mini.can("add", "edit", "remove" or "manage").');
         const id = record && typeof record === "object" ? (record as { id?: unknown }).id : record;
+        // A sample is only this person's, whatever they may do with the shared records.
+        if (t && what !== "add" && what !== "manage" && isSample(t.name, id)) return true;
         return store?.may?.(what, t?.name, id === undefined || id === null || id === "" ? undefined : String(id)) ?? true;
       };
       needs(win.document, (what, name, id) => may(what, name === undefined ? undefined : byName(name), id), (fn) => {
@@ -1451,8 +1627,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         onChange: () => () => undefined,
       };
       // Records that could not be read are not missing: a copy or a clean start would treat them so.
-      if (panel && loaded)
-        panel({
+      if (loaded) {
+        const io: RecordsIo = {
           tables: cfg.tables,
           tools,
           rows: (name) => Array.from(rows.get(name)?.values() ?? []).sort(tools.order),
@@ -1464,6 +1640,39 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           ...(host ? { note: { get: async () => ((await host.cap("storage.kv", "get", { key: cfg.notes })) as { value?: unknown } | null)?.value, set: (value) => host.cap("storage.kv", "set", { key: cfg.notes, value }) } } : {}),
           reports: { own: ownReports, shared: () => store?.reports?.() ?? null },
           ...(files ? { file: { url: fileUrl, put: files.put, show: viewFile } } : {}),
+          samples: {
+            count: samples.size,
+            rows: (name) => Array.from(samples.of(name).values()).sort(tools.order),
+            changed: () => samples.changed().length,
+            starts: (name) => starts.get(name) ?? [],
+            asked: samples.asked,
+            fill: (made) => {
+              if (!real) settle();
+              samples.set({ v: 1, rows: made, changed: [] });
+            },
+            clear: (keep) => {
+              const before = samples.state();
+              const mine: [TableSpec, AppRecord][] = [];
+              if (keep)
+                for (const [t, r] of samples.changed()) {
+                  const { demo: _demo, ...own } = r;
+                  if (rows.get(t.name)?.has(r.id)) continue;
+                  keepLinked(t, own);
+                  save(t, own as AppRecord);
+                }
+              for (const t of cfg.tables) for (const r of before.rows[t.name] ?? []) if (rows.get(t.name)?.has(r.id)) mine.push([t, r]);
+              samples.set(null);
+              return () => {
+                for (const [t, r] of mine) {
+                  // Changed since: then it is the person's, and stays.
+                  if (rows.get(t.name)?.get(r.id)?.updatedAt !== r.updatedAt) continue;
+                  rows.get(t.name)?.delete(r.id);
+                  store?.drop(t.name, r.id);
+                }
+                samples.set({ ...before, rows: Object.fromEntries(Object.entries(before.rows).map(([name, list]) => [name, list.filter((r) => !rows.get(name)?.has(r.id))])) });
+              };
+            },
+          },
           onChange: (fn) => {
             const before = drawn;
             drawn = () => {
@@ -1471,8 +1680,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
               fn();
             };
           },
-        });
+        };
+        panel?.(io);
+        marks(io);
+      }
 
+      const views = makeViews(win, local, cfg.views, () => store?.views?.() ?? null, () => store?.sharing?.()?.workspace ?? null);
       return {
         table: (name: unknown) => {
           const t = byName(String(name));
@@ -1482,6 +1695,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         },
         ...(files ? { keepFile: (file: unknown) => files?.keep(file).catch((err) => { throw no(err); }), fileUrl, viewFile } : {}),
         people: () => store?.people?.() ?? [],
+        // The saved views of one table's list (views.ts): Mini's own blocks draw them.
+        views: (name: unknown) => {
+          const t = byName(String(name));
+          if (!t) throw new Error(`This app has no table called "${String(name)}".`);
+          return views(t.name);
+        },
         can: (what: unknown, name?: unknown, record?: unknown) => {
           const t = name === undefined || name === null ? undefined : byName(String(name));
           if (t === undefined && name !== undefined && name !== null) throw new Error(`This app has no table called "${String(name)}".`);
@@ -1490,30 +1709,43 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         comments: (name: unknown, id: unknown) => {
           const t = byName(String(name));
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
-          return store?.comments?.(t.name, String(id)) ?? null;
+          return isSample(t.name, id) ? null : (store?.comments?.(t.name, String(id)) ?? null);
         },
         links: (name: unknown, id: unknown) => {
           const t = byName(String(name));
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
           return store?.links?.(t.name, String(id)) ?? null;
         },
+        // For Mini's own part that opens records (openRecord.ts).
+        missing: (name: unknown, id: unknown) => {
+          const t = byName(String(name));
+          return !!t && (store?.missing?.({ table: t.name, id: String(id) }) ?? false);
+        },
+        handed: (fn: unknown) => { if (typeof fn === "function") hands.push(fn as (table: string, id: string, to: string | null) => void); },
         // `sheet`: Mini's own window of a record (openRecord.ts), which can stand over the page of another one.
         viewing: (name?: unknown, id?: unknown, sheet?: unknown) => {
           const t = name === undefined || name === null ? null : byName(String(name));
           if (t === undefined) throw new Error(`This app has no table called "${String(name)}".`);
-          store?.showing?.(t && id ? { table: t.name, id: String(id) } : null, sheet === true ? "sheet" : "page");
+          store?.showing?.(t && id && !isSample(t.name, id) ? { table: t.name, id: String(id) } : null, sheet === true ? "sheet" : "page");
         },
       };
     },
     async (host) => {
       const own = makeStore(host, cfg.prefix, queue);
+      // What the person has of their own does not wait for these, and is not kept from them when these cannot be read.
+      await samples.read(host).catch(() => undefined);
+      host?.watch?.((keys) => {
+        if (keys === null || keys.includes(cfg.shelf)) void samples.read(host).then(() => cfg.tables.forEach((t) => told(t.name)), () => undefined);
+      });
       own.lost = (_table, record, why) => say(why, record);
       kept = host;
       files = makeFiles ? makeFiles(host, queue) : null;
       if (files) own.ownFiles = files.own;
       store = own;
       // Without a way to share, or when it fails, the app keeps its records here as it always did.
-      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type, ...(f.table ? { table: f.table } : {}) })), read: (saved: unknown) => tools.read(t, saved) }]))).catch(() => own);
+      // A shared record is stored without its id, which stands beside it: `read` takes none without one.
+      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type, ...(f.table ? { table: f.table } : {}), also: tools.beside(f), ...(f.moved?.length ? { was: f.moved.map((x) => x.name) } : {}) })), read: (saved: unknown) => tools.read(t, saved && typeof saved === "object" ? { id: "-", ...saved } : saved) }]))).catch(() => own);
+      store.handed?.((table, id, to) => { for (const fn of hands) fn(table, id, to); });
       // Not waited for: the app starts without it.
       if (await read(load)) void files?.sweep(cfg.tables, (name) => rows.get(name)?.values() ?? [], Date.now()).catch(() => undefined);
       // The Agent's changes to shared records (`recordManifestActions`). Mini asked the person before this is called, and
@@ -1536,8 +1768,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         const from = id === undefined || id === "" ? null : tools.pick(t, own, id);
         const fields = tools.make(cfg.tables, t, given, from, rowsOf, false, held.get(t.name)?.find);
         const item = (from ? { ...from, ...fields, updatedAt: now } : { ...fields, id: tools.id(), createdAt: now, updatedAt: now }) as AppRecord;
-        await store.changeShared(t.name, item.id, item);
-        return { item: tools.copy(item, t) };
+        const { to, next, drop } = from ? rolled(t, from, item, rowsOf) : { to: item };
+        if (next) await store.follow?.(t.name, next);
+        await store.changeShared(t.name, to.id, to);
+        if (drop) await store.changeShared(t.name, drop, null);
+        return { item: tools.copy(to, t), ...(next ? { next: tools.copy(next, t) } : {}) };
       });
     },
   );
@@ -1623,7 +1858,7 @@ function recordSchema(t: TableSpec): Record<string, unknown> {
  * is added", a card of a customer in Canvas. `team`: the key its shared records are kept under, for Mini's own window. `elsewhere`: the
  * fields that hold a record of another app. They read as its name; only the app itself can choose another.
  */
-const recordWords = (t: TableSpec, team?: string) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type === "record" ? "text" : f.type])), ...(t.fields.some((f) => f.type === "record") ? { elsewhere: t.fields.filter((f) => f.type === "record").map((f) => f.name) } : {}), ...(team ? { team } : {}), ...earlierNames(t) });
+const recordWords = (t: TableSpec, team?: string) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type === "record" ? "text" : f.type])), ...(t.fields.some((f) => f.type === "record") ? { elsewhere: t.fields.filter((f) => f.type === "record").map((f) => f.name) } : {}), ...(team ? { team } : {}), ...(t.repeats ? { repeats: t.repeats } : {}), ...earlierNames(t) });
 /**
  * The names its fields had before, the last one first, for Mini's own views that read the shared records themselves
  * (ui/shell/src/state/appRecordsModel.ts). None for a field that was of another kind too: only the app can tell what it holds now.
@@ -2031,9 +2266,18 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const from = tools.pick(t, own, q.id);
       const { id: _id, ...patch } = q;
       await linkOthers(ctx, t, [patch], true, from);
-      const r = { ...from, ...tools.make(cfg.tables, t, patch, from, (name) => (name === t.name ? own : tools.over(linked.get(name) ?? none))), updatedAt: Date.now() } as AppRecord;
-      await ctx.cap("storage.kv", "set", { key: key(r.id), value: r });
-      return { item: show(r, linked, true) };
+      const to = { ...from, ...tools.make(cfg.tables, t, patch, from, (name) => (name === t.name ? own : tools.over(linked.get(name) ?? none))), updatedAt: Date.now() } as AppRecord;
+      let { to: r, next, drop, stays } = tools.roll(t, from, to, (id) => own.find((x) => x.id === id));
+      if (next && own.length >= cfg.rows) throw new Error(`This app can keep ${cfg.rows} ${t.many}, and there is no room for the next one. Remove some first.`);
+      if (drop) {
+        const pointing = new Map<string, AppRecord[]>([[t.name, own]]);
+        for (const o of cfg.tables) if (o.name !== t.name && o.fields.some((f) => f.type === "link" && f.table === t.name)) pointing.set(o.name, await rows.whole(o.name));
+        if (tools.linked(cfg.tables, t, drop, (name) => pointing.get(name) ?? [])) [r, drop] = [stays ?? to, undefined];
+      }
+      if (next) await ctx.cap("storage.kv", "setMany", { entries: { [key(next.id)]: next, [key(r.id)]: r } });
+      else await ctx.cap("storage.kv", "set", { key: key(r.id), value: r });
+      if (drop) await ctx.cap("storage.kv", "delete", { key: key(drop) });
+      return { item: show(r, linked, true), ...(next ? { next: show(next, linked, true) } : {}) };
     };
 
     table[ids.remove] = async (input, ctx) => {

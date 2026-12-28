@@ -122,8 +122,10 @@ function answers(c) {
 }
 const STAGES = ["Ready to decide", "Offer", "Interviews", "New", "Hired", "Said no", "Not now"];
 function stageOf(c) { const { all, left } = answers(c); return made(c) || (!all ? "New" : left ? "Interviews" : "Ready to decide"); }
-/** The answers of the others stay closed until one's own is written. */
-const isClosed = (c) => !made(c) && talksOf(c).some((t) => isMe(t.who) && !said(t));
+/** The answers of the others stay closed until one's own is written: my interview that has no answer yet, one that can have it first. */
+const isDue = (t) => !t.at || daysTo(t.at.slice(0, 10)) <= 0;
+const isClosed = (c) => { const mine = made(c) ? [] : talksOf(c).filter((t) => isMe(t.who) && !said(t)); return mine.find(isDue) || mine[0]; };
+const mineWhen = (t) => `Your interview: ${nearWords(t.at.slice(0, 10))}, ${clock(t.at)}`;
 const inOrder = () => candidatesOf(job() || {}).sort((a, b) => STAGES.indexOf(stageOf(a)) - STAGES.indexOf(stageOf(b)) || a.createdAt - b.createdAt);
 const current = () => { const all = inOrder(); return all.find((c) => c.id === load("open", "")) || all[0]; };
 const leadOf = (j) => taker("jobs", j.id, j.lead, j.job, () => changeAll("jobs", [[j.id, { lead: me() }]], `You decide: ${short(j.job)}`), "I decide", "Nobody decides yet");
@@ -155,7 +157,7 @@ function drawPeople() {
     part = stage;
     const el = button("", "", () => openCandidate(x), `open ${x.id}`);
     el.className = "";
-    el.append(make("span", "grow", make("strong", "", x.name), make("span", "sub", made(x) ? line(dateWords(x.decidedOn), !x.told && "Not told yet") : shut ? "Say what you think first" : answers(x).words)),
+    el.append(make("span", "grow", make("strong", "", x.name), make("span", "sub", made(x) ? line(dateWords(x.decidedOn), !x.told && "Not told yet") : shut ? isDue(shut) ? "Say what you think first" : mineWhen(shut) : answers(x).words)),
       ...talksOf(x).map((t) => { const tone = toneOf(t), mark = make("span", `mark ${shut && said(t) ? "said" : tone}`, !shut && { good: "+", bad: "\u2212" }[tone]); mark.setAttribute("aria-hidden", "true"); return mark; }));
     if (x.id === c.id) el.setAttribute("aria-current", "true");
     return [head, make("li", "", el)].filter(Boolean);
@@ -164,7 +166,7 @@ function drawPeople() {
 }
 
 // ---- One candidate ----
-const decided = (c, values, said) => changeAll("candidates", [[c.id, values]], `${said}: ${short(c.name)}`);
+const decided = (c, values, said, opened) => changeAll("candidates", [[c.id, values]], `${said}: ${short(c.name)}`, opened);
 const knowsIt = (c) => changer("They know it", "", "candidates", c.id, () => decided(c, { told: true }, "Told"), `told ${c.id}`);
 function drawOne(c) {
   const all = talksOf(c), { yes, no, left, words } = answers(c), shut = isClosed(c), j = TABLES.jobs.get(c.job), what = made(c);
@@ -177,7 +179,7 @@ function drawOne(c) {
   $("one-acts").replaceChildren(...[...talk("candidates", c), c.cv && button("Their CV", "quiet", () => mini.viewFile(c.cv), "cv"), page, !shut && button("Copy as text", "quiet", () => copyText(`${c.name}, ${j?.job}`, asText(c)), "copy"), changer("Change", "quiet", "candidates", c.id, () => edit("candidates", { id: c.id }), "change")].filter(Boolean));
 
   const [title, why] = what ? [{ Offer: "We make an offer", Hired: `${c.name} is hired`}[what] || what, line(c.decidedBy && `Decided by ${c.decidedBy}`, dateWords(c.decidedOn))]
-    : shut ? ["Your answer is missing", "You see what the others think once you have said it yourself."]
+    : shut ? [isDue(shut) ? "Your answer is missing" : mineWhen(shut), "You see what the others think once you have said it yourself."]
       : !all.length ? ["Nobody has talked to them yet", "Add an interview: what it is about, and who talks to them."] : [words, left ? "You decide once everybody has said what they think." : `${j?.lead || "Whoever leads this job"} decides.`];
   const act = (label, name, press) => changer(label, name, "candidates", c.id, press, label);
   $("verdict").replaceChildren(make("div", "", make("h3", "", title), c.why && make("p", "", c.why), make("p", "sub", why)), make("div", "toolbar",
@@ -200,7 +202,7 @@ function drawOne(c) {
 }
 const takeTalk = (t) => taker("talks", t.id, t.who, t.about, () => changeAll("talks", [[t.id, { who: me() }]], `Yours: ${short(t.about)}`));
 /** Everybody answers for themselves, from the day of the interview. */
-const sayButton = (t, key) => (!me() || !t.who || isMe(t.who)) && (!t.at || daysTo(t.at.slice(0, 10)) <= 0) && changer(said(t) ? `Change ${isMe(t.who) ? "my" : "the"} answer` : "Say what you think", said(t) ? "quiet" : isOver(t) ? "primary" : "", "talks", t.id, () => ask(t, "says"), `${key} ${t.id}`);
+const sayButton = (t, key) => (!me() || !t.who || isMe(t.who)) && isDue(t) && changer(said(t) ? `Change ${isMe(t.who) ? "my" : "the"} answer` : "Say what you think", said(t) ? "quiet" : isOver(t) ? "primary" : "", "talks", t.id, () => ask(t, "says"), `${key} ${t.id}`);
 function asText(c) {
   return [`${c.name}, ${TABLES.jobs.get(c.job)?.job}`, line(stageOf(c), c.decidedBy, dateWords(c.decidedOn)), c.why, ...talksOf(c).flatMap((t) => ["", line(t.about, t.who, said(t) || "To come"), t.good, t.doubt && `In doubt: ${t.doubt}`])].filter((x) => x || x === "").join("\n");
 }
@@ -235,7 +237,7 @@ $("say-form").addEventListener("submit", (e) => {
   if (!text && !doubt && what !== "Said no") return sayError(what === "says" ? "Write one thing you heard or saw." : "Write why, for everybody who talked to them.");
   try {
     if (what === "says") { TABLES.talks.update(r.id, { says, good: text, doubt, who, saidOn: today() }, r); redraw(); }
-    else decided(r, { decision: what, why: text, decidedBy: who, decidedOn: today(), told: what !== "Not now" }, what);
+    else decided(r, { decision: what, why: text, decidedBy: who, decidedOn: today(), told: what !== "Not now" }, what, r);
     $("say").close();
   } catch (err) { sayError(err.message); }
 });

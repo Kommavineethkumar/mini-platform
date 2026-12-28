@@ -98,6 +98,12 @@ describe("what is in the package", () => {
 });
 
 describe("the dates, for Schedule", () => {
+  it("say which date it is where a record has several, and what else it is about", async () => {
+    const tables = { items: { one: "item", title: "name", fields: { name: "text!" } }, loans: { one: "loan", title: "who", fields: { who: "text!", item: "link: items", since: "date", dueBack: "date" } } };
+    const rows = { items: { i: { name: "ThinkPad 14" } }, loans: { a: { who: "Ben", item: "i", since: "2027-03-01", dueBack: "2027-03-09" }, b: { who: "Priya", item: "gone", dueBack: "2027-03-10" } } };
+    const said = ["Ben, ThinkPad 14: since", "Ben, ThinkPad 14: due back", "Priya: due back"];
+    for (const a of [answers(rows, {}, draft(tables)), answers(null, rows, draft(tables))]) expect(parseDates(await a.call("dates.list", MARCH)).dates.map((d) => d.title)).toEqual(said);
+  });
   it("of the workspace's records: each opens its record, and is moved and finished as the person", async () => {
     const read = parseDates(await answers(ROWS).call("dates.list", MARCH));
     expect(read.dates.map((d) => [d.day, d.title, d.detail, d.until ?? d.time ?? ""])).toEqual([

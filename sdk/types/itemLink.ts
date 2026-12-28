@@ -113,8 +113,8 @@ export function itemLinkParts(text: string): ItemLinkPart[] {
   return out;
 }
 
-/** What an item is where its app puts that at the front of the key (`task:`, `project:`, `message:`): the same word for everyone, whoever may open it. */
-const KIND: Readonly<Record<string, string>> = { task: "task", project: "project", message: "message" };
+/** What an item is where its app puts that at the front of the key (`task:`, `project:`, `message:`, and `record:` in an app made in Builder): the same word for everyone, whoever may open it. */
+const KIND: Readonly<Record<string, string>> = { task: "task", project: "project", message: "message", record: "record" };
 const kindOf = (key: string | undefined): string => { if (key?.startsWith("form.")) return "request form"; const k = key?.slice(0, key.indexOf(":")) ?? ""; return (Object.hasOwn(KIND, k) && KIND[k]) || "item"; };
 
 /**

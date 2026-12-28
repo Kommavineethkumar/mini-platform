@@ -41,7 +41,7 @@ import { pagelessWeb, WEB_USE } from "./webData";
 import { recordsNotes, usesRecords } from "./sharedRecords";
 import { sharedDataManifest, sharedDataNotes, sharedDataWorkerSource, usesSharedDataRead } from "./sharedData";
 import {
-  kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
+  kvRecordStore, recordActions, recordBootSource, recordManifestActions, recordNotes, type recordTools, recordToolsSource, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
 } from "./records";
 import { rowTaker } from "./bring";
@@ -676,7 +676,7 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
     const launch: LaunchWorkerConfig = { action: launcherActionId(namespaceOf(d.id)), shares: !!teamKeyFor(d, uses), records: config.tables, limits: LAUNCH_LIMITS };
     const links = linkWorkerConfig(namespaceOf(d.id), config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
     // The actions, the launcher's screens and what Mini's own apps ask go by the same checks and read the same store.
-    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()})`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}))((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()}))`;
+    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()})`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}))(${recordToolsSource(config.tables.tables)},(${kvRecordStore.toString()}))`;
   }
   if (extra.length === 0) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
   return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\nexport default Object.assign(${table},\n${extra.join(",\n")});\n`;

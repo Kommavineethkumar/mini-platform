@@ -42,6 +42,15 @@ function nearWords(date) {
   if (n >= -1 && n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
   return n > 1 && n < 7 ? asDate(date).toLocaleDateString(undefined, { weekday: "long" }) : dateWords(date);
 }
+//#often
+/** "every week", for work that comes back. */
+const often = (repeats) => (!repeats || repeats === "Does not repeat" ? "" : repeats.toLowerCase());
+/** When a finished one comes back. Mini has added that one already, and Undo takes it away again. */
+function nextWords(table, r) {
+  const next = TABLES[table].next(r.id);
+  return next ? `. Next: ${dateWords(SHOW[table].due(next))}` : "";
+}
+//#end
 /** The heading a date goes under. Lists that use it are in date order, so the headings are too. */
 function dueGroup(date) {
   if (!date) return "No date";
@@ -63,9 +72,12 @@ const clock = (at) => (at ? new Date(at).toLocaleTimeString(undefined, { hour: "
 const dayGroup = (at) => (daysTo(day(at)) === 0 ? "Today" : daysTo(day(at)) === 1 ? "Tomorrow" : asDate(day(at)).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
 //#end
 //#money
-// The money of the place this computer is set to, until the person picks another. It only changes how an amount is written.
+// The money of the place this computer is set to, until the person picks another. It is kept with the records (CASH), so that
+// teammates read the same amounts, and only changes how they are written.
 const CURRENCIES = { US: "USD", CA: "CAD", AU: "AUD", NZ: "NZD", GB: "GBP", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", BR: "BRL", MX: "MXN", ZA: "ZAR", NG: "NGN", KE: "KES", CH: "CHF", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", TR: "TRY", ID: "IDR", PH: "PHP", SG: "SGD", AE: "AED", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR", PT: "EUR", AT: "EUR", BE: "EUR", FI: "EUR", GR: "EUR" };
-const currency = () => load("currency", CURRENCIES[(navigator.language || "").split("-").pop()] || "USD");
+let coin = "";
+const cash = () => CASH.flatMap(rows).filter((r) => !r.demo && Object.values(CURRENCIES).includes(r.currency)).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+const currency = () => (coin ||= cash()[0]?.currency || load("currency", CURRENCIES[(navigator.language || "").split("-").pop()] || "USD"));
 const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { maximumFractionDigits: 0 }) }).format(n);
 //#end
 const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
@@ -101,7 +113,7 @@ function remove(table, id) {
 }
 function tick(table, r) {
   const was = SHOW[table].done(r), done = [[TABLES[table].get(r.id), change(table, r.id, SHOW[table].tick(r))]];
-  if (!was) ticked(table, done, short(titleOf(table, r)));
+  if (!was) ticked(table, done, short(titleOf(table, r))/*#often*/ + nextWords(table, r)/*#end*/);
 }
 /** Says so, with Undo of [[before, after]]. */
 function ticked(table, done, what) {
@@ -218,7 +230,7 @@ function drawList(name, v) {
   }
 //#end
   const bar = $(`${name}-bar`);
-  bar.hidden = all.length < (v.quick ? 15 : 4); // a short list needs no search
+  now.views.sync();
   // A filter is worth showing only when there is something to choose between.
   for (const [words, by] of Object.entries(v.filters || {})) {
     const select = bar.querySelector(`[data-filter="${words}"]`);
@@ -232,6 +244,7 @@ function drawList(name, v) {
     select.value = now.picks[words];
     select.hidden = values.length < 2;
   }
+  bar.hidden = !now.views.look() && all.length < (v.quick ? 15 : 4); // a short list needs no search
   const typed = now.text.toLowerCase().split(/\s+/).filter(Boolean);
   const holds = (r) => { const text = [...v.search(r), ...keeps(v.table).added(r)].join(" ").toLowerCase(); return typed.every((w) => text.includes(w)); };
   const found = all
@@ -251,16 +264,15 @@ function drawList(name, v) {
 function startList(name, v) {
   const now = (asked[name] ||= { text: "", picks: {} });
   const bar = $(`${name}-bar`);
-  const search = bar.querySelector("input");
   for (const field of keeps(v.table).addedChoices) {
     v.filters = { ...v.filters, [field]: field };
     const select = make("select", "field");
     select.dataset.filter = field;
     bar.append(select);
   }
-  search.addEventListener("input", () => { now.text = search.value; draw(); });
   for (const select of bar.querySelectorAll("select")) select.addEventListener("change", () => { now.picks[select.dataset.filter] = select.value; draw(); });
-  $(`${name}-clear`).addEventListener("click", () => { now.text = search.value = ""; now.picks = {}; draw(); search.focus(); });
+  now.views = savedViews({ table: v.table, at: name, list: now, bar, draw }); // Mini's
+  $(`${name}-clear`).addEventListener("click", () => { now.views.leave(); draw(); bar.querySelector("input").focus(); });
 //#whose
   if (v.whose) $(`${name}-whose`).addEventListener("change", (e) => { save("me", e.target.value); draw(); });
 //#end
@@ -406,13 +418,12 @@ function drawRecord() {
     return select;
   })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*/);
   $("record-edit").hidden = !mini.can("edit", table, id);
-  // Teammates: comments, handing it over.
-  const said = mini.comments?.(table, id), talk = $("record-said"), hand = $("record-hand");
-  talk.hidden = !said;
-  talk.textContent = said?.count ? count(said.count, "comment", "comments") : "Comment";
-  talk.onclick = said?.open;
-  hand.hidden = !said?.hand;
-  hand.onclick = said?.hand;
+  const said = mini.comments?.(table, id), n = said?.count;
+  for (const name of ["open", "hand", "history"]) {
+    const b = $(`record-${name}`);
+    b.hidden = !(b.onclick = said?.[name]);
+  }
+  $("record-open").textContent = n ? count(n, "comment", "comments") : "Comment";
   $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
   const facts = keeps(table).lines(r, about.facts);
   const texts = keeps(table).lines(r, about.texts, true);
@@ -479,7 +490,11 @@ function edit(table, id, given = {}, then = null) {
   $("editor-remove").hidden = !opened || !mine;
   $("editor-save").hidden = $("editor-fields").disabled = !mine;
   $("editor-cancel").textContent = mine ? "Cancel" : "Close";
-  form = fields($("editor-fields"), table, opened || { ...(FRESH[table] ? FRESH[table]() : {}), ...given });
+  form = fields($("editor-fields"), table, opened || { /*#money*/currency: currency(), /*#end*/...(FRESH[table] ? FRESH[table]() : {}), ...given });
+//#money
+  // Picked once for the whole app, below.
+  for (const el of $("editor-fields").querySelectorAll('[name="currency"]')) el.closest(".label").hidden = true;
+//#end
   $("editor").showModal();
   form.focus();
 }
@@ -546,6 +561,11 @@ function draw() {
     if (Date.now() - wasAt.at < 10000) page = wasAt.page;
     wasAt = null;
   }
+//#money
+  coin = "";
+  pickCurrency.value = currency();
+  pickCurrency.disabled = CASH.some((t) => rows(t).some((r) => !r.demo && !mini.can("edit", t, r.id)));
+//#end
   const v = VIEWS[view];
   $("headline").textContent = headline();
   $("add").hidden = !!page || !!v.quick || !mini.can("add", v.table);
@@ -574,10 +594,14 @@ $("add").addEventListener("click", () => edit(VIEWS[view].table, null, VIEWS[vie
 $("back").addEventListener("click", () => { const { id } = page; page = null; draw(); document.querySelector(`[data-key="open ${id}"]`)?.focus(); });
 $("record-edit").addEventListener("click", () => edit(page.table, page.id));
 //#money
-const pickCurrency = make("select", "field", ...[...new Set([...Object.values(CURRENCIES), currency()])].sort().map((c) => new Option(c, c)));
-pickCurrency.value = currency();
+const pickCurrency = make("select", "field", ...[...new Set(Object.values(CURRENCIES))].sort().map((c) => new Option(c, c)));
 pickCurrency.setAttribute("aria-label", "Currency");
-pickCurrency.addEventListener("change", () => { save("currency", pickCurrency.value); draw(); });
+pickCurrency.addEventListener("change", () => {
+  const to = pickCurrency.value;
+  save("currency", to);
+  for (const t of CASH) for (const r of rows(t)) if (!r.demo && r.currency !== to) TABLES[t].update(r.id, { currency: to });
+  draw();
+});
 $("currency").append("Amounts are in", pickCurrency);
 //#end
 for (const table of Object.values(TABLES)) table.onChange(draw);

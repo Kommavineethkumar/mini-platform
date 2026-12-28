@@ -11,6 +11,7 @@ import { keptLine, parseKeptList } from "@mini/sdk/kept";
 import { parseLinkedAnswer } from "@mini/sdk/linked";
 import { sourceKey, sourceUrl } from "@mini/sdk/source";
 import { taskLinkTitle } from "@mini/sdk/taskLink";
+import { parseItemLink } from "@mini/types/itemLink";
 import { recordOfKey } from "@mini/types/recordLinks";
 import { SHARED_PARAM } from "@mini/types/sharedItem";
 import { WORK_APPS, forTeam, rec, wayTo } from "./linkedWork";
@@ -187,6 +188,7 @@ export function typedAddress(text: string): Typed {
   const whole = /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : /^(?:www\.[^/?#@:]+\.[a-z]{2,}|[^/?#@:]+\.[a-z]{2,}(?=\/))(?::\d+)?(?:[/?#].*)?$/i.test(t) ? `https://${t}` : "";
   if (!whole) return null;
   const url = sourceUrl(whole);
+  if (!url && parseItemLink(whole)) return { problem: "A link to something in Mini goes in the notes of the task. It opens from there with one press." };
   return url ? { url } : { problem: "Only a web address can be added this way. It starts with https:// or http://." };
 }
 /** The page at an address as a row, called `title` when Browser knows it. */

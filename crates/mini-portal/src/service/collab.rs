@@ -22,6 +22,8 @@ mod collab_actors;
 mod collab_unsigned;
 #[path = "collab_roles.rs"]
 mod collab_roles;
+#[path = "collab_past.rs"]
+pub mod collab_past;
 pub use collab_unsigned::{is_room as is_creative_room, FEATURE as UNSIGNED_FEATURE};
 pub use collab_workshop::{close_workshop, is_workshop_room, workshop_ballot_receipt, WorkshopBallotQuery, WorkshopCloseIn};
 
@@ -540,6 +542,7 @@ fn send_with_limit(
         return Err(not_shared_with_you());
     }
     let (mut batch_delta_count, mut batch_delta_bytes) = (0i64, 0i64);
+    let (records, head_before, mut past) = (collab_roles::is_table(p), head.unwrap_or(0), false);
     for (i, op) in ops.into_iter().enumerate() {
         let Some(op) = op else {
             rejected.push(json!({"i": i, "code": "invalid"}));
@@ -687,6 +690,9 @@ fn send_with_limit(
             quiet |= votes_hidden && collab_unsigned::is_ballot(&row);
         }
         tx.collab_put_entry_raw(&room.key, &row, &val_json, &fv_json)?;
+        if records && ns == "e" {
+            past |= collab_past::note(tx, &room.key, previous.as_ref(), &row, raw["back"] == true)?;
+        }
         if let Some(named) = named {
             collab_actors::remember(tx, &room.key, &row.key, &named)?;
         }
@@ -719,6 +725,9 @@ fn send_with_limit(
     let (count, bytes) = tx.collab_room_finish_batch(&room.key, head, batch_delta_count, batch_delta_bytes)?;
     if head % 64 == 0 || numbered.iter().any(|op| op["op"] == "del" || (op["op"] == "arr" && op["value"].is_null())) {
         tx.collab_purge_tombstones(&room.key, now - TOMBSTONE_MS)?;
+    }
+    if past {
+        collab_past::trim(tx, &room.key, head_before, head)?;
     }
     if count > MAX_ROOM_ENTRIES || bytes > MAX_ROOM_BYTES {
         // The error rolls the whole request back.
@@ -1001,6 +1010,10 @@ pub fn walkthrough_invite_candidates(
     let project = room.project_id.as_deref().ok_or_else(walkthrough_changed)?;
     let mut rows = tx.scope_members(MemberScope::Workspace, &room.workspace_id)?;
     rows.extend(tx.scope_members(MemberScope::Project, project)?);
+    let whole = find_project(tx, project)?;
+    if let Some(named) = super::project_shares::named_people(tx, user, &whole)? {
+        rows.retain(|row| named.contains(&row.user_id));
+    }
     rows.retain(|row| row.user_id != user.id && (row.user_id == query || row.name.to_lowercase().contains(&query_folded)));
     rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.user_id.cmp(&b.user_id)));
 

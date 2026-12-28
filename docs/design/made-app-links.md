@@ -66,6 +66,8 @@ as someone else's word.
   off it, the next one goes with it.
 - A task that was there before works the same: the record is linked, and from then on the two follow each other.
 - Someone who may only look sees and opens the record. A link they make is only theirs, and moves nothing.
+- A record that comes back (`builder-app-records.md`, "Work that comes back") and is finished by its task makes the next record, in the team's app only.
+  The task stays with the finished one. Moving the task back opens that one again.
 - A Mini that does not know `from: "made"` does not show the link, and leaves it as it is.
 
 ## Cards on a board and in a note

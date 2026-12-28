@@ -100,6 +100,32 @@ Because records change from outside the page, an app works out totals from the r
 
 Spreadsheets in and out, and a copy of everything: `builder-app-import.md`.
 
+## Work that comes back
+
+A table whose records are done again and again, such as a weekly round or a monthly payment, says so in one line beside its fields:
+`"repeats": "repeat: due | outcome | photo"`. The first name is the date that moves on (it may be left out where the table has one date).
+The rest are what the next one starts without. The table then has a field `repeats`, a choice with eight fixed answers, from "Does not repeat"
+to "Every year" (`sdk/types/recordRepeat.ts`). The app puts it in its form like any other choice.
+
+- **Done makes the next one.** When a record with an answer is set to a finished status (`saysDone`, `sdk/types/recordLinks.ts`), the next one is there at once: the
+  same record, open again, on its next date. The answer goes along to it, and the finished one says "Does not repeat", so it is never done twice.
+- **The next date is never in the past.** It is the first date of the row after both the old date and today, so a round that was three weeks late
+  comes back once. The 31st stays the 31st: a short month gets its last day, and the month after it the 31st again. A second date of the
+  record, such as an end, moves by the same days.
+- **What it starts without:** files, fields marked `unique`, the date it was finished on, and the names after `|`. Notes, comments and records
+  that link to it stay with the finished one.
+- **One next one, whoever finishes it.** Its id is worked out from the finished one (`<id>_r2`, then `_r3`), and it is only ever made, never written
+  over. Two people who finish the same visit at the same moment get one next visit.
+- **Opened again, the next one goes,** as long as nobody touched it, wrote under it or linked to it. Otherwise it stays, and so does its answer.
+- It is the same from the page, the Agent, a job, and a change to several at once, and as the person: somebody who may
+  not change the record makes no next one either. Adding or importing a record that is already done makes none.
+- **Finished with an earlier version of the app, or of Mini,** a record is done and still says how often. Whoever has the app open and may change it
+  makes the next one three seconds later, or as soon as the app is opened. The next one says it was added by whoever added the first.
+- `mini.table("visits").next(id)` gives the page the record that came after, for a line such as "Back on 5 January".
+
+It needs a date and a choice with a finished answer among its options. Where one is missing, the check `app.tables` says which. A person can hide or
+rename the fields in Fields; the eight answers keep their words. The Data window in Builder's preview changes a record as it is, without a next one.
+
 ## Not here yet
 
 - Rules between fields ("closed needs a date"): the page checks those for its own form; the Agent's change does not run them.

@@ -25,6 +25,17 @@ describe("the status of a record", () => {
     expect(statusFor(named, board, "c")).toBe("In review");
     expect(columnFor(named, board, "In review")).toBe("c");
   });
+  it("never answers what somebody was asked: a request in work still waits for its yes", () => {
+    for (const [options, begun] of [[["Waiting", "Approved", "Sent back", "Done"], "Waiting"], [["Open", "Offer", "Closed"], "Open"], [["New", "Interview", "Offer", "Hired"], "Interview"]] as const) {
+      const f = statusFieldOf([{ name: "status", type: "choice", options: [...options] }]);
+      if (!f) throw new Error("no field");
+      expect(statusFor(f, board, "b")).toBe(begun);
+      expect(statusFor(f, board, "d")).toBe(options.at(-1));
+      // Said in the app, it moves the task all the same, and neither pulls the other back.
+      for (const v of options) { const to = columnFor(f, board, v); if (to) expect(agree(f, board, v, to)).toBe(true); }
+      expect(agree(f, board, begun, "b")).toBe(true);
+    }
+  });
   it("is left alone where both already say the same, so neither side pulls the other back", () => {
     const f = statusFieldOf([status]);
     if (!f) throw new Error("no field");

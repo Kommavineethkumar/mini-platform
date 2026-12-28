@@ -90,6 +90,7 @@ const TABLES = { launches: mini.table("launches"), areas: mini.table("areas") };
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { launches: [["areas", "launch"]] };
 const WHO = { areas: ["who", "saidBy"], launches: ["decidedBy"] };
+const HOLDS = { areas: "who" };
 // When something was said is kept as text, so that Schedule shows only what is still to come.
 const QUIET = { launches: ["decision", "decidedBy", "decidedOn", "reason"], areas: ["launch", "state", "missing", "due", "saidBy", "saidOn"] };
 const CHECK = {};
@@ -177,7 +178,7 @@ function asText(l) {
 let asking = null;
 function ask(what, r) {
   const open = what === "go" ? areasOf(r).filter((a) => a.state !== "Ready") : [];
-  asking = { what, id: r.id };
+  asking = { what, id: r.id, opened: r };
   $("say-name").textContent = { missing: r.name, go: `Go with ${r.name}`, nogo: `No go for ${r.name}` }[what];
   $("say-hint").textContent = what === "missing" ? "" : what === "nogo" ? "Everybody sees why, and it can be opened again." : open.length ? `${count(open.length, "area is", "areas are")} not ready: ${open.map((a) => a.name).join(", ")}.` : "Every area is ready.";
   $("say-label").textContent = what === "missing" ? "What is missing?" : what === "go" && !open.length ? "Anything to add" : "Why?";
@@ -193,15 +194,15 @@ function ask(what, r) {
 $("say-form").addEventListener("submit", (e) => {
   e.preventDefault();
   if (!asking) return;
-  const { what, id } = asking, text = $("say-text").value.trim(), who = $("say-who").value.trim();
+  const { what, id, opened } = asking, text = $("say-text").value.trim(), who = $("say-who").value.trim();
   const wrong = !text && $("say-label").textContent.endsWith("?") ? (what === "missing" ? "Write what is missing, so that somebody can help." : "Write why, so that everybody knows.") : "";
   $("say-error").textContent = wrong;
   $("say-error").hidden = !wrong;
   if (wrong) return $("say-text").focus();
   try {
     if (who && !me()) save("me", who);
-    if (what === "missing") TABLES.areas.update(id, { state: "Not ready", missing: text, due: $("say-due").value || null, saidBy: who, saidOn: today() });
-    else changeAll("launches", [[id, { decision: what === "go" ? "Go" : "No go", decidedBy: who, decidedOn: today(), reason: text }]], what === "go" ? "It is a go" : "It is a no go");
+    if (what === "missing") TABLES.areas.update(id, { state: "Not ready", missing: text, due: $("say-due").value || null, saidBy: who, saidOn: today() }, opened);
+    else changeAll("launches", [[id, { decision: what === "go" ? "Go" : "No go", decidedBy: who, decidedOn: today(), reason: text }]], what === "go" ? "It is a go" : "It is a no go", opened);
     $("say").close();
   } catch (err) {
     $("say-error").textContent = err.message;

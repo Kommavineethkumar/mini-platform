@@ -318,6 +318,16 @@ describe("readSmokePass", () => {
     ]);
   });
 
+  it("says what a narrow window and the largest text do to a page", async () => {
+    const pass = (warnings: unknown[]) => readSmokePass({ type: "smoke-report", errors: [], warnings, pressed: [], skipped: [], filled: 0, saved: {} });
+    const seen = pass([{ code: "layout.squeezed", label: "Internet for the shop" }, { code: "layout.overflow", label: "page", larger: true }, { code: "layout.clipped", label: "Late", larger: "yes" }]);
+    expect(seen?.warnings).toEqual([{ code: "layout.squeezed", label: "Internet for the shop" }, { code: "layout.overflow", label: "page", larger: true }, { code: "layout.clipped", label: "Late" }]);
+    const { problems } = await runSmoke(async (_seed, _signal, mode) => (mode?.kind === "narrow" ? seen : pass([])) ?? Promise.reject(new Error("unread")), { signal: signal(), narrow: true });
+    const messages = problems.map((p) => p.message);
+    expect(messages).toContain('In a narrow window: Text is squeezed into a column a few letters wide: "Internet for the shop". Let the row wrap (flex-wrap, and a flex-basis of about 9em on its text).');
+    expect(messages).toContain("In a narrow window (390 px) with the text size set to Largest the page scrolls sideways. Let rows wrap, and stack columns in a media query.");
+  });
+
   it("looks for a nearly empty first screen only in the Empty run", () => {
     const config = (seed: Record<string, string>) => /"blank":(true|false)/.exec(smokeDoc("<p>x</p>", seed, "c"))?.[1];
     expect(config({})).toBe("true");

@@ -4,6 +4,7 @@
 import type { CollabScope, Context } from "@mini/types";
 import type { CoreAnswer, CoreEntry } from "@mini/types/coreRoom";
 import { commentsRoom, linkEntryOf, linkTo, linksRoom, recordKeyOf, recordOfKey, recordsRoom, type RecordAt } from "@mini/types/recordLinks";
+import { repeatRules } from "@mini/types/recordRepeat";
 import type { RecordFields, RecordSet } from "@mini/types/sharedItem";
 import { anyName, appLine, changesFor, type MadeAction, type MadeTable, madeTables, recordName, tableOf } from "@mini/sdk/madeRecords";
 import { everyoneSees, readRoles } from "@mini/sdk/team-roles";
@@ -79,6 +80,28 @@ const LOOK_ONLY = "You can look at this and not change it.";
 /** The team chose who can do what with an app's records, and this is past what this person may. Asking again changes nothing. */
 const barred = (r: CoreAnswer | null): boolean => !!r?.rejected.some((x) => x.code === "not_yours");
 const same = (a: unknown, b: unknown): boolean => (a ?? null) === (b ?? null);
+const rules = repeatRules();
+/** What a change of a record comes to where the app's records come back (sdk/types/recordRepeat.ts), as the app's own page does it. */
+async function comesBack(scope: CollabScope, table: SharedTable, id: string, from: Record<string, unknown>, to: Record<string, unknown>): Promise<{ value: Record<string, unknown>; next?: { id: string; value: Record<string, unknown> }; drop?: { id: string; seq: number } }> {
+  const plan = table.repeats;
+  if (!plan || ![plan.field, plan.date, plan.status].every((n) => table.fields.some((f) => f.name === n)) || same(from[plan.status], to[plan.status])) return { value: to };
+  // Mini's window does not know every kind of field, such as a photo. What the next one starts without holds for those too.
+  const names = [...new Set([...table.fields.map((f) => f.name), ...Object.keys(plan.clear)])], after = await readRecord(scope, table, rules.nextId(id));
+  const got = rules.roll(plan, names, { ...from, id }, { ...to, id }, (k) => (after && k === after.id ? { ...after.value, id: k } : undefined));
+  /** As it is kept: what this set goes under the names those fields had before as well. */
+  const kept = (r: Record<string, unknown>) => ({ ...bare(r), ...alongside(Object.fromEntries(names.filter((n) => JSON.stringify(r[n]) !== JSON.stringify(to[n])).map((n) => [n, r[n] ?? null])), table.moved) });
+  if (got.drop && after) return (await untouched(scope, table, after.id)) ? { value: kept(got.to), drop: { id: after.id, seq: after.seq } } : { value: to };
+  if (!got.next || !scope.self) return { value: kept(got.to) };
+  return { value: kept(got.to), next: { id: got.next.id, value: { ...kept(got.next), ...(names.includes("addedBy") ? {} : { addedBy: scope.self.name, addedById: scope.self.id }) } } };
+}
+/** A record as it is kept: its id is its key, and the Portal says when it was changed. */
+const bare = ({ id: _id, updatedAt: _at, ...value }: Record<string, unknown>): Record<string, unknown> => value;
+/** Nobody wrote about it or linked something to it. */
+async function untouched(scope: CollabScope, table: SharedTable, id: string): Promise<boolean> {
+  const mine = (t: unknown, r: unknown) => t === table.table && r === id;
+  const [said, links] = await Promise.all([readTeamRoom(scope, table.appId, commentsRoom(table.team)), readTeamRoom(scope, table.appId, linksRoom(table.team))]);
+  return !said.some((e) => isObj(e.value) && mine(e.value.t, e.value.r)) && !links.some((e) => { const l = linkEntryOf(e.id); return mine(l?.table, l?.id); });
+}
 /** Change fields of one record. `fields` may come from an app or a teammate's rule: each is held to what the table declares. */
 export async function setRecord(scope: CollabScope, app: string, key: string, fields: RecordFields, expect?: RecordFields, doer: Doer = {}): Promise<RecordDone> {
   const no = (why: string, moved?: true): RecordDone => ({ ok: false, why, ...(moved ? { moved } : {}) });
@@ -98,8 +121,18 @@ export async function setRecord(scope: CollabScope, app: string, key: string, fi
       if (Object.keys(fields).every((f) => same(now.value[f], fields[f]))) return { ok: true, was };
       const value: Record<string, unknown> = { ...now.value, ...set, ...alongside(Object.fromEntries(Object.keys(fields).map((f) => [f, set[f] ?? null])), table.moved) };
       for (const f of emptied) delete value[f];
-      const r = await writeTeamRoom(scope, table.appId, recordsRoom(table.team, table.table), doer.rule ? ruleSession : session, [{ op: "set", id: on.id, value, ifSeq: now.seq }]);
-      if (r?.applied[0]) { if (doer.rule) wroteIt(table.appId, on.id, r.applied[0].seq); return { ok: true, was }; }
+      const room = recordsRoom(table.team, table.table), as = doer.rule ? ruleSession : session;
+      const comes = await comesBack(scope, table, on.id, now.value, value);
+      const r = await writeTeamRoom(scope, table.appId, room, as, [{ op: "set", id: on.id, value: comes.value, ifSeq: now.seq }, ...(comes.next ? [{ op: "set" as const, id: comes.next.id, value: comes.next.value, ifSeq: 0 }] : [])]);
+      const kept = r?.applied.find((a) => a.i === 0), next = comes.next && r?.applied.find((a) => a.i === 1);
+      if (kept) {
+        if (doer.rule) for (const a of next ? [kept, next] : [kept]) wroteIt(table.appId, a.i ? String(comes.next?.id) : on.id, a.seq);
+        // As it was made, so it goes with what made it. Should this not come through, it stays: a date too many is seen, one too few is not.
+        if (comes.drop) await writeTeamRoom(scope, table.appId, room, as, [{ op: "del", id: comes.drop.id, ifSeq: comes.drop.seq }]).catch(() => null);
+        return { ok: true, was };
+      }
+      // The record itself was not taken, so nothing comes after it yet.
+      if (next) await writeTeamRoom(scope, table.appId, room, as, [{ op: "del", id: String(comes.next?.id), ifSeq: next.seq }]).catch(() => null);
       if (barred(r)) return no(`In ${table.app}, you can't change this ${table.one}. Whoever manages the app says who can.`);
     }
     return no(`Somebody is changing this ${table.one} right now. Try again.`, true);
@@ -145,11 +178,10 @@ export async function addRecord(scope: CollabScope, app: string, table: string, 
 export async function dropRecord(scope: CollabScope, app: string, key: string, seq: number, doer: Doer = {}): Promise<boolean> {
   const at = await recordAt(app, key);
   if (!at) return false;
-  const { table, on } = at, mine = (t: unknown, id: unknown) => t === on.table && id === on.id;
+  const { table, on } = at;
   const now = await readRecord(scope, table, on.id);
   if (!now) return true;
-  const [said, links] = await Promise.all([readTeamRoom(scope, app, commentsRoom(table.team)), readTeamRoom(scope, app, linksRoom(table.team))]);
-  if (now.seq !== seq || said.some((e) => isObj(e.value) && mine(e.value.t, e.value.r)) || links.some((e) => { const l = linkEntryOf(e.id); return mine(l?.table, l?.id); })) return false;
+  if (now.seq !== seq || !(await untouched(scope, table, on.id))) return false;
   return !!(await writeTeamRoom(scope, app, recordsRoom(table.team, table.table), doer.rule ? ruleSession : session, [{ op: "del", id: on.id, ifSeq: seq }]))?.applied.length;
 }
 

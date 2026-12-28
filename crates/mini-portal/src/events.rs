@@ -2715,6 +2715,10 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "project.update" => "project.updated",
         "project.import" => "project.imported",
         "workspace.delete" | "project.delete" => "org.tree_changed",
+        // A project offered to, taken up by, or closed for another workspace: the two sides cannot see each other's places,
+        // so everyone is told only that their own lists are worth reading again.
+        "project.share_offer" | "project.share_accept" | "project.share_decline" | "project.share_withdraw" | "project.share_level"
+        | "project.share_end" => "org.tree_changed",
         "milestone.create" => "milestone.created",
         "milestone.update" => "milestone.updated",
         "milestone.delete" => "milestone.deleted",

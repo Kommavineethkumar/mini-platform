@@ -91,6 +91,8 @@ export type StatusValue = string | boolean;
 const plain = (s: string): string => s.replace(/[\s_-]+/g, " ").trim().toLowerCase();
 const DONE = /^(?:all )?(?:done|complete|completed|finished|closed|resolved|solved|fixed|shipped|delivered|released|published|paid|returned|received|sorted|won|hired|over)$/;
 const STATUS = /^(?:status|state|stage|progress|step|column)$/;
+/** An option that answers a question put to somebody. */
+const ANSWER = /^(?:approved|accepted|agreed|confirmed|signed off|granted|ok|okay|yes|no|offer|offered|declined|rejected|refused|denied|turned down|not approved|sent back|needs changes|changes needed|changes requested|cancelled|canceled|withdrawn)$/;
 /** An option that says the work is finished. "Not done" is not one. */
 export const saysDone = (option: string): boolean => DONE.test(plain(option));
 
@@ -123,7 +125,8 @@ export function statusFor(field: StatusField, board: BoardColumns, column: strin
   if (same !== undefined) return same;
   if (column === board.done) return field.options.find(saysDone) ?? null;
   if (at === 0) return field.options.find((o) => !saysDone(o)) ?? null;
-  const open = field.options.filter((o) => !saysDone(o));
+  // An answer is somebody's to give: a task that is begun does not approve what it is about.
+  const open = field.options.filter((o) => !saysDone(o) && !ANSWER.test(plain(o)));
   return open[1] ?? open[0] ?? null;
 }
 /** Which column a task is in for a record that says this. Null when the Board has none for it. */

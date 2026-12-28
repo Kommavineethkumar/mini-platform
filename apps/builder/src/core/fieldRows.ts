@@ -31,6 +31,8 @@ export interface FieldRow {
   kind?: string;
   /** The kind in words, where it needs its own ("One of the projects"). */
   kindWords?: string;
+  /** A choice whose words are not for changing. */
+  fixed?: true;
   /** Why it cannot be taken away. Absent: it can. */
   stays?: string;
 }
@@ -102,7 +104,7 @@ export function rowProblem(row: FieldRow, rows: readonly FieldRow[]): string | u
   if (!name) return row.stays || row.type !== "text" ? "Give it a name." : undefined;
   if (!/[\p{L}\p{N}]/u.test(name)) return "Use a letter or a number in the name.";
   if (rows.some((r) => r !== row && same(r.label) === name && rows.indexOf(r) < rows.indexOf(row))) return "There is a field with this name already.";
-  if (row.type === "choice") {
+  if (row.type === "choice" && !row.fixed) {
     const words = (row.options ?? []).map((o) => same(o.word)).filter(Boolean);
     if (new Set(words).size < words.length) return "Two of its words are the same.";
     if (words.length < 2) return "Give it at least two words to choose from.";
