@@ -112,5 +112,3 @@ export async function takeIn(draft: Draft, c: BuildChange, page: TeamPage, all: 
 }
 /** The changes of teammates that this app has whole, as it is now. */
 export const hasNow = (draft: Pick<Draft, "build" | "app">): string[] => { const at = new Set(kept(draft.app).map((t) => t.sha)); return (buildOf(draft)?.has ?? []).filter((h) => at.has(h.at)).map((h) => h.version); };
-/** An app of the person's own again. */
-export const stopBuilding = ({ build: _build, ...draft }: Draft): Draft => draft;

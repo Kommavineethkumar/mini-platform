@@ -157,7 +157,7 @@ const phase = (e) => (isPast(e) ? "after" : daysTo(e.day) > 1 ? "before" : "day"
 const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE = window.miniHome?.country || (navigator.language || "").split("-").pop();
 // Kept with the events, one for everybody.
 const currency = () => rows("events").sort((a, b) => a.demo - b.demo || a.createdAt - b.createdAt).find((e) => COINS.includes(e.currency))?.currency || COINS.find((c) => c.slice(0, 2) === HERE) || (/^(DE|FR|ES|IT|NL|IE|AT|PT)$/i.test(HERE) ? "EUR" : "USD");
-const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { minimumFractionDigits: 0, maximumFractionDigits: 0 }) }).format(n || 0);
+const money = (n) => written(n || 0, { style: "currency", currency: currency(), ...(n % 1 ? {} : { minimumFractionDigits: 0, maximumFractionDigits: 0 }) });
 const costOf = (list) => Math.round(list.reduce((n, x) => n + (x.price || 0), 0) * 100) / 100;
 /** When something ends: after its minutes, or else when the next one starts. */
 const endOf = (x, all) => (x.minutes ? ms(x.at) + x.minutes * 60000 : ms(all.find((y) => y.at > x.at)?.at || x.at));
@@ -404,7 +404,7 @@ function openRecord(table, r) {
 }
 function drawEvents() {
   const all = inOrder();
-  $("events").replaceChildren(...all.map((e) => { const left = partsOf("todos", "event", e.id).filter((x) => !x.done), late = left.filter((x) => x.due && daysTo(x.due) < 0).length, n = linesOf(e).length; return make("li", "item", make("div", "grow", button(e.name, "press", () => openEvent(e.id), `open ${e.id}`), make("p", "sub", line(nearWords(e.day), e.place, e.lead))), make("span", `sub ${late ? "bad" : ""}`, left.length ? `${left.length} to do${late ? `, ${late} late` : ""}` : isPast(e) ? "Over" : n ? count(n, "part") : "No plan yet")); }));
+  $("events").replaceChildren(...upTo("events", all, (e) => { const left = partsOf("todos", "event", e.id).filter((x) => !x.done), late = left.filter((x) => x.due && daysTo(x.due) < 0).length, n = linesOf(e).length; return make("li", "item", make("div", "grow", button(e.name, "press", () => openEvent(e.id), `open ${e.id}`), make("p", "sub", line(nearWords(e.day), e.place, e.lead))), make("span", `sub ${late ? "bad" : ""}`, left.length ? `${left.length} to do${late ? `, ${late} late` : ""}` : isPast(e) ? "Over" : n ? count(n, "part") : "No plan yet")); }));
   $("events-none").hidden = all.length > 0;
 }
 $("new").addEventListener("click", newEvent);

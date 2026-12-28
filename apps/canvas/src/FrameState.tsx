@@ -10,7 +10,7 @@
 // A copy board and a chat's board, which are only on this device, have none.
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabConflictError, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import { CollabConflictError, type MiniCollab } from "@mini/sdk";
 import { ago, Avatar, Button, frameHidden, Icon, MenuItem, MenuSep, motionLevel, Popover, useCollabRoom } from "@mini/kit";
 import type { ContextRow } from "./BoardContextMenu";
 import type { CanvasRoom } from "./collab";
@@ -26,7 +26,7 @@ import { isBox, type Doc, type ShapeId } from "./model";
 import { nameWithin } from "./render";
 import type { Layout } from "./spatial";
 import { around, meets, useSize } from "./TaskMark";
-import { besideBoard } from "./teamBoards";
+import { useBesideRoom } from "./useBesideRoom";
 import { FRAME_LABEL } from "./textLayout";
 import type { Viewport } from "./tools";
 import { useFrameLooks, type LooksHost } from "./useFrameLooks";
@@ -39,20 +39,6 @@ const NOT_SAVED = "This could not be saved. Try again in a moment.";
 const TOO_LATE = "Someone changed this frame’s mark at the same moment. Look at what it says now.";
 const NOT_UNDONE = "Someone changed this frame’s mark since, so it was left as it is.";
 
-type Room = CollabRoom<FrameStateValue, never>;
-/** The room beside the open board. A board without it is a board without marks. */
-function useStatesRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null): Room | null {
-  const [state, setState] = useState<{ canvas: CanvasRoom; room: Room } | null>(null);
-  useEffect(() => {
-    if (!collab || !canvas) return;
-    let live = true, opened: Room | null = null;
-    collab.room<FrameStateValue, never>(besideBoard(STATES_ROOM, canvas.name), { validate: stateProblem, presenceMs: 0, notifySetConfirmation: true }).then((r) => {
-      if (live && r.scope.key === canvas.scope.key) { opened = r; setState({ canvas, room: r }); } else r.close();
-    }, () => { /* the board works without its marks */ });
-    return () => { live = false; opened?.close(); };
-  }, [collab, canvas]);
-  return state?.canvas === canvas ? state.room : null;
-}
 
 /** How long a frame is something else before its mark says so: an edit and the mark set after it come by two rooms, in either order. */
 export const SETTLE_MS = 1200;
@@ -123,7 +109,7 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
   const h = useRef(o);
   h.current = o;
   const { room: canvas, doc, vp } = o;
-  const room = useStatesRoom(o.collab, canvas), state = useCollabRoom<FrameStateValue, never>(room);
+  const room = useBesideRoom<FrameStateValue>(o.collab, canvas, STATES_ROOM, stateProblem), state = useCollabRoom<FrameStateValue, never>(room);
   const ready = !!room && state.room === room && (state.status === "live" || state.status === "offline"), entries = ready ? state.entries : [];
   const me = canvas?.scope.self?.id ?? "me", canEdit = ready && !o.readOnly && !state.readOnly;
 

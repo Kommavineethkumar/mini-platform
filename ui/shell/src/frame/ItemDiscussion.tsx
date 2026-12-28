@@ -202,7 +202,7 @@ function Body({ t, item, hand, ...out }: { t: Thread | null; item: DiscussedItem
   const off = isAway(item.scope);
   if (t.status === "failed" || t.away && !t.messages.length && !off) return <div class="db"><StatePanel kind="error" title="Mini cannot load this discussion" message={t.error} action={{ label: "Try again", onClick: again }} /></div>;
   if (t.away && !t.messages.length) return <div class="db"><StatePanel kind="offline" title="You are offline" message={`The comments show when you are online again.${t.canWrite ? " What you write here goes out then." : ""}`} /></div>;
-  if (!t.messages.length) return <div class="db"><Empty icon="chat" title="No comments yet" sub={hand ? "The note you hand this over with starts the discussion." : "Say something about this, or mention a teammate with @."} /></div>;
+  if (!t.messages.length) return <div class="db"><Empty icon="chat" title={hand ? "No discussion yet" : "No comments yet"} sub={hand ? "The note you hand this over with starts it." : "Say something about this, or mention a teammate with @."} /></div>;
   return <Log t={t} again={again} {...out} />;
 }
 

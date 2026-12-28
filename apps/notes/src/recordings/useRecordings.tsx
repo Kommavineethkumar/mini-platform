@@ -12,7 +12,8 @@ import { micWords, record, type Clip, type Take } from "./mic";
 import { LONGEST_MS, SHORTEST_MS, SILENT, barsOf, newName, nameOf, recordingLink, recordingsOf, renamed, withWords, wordsUnder, type NoteRecording } from "./model";
 import { hush, keepHeard, seedRecording } from "./player";
 import { RecordingCard, type RecordingActs } from "./RecordingCard";
-import { Recorder, type Making } from "./Recorder";
+import { Recorder } from "../later";
+import type { Making } from "./Recorder";
 import { NoModel, wordsProblem, writtenOut } from "./words";
 
 export interface RecordingsOptions {

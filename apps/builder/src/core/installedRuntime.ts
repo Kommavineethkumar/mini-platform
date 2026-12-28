@@ -3,6 +3,7 @@ import type { MiniTeamGlobal } from "@mini/sdk/team-records.global";
 import type { RecordStore } from "./app/records";
 import type { OpenAnswer } from "./app/links";
 import type { newsLine, NewsConfig } from "./app/news";
+import type { tourWay, TourWayConfig } from "./app/tour";
 import type { SendAnswer } from "./app/sends";
 import type { AppHost } from "./app/runtime";
 import type { CallHow } from "./app/saving";
@@ -14,6 +15,9 @@ import type { visualRuntime } from "./visualRuntime";
 // another comes in as an argument.
 
 /** How an installed page talks to Mini once the shell's handshake has arrived. */
+/** Who hears each kind of message from Mini. */
+export type Heard = Record<string, ((m: Record<string, unknown>) => void)[]>;
+
 export interface InstalledHost {
   /** An action (`/api/v1/actions/invoke`): the visual studio's connected blocks. */
   call(action: string, input: unknown): Promise<unknown>;
@@ -52,6 +56,8 @@ export interface InstalledHost {
   opens(fn: (at: { table: string; record: string }) => void): void;
   /** Opens the app at one of its records, as if Mini had. */
   openAt(at: { table: string; record: string }): void;
+  /** Who hears each kind of message from Mini. The tour (core/app/tour.ts) adds itself. */
+  heard: Heard;
   /** Answers what Mini asks this view to do for the app's own `-shared` actions. Asked before `fn` is there, it waits. */
   commands(fn: (name: string, args: unknown) => Promise<unknown>): void;
   /** Subscribes to live `shared.data` change/ended notifications from Mini via the shell's multiplexed event stream. */
@@ -133,7 +139,8 @@ export function installedHost(): InstalledHost {
     for (const type of types) events.add(type);
     parent.postMessage({ mini: 1, type: "events.sub", types: [...events] }, "*");
   };
-  const heard: Record<string, ((m: Record<string, unknown>) => void)[]> = {
+  const heard: Heard = {
+    init: [],
     command: [command],
     context: [],
     "collab.scope": [],
@@ -413,6 +420,7 @@ export function installedHost(): InstalledHost {
       if (openedAt) fn(openedAt);
     },
     openAt: opened,
+    heard,
     commands: (fn) => resolveAnswerer(fn),
     onSharedEvent: (fn) => {
       const wrap = (m: Record<string, unknown>) => {
@@ -510,9 +518,10 @@ export function installedRuntime(
  * `caps.open` lets `mini.open` (app/links.ts) ask the shell to open a web address, and `caps.send` lets `mini.send`
  * (app/sends.ts) ask it to hand a task, a note or an event to another app, and `caps.show` lets `mini.show` (app/shows.ts) ask it to
  * open one thing in its own app.
+ * `way` and `tour`: the tour for someone who is new to the app (core/app/tour.ts).
  * `news` and `told`: what the app's maker says is new in this version, for someone who used an earlier one (core/app/news.ts).
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; shared?: boolean; records?: boolean; open?: boolean; send?: boolean; show?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }, news?: typeof newsLine, told?: NewsConfig) {
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; shared?: boolean; records?: boolean; open?: boolean; send?: boolean; show?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }, way?: typeof tourWay, tour?: TourWayConfig, news?: typeof newsLine, told?: NewsConfig) {
   const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean; uses?: string[] }): unknown } }).__mb;
 
   if (!mb) return;
@@ -572,6 +581,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
     // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
     { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length, uses: caps.uses ? [...caps.uses] : [] },
   );
+  if (way && tour) way(window, tour, (op, args) => fence().then(() => host.cap("storage.kv", op, args)), host.heard);
   // Outside Mini, or when Mini does not answer, there is nothing to tell.
   if (news && told) void fence().then(() => news(window, told, (op, args) => host.cap("storage.kv", op, args))).catch(() => undefined);
 }

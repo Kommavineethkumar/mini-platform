@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { commands, type CommandContext } from "./commands";
 import { textOf, type DocOp, type ShapeId } from "./model";
 import { copyText } from "./navigation";
-import { NotesPanel } from "./NotesPanel";
+import { NotesPanel } from "./later";
 import { slideOrder } from "./slides";
 import type { Layout } from "./spatial";
 import { deckNotes, deckWords, notesFrame, notesOf, notesScript, setNotesOps } from "./speakerNotes";

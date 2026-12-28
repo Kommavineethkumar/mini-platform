@@ -13,7 +13,7 @@ import { lineStart, showSpot } from "../placeView";
 import { booksOf, citesOf } from "../sources/parse";
 import type { Mode, Ref, Sel } from "../ui/types";
 import { gathersEdit } from "./edit";
-import { GatherList } from "./GatherList";
+import { GatherList } from "../later";
 import { flat, ownView, usedIn, type Gathered } from "./model";
 import { useRoom } from "./useRoom";
 

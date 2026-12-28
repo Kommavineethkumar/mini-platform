@@ -4,7 +4,7 @@ import type { CollabScope } from "@mini/sdk";
 import { useMemo } from "preact/hooks";
 import { type AppsView, badView, type ListedView, viewIdOf, viewKey, VIEWS_ROOM } from "./appsModel";
 import { mayTakeOff } from "./teamTables";
-import { placeName, useTeamRoom } from "./useTeamRoom";
+import { notReached, placeName, useTeamRoom } from "./useTeamRoom";
 
 export interface TeamViews {
   place: string;
@@ -21,7 +21,6 @@ export interface TeamViews {
   /** Takes it off for everyone. What comes back puts it there again. */
   takeOff: (v: ListedView) => Promise<() => Promise<void>>;
 }
-const notReached = () => Object.assign(new Error("not reached"), { code: "collab_offline" });
 
 /** Undefined in a personal workspace. */
 export function useTeamViews(team: CollabScope | undefined): TeamViews | undefined {

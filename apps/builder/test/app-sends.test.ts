@@ -68,7 +68,7 @@ describe("mini.send in the page", () => {
     for (const other of ["document.title = 'x';", "sendMail(); gemini.send(); x.mini.send(); mini.sender();"]) expect(surfacesOf(page(other))).not.toHaveProperty("sends");
     expect(deriveCaps(page(SEND), [], []).caps).toEqual([]);
     expect(appBootSource({ inbox: false, reminders: false })).not.toContain(PREVIEW_SEND_MESSAGE);
-    expect(Object.keys(unzipStored(installPackage(draft(page(SEND))))).sort()).toEqual(["builder-source.json", "icon.svg", "manifest.json", "ui/index.html"]);
+    expect(Object.keys(unzipStored(installPackage(draft(page(SEND))))).sort()).toEqual(["builder-source.json", "icon.svg", "manifest.json", "ui/index.html", "ui/tour.js"]);
   });
 
   it("sends after a press, one thing for each press, with the way back to the app", async () => {

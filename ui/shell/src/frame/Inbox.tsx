@@ -24,7 +24,7 @@ import { readSeveral, undoSeveral } from "../state/inboxSeveral";
 import { WALK_FROM, openWalk, walkable } from "../state/inboxWalk";
 import { noteWords } from "../state/itemDiscussions";
 import { contexts, reviewRequestId } from "../state/store";
-import { openAnswer } from "../state/inboxAnswer";
+import { answerAt, openAnswer } from "../state/inboxAnswer";
 import { focusOrigin, returnFocus } from "./focusReturn";
 import { InboxAccess } from "./InboxAccess";
 import { InboxAppAsk } from "./InboxAppAsk";
@@ -346,6 +346,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                         <div class="inbox-line" title={`${v.by} ${v.what} ${v.title}`}>{v.by} {v.what}</div>
                         <div class="inbox-title" title={v.title}>{listed(v.title)}</div>
                         <InboxSaid it={v.item} said={v.said} fresh={v.unread} />
+                        {v.also && !answerAt(v.item.key).open && <div class="inbox-said"><b>{v.also.who}</b> {v.also.words}</div>}
                         <InboxPicks it={v.item} who={v.who} fresh={v.unread} says={says.has(v.item.key)} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
                         <InboxAccess it={v.item} fresh={v.unread} />
                         <InboxAppAsk it={v.item} fresh={v.unread} />

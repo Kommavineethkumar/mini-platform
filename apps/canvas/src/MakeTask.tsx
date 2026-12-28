@@ -12,7 +12,7 @@ import { commands, type CommandContext } from "./commands";
 import { KIND_NAME } from "./kinds";
 import type { ThreadView } from "./feedback";
 import type { Doc, Rect, ShapeId } from "./model";
-import { besideBoard } from "./teamBoards";
+import { useBesideRoom } from "./useBesideRoom";
 import type { Viewport } from "./tools";
 import {
   boardNow, canBeTask, CREATE_TASK, isThreadLink, linkProblem, LIST_MAX, LIST_TASKS, READ_MS, readBoard, threadWords, linksOf, LIST_PEOPLE, madeFrom, makeShapeTask, MAKING_MS, NOTES_MAX, openTask, standing, taskPlace, TASKS_ROOM, taskWords, TITLE_MAX, useBoardReads,
@@ -113,19 +113,6 @@ export function MakeTaskDialog(p: MakeTaskProps) {
 }
 
 type TaskRoom = CollabRoom<LinkValue, never>;
-/** The team board's room of links, while there is one to open. A board without it is a board without marks. */
-function useTaskRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null): TaskRoom | null {
-  const [state, setState] = useState<{ canvas: CanvasRoom; room: TaskRoom } | null>(null);
-  useEffect(() => {
-    if (!collab || !canvas) return;
-    let live = true, opened: TaskRoom | null = null;
-    collab.room<LinkValue, never>(besideBoard(TASKS_ROOM, canvas.name), { validate: linkProblem, presenceMs: 0, notifySetConfirmation: true }).then((r) => {
-      if (live && r.scope.key === canvas.scope.key) { opened = r; setState({ canvas, room: r }); } else r.close();
-    }, () => { /* the board works without its links */ });
-    return () => { live = false; opened?.close(); };
-  }, [collab, canvas]);
-  return state?.canvas === canvas ? state.room : null;
-}
 
 /** Shorter than the time a shape stays taken, so a task that waits for an approval is given up before someone else may start. */
 const CREATE_MS = MAKING_MS - 30_000;
@@ -175,7 +162,7 @@ export function useBoardTasks(o: {
   const [seen, setSeen] = useState<readonly string[]>([]);
   const reads = useBoardReads(place, seen);
   const linked = useLinkedTasks(place, canvas?.name);
-  const room = useTaskRoom(o.collab, reads.installed && place ? canvas : null);
+  const room = useBesideRoom<LinkValue>(o.collab, reads.installed && place ? canvas : null, TASKS_ROOM, linkProblem);
   const state = useCollabRoom<LinkValue, never>(room);
   const entries = room && state.room === room ? state.entries : [], ready = !!room && state.room === room && (state.status === "live" || state.status === "offline");
   const me = scope?.self?.id ?? "me", [tick, redraw] = useReducer((n: number) => n + 1, 0);
