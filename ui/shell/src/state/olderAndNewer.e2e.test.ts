@@ -194,7 +194,7 @@ it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a request added from any
     // Sent again after an answer that was lost: it is there once.
     expect(await add("r-1", "New chairs")).toMatchObject({ ok: true, name: "New chairs", key: "record:requests:r-1" });
     if (!chairs.ok || !lamp.ok) throw new Error("not added");
-    const seen = await until("both", async () => { const r = await rows.load(); return r.length === 2 && r; }), first = seen.find((r) => r.id === "r-1")?.value as object;
+    const seen = await until("both", async () => { const r = await rows.load(); return r.length === 2 ? r : null; }), first = seen.find((r) => r.id === "r-1")?.value as object;
     expect(first).toMatchObject({ what: "New chairs", details: "By Friday", status: "New", addedBy: "Cleo" });
     await rows.set("r-1", { ...first, status: "Doing" } as never, first as never);
     await records.checked;
