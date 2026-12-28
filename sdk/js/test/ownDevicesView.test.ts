@@ -41,7 +41,7 @@ it("offers it beside sharing, says where the copy goes and who sees it, and only
   // The line at rest asks nothing, so it stays a line.
   expect(bar()?.hasAttribute("data-open")).toBe(false);
   await press("Use on my other computers");
-  expect(bar()?.textContent).toContain("A copy of your 3 records, saved views and layout goes to Design, where only you can see it. Pictures and files stay on the computer you added them on.");
+  expect(bar()?.textContent).toContain("A copy of your 3 records, saved views, templates and layout goes to Design, where only you can see it. Pictures and files stay on the computer you added them on.");
   await press("Use on my other computers", false);
   expect(s.d.start).not.toHaveBeenCalled();
   await press("Use on my other computers");
@@ -99,6 +99,6 @@ it("the same thing changed on two computers: both are shown, and the person choo
 it("says what happened, that it waits for the connection, and what is too large", () => {
   expect(setup({ at: "on", notice: "A record you changed here was removed on your other computer. It is kept." }).says()).toMatchObject({ text: expect.stringContaining("It is kept."), buttons: ["Got it"] });
   expect(setup({ at: "on", offline: true }).says()?.more).toBe("You are offline. What you change goes to your other computers when you are back.");
-  expect(setup({ at: "on", large: 1 }).says("devices")?.more).toContain("1 record is too large to go along and stays here.");
+  expect(setup({ at: "on", large: 1 }).says("devices")?.more).toContain("1 item is too large to go along and stays here.");
   expect(setup({ at: "off", offline: true }).says()?.buttons).toEqual(["Share"]);
 });

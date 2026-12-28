@@ -1,4 +1,4 @@
-// A made app on a person's other computers (docs/design/builder-own-devices.md). Their own records, saved views and layout stay
+// A made app on a person's other computers (docs/design/builder-own-devices.md). Their own records, saved views, templates and layout stay
 // in the app's own storage, where the app reads them; this keeps a copy in rooms of the Portal that belong to that one person,
 // and brings what another computer of theirs changed back into the storage. Off until the person turns it on.
 //
@@ -42,7 +42,7 @@ export interface OwnState {
   /** `none`: this workspace has nothing for it. `asked`: it is on elsewhere, and this computer has records of its own. */
   at: "none" | "off" | "asked" | "on";
   busy: boolean; offline: boolean;
-  /** How many records are too large to go along. */
+  /** How many records, or lists of views or templates, are too large to go along. */
   large: number;
   problem?: string;
   notice?: string;

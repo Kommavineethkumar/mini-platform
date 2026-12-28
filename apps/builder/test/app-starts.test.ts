@@ -149,6 +149,20 @@ describe("what a new record starts from", () => {
     expect(api.list()[0]?.state.set).toEqual({ client: "c9", kind: "Phone", price: "70", nothing: "x" });
   });
 
+  it("made in a version of the app where a field was of another kind fills in what this one can take, and says so of nothing else", async () => {
+    await open();
+    // A link to a customer in another app, a day, a number and yes or no there; a line of text, a number, a day and a number here.
+    await api.save({ name: "Newer", state: { set: { name: { ref: "local.crm/customer/7", name: "Acme" }, notes: { in: 3 }, cost: "about 9", due: "Friday", ready: "Yes", kind: "Desk" } } });
+    await open();
+    start("Newer");
+    expect(form.read()).toMatchObject({ name: "Acme", notes: null, cost: null, due: null, ready: false, kind: "Desk" });
+    expect($("#form .mk-start [role=status]").textContent).toBe("Fills in: Name, Kind");
+    // Changed here, it keeps what only the other version can show.
+    await press("Edit template");
+    await submit("Newer still");
+    expect(api.list()[0]?.state.set).toEqual({ name: { ref: "local.crm/customer/7", name: "Acme" }, notes: { in: 3 }, cost: "about 9", due: "Friday", ready: "Yes", kind: "Desk" });
+  });
+
   it("is made from a record that is there: not its name, nor what each one starts with, and days from when it was made", async () => {
     const made = Date.now() - 5 * 864e5;
     const values = { id: "a1", createdAt: made, name: "Ann's phone", tag: "PH-2", kind: "Phone", cost: 300, due: day(2), seen: null, notes: "Ask Ann" };

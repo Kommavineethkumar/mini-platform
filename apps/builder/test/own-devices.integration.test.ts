@@ -5,17 +5,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Window } from "happy-dom";
 import { expect, it } from "vitest";
-import { hasOlder, team, until } from "../../../tools/e2e/two-people";
-import { withApp } from "../src/core/app/history";
-import { draftOf } from "../src/core/blueprints";
-import { installPackage } from "../src/core/package";
+import { hasOlder, moduleOf, team, until, type Version } from "../../../tools/e2e/two-people";
+import type * as History from "../src/core/app/history";
+import type * as Blueprints from "../src/core/blueprints";
+import type * as Package from "../src/core/package";
 
 const APP = "local.deals";
 const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Deals</title>
 <script type="application/json" data-mini-tables>{"deals":{"one":"deal","many":"deals","title":"name","fields":{"name":"text!","stage":"text","note":"text"}}}</script></head><body><main class="page"><h1>Deals</h1><ul id="list"></ul></main><script>
-  const deals = mini.table("deals"), views = mini.views("deals"), draw = function () { document.getElementById("list").textContent = deals.all().map(function (r) { return r.name + " " + (r.stage || "-") + " " + (r.note || "-"); }).sort().join("|"); };
+  const deals = mini.table("deals"), views = mini.views && mini.views("deals"), draw = function () { document.getElementById("list").textContent = deals.all().map(function (r) { return r.name + " " + (r.stage || "-") + " " + (r.note || "-"); }).sort().join("|"); };
   deals.onChange(draw); draw();
-  window.deals = deals; window.views = views; window.local = localStorage;
+  window.deals = deals; window.views = views; window.starts = mini.starts && mini.starts("deals"); window.local = localStorage;
 </script></body></html>`;
 // biome-ignore lint/suspicious/noExplicitAny: what the page hands out, and answers of the host
 type Json = any;
@@ -46,7 +46,7 @@ async function open(p: Person) {
   await started;
   const bar = () => (win.document.querySelector("[data-mini-team-bar]") as HTMLElement | null)?.textContent ?? "";
   return {
-    win, bar, list: () => win.document.getElementById("list").textContent as string, deals: win.deals as Json, views: win.views as Json, local: win.local as Storage,
+    win, bar, list: () => win.document.getElementById("list").textContent as string, deals: win.deals as Json, views: win.views as Json, starts: win.starts as Json, local: win.local as Storage,
     press: async (label: string) => {
       const b = await until(`“${label}” in: ${bar()}`, () => [...win.document.querySelectorAll("[data-mini-team-bar] button")].find((x: Json) => x.textContent === label && !x.disabled) as Json);
       const e = new win.MouseEvent("click", { bubbles: true, cancelable: true });
@@ -57,14 +57,19 @@ async function open(p: Person) {
   };
 }
 
-const dealsApp = () => installPackage({ ...withApp(draftOf("focus"), { html: HTML, header: { name: "Deals", description: "Deals.", icon: "grid", permissions: [] } } as never), id: APP, name: "Deals", version: "1.0.0", teamKey: "k3y9" });
+/** The app as Builder of that version packs it. */
+const dealsApp = async (by: Version = "newer", version = "1.0.0") => {
+  const part = <T>(name: string) => moduleOf<T>(by, `apps/builder/src/core/${name}.ts`);
+  const [{ withApp }, { draftOf }, { installPackage }] = await Promise.all([part<typeof History>("app/history"), part<typeof Blueprints>("blueprints"), part<typeof Package>("package")]);
+  return installPackage({ ...withApp(draftOf("focus"), { html: HTML, header: { name: "Deals", description: "Deals.", icon: "grid", permissions: [] } } as never), id: APP, name: "Deals", version, teamKey: "k3y9" });
+};
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("Kim finds the records, views and layout of a made app on the other computer; both change something and nothing is lost; Lee sees none of it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mini-own-devices-")), pages: { close(): Promise<void> }[] = [];
   const t = await team({ people: ["Kim", "Lee"], apps: [] });
   try {
     const file = join(dir, `${APP}.minipkg`);
-    writeFileSync(file, dealsApp());
+    writeFileSync(file, await dealsApp());
     const at = async (p: Person) => { const o = await open(p); pages.push(o); return o; };
     const desk = t.of("Kim"), lee = t.of("Lee"), laptop = await t.join({ name: "Laptop", sameAs: "Kim" });
     expect(laptop.id).toBe(desk.id);
@@ -142,7 +147,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("records Kim shares with the workspace o
   const t = await team({ people: ["Kim", "Lee"], apps: [] });
   try {
     const file = join(dir, `${APP}.minipkg`);
-    writeFileSync(file, dealsApp());
+    writeFileSync(file, await dealsApp());
     const at = async (p: Person) => { const o = await open(p); pages.push(o); return o; };
     const desk = t.of("Kim"), lee = t.of("Lee"), laptop = await t.join({ name: "Laptop", sameAs: "Kim" });
     for (const p of [desk, laptop, lee]) await p.install(file);
@@ -168,7 +173,7 @@ updates("with a Portal from before nothing is offered and the app works as it di
   const t = await team({ people: ["Kim"], apps: [], portal: "older" });
   try {
     const file = join(dir, `${APP}.minipkg`);
-    writeFileSync(file, dealsApp());
+    writeFileSync(file, await dealsApp());
     const at = async (p: Person) => { const o = await open(p); pages.push(o); return o; };
     const desk = t.of("Kim"), laptop = await t.join({ name: "Laptop", sameAs: "Kim" });
     for (const p of [desk, laptop]) await p.install(file);
@@ -198,7 +203,7 @@ updates("a computer whose Mini is from before keeps its own records and takes no
   const t = await team({ people: ["Kim"], apps: [] });
   try {
     const file = join(dir, `${APP}.minipkg`);
-    writeFileSync(file, dealsApp());
+    writeFileSync(file, await dealsApp());
     const at = async (p: Person) => { const o = await open(p); pages.push(o); return o; };
     const desk = t.of("Kim"), laptop = await t.join({ name: "Laptop", sameAs: "Kim", mini: "older" });
     for (const p of [desk, laptop]) await p.install(file);
@@ -223,12 +228,105 @@ updates("a computer whose Mini is from before keeps its own records and takes no
   } finally { await Promise.all(pages.map((p) => p.close().catch(() => {}))); await t.end(); rmSync(dir, { recursive: true, force: true }); }
 }, 300_000);
 
+/** The names of somebody's own templates. */
+const names = (o: Json) => o.starts.list().map((v: Json) => v.name).sort().join(", ");
+const turnOn = async (o: Json) => {
+  await o.press("Use on my other computers");
+  await until("the question", () => o.bar().includes("where only you can see it"));
+  await o.press("Use on my other computers");
+  await until("that it is on", () => o.bar().includes("They are on your other computers too."));
+};
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Kim's own templates come along: made, changed and removed on either computer, both at once with no connection too; Lee has none", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mini-own-devices-")), pages: { close(): Promise<void> }[] = [];
+  const t = await team({ people: ["Kim", "Lee"], apps: [] });
+  try {
+    const file = join(dir, `${APP}.minipkg`);
+    writeFileSync(file, await dealsApp());
+    const at = async (p: Person) => { const o = await open(p); pages.push(o); return o; };
+    const desk = t.of("Kim"), lee = t.of("Lee"), laptop = await t.join({ name: "Laptop", sameAs: "Kim" });
+    for (const p of [desk, laptop, lee]) await p.install(file);
+    const a = await at(desk), yard = { set: { stage: "New", note: "Ask for half first" } };
+    // A template alone, before there is any record.
+    await a.starts.save({ name: "Yard", state: yard });
+    await a.starts.save({ name: "Shop", state: { set: { stage: "Won" } } });
+    a.deals.add({ name: "Acme", stage: "New" });
+    await turnOn(a);
+    const b = await at(laptop);
+    await until("both templates on the laptop", () => names(b) === "Shop, Yard");
+    expect(b.starts.list().find((v: Json) => v.name === "Yard")).toMatchObject({ state: yard, team: false, may: true });
+
+    // Both open: a new one, a change and a removal go over.
+    await b.starts.save({ name: "Train", state: { set: { note: "From the train" } } });
+    await until("the laptop's at the desk", () => names(a) === "Shop, Train, Yard");
+    const id = (o: Json, name: string) => o.starts.list().find((v: Json) => v.name === name)?.id;
+    await a.starts.remove(id(a, "Shop"));
+    await until("the removal on the laptop", () => names(b) === "Train, Yard");
+
+    // No connection on the laptop: one more on each, another one changed on each.
+    await laptop.offline();
+    await b.starts.save({ name: "Tunnel", state: { set: { stage: "Lost" } } });
+    await b.starts.save({ id: id(b, "Train"), name: "Train", state: { set: { note: "Changed on the train" } } });
+    await a.starts.save({ name: "Office", state: { set: { stage: "Paid" } } });
+    await a.starts.save({ id: id(a, "Yard"), name: "Yard, spring", state: yard });
+    await new Promise((r) => setTimeout(r, 3000));
+    await laptop.online();
+    await until("all of it, on both", () => [a, b].every((x) => names(x) === "Office, Train, Tunnel, Yard, spring"), 90_000);
+    for (const x of [a, b]) expect(x.starts.list().find((v: Json) => v.name === "Train").state.set.note).toBe("Changed on the train");
+    expect(b.bar()).not.toContain("on two computers");
+
+    const l = await at(lee);
+    await until("Lee's line", () => l.bar());
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(l.starts.list()).toEqual([]);
+    // Kim stops it: each computer keeps what it has.
+    await a.press("My computers");
+    await a.press("Stop everywhere and delete the copy");
+    await until("that it is off on the laptop", () => b.bar().includes("What is here stays here."), 30_000);
+    expect([names(a), names(b)]).toEqual(["Office, Train, Tunnel, Yard, spring", "Office, Train, Tunnel, Yard, spring"]);
+  } finally { await Promise.all(pages.map((p) => p.close().catch(() => {}))); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+}, 300_000);
+
+updates("templates and a computer whose app is from an older Builder: it takes none away, and has them once the app is updated", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mini-own-devices-")), pages: { close(): Promise<void> }[] = [];
+  const t = await team({ people: ["Kim"], apps: [] });
+  try {
+    const now = join(dir, "now.minipkg"), was = join(dir, "was.minipkg");
+    writeFileSync(now, await dealsApp("newer", "1.1.0"));
+    writeFileSync(was, await dealsApp("older"));
+    const at = async (p: Person) => { const o = await open(p); pages.push(o); return o; };
+    const desk = t.of("Kim"), laptop = await t.join({ name: "Laptop", sameAs: "Kim" });
+    await desk.install(now);
+    await laptop.install(was);
+    const a = await at(desk);
+    a.deals.add({ name: "Acme", stage: "New" });
+    await a.starts.save({ name: "Yard", state: { set: { note: "Ask for half first" } } });
+    await turnOn(a);
+
+    const b = await at(laptop);
+    await until("the line on the laptop", () => b.bar());
+    b.deals.add({ name: "Birch", stage: "New" });
+    b.local.setItem("app:view:deals", "board");
+    await new Promise((r) => setTimeout(r, 4000));
+    expect([names(a), b.starts]).toEqual(["Yard", undefined]);
+    await a.starts.save({ name: "Shop", state: { set: { stage: "Won" } } });
+    await new Promise((r) => setTimeout(r, 2500));
+    await b.close();
+
+    await laptop.install(now);
+    const c = await at(laptop);
+    await until("both templates and both records, on both", async () => { if (c.bar().includes("Add this computer")) await c.press("Add this computer"); return [a, c].every((x) => names(x) === "Shop, Yard" && x.list() === "Acme New -|Birch New -"); }, 30_000);
+    await c.starts.save({ name: "Train", state: { set: { note: "From the train" } } });
+    await until("the laptop's at the desk", () => names(a) === "Shop, Train, Yard");
+  } finally { await Promise.all(pages.map((p) => p.close().catch(() => {}))); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+}, 300_000);
+
 it.skipIf(!process.env.MINI_E2E_BINARY)("an app Kim keeps for one person alone is in the Library of the other computer and can be added there; Lee never sees it", async () => {
   const t = await team({ people: ["Kim", "Lee"], apps: [] });
   try {
     const desk = t.of("Kim"), lee = t.of("Lee"), laptop = await t.join({ name: "Laptop", sameAs: "Kim" });
     // What the Share window sends (ui/shell/src/pages/library/ShareApp.tsx).
-    const r = await desk.call("POST", "/packages/publish", { base64: Buffer.from(dealsApp()).toString("base64"), account: desk.account, scope: { kind: "user", id: desk.id } });
+    const r = await desk.call("POST", "/packages/publish", { base64: Buffer.from(await dealsApp()).toString("base64"), account: desk.account, scope: { kind: "user", id: desk.id } });
     expect(r.listing).toMatchObject({ status: "approved", scopeKind: "user" });
     const has = async (p: Person): Promise<Json> => ((await p.call("GET", "/catalog?context=current&refresh=1")) as Json[]).find((e) => e.packageId === APP);
     const there = await until("the app in the other Library", () => has(laptop));

@@ -1,6 +1,6 @@
 # A made app on a person's other computers
 
-Someone who uses an app made in Builder on two computers finds the same records, saved views and layout on both. Records they share
+Someone who uses an app made in Builder on two computers finds the same records, saved views, templates and layout on both. Records they share
 with their workspace came along already (`builder-team-data.md`); this is for the ones that only they can see.
 
 ## What a person gets
@@ -32,7 +32,7 @@ Offline, the app goes on as before and says that the changes wait. They go when 
 - What the widget shows, reminders, and the mark that example records were shown once.
 - The app's chat and versions in Builder, and the app itself while it is only on the computer it was made on: publish it or show it to
   the team to have it on another.
-- A record larger than about 63 KB. **My computers** says how many there are. An app with more than 2,000 records in one table cannot turn it on.
+- A record larger than about 63 KB, or a table's list of own views or templates that is. **My computers** says how many there are. An app with more than 2,000 records in one table cannot turn it on.
 
 ## How it works
 
@@ -40,7 +40,7 @@ Offline, the app goes on as before and says that the changes wait. They go when 
   and with what both agreed on last (`own/v1/…` in the app's storage). So it can tell a change here from one there and from both.
 - What comes in is written only over the exact value it was compared with, so what the page saves in the same moment is never lost.
 - The rooms are of the kind `person` (`PORTAL_API.md`): the path names no person, the Portal takes the one who asks. Rooms are
-  `own.<key>.t-<table>` for the records and `own.<key>.set` for views, layout and the mark that it is on. `<key>` is the app's own, as for shared records.
+  `own.<key>.t-<table>` for the records and `own.<key>.set` for views, templates, layout and the mark that it is on. `<key>` is the app's own, as for shared records.
 - It runs inside the app's page, so it goes on while the app is open. A computer whose app is closed catches up when it opens.
 - It needs a Portal and a Mini that know these rooms. With an older one the app offers nothing and works as before. An app gets the
   offer when it is built or updated with a Builder that has it.
