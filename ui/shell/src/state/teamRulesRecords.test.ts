@@ -9,8 +9,8 @@ import { ruleId, ruleValue, runsOf, type RuleWords } from "@mini/types/teamRules
 type Entry = { value: unknown; seq: number; by: string; at: number };
 type Task = Record<string, unknown> & { id: string; title: string; column: string; assignee: string | null; updatedAt: number };
 const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, seq: 0, me: "u_ben", viewer: false, down: false, bodies: [] as Record<string, unknown>[], tell: null as ((e: object) => void) | null, short: false }));
-const table = vi.hoisted(() => (app: string, name: string, one: string, many: string, team: string | null, fields: Record<string, string>, enums: Record<string, string[]>, required: string[] = []) => [
-  { id: `${app}.${name}.list.v1`, appId: app, appName: app.replace("local.", "").replace(/^./, (c) => c.toUpperCase()), sideEffect: "none", input: { type: "object", properties: Object.fromEntries(Object.entries(enums).map(([k, v]) => [k, { type: "string", enum: v }])) },
+const table = vi.hoisted(() => (app: string, name: string, one: string, many: string, team: string | null, fields: Record<string, string>, enums: Record<string, string[]>, required: string[] = [], links: Record<string, string> = {}) => [
+  { id: `${app}.${name}.list.v1`, appId: app, appName: app.replace("local.", "").replace(/^./, (c) => c.toUpperCase()), sideEffect: "none", input: { type: "object", properties: Object.fromEntries([...Object.entries(enums).map(([k, v]) => [k, { type: "string", enum: v }]), ...Object.entries(links).map(([k, v]) => [k, { type: "string", description: `Filled in on the page of a ${v}: the exact name of a ${v}, or its id` }])]) },
     output: { type: "object", "x-record": { one, many, title: "name", ...(team ? { team } : {}), fields }, properties: { items: { type: "array", items: { type: "object", properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } } },
   { id: `${app}.${name}.add.v1`, appId: app, sideEffect: "write", input: { type: "object", properties: {}, required } },
 ]);
@@ -56,6 +56,7 @@ vi.mock("../api/client", async (orig) => {
   };
   const actions = async () => (APPS.on ? [
     ...table("local.pipeline", "leads", "Lead", "Leads", "k3y9k3y9", { name: "text", stage: "choice", source: "choice", paid: "yesno", call: "date", owner: "text" }, { stage: ["New", "Talking", "Won", "Lost"], source: ["Website", "Friend"] }).map((a) => (APPS.moved && a.output ? { ...a, output: { ...a.output, "x-record": { ...a.output["x-record"], moved: APPS.moved } } } : a)),
+    ...table("local.pipeline", "notes", "Note", "Notes", "k3y9k3y9", { name: "long", lead: "link" }, {}, ["name", "lead"], { lead: "lead" }),
     ...table("local.visits", "visits", "Visit", "Visits", "v1s1ts00", { name: "text", day: "date", host: "text", state: "choice" }, { state: ["Planned", "Done"] }, ["name", "day"]),
     ...table("local.mine", "things", "Thing", "Things", null, { name: "text" }, {}),
   ] : []);
@@ -244,6 +245,11 @@ describe("what a rule does in an app", () => {
     expect(visits()).toEqual([]);
     expect(said("r1")).toMatchObject({ stage: "Won" }); expect(said("r1")).not.toHaveProperty("call");
     await settle(); expect(runs()).toHaveLength(1);
+  });
+  it("links a new record to the one it is about, where that belongs to one, and says what is missing where it cannot", async () => {
+    rule("won", { when: WON.when, does: [{ do: "record", app: LEAD.app, table: "notes", one: "note", many: "notes", title: "Call them", fields: [] }] }); await win();
+    expect(Object.values(room("local.pipeline", "k3y9k3y9.t-notes")).map((e) => e.value)).toEqual([expect.objectContaining({ name: "Call them: Acme", lead: "r1" })]);
+    expect(await addRecord(here(), "local.pipeline", "notes", { name: "Loose" })).toMatchObject({ ok: false });
   });
   it("leaves what somebody has changed since, or written about", async () => {
     rule("won", VISITS_TOO); await win();

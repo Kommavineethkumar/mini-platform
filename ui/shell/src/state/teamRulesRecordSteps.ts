@@ -24,8 +24,8 @@ function filled(v: RuleValue, f: MadeField | undefined, who: Actor): string | bo
 const said = (v: unknown, f: MadeField | undefined): string => (typeof v === "string" && (f?.type === "date" || f?.type === "datetime") ? dayWords(v) : String(v));
 const NOT_HERE = "it is not in your Mini, or does not share its records";
 
-/** Add a record named after what the rule is about. `id` is the same when a run that was cut short goes on, so it is there once. */
-export async function addFor(scope: CollabScope, s: Extract<RecordStep, { do: "record" }>, words: string, who: Actor, id: string): Promise<StepDone> {
+/** Add a record named after what the rule is about, and linked to it where they are of one app. `id` is the same when a run that was cut short goes on, so it is there once. */
+export async function addFor(scope: CollabScope, s: Extract<RecordStep, { do: "record" }>, words: string, who: Actor, id: string, item?: RunItem): Promise<StepDone> {
   const not = (why: string): StepDone => ({ ok: false, words: `No ${s.one} was added in ${s.app.name}: ${why}` });
   // A project may not be everybody's, and what is added is.
   if (scope.kind !== "workspace") return not("a rule of a project cannot add to what the whole workspace has");
@@ -33,7 +33,7 @@ export async function addFor(scope: CollabScope, s: Extract<RecordStep, { do: "r
   if (!t) return not(NOT_HERE);
   const name = s.title ? madeTitle(s.title, words, NAME_MAX) : [...words].slice(0, NAME_MAX).join("");
   const fields: RecordFields = { ...Object.fromEntries(s.fields.map((f) => [f.field, filled(f.value, t.fields.find((x) => x.name === f.field), who)])), [t.title]: name };
-  const r = await addRecord(scope, s.app.id, s.table, fields, { rule: true, id });
+  const r = await addRecord(scope, s.app.id, s.table, fields, { rule: true, id, ...(item?.app === s.app.id ? { about: item.key } : {}) });
   return r.ok ? { ok: true, words: `Added the ${t.one} “${r.name}” in ${t.app}`, back: { kind: "record", app: s.app.id, key: r.key, seq: r.seq } } : not(lower(r.why, t.app));
 }
 

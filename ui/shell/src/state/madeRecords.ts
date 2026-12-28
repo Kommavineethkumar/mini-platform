@@ -3,7 +3,7 @@
 // room the app itself keeps the record in. It asks for nothing the person could not do in the app: a viewer gets the Portal's no.
 import type { CollabScope, Context } from "@mini/types";
 import type { CoreAnswer, CoreEntry } from "@mini/types/coreRoom";
-import { commentsRoom, linkEntryOf, linksRoom, recordKeyOf, recordOfKey, recordsRoom, type RecordAt } from "@mini/types/recordLinks";
+import { commentsRoom, linkEntryOf, linkTo, linksRoom, recordKeyOf, recordOfKey, recordsRoom, type RecordAt } from "@mini/types/recordLinks";
 import type { RecordFields, RecordSet } from "@mini/types/sharedItem";
 import { appLine, changesFor, type MadeAction, type MadeTable, madeTables, tableOf } from "@mini/sdk/madeRecords";
 import { api, HostError } from "../api/client";
@@ -94,13 +94,14 @@ export async function setRecord(scope: CollabScope, app: string, key: string, fi
 const EMPTY: Record<MadeTable["fields"][number]["type"], unknown> = { text: "", long: "", email: "", url: "", number: null, date: null, datetime: null, link: null, yesno: false, choice: "", list: [] };
 export type RecordAdded = { ok: true; key: string; name: string; seq: number; /** It was there already, by the same id. */ there?: true } | { ok: false; why: string; away?: true };
 /** Add a record as the app's own page does. Each field is held to what the table declares, and one that every record needs has to be given. `id` names it when the same thing may be asked for twice. */
-export async function addRecord(scope: CollabScope, app: string, table: string, fields: RecordFields, doer: Doer & { id?: string } = {}): Promise<RecordAdded> {
+export async function addRecord(scope: CollabScope, app: string, table: string, fields: RecordFields, doer: Doer & { id?: string; /** The record of the same app it is about: it is linked to that one. */ about?: string } = {}): Promise<RecordAdded> {
   const no = (why: string): RecordAdded => ({ ok: false, why });
   try {
     const t = tableOf(await sharedTables(), app, table) as SharedTable | undefined;
     if (!t) return no("This app does not share its records with the workspace.");
     if (scope.kind !== "workspace") return no("These records are not shared here.");
-    const given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null && v !== "")), set = changesFor(t, given);
+    const given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null && v !== "")), from = doer.about ? await recordAt(app, doer.about) : null, link = from && linkTo(t, from.table.one);
+    const fits = changesFor(t, given), set = fits && { ...fits, ...(from && link && !(link in given) ? { [link]: from.on.id } : {}) };
     if (!set) return no(`${t.app} has no such field in its ${t.many}.`);
     const left = [t.title, ...(t.required ?? [])].find((n) => !(n in set));
     if (left) return no(`${t.app} needs “${t.fields.find((f) => f.name === left)?.words ?? left}” for a new ${t.one}.`);

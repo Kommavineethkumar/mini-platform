@@ -3,7 +3,7 @@
 // with the SDK's own readers, as Schedule and Mini read it.
 import { describe, expect, it } from "vitest";
 import { movedTo, parseDatesList } from "@mini/sdk/dates";
-import { madeTables, recordName } from "@mini/sdk/madeRecords";
+import { changesFor, madeTables, recordName } from "@mini/sdk/madeRecords";
 import { dateFieldsOf } from "../src/core/app/madeLinks";
 import { tablesOf } from "../src/core/app/records";
 import { draftOf } from "../src/core/blueprints";
@@ -78,6 +78,14 @@ describe("what is in the package", () => {
     expect(leads).toMatchObject({ app: "Crm", team: TEAM, title: "company" });
     expect(leads?.fields.find((f) => f.name === "stage")?.options).toEqual(["New", "Talking", "Won"]);
     expect(leads && recordName(leads, { company: " Acme " })).toBe("Acme");
+  });
+  it("a link says what it leads to, and a record named by its long text can be given one line", () => {
+    const more = draftToManifest(draft({ requests: { one: "request", title: "what", fields: { what: "text!" } }, notes: { one: "note", title: "text", fields: { text: "long!", request: "link!: requests", more: "long" } } })) as { actions: object[] };
+    const notes = madeTables(more.actions.map((a) => ({ ...a, appId: ID, appName: "Desk" })) as never).find((t) => t.table === "notes");
+    expect(notes?.fields.find((f) => f.name === "request")).toMatchObject({ type: "link", to: "request" });
+    expect(notes?.required).toEqual(["text", "request"]);
+    expect(notes && changesFor(notes, { text: "Lamp swapped" })).toEqual({ text: "Lamp swapped" });
+    for (const bad of [{ text: "a\nb" }, { more: "x" }, { request: "r1" }]) expect(notes && changesFor(notes, bad), JSON.stringify(bad)).toBeNull();
   });
 });
 

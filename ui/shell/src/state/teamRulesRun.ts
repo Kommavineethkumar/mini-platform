@@ -374,7 +374,7 @@ async function step(scope: CollabScope, s: Step, { item, words, now, mute, day, 
       case "ask": return await askEverybody(scope, s, again);
       case "note": return await startNote(scope, s, item, words, tell);
       case "event": return await startEvent(scope, s, item, words);
-      case "record": return await addFor(scope, s, words, holder ?? me ?? NOBODY, mark);
+      case "record": return await addFor(scope, s, words, holder ?? me ?? NOBODY, mark, item);
       case "set": return await setOn(scope, s, recordFor(s, item, records) ?? "", holder ?? me ?? NOBODY);
     }
   } catch (e) {

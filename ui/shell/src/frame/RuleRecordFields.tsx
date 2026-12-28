@@ -2,6 +2,7 @@
 // a rule adds there or changes. The lists come from the app's own words for what it keeps (state/ruleRecordDraft.ts).
 import { Field, IconButton, Select } from "@mini/kit";
 import { upper } from "@mini/sdk/madeRecords";
+import { linkTo } from "@mini/types/recordLinks";
 import { dayChoices, typedTitle, type Draft, type Place, type StepDraft } from "../state/ruleDraft";
 import { controlOf, fieldsFor, firstSet, firstWhat, maySet, needed, newOf, tableAt, tableChoices, typedWords, valueChoices, whatChoices, wordsIn, type SetDraft } from "../state/ruleRecordDraft";
 
@@ -44,7 +45,9 @@ export function RecordStepFields({ draft, s, n, place, people, nobody, who, busy
   // What the rule waits for is not what it changes.
   const fields = fieldsFor(t, about && draft.what ? [draft.what] : []), first = s.sets[0], add = s.do === "record";
   const gets = (x: SetDraft) => <Gets table={table} set={x} step={n} people={people} nobody={nobody} who={who} place={place} busy={busy} onChange={(now) => onChange({ sets: s.sets.map((y) => (y.field === x.field ? { ...y, now } : y)) })} />;
-  const left = fields.filter((f) => !s.sets.some((x) => x.field === f.name)), missing = add ? t?.required?.find((r) => r !== t.title && !fields.some((f) => f.name === r)) : undefined;
+  const left = fields.filter((f) => !s.sets.some((x) => x.field === f.name)), from = draft.on === "record" ? tableAt(place.made, draft.records) : undefined;
+  // A note about a request belongs to the request that starts the rule.
+  const own = add && t && from?.appId === t.appId ? linkTo(t, from.one) : undefined, missing = add ? t?.required?.find((r) => r !== t.title && r !== own && !fields.some((f) => f.name === r)) : undefined;
   return <>
     {!about && <Select ariaLabel={`${add ? "What to add" : "Which record"}${n}`} value={s.table} options={need(s.table, add ? newOf(place.made) : tableChoices(place.made), "Choose an app")} disabled={busy}
       onChange={(to) => { const at = tableAt(place.made, to); onChange({ table: to, sets: add ? needed(at, nobody) : [] }); }} />}
@@ -56,6 +59,7 @@ export function RecordStepFields({ draft, s, n, place, people, nobody, who, busy
       {first && gets(first)}
     </div> : <p class="rules-hint">{upper(t.many)} in {t.app} have nothing else a rule can change.</p>)}
     {!add && !about && <p class="rules-hint">For a task that was made from one of these. Other tasks are left alone.</p>}
+    {own && from && <p class="rules-hint">It is linked to the {from.one} that starts the rule.</p>}
     {missing && <p class="rules-hint">Every {t?.one} needs “{t?.fields.find((f) => f.name === missing)?.words ?? missing}”, which a rule cannot fill in.</p>}
   </>;
 }

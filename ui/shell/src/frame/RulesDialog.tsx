@@ -89,16 +89,17 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
   if (taking && read) return <RulesTake scope={scope} place={read.place} have={read.rules} onBack={() => { go.current = ".rules-from"; setTaking(false); }} onClose={closeRules} onTaken={again} />;
   if (form && read) {
     const all = choices(read.place, form.was), made = ruleOf(form.draft, all), here = made && found?.what === JSON.stringify(made) ? found.tasks : [], changed = !sameDraft(form.draft, form.from);
-    const away = made && waitsFor(made, read.place.made);
+    const away = made && waitsFor(made, read.place.made), lack = made && !form.was ? missingIn(made, all) : null;
     const inWords = made ? `${ruleWords(withNames(made, all))}.` : "Fill in what is missing, and the rule stands here in words.";
     return (
       <Dialog class="rules" title={form.was ? "Change this rule" : `A rule for ${place}`} width={600} typed={changed} onClose={busy ? undefined : closeRules} footer={<>
         <Button onClick={back} disabled={busy}>Back</Button>
-        <Button kind="primary" disabled={busy || !made || (!!form.was && !changed && !(too && here.length))} onClick={() => made && void act(async () => { const kept = await keepRule(scope, made, form.was); if (too && here.length) void doForThese(scope, kept.id, here); return kept; }, form.was ? "Rule changed" : onFor(made.when), `[data-rule="$"] h3`)}>{busy ? "Saving…" : "Save rule"}</Button>
+        <Button kind="primary" disabled={busy || !made || !!lack || (!!form.was && !changed && !(too && here.length))} onClick={() => made && void act(async () => { const kept = await keepRule(scope, made, form.was); if (too && here.length) void doForThese(scope, kept.id, here); return kept; }, form.was ? "Rule changed" : onFor(made.when), `[data-rule="$"] h3`)}>{busy ? "Saving…" : "Save rule"}</Button>
       </>}>
         <div ref={box}>
           <Form board={board} draft={form.draft} place={all} busy={busy} me={scope.self?.id ?? ""} onChange={(draft) => { setForm({ ...form, draft }); setError(undefined); if (startOf(draft) !== startOf(form.draft)) setToo(false); }} />
           <p class="rules-says">{inWords}</p>
+          {lack && <p class="rules-hint">{lack}</p>}
           {away && <p class="rules-hint">{waits(away)}</p>}
           {/* Heard once a name is typed, not again for each of its letters. The box below comes a moment later, so it is told as well. */}
           <SaidWhenSettled text={made && here.length ? `${inWords} Below, you can have it done once for ${alreadyWords(made, here.length)}.` : inWords} />

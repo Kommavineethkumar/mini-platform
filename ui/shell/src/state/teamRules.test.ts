@@ -537,6 +537,13 @@ describe("a record of an app the team made", () => {
     expect(missingIn(r({}, { do: "record", ...LEAD, fields: [] }), { ...place, made: made.map((t) => ({ ...t, required: ["name", "owner"] })) })).toBe("Every deal in Sales needs “owner”, and the rule does not give it.");
     expect(waitsFor(r({}, { do: "record", ...VISIT, fields: [] }), made)).toBe("Visits");
   });
+  it("needs no link to the record that starts it, for a new one of the same app that must have one", () => {
+    const NOTE = { app: LEAD.app, table: "notes", one: "note", many: "notes" }, note = (...links: object[]) => ({ appId: LEAD.app.id, app: "Sales", table: "notes", one: "note", many: "notes", team: "k3y9k3y9", title: "text", fields: [{ name: "text", words: "text", type: "long" }, ...links], required: ["text", "deal"] });
+    const deal = { name: "deal", words: "deal", type: "link", to: "deal" }, says = (when: object, ...links: object[]) => missingIn(cleanRule({ when, does: [{ do: "record", ...NOTE, title: "Go", fields: [] }] }) as RuleWords, { ...place, made: [...made, note(...links)] } as never);
+    expect(says(WON, deal)).toBeNull();
+    // Two links to a deal: only a person knows which. And a rule that starts from something else has no deal to give.
+    for (const [when, links] of [[WON, [deal, { ...deal, name: "other", words: "other" }]], [{ on: "time", each: "workday" }, [deal]], [WON, [{ ...deal, to: "visit" }]]] as [object, object[]][]) expect(says(when, ...links)).toBe("Every note in Sales needs “deal”, and the rule does not give it.");
+  });
   it("opens in the form as it was", () => {
     const words = cleanRule({ when: WON, does: [{ do: "record", ...VISIT, title: "Go", fields: [{ field: "day", words: "day", value: { days: 2 } }, { field: "host", words: "host", value: { who: PRIYA } }, { field: "kind", words: "kind", value: "Short" }] }, { do: "set", ...LEAD, field: "paid", words: "paid", value: true }] }) as RuleWords;
     for (const p of [place, { ...place, made: undefined }]) expect(ruleOf(draftOf(words), choices({ ...p, done: null } as Place, words))).toMatchObject({ when: { is: "becomes", value: "Won" }, does: [{ title: "Go", fields: words.does[0]?.do === "record" ? words.does[0].fields : [] }, { value: true }] });
