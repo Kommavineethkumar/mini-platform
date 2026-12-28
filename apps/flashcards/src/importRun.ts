@@ -2,7 +2,7 @@
 // sends is checked again here. Each part and the note of what it added (`import:<id>`) are written in one step, so whatever was
 // added can always be taken back, also when a later part fails.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { addCard, allCards, type Card, cardIn, chunkOf, type Deck, markOf, Refusal, removeCard, tidy, pairKey } from "./decks";
+import { addCard, allCards, cardIn, chunkOf, type Deck, markOf, Refusal, removeCard, tidy, pairKey } from "./decks";
 import { counted } from "./days";
 import { freshCards } from "./importPlan";
 import type { FileCard } from "./cardFile";

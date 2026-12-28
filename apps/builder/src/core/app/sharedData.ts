@@ -753,8 +753,8 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
       if (over) return;
       const msg = e instanceof Error && e.message ? e.message : typeof e === "string" ? e : "The shared data could not be read.";
       const code = (e as { code?: unknown } | null)?.code;
-      const reason = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason;
-      const why = code === "request_denied" || reason === "said_no" ? "said_no" : reason === "not_offered" ? "gone" : fallbackWhy;
+      const reason = String((e as { detail?: { reason?: unknown } } | null)?.detail?.reason);
+      const why = code === "request_denied" || ["said_no", "not_let", "not_allowed_yet"].includes(reason) ? "said_no" : ["not_offered", "app_missing", "app_off", "kind_gone", "changed"].includes(reason) ? "gone" : fallbackWhy;
       onProblem?.(msg, why);
     };
     const refresh = async () => {

@@ -43,6 +43,13 @@ const VISITS = page("Visits", `
     document.getElementById("says").textContent = info.state + ": " + info.says;
   });
   document.getElementById("go").addEventListener("click", function () { customers.choose(); });`);
+const DESK = page("Front desk", `
+  const customers = mini.records("customers");
+  customers.watch(function (rows, info) { document.getElementById("list").textContent = info.state + ": " + (info.says || rows.map(function (r) { return r.name; }).join("|")); });
+  document.getElementById("go").addEventListener("click", async function () {
+    const says = document.getElementById("says");
+    try { says.textContent = "added " + (await mini.change("local.clients.clients.add.v1", { company: "Birch" })).item.company; } catch (e) { says.textContent = e.message; }
+  });`);
 const made = (id, name, html) => ({ ...withApp(draftOf("focus"), { html, header: { name, description: `${name}.`, icon: "grid", permissions: [] } }), id, name, version: "1.0.0" });
 
 const host = await startRealHost(binary);
@@ -121,10 +128,39 @@ try {
     assert.deepEqual((await must("GET", "/requests")).filter((r) => r.status === "pending"), []);
   });
 
+  await check("an app that changes another's records asks the first time, and not again", async () => {
+    const review = await install(made("local.desk", "Front desk", DESK));
+    assert.ok(JSON.stringify(review).includes("clients add"), "the review does not name what it changes");
+    const desk = await open("local.desk");
+    const change = () => until("the question", async () => (await must("GET", "/requests")).find((r) => r.capability === "apps.records.change" && r.status === "pending"));
+    desk.press();
+    const asked = await change();
+    assert.match(asked.summary, /Front desk wants to change “Clients” in Clients/);
+    assert.equal(clients.text("list"), "Acme|Acme", "nothing changes before the yes");
+    await must("POST", `/requests/${asked.id}/decide`, { decision: "allow_always" });
+    await until("the client", () => desk.text("says") === "added Birch" && clients.text("list").split("|").length === 3);
+    desk.press();
+    await until("one more, unasked", () => clients.text("list").split("|").length === 4);
+  });
+
+  await check("the person's choice in Settings holds at once, and both apps say so", async () => {
+    const pair = async () => (await must("GET", "/app-access?app=local.desk")).pairs[0];
+    assert.equal((await pair()).kinds[0].can, "change");
+    const desk = await open("local.desk");
+    await must("POST", "/app-access", { app: "local.desk", other: "local.clients", kind: "clients", can: "look" });
+    desk.press();
+    await until("the no", () => /let Front desk (only )?(see|look)|only (see|look)|did not let|may only/i.test(desk.text("says")));
+    assert.equal(clients.text("list").split("|").length, 4);
+    await must("POST", "/apps/local.clients/disable", {});
+    desk.press();
+    await until("that it is off", () => /^Clients is turned off/.test(desk.text("says")));
+    await must("POST", "/apps/local.clients/enable", {});
+  });
+
   await check("when the other app is removed it says which one is missing", async () => {
     await must("DELETE", "/apps/local.clients");
     const after = await open("local.visits");
-    await until("what is missing", () => after.text("says") === "gone: Clients is not here any more, or no longer keeps customers.");
+    await until("what is missing", () => /^gone: Visits uses Clients, which is not in your Mini/.test(after.text("says")));
     assert.equal(after.text("list"), "");
   });
 } finally {

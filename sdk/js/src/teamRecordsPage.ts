@@ -12,6 +12,7 @@ import type { OwnFiles } from "./teamFiles";
 import { offerNames } from "./teamNames";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 import type { TeamKept } from "./teamKept";
+import type { TeamReports } from "./teamReports";
 import { teamShown, type RecordAt, type TeamShown } from "./teamShown";
 
 /** What the page's boot gives. `raw` answers with the status and body as they came; it takes team room paths only. */
@@ -113,6 +114,8 @@ export interface PageStore {
   sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them; `manage`: say who can do what. Private records: always. */
   may?(what: "add" | "edit" | "remove" | "manage", table?: string, id?: string): boolean;
+  /** The reports the workspace shares on these records. Null while they are private. */
+  reports?(): TeamReports | null;
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
   /** Where the page keeps the files of its records, for an app that has some. */
   ownFiles?: OwnFiles;
@@ -123,7 +126,7 @@ export interface PageMove { table: string; from: PageRecord | null; to: PageReco
 
 const isRow = (r: unknown): r is PageRecord => isRecord(r) && typeof r.id === "string" && r.id !== "";
 /** The id names the row and the time belongs to the change, so neither is part of what two people edit. */
-const valueOf = ({ id: _id, updatedAt: _time, ...value }: PageRecord): RecordValue => value;
+const valueIn = ({ id: _id, updatedAt: _time, ...value }: PageRecord): RecordValue => value;
 
 /** Who added a record goes with it from the moment others can see it. An app that has a field of that name keeps its own. */
 const signed = (value: RecordValue, me: { id: string; name: string }): RecordValue => ("addedBy" in value ? value : { ...value, addedBy: me.name, addedById: me.id });
@@ -134,7 +137,7 @@ export function privateSide(own: PageStore, table: string, me: () => { id: strin
   const saved = () => (saving ??= Promise.resolve().then(() => { saving = null; return own.stored ? own.stored() : own.flush(); }));
   return {
     // What was typed a moment ago is still on its way: counted and shared like the rest. What cannot be saved is said elsewhere.
-    async load() { await saved().catch(() => {}); return (await own.load(table)).filter(isRow).map((r) => ({ id: r.id, value: signed(valueOf(r), me()), at: r.updatedAt })); },
+    async load() { await saved().catch(() => {}); return (await own.load(table)).filter(isRow).map((r) => ({ id: r.id, value: signed(valueIn(r), me()), at: r.updatedAt })); },
     async set(id, value) { own.put(table, { createdAt: Date.now(), ...value, id, updatedAt: Date.now() }); await saved(); },
     async remove(id) { own.drop(table, id); await saved(); },
     // A change to the private records reaches the page from the app's own store, with the record it was (`watch` below).
@@ -163,7 +166,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
   /** A record as it is sent: signed when it is new, and without what only this page works out. */
   const outgoing = (t: string, record: PageRecord): RecordValue => {
     if ("mine" in record && typeof record.addedById !== "string") ownMine.add(t);
-    const { mine, ...rest } = valueOf(record);
+    const { mine, ...rest } = valueIn(record);
     const value = mine !== undefined && ownMine.has(t) ? { ...rest, mine } : rest;
     return seen(t).has(record.id) ? value : signed(value, team.me());
   };
@@ -223,6 +226,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     },
     views: () => (shared() && !team.state().opening ? team.views : null),
     may: (what, t, id) => team.may(what, t, id),
+    reports: () => (shared() ? team.reports : null),
     people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
     comments(t, id) {
       const s = team.state();
@@ -271,7 +275,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     bridge.post("shared.did", { words: didWords(what, on, o.words, many), item: { key: itemKey(on), title: titleOfAll(on ? [on] : o.tables, o.words) }, whole: true });
   };
   let talk: ((table: string, id: string) => void) | undefined;
-  const told = teamShown(bridge, team, (table, value) => itemTitle(team.records(), table, value, o.words));
+  const told = teamShown(bridge, team, (table, value) => (value ? itemTitle(team.records(), table, value, o.words) : itemTitle([], table, {}, o.words)));
   // Somebody whose name is on the record is most likely whom it goes to: they are chosen already.
   let handed: Parameters<NonNullable<BarApp["onHand"]>>[0] | undefined;
   const shown: TeamShown = { ...told, hand: (on, to) => { told.hand(on, to ?? personOn(team, o.words, on)); handed?.(on); } };

@@ -117,6 +117,6 @@ describe("a shared chore, changed by the agent", () => {
   });
   it("asks the person first, and offers every word it knows", () => {
     for (const id of [TEAM_CHANGE, TEAM_ADD]) expect(manifest.actions.find((a) => a.id === id)).toMatchObject({ handler: "ui", view: "main", sideEffect: "external" });
-    expect((manifest.actions.find((a) => a.id === TEAM_CHANGE)?.input.properties as unknown as { do: { enum: string[] } }).do.enum).toEqual([...DOES]);
+    expect((manifest.actions.find((a) => a.id === TEAM_CHANGE)?.input.properties as unknown as { do: { enum: string[] } } | undefined)?.do.enum).toEqual([...DOES]);
   });
 });

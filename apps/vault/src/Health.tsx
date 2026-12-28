@@ -14,7 +14,7 @@ const isOverall = (state: HealthState): state is Overall => typeof state === "ob
 function Ring({ size, stroke, score, tone, badge, children }: { size: number; stroke: number; score: number | null; tone: Tone | "none"; /** A tick on its edge: nothing to change. */ badge?: boolean; children: ComponentChildren }) {
   const r = (size - stroke) / 2, around = 2 * Math.PI * r;
   return <span class="health-ring" data-tone={tone} style={{ width: `${size}px`, height: `${size}px` }} aria-hidden="true">
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+    <svg aria-hidden="true" width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
       <circle class="health-track" cx={size / 2} cy={size / 2} r={r} fill="none" stroke-width={stroke} />
       {!!score && <circle class="health-arc" cx={size / 2} cy={size / 2} r={r} fill="none" stroke-width={stroke} stroke-linecap="round"
         stroke-dasharray={`${around} ${around}`} stroke-dashoffset={around * (1 - score / 100)} transform={`rotate(-90 ${size / 2} ${size / 2})`} />}
