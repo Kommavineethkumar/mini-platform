@@ -2,6 +2,7 @@
 // is loaded when there is something to look at (teamRulesRun.ts, frame/RulesDialog.tsx).
 import { signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
+import * as MINI from "@mini/types/appIds";
 import { parseCoreDoc } from "@mini/types/coreRoom";
 import { RULES_LEAVE, RULE_VIA, type Moment } from "@mini/types/teamRules";
 import { activeTeamScope } from "./itemDiscussions";
@@ -42,6 +43,16 @@ export function mayEnd(ev: MiniEvent): boolean {
 export const mayJoin = (ev: MiniEvent): boolean => (ev.type === "portal.invalidate" ? Array.isArray(ev.scopes) && ev.scopes.includes("members")
   : ev.type === "portal.collab.ops" && isObj(ev.target) && ev.target.id === "core/rules" && parseCoreDoc(ev.data).entries.some((e) => e.id.startsWith("rule-") && isObj(e.value) && isObj(e.value.when) && e.value.when.on === "joined"));
 
+/** What this device has seen of the tables that rules wait for (teamRulesRows.ts), and the room that lists the tables of a place. */
+export const ROWS_KEY = "mini.rules.rows", TABLE_ROOM = "tables";
+/** Somebody wrote in a table that a rule waits for, or set a rule for rows. */
+export function mayRow(ev: MiniEvent): boolean {
+  if (ev.type !== "portal.collab.ops" || !isObj(ev.target)) return false;
+  if (ev.target.id === "core/rules") return parseCoreDoc(ev.data).entries.some((e) => e.id.startsWith("rule-") && isObj(e.value) && isObj(e.value.when) && e.value.when.on === "row");
+  const [app, room = ""] = String(ev.target.id).split("/"), table = app === MINI.tables ? /^table-([0-9a-z]{4,20})$/.exec(room)?.[1] : undefined;
+  return !!table && !!localStorage.getItem(ROWS_KEY)?.includes(JSON.stringify(table));
+}
+
 /** Goes up when the rules, or what they did, may be others than a list on show has. */
 export const rulesHeard = signal(0);
 
@@ -51,6 +62,7 @@ function onEvent(ev: MiniEvent): void {
   if (rulesMayDiffer(ev)) { loaded?.rulesChanged(ev); rulesHeard.value++; }
   if (!isRuntimeWindow && mayEnd(ev)) void Promise.all([import("./teamRulesEnds"), store()]).then(([m, s]) => { loaded = s; m.endHeard(ev); }, () => undefined);
   if (!isRuntimeWindow && mayJoin(ev)) void Promise.all([import("./teamRulesJoined"), store()]).then(([m, s]) => { loaded = s; m.joinHeard(ev); }, () => undefined);
+  if (!isRuntimeWindow && mayRow(ev)) void Promise.all([import("./teamRulesRows"), store()]).then(([m, s]) => { loaded = s; m.rowsHeard(ev); }, () => undefined);
   // The Portal is back: what it did not answer about is looked at now.
   if (ev.type === "portal.resync" || (ev.type === "portal.feed" && (ev as { open?: unknown }).open === true)) resume();
   // A second window hears the same events: the main one sees to them.
@@ -63,11 +75,11 @@ function onMoment(item: DoneItem, moment: Moment | null): void {
 }
 /** A task becomes late by itself, a day comes, and nobody takes a task, so the main window looks: soon after it opens, then each hour. */
 const LATE_FIRST_MS = 20_000, LATE_EVERY_MS = 3600_000;
-/** What waits for somebody waits for days, what is over was mostly seen to by whoever ended it, and both take a look at every place: once in so many looks. */
+/** What waits for somebody waits for days, what is over, or written in a table, was mostly seen to by whoever did it, and all of them take a look at every place: once in so many looks. */
 const FREE_EVERY = 4;
 let looks = 0;
 function lookAtDays(): void {
-  if (contexts.peek()?.accounts.some((a) => a.orgs.length)) void Promise.all([import("./teamRulesLate"), import("./teamRulesTime"), import("./teamRulesEnds"), import("./teamRulesJoined"), store()]).then(async ([late, time, ends, joined, s]) => { loaded = s; await late.lookForLate(); await time.lookForDays(); if (looks++ % FREE_EVERY === 0) { await joined.lookForJoined(); await ends.lookForEnds(); await late.lookForFree(); } }).catch(() => undefined);
+  if (contexts.peek()?.accounts.some((a) => a.orgs.length)) void Promise.all([import("./teamRulesLate"), import("./teamRulesTime"), import("./teamRulesEnds"), import("./teamRulesJoined"), import("./teamRulesRows"), store()]).then(async ([late, time, ends, joined, rows, s]) => { loaded = s; await late.lookForLate(); await time.lookForDays(); if (looks++ % FREE_EVERY === 0) { await joined.lookForJoined(); await rows.lookForRows(); await ends.lookForEnds(); await late.lookForFree(); } }).catch(() => undefined);
 }
 /** What was done just before Mini was closed, or while the Portal was away. Most often there is nothing, and nothing is loaded. */
 function resume(): void {
