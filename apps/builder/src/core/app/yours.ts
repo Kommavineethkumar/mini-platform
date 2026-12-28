@@ -53,10 +53,10 @@ export interface YoursPage {
 
 /**
  * Whose a record is, whether it is finished and when it is due, from the names and types of its fields. `states`: the words for a status
- * in the app's language, by the English one (yoursWords.ts `statesIn`), or null in an English app.
+ * in the app's language, by the English one (yoursWords.ts `statesIn`), or null in an English app. `reads` reads a word of another language as the English one, for a build (quickTongue.ts).
  */
-export function yourRecords(tools: ReturnType<typeof recordTools>, say: Say = ((text: string, ...put: unknown[]) => text.replace(/\{(\d)\}/g, (_, i) => String(put[Number(i)]))) as Say, states: Record<string, string[]> | null = null) {
-  const split = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+export function yourRecords(tools: ReturnType<typeof recordTools>, say: Say = ((text: string, ...put: unknown[]) => text.replace(/\{(\d)\}/g, (_, i) => String(put[Number(i)]))) as Say, states: Record<string, string[]> | null = null, reads?: (s: string) => string | undefined) {
+  const split = (s: string) => reads?.(s) ?? s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
   // A word as it is compared: a vowel mark, an accent that some leave out and a letter that is written two ways make no other word of it.
   const key = (s: string) => s.normalize("NFKC").replace(/[\u064B-\u065F\u0640]/g, "").replace(/[أإآ]/g, "ا").toLowerCase().replace(/\u0307/g, "").replace(/ё/g, "е").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
   const meant = new Map(Object.entries(states ?? {}).flatMap(([en, own]) => own.map((w) => [key(w), en] as const)));
