@@ -8,6 +8,8 @@ export const placeName = ({ label }: CollabScope): string => label.project || la
 
 /** A room's own error says which it is in `collabCode`; any other error in `code`. */
 export const codeOf = (e: unknown): string | undefined => { const { collabCode, code } = (e ?? {}) as { collabCode?: string; code?: string }; return collabCode ?? code; };
+/** The same error as a room that cannot be reached gives, for one that is not open. */
+export const notReached = (): Error => Object.assign(new Error("not reached"), { code: "collab_offline" });
 /** What went wrong with a change to a team's table, for a person. The room's own errors speak of entries. */
 export function roomWords(e: unknown): string {
   const code = codeOf(e);

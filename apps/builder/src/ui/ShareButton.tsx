@@ -28,6 +28,8 @@ export interface ShareButtonProps {
   onAsk?: (ask: string) => void;
   /** Shows what people put in a field that is gone in one of the new ones, as a step in the chat (LossNote.tsx). */
   onMove?: MoveField;
+  /** Opens the tour for new people. The first time the app is shared, a notice says that there is one. */
+  onTour?: () => void;
   hex?: () => string;
   /** Filled in with what a press on Share does, for the other places that offer it (the Publish panel). */
   go?: { current: (() => void) | null };
@@ -52,10 +54,13 @@ export function ShareButton(p: ShareButtonProps) {
   // again and nothing here does, it goes back to Share.
   const button = useRef<HTMLButtonElement | null>(null);
   const away = useRef(false);
+  const tellTour = useRef(false), tour = useRef(p.onTour);
+  tour.current = p.onTour;
   useEffect(() => {
     const back = () => {
       if (!away.current) return;
       away.current = false;
+      if (tellTour.current) { tellTour.current = false; setToast({ id: "share-tour", icon: "map", text: "People who open it for the first time get a short tour.", sub: "You can change what it says.", duration: 12000, actions: [{ label: "See the tour", run: () => { setToast(null); tour.current?.(); } }] }); }
       const at = document.activeElement;
       if (!at || at === document.body) button.current?.focus({ preventScroll: true });
     };
@@ -92,6 +97,7 @@ export function ShareButton(p: ShareButtonProps) {
       p.keep(out.draft);
       wrote.current = null;
       away.current = true;
+      tellTour.current = !theirs && !d.tour && Boolean(d.app && p.onTour);
       p.share({ appId: out.draft.id, version: out.draft.version, name: out.draft.name || "Your app", base64: out.base64, records: out.records });
     } catch (e) {
       if (!ctl.signal.aborted) setToast({ id: "share", kind: "warn", icon: "warn", text: "Couldn't get it ready to share.", sub: messageOf(e) });

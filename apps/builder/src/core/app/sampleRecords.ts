@@ -102,7 +102,6 @@ export function sampleShelf(key: string, tables: TableSpec[], tools: Tools, queu
     },
   };
 }
-export type SampleShelf = ReturnType<typeof sampleShelf>;
 
 /**
  * Makes sample records for every table. What the app gives as examples comes first; more of them are put together from the words

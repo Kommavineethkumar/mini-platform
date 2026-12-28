@@ -737,6 +737,14 @@ pub fn has_builder_source(app: &InstalledApp) -> bool {
         .unwrap_or(false)
 }
 
+/// The tour an app made in Builder has for someone new to it, a file beside its page (`apps/builder/src/core/app/tour.ts`).
+const TOUR_FILE: &str = "ui/tour.js";
+
+/// True when Mini can offer "Show me around" for this app.
+pub fn has_tour(app: &InstalledApp) -> bool {
+    has_builder_source(app) && std::fs::symlink_metadata(app.dir.join(TOUR_FILE)).is_ok_and(|m| m.file_type().is_file())
+}
+
 /// Read and validate `builder-source.json` from an installed app's unpacked folder.
 /// Refuses symlinks, path escapes, oversized payloads, and malformed envelopes.
 pub fn read_builder_source(app: &InstalledApp) -> MiniResult<Value> {
@@ -835,6 +843,9 @@ pub fn app_json_view(app: &InstalledApp, view: ManifestView) -> Value {
     });
     if has_builder_source(app) {
         v["customisable"] = json!(true);
+    }
+    if has_tour(app) {
+        v["tour"] = json!(true);
     }
     if view == ManifestView::Slim {
         v["manifestView"] = json!("slim");
