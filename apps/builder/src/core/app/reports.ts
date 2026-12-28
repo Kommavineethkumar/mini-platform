@@ -405,8 +405,8 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       const rows = rowsOf(t.name).map((r) => tools.work(t, r) as Record<string, unknown>);
       const table = t.name;
       figures.push({ table, look: "figure" });
-      const numbers = t.fields.filter((f) => f.type === "number" && !/^(year|order|position|rank|index|number|no|phone|zip)$|_?(id|no|nr)$/i.test(f.name) && rows.some((r) => typeof r[f.name] === "number"));
-      const mean = (f: TableField) => /rating|score|stars|grade|age|percent|rate|temp|weight|height|level|speed|average/i.test(f.name);
+      const numbers = t.fields.filter((f) => tools.adding(t, f) && rows.some((r) => typeof r[f.name] === "number"));
+      const mean = (f: TableField) => tools.adding(t, f) === "average";
       // One that is worked out is the one the person cares for: a line's total rather than its price.
       const main_ = numbers.find((f) => f.works && !mean(f)) ?? numbers.find((f) => !mean(f)) ?? numbers[0];
       const sum: Pick<ReportPart, "of" | "average"> = main_ ? { of: main_.name, ...(mean(main_) ? { average: true as const } : {}) } : {};

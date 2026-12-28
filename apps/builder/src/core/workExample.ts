@@ -2,6 +2,7 @@
 // person sees in the preview, where one has them; else made up. The sum is done by what the app itself uses (records.ts `work`).
 // The examples are read from the app's script as text and never run. Pure: no DOM, no Preact.
 import { type AppRecord, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField } from "./app/records";
+import { isShift } from "./app/worked";
 import { type FieldRow, rowFields, rowProblem, type RowSide } from "./fieldRows";
 
 const tools = recordTools(RECORD_LIMITS);
@@ -32,7 +33,7 @@ export const examplesOf = (kept: Record<string, unknown> | undefined, table: str
     try { const r = typeof v === "string" ? JSON.parse(v) : v; return r && typeof r === "object" ? [r as Record<string, unknown>] : []; } catch { return []; }
   });
 
-const MARK = { plus: "+", minus: "−", times: "×", "divided by": "÷" } as const;
+const MARK = { plus: "+", minus: "−", times: "×", "divided by": "÷", "days after": "days after", "days before": "days before", "months after": "months after", "days until": "", "joined with": "" } as const;
 
 /** The example for one row, or undefined while it cannot be worked out. */
 export function workExample(row: FieldRow, rows: readonly FieldRow[], records: readonly Record<string, unknown>[]): string | undefined {
@@ -52,9 +53,10 @@ export function workExample(row: FieldRow, rows: readonly FieldRow[], records: r
     if (!s) return "";
     if ("today" in s) return "today";
     const v = "typed" in s ? Number(s.typed) : got[s.field];
-    return tools.blank(v) ? "nothing" : typeof v === "string" && w.op === "days until" ? day(v) : String(v);
+    return tools.blank(v) ? "nothing" : typeof v === "string" && w.op !== "joined with" ? day(v) : String(v);
   };
-  const v = got[row.id], out = tools.blank(v) ? "empty" : w.op === "days until" ? `${v} ${Math.abs(Number(v)) === 1 ? "day" : "days"}` : String(v);
+  const v = got[row.id], why = tools.unworked({ fields: rowFields(rows).map((f) => ({ ...f, label: rows.find((r) => r.id === f.name)?.label.trim() || "It" })) as TableField[] }, some, row.id);
+  const out = tools.blank(v) ? `empty${why ? `. ${why}.` : ""}` : isShift(w.op) ? day(String(v)) : w.op === "days until" ? `${v} ${Math.abs(Number(v)) === 1 ? "day" : "days"}` : String(v);
   if (w.op === "joined with") return `For example: ${out}`;
   return `For example: ${w.op === "days until" ? `from ${side(w.a)} to ${side(w.b)}` : `${side(w.a)} ${MARK[w.op]} ${side(w.b)}`} = ${out}`;
 }

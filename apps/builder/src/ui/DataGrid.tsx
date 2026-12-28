@@ -162,7 +162,7 @@ export function DataGrid({ t, rows, bulk, named, ticked, onTicked, sort, onSort,
                           if (then === "next") go(n, c + 1);
                           return "";
                         }} />
-                    ) : <Value f={f} r={r} bulk={bulk} />}
+                    ) : <Value t={t} f={f} r={r} bulk={bulk} />}
                   </span>
                 );
               })}
