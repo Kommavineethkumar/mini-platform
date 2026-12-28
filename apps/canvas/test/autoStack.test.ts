@@ -100,7 +100,7 @@ describe("dropping", () => {
   it("previews what letting go would leave, with the place that waits", () => {
     const p = stackPreview(new Layout(stacked()), [id(2)], 200, 0);
     expect(p?.slots).toEqual([{ into: id(1), box: { x: 160, y: 20, w: 100, h: 60, rot: 0 } }]);
-    expect((p?.changes.get(id(3)) as BoxShape).x).toBe(20);
+    expect((p?.changes.get(id(3)) as BoxShape | undefined)?.x).toBe(20);
     expect(p?.changes.has(id(2))).toBe(false);
   });
   it("sorts out two items that took the same place at once", () => {

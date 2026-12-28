@@ -2,9 +2,9 @@ import { stageInstant } from "./instantSidebar";
 import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { keyShown } from "../state/shortcuts";
-import { batch, effect, signal } from "@preact/signals";
+import { batch, effect } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, ariaKeyShortcuts, arrive, formatShortcut, useBump, useLeaving, useTooltip, useMakesRoom } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, ariaKeyShortcuts, arrive, formatShortcut, useLeaving, useTooltip, useMakesRoom } from "@mini/kit";
 import { hideSidebarOnCollapse, sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, itemTitle, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
 import { alone, sharedPlace } from "../state/teamSize";
 import { openCanDo } from "../state/canDoStore";
@@ -70,7 +70,6 @@ import { EdIcon } from "./layoutEdit/icons";
 import { TITLE_NAME_MAX, TITLE_OPEN_READS, TITLE_SEP, pillRoom, pillShift, titleTaken } from "./voice/geometry";
 import { SeasonChip } from "./SeasonChip";
 import { TabletRoomsButton } from "./TabletRooms";
-import { TipButton } from "./TipButton";
 import { SwitcherButton, TrailButtons } from "./TrailButtons";
 
 /** Controls for what's playing (Labs, the Browser's `labsPlayer`): loads with the switch (docs/design/player.md). */

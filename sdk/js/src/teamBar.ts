@@ -8,7 +8,7 @@ import { sameData } from "./protocol";
 import { type ImportNews, withImports } from "./teamImports";
 import { clashLine, clashRow, connectionWords, waitingRow, type JoinWords } from "./teamJoinView";
 import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
-import { atLeast, type TeamRoles } from "./teamRoles";
+import { atLeast, everyoneSees, type TeamRoles } from "./teamRoles";
 
 type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk" | "files" | "waiting" | "clash";
 /** Where the line is: the record whose comments are open and the list they were opened from, and what stands in the box now. */
@@ -228,10 +228,10 @@ const joinWords = (words: TableWords | undefined, now: number, me: () => string,
 
 /** Who sees the shared records and who changes them, by what was said here. */
 export function whoSays(roles: TeamRoles | null, workspace: string): { see: string; change: string } {
-  const all = roles?.all ?? "edit", some = Object.values(roles?.people ?? {});
+  const all = roles?.all ?? "edit";
   if (all === "none") return { see: "Only the people chosen for this app can see these records.", change: "" };
   return {
-    see: some.some((p) => p.can === "none") ? `Not everyone in ${workspace} can see these records.` : `Everyone in ${workspace} can see these records.`,
+    see: `${everyoneSees(roles) ? "Everyone" : "Not everyone"} in ${workspace} can see these records.`,
     change: all === "view" ? "Only the people chosen for it can change them. " : all === "add" ? "People change the ones they added. " : "Guests and viewers can look but not change them. ",
   };
 }

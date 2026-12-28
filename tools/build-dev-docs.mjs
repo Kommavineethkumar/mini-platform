@@ -27,9 +27,9 @@
 //      package (a root devDependency) and only when generating: building the site itself needs only Node.
 //      Members without a doc comment take their text from developer/sdk-notes.json; `check` lists the ones that have neither.
 import { createRequire } from "node:module";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { basename, dirname, extname, join, posix, relative, resolve } from "node:path";
+import { dirname, extname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pages as actionPages } from "./build-actions-list.mjs";
 

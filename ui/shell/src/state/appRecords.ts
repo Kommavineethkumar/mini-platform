@@ -3,6 +3,7 @@
 // own access, so the Portal decides what they may see and change, as in the app itself. Only the apps in `ASKERS` are answered: an app
 // somebody made reads other apps through `mini.sharedData`, which asks the person. Which workspace it is comes from the frame, never
 // from the message. Nothing read here is stored or logged, and the app's own examples are left out.
+import * as MINI from "@mini/types/appIds";
 import { effect, signal } from "@preact/signals";
 import { atLeast, isLevel, isOwn, type TeamLevel } from "@mini/sdk/team-roles";
 import type { CollabScope, MiniEvent } from "@mini/types";
@@ -21,7 +22,7 @@ import { apps, connection, contexts, eventTaps } from "./store";
 import { appsIn } from "./takeStore";
 
 /** Mini's own apps that may ask. */
-const ASKERS: ReadonlySet<string> = new Set(["dev.mini.tables"]);
+const ASKERS: ReadonlySet<string> = new Set([MINI.tables]);
 export const mayAskRecords = (appId: string): boolean => ASKERS.has(appId);
 /** Apps looked at together, how long what they share is believed without looking, and how long several changes are told as one. */
 const LANES = 6, SHARES_MS = 15_000, TELL_MS = 120, RETRY_MS = 20_000, /** A refusal is believed this long: somebody may give the right to change meanwhile. */ LOOK_ONLY_MS = 120_000;

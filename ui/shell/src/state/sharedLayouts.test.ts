@@ -258,13 +258,13 @@ describe("team layout for a workspace or project", () => {
     theirs();
     const r = await publishTeam(workspace, bundle("Mine"), "suggested", undefined, shown);
     expect(r).toMatchObject({ ok: false, message: "Somebody else changed the team layout of Eng just now, so nothing was published. It is “Theirs” now. Publish again to replace it with yours." });
-    expect((host.config.get("workspace")?.shellLayout as LayoutBundle).name).toBe("Theirs");
+    expect((host.config.get("workspace")?.shellLayout as LayoutBundle | undefined)?.name).toBe("Theirs");
     // Seen now, so the next press means it.
     expect((await publishTeam(workspace, bundle("Mine"), "suggested", undefined, r.now)).ok).toBe(true);
     // In the moment between looking and writing.
     host.meanwhile = theirs;
     expect((await publishTeam(workspace, bundle("Mine 2"), "suggested")).message).toContain("It is “Theirs” now.");
-    expect((host.config.get("workspace")?.shellLayout as LayoutBundle).name).toBe("Theirs");
+    expect((host.config.get("workspace")?.shellLayout as LayoutBundle | undefined)?.name).toBe("Theirs");
   });
 
   it("someone with their own layout keeps it until they switch", async () => {

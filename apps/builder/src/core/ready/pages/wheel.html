@@ -110,7 +110,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: v
         </div>
         <div class="panel on-it">
           <div class="on-it-top"><h2 id="how-many"></h2><button class="button quiet" type="button" id="as-lines">Edit as lines</button></div>
-          <form class="add" id="add"><input class="field" id="add-text" maxlength="80" autocomplete="off" aria-label="Add to the list" placeholder="Add one more"><button class="button">Add</button></form>
+          <form class="add" id="add"><input class="field" id="add-text" maxlength="80" autocomplete="off" aria-label="Add to the list" placeholder="Add one more"><button type="submit" class="button">Add</button></form>
           <ul class="entries" id="entries"></ul>
           <div class="turns">
             <label class="check-line"><input type="checkbox" id="no-repeat"><span>No repeats until all have had a turn</span></label>
@@ -156,7 +156,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: v
       <button class="button quiet danger" type="button" id="f-remove">Remove list</button>
       <span class="grow"></span>
       <button class="button quiet" type="button" id="f-cancel">Cancel</button>
-      <button class="button primary">Save</button>
+      <button type="submit" class="button primary">Save</button>
     </div>
   </form>
 </dialog>

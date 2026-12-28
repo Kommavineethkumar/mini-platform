@@ -47,6 +47,19 @@ App open times (first open and second instance of five apps, with p95 budgets; `
 OUT=/tmp/mini-frame-opens.json pnpm --filter @mini/sdk exec node ../../tools/performance/frame-opens.mjs
 ```
 
+What a big team costs: Home, a long Board while teammates change it, the inbox and an app made in Builder with many records, with
+everybody online. Linux only (it reads `/proc`). It starts its own Portal and Mini in a new folder and removes both.
+
+```sh
+pnpm --filter @mini/sdk exec node ../../tools/performance/big-team.mjs --people 50 --tasks 1500 --items 300 --records 5000 --out /tmp/big-team.json
+pnpm --filter @mini/sdk exec node ../../tools/performance/big-team.mjs --check
+```
+
+`--check` takes about a minute and looks only at counts, never at a time, so a busy computer cannot fail it: how much each screen
+draws and how often it asks Mini. It exits with 1 and lists what was asked when a count is over `big-team.limits.json`. The limits leave
+room for a request or two more; when a feature needs more than that, raise the limit in the same change and say why. Build the apps first
+(`pnpm build`), then the host.
+
 The protocol probe uses two app-view tokens and real event sockets. The UI probe
 opens two actual Browser views through the shell. Both stream local animated
 pages, stop a viewer, overflow the frame ring, resume it, and require replay and

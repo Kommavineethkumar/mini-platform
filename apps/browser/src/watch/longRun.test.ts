@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fitEvents } from "./core/eventRoom";
 import { WATCH_KV } from "./store";
 import type { Watch, WatchEvent } from "./core/types";
-import { TICK_ACTION, watchActions, type Ctx } from "./worker";
+import { watchActions, type Ctx } from "./worker";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR, KV_MAX = 1024 * 1024;
 const prose = (about: string) => Array.from({ length: 8 }, (_, i) => `<p>${about}, paragraph ${"abcdefgh"[i]}: a plain sentence that stays as it is from one day to the next.</p>`).join("");
