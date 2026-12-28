@@ -183,6 +183,26 @@ it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a due date that a teamma
   } finally { as.actions = []; await end(); }
 }, 180_000);
 
+it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a request added from anywhere in Mini, with a Portal that is %s: a teammate from before has it in the app and works on it, and Undo leaves what he changed", async (portal) => {
+  const { be, records, end } = await desk(portal);
+  as.actions = [LIST];
+  try {
+    const { eventTaps } = await import("./store"), { addTo } = await import("./addPlaces"), { addForm, begun } = await import("./addPlacesModel"), place = { home: "team" as const, table: TABLE, all: [TABLE] };
+    const scope = await be("Cleo"), { form } = addForm(place, true), rows = records.store("requests"), add = (id: string, what: string) => addTo(place, scope, form, { ...begun(place, what, new Date()), details: "By Friday" }, id);
+    for (const f of eventTaps) f({ type: "apps.changed" } as never);
+    const chairs = await add("r-1", "New chairs"), lamp = await add("r-2", "A lamp");
+    // Sent again after an answer that was lost: it is there once.
+    expect(await add("r-1", "New chairs")).toMatchObject({ ok: true, name: "New chairs", key: "record:requests:r-1" });
+    if (!chairs.ok || !lamp.ok) throw new Error("not added");
+    const seen = await until("both", async () => { const r = await rows.load(); return r.length === 2 && r; }), first = seen.find((r) => r.id === "r-1")?.value as object;
+    expect(first).toMatchObject({ what: "New chairs", details: "By Friday", status: "New", addedBy: "Cleo" });
+    await rows.set("r-1", { ...first, status: "Doing" } as never, first as never);
+    await records.checked;
+    expect([await chairs.back?.(), await lamp.back?.()]).toEqual([false, true]);
+    await until("one of them is taken back", async () => { const r = await rows.load(); return r.length === 1 && r[0].id === "r-1" && (r[0].value as { status?: string }).status === "Doing"; });
+  } finally { as.actions = []; await end(); }
+}, 180_000);
+
 /** The team whose inbox is shown. */
 const front = signal<{ account: string; org: string; orgName: string } | null>(null);
 it.skipIf(!hasOlder).each<Version>(["newer", "older"])("somebody follows a record, with a Portal that is %s: what a teammate from before changes in it comes to their inbox, and that he removed it", async (portal) => {
