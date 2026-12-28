@@ -129,6 +129,21 @@ describe("taking back what an action changed", () => {
     expect(m.records("deals").some((r) => r.name === "F")).toBe(false);
   });
 
+  it("a record that repeats: finishing it adds the next one, alone or among many, and the way back takes that out again", async () => {
+    const m = mini({ visits: { one: "visit", title: "what", fields: { what: "text!", due: "date", status: "choice: Planned | Done", repeats: "repeat: due" } } });
+    await m.run("visits.import", { records: [{ what: "Boiler", due: "2030-01-07", repeats: "Every week" }, { what: "Roof", due: "2030-01-08" }] });
+    const says = () => m.records("visits").map((v) => `${v.what} ${v.status} ${v.due}`).sort(), start = says();
+    const id = (what: string) => m.records("visits").find((v) => v.what === what)?.id;
+    const one = await m.run("visits.update", { id: "Boiler", status: "Done" });
+    expect(says()).toEqual(["Boiler Done 2030-01-07", "Boiler Planned 2030-01-14", "Roof Planned 2030-01-08"]);
+    await m.undo(one);
+    expect(says()).toEqual(start);
+    const many = await m.run("visits.import", { records: [{ id: id("Boiler"), status: "Done" }, { id: id("Roof"), status: "Done" }] });
+    expect(says()).toEqual(["Boiler Done 2030-01-07", "Boiler Planned 2030-01-14", "Roof Done 2030-01-08"]);
+    await m.undo(many);
+    expect(says()).toEqual(start);
+  });
+
   it("never over a later change, never away from what belongs to it, not after a day, and not by a made-up name", async () => {
     const m = await filled();
     const client = await m.run("clients.add", { name: "Yew" });
