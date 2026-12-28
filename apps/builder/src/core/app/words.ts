@@ -298,7 +298,7 @@ const escaped = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const quoted = new RegExp(`"(?:${[...KIT_WORDS].sort((a, b) => b.length - a.length).map(escaped).join("|")})"`, "g");
 /** The function that says a table's own sentence in the app's language. `$1` in it is the person's word, whatever stands in it. */
 const saidSource = (errors: ReadonlyArray<readonly [string, string]>) =>
-  `function miniSaid(m) {\nconst t = String(m);\nfor (const [p, w] of ${JSON.stringify(errors)}) { const x = new RegExp(p).exec(t); if (x) return w.replace(/\\$(\\d)/g, (_, n) => x[n]); }\nreturn t;\n}`;
+  `function miniSaid(m) {\nconst t = String(m);\nfor (const [p, w] of ${JSON.stringify(errors)}) { const x = new RegExp(p).exec(t); if (x) return w.replace(/\\$(\\d)/g, (_, n) => x[n]).replace(/^./u, (c) => c.toUpperCase()); }\nreturn t;\n}`;
 
 /** The source of the blocks a page uses with its own words in the language `code`. The same source where the words are not there, or for English. */
 export function translate(source: string, code: string): string {
