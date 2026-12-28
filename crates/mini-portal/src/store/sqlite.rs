@@ -8257,6 +8257,23 @@ impl SqliteTx<'_> {
         self.exec("DELETE FROM collab_rooms WHERE scope_kind = ?1 AND scope_id = ?2", params![scope_kind, scope_id])?;
         Ok(())
     }
+    /// What people kept for themselves in a workspace: everyone's, or one person's (`service::collab::person_scope`).
+    pub fn collab_delete_own(&mut self, workspace: &str, user: Option<&str>) -> MiniResult<()> {
+        match user {
+            Some(user) => self.collab_delete_scope("workspace", &crate::service::collab::person_scope(workspace, user)),
+            // `~` is 0x7E: every id after it sorts before 0x7F.
+            None => {
+                self.exec("DELETE FROM collab_rooms WHERE scope_kind = 'workspace' AND scope_id > ?1 AND scope_id < ?2", params![format!("{workspace}~"), format!("{workspace}\u{7f}")])?;
+                Ok(())
+            }
+        }
+    }
+    /// How many rooms the scope of this one has.
+    pub fn collab_rooms_in(&mut self, k: &CollabRoomKey) -> MiniResult<i64> {
+        Ok(self
+            .one("SELECT COUNT(*) FROM collab_rooms WHERE scope_kind = ?1 AND scope_id = ?2", params![k.scope_kind, k.scope_id], |r| r.get(0))?
+            .unwrap_or(0))
+    }
 
     pub fn conversation_insert(&mut self, c: &ConversationRow, members: &[Address]) -> MiniResult<()> {
         let (kind, id, ws) = scope_cols(&c.org_id, &c.scope);
