@@ -26,7 +26,7 @@ const few = (all, by = ", ") => (all.length > 3 ? `${all.slice(0, 2).join(by)} a
 /** What a table keeps now: kinds, a choice's words, names of fields, how one is shown. tableFields() is Mini's. */
 const keeps = (table) => tableFields(table, { date: dateWords, name: nameOf, link: typeof website === "function" ? website : String });
 
-// Dates are kept as "2026-03-31", so they sort and compare as text.
+// Dates are kept as "2026-03-31": they sort as text.
 const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return dayOf(d); };
 const today = () => inDays(0);
@@ -67,7 +67,7 @@ const newestFirst = (field) => (a, b) => (b[field] || "").localeCompare(a[field]
 const total = (records, of) => records.reduce((n, r) => n + (of(r) || 0), 0);
 //#end
 //#time
-// A date with a time is kept as "2026-03-31T09:00".
+// With a time: "2026-03-31T09:00".
 const day = (at) => (at || "").slice(0, 10);
 const clock = (at) => (at ? written(new Date(at), { hour: "numeric", minute: "2-digit" }) : "");
 /** "Monday, 28 December": the heading of one day in a list. */
@@ -295,7 +295,7 @@ function drawList(name, v) {
   let all = rows(v.table).filter((r) => !v.keep || v.keep(r));
 //#whose
   if (v.whose) {
-    // One person's own. Who that is, is kept; in a shared app Mini knows the name already.
+    // One person's own. In a shared app Mini knows the name.
     const team = mini.people ? mini.people() : [];
     const names = valuesOf([...rows(v.table).map((r) => ({ name: v.whose(r) })), ...team], (x) => x.name);
     const kept = load("me", "");
@@ -697,7 +697,6 @@ function drawPage() {
   mini.viewing?.(page?.table, page?.id);
   if (page) drawRecord();
   if (!page || both) DRAW[v.kind](view, v);
-  // The control in use keeps the keyboard.
   if (held && document.activeElement?.dataset?.key !== held) document.querySelector(`[data-key="${held}"]`)?.focus({ preventScroll: true });
 }
 function show(name) {
