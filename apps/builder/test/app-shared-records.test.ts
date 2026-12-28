@@ -78,7 +78,7 @@ describe("what an app with tables shares when it says nothing", () => {
 type Handle = { watch(fn: (rows: SharedRecordRow[], info: RecordsInfo) => void): () => void; choose(): Promise<RecordsInfo>; list(): Promise<{ rows: SharedRecordRow[]; info: RecordsInfo }> };
 
 /** The page over a host that keeps `sets`; `answer` decides what a watch says. */
-async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unknown), o: { kv?: Record<string, unknown>; answer?: (app: string) => unknown; preview?: boolean } = {}) {
+async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unknown), o: { kv?: Record<string, unknown>; answer?: (app: string) => unknown; away?: (known: unknown) => unknown[]; preview?: boolean } = {}) {
   const { Window: HappyWindow } = await import("happy-dom");
   const iso = new HappyWindow();
   const win = iso as unknown as Window & { __mb: { kv(h: unknown, o?: unknown): unknown; start(fn: (l: unknown, s: unknown, m: unknown) => unknown): Promise<void> } };
@@ -100,7 +100,7 @@ async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unk
       }
       if (op === "find") {
         if (typeof sets === "function") return sets();
-        return { sets: sets.map((s) => ({ allowed: false, ...s })) };
+        return { sets: sets.map((s) => ({ allowed: false, ...s })), away: o.away?.(args.known) ?? [] };
       }
       if (op === "watch") {
         watched.push(args.app as string);
@@ -161,6 +161,13 @@ describe("mini.records in the page", () => {
     const had = { kv: { "records/v1/customer": { apps: [{ app: "local.crm", set: "customers", appName: "Clients" }] } } };
     const gone = await page([], had);
     expect((await gone.handle.list()).info).toMatchObject({ state: "gone", says: "Clients is not here any more, or no longer keeps customers." });
+    // Mini knows why, for an app it was let read before, and no question comes of asking.
+    const known = vi.fn((): unknown[] => [{ app: "local.crm", set: "customers", says: "Clients is turned off. Turn it on in the Library to see what Visits shows from it." }]);
+    const off = await page([], { ...had, away: known });
+    expect((await off.handle.list()).info).toMatchObject({ state: "gone", says: "Clients is turned off. Turn it on in the Library to see what Visits shows from it." });
+    expect([known.mock.calls[0], off.watched]).toEqual([[[{ app: "local.crm", set: "customers" }]], []]);
+    const closed = await page([{ ...CRM, says: "You turned this off." } as never], had);
+    expect((await closed.handle.list()).info).toMatchObject({ state: "asks", says: "You turned this off." });
     const none = await page([]);
     expect((await none.handle.list()).info).toMatchObject({ state: "none", says: "None of your apps keeps customers yet." });
     const no = await page([CRM], { answer: () => new Promise((done) => setTimeout(() => done(Object.assign(new Error("The request was denied."), { status: 403, code: "request_denied" })), 20)) });
@@ -177,7 +184,7 @@ describe("mini.records in the page", () => {
       throw Object.assign(new Error("unknown op"), { status: 404, code: "not_found" });
     });
     expect((await old.handle.list()).info).toMatchObject({ state: "problem", says: "Update Mini to use records from your other apps." });
-    await Promise.all([gone, none, no, empty, old].map((p) => p.iso.happyDOM.close()));
+    await Promise.all([gone, off, closed, none, no, empty, old].map((p) => p.iso.happyDOM.close()));
   });
 
   it("shows made-up records in Builder's preview, and says they are", async () => {

@@ -569,4 +569,8 @@ describe("schedule.others", () => {
       expect(ok({ mini: 1, type: "schedule.others.open", place, id: "e1", day: "2026-12-24", ...bad })).toBeNull();
     }
   });
+  it("asks for \"Who can do what\" only with an app's team key", () => {
+    expect(ok({ mini: 1, type: "shared.roles", key: "k3y0fth1s", app: "dev.mini.notes" })).toEqual({ type: "shared.roles", key: "k3y0fth1s" });
+    for (const key of [undefined, "", "a", "Key", "a.sharing", "../x", "x".repeat(17)]) expect(ok({ mini: 1, type: "shared.roles", key })).toBeNull();
+  });
 });

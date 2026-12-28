@@ -58,6 +58,7 @@ import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from 
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import { readCatalog, usesLine } from "../core/app/crossApp";
+import { changeCatalog } from "../core/app/crossChange";
 import { readRecordSets } from "../core/app/recordsPrompt";
 import type { ListedSharedSet } from "../core/app/sharedData";
 import { readSiteCalls, type SiteCall } from "../core/app/siteCalls";
@@ -94,6 +95,7 @@ import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, r
 import { failedWords } from "../core/app/failedWords";
 import { noAnswerWords } from "../core/app/noAnswer";
 import { withAnswer } from "../core/app/planread";
+import { answerText, askedText, type PlanQuestion } from "../core/app/questions";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
 import { Header, type MoreTarget } from "./Header";
@@ -472,9 +474,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   /** The test is on show (ui/TestFix.tsx), and the last change came from it: what it did is said there. */
   const [testing, setTesting] = useState(false);
   const [byTest, setByTest] = useState(false);
-  // Plan first: the one question Builder asked in place of making the app. The next thing sent answers it.
   const [newChat, setNewChat] = useState<{ id: string; project?: string } | null>(null);
-  const [planAsk, setPlanAsk] = useState<{ ask: string; question: string; project?: string } | null>(null);
+  // A question first: what Builder asked in place of making the app, with the answers tapped so far. What is sent next answers it too.
+  const [planAsk, setPlanAsk] = useState<{ ask: string; questions: PlanQuestion[]; picks: (string | undefined)[]; project?: string } | null>(null);
   // Projects (Labs): the project the next app is for, from a press in it, else the one Mini says the person is in. The note by the box can
   // be dismissed for one app. What the project is for waits by the new app's id until its first version is kept.
   const [startedFor, setStartedFor] = useState<ForProject | null>(null);
@@ -1126,7 +1128,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     outcome.current = null;
     declined.current = false;
     const [engine, web, calls, sharedSets] = await Promise.all([loadEngine(), webSaved(), siteCalls(), recordSets(base.id)]);
-    const catalog = readCatalog(loadedActions, base.id);
+    const catalog = readCatalog(loadedActions, base.id), changes = changeCatalog(loadedActions, base.id);
     // Make an app from this: what the app is made from goes along until its first version is there, also after a reload.
     const material = base.app ? undefined : (await origins.find(base.projectId))?.material;
     // Watch it work: a new turn starts with no places; the file the edits are read against is the version being changed.
@@ -1186,7 +1188,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // Mini draws the app's icon and pictures itself, and looks at them, while the app is written.
         draw: true,
         drawIcon: true,
-        // One question when the request cannot be built sensibly without it; never a second one once it is answered or skipped.
+        // One or two questions when the request says too little to build it well; never again once they are answered or skipped.
         // Never for a session's turn: the group is watching the stage, so Builder chooses.
         clarify: !answered && !tgRun,
         ...(answered?.question ? { answered: answered.question } : {}),
@@ -1210,7 +1212,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         },
         smoke: async (html, signal, aside) => {
           // The version before the change, run to compare with: nothing on screen is about it.
-          if (aside) return (await smokeRun(html, signal)).problems;
+          if (aside) { const r = await smokeRun(html, signal); return { problems: r.problems, ...(r.ease ? { ease: r.ease } : {}) }; }
           // The smoke run is the "Try it out" step: the stage's checklist hears it here, where it really starts.
           if (live()) setRunning((r) => r && { ...r, step: "checking" });
           // Build together: the stage's sketch follows each version Builder tries.
@@ -1218,7 +1220,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           const r = await smokeRun(html, signal);
           smoked.current = { html, result: r };
           if (live()) setSample(r.sample);
-          return { problems: r.problems, ...(r.seen ? { seen: r.seen } : {}) };
+          return { problems: r.problems, ...(r.seen ? { seen: r.seen } : {}), ...(r.ease ? { ease: r.ease } : {}) };
         },
         // Allow / Not now in the thread answer; a Stop counts as Not now, so the engine never waits on an answer that cannot come.
         approve: (added, asks) => new Promise<boolean>((resolve) => {
@@ -1239,6 +1241,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // Cross-app data: the other apps' read-only actions on this Mini, and the same Allow / Not now before an app that
         // reads from them is kept.
         ...(catalog.length ? { actions: catalog } : {}),
+        ...(changes.length ? { changes } : {}),
         // Website data the person saved, asked about the same way.
         ...(web.length ? { web } : {}),
         ...(calls.length ? { calls } : {}),
@@ -1266,8 +1269,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),
       });
       if (!live()) return;
-      if (result.question) {
-        setPlanAsk({ ask, question: result.question, ...(base.projectId ? { project: base.projectId } : {}) });
+      if (result.questions) {
+        setPlanAsk({ ask, questions: result.questions, picks: [], ...(base.projectId ? { project: base.projectId } : {}) });
         outcome.current = "unsent";
         asked = true;
       } else if (result.committed) {
@@ -1468,11 +1471,23 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     send(ask);
   };
   const send = (ask: string) => {
-    // Plan first: with a question waiting, what is sent is its answer. It goes with the first words, and no second question may come.
-    const waiting = planAsk;
+    // With a question waiting, what is sent is its answer.
     const now = currentDraft.current ?? draft;
-    if (waiting && !now.app && waiting.project === now.projectId) { void runAsk(withAnswer(waiting.ask, ask), currentDraft.current ?? draft, undefined, { question: waiting.question }); return; }
-    void runAsk(ask, currentDraft.current ?? draft);
+    if (planAsk && !now.app && planAsk.project === now.projectId) answerFirst(planAsk.picks, ask);
+    else void runAsk(ask, now);
+  };
+  /** The answers go with the first words, and no second question may come. With no answer at all Builder decides. */
+  const answerFirst = (picks: readonly (string | undefined)[], typed = "") => {
+    if (!planAsk) return;
+    const answers = answerText(planAsk.questions, picks, typed);
+    void runAsk(answers ? withAnswer(planAsk.ask, answers) : planAsk.ask, currentDraft.current ?? draft, undefined, answers ? { question: askedText(planAsk.questions) } : {});
+  };
+  /** A tapped answer. The one that leaves nothing open makes the app; until then another tap changes it. */
+  const pickAnswer = (at: number, choice: string) => {
+    if (!planAsk) return;
+    const picks = planAsk.questions.map((_, i) => (i === at ? choice : planAsk.picks[i]));
+    if (picks.every(Boolean)) answerFirst(picks);
+    else setPlanAsk({ ...planAsk, picks });
   };
   // The chat's own sends carry what is pinned on the stage (Point at your app); a fix or a retry is sent as it was.
   // What was changed by hand and not kept yet is kept first, so the change is made on the app as it looks.
@@ -2964,7 +2979,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           )}
           <Thread key={chatKey} docked={docked} told={testing && byTest} apart={narrow && side === "app"} {...(madeFrom ? { origin: <OriginRow origin={madeFrom} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {})} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
             {...(planAsk && !draft.app && planAsk.project === draft.projectId
-              ? { question: { ask: planAsk.ask, question: planAsk.question, onSkip: () => { void runAsk(planAsk.ask, currentDraft.current ?? draft, undefined, {}); } } }
+              ? { question: { ask: planAsk.ask, questions: planAsk.questions, picks: planAsk.picks, onPick: pickAnswer, onSkip: () => answerFirst(planAsk.picks) } }
               : {})}
             {...(unsent && !running ? { unsent: { ask: unsent.ask, message: unsent.message, ...(draft.app ? { onRetry: () => void sendWithModel(unsent.ask) } : {}) } } : {})}
             {...(stoppedAt !== undefined && stoppedAt === versionOf(draft) ? { stopped: true } : {})}
@@ -3070,7 +3085,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 : unsent
                   ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)}
                       edit={() => fillBox(splitPointed(unsent.ask).said)} />
-                  : <EmptyStage asked={Boolean(planAsk)} stopped={stoppedFirst !== undefined && stoppedFirst === draft.projectId} docked={docked} />}
+                  : <EmptyStage asked={planAsk?.questions.length} stopped={stoppedFirst !== undefined && stoppedFirst === draft.projectId} docked={docked} />}
           </div>
           {/* App first: the row under the app. The box to ask is in the middle of it (Thread, docked). */}
           {appFirst && versions > 0 && (

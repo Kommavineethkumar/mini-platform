@@ -111,6 +111,22 @@ describe("the switch and the apps", () => {
     expect(sourceApps(uses(["capital.expenses.list.v1"]), catalog)[0]).toMatchObject({ name: "Money", titles: ["List expenses"] });
   });
 
+  it("takes the tables of an app made here as one app, and keeps what was chosen for one of them", async () => {
+    const ids = ["local.crm.customers.list.v1", "local.crm.deals.list.v1"];
+    expect(sourceApps(uses([...ids, "local.shop.report.v1"])).map((a) => [a.ns, a.ids.length])).toEqual([["local.crm", 2], ["local.shop", 1]]);
+    for (const saved of [{ "local.crm.customers": { how: "off" } }, { local: { how: "off" } }, { "local.crm": { how: "off" }, "local.crm.deals": { how: "all" } }]) {
+      const { use, sent } = gated(saved, ids);
+      await expect(use(ids[1] as string)).rejects.toThrow("is switched off for this app.");
+      expect(sent).toEqual([]);
+    }
+    // The app's own choice is newer, and another app's says nothing about it.
+    for (const saved of [{ "local.crm": { how: "all" }, "local.crm.customers": { how: "off" } }, { "local.crmx.deals": { how: "off" } }]) {
+      const { use, sent } = gated(saved, ids);
+      await use(ids[1] as string);
+      expect(sent.length).toBe(1);
+    }
+  });
+
   it("narrows only actions those apps have, and refuses one it does not know", async () => {
     for (const [app, make] of Object.entries(SOURCE_RULES)) {
       const { actions } = JSON.parse(readFileSync(join(__dirname, `../../${app}/manifest.json`), "utf8")) as { actions: { id: string; sideEffect: string }[] };

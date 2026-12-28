@@ -84,6 +84,8 @@ export type AppMessage =
   | { type: "shared.gone"; key: string }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
   | { type: "shared.ask"; act: SharedAsk; /** Whom to hand it to, as the app has it. */ to?: SharedTo }
+  /** Open Mini's own window for who can do what with the records this app shares, which are kept under its sharing key. */
+  | { type: "shared.roles"; key: string }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
   | { type: "shared.open"; app: string; key: string; context?: Context }
   /** The person chooses one of the team's items for the app: opens the shell's own list (frame/itemPickFrames.ts). */
@@ -516,6 +518,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const to = act === "handOver" ? parseSharedTo(d.to) : undefined;
       return act ? { type: "shared.ask", act, ...(to ? { to } : {}) } : null;
     }
+    case "shared.roles": return typeof d.key === "string" && /^[a-z0-9]{2,16}$/.test(d.key) ? { type: "shared.roles", key: d.key } : null;
     case "shared.open": {
       const app = str(d.app, LIMITS.id), key = parseSharedKey(d.key), context = parseOpenContext(d.context);
       return app && app !== "core" && key && context !== null ? { type: "shared.open", app, key, ...(context ? { context } : {}) } : null;

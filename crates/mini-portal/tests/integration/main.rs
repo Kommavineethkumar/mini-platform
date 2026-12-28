@@ -66,6 +66,7 @@ mod migrate_from_main;
 mod my_tasks_quick_add;
 mod network;
 mod oidc_security;
+mod older_minis;
 mod org_extras;
 mod p70_rendered_fixture;
 mod partner_review;
