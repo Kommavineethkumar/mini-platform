@@ -95,10 +95,12 @@ A person adds a record to a made app without opening it, and is told before they
 - **Ways in.** In the launcher: "new loan Projector", "add a loan Projector", the app's own "Add a loan" row, and "Add to an app…". In the island: **Add to an app**, under
   the resting pill and in the list of what is in progress. All of them open one form, `ui/shell/src/frame/AddToAppDialog.tsx`; the floating launcher hands it to Mini's window.
 - **What is offered** (`state/addPlacesModel.ts`) is only what this person may add to in the workspace in front: a list an app shares there, when they may write in the
-  workspace and the app's roles let them add, and a list that is their own. An app they may not see is not named. An app that could not be asked is not listed, and the
+  workspace and the app's roles let them add, and a list that is their own. An app they may not see is not named, and the app's own "Add a loan" row is left out for
+  somebody who may not add there. An app that could not be asked is not listed, and the
   form says that some are missing. Two apps that keep a thing of one name are both offered, each with its name.
 - **The form** asks for what a record needs and folds the rest under "More to fill in". The fields, their checks and the picking of a linked record are those of request
   forms ([request-forms.md](request-forms.md)). A field that only the app's page can fill is not asked for, and a list that needs one is not offered.
+  Return in a line of text adds it, and a time says which moment it is, as the app itself keeps it.
 - **The press** (`state/addPlaces.ts`). A shared record is written to the workspace as the person, once: sent again after an answer that was lost, it adds no second one. The app's
   sharing is read again first, and the Portal has the last word. A record of the person's own goes through the app's add action. Both say where it went, with **Undo**, which
   leaves a record that somebody has changed since.
