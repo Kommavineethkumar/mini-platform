@@ -171,9 +171,9 @@ const cover = (title) => unread(tint(make("span", "cover", ([...title.replace(/^
 //#week
 /** Today and the six days after it, with who is on each: weekStrip((date) => names, "Nobody is away"). */
 const weekStrip = (of, nobody) => make("ol", "panel week", ...Array.from({ length: 7 }, (_, i) => {
-  const date = inDays(i), names = of(date);
-  const el = make("li", i ? "" : "now", make("span", "sub", asDate(date).toLocaleDateString(undefined, { weekday: "short" })), make("strong", "digits", String(asDate(date).getDate())), names.length ? faces(names, 2) : null, make("span", "unseen", names.map((x) => x || "Nobody yet").join(", ") || nobody));
-  el.title = names.map((x) => x || "Nobody yet").join(", ") || nobody;
+  const date = inDays(i), names = of(date), words = names.map((x) => x || "Nobody yet").join(", ") || nobody;
+  const el = make("li", i ? "" : "now", make("span", "sub", asDate(date).toLocaleDateString(undefined, { weekday: "short" })), make("strong", "digits", String(asDate(date).getDate())), names.length ? faces(names, 2) : null, make("span", "unseen", words));
+  el.title = words;
   return el;
 }));
 //#end

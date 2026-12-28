@@ -110,7 +110,7 @@ const budget: ReadySpec = {
   },
   tones: { Over: "hot" },
   hues: { Food: HUE.orange, Home: HUE.blue, Travel: HUE.teal, Fun: HUE.pink },
-  marks: { Food: "food", Home: "home", Travel: "plane", Fun: "ticket", Health: "health", Clothes: "bag", Gifts: "gift", Car: "car", Bills: "receipt", School: "school", Pets: "pet", Savings: "bank" },
+  marks: { Food: "food", Home: "home", Travel: "plane", Fun: "ticket", Health: "health", Clothes: "bag", Gifts: "gift", Car: "car", Bills: "receipt" },
   headline: js("() => `${money(sum(spentIn(today().slice(0, 7))))} spent in ${monthWords(today().slice(0, 7))}`"),
   helpers: js(`/** The month the overview is about: "2026-03". */
 let shownMonth = today().slice(0, 7);

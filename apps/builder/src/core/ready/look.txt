@@ -24,7 +24,7 @@
 .mark svg { width: calc(var(--size, 38px) * .56); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 //#end
 //#leaf
-.leaf { gap: 2px; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, var(--card)); }
+.leaf { gap: 2px; border-radius: var(--r-field, 10px); background: color-mix(in srgb, var(--text) 6%, var(--card)); }
 .leaf span { color: var(--muted); font-size: 10px; }
 .leaf strong { font-size: 16px; }
 .leaf.now { background: var(--accent-soft); color: var(--accent); }
@@ -42,7 +42,7 @@
 //#end
 //#week
 .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 0; padding: 8px; list-style: none; }
-.week li { display: grid; justify-items: center; align-content: start; gap: 4px; min-height: 92px; padding: 8px 2px; border-radius: 10px; }
+.week li { display: grid; justify-items: center; align-content: start; gap: 4px; min-height: 92px; padding: 8px 2px; border-radius: var(--r-field, 10px); }
 .week .now { background: var(--accent-soft); }
 .week .now > :is(.sub, strong) { color: var(--accent); }
 .week strong { font-size: 17px; line-height: 1.2; }
@@ -63,7 +63,7 @@
 .row { position: relative; min-height: 52px; }
 li.row:hover { background: none; } /* Mini's own .row has a fill too: one is enough. */
 .open { flex: 1; min-width: 0; min-height: 28px; display: grid; gap: 2px; align-content: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.open::after { content: ""; position: absolute; inset: 0 -10px; border-radius: 10px; }
+.open::after { content: ""; position: absolute; inset: 0 -10px; border-radius: var(--r-field, 10px); }
 .open:hover::after { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .open:focus-visible { outline: none; }
 .open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -94,7 +94,7 @@ li.row:hover { background: none; } /* Mini's own .row has a fill too: one is eno
 .button.step { width: 32px; min-width: 0; min-height: 32px; padding: 0; font-size: 16px; }
 //#end
 //#photo
-.photo { display: block; max-width: 100%; max-height: 420px; border-radius: 10px; }
+.photo { display: block; max-width: 100%; max-height: 420px; border-radius: var(--r-field, 10px); }
 //#end
 //#money
 #currency { display: flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
@@ -106,10 +106,10 @@ li.row:hover { background: none; } /* Mini's own .row has a fill too: one is eno
 /* People and things as cards, side by side. */
 .rows:has(.cards) { padding: 0; border: 0; background: none; box-shadow: none; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(236px, 100%), 1fr)); gap: 12px; }
-.cards > .row { flex-wrap: wrap; align-content: start; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.cards > .row { flex-wrap: wrap; align-content: start; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--r-panel, 14px); background: var(--card); }
 .cards > li.row:hover { border-color: color-mix(in srgb, var(--text) 24%, var(--border)); background: var(--card); }
 .cards > .row[aria-current] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.cards .open::after { inset: 0; border-radius: 14px; background: none; }
+.cards .open::after { inset: 0; border-radius: inherit; background: none; }
 .cards .ends { flex: 1 0 100%; justify-content: space-between; margin-top: auto; }
 //#end
 
@@ -161,6 +161,7 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 #note-form .button { justify-self: end; }
 #editor { width: min(560px, calc(100vw - 32px)); }
 #editor-form { display: grid; gap: 18px; }
+#editor-form > .toolbar > .grow, .mk-bar > .grow { flex-basis: 0; min-width: 0; }
 
 /* A wide window: the list stays, with the open record beside it. */
 @media (min-width: 940px) {
@@ -177,6 +178,8 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 /* A small window: names and the search get a line of their own. */
 @media (max-width: 640px) {
   #record > header > .grow, .bar > .grow { flex-basis: 100%; }
+  #record-lead:not(:empty) + .grow { flex-basis: calc(100% - 72px); }
+  .list:not(.cards) > .row > .ends { max-width: 120px; min-width: min-content; }
   .bar > select.field { flex: 1; }
   .result strong { font-size: 22px; white-space: nowrap; }
 }

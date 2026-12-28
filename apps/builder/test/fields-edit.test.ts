@@ -98,7 +98,7 @@ describe("a change by hand", () => {
     const desk = pageOf("desk");
     const out = done(desk, edit(read(desk), "requests", word("status", "Done", "Closed")));
     expect(out).toContain('const isOpen = (r) => r.status !== "Closed";');
-    expect(out).toContain('Closed: "calm"'.replace("Closed", '"Closed"'));
+    expect(out).toContain('"Closed": 150'); // its colour goes with it
     expect(out).toContain("A request moves here when its status is Closed.");
     // A tick's word is not the choice.
     const tracker = pageOf("tracker");
