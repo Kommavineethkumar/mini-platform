@@ -134,10 +134,13 @@ describe("showing an app to the team", () => {
     await until("the app to be shown", () => dialog()?.textContent?.includes("The team has version 2"));
     await press(asha.button("Close", dialog() ?? document));
 
-    const ben = await builder(team, "ub", "Ben");
+    const openView = vi.fn();
+    const ben = await builder(team, "ub", "Ben", { openView });
     await ben.start(draftOf("focus"));
     await until("the shelf", () => ben.root.querySelector(".bd-team-shelf"));
     expect(ben.root.querySelector(".bd-team-shelf h2")?.textContent).toBe("Shown in Garden");
+    await press(ben.button("See all"));
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "core", view: "library", params: { made: "all", at: expect.any(Number) } });
     await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
     await until("the app", () => ben.root.querySelector("iframe"));
     const frame = ben.root.querySelector("iframe");

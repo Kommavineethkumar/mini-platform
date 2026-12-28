@@ -2,7 +2,7 @@
 // "Made in <workspace>": the apps shared here and those in the making, one app's page, the ways in, and what it says when there is nothing or the Portal is away.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContextsTree, MiniEvent } from "@mini/types";
 import { HostError, api } from "../../../api/client";
 import { madePaletteCommands, runMadeCommand } from "../../../frame/madeCommands";
@@ -20,6 +20,9 @@ const entry = (id: string, name: string, o: Partial<RichEntry> = {}): RichEntry 
 const app = (id: string, name: string) => ({ id, source: "portal:acc", enabled: true, scope: { kind: "user" }, version: "1.0.2", sha256: "a".repeat(64), installedAt: 1, dir: "/x", required: false, manifest: { id, version: "1.0.2", name, views: [{ id: "main", title: name, slots: ["pane"] }], actions: [], capabilities: [] } });
 const tree = (role = "member", active: object = { account: "acc", org: "org_1", workspace: "ws_1" }) => ({ active, local: [{ id: "home", name: "Home", projects: [] }], accounts: [{ id: "acc", portalUrl: "http://127.0.0.1:9", status: "online", user: { id: "me", name: "Ravi", email: "" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces: [{ id: "ws_1", name: "Sales", role, projects: [] }] }] }] }) as unknown as ContextsTree;
 const draft = (o: object = {}, by = "u1") => ({ id: `app~rota~${by}`, by, at: Date.now(), seq: 1, value: { v: 1, name: "Rota", about: "Who works when", by: "Ben", number: 2, question: "Is it clear?", mark: { glyph: "cal", colour: "#2255aa" }, ...o } });
+
+/** Loaded when an app is first tried: read here, so that a busy machine is not mistaken for an app that never comes. */
+beforeAll(() => import("./sealedDoc"));
 
 let root: HTMLElement, params: Record<string, unknown>, catalog: RichEntry[];
 const settle = () => act(async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); });

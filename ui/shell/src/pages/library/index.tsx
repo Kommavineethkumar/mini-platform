@@ -47,7 +47,7 @@ import { InstallFlow, type InstallTarget } from "./InstallFlow";
 import { UpdateAllButton } from "./UpdateAllButton";
 import { UpdatesList } from "./UpdatesList";
 import { UpdateStatus } from "./UpdateStatus";
-import { askedOf } from "./installSteps";
+import { askedOf, reviewComes } from "./installSteps";
 import { PublishDialog } from "./PublishDialog";
 import { MyListings } from "./MyListings";
 import type { ListingRow, PublishOutcome } from "./publish";
@@ -512,7 +512,7 @@ export function LibraryPage(props: PageProps) {
     getNow(e);
   };
   const targetOf = (e: RichEntry, just = false): InstallTarget => ({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined, needs: programsOf(e), missing: missingLine(missingFor(e, hostStatus.value?.capabilityAvailability)),
-    ...(e.installed ? {} : { version: e.version, asks: askedOf(e as RichEntry & { manifest?: unknown }), about: e.summary || e.description }),
+    ...(e.installed ? {} : { version: e.version, asks: askedOf(e as RichEntry & { manifest?: unknown }), reviewed: reviewComes(e as { manifest?: unknown }), about: e.summary || e.description }),
     // Someone here shared it: added for the person alone, without asking who it is for. Whoever may add it for a whole workspace still chooses.
     ...(!e.installed && isShared(e) && (just || installScopes(tree.data).filter((o) => !o.disabled).length < 2) ? { shared: { by: e.publisher || "someone here" } } : {}) });
   const getNow = (e: RichEntry, just = false) => { getting.current = e.installed ? undefined : e.packageId; setFlow(targetOf(e, just)); };

@@ -45,6 +45,8 @@ export interface InstallTarget {
   version?: string;
   /** What the listing asks for, when the catalogue says: the Confirm step says whether a permission review follows. */
   asks?: CapabilityRequest[];
+  /** The host shows its review whatever the listing asks for, so a shared app needs no press before it (installSteps.ts). */
+  reviewed?: boolean;
   /** BLD-10: a build the Builder made on this computer. It installs for you alone, the review says "Local build · just you", and
    *  it ends on a note that says it is on this computer only and not signed. */
   local?: boolean;
@@ -94,9 +96,9 @@ function InstallSteps(props: InstallFlowProps) {
   // An app from the catalogue, on a Mini with one workspace and that one the person's own: both answers mean the same, so it is not asked.
   const alone = !fromFile && !target.updating && !target.local && !target.shared && Boolean(target.version) && findActive(tree)?.local === true && (tree?.local.length ?? 0) < 2;
   const fixed: Scope | undefined = target.updating?.scope ?? (target.local || target.shared || solo || alone ? { kind: "user" } : undefined);
-  // A shared app that asks for something goes straight to its review, which has the Install press. One that asks for nothing would
+  // A shared app that is looked over goes straight to its review, which has the Install press. One that asks for nothing would
   // install at once, so it waits for a press here.
-  const pressFirst = Boolean(target.shared) && needsConsent(target.asks) !== true;
+  const pressFirst = Boolean(target.shared) && !target.reviewed && needsConsent(target.asks) !== true;
   const [pick, setPick] = useState(firstEnabled(opts)?.value ?? "user");
   const [review, setReview] = useState<{ r: InstallReview; lines: ReviewLine[]; had?: ShellApp } | undefined>();
   /** Set when the host refused because the package's app id belongs to an app from someone else (SEC1). */
