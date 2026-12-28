@@ -333,6 +333,39 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#todo")).toBe("");
     }, { "app:me": JSON.stringify("Tom Reed") });
   });
+  it("asks who says yes in their inbox, and takes the answer from there", { timeout: 60_000 }, async () => {
+    await use({ ...access, html: access.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      let approval: object | null = null, now = 0;
+      (by.win as unknown as { links: unknown }).links = () => ({ task: null, approval, approve: () => { now++; } });
+      await by.press("Who has what"); await by.press("Add a system");
+      await by.fill({ name: "Payroll", owner: "Tom Reed" });
+      await by.press("Ask for it");
+      await by.fill({ who: "Mina Park", askedBy: "Mina Park", why: "New starters" });
+      expect(by.text("#waiting")).toMatch(/Ask Tom/);
+      await by.press("Ask in the inbox: Payroll for Mina Park");
+      expect(now).toBe(1);
+      const again = async () => { await by.press("Review"); await by.press("Requests"); };
+      approval = { state: "asked", by: "Mina Park", to: ["Tom Reed"] };
+      await again();
+      expect(by.text("#waiting")).toContain("asked in the inbox");
+      expect(by.text("#waiting")).not.toContain("Ask Tom");
+      // Mini writes the answer in the choice that has it, and no name beside it.
+      const { asks } = (by.win as unknown as { kept: { asks: { all(): { id: string }[]; update(id: string, v: object): void } } }).kept;
+      const answer = (state: string) => asks.update(asks.all().at(-1)?.id ?? "", { state });
+      approval = { state: "changes", by: "Tom Reed", note: "For which month?" };
+      answer("Sent back"); await drawn(); await again();
+      expect(by.text("#over")).toMatch(/Tom Reed said not yet.*For which month\?/);
+      approval = { state: "approved", by: "Tom Reed" };
+      answer("Approved"); await drawn(); await again();
+      expect(by.text("#todo")).toMatch(/Give Mina Park Payroll.*Tom Reed said yes/);
+    }, { "app:me": JSON.stringify("Mina Park") });
+  });
+  it("does not let the column of a task answer a request", () => {
+    // The Board pairs a task with the choice that has an option for finished, else with a yes or no called done.
+    const { asks } = JSON.parse(/data-mini-tables[^>]*>([\s\S]*?)<\/script>/.exec(composePage(access).html)?.[1] ?? "{}") as Record<string, { fields: Record<string, string> }>;
+    expect(asks?.fields.state).toBe("choice: Waiting | Approved | Sent back | Set up");
+    expect(asks?.fields.done).toBe("yesno");
+  });
   const hiring = async (by: ReturnType<typeof hands>, second = "Mira Olsen") => {
     await by.press("Jobs"); await by.press("Add a job");
     await by.fill({ job: "Shop assistant", lead: "Ana Costa", places: "1" });
