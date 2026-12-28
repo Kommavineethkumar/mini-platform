@@ -8,14 +8,16 @@ const r = String.raw;
 /** Pieces the two blocks share. */
 export const EVERYDAY_PARTS: Readonly<Record<string, string>> = {
   miniSpec: r`function miniSpec(name) {
-  const said = document.querySelector("script[data-mini-tables]"), spec = said ? JSON.parse(said.textContent) : {}, key = Object.keys(spec).find((k) => k.toLowerCase() === String(name).trim().toLowerCase());
+  const said = document.querySelector("script[data-mini-tables]"), text = said ? said.textContent : "{}", kept = miniSpec.kept = miniSpec.kept && miniSpec.kept.text === text ? miniSpec.kept : { text, all: Object.create(null) };
+  if (kept.all[name]) return kept.all[name];
+  const spec = kept.spec = kept.spec || JSON.parse(text), key = Object.keys(spec).find((k) => k.toLowerCase() === String(name).trim().toLowerCase());
   if (!key) throw new Error('This app has no table called "' + name + '".');
   const t = spec[key], words = (n) => n.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().trim();
   const fields = Object.keys(t.fields).map((n) => {
     const m = /^([a-z]+)\s*(!?)[^:]*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[n]).trim()) || [], label = t.labels && t.labels[n] ? String(t.labels[n]) : words(n);
     return { name: n, type: String(m[1]).toLowerCase(), more: m[3] || "", need: Boolean(m[2] || m[4]), label: label.charAt(0).toUpperCase() + label.slice(1), shown: !(t.hidden && t.hidden.includes(n)) };
   });
-  return { all: spec, key, one: t.one || words(key), title: t.fields[t.title] ? t.title : fields[0].name, fields };
+  return kept.all[name] = { all: spec, key, one: t.one || words(key), title: t.fields[t.title] ? t.title : fields[0].name, fields };
 }`,
   // A file and a record of another app are kept as `{ ref, name }`; people read, search and sort by the name.
   miniPlain: r`function miniPlain(v) {
@@ -89,14 +91,21 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   miniCss("finder", ${css.finder});
   const s = miniSpec(tableName), o = options || {}, table = mini.table(s.key), known = (n) => s.fields.find((f) => f.name === n), changed = () => { if (o.onChange) o.onChange(); };
   const own = o.also, base = own ? own.get() : undefined, title = known(s.title), box = miniEl("input", "field", null, { type: "search", placeholder: "Search", "aria-label": "Search " + (o.label || s.key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()), autocomplete: "off", "data-k": "q" });
-  const flat = (v) => String(v).normalize("NFKD").replace(/[\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670\u0640]/g, "").toLowerCase().replace(/ı/g, "i").normalize("NFC"), where = "app:find:" + s.key;
+  const flat = (v) => /^[\x00-\x7f]*$/.test(v) ? String(v).toLowerCase() : String(v).normalize("NFKD").replace(/[\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670\u0640]/g, "").toLowerCase().replace(/ı/g, "i").normalize("NFC"), where = "app:find:" + s.key;
   const by = (o.by || s.fields.filter((f) => f.shown && f.type === "choice").slice(0, 2).map((f) => f.name)).map(known).filter((f) => f && /^(choice|link|yesno)$/.test(f.type));
   const sorts = [["", "Newest first"], [s.title, title.label + ", A to Z"]];
   if (o.skip && o.skip.includes(String(o.sort || "").replace(/^-/, ""))) sorts.unshift([o.sort, "In order"]);
   for (const f of s.fields) if (f.shown && f !== title && !(o.skip && o.skip.includes(f.name)) && /^(date|datetime|number|worked)$/.test(f.type)) sorts.push([f.name, f.label + (/^date/.test(f.type) ? ", soonest first" : ", lowest first")], ["-" + f.name, f.label + (/^date/.test(f.type) ? ", latest first" : ", highest first")]);
+  const inOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  let typing = false, names = null;
+  // Looked up once for each redraw: many records link to the same few, and a full table asks for thousands.
   const titleOf = (f, id) => {
-    const to = miniSpec(f.more), x = id ? mini.table(to.key).get(id) : null;
-    return x ? String(miniPlain(x[to.title]) || "") : "";
+    if (!id) return "";
+    const key = f.more + ":" + id, had = names && names.get(key);
+    if (had !== undefined && had !== null) return had;
+    const to = miniSpec(f.more), x = mini.table(to.key).get(id), text = x ? String(miniPlain(x[to.title]) || "") : "";
+    if (names) names.set(key, text);
+    return text;
   };
   const kept = () => {
     let x = o.sort || "";
@@ -107,7 +116,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   const picks = by.map((f) => {
     const e = miniEl("select", "field", null, { "aria-label": f.label, "data-k": "by:" + f.name }), p = { f, e, want: "" };
     p.fill = () => {
-      const was = p.want || e.value, list = f.type === "link" ? [...new Map(mini.table(miniSpec(f.more).key).all().map((x) => [String(x.id), titleOf(f, x.id)]))].sort((a, b) => a[1].localeCompare(b[1])) : f.type === "yesno" ? [["true", f.label], ["false", "Not " + f.label.toLowerCase()]] : f.more.split("|").map((x) => x.trim()).filter(Boolean).map((x) => [x, x]);
+      const was = p.want || e.value, to = f.type === "link" ? miniSpec(f.more) : null, list = to ? mini.table(to.key).all().map((x) => [String(x.id), String(miniPlain(x[to.title]) || "")]).sort((a, b) => inOrder.compare(a[1], b[1])) : f.type === "yesno" ? [["true", f.label], ["false", "Not " + f.label.toLowerCase()]] : f.more.split("|").map((x) => x.trim()).filter(Boolean).map((x) => [x, x]);
       const all = [["", f.type === "yesno" ? "All" : f.label + ": all"], ...list];
       if (p.want && !all.some((x) => x[0] === p.want)) all.push([p.want, f.type === "link" ? f.label + ": not here any more" : p.want]);
       const key = JSON.stringify(all);
@@ -158,7 +167,10 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   });
   line.append(says, views.keys, clear);
   line.hidden = true;
-  box.addEventListener("input", changed);
+  box.addEventListener("input", () => {
+    typing = true;
+    try { changed(); } finally { typing = false; }
+  });
   el.classList.add("mk-find");
   el.setAttribute("role", "search");
   el.replaceChildren(views.select, box, ...picks.map((p) => p.e), order, ...views.more, line);
@@ -169,22 +181,25 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   const api = {
     active: false,
     apply: (records) => {
-      for (const p of picks) p.fill();
+      // A letter typed changes no record, so what there is to pick from is as it was.
+      for (const p of picks) if (!typing || !p.e.miniKey) p.fill();
       views.sync();
-      const words = flat(box.value).split(/\s+/).filter(Boolean), out = records.filter((x) => {
+      names = new Map();
+      const asked = flat(box.value).split(/\s+/).filter(Boolean), out = records.filter((x) => {
         if (picks.some((p) => p.e.value && String(x[p.f.name] ?? (p.f.type === "yesno" ? false : "")) !== p.e.value)) return false;
-        if (!words.length) return true;
+        if (!asked.length) return true;
         const text = flat(s.fields.map((f) => f.type === "link" ? titleOf(f, x[f.name]) : /^(files?|yesno)$/.test(f.type) ? "" : Array.isArray(x[f.name]) ? x[f.name].join(" ") : miniPlain(x[f.name]) ?? "").join(" ") + " " + (o.words ? o.words(x) : ""));
-        return words.every((w) => text.includes(w));
+        return asked.every((w) => text.includes(w));
       });
       const down = sort.startsWith("-") ? -1 : 1;
       out.sort((a, b) => {
         if (!sort) return (b.createdAt || 0) - (a.createdAt || 0);
         const x = value(a), y = value(b);
         if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
-        return down * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: "base" }));
+        return down * (typeof x === "number" && typeof y === "number" ? x - y : inOrder.compare(String(x), String(y)));
       });
-      api.active = words.length > 0 || picks.some((p) => p.e.value !== "");
+      names = null;
+      api.active = asked.length > 0 || picks.some((p) => p.e.value !== "");
       const on = api.active || Boolean(own) && JSON.stringify(own.get() ?? null) !== JSON.stringify(base ?? null), saved = views.look(on);
       views.shown(out);
       el.hidden = records.length < 2 && !on && !saved;
@@ -201,23 +216,60 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   };
   return el.miniFinder = api;
 }`,
+  // A list of records drawn a part at a time, so that one with thousands opens and changes as fast as a short one.
+  longList: r`function longList(el, records, row) {
+  const first = !el.miniList, s = el.miniList = el.miniList || { most: 100, more: miniEl("button", "button", "", { type: "button" }) };
+  const can = "button, a[href], input, select, textarea, [tabindex]", held = document.activeElement, at = [...el.children].find((n) => n.contains(held));
+  const back = at ? { id: at.miniId, n: at === held ? -1 : [...at.querySelectorAll(can)].indexOf(held) } : null;
+  const draw = (x) => { const n = row(x); n.miniId = x.id; return n; };
+  s.add = () => {
+    el.append(...s.records.slice(s.most, s.most + 100).map(s.draw));
+    s.most += 100;
+    s.say();
+  };
+  s.say = () => {
+    const left = s.records.length - s.most;
+    s.more.hidden = left <= 0;
+    s.more.textContent = "Show " + Math.min(left, 100) + " more of " + left;
+  };
+  s.records = records;
+  s.draw = draw;
+  el.replaceChildren(...records.slice(0, s.most).map(draw));
+  s.say();
+  if (first) {
+    s.more.style.marginTop = "12px";
+    s.more.addEventListener("click", () => {
+      const last = el.lastElementChild;
+      s.add();
+      const next = last && last.nextElementSibling, to = next && (next.matches(can) ? next : next.querySelector(can));
+      if (s.more.hidden && to) to.focus({ preventScroll: true });
+    });
+    // Scrolling near the end draws the next part before a person gets there.
+    if (typeof IntersectionObserver !== "undefined") new IntersectionObserver((seen) => { if (seen.some((x) => x.isIntersecting) && !s.more.hidden) s.add(); }, { rootMargin: "800px" }).observe(s.more);
+  }
+  if (!s.more.isConnected) (el.closest("table") || el).after(s.more);
+  if (!back || el.contains(document.activeElement)) return;
+  const same = [...el.children].find((n) => n.miniId === back.id), to = same && (back.n < 0 ? same : same.querySelectorAll(can)[back.n]);
+  if (to) to.focus({ preventScroll: true });
+}`,
 };
 
 export const EVERYDAY_NEEDS: Readonly<Record<string, readonly string[]>> = {
   editor: ["miniEl", "miniCss", "miniSpec", "miniPlain", "fields", "undoToast"],
   finder: ["miniEl", "miniCss", "miniSpec", "miniPlain", "savedViews"],
+  longList: ["miniEl"],
 };
 
 /** How the model calls them (look.ts `HELPER_SIGNATURES`). */
 export const EVERYDAY_SIGNATURES: readonly string[] = [
   'editor("leads", lead) opens the whole dialog to change one record; editor("leads") or editor("leads", { stage: "New" }) adds one, with those values filled in. It has the form, checks, Save, Cancel and Remove with Undo, and the table\'s onChange redraws. A third argument may give { title: "Log a call", skip: ["position"] for what the app sets itself, check: (values) => "Due is before the start" or "", onDone: (lead) => ... }. Use it for every table and write no such dialog yourself',
-  'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as records that link to it; skip: ["position"]); each redraw then lists found.apply(leads.all()). It says itself when nothing matches: while found.active, leave your own empty state hidden. It also keeps what is shown as a named view, for the person or for everyone who shares the records, and has a button to select several and change or delete them together: write neither yourself, and give a filter of your own beside it (such as only mine) as also: { get: () => who, set: (x) => { who = x || ""; } }, so that a view keeps it too',
+  'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as records that link to it; skip: ["position"]); each redraw then does longList(ul or tbody, found.apply(leads.all()), (lead) => li), which draws 100 at a time; to join tables, group one into a Map by its link first. It says itself when nothing matches: while found.active, leave your own empty state hidden. It also keeps what is shown as a named view, for the person or for everyone who shares the records, and has a button to select several and change or delete them together: write neither yourself, and give a filter of your own beside it (such as only mine) as also: { get: () => who, set: (x) => { who = x || ""; } }, so that a view keeps it too',
 ];
 
 /** What every app that keeps records does, whether or not the person asked. Goes in the build prompt under RECORDS. */
-export const EVERYDAY_TEXT = `EVERYDAY USE (expected of every app that keeps records, seldom asked for)
-- Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button that opens it.
-- A list that can pass ten records has a finder, its filters and first sort chosen for the job: due, open or largest first.
+export const EVERYDAY_TEXT = `EVERYDAY USE (of every app that keeps records, seldom asked for)
+- Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
+- A list that can pass ten records has a finder and longList(), its filters and first sort chosen for the job: due, open or largest first.
 - What one press changes (done, next stage, one more) changes in place, shows at once and can be pressed back.
-- Work that is not a table (a text, a drawing, a grid) saves by itself with save() after each change and has its own Undo button.
+- Work that is not a table (a text, a drawing, a grid) saves with save() after each change and has its own Undo button.
 - Opened again, the app is as it was left: every record, setting and the open view.`;

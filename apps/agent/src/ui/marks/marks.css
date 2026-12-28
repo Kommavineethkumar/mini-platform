@@ -59,7 +59,7 @@ button.mk-tag:hover { background: var(--fill2); color: var(--ink); }
 /* The page */
 .mk-page { max-width: 760px; margin: 0 auto; padding: var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-4); }
 .mk-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
-.mk-top h2 { margin: 0; font-size: var(--fs-display, 24px); line-height: 1.2; font-weight: var(--fw-semibold); letter-spacing: -.02em; } /* style-ok: the page's own title */
+.mk-top h2 { margin: 0; font-size: calc(24px * var(--text-scale)); line-height: 1.2; font-weight: var(--fw-semibold); letter-spacing: -.02em; } /* style-ok: the page's own title */
 .mk-top p { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .mk-stale { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--warn-ink); font-size: var(--fs-sm); }
 .mk-narrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }

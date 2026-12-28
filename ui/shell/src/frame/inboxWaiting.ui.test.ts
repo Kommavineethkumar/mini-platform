@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { OrgNotification } from "@mini/types";
 import { api } from "../api/client";
-import { inboxItems, inboxOpen, inboxUnread } from "../state/inbox";
+import { inboxItems, inboxOpen, inboxUnread, markInboxRead } from "../state/inbox";
 import { bellWaiting, setBellWaiting } from "../state/inboxBell";
 import { toItems } from "../state/inboxLogic";
 import { contexts } from "../state/store";
@@ -60,4 +60,19 @@ it("counts only what waits on the reader when they choose that, and still lists 
   await act(async () => { await setBellWaiting(false); });
   expect(bellWaiting.value).toBe(true);
   bellWaiting.value = false;
+});
+
+it("shows what a teammate asks about work that was given, in the row of that work, and it leads once the work is answered", async () => {
+  const asked = { ...base, id: "q1", sender: "Mina", kind: "task", taskId: "t_g1", commentId: "c1", title: "Card g1", body: "@{user:u} the 14th is free, shall I book it?", createdAt: 50 } as unknown as OrgNotification;
+  inboxItems.value = toItems("a", "o", "Acme", [given("g1", 5), asked]);
+  vi.mocked(api.portal).mockImplementation((async (_a: string, method: string) => (method === "GET" ? { notifications: [given("g1", 5), asked] } : {})) as unknown as typeof api.portal);
+  act(() => render(h(InboxButton, {}), root));
+  act(() => { inboxOpen.value = true; });
+  await settle();
+  const row = () => must(panel().querySelector<HTMLElement>("[data-inbox-row]"));
+  expect(row().querySelector(".inbox-line")?.textContent).toBe("Ana assigned you");
+  expect(row().querySelector(".inbox-said")?.textContent).toBe("Mina The 14th is free, shall I book it?");
+  await act(async () => { await markInboxRead(must(inboxItems.value.find((i) => i.note.id === "g1")).key, 5); });
+  await settle();
+  expect(row().querySelector(".inbox-line")?.textContent).toBe("Mina asked you in");
 });

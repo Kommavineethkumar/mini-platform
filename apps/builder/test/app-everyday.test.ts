@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// The two blocks for everyday use of a made app (core/app/everyday.ts), run from their source as they are put in a page: adding, changing
-// and removing a record in the `editor`, with Undo, and finding one again with the `finder`.
+// The blocks for everyday use of a made app (core/app/everyday.ts), run from their source as they are put in a page: adding, changing
+// and removing a record in the `editor`, with Undo, finding one again with the `finder`, and drawing many with `longList`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVERYDAY_BLOCKS, EVERYDAY_NEEDS, EVERYDAY_PARTS, EVERYDAY_SIGNATURES, EVERYDAY_TEXT } from "../src/core/app/everyday";
 import { blocksFor } from "../src/core/app/kit";
@@ -11,6 +11,7 @@ interface Finder { active: boolean; apply(rows: readonly Row[]): Row[] }
 interface Blocks {
   editor(table: string, record?: unknown, options?: Record<string, unknown>): HTMLDialogElement | null;
   finder(el: Element, table: string, options?: Record<string, unknown>): Finder;
+  longList(el: Element, records: readonly Row[], row: (r: Row) => Element): void;
 }
 
 const TABLES = {
@@ -82,7 +83,7 @@ beforeEach(() => {
   document.head.innerHTML = "";
   document.body.innerHTML = `<script type="application/json" data-mini-tables>${JSON.stringify(TABLES)}</script><button id="open">Open</button><div id="find"></div>`;
   t = tables();
-  b = new Function("mini", "localStorage", `${blocksFor("editor(); finder();")}\nreturn { editor, finder };`)(t.mini, localStorage) as Blocks;
+  b = new Function("mini", "localStorage", `${blocksFor("editor(); finder(); longList();")}\nreturn { editor, finder, longList };`)(t.mini, localStorage) as Blocks;
 });
 afterEach(() => void vi.useRealTimers());
 
@@ -286,10 +287,69 @@ describe("finder", () => {
   });
 });
 
+describe("with thousands of records", () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `r${i}`, company: `Firm ${i}`, stage: i % 2 ? "Won" : "New", client: i % 3 ? "c1" : "c2", createdAt: i }) as Row);
+
+  it("the finder looks a link's name up once for all the records that have it", () => {
+    const real = t.mini.table, looked = vi.fn();
+    t.mini.table = (name) => { const api = real(name); return { ...api, get: (id: string) => { looked(id); return api.get(id); } }; };
+    const f = b.finder($("#find"), "leads", { by: ["client", "stage"] });
+    expect(f.apply(many(3000))).toHaveLength(3000);
+    looked.mockClear();
+    set($("#find input"), "birch");
+    expect(f.apply(many(3000))).toHaveLength(1000);
+    expect(looked.mock.calls.length).toBeLessThan(10);
+  });
+
+  const li = (r: Row) => {
+    const el = document.createElement("li"), open = document.createElement("button");
+    open.textContent = String(r.company);
+    el.append(open);
+    return el;
+  };
+  const rows = () => [...document.querySelectorAll("#rows > *")].map((n) => n.textContent);
+
+  it("longList draws a hundred and a button for the next, and keeps what was shown on a redraw", () => {
+    document.body.insertAdjacentHTML("beforeend", '<ul id="rows"></ul>');
+    b.longList($("#rows"), many(250), li);
+    expect(rows()).toHaveLength(100);
+    button("Show 100 more of 150").click();
+    expect(rows()).toHaveLength(200);
+    expect(rows()[199]).toBe("Firm 199");
+    b.longList($("#rows"), many(250), li);
+    expect(rows()).toHaveLength(200);
+    const more = button("Show 50 more of 50");
+    more.click();
+    expect(rows()).toHaveLength(250);
+    // The button that was pressed is gone: the first of the new rows has the keyboard.
+    expect(more.hidden).toBe(true);
+    expect(document.activeElement?.textContent).toBe("Firm 200");
+  });
+
+  it("longList leaves the keyboard on the same record when the order changes, and draws a table's rows", () => {
+    document.body.insertAdjacentHTML("beforeend", '<table><tbody id="rows"></tbody></table>');
+    const row = (r: Row) => {
+      const tr = document.createElement("tr"), td = document.createElement("td");
+      td.append(...li(r).childNodes);
+      tr.append(td);
+      return tr;
+    };
+    b.longList($("#rows"), many(120), row);
+    button("Firm 3").focus();
+    b.longList($("#rows"), many(120).reverse().slice(60), row);
+    expect(rows()[0]).toBe("Firm 59");
+    expect(document.activeElement).toBe(button("Firm 3"));
+    b.longList($("#rows"), many(120), row);
+    // A button cannot stand among a table's rows: it stands under the table.
+    expect($("table").nextElementSibling?.textContent).toBe("Show 20 more of 20");
+  });
+});
+
 describe("what the models are told", () => {
   it("every block has its parts, a line on how to call it, and a place in the prompt", () => {
     for (const name of Object.keys(EVERYDAY_BLOCKS)) {
-      expect(EVERYDAY_NEEDS[name], name).toContain("miniSpec");
+      // What draws rows is given them; the rest reads what the app declared.
+      expect(EVERYDAY_NEEDS[name], name).toContain(name === "longList" ? "miniEl" : "miniSpec");
       expect(EVERYDAY_SIGNATURES.some((line) => line.includes(`${name}(`)), name).toBe(true);
       expect(EVERYDAY_TEXT, name).toContain(name);
     }

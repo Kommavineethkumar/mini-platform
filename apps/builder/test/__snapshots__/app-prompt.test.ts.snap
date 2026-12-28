@@ -49,7 +49,7 @@ In the script (not async; Mini saves it):
 - leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), was from get() before and saved from update(); null: somebody changed it since, so say theirs stays. null or "" clears a field that is not required; a choice keeps its word. Links to a removed record stay: clear or remove those too (no Agent removes one a "link!" points at).
 - add and update throw an Error with a plain sentence when a value does not fit: show err.message beside it. A form of your own saves with leads.update(id, values, opened), opened being the record as the form opened, so nothing changed meanwhile is undone.
 - Work that comes back (a weekly clean, the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date field that moves on, then what the next one starts without. It is a choice of "Does not repeat", "Every day", "Every weekday", "Every week", "Every 2 weeks", "Every month", "Every 3 months", "Every year": a select in the form, its words on the row. When one is finished, by anyone, Mini adds the next with its date and the finished one stays: write no code for it, and show open ones apart. table.next(id) -> the one that followed, or null, to say "Done. Next on 5 Jan".
-- leads.onChange(render): called after every change, also by the Agent or a teammate, so never call render() yourself after one. A form in use survives it. A table holds 20,000 records: draw some 100 rows, then a button for more.
+- leads.onChange(render): called after every change, also by the Agent or a teammate, so never call render() yourself after one. A form in use survives it. A table holds 20,000 records: call all() once a redraw, not once a row.
 - leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own in any table; they have demo: true and are never saved. Give 4 to 8 that differ, linked tables first, with ids to link to; log lines too, never with add().
 - Pictures and documents: a "file" field, null or { id, name, type, size }. In try/catch (its message is for the person): const kept = await mini.keepFile(input.files[0]), from a file input or a drop, then claims.add({ ..., receipt: kept }); img.src = await mini.fileUrl(claim.receipt) when its type starts with "image/", else show its name. A press on either calls mini.viewFile(claim.receipt, [the files beside it]), Mini's large view with Save. null takes it away. A "files" field holds up to 12: an array, [] when empty, saved as a new array; <input type="file" multiple>, each shown and removable. Never require one or put its content anywhere else.
 - Mini's Records button imports, exports, backs up and fills the app with marked sample records: write none of that.
@@ -62,11 +62,11 @@ In the script (not async; Mini saves it):
 - A record's page has the buttons of mini.comments("leads", id) -> { count, open(), hand?, history? } or null: "Comment", "Hand over", "History"; and of mini.links("leads", id) -> { task, approval, board?(), approve?() } or null: "Add to the Board" and "Ask for approval", beside task.column and approval.state ("asked", "approved", "changes"). mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
 - Give tracked work a choice "status" with one for finished ("Done"), and dated things a date field: the Board and Schedule use both.
 
-EVERYDAY USE (expected of every app that keeps records, seldom asked for)
-- Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button that opens it.
-- A list that can pass ten records has a finder, its filters and first sort chosen for the job: due, open or largest first.
+EVERYDAY USE (of every app that keeps records, seldom asked for)
+- Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
+- A list that can pass ten records has a finder and longList(), its filters and first sort chosen for the job: due, open or largest first.
 - What one press changes (done, next stage, one more) changes in place, shows at once and can be pressed back.
-- Work that is not a table (a text, a drawing, a grid) saves by itself with save() after each change and has its own Undo button.
+- Work that is not a table (a text, a drawing, a grid) saves with save() after each change and has its own Undo button.
 - Opened again, the app is as it was left: every record, setting and the open view.
 
 THE PAGE

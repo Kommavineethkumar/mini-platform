@@ -16,10 +16,11 @@ async function play(html: string, seed: Record<string, string>, settleMs: number
   // happy-dom has no Option constructor; every browser does.
   // biome-ignore lint/complexity/useArrowFunction: the page calls it with new, which an arrow function does not allow
   const Option = function (words: string, value: string) { const el = win.document.createElement("option"); el.textContent = words; el.setAttribute("value", value); return el; };
-  // A page's own names (document, Option, scrollTo) are the window's; its code runs as the page runs it.
+  // A page's own names (document, Option, scrollTo) are the window's; its code runs as the page runs it. So are its
+  // timers: Node's own would go on after the window is closed, and fail in whichever test runs then.
   for (const code of scripts(doc)) {
     // The page's own script, run in the test's window
-    new Function("window", "document", "localStorage", "navigator", "Option", "scrollTo", "getComputedStyle", "__mb", `${code}`)(win, win.document, undefined, win.navigator, Option, () => {}, win.getComputedStyle.bind(win), w.__mb);
+    new Function("window", "document", "localStorage", "navigator", "Option", "scrollTo", "getComputedStyle", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "__mb", `${code}`)(win, win.document, undefined, win.navigator, Option, () => {}, win.getComputedStyle.bind(win), win.setTimeout.bind(win), win.clearTimeout.bind(win), win.setInterval.bind(win), win.clearInterval.bind(win), w.__mb);
     await Promise.resolve();
   }
   return { win, sent };
