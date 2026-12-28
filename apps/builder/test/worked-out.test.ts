@@ -4,6 +4,7 @@
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import { recordWriter, rowTaker, cellReader } from "../src/core/app/bring";
+import { sheetWriter } from "../src/core/app/takeOut";
 import { checkApp } from "../src/core/app/check";
 import { jobTables } from "../src/core/app/jobs";
 import { lossesBetween } from "../src/core/app/keeps";
@@ -218,7 +219,7 @@ describe("in and out", () => {
   const rows = [kept("a", { price: 12.5, amount: 4, first: "Ada", last: "Moreau" }), kept("b", {})] as unknown as AppRecord[];
   const writer = recordWriter(tools, "mini-app-records");
   it("is a column of the spreadsheet, and not in a copy of everything", () => {
-    const [head, a, b] = writer.csv([t], t, () => rows).replace("\ufeff", "").split("\r\n");
+    const [head, a, b] = sheetWriter(tools, [t], () => rows).csv({ t, fields: t.fields, records: rows }).replace("\ufeff", "").split("\r\n");
     expect(head).toBe("Item,Price,Amount,Due,First,Last,Total,With tax,Each,Left,Who");
     expect(a).toBe("a,12.5,4,,Ada,Moreau,50,60,12.5,,Ada Moreau");
     expect(b).toBe("b,,,,,,,,,,");
