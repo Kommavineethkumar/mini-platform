@@ -306,9 +306,12 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     document.body.append(d);
     d.showModal();
   });
+  const gone = () => {
+    const table = typeof mini !== "undefined" && mini.showRecord && mini.table(o.table);
+    return table && table.archived ? table.archived() : [];
+  };
   const away = (on, fits) => {
-    const table = on && typeof mini !== "undefined" && mini.showRecord && mini.table(o.table);
-    put = table && table.archived ? table.archived().filter(fits) : [];
+    put = on ? gone().filter(fits) : [];
     old.hidden = !put.length;
     old.textContent = "Archived" + ": " + put.length;
     return put;
@@ -435,7 +438,8 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
         select.hidden = !list.length;
         keys.replaceChildren(...(!api ? [] : !v ? (moved ? [press("Save view", () => ask())] : []) : !moved ? (v.may ? [press("Edit view", () => ask(one()))] : []) : [...(newer ? [press("Show the new version", () => { const x = one(); o.clear(); if (x) take(x); o.draw(); select.focus(); })] : v.may ? [press(v.team ? "Save for everyone" : "Save changes", () => keep(one(), now()))] : []), press("Save as new view", () => ask())]));
       }
-      return Boolean(v || moved);
+      // Of the page's own list: a short one shows its search as well while some are archived, since that is where they are found.
+      return Boolean(v || moved || (o.list && gone().length));
     },
   };
 }`;

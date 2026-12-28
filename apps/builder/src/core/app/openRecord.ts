@@ -479,7 +479,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       body.append(s);
     }
     if (did && did.id !== r.id) did = null;
-    const acts = mini().quick?.(t.name, r, { most: 3, words: true, said: (text, undo) => { did = { id: r.id, text, undo }; if (trail.length) draw(); } });
+    // The next step is for work that goes on: an archived one is brought back first.
+    const acts = table.archivedAt?.(r.id) ? null : mini().quick?.(t.name, r, { most: 3, words: true, said: (text, undo) => { did = { id: r.id, text, undo }; if (trail.length) draw(); } });
     if (acts && (!acts.hidden || did)) {
       const line = el("div", "", "acts");
       line.append(acts);
