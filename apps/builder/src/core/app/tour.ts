@@ -114,7 +114,8 @@ export function tourWay(win: Window & typeof globalThis, cfg: TourWayConfig, cap
     up = true;
     try {
       if (doc.readyState === "loading") await new Promise((r) => doc.addEventListener("DOMContentLoaded", r, { once: true }));
-      if (!asked) await settled();
+      // Until it is over they have not had it: one who leaves before then gets it the next time.
+      if (!asked) { keep("later"); await settled(); }
       await load();
       const tour = tours[cfg.name];
       if (tour) await new Promise<void>((end) => tour.run({ asked, end }));
@@ -243,23 +244,27 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
     const dim = get(".dim"), ring = get(".ring"), card = get(".card"), note = get(".note"), next = get<HTMLButtonElement>(".go"), back = get<HTMLButtonElement>(".back"), skip = get<HTMLButtonElement>(".skip");
     const came = doc.activeElement as HTMLElement | null, tabFirst = openTab() ? nameOf(openTab() as Element) : "";
     const gone = new Set<number>();
-    let at = -1, part: Element | undefined, turn = 0, missing = 0, over = false, due = 0;
+    let at = -1, shownAt = -1, part: Element | undefined, turn = 0, missing = 0, over = false, due = 0;
 
     const can = (k: number): boolean => {
       const s = steps[k];
       return !!s && !gone.has(k) && (!s.at || !!find(s.at) || !!wayTo(s.at));
     };
     const mine = () => steps.map((_, k) => k).filter(can);
-    /** A window of the app's own is up: the tour waits behind it. */
-    const covered = () => Array.from(doc.querySelectorAll("dialog[open],[aria-modal=true]")).some(seen);
+    /** The tour waits behind a window of the app's own, and while Mini asks whether to open the records a teammate shares
+     *  (sdk/js/src/teamBar.ts): what this person can do in the app hangs on their answer. */
+    const covered = () => Array.from(doc.querySelectorAll(`dialog[open],[aria-modal=true]${o.asked ? "" : ",[data-mini-team-bar][data-open]"}`)).some(seen);
     const place = () => {
       const s = steps[at];
       if (!s || over) return;
-      const away = covered();
+      const away = covered(), back = card.hidden && !away && at === shownAt;
       card.hidden = away;
       ring.hidden = away || !part;
       dim.hidden = away || !!part;
       if (away) return;
+      // The app's own colour, which it gives its page and not the document.
+      const page = win.getComputedStyle(doc.body);
+      for (const name of ["--accent", "--on-accent"]) { const own = page.getPropertyValue(name).trim(); if (own) holder.style.setProperty(name, own); }
       const W = win.innerWidth, H = win.innerHeight, c = card.getBoundingClientRect(), gap = 14;
       let x = (W - c.width) / 2, y = (H - c.height) / 2;
       if (part) {
@@ -270,6 +275,9 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
       }
       card.style.left = `${Math.max(12, Math.min(x, W - c.width - 12))}px`;
       card.style.top = `${Math.max(12, y)}px`;
+      // It waited: the keyboard goes on from here, unless the person is somewhere else by now.
+      if (back && !maker && (!doc.activeElement || doc.activeElement === doc.body)) next.focus({ preventScroll: true });
+      shownAt = at;
     };
     const say = () => {
       const s = steps[at];
@@ -321,7 +329,7 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
         gone.add(k);
       }
       if (by < 0 && at >= 0) return void go(at, 1);
-      finish(at < 0 ? "There is nothing to point at on this screen." : "");
+      finish(at < 0 && o.asked ? "There is nothing to point at on this screen." : "");
     };
     const finish = (words: string) => {
       if (over) return;
