@@ -77,8 +77,8 @@ beforeEach(() => {
   mock.toast = undefined;
   mock.kind = "workspace";
   mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
-    ? { scope: { key: "private", kind: "personal", label: { workspace: "Me" } }, status: "connected", close: vi.fn(), update: vi.fn() }
-    : { scope: { key: "first", kind: mock.kind, label: { workspace: "team:first", project: "first" }, self: host }, status: "connected", close: vi.fn(), update: vi.fn() });
+    ? { scope: { key: "private", kind: "personal", label: { workspace: "Me" } }, status: "connected", close: vi.fn(), subscribe: () => () => {}, get: () => undefined, update: vi.fn() }
+    : { scope: { key: "first", kind: mock.kind, label: { workspace: "team:first", project: "first" }, self: host }, status: "connected", close: vi.fn(), subscribe: () => () => {}, get: () => undefined, update: vi.fn() });
   mock.call.mockImplementation(async () => ({}));
 });
 afterEach(async () => {
@@ -118,7 +118,7 @@ const fakeRoom = (key: string, kind: string, rows: Row[] = []) => {
     for (const op of ops) if (op.ifSeq !== undefined && op.ifSeq !== (held.get(op.id)?.seq ?? 0)) throw new Error("conflict");
     for (const op of ops) { if (op.op === "del") held.delete(op.id); else if (op.value) held.set(op.id, { id: op.id, value: op.value, seq: ++head }); }
   });
-  return { scope: { key, kind, label: { workspace: "team:first", project: "first" }, self: host }, status: "connected", close: vi.fn(), update: vi.fn(), get: (id: string) => held.get(id), batch, held };
+  return { scope: { key, kind, label: { workspace: "team:first", project: "first" }, self: host }, status: "connected", close: vi.fn(), subscribe: () => () => {}, update: vi.fn(), get: (id: string) => held.get(id), batch, held };
 };
 const useRooms = (shared: ReturnType<typeof fakeRoom>, mine: ReturnType<typeof fakeRoom>) =>
   mock.room.mockImplementation(async (name: string) => (name === PRIVATE_ROOM ? mine : shared));

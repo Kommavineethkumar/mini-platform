@@ -5,7 +5,7 @@ import { api } from "../api";
 import { COPIES_KEY } from "../copies/useCopies";
 import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
-import { SpaceSheet } from "./SpaceSheet";
+import { SpaceSheet } from "../later";
 
 export const SPACE_KEY = "labsSpace";
 

@@ -24,7 +24,7 @@ import { isBox, type BoxShape, type Doc, type DocOp, type Rect, type Shape, type
 import type { Palette } from "./render";
 import { sizeFor, type ThingsNow } from "./thingDraw";
 import { largeEnough } from "./thingInside";
-import { ThingPicker } from "./ThingPicker";
+import { ThingPicker } from "./later";
 import { readThings } from "./thingReads";
 import { addedWords, linkedThings, rowsWanted, rowThings, settleThings } from "./thingsIn";
 import {

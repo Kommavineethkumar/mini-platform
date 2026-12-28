@@ -666,10 +666,10 @@ describe("the app turns the check on and off", () => {
       return { value: host.kv.get(args.key) };
     });
     host.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
-      ? { scope: { key: "private", label: { workspace: "Me" }, kind: "personal" }, status: "connected", close: vi.fn(), update: vi.fn(), remove: vi.fn(), get: vi.fn() }
+      ? { scope: { key: "private", label: { workspace: "Me" }, kind: "personal" }, status: "connected", close: vi.fn(), subscribe: () => () => {}, update: vi.fn(), remove: vi.fn(), get: vi.fn() }
       : {
         scope: { key: host.scopeKey, label: { workspace: "Team" }, kind: host.workspace.startsWith("local:") ? "personal" : "workspace", self: host.selfId ? { id: host.selfId, name: "Rico" } : undefined },
-        status: "connected", close: vi.fn(), update: vi.fn(), remove: vi.fn(), get: vi.fn(),
+        status: "connected", close: vi.fn(), subscribe: () => () => {}, update: vi.fn(), remove: vi.fn(), get: vi.fn(),
       });
     host.call.mockImplementation(async (action: string) => action === SYNC ? reply : Promise.reject(new Error("not here")));
   });

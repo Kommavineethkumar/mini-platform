@@ -9,7 +9,7 @@ import { LISTED, LISTED_MOST, isTrashed, type NoteView } from "../core";
 import type { BackTodo, Span } from "../lookback/model";
 import type { Announce, Sel } from "../ui/types";
 import { monthOf, readDay, type Day } from "./days";
-import { JournalPage } from "./JournalPage";
+import { JournalPage } from "../later";
 import type { Mood } from "./mood";
 import { dayNotes, type DayBook } from "./model";
 import type { Start } from "./useToday";

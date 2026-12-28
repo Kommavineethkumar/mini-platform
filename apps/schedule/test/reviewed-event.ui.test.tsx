@@ -48,7 +48,7 @@ it("does not duplicate a Schedule event after its create was recorded but the re
   });
   const privateUpdate = vi.fn(async () => {});
   fixture.room.mockImplementation(async (name: string) => ({
-    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected", subscribe: () => () => {},
     close() {}, update: name === "schedule" ? update : privateUpdate,
     get: (id: string) => name === "schedule" ? fixture.entries.find(e => e.id === id) : undefined,
   }));
@@ -82,7 +82,7 @@ it.each([
   const update = vi.fn(async (_id: string, _value: ScheduleEvent) => {});
   const privateUpdate = vi.fn();
   fixture.room.mockImplementation(async (name: string) => ({
-    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "live",
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "live", subscribe: () => () => {},
     close() {}, update: name === "schedule" ? update : privateUpdate, get: () => undefined,
   }));
   const dateField = () => titleField().form?.querySelector<HTMLInputElement>('input[type="date"]');
@@ -126,7 +126,7 @@ it("keeps a queued team event unconfirmed until the original revision syncs", as
   });
   const privateUpdate = vi.fn();
   fixture.room.mockImplementation(async (name: string) => ({
-    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "offline",
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "offline", subscribe: () => () => {},
     close() {}, update: name === "schedule" ? update : privateUpdate,
     get: (id: string) => name === "schedule" ? fixture.entries.find(e => e.id === id) : undefined,
   }));
@@ -173,7 +173,7 @@ it.each([true, false])("only closes the existing team event editor for a confirm
   });
   const privateUpdate = vi.fn();
   fixture.room.mockImplementation(async (name: string) => ({
-    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: pending ? "offline" : "live",
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: pending ? "offline" : "live", subscribe: () => () => {},
     close() {}, update: name === "schedule" ? update : privateUpdate,
     get: (id: string) => name === "schedule" ? fixture.entries.find(e => e.id === id) : undefined,
   }));
@@ -225,7 +225,7 @@ it.each([true, false])("only closes the recurring deletion editor for a confirme
   const remove = vi.fn();
   const privateUpdate = vi.fn();
   fixture.room.mockImplementation(async (name: string) => ({
-    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: pending ? "offline" : "live",
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: pending ? "offline" : "live", subscribe: () => () => {},
     close() {}, update: name === "schedule" ? update : privateUpdate, remove,
     get: (id: string) => name === "schedule" ? fixture.entries.find(e => e.id === id) : undefined,
   }));
@@ -285,7 +285,7 @@ it.each([
     if (!queued) receipt?.onApplied?.(0, 14);
   };
   fixture.room.mockImplementation(async (name: string) => ({
-    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: queued ? "offline" : "live",
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: queued ? "offline" : "live", subscribe: () => () => {},
     close() {}, update, remove, batch,
     get: (id: string) => name === "schedule" ? fixture.entries.find(e => e.id === id) : undefined,
   }));
@@ -331,7 +331,7 @@ it.each(["append", "replace"] as const)("uses the exact attendee identities on a
   const update = vi.fn(async () => {});
   const privateUpdate = vi.fn();
   fixture.room.mockImplementation(async (name: string) => ({
-    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "live",
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "live", subscribe: () => () => {},
     close() {}, update: name === "schedule" ? update : privateUpdate,
     get: (id: string) => name === "schedule" && id === original.id ? original : undefined,
   }));
@@ -364,7 +364,7 @@ it("leaves both copies alone when the new Schedule audience already has that eve
   const update = vi.fn(async () => {});
   const remove = vi.fn(async () => {});
   fixture.room.mockImplementation(async (name: string) => ({
-    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected", subscribe: () => () => {},
     close() {}, update, remove,
     get: (id: string) => id === original.id ? (name === "schedule" ? original : destination) : undefined,
   }));
@@ -405,7 +405,7 @@ it.each(["missing", "confirmed", "queued"] as const)("checks the exact source re
     if (outcome === "confirmed") receipt?.onApplied?.(0, 13);
   };
   fixture.room.mockImplementation(async (name: string) => ({
-    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected", subscribe: () => () => {},
     close() {}, update, remove, batch,
     get: (id: string) => id === original.id ? (name === "schedule" ? source : copy) : undefined,
   }));
@@ -456,7 +456,7 @@ it.each(["save", "skip", "remove"] as const)("requires a fresh review after a te
     receipt?.onApplied?.(0, 12);
   };
   fixture.room.mockImplementation(async (name: string) => ({
-    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected", subscribe: () => () => {},
     close() {}, update, remove, batch, get: (id: string) => fixture.entries.find(e => e.id === id),
   }));
   document.body.append(root);
@@ -495,7 +495,7 @@ it.each(["keyboard", "drag", "resize"] as const)("does not overwrite a teammate'
   let live = original;
   const update = vi.fn(async () => {});
   fixture.room.mockImplementation(async (name: string) => ({
-    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected", subscribe: () => () => {},
     close() {}, update, get: (id: string) => id === live.id ? live : undefined,
   }));
   document.body.append(root);
@@ -541,7 +541,7 @@ it("leaves composed and already-handled shortcuts alone before a deliberate keyb
   fixture.entries = [entry];
   const update = vi.fn(async () => {});
   fixture.room.mockImplementation(async (name: string) => ({
-    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected", subscribe: () => () => {},
     close() {}, update, get: (id: string) => id === entry.id ? entry : undefined,
   }));
   document.body.append(root);
@@ -580,7 +580,7 @@ it.each(["title", "date", "end time"] as const)("uses the intended times when ch
   fixture.entries = [original];
   const update = vi.fn(async (_id: string, _value: ScheduleEvent) => {});
   fixture.room.mockImplementation(async (name: string) => ({
-    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected", subscribe: () => () => {},
     close() {}, update, get: (id: string) => fixture.entries.find(e => e.id === id),
   }));
   document.body.append(root);
@@ -639,7 +639,7 @@ it.each([
     });
     const write = vi.fn();
     fixture.room.mockImplementation(async (name: string) => ({
-      name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "live",
+      name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "live", subscribe: () => () => {},
       close() {}, update: write, remove: write, batch: write, get: (id: string) => fixture.entries.find(e => e.id === id),
     }));
     document.body.append(root);

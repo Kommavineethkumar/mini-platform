@@ -6,7 +6,7 @@ import { type MutableRef, useEffect, useRef, useState } from "preact/hooks";
 import { eventsSaid } from "./calendarFile";
 import { LAST_IMPORT_KEY, addEvents, readLastImport, remindersOf, takeBackEvents, takenBackWords, type ImportRoom, type LastImport } from "./calendarPlan";
 import type { IcsEvent } from "./ics";
-import { ImportDialog } from "./ImportDialog";
+import { ImportDialog } from "./later";
 import type { Person } from "./model";
 import { keepOwn } from "./ownRemindStore";
 

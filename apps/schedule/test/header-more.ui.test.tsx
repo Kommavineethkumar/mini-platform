@@ -68,8 +68,8 @@ beforeEach(() => {
   mock.installed = [];
   mock.kind = "workspace";
   mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
-    ? { scope: { key: "private", kind: "personal", label: { workspace: "Me" } }, status: "connected", close: vi.fn(), update: vi.fn() }
-    : { scope: { key: "first", kind: mock.kind, label: { workspace: "team:first", project: "first" }, self: host }, status: "connected", close: vi.fn(), update: vi.fn() });
+    ? { scope: { key: "private", kind: "personal", label: { workspace: "Me" } }, status: "connected", close: vi.fn(), subscribe: () => () => {}, get: () => undefined, update: vi.fn() }
+    : { scope: { key: "first", kind: mock.kind, label: { workspace: "team:first", project: "first" }, self: host }, status: "connected", close: vi.fn(), subscribe: () => () => {}, get: () => undefined, update: vi.fn() });
   mock.call.mockImplementation(async () => ({}));
 });
 afterEach(async () => {
@@ -201,7 +201,7 @@ it("shows one banner at a time and steps to the next with its “more” button"
   mock.settings = { meetingReminders: true };
   mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
     ? Promise.reject(new Error("The device store is locked."))
-    : { scope: { key: "first", kind: "workspace", label: { workspace: "team:first" }, self: host }, status: "connected", close: vi.fn(), update: vi.fn() });
+    : { scope: { key: "first", kind: "workspace", label: { workspace: "team:first" }, self: host }, status: "connected", close: vi.fn(), subscribe: () => () => {}, get: () => undefined, update: vi.fn() });
   mock.call.mockImplementation(async (action: string) => action === "schedule.reminder.sync.v1" ? { problem: "Reminders could not be turned on." } : {});
   await start();
   await vi.waitFor(() => expect(root.querySelector(".notice .banner-more")).toBeTruthy());

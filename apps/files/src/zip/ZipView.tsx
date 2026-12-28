@@ -14,8 +14,8 @@ import { whatIsHere, type Here } from "./here";
 import type { Item } from "./paths";
 import { rowsOf, treeOf, type Row } from "./rows";
 import type { Goal } from "./unpack";
-import { ZipFile } from "./ZipFile";
-import { stateWords, ZipList } from "./ZipList";
+import { ZipFile, ZipList } from "../later";
+import { stateWords } from "./ZipList";
 import { addLabel, countFiles, goalLine, hereLines, insideLine, programLine } from "./words";
 import "./zip.css";
 

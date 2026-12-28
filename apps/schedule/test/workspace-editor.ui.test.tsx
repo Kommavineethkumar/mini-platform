@@ -40,7 +40,7 @@ it.each(["same workspace", "switch before retry", "switch during retry"] as cons
   const write = vi.fn();
   const roomFor = (workspace: string, name: string, title?: string) => ({
     scope: { key: workspace, label: { workspace }, kind: name === PRIVATE_ROOM ? "personal" : "workspace" },
-    status: "connected", close: vi.fn(), update: write, remove: write, get: () => undefined,
+    status: "connected", close: vi.fn(), subscribe: () => () => {}, update: write, remove: write, get: () => undefined,
     entries: title ? [{
       id: "teammate-event", seq: 1, by: "teammate", at: now,
       value: { title, kind: "meeting", start: now - 60_000, end: now + 540_000, host: { id: "teammate", name: "Teammate" }, attendees: [] },
@@ -107,7 +107,7 @@ it.each(["current workspace", "replacement workspace"] as const)("recovers only 
   const write = vi.fn();
   const roomFor = (workspace: string, name: string, title: string) => ({
     scope: { key: workspace, label: { workspace }, kind: name === PRIVATE_ROOM ? "personal" : "workspace" },
-    status: "connected", close: vi.fn(), update: write, remove: write, get: () => undefined,
+    status: "connected", close: vi.fn(), subscribe: () => () => {}, update: write, remove: write, get: () => undefined,
     entries: [{
       id: name, seq: 1, by: "fixture-author", at: now,
       value: { title, kind: "meeting", start: now - 60_000, end: now + 540_000, host: { id: "fixture-author", name: "Test host" }, attendees: [] },
@@ -181,7 +181,7 @@ it("closes the old schedule editor before the replacement workspace is ready", a
   const firstUpdate = vi.fn(() => new Promise<void>(resolve => { acknowledge = resolve; }));
   const secondUpdate = vi.fn(async () => {});
   const makeRoom = (key:string, workspace:string, update:typeof secondUpdate | typeof firstUpdate) => ({
-    scope:{ key, label:{ workspace }, kind:"workspace" }, status:"connected", close:vi.fn(), get:() => undefined, update,
+    scope:{ key, label:{ workspace }, kind:"workspace" }, status:"connected", close:vi.fn(), subscribe: () => () => {}, get:() => undefined, update,
   });
   const old = makeRoom("one", "First team", firstUpdate);
   const next = makeRoom("two", "Second team", secondUpdate);
@@ -227,7 +227,7 @@ it.each(["Day", "Week"])("counts every quick navigation action in %s view", asyn
   const update = vi.fn(async () => {});
   mock.room.mockImplementation(async (name: string) => ({
     scope: { key: name, kind: "workspace", label: { workspace: "Test team" } },
-    status: "connected", close: vi.fn(), update,
+    status: "connected", close: vi.fn(), subscribe: () => () => {}, update,
   }));
   const button = (label: string) => {
     const found = [...root.querySelectorAll("button")].find(node =>
@@ -272,7 +272,7 @@ it("does not send event creation to the first workspace after the shell changes 
     const workspace = mock.workspace;
     return {
       scope: { key: workspace, kind: room === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace } },
-      status: "connected", close() {}, get: () => undefined, update: workspace === "team:first" ? first : second,
+      status: "connected", close() {}, subscribe: () => () => {}, get: () => undefined, update: workspace === "team:first" ? first : second,
     };
   });
   const button = (text: string) => {
@@ -316,7 +316,7 @@ it.each([true, false])("retires a Schedule grid draft when team write access cha
   const host = document.body.appendChild(document.createElement("div"));
   const makeRoom = (name: string, readOnly: boolean) => ({
     scope: { key: name, label: { workspace: "Fixture" }, kind: name === PRIVATE_ROOM ? "personal" : "workspace" },
-    status: "live", close: vi.fn(), readOnly, update: vi.fn(async () => {}), get: () => undefined,
+    status: "live", close: vi.fn(), subscribe: () => () => {}, readOnly, update: vi.fn(async () => {}), get: () => undefined,
   });
   const shared = makeRoom("schedule", false), personal = makeRoom(PRIVATE_ROOM, !privateWritable);
   mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM ? personal : shared);

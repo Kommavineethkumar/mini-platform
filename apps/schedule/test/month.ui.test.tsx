@@ -62,8 +62,8 @@ beforeEach(() => {
   mock.installed = [];
   mock.kind = "workspace";
   mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
-    ? { scope: { key: "private", kind: "personal", label: { workspace: "Me" } }, status: "connected", close: vi.fn(), update: vi.fn() }
-    : { scope: { key: "first", kind: mock.kind, label: { workspace: "team:first", project: "first" }, self: host }, status: "connected", close: vi.fn(), update: vi.fn() });
+    ? { scope: { key: "private", kind: "personal", label: { workspace: "Me" } }, status: "connected", close: vi.fn(), subscribe: () => () => {}, get: () => undefined, update: vi.fn() }
+    : { scope: { key: "first", kind: mock.kind, label: { workspace: "team:first", project: "first" }, self: host }, status: "connected", close: vi.fn(), subscribe: () => () => {}, get: () => undefined, update: vi.fn() });
   mock.call.mockImplementation(async () => ({}));
 });
 afterEach(async () => {
@@ -144,8 +144,8 @@ it("opens an event from its day in the month", async () => {
   const entry = { id: "a", seq: 1, value: ev({ title: "Planning", start: at(11, 30), end: at(12) }) };
   mock.shared = [entry];
   mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
-    ? { scope: { key: "private", kind: "personal", label: { workspace: "Me" } }, status: "connected", close: vi.fn(), update: vi.fn(), get: () => undefined }
-    : { scope: { key: "first", kind: mock.kind, label: { workspace: "team:first", project: "first" }, self: host }, status: "connected", close: vi.fn(), update: vi.fn(), get: (id: string) => (id === "a" ? entry : undefined), capabilities: { canRead: true } });
+    ? { scope: { key: "private", kind: "personal", label: { workspace: "Me" } }, status: "connected", close: vi.fn(), subscribe: () => () => {}, update: vi.fn(), get: () => undefined }
+    : { scope: { key: "first", kind: mock.kind, label: { workspace: "team:first", project: "first" }, self: host }, status: "connected", close: vi.fn(), subscribe: () => () => {}, update: vi.fn(), get: (id: string) => (id === "a" ? entry : undefined), capabilities: { canRead: true } });
   await start();
   await act(() => need(button("Month"), "Month").click());
   await act(() => need(root.querySelector<HTMLButtonElement>('[data-day="2024-02-05"] .month-ev'), "event").click());

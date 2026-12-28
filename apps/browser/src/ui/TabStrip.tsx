@@ -28,7 +28,7 @@ import { askingLines } from "../askPulse";
 import { stripAsking } from "../core/askPulse";
 import { focusFell } from "./focusFell";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
-import { RenameTabDialog } from "./RenameTabDialog";
+import { RenameTabDialog } from "../later";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 import { groupTabRows, tabRowIcon } from "../core/tabMenuGroups";
 

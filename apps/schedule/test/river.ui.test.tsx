@@ -152,8 +152,8 @@ describe("the River in Schedule", () => {
     mock.mine = [];
     for (const f of [sharedUpdate, sharedRemove, mineUpdate, mineRemove, mineGet]) f.mockClear();
     mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
-      ? { scope: { key: "private", label: { workspace: "Me" }, kind: "personal" }, status: "connected", close: vi.fn(), update: mineUpdate, remove: mineRemove, get: mineGet }
-      : { scope: { key: "team", label: { workspace: "Team" }, kind: "workspace", self: host }, status: "connected", close: vi.fn(), update: sharedUpdate, remove: sharedRemove, get: vi.fn() });
+      ? { scope: { key: "private", label: { workspace: "Me" }, kind: "personal" }, status: "connected", close: vi.fn(), subscribe: () => () => {}, update: mineUpdate, remove: mineRemove, get: mineGet }
+      : { scope: { key: "team", label: { workspace: "Team" }, kind: "workspace", self: host }, status: "connected", close: vi.fn(), subscribe: () => () => {}, update: sharedUpdate, remove: sharedRemove, get: vi.fn() });
     mock.call.mockImplementation(async (action: string) => action === "teamboard.tasks.list.v1"
       ? { board: { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, tasks: [{ id: "t1", title: "Write the release notes", due: "2024-02-05", columnId: "todo" }] }
       : Promise.reject(new Error("not here")));
@@ -239,8 +239,8 @@ describe("the River in Schedule", () => {
   });
 
   const scopedRoom = (name: string) => name === PRIVATE_ROOM
-    ? { scope: { key: "private", kind: "personal", label: { workspace: "Me" } }, status: "connected", close: vi.fn(), update: mineUpdate }
-    : { scope: { key: mock.scopeKey, kind: "project", label: { workspace: mock.workspace, project: mock.scopeKey }, self: host }, status: "connected", close: vi.fn(), update: sharedUpdate };
+    ? { scope: { key: "private", kind: "personal", label: { workspace: "Me" } }, status: "connected", close: vi.fn(), subscribe: () => () => {}, get: () => undefined, update: mineUpdate }
+    : { scope: { key: mock.scopeKey, kind: "project", label: { workspace: mock.workspace, project: mock.scopeKey }, self: host }, status: "connected", close: vi.fn(), subscribe: () => () => {}, get: () => undefined, update: sharedUpdate };
   const dueTask = (id: string, title: string) => ({ tasks: [{ id, title, due: "2024-02-05" }] });
   const holdTaskRead = () => {
     let resolve!: (value: ReturnType<typeof dueTask>) => void;
@@ -837,8 +837,8 @@ describe("buoys, the river across and the next two islands", () => {
     mock.mine = [];
     for (const f of [sharedUpdate, mineUpdate, mineRemove, mineGet]) f.mockClear();
     mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
-      ? { scope: { key: "private", label: { workspace: "Me" }, kind: "personal" }, status: "connected", close: vi.fn(), update: mineUpdate, remove: mineRemove, get: mineGet }
-      : { scope: { key: "team", label: { workspace: "Team" }, kind: "workspace", self: host }, status: "connected", close: vi.fn(), update: sharedUpdate, remove: vi.fn(), get: (id: string) => mock.shared.find((e) => e.id === id) });
+      ? { scope: { key: "private", label: { workspace: "Me" }, kind: "personal" }, status: "connected", close: vi.fn(), subscribe: () => () => {}, update: mineUpdate, remove: mineRemove, get: mineGet }
+      : { scope: { key: "team", label: { workspace: "Team" }, kind: "workspace", self: host }, status: "connected", close: vi.fn(), subscribe: () => () => {}, update: sharedUpdate, remove: vi.fn(), get: (id: string) => mock.shared.find((e) => e.id === id) });
     mock.call.mockImplementation(async (action: string) => action === "teamboard.tasks.list.v1"
       ? { board: { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, tasks: [{ id: "t1", title: "Write the release notes", due: "2024-02-05", columnId: "todo" }] }
       : Promise.reject(new Error("not here")));
@@ -900,7 +900,7 @@ describe("buoys, the river across and the next two islands", () => {
       mock.installed = [];
       mock.account = "";
       mock.workspace = "local:fixture";
-      mock.room.mockResolvedValue({ scope: { key: "local:fixture", kind: "personal", label: { workspace: "Fixture" } }, status: "connected", close: vi.fn() });
+      mock.room.mockResolvedValue({ scope: { key: "local:fixture", kind: "personal", label: { workspace: "Fixture" } }, status: "connected", close: vi.fn(), subscribe: () => () => {} });
       let saved = stale;
       let finishRead: ((result: { value: string }) => void) | undefined;
       const initialRead = new Promise<{ value: string }>((resolve) => { finishRead = resolve; });
@@ -1032,8 +1032,8 @@ describe("due dates as flags", () => {
     mock.mine = [];
     for (const f of [sharedUpdate, mineUpdate, mineRemove, mineGet]) f.mockClear();
     mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
-      ? { scope: { key: "private", label: { workspace: "Me" }, kind: "personal" }, status: "connected", close: vi.fn(), update: mineUpdate, remove: mineRemove, get: mineGet }
-      : { scope: { key: "team", label: { workspace: "Team" }, kind: "workspace", self: host }, status: "connected", close: vi.fn(), update: sharedUpdate, remove: vi.fn(), get: vi.fn() });
+      ? { scope: { key: "private", label: { workspace: "Me" }, kind: "personal" }, status: "connected", close: vi.fn(), subscribe: () => () => {}, update: mineUpdate, remove: mineRemove, get: mineGet }
+      : { scope: { key: "team", label: { workspace: "Team" }, kind: "workspace", self: host }, status: "connected", close: vi.fn(), subscribe: () => () => {}, update: sharedUpdate, remove: vi.fn(), get: vi.fn() });
     mock.call.mockImplementation(async (action: string) => action === "teamboard.tasks.list.v1"
       ? {
         board: { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] },

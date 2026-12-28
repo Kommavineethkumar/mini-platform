@@ -9,7 +9,8 @@ import { type CodeRow, countText, fieldsFor, givenText, isBlank, KIND_ICONS, KIN
 import { styledQr } from "./design";
 import { type Draft, make, Maker } from "./Maker";
 import { Picture, PictureButtons, type Shown } from "./Picture";
-import { pictureIn, ReadDialog } from "./ReadDialog";
+import { ReadDialog } from "./later";
+import { pictureIn } from "./ReadDialog";
 import { useCodes } from "./useCodes";
 import type { Undo } from "./worker";
 

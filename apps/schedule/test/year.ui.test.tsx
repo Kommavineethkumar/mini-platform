@@ -62,8 +62,8 @@ beforeEach(() => {
   mock.installed = [];
   mock.kind = "workspace";
   mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
-    ? { scope: { key: "private", kind: "personal", label: { workspace: "Me" } }, status: "connected", close: vi.fn(), update: vi.fn() }
-    : { scope: { key: "first", kind: mock.kind, label: { workspace: "team:first", project: "first" }, self: host }, status: "connected", close: vi.fn(), update: vi.fn() });
+    ? { scope: { key: "private", kind: "personal", label: { workspace: "Me" } }, status: "connected", close: vi.fn(), subscribe: () => () => {}, get: () => undefined, update: vi.fn() }
+    : { scope: { key: "first", kind: mock.kind, label: { workspace: "team:first", project: "first" }, self: host }, status: "connected", close: vi.fn(), subscribe: () => () => {}, get: () => undefined, update: vi.fn() });
   mock.call.mockImplementation(async () => ({}));
 });
 afterEach(async () => {
