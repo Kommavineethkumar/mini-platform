@@ -82,7 +82,7 @@ export function TeamColourPart({ team, habits, canWrite, busy, run }: Props) {
       )}
       {shared && (
         <div class="bd-rules-gone small">
-          <span>{shared.apps} of the {shared.of} apps here are {shared.name.toLowerCase()} already.</span>
+          <span>{shared.apps < shared.of ? `${shared.apps} of the ${shared.of}` : shared.of === 2 ? "Both" : `All ${shared.of}`} apps here are {shared.name.toLowerCase()} already.</span>
           <Button size="sm" kind="ghost" disabled={busy} onClick={() => pick(shared.hex)}>Use {shared.name.toLowerCase()}</Button>
         </div>
       )}

@@ -881,7 +881,7 @@ describe("showing an app to the team", () => {
     await press(asha.button("Say customer, not client", document));
     await until("the word", () => dialog()?.querySelector('[aria-label="Words"]')?.textContent?.includes("Say customer, not clientYou"));
     expect(asha.button("Say customer, not client", document)).toBeUndefined();
-    expect(dialog()?.textContent).toContain("2 of the 2 apps here are green already.");
+    expect(dialog()?.textContent).toContain("Both apps here are green already.");
     await press(asha.button("Use green", document));
     await until("the colour", () => dialog()?.textContent?.includes("New apps in Garden are green, unless their maker asks for another colour. You chose it."));
     expect(asha.button("Green", document)?.getAttribute("aria-pressed")).toBe("true");

@@ -151,6 +151,21 @@ A rule is written by someone else than the person who asks, so the model is told
 The person's own words come first, and a rule is no reason for a permission or a web address. Whatever a rule says, Builder checks the
 page and asks for each permission as before.
 
+The same window has two things that code can check, so they are kept apart from the rules:
+
+- **Words**: what the team calls things. "Say job, not task or ticket" goes to the model with each ask and plan. A new app that still
+  says "task" on its screens is read once more for it, unless the person asked for that word by name. Only what people read
+  counts: the names of tables, fields and saved keys stay as they are. There are twelve at most, and no word is said both ways.
+- **Colour**: one of the soft colours that a plan picks from. A new app in **Mini standard** gets it, with its icon, whatever colour the plan
+  picked. A colour that the person names in the ask wins, and so does [a style](builder-styles.md) with a colour of its own.
+
+What the apps shown there already have in common is offered for one press: a word that two of them use for the same kind of record, and
+the colour that most of them have. Nothing is agreed on by itself. In an app that was made before, the window says which words it has
+otherwise, **Bring this app in line…** names them, and **Use the team's colour** changes the colour as a version of its own, with Undo.
+An icon that was drawn for the app keeps the colours it was drawn in.
+
+Words and colour are read only in the place they were written in. A copy of an app in another workspace takes none of them along.
+
 ### Hearing of it without opening Builder
 
 The team's **What changed**, on the home page and in the command bar, has a line for an app that someone did something to: "Asha showed
@@ -267,6 +282,7 @@ same time. Each has the whole app in their own Builder, and there is one app tha
 | What people add while they try it together | `src/core/teamTry.ts`, `src/ui/TeamTogether.tsx` |
 | What the answers say, in words | `src/core/teamAnswers.ts` |
 | Rules for the team's apps | `src/core/teamRules.ts`, `src/ui/TeamRules.tsx`, `src/core/appnotes.ts` (what the model gets) |
+| The team's words and the colour of its apps | `src/core/teamHabits.ts`, `src/ui/TeamHabits.tsx`; the look check of a new app in `src/core/app/engine.ts` |
 | Two versions to choose from, and who prefers which | `src/core/teamPicks.ts` |
 | What the team's "What changed" says of an app | `src/core/teamDid.ts` |
 | Opening them, what is new, the shared item | `src/ui/useTeamApps.ts` |

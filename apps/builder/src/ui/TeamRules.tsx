@@ -68,7 +68,7 @@ export function TeamRulesDialog({ team, rules, canWrite, app, onClose }: TeamRul
       {gone && <TeamGone key={gone} text={gone} busy={busy} onBack={undo} />}
       {canWrite && (full ? <p class="muted small">{MAX_RULES} rules is the most a team keeps. Remove one to add another.</p> : (
         <div class="bd-rules-add" ref={add}>
-          <Field ariaLabel="A new rule" value={text} onInput={(v) => setText(v.slice(0, MAX_NOTE_CHARS))} onEnter={send} placeholder="For example: say technician, not user" width="100%" />
+          <Field ariaLabel="A new rule" value={text} onInput={(v) => setText(v.slice(0, MAX_NOTE_CHARS))} onEnter={send} placeholder="For example: put the newest first" width="100%" />
           <Button disabled={busy || !text.trim()} onClick={send}>Add rule</Button>
         </div>
       ))}

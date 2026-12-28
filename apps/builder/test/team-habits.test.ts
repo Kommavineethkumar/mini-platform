@@ -80,7 +80,7 @@ describe("an app beside the team's words", () => {
     expect(otherwise(page("<h1>Jobs</h1>", code), CALLS)).toEqual([]);
     expect(otherwise(page("<h1>My Tasks</h1>"), CALLS)).toEqual([{ say: "job", said: "task" }]);
     expect(otherwise(page('<input placeholder="Find a ticket">'), CALLS)).toEqual([{ say: "job", said: "ticket" }]);
-    expect(otherwise(page("", 'add.textContent = "Add task"; n.textContent = count + " firms"; box.innerHTML = `<p class="x">No ticket yet, ${name}</p>`;'), CALLS).map((o) => o.said)).toEqual(["task", "ticket", "firm"]);
+    expect(otherwise(page("", 'add.textContent = "Add task"; n.textContent = count + " firms"; box.innerHTML = `<p class="x">No ticket yet, $' + "{name}</p>`;"), CALLS).map((o) => o.said)).toEqual(["task", "ticket", "firm"]);
     expect(otherwise(page(records("jobs", "ticket")), CALLS).map((o) => o.said)).toEqual(["ticket"]);
     expect(otherwise(page("<p>Taskforce, multitasking</p>"), CALLS)).toEqual([]);
     expect(otherwise(page("<h1>Companies</h1>"), [{ say: "firm", not: ["company"] }])).toEqual([{ say: "firm", said: "company" }]);
