@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { withApp } from "../src/core/app/history";
 import { type AppRecord, recordTools, RECORD_LIMITS, tablesOf } from "../src/core/app/records";
-import { type Yours, yourRecords, yourEnds, yoursSource } from "../src/core/app/yours";
+import { type Yours, yourRecords } from "../src/core/app/yours";
 import { draftOf } from "../src/core/blueprints";
 import type { AppDraft, Draft } from "../src/core/types";
 import { composePage } from "../src/core/ready/made";
@@ -341,17 +341,9 @@ describe("the ready-made Helpers", () => {
 });
 
 describe("after an option got another word", () => {
-  const read = (raw: object) => tablesOf(`<script type="application/json" data-mini-tables>${JSON.stringify(raw)}</script>`);
-  const own = (tables: ReturnType<typeof read>, table: string, all: object[]) => yourRecords(recordTools(RECORD_LIMITS), yourEnds(tables)).list({ tables, people: () => [{ name: "Tom Reed", me: true }], asks: () => false, rows: (t) => (t === table ? all.map((r, i) => ({ id: `${i}`, createdAt: i, updatedAt: i, ...r }) as AppRecord) : []) }, new Date(2027, 0, 10)).map((y) => `${y.group} ${y.title}`);
-
   it("what is finished still leaves", () => {
-    const renamed = read({ jobs: { one: "job", title: "what", was: { status: { Done: "Wrapped up" } }, fields: { what: "text!", owner: "text", status: "choice: Open | Wrapped up" } } });
-    expect(own(renamed, "jobs", [{ what: "Roof", owner: "Tom Reed", status: "Open" }, { what: "Fence", owner: "Tom Reed", status: "Wrapped up" }]).map((x) => x.split(" ")[1])).toEqual(["Roof"]);
-  });
-
-  it("an app whose options kept their words carries nothing for it", () => {
-    const tables = read(DECLARED);
-    expect(yourEnds(tables)).toEqual({});
-    expect(yoursSource(tables)).toBe(yoursSource([]));
+    const renamed = tablesOf(`<script type="application/json" data-mini-tables>${JSON.stringify({ jobs: { one: "job", title: "what", was: { status: { Done: "Wrapped up" } }, fields: { what: "text!", owner: "text", status: "choice: Open | Wrapped up" } } })}</script>`);
+    const own = (all: object[]) => yourRecords(recordTools(RECORD_LIMITS)).list({ tables: renamed, people: () => [{ name: "Tom Reed", me: true }], asks: () => false, rows: () => all.map((r, i) => ({ id: `${i}`, createdAt: i, updatedAt: i, ...r }) as AppRecord) }, new Date(2027, 0, 10));
+    expect(own([{ what: "Roof", owner: "Tom Reed", status: "Open" }, { what: "Fence", owner: "Tom Reed", status: "Wrapped up" }]).map((y) => y.title)).toEqual(["Roof"]);
   });
 });

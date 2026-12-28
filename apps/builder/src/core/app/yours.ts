@@ -5,7 +5,7 @@
 // Two functions, serialised into the page with `toString()` (records.ts `recordBootSource`): neither may reference anything outside
 // its own body. `yourRecords` decides what is whose and when it is due, from the tables' declaration; `yourPage` draws it.
 // Pure: no DOM at module level, no Preact.
-import { doneOptions, saysDropped } from "@mini/types/recordLinks";
+import { QUICK_CSS } from "./quickActs";
 import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
 
 /** One record that is this person's, or that they asked for. */
@@ -35,6 +35,8 @@ export interface YoursIo {
   /** Opens one as Mini's search does: where the app shows it, else in Mini's own window. */
   open(table: string, id: string): void;
   onChange(fn: () => void): void;
+  /** What one press does with a record, as buttons (quickActs.ts). */
+  quick(t: TableSpec, r: AppRecord): HTMLElement;
   /** Kept with the app's settings on this device: "all" for who starts with everyone's. */
   start: { get(): string | null; set(v: string): void };
 }
@@ -47,27 +49,13 @@ export interface YoursPage {
   viewing(on: boolean): void;
 }
 
-/**
- * By table and field, the options that end it in words that `yourRecords` does not know: a finished one that a person gave another word.
- * Worked out when the app is packed, so most apps carry nothing of it.
- */
-export function yourEnds(tables: readonly TableSpec[]): Record<string, Record<string, string[]>> {
-  const known = yourRecords(null as unknown as ReturnType<typeof recordTools>).ends;
-  return Object.fromEntries(tables.flatMap((t) => {
-    const over = Object.fromEntries(t.fields.flatMap((f) => {
-      if (f.type !== "choice") return [];
-      // The last of several that say so: "paid" is not the end while "delivered" is to come.
-      const said = [...doneOptions(f).slice(-1), ...(f.options ?? []).filter(saysDropped)].filter((o) => !known(o));
-      return said.length ? [[f.name, said]] : [];
-    }));
-    return Object.keys(over).length ? [[t.name, over]] : [];
-  }));
-}
-
 /** Whose a record is, whether it is finished and when it is due, from the names and types of its fields. */
-export function yourRecords(tools: ReturnType<typeof recordTools>, ends: Record<string, Record<string, string[]>> = {}) {
+export function yourRecords(tools: ReturnType<typeof recordTools>) {
   const split = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
   const plain = (v: unknown) => (typeof v === "string" ? v.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase() : "");
+  /** A word of a choice, with what it was called before a person gave it another one: "Wrapped up" is still "Done". */
+  const called = (word: string, f: Pick<TableField, "was"> = {}): string[] => [word, ...Object.entries(f.was ?? {}).flatMap(([old, now]) => (now === word ? [old] : []))];
+  const says = (what: RegExp, word: string, f?: Pick<TableField, "was">): boolean => called(word, f).some((w) => what.test(split(w)));
   // The person who wants it, not the one who does it.
   const ASKED = /\b(?:(?:asked|requested|reported|raised|submitted|ordered|suggested|proposed) by|who (?:asks|asked|needs it|wants it)|requester|reporter|requestor|submitter|asker)\b|^from\b/;
   // Who is to say yes or no.
@@ -121,7 +109,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>, ends: Record<
       return [{ name: f.name, as: ANSWERS.test(n) ? "answers" : "does", ...from }];
     });
     const status = t.fields.filter((f) => f.type === "choice" && STATUS.test(split(f.name)));
-    const said = status.length ? status : t.fields.filter((f) => f.type === "choice" && (!!ends[t.name]?.[f.name] || f.options?.some((o) => OVER.test(split(o)))));
+    const said = status.length ? status : t.fields.filter((f) => f.type === "choice" && f.options?.some((o) => says(OVER, o, f)));
     const at = {
       who,
       due: due?.name ?? "",
@@ -134,19 +122,19 @@ export function yourRecords(tools: ReturnType<typeof recordTools>, ends: Record<
     known.set(t, at);
     return at;
   };
-  const options = (t: TableSpec, f: string) => (t.fields.find((x) => x.name === f)?.options ?? []).map(split);
+  /** Whether a word of a choice ends it. */
+  const ends = (word: string, f: Pick<TableField, "options" | "was"> = {}): boolean => called(word, f).some((as) => {
+    const v = split(as), all = (f.options ?? []).map(split);
+    return OVER.test(v) && !(YES.test(v) && all.slice(all.indexOf(split(word)) + 1).some((o) => END.test(o)));
+  });
   const finished = (t: TableSpec, k: Means, r: AppRecord): boolean => {
     if (t.repeats && t.repeats.done.includes(r[t.repeats.status] as string)) return true;
-    return k.ticks.some((f) => r[f] === true) || k.days.some((f) => !!r[f]) || k.status.some((f) => {
-      if (ends[t.name]?.[f]?.includes(String(r[f] ?? ""))) return true;
-      const v = split(String(r[f] ?? "")), all = options(t, f);
-      return OVER.test(v) && !(YES.test(v) && all.slice(all.indexOf(v) + 1).some((o) => END.test(o)));
-    });
+    return k.ticks.some((f) => r[f] === true) || k.days.some((f) => !!r[f]) || k.status.some((f) => ends(String(r[f] ?? ""), t.fields.find((x) => x.name === f)));
   };
   /** Nobody has said yes or no to it yet. */
   const open = (t: TableSpec, k: Means, r: AppRecord): boolean => k.status.some((f) => {
-    const all = options(t, f);
-    return all.some((o) => NO.test(o)) && (!r[f] || split(String(r[f])) === all[0]);
+    const by = t.fields.find((x) => x.name === f), all = by?.options ?? [];
+    return all.some((o) => says(NO, o, by)) && (!r[f] || split(String(r[f])) === split(all[0] ?? ""));
   });
 
   /** Whether a value names this person. "Priya" is Priya Nair as long as no other Priya is there. */
@@ -226,7 +214,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>, ends: Record<
           if (!ends && !/\bstarts?\b/.test(split(k.due))) continue;
           if (/\b(?:starts?|begins?)\b/.test(split(k.due))) due = "";
         }
-        const stays = k.status.some((f) => STAYS.test(split(String(r[f] ?? ""))));
+        const stays = k.status.some((f) => says(STAYS, String(r[f] ?? ""), t.fields.find((x) => x.name === f)));
         const group = asks || answers ? "answer" : !own ? "asked" : due && n < 0 ? "late" : due && n < 7 ? "soon" : due || (ends && !stays) ? "rest" : "own";
         const parent = up && over ? tools.title(over, up) : "";
         const name = tools.title(t, r), mine = parent && isMe(name), about = said && mine && topOf && whole ? tools.title(topOf, whole) : "";
@@ -242,7 +230,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>, ends: Record<
     // What has no day comes after what has one, the oldest first.
     return out.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || Number(!a.due) - Number(!b.due) || a.due.localeCompare(b.due) || a.r.createdAt - b.r.createdAt);
   };
-  return { list, when, away, of, ends: (word: string): boolean => OVER.test(split(word)) };
+  return { list, when, away, of, split, says: Object.assign(says, { ends, YES, NO, STAYS }) };
 }
 
 const CSS = [
@@ -269,9 +257,10 @@ const CSS = [
   "h2{display:flex;align-items:baseline;gap:var(--sp-2,8px);margin:0;font-size:inherit;font-weight:650;outline:none}",
   "h2 span,.sub{color:var(--muted,inherit);font-weight:400}",
   "ul{display:grid;margin:0;padding:0;list-style:none}",
+  "li{display:flex;align-items:center;gap:var(--sp-3,12px);min-width:0}",
   "li+li{border-top:1px solid var(--border,transparent)}",
   // style-ok: drawn inside the made app, in the kit's own sizes (kit.ts)
-  ".row{display:flex;align-items:center;gap:var(--sp-3,12px);width:calc(100% + 16px);min-height:52px;margin:0 -8px;padding:8px;border:0;border-radius:10px;background:none;text-align:start}",
+  ".row{display:flex;align-items:center;gap:var(--sp-3,12px);flex:1;min-width:0;min-height:52px;margin-inline:-8px;padding:8px;border:0;border-radius:10px;background:none;text-align:start}",
   ".row:hover{background:var(--accent-soft,color-mix(in srgb,currentColor 5%,transparent))}",
   ".what{flex:1;display:grid;min-width:0}",
   ".what b{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
@@ -280,6 +269,7 @@ const CSS = [
   ".when[data-late]{color:var(--danger,inherit);font-weight:600}",
   ".when[data-now]{color:var(--text,inherit);font-weight:600}",
   ".row svg{flex:none;width:16px;height:16px;color:var(--muted,inherit)}",
+  "li:has(>.mini-quick:not([hidden])) .row svg{display:none}",
   // style-ok: drawn inside the made app, in the kit's own sizes (kit.ts)
   ".more{justify-self:start;min-height:32px;margin-inline-start:-8px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--accent-deep,var(--accent,inherit));font-weight:550}",
   ".more:hover,.start:hover{text-decoration:underline}",
@@ -287,7 +277,7 @@ const CSS = [
   ".none b{font-weight:650}",
   ".start{justify-self:start;min-height:28px;padding:0;border:0;background:none;color:var(--muted,inherit);font-size:var(--fs-sm,calc(13px*var(--text-scale,1)))}",
   // The name keeps its own line, whole; what is known of it goes below.
-  "@media (max-width:440px){.row{flex-wrap:wrap;gap:0 var(--sp-3,12px)}.what{flex:1 1 calc(100% - 32px)}.what b{white-space:normal;overflow-wrap:anywhere}.row svg{order:1}.when{order:2;flex-basis:100%}}",
+  "@media (max-width:440px){li{flex-wrap:wrap;gap:0}li>.row{flex-basis:100%}li>.mini-quick{padding-bottom:var(--sp-3,12px)}.row{flex-wrap:wrap;gap:0 var(--sp-3,12px)}.what{flex:1 1 calc(100% - 32px)}.what b{white-space:normal;overflow-wrap:anywhere}.row svg{order:1}.when{order:2;flex-basis:100%}}",
   "@media (pointer:coarse){.pick button,.more,.start{min-height:44px}}",
 ].join("");
 /**
@@ -296,9 +286,8 @@ const CSS = [
  */
 const PAGE_CSS = "[data-mini-yours=mine]~:not(script,style,dialog,[popover],[role=dialog],[role=status],[role=alert],[aria-live],[data-mini-toast],[data-mini-team],[data-mini-team-bar],[data-mini-samples]){display:none!important}";
 
-const more = (ends: Record<string, unknown>): string => (Object.keys(ends).length ? `,${JSON.stringify(ends).replace(/</g, "\\u003c")}` : "");
 /** What draws the page, as an expression for `recordBootSource`: `(io) => YoursPage`. */
-export const yoursSource = (tables: readonly TableSpec[]): string => `(io)=>(${yourPage.toString()})(window,io,(${yourRecords.toString()})(io.tools${more(yourEnds(tables))}),${JSON.stringify({ own: CSS, page: PAGE_CSS }).replace(/</g, "\\u003c")})`;
+export const yoursSource = (): string => `(io)=>(${yourPage.toString()})(window,io,(${yourRecords.toString()})(io.tools),${JSON.stringify({ own: CSS + QUICK_CSS, page: PAGE_CSS }).replace(/</g, "\\u003c")})`;
 
 export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yourRecords>, css: { own: string; page: string }): YoursPage {
   const doc = win.document;
@@ -381,7 +370,7 @@ export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yo
     return el("li", "", button("row", key, () => {
       pressed = { key, seen: false };
       io.open(y.table.name, y.r.id);
-    }, el("span", "what", el("b", "", y.title), ...(sub ? [el("span", "sub", sub)] : [])), ...(y.due ? [when] : []), arrow));
+    }, el("span", "what", el("b", "", y.title), ...(sub ? [el("span", "sub", sub)] : [])), ...(y.due ? [when] : []), arrow), ...(io.asks(y.table.name, y.r.id) ? [] : [io.quick(y.table, y.r)]));
   };
   const draw = () => {
     if (!host) return;
