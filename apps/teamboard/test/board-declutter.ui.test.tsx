@@ -34,10 +34,10 @@ afterEach(async () => {
   labs.settings = {};
 });
 
-async function mount(tasks: Task[]) {
+async function mount(tasks: Task[], names: object = {}) {
   request.mockImplementation(async (_account: string, method: string, path: string) => {
     if (method === "GET" && path.endsWith("/board")) return {
-      board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }], fields: [] },
+      board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }], fields: [], ...names },
       tasks, people: [], can: { write: true, columns: true },
     };
     if (method === "GET" && path.includes("/milestones")) return { milestones: [] };
@@ -124,6 +124,11 @@ it("leaves the header New task to the empty state when the board is empty", asyn
   const news = [...root.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "New task");
   expect(news).toHaveLength(1);
   expect(news[0]?.closest(".tb-empty")).toBeTruthy();
+});
+
+it("says whose board an empty one is, for somebody whose tasks are in the workspace and not in the project", async () => {
+  await mount([], { project: { id: "prj_1", name: "Spring launch" }, workspace: { id: "ws_1", name: "Studio" } });
+  await vi.waitFor(() => expect(root.querySelector(".tb-empty")?.textContent).toContain("Add the first task for your team. This board is for Spring launch alone: Studio has its own."));
 });
 
 it("toggles the filters with F and lists it among the shortcuts", () => {
