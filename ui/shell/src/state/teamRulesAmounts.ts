@@ -12,11 +12,11 @@ import { type CountStep, type Kept, LINKED, type Move, type OtherStep, type Row,
 import type { Actor, Back, Rule, StepDone } from "@mini/types/teamRules";
 import { fieldWords, tableHere } from "@mini/types/ruleRecords";
 import { fieldNow } from "@mini/types/ruleRenamed";
-import { recordName, tableOf, upper } from "@mini/sdk/madeRecords";
+import { an, recordName, tableOf, upper } from "@mini/sdk/madeRecords";
 import { HostError } from "../api/client";
 import { readTeamRoom, roomClosed, writeTeamRoom } from "./coreRooms";
 import { teamOfRow } from "./itemDiscussions";
-import { type SharedTable, asNow, byRule, readRecord, recordAt, recordScope, setRecord, sharedTables, writeByRule } from "./madeRecords";
+import { type SharedTable, everyoneMaySee, asNow, byRule, nameForAll, readRecord, recordAt, recordScope, setRecord, sharedTables, writeByRule } from "./madeRecords";
 import { randomWord } from "./starterValues";
 import { toast } from "./store";
 import { filled } from "./teamRulesRecordSteps";
@@ -44,26 +44,33 @@ interface Want { to: string | null; n: number; said: string; why?: string; /** T
 
 const rowsOf = async (scope: CollabScope, t: SharedTable): Promise<Row[]> =>
   (await readTeamRoom(scope, t.appId, recordsRoom(t.team, t.table))).map((e) => asNow(t, e)).flatMap((e) => (isObj(e.value) ? [{ id: e.id, seq: e.seq, by: e.by, value: e.value }] : []));
-/** Which record is meant, or why none is. */
-function find(rows: readonly Row[], s: OtherStep, from: Record<string, unknown>): Row | string {
+/** The team reads what a rule did. Where not everybody may see one of the two apps' records, that says nothing of what is in them. */
+async function openTo(scope: CollabScope, t: SharedTable, item?: Source): Promise<{ to: boolean; both: boolean }> {
+  const [to, from] = await Promise.all([everyoneMaySee(scope, t), item && item.app !== t.appId ? recordAt(item.app, item.key).then((at) => !at || everyoneMaySee(scope, at.table)) : true]);
+  return { to, both: to && from };
+}
+const called = (t: SharedTable, value: unknown, open: boolean): string => (open ? `“${recordName(t, value)}”` : an(t.one));
+/** Which record is meant, or why none is. `open`: what the starting record says may be told. */
+function find(rows: readonly Row[], s: OtherStep, from: Record<string, unknown>, open: boolean): Row | string {
   const said = inWords(from[s.match.from]), all = meant(rows, s, from);
   if (all.length === 1 && all[0]) return all[0];
   if (said === undefined || said === null || said === "") return `its ${s.match.fromWords} is not filled in`;
-  if (picked(s, from)) return `the ${s.one} “${String(said).trim()}” that was picked is not in ${s.app.name} any more`;
+  if (picked(s, from)) return `the ${s.one} ${open ? `“${String(said).trim()}” ` : ""}that was picked is not in ${s.app.name} any more`;
   if (s.match.field === LINKED) return `the ${s.one} it is linked to is not in ${s.app.name}`;
-  return `${s.app.name} has ${all.length ? "more than one" : "no"} ${s.one} ${s.match.words === s.one || s.match.words === "name" ? "called" : `whose ${s.match.words} is`} “${String(said).trim()}”`;
+  const has = `${s.app.name} has ${all.length ? "more than one" : "no"} ${s.one}`, byName = s.match.words === s.one || s.match.words === "name";
+  return open ? `${has} ${byName ? "called" : `whose ${s.match.words} is`} “${String(said).trim()}”` : `${has} with that ${byName ? "name" : s.match.words}`;
 }
-function wanted(s: CountStep, rows: readonly Row[], from: Record<string, unknown> | null, kept: Kept | null): Want {
+function wanted(s: CountStep, rows: readonly Row[], from: Record<string, unknown> | null, kept: Kept | null, open: boolean): Want {
   if (!from) return { to: null, n: 0, said: kept?.said ?? "" };
   const said = saidShort(s, from), n = asked(s, from), by = typeof s.by === "number" ? "" : s.by.words;
   // It was found once, and the record still says the same: a product that got another name is still that product.
   if (kept?.to && kept.said === said) return rows.some((r) => r.id === kept.to) ? { to: kept.to, n: n ?? 0, said, ...(n === null ? { why: `${fieldWords(by, "its")} is not filled in` } : {}) } : { to: kept.to, n: kept.n, said, lost: true, why: `the ${s.one} it was for is not there any more` };
-  const row = find(rows, s, from);
+  const row = find(rows, s, from, open);
   return typeof row === "string" ? { to: null, n: 0, said, why: row } : { to: row.id, n: n ?? 0, said, ...(n === null ? { why: `${fieldWords(by, "its")} is not filled in` } : {}) };
 }
 
-interface Task { app: string; table: string; id: string; /** This is what starts it: begin it where nobody has, `late`: unless a person took it back since. */ first?: true | "late"; /** What was changed so far, also by a try that was cut short. */ changes: Change[]; /** A person takes it back. */ off?: true; step?: CountStep; rule?: string; from?: Source; /** What the starting record says now; null when it asks for nothing any more. */ now?: () => Promise<Record<string, unknown> | null> }
-interface Change { id: string; name: string; by: number; was: unknown; now: number; seq: number; value: Record<string, unknown> }
+interface Task { app: string; table: string; id: string; /** This is what starts it: begin it where nobody has, `late`: unless a person took it back since. */ first?: true | "late"; /** What was changed so far, also by a try that was cut short. */ changes: Change[]; /** A person takes it back. */ off?: true; step?: CountStep; /** What started it. */ about?: Source; rule?: string; from?: Source; /** What the starting record says now; null when it asks for nothing any more. */ now?: () => Promise<Record<string, unknown> | null> }
+interface Change { id: string; /** As the team reads it. */ name: string; open: boolean; by: number; was: unknown; now: number; seq: number; value: Record<string, unknown> }
 interface Carried { state: "done" | "none" | "not"; changes: Change[]; why?: string; /** Written down in the book, so it can follow and be taken back. */ kept?: true; /** A number that may or may not have been changed. */ unsure?: string }
 
 /** What this window began and has not finished: nobody else is at it. */
@@ -85,7 +92,7 @@ const carry = (scope: CollabScope, task: Task): Promise<Carried> => inTurn(`${sc
 async function carryNow(scope: CollabScope, task: Task): Promise<Carried> {
   const { changes } = task, t = tableOf(await sharedTables(), task.app, task.table) as SharedTable | undefined;
   if (!t) return task.first || task.off ? { state: "not", changes, why: NOT_HERE } : { state: "none", changes };
-  const room = movesRoom(t.team);
+  const room = movesRoom(t.team), open = await openTo(scope, t, task.about);
   let sure: { seqOf: number; n: number } | null = null, unsure: string | undefined, seen = { seqOf: 0, since: 0 };
   /** Write into the book, if nobody else has since. */
   const book = async (m: Move, kept: Kept | null, sweep: readonly CoreOp[] = []): Promise<number | null> => {
@@ -112,10 +119,10 @@ async function carryNow(scope: CollabScope, task: Task): Promise<Carried> {
       if (own && half === "after" && row) { changes.push({ ...own, seq: row.seq }); mine.delete(mark); }
       have = { to: kept.to, n: half === "before" ? kept.was ?? 0 : kept.n };
       // Counted as done: a number that is one too many is found on the shelf, and one that went down twice is not.
-      if (half === "unsure" && row) unsure = recordName(t, row.value);
+      if (half === "unsure" && row) unsure = called(t, row.value, open.to);
     }
     if (have.to && !rows.some((r) => r.id === have.to) && !(task.step && from && kept?.said === saidShort(task.step, from))) have = { to: null, n: 0 };
-    const want: Want = task.step && !task.off ? wanted(task.step, rows, from, kept) : { to: null, n: 0, said: kept?.said ?? "" };
+    const want: Want = task.step && !task.off ? wanted(task.step, rows, from, kept, open.both) : { to: null, n: 0, said: kept?.said ?? "" };
     const base = { rule: kept?.rule ?? task.rule ?? "", from: kept?.from ?? task.from ?? { app: "", key: "" }, field: kept?.field ?? task.step?.field ?? "" };
     const end = async (to: string | null, n: number): Promise<boolean> => {
       const state = task.off ? "off" : "done";
@@ -134,13 +141,13 @@ async function carryNow(scope: CollabScope, task: Task): Promise<Carried> {
       // Nobody has counted it, so there is nothing to take from. Whoever fills it in counts what is there then, this one included.
       if ((await book({ ...base, said, to: move.to === want.to ? want.to : null, n: move.to === want.to ? want.n : 0, state: "done" }, kept)) === null) continue;
       if (move.to !== want.to) continue;
-      return { state: "not", changes, kept: true, why: `${fieldWords(task.step?.words ?? "number")} of “${recordName(t, row.value)}” is not filled in` };
+      return { state: "not", changes, kept: true, why: `${fieldWords(task.step?.words ?? "number")} of ${called(t, row.value, open.to)} is not filled in` };
     }
     const next = plainNumber((number ? at : 0) + move.by), was = have.to === move.to ? have.n : 0;
     const begun = await book({ ...base, said, to: move.to, n: move.n, state: "doing", was, seq: row.seq, next }, kept);
     if (begun === null) continue;
     const mark = `${task.id} ${begun}`, now = { ...row.value, [base.field]: next };
-    const change = { id: row.id, name: recordName(t, row.value), by: move.by, was: at, now: next, value: now };
+    const change = { id: row.id, name: called(t, row.value, open.to), open: open.to, by: move.by, was: at, now: next, value: now };
     mine.set(mark, change);
     if (mine.size > 200) for (const k of mine.keys()) { mine.delete(k); break; }
     const doing: Kept = { ...base, id: task.id, seqOf: begun, at: 0, by: "", said, to: move.to, n: move.n, state: "doing" };
@@ -161,7 +168,7 @@ async function carryNow(scope: CollabScope, task: Task): Promise<Carried> {
   throw new Error("Somebody is changing it all the time");
 }
 
-const told = (changes: readonly Change[], words: string): string => changes.map((c) => `${c.by < 0 ? `took ${plainNumber(-c.by)} off` : `added ${c.by} to`} ${fieldWords(words)} of “${c.name}”, now ${c.now}`).join(", and ");
+const told = (changes: readonly Change[], words: string): string => changes.map((c) => `${c.by < 0 ? `took ${plainNumber(-c.by)} off` : `added ${c.by} to`} ${fieldWords(words)} of ${c.name}${c.open ? `, now ${c.now}` : ""}`).join(", and ");
 /** Mini could not reach the team for a moment: tried again after these. */
 const AGAIN_MS = [1500, 5000];
 const movedOf = (s: CountStep, changes: readonly Change[]): Moved[] => changes.map((c) => ({ app: s.app.id, table: s.table, id: c.id, field: s.field, seq: c.seq, was: c.was, now: c.value }));
@@ -175,15 +182,15 @@ async function moveOf({ id, when }: Rule, s: CountStep, item: Source): Promise<s
 export async function otherOn(scope: CollabScope, s: OtherStep, rule: Rule, item: Source, from: Record<string, unknown>, who: Actor): Promise<OtherDone> {
   const at = recordScope(scope), not = (why: string): StepDone => ({ ok: false, words: `${upper(fieldWords(s.words))} in ${s.app.name} was not changed: ${why}` });
   if (!at) return not(NOT_HERE);
-  if (s.how === "to") return setOther(at, s, from, who, not);
+  if (s.how === "to") return setOther(at, s, item, from, who, not);
   const id = await moveOf(rule, s, item), back = { kind: "count" as const, app: s.app.id, table: s.table, move: id };
   const changes: Change[] = [];
   for (let n = 0; ; n++) try {
     let there = true;
-    const r = await carry(at, { app: s.app.id, table: s.table, id, first: true, changes, step: s, rule: rule.id, from: item, now: async () => { const v = await sourceNow(at, item); there = !!v; return v; } });
+    const r = await carry(at, { app: s.app.id, table: s.table, id, first: true, changes, step: s, rule: rule.id, from: item, about: item, now: async () => { const v = await sourceNow(at, item); there = !!v; return v; } });
     if (!there && !r.changes.length) return not("it was removed meanwhile");
     const last = r.changes.at(-1);
-    if (r.unsure) return not(`somebody changed “${r.unsure}” in the same moment. Check it`);
+    if (r.unsure) return not(`somebody changed ${r.unsure} in the same moment. Check it`);
     if (r.state === "not") return not(r.why ?? NOT_HERE);
     if (!last) return { ok: true, words: `${upper(fieldWords(s.words))} in ${s.app.name} was changed for it already` };
     return { ok: true, words: upper(told(r.changes, s.words)), back, moved: movedOf(s, r.changes) };
@@ -195,18 +202,19 @@ export async function otherOn(scope: CollabScope, s: OtherStep, rule: Rule, item
     throw e;
   }
 }
-async function setOther(at: CollabScope, s: Extract<OtherStep, { how: "to" }>, from: Record<string, unknown>, who: Actor, not: (why: string) => StepDone): Promise<StepDone> {
+async function setOther(at: CollabScope, s: Extract<OtherStep, { how: "to" }>, item: Source, from: Record<string, unknown>, who: Actor, not: (why: string) => StepDone): Promise<StepDone> {
   const t = tableOf(await sharedTables(), s.app.id, s.table) as SharedTable | undefined;
   if (!t) return not(NOT_HERE);
-  const row = find(await rowsOf(at, t), s, from);
+  const open = await openTo(at, t, item), row = find(await rowsOf(at, t), s, from, open.both);
   if (typeof row === "string") return not(row);
-  const f = t.fields.find((x) => x.name === s.field), value = filled(s.value, f, who, from), key = recordKeyOf({ table: s.table, id: row.id }), name = recordName(t, row.value);
+  const f = t.fields.find((x) => x.name === s.field), value = filled(s.value, f, who, from), key = recordKeyOf({ table: s.table, id: row.id }), name = called(t, row.value, open.to), tells = open.both || typeof s.value !== "object";
   if (value === null) return not(typeof s.value === "object" && "from" in s.value ? `its ${s.value.words} is not filled in` : "there is nothing to put there");
   const r = await setRecord(at, s.app.id, key, { [s.field]: value }, undefined, { rule: true });
   if (!r.ok) return not(r.why.charAt(0).toLowerCase() + r.why.slice(1).replace(/\.$/, ""));
   const was = r.was[s.field] ?? null, yes = typeof value === "boolean", said = f?.type === "date" ? new Date(`${String(value)}T00:00`).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }) : String(value);
-  if (was === value) return { ok: true, words: yes ? `“${s.words}” was ${value ? "ticked" : "unticked"} on “${name}” already` : `The ${s.words} of “${name}” was ${said} already` };
-  return { ok: true, words: yes ? `${value ? "Ticked" : "Unticked"} “${s.words}” on “${name}”` : `Set ${fieldWords(s.words)} of “${name}” to ${said}`, back: { kind: "set", app: s.app.id, key, field: s.field, was, to: value } };
+  if (was === value) return { ok: true, words: yes ? `“${s.words}” was ${value ? "ticked" : "unticked"} on ${name} already` : `The ${s.words} of ${name} was ${tells ? said : "that"} already` };
+  // To take it back, what it said before is written where the whole team reads. Not from records that are not everybody's.
+  return { ok: true, words: yes ? `${value ? "Ticked" : "Unticked"} “${s.words}” on ${name}` : `Set ${fieldWords(s.words)} of ${name}${tells ? ` to ${said}` : ""}`, ...(open.to && tells ? { back: { kind: "set" as const, app: s.app.id, key, field: s.field, was, to: value } } : {}) };
 }
 async function sourceNow(scope: CollabScope, item: Source): Promise<Record<string, unknown> | null> {
   const at = await recordAt(item.app, item.key);
@@ -280,14 +288,14 @@ export async function lookFollow(it: NonNullable<Owed["follow"]>, when: number):
       // Mini has the app no more: that is not the record being removed.
       if (!at) throw new Error("The app is not here");
       gone = !v;
-      if (v) title = recordName(at.table, v);
+      if (v) title = await nameForAll(scope, at.table, v);
       // A box that is no longer ticked asks for it no more. A status goes on to the next one, and what it brought about stays.
       return v && w.on === "record" && w.is === "becomes" && typeof w.value === "boolean" && (v[w.field] ?? false) !== w.value ? null : v || null;
     };
-    const r = await carry(scope, { app: s.app.id, table: s.table, id, changes: [], step: s, now, ...(it.late ? { first: "late", rule: rule.id, from: item } as const : {}) }).catch((e: unknown) => { if (roomClosed(e)) return null; throw e; });
+    const r = await carry(scope, { app: s.app.id, table: s.table, id, changes: [], step: s, about: item, now, ...(it.late ? { first: "late", rule: rule.id, from: item } as const : {}) }).catch((e: unknown) => { if (roomClosed(e)) return null; throw e; });
     if (!r || r.state === "none" || (r.state === "done" && !r.changes.length && !r.unsure)) return;
     const what = it.late ? "Mini reached your team again" : gone ? "It was removed" : "It was changed", ok = r.state === "done" && !r.unsure;
-    const words = ok ? `${what}: ${told(r.changes, s.words)}` : `${what}, and ${fieldWords(s.words)} in ${s.app.name} was not changed: ${r.unsure ? `somebody changed “${r.unsure}” in the same moment. Check it` : r.why ?? NOT_HERE}`;
+    const words = ok ? `${what}: ${told(r.changes, s.words)}` : `${what}, and ${fieldWords(s.words)} in ${s.app.name} was not changed: ${r.unsure ? `somebody changed ${r.unsure} in the same moment. Check it` : r.why ?? NOT_HERE}`;
     await tellMore(scope, rule, ["follow", item.app, item.key, when].join("\u0000"), { ...item, title: title || `A ${w.on === "record" ? w.one : "record"} that was removed` }, { ok, words, moved: movedOf(s, r.changes) });
   });
 }

@@ -402,3 +402,42 @@ describe("other changes to it", () => {
     expect(did()).toEqual(["Added 3 to the stock of “Red cup”, now 13"]);
   });
 });
+
+describe("an app whose records not everybody may see", () => {
+  /** Somebody in the team is not to see what this app holds. */
+  const closed = (app: string, team: string) => { Object.assign(roomOf(`${app}/${team}.sharing`), { roles: { value: { all: "edit", owner: { id: "u_priya", name: "Priya" } }, seq: ++portal.seq, by: "u_priya", at: 1 }, "role-u_sam": { value: { can: "none", name: "Sam" }, seq: ++portal.seq, by: "u_priya", at: 1 } }); };
+  const written = () => JSON.stringify(portal.rooms["core/ruleruns"]);
+  it.each([
+    ["the other app", STOCK, "stoc", "Took 3 off the stock of a product", "It was changed: Took 2 off the stock of a product"],
+    ["the one it starts in", SHOP, "sell", "Took 3 off the stock of “Blue mug”, now 37", "It was changed: Took 2 off the stock of “Blue mug”, now 35"],
+  ])("does the same, and names no record of it where the whole team reads: %s", async (_n, app, team, first, then) => {
+    closed(app, team); rule(ADDED);
+    const ben = await mini();
+    await ben.save("s1", { name: "Sale for Birch", product: "Blue mug", quantity: 3 }); await rest();
+    await ben.save("s1", { quantity: 5 }); await rest();
+    expect(stock()).toBe(35);
+    expect(did().map((w) => w.toLowerCase())).toEqual([first.toLowerCase(), then.toLowerCase()]);
+    expect(written().includes("Blue mug")).toBe(app === SHOP);
+    expect(written().includes("Birch")).toBe(app === STOCK);
+    await undo(ben, runs().findIndex((r) => r.steps.some((x) => /^took/i.test(x.words)))); await rest();
+    expect(stock()).toBe(40);
+  });
+  it.each([
+    [{ product: "Pen" }, "Stockroom has no product with that name"],
+    [{ product: "Pen", item: { ref: `${STOCK}/products/pen`, name: "Secret pen" } }, "Stockroom has no product with that name"],
+  ])("nor what the record says, when there is no such one: %o", async (o, why) => {
+    closed(SHOP, "sell"); rule(ADDED);
+    const ben = await mini();
+    await ben.save("s1", { name: "Sale 1", quantity: 1, ...o }); await rest();
+    expect(did()).toEqual([`The stock in Stockroom was not changed: ${why}`]);
+    expect(written()).not.toMatch(/pen/i);
+  });
+  it("nor what a field of the record says that goes on to the other app", async () => {
+    closed(SHOP, "sell"); rule({ ...ADDED, does: [{ do: "other", ...PRODUCT, match, field: "last", words: "last", how: "to", value: { from: "name", words: "name" } }] });
+    const ben = await mini();
+    await ben.save("s1", { name: "Sale for Birch", product: "Blue mug", quantity: 1 }); await rest();
+    expect(field("mug", "last")).toBe("Sale for Birch");
+    expect(did()).toEqual(["Set the last of “Blue mug”"]);
+    expect(written()).not.toContain("Birch");
+  });
+});
