@@ -349,17 +349,18 @@ Somebody goes on holiday, moves to another project or leaves, and what was with 
 answers. "Hand over your work…" (`frame/HandWorkDialog.tsx`, in the command bar and in "Here now" behind More) gives it to one teammate in one go.
 
 * **What it lists.** Everything that is with the person in the place in front, all of it chosen: open tasks with the due ones first,
-  discussions handed to them that are still open, and what they are named for in "Who to ask". Only people who may change the place can take
+  discussions handed to them that are still open, what they are named for in "Who to ask", and in a workspace the open records of the
+  apps the team made that name them (below). Only people who may change the place can take
   it on. The button says what will move. Meetings stay with whoever holds them, and the dialog says so.
 * **What moves.** Each thing where it is kept: a task on the board, and only while it is still with the giver; a discussion as "Hand to a
-  teammate" does it, with a line in it; a topic in the list. Anything somebody changed a moment before stays as it is and is named, and the
+  teammate" does it, with a line in it; a topic in the list; a record in its app. Anything somebody changed a moment before stays as it is and is named, and the
   dialog stays open with what is left. "Undo" gives back what nobody has touched since; the lines in the discussions stay.
 * **What the teammate finds.** A card on Home (`frame/HandedWorkCard.tsx`): who handed it, their note, and each thing one press away. It
   stays until "Got it". Handing over twice before that makes one card, not two. The other suggestions wait behind it.
 * **Somebody who left** cannot hand anything over. While open work here is still with them, the dialog offers "Whose work", and the person
   who is looking may take it on too. Mini says it only when it could read everybody in the place, and never of an owner or admin of
-  the organisation, who is in every place of it without being named there. There is no way back, as nothing can be given to somebody who is
-  not here.
+  the organisation, who is in every place of it without being named there. There is no way back for tasks, discussions and topics, as
+  nothing can be given to somebody who is not here. Records are put back with "Undo", because an app keeps a name and not a person.
 * **Home says it** (`frame/WorkLeftCard.tsx`) to those who are told that somebody joined: "Cal left, and 3 things in Atlas are still
   theirs". It opens the dialog on that person's work. The place is read for it every six hours at most, and "Not now" holds on that
   computer until somebody else leaves.
@@ -368,6 +369,29 @@ answers. "Hand over your work…" (`frame/HandWorkDialog.tsx`, in the command ba
 
 The rules are in `state/handWork.ts` (pure), what moves things in `state/handWorkDo.ts` (loaded with the dialog), and what Home shows in
 `state/handWorkStore.ts`.
+
+### Records of the apps the team made
+
+An app made in Builder shares its records with the workspace ([builder-team-data.md](builder-team-data.md)) and keeps who has one in a
+field, by name. When that person leaves, nobody is reminded and nobody sees that it waits.
+
+* **Which records.** Open ones whose field says who has the work and holds this person's name: owner, assignee, lead, reviewer, "taken by"
+  and words like them, and "who" where the record can be finished, is due or has a time (not beside "asked by", where "who" may be whom it is for). A field that says what somebody did ("added by", "decided by") is what
+  happened and stays. Finished records and the app's own examples are left out. In a list of people only that one name changes.
+* **Whose name it is.** The whole name, in any case. A first name alone counts only when nobody else who is known has it. When somebody
+  who is here has the same name, nothing is guessed. Who used an app is kept beside its records, so a person is found there after they left.
+* **Who sees them.** Only records that the person who looks may change are listed. On Home they are said to those who are told that somebody
+  left, and to whoever manages the app. "Who can do what" of the app says it too, with the way to the dialog.
+* **Who can get them.** A teammate who may not change records in an app gets none of it, and the dialog says why. Records are listed by app,
+  so one app's can go to one person and another's to somebody else.
+* **What goes along.** All that the app does with the name: its reminders go to the new person, and work that repeats is theirs from the
+  next time on, because both are read from the record. The history of the record says who changed it.
+* **What the teammate reads.** How many records in which app, and the app a press away. Not what they are called: the note can be read by
+  everybody in the place, and not everybody there may see the app.
+* **Undo** puts the name back where nobody has put in another since, and keeps whatever else changed in the record.
+* **Not found:** somebody who never opened the app and has nothing else here, and private records, which are on their own device.
+
+The rules are in `state/handRecordsLogic.ts` (pure), what reads and changes them in `state/handRecords.ts`.
 
 ## While you are away
 

@@ -5,7 +5,7 @@
 // from the message. Nothing read here is stored or logged, and the app's own examples are left out.
 import * as MINI from "@mini/types/appIds";
 import { effect, signal } from "@preact/signals";
-import { atLeast, isLevel, isOwn, type TeamLevel } from "@mini/sdk/team-roles";
+import { atLeast, isLevel, isOwn, readRoles, type TeamLevel, type TeamRoles } from "@mini/sdk/team-roles";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { recordTimes } from "@mini/types/recordTimes";
 import { APP_RECORDS, NO_APP_RECORDS, type AppFieldValue, type AppRecordKind, type AppRecordChanged, type AppRecordsRead } from "@mini/types/appRecords";
@@ -39,11 +39,11 @@ export function placeFor(from: Asker): { scope: CollabScope; context: { workspac
   const scope = scopeFor({ ...tree, active: context }, appCollabMode.peek()[from.appId]);
   return scope && scope.kind === "workspace" && scope.capabilities.canRead ? { scope, context } : null;
 }
-type Place = NonNullable<ReturnType<typeof placeFor>>;
+export type Place = NonNullable<ReturnType<typeof placeFor>>;
 
 // ---------------------------------------------------------------- which apps share what
 interface Shares { at: number; found: Promise<Shared[] | null> }
-export interface Shared extends Declared { key: string; people: readonly string[] }
+export interface Shared extends Declared { key: string; people: readonly string[]; /** Everybody who ever used them, also those who left. */ who: readonly { id: string; name: string }[]; /** How far each of them goes, where somebody said that. */ roles: TeamRoles | null }
 const shares = new Map<string, Shares>();
 /** The key of an app that does not say it, by app and version: found once. */
 const keys = new Map<string, string>();
@@ -72,8 +72,8 @@ async function look(place: Place): Promise<Shared[]> {
       asked++;
       try {
         const { app, version, all } = next, key = all.find((d) => d.key)?.key ?? (await lookUpKey(app, version, place));
-        const sharing = key ? readSharing(await readTeamRoom(place.scope, app, `${key}.sharing`)) : null;
-        if (key && sharing?.on) out.push(...all.map((d) => ({ ...d, key, people: sharing.people })));
+        const said = key ? await readTeamRoom(place.scope, app, `${key}.sharing`) : [], sharing = readSharing(said), roles = readRoles(Object.fromEntries(said.map((e) => [e.id, e])));
+        if (key && sharing.on) out.push(...all.map((d) => ({ ...d, key, people: sharing.people, who: sharing.who, roles })));
       } catch (e) { if (!roomClosed(e)) failed++; }
     }
   };
