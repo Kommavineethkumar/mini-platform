@@ -169,9 +169,9 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
   };
 
   type Rows = (table: string, slim?: boolean) => Promise<AppRecord[]>;
-  /** A field in words: a link by the name of what it links to, a day as a person writes it. */
-  const said = (f: TableField, r: Row, linked: Map<string, Map<string, AppRecord>>): string =>
-    words.said(f, r, (table, id) => {
+  /** A field in words, a long one without its marks: a link by the name of what it links to, a day as a person writes it. */
+  const said = (f: TableField, r: Row, linked: Map<string, Map<string, AppRecord>>, find = false): string =>
+    f.type === "long" ? tools.plain(r[f.name], find) : words.said(f, r, (table, id) => {
       const to = tables.find((t) => t.name === table);
       const target = linked.get(table)?.get(id);
       return to && target ? tools.title(to, target) : "";
@@ -191,7 +191,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
     const find = (wanted: string[]) => own
       .filter((r) => {
         if (wanted.length === 0) return true;
-        const hay = fold(t.fields.map((f) => (f.type === "yesno" ? (r[f.name] === true ? tools.say(f) : "") : said(f, r, linked))).join(" "));
+        const hay = fold(t.fields.map((f) => (f.type === "yesno" ? (r[f.name] === true ? tools.say(f) : "") : said(f, r, linked, true))).join(" "));
         return wanted.every((w) => hay.includes(w));
       })
       .map((r) => ({ r, n: at(tools.title(t, r)) }))

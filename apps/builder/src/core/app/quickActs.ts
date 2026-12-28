@@ -45,8 +45,8 @@ export interface QuickAct {
 }
 
 // Words that only matter here. The others are those the "Yours" page goes by (yours.ts).
-/** No step on the way: a side track, or an end nobody works towards. */
-const ASIDE = /^(?:lost|past|cancell?ed|called off|skipped|dropped|expired|archived|retired|sold|left|missing|blocked|on hold|paused|stuck|waiting(?: for .*)?|changes(?: .*)?|no longer .*|not .*|can t .*|cannot .*)$/;
+/** No step on the way: a side track, an end nobody works towards, or how somebody finds that it goes ("Good", "At risk"). */
+const ASIDE = /^(?:good|well|fine|fair|healthy|poor|bad|worn|damaged|at risk|watch|on track|off track|behind|lost|past|cancell?ed|called off|skipped|dropped|expired|archived|retired|sold|left|missing|blocked|on hold|paused|stuck|waiting(?: for .*)?|changes(?: .*)?|no longer .*|not .*|can t .*|cannot .*)$/;
 const LOG = /\b(?:logs?|history)$/;
 const DONE = /^(?:done|finished|completed?|closed|solved|resolved|fixed)$/;
 /** Somebody says yes with it. */
